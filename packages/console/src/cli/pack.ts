@@ -507,7 +507,7 @@ export const holdsNothing = (holds: string | undefined): boolean =>
  * prints them (ADR-0176): read once in a conversation, at its first job, by an agent that then
  * knows without a search whether a job is one the pack may have a skill for.
  */
-export const KINDS_AT_MOST = 1200;
+export const KINDS_AT_MOST = 1500;
 
 /** One kind of work a pack has skills for: the folder, and the jobs its skills do, in the pack's words. */
 export interface PackKind {
