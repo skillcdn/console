@@ -2447,11 +2447,16 @@ function notePathOf(given: string): string {
   if ("error" in named) {
     throw misuse(named.error);
   }
-  const path = (given.startsWith("skill://") ? named.path : given)
+  const from = (given.startsWith("skill://") ? named.path : given)
+    .trim()
     .replace(/^(?:\.\/)+/, "")
-    .replace(/^\/+|\/+$/g, "")
-    .replace(/(?:^|\/)SKILL\.md$/, "");
-  if (path.length === 0 || path === ".") {
+    .replace(/^\/+|\/+$/g, "");
+  // A pack that is one skill has it at its root, which the load's own line calls `.`.
+  if (from === "." || from === "SKILL.md") {
+    return ".";
+  }
+  const path = from.replace(/\/SKILL\.md$/, "");
+  if (path.length === 0) {
     throw misuse(
       'Say which skill or page the note is on, by its path in the pack; for a job no skill fit: console skill note --none "<the job, and the words searched>"',
     );

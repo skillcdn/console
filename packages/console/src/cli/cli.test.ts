@@ -12172,7 +12172,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
   it("leaves a note on a skill, by its folder, from the project the command works in", async () => {
     const { fetch, calls } = fakeConsole({
       "POST /api/v1/pack-notes": [
-        { status: 201, body: { note: NOTE, keeper: MIRA } },
+        ...Array.from({ length: 5 }, () => ({ status: 201, body: { note: NOTE, keeper: MIRA } })),
         { status: 201, body: { note: GAP, keeper: null } },
       ],
     });
@@ -12196,6 +12196,19 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(left.out()).toBe(
       `Noted on review (note ${NOTE.id}), for @mira, who keeps the organization's skills.\n`,
     );
+    // A skill at the pack's root is called as its load's own line calls it, and a page as written.
+    for (const [given, kept] of [
+      ["SKILL.md", "."],
+      [".", "."],
+      ["skill://gh/acme/skills/review/SKILL.md", "review"],
+      ["docs/pack/jobs.md/", "docs/pack/jobs.md"],
+    ] as const) {
+      const one = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(["skill", "note", given, "It names no look-alike."], one.io)).toBe(
+        EXIT.ok,
+      );
+      expect(calls.at(-1)?.body).toMatchObject({ path: kept });
+    }
     // A job no skill fit, read from standard input, where no project is named; and nobody keeps the skills.
     const gap = harness({
       fetch,
@@ -12203,7 +12216,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       readStdin: async () => `${GAP.body}\n`,
     });
     expect(await runCli(["skill", "note", "--none", "-"], gap.io)).toBe(EXIT.ok);
-    expect(calls[1]?.body).toEqual({ body: GAP.body });
+    expect(calls.at(-1)?.body).toEqual({ body: GAP.body });
     expect(gap.out()).toContain(`Noted that no skill fit (note ${GAP.id}). Nobody keeps`);
     expect(gap.out()).toContain("where you report this work, say that a note waits");
   });
