@@ -38,6 +38,9 @@ import {
   MAX_NOTIFICATION_KIND_LENGTH,
   MAX_OPTION_LABEL_LENGTH,
   MAX_OPTIONS,
+  MAX_PACK_NOTE_LENGTH,
+  MAX_PACK_NOTE_OUTCOME_LENGTH,
+  MAX_PACK_NOTE_PATH_LENGTH,
   MAX_PERSON_NAME_LENGTH,
   MAX_PERSON_TITLE_LENGTH,
   MAX_PROJECT_DESCRIPTION_LENGTH,
@@ -92,6 +95,7 @@ import {
   LINK_SOURCES,
   MEMBERSHIP_SOURCES,
   PACK_CONNECT_ENDINGS,
+  PACK_NOTE_STATES,
   PEOPLE_VISIBILITIES,
   PERSON_KINDS,
   PERSON_ROLES,
@@ -163,6 +167,8 @@ const instant = z.iso.datetime();
 /** A calendar day (`2026-10-20`): a plan is made in days, wherever the people are (ADR-0019). */
 const day = z.iso.date();
 const count = z.int().check(z.nonnegative());
+/** An hour and a minute of the day, as `09:00`. */
+const clockTime = z.string().check(z.regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/));
 
 /** A person of the workspace, as the pages show them. Nothing here is a secret. */
 /** A language tag as a browser sends one (`en`, `ko-KR`). */
@@ -611,6 +617,15 @@ export const restWorkspaceSchema = z.object({
      * for none. Optional, so that a console older than it still answers.
      */
     packToken: z.optional(z.nullable(z.object({ setAt: instant }))),
+    /**
+     * Who keeps the organization's skills (ADR-0177), the member the notes on them wait for, by
+     * their id; `null` for nobody, when they wait for the administrators. And the hour of the
+     * keeper's round, in the workspace's time zone, at which the console wakes a keeper that is
+     * an agent account where a note was left since the last; `null` for no round. Answered from
+     * the release that carries the notes and read as optional.
+     */
+    keeperId: z.optional(z.nullable(uuid)),
+    roundAt: z.optional(z.nullable(clockTime)),
   }),
   /**
    * Who sees whom on the People page (ADR-0035): everyone, or the people one shares a project
@@ -648,6 +663,10 @@ export const restWorkspacePatchSchema = z
     handle: z.optional(z.nullable(z.string().check(z.refine(isHandle, "is a short name")))),
     /** Its mail and web domain, in small letters; `null` for none. */
     domain: z.optional(z.nullable(z.string().check(z.refine(isDomain, "is a domain")))),
+    /** Who keeps the organization's skills (ADR-0177), a member by their id; `null` for nobody. */
+    packKeeperId: z.optional(z.nullable(uuid)),
+    /** The hour of the keeper's round, `HH:MM` in the workspace's time zone; `null` for no round. */
+    packRoundAt: z.optional(z.nullable(clockTime)),
     /** The services named anew, by role: one left out stays as it is, `null` takes one away. */
     services: z.optional(
       z.object({
@@ -1525,6 +1544,91 @@ export const restManagerSchema = z.object({
 });
 export type RestManager = z.infer<typeof restManagerSchema>;
 
+/**
+ * A note on the pack (ADR-0177): what a run showed a skill, or a page of the pack, to lack or to
+ * say wrong, left by whoever met it for whoever keeps the pack; or, with no path, a job of a kind
+ * that comes again for which the pack has no skill. Kept by the console and never in the pack,
+ * which may be public. Who left it and through which agent, the project it was left from where
+ * one was named, how it stands, and, once closed, what became of it and who said so.
+ */
+export const restPackNoteSchema = z.object({
+  id: uuid,
+  /** The address of the pack it is on, as the console read it then; `null` where it names none. */
+  pack: z.nullable(z.string()),
+  /** The skill or the page it is on, by its path in the pack; `null` for a job no skill fit. */
+  path: z.nullable(z.string()),
+  body: z.string(),
+  /** One of `PACK_NOTE_STATES`. */
+  state: z.enum(PACK_NOTE_STATES),
+  /** Who left it; `null` for someone who is no longer there. */
+  by: z.nullable(restPersonSchema),
+  /** The agent they left it through, when they acted with a token; `null` when they did it themselves. */
+  agent: z.nullable(z.string()),
+  /** The key of the project it was left from; `null` where none was named, or the asker may not see it. */
+  project: z.nullable(z.string()),
+  at: instant,
+  /** What became of it, in its closer's words; `null` while it is open. */
+  outcome: z.nullable(z.string()),
+  closedBy: z.nullable(restPersonSchema),
+  closedAgent: z.nullable(z.string()),
+  closedAt: z.nullable(instant),
+});
+export type RestPackNote = z.infer<typeof restPackNoteSchema>;
+
+/**
+ * `GET /api/v1/pack-notes`: a page of the notes the asker reads, the oldest first, everyone's
+ * for whoever keeps the pack and for an administrator (`everyones`), their own for anyone else;
+ * how many of all of them are open; who keeps the pack, `null` for nobody, and the hour of their
+ * round, `null` for none.
+ */
+export const restPackNotesSchema = z.object({
+  items: z.array(restPackNoteSchema),
+  open: count,
+  everyones: z.boolean(),
+  keeper: z.nullable(restPersonSchema),
+  roundAt: z.nullable(clockTime),
+});
+export type RestPackNotes = z.infer<typeof restPackNotesSchema>;
+
+/** What a note's text is: a few sentences, with their line breaks, and something in them. */
+const packNoteText = (maxLength: number) =>
+  z.string().check(
+    z.trim(),
+    z.minLength(1),
+    z.maxLength(maxLength),
+    z.refine((value) => !hasForbiddenCodePoint(value, true), "must not contain control characters"),
+  );
+
+/**
+ * What `POST /api/v1/pack-notes` is sent: what the note says; the path of the skill or the page
+ * it is on, left out or `null` for a job no skill fit; and the key of the project it is left
+ * from, where the command names one, whose pack it is then on.
+ */
+export const restPackNoteInputSchema = z.object({
+  path: z.optional(z.nullable(line(MAX_PACK_NOTE_PATH_LENGTH))),
+  body: packNoteText(MAX_PACK_NOTE_LENGTH),
+  project: z.optional(z.string().check(z.minLength(1), z.maxLength(MAX_PROJECT_KEY_LENGTH))),
+});
+export type RestPackNoteInput = z.infer<typeof restPackNoteInputSchema>;
+
+/** What leaving a note answers: the note, and who keeps the pack it waits for, `null` for nobody. */
+export const restPackNoteLeftSchema = z.object({
+  note: restPackNoteSchema,
+  keeper: z.nullable(restPersonSchema),
+});
+export type RestPackNoteLeft = z.infer<typeof restPackNoteLeftSchema>;
+
+/**
+ * What `POST /api/v1/pack-notes/<id>/close` is sent: how the note ends, `done` where what it
+ * asked for is in the pack or before a person as a proposal and `dropped` where nothing follows
+ * from it, and what became of it, in a sentence or two.
+ */
+export const restPackNoteCloseInputSchema = z.object({
+  state: z.enum(["done", "dropped"]),
+  outcome: packNoteText(MAX_PACK_NOTE_OUTCOME_LENGTH),
+});
+export type RestPackNoteCloseInput = z.infer<typeof restPackNoteCloseInputSchema>;
+
 /** What an avatar's parts were rolled from: a short text of letters, digits, hyphens and underscores. */
 const avatarSeed = z.string().check(z.minLength(1), z.maxLength(64), z.regex(/^[A-Za-z0-9_-]+$/));
 
@@ -1549,8 +1653,6 @@ export type RestAgentProposals = z.infer<typeof restAgentProposalsSchema>;
 const elsewhereService = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
 /** What the agent is called at a service: a line, and no secret. */
 const elsewhereName = line(MAX_ELSEWHERE_NAME_LENGTH);
-/** An hour and a minute of the day, as `09:00`. */
-const clockTime = z.string().check(z.regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/));
 /**
  * The hours an agent account keeps (ADR-0085, point 11), in the workspace's time zone: when its
  * day starts, which is when its day's briefing is sent, and when it ends, with a wrap then, or

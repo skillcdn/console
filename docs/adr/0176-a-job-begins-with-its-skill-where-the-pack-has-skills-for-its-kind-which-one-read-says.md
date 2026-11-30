@@ -1,6 +1,6 @@
 # ADR-0176: A job begins with its skill where the pack has skills for its kind, which one read says
 
-- Status: Accepted
+- Status: Accepted; point 6 amended by [ADR-0177](0177-a-note-on-a-skill-waits-for-whoever-keeps-the-pack-who-works-the-notes-in-a-round-at-a-quiet-hour.md): a job no skill fit is noted with the console, and not in a line of the run's report
 - Date: 2026-12-01
 
 ## Context

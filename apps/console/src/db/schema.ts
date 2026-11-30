@@ -5,10 +5,12 @@ import {
   type ChosenNotifications,
   COLOR_NAMES,
   CONNECT_AS,
+  DEFAULT_PACK_ROUND,
   GOAL_STATES,
   LINK_SOURCES,
   MEMBERSHIP_SOURCES,
   NOTIFICATION_KINDS,
+  PACK_NOTE_STATES,
   PEOPLE_VISIBILITIES,
   PERSON_KINDS,
   PERSON_ROLES,
@@ -117,6 +119,16 @@ export const workspaces = pgTable(
     handle: text(),
     domain: text(),
     services: jsonb().$type<Record<string, Record<string, string>>>().notNull().default({}),
+    /**
+     * Who keeps the organization's skills (ADR-0177), the member the notes on the pack wait
+     * for; null for nobody, when they wait for the administrators. The hour of the keeper's
+     * round, `HH:MM` in the workspace's time zone, at which the console wakes a keeper that is
+     * an agent account where a note was left since the last, null for no round; and when it last
+     * woke one for a round, null until it has.
+     */
+    packKeeperId: uuid().references((): AnyPgColumn => people.id, { onDelete: "set null" }),
+    packRoundAt: text().default(DEFAULT_PACK_ROUND),
+    packRoundedAt: instant(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -133,6 +145,10 @@ export const workspaces = pgTable(
     check(
       "workspaces_pack_token_check",
       sql`(${table.packToken} is null) = (${table.packTokenSetAt} is null)`,
+    ),
+    check(
+      "workspaces_pack_round_at_check",
+      sql`${table.packRoundAt} is null or ${table.packRoundAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
     ),
   ],
 );
@@ -2091,5 +2107,53 @@ export const pluginJobs = pgTable(
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.pluginKey, table.name] }),
     check("plugin_jobs_outcome_check", sql`${table.lastOutcome} in ('ok', 'failed')`),
+  ],
+);
+
+/**
+ * A note on the pack (ADR-0177): what a run showed a skill or a page of the pack to lack or to
+ * say wrong, or, with no path, a job of a kind that comes again for which the pack has no skill.
+ * Left by any member for whoever keeps the pack, and kept here, never in the pack, which may be
+ * public. Open until the keeper, an administrator or its author closes it, with what became of
+ * it. It is no event of the feed and tells nobody: the keeper's round reads what waits.
+ */
+export const packNotes = pgTable(
+  "pack_notes",
+  {
+    id: id(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id),
+    /** The address of the pack it is on, as the console read it when the note was left; null where it names none. */
+    pack: text(),
+    /** The skill or the page it is on, by its path in the pack; null for a job no skill fit. */
+    path: text(),
+    body: text().notNull(),
+    authorId: uuid()
+      .notNull()
+      .references(() => people.id),
+    /** The agent the author left it through, when they did; null when a person wrote it themselves. */
+    agent: text(),
+    /** The project it was left from, where the command named one. */
+    projectId: uuid().references(() => projects.id, { onDelete: "set null" }),
+    state: text({ enum: PACK_NOTE_STATES }).notNull().default("open"),
+    /** What became of it, in its closer's words, who closed it, through which agent, and when; null each while it is open. */
+    outcome: text(),
+    closedById: uuid().references(() => people.id),
+    closedAgent: text(),
+    closedAt: instant(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("pack_notes_workspace_idx").on(table.workspaceId, table.state, table.createdAt),
+    index("pack_notes_author_idx").on(table.authorId, table.state),
+    check(
+      "pack_notes_state_check",
+      sql`${table.state} in (${sql.raw(literals(PACK_NOTE_STATES))})`,
+    ),
+    check(
+      "pack_notes_closed_check",
+      sql`(${table.state} = 'open') = (${table.closedAt} is null) and (${table.closedAt} is null) = (${table.outcome} is null)`,
+    ),
   ],
 );

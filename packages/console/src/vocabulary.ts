@@ -241,6 +241,16 @@ export const SECRET_OFFER_STATES = ["waiting", "taken", "left", "lapsed"] as con
 export type SecretOfferState = (typeof SECRET_OFFER_STATES)[number];
 
 /**
+ * How a note on the pack stands (ADR-0177): `open`, it waits for whoever keeps the pack; `done`,
+ * what it asked for is in the pack, was there already, or is before a person as a proposal;
+ * `dropped`, nothing follows from it, or its author took it back. A note that is closed says what
+ * became of it.
+ */
+export const PACK_NOTE_STATES = ["open", "done", "dropped"] as const;
+
+export type PackNoteState = (typeof PACK_NOTE_STATES)[number];
+
+/**
  * How an agent account stands, in one word (ADR-0085): `running`, its runner heard from and the
  * agent at work or ready for it; `stopped`, by a supervisor, until one starts it again; `refused`,
  * the model would not answer; `failed`, its product could not start or sign in; `unheard`, its

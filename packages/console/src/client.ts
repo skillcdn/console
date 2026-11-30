@@ -83,6 +83,11 @@ import {
   type RestOwnWakes,
   type RestPackConnect,
   type RestPackConnectStarted,
+  type RestPackNote,
+  type RestPackNoteCloseInput,
+  type RestPackNoteInput,
+  type RestPackNoteLeft,
+  type RestPackNotes,
   type RestPackTokenInput,
   type RestPeople,
   type RestPerson,
@@ -205,6 +210,9 @@ import {
   restOwnWakesSchema,
   restPackConnectSchema,
   restPackConnectStartedSchema,
+  restPackNoteLeftSchema,
+  restPackNoteSchema,
+  restPackNotesSchema,
   restPeopleSchema,
   restPersonSchema,
   restPersonWorkBriefSchema,
@@ -819,6 +827,25 @@ export interface ConsoleClient {
   secretOffers(signal?: AbortSignal): Promise<RestAgentSecretOffers>;
   takeSecretOffer(id: string, input?: RestAgentSecretOfferTakeInput): Promise<RestAgentSecret>;
   leaveSecretOffer(id: string): Promise<void>;
+  /**
+   * The notes on the pack (ADR-0177). One left, by any member, for whoever keeps the pack: on a
+   * skill or a page by its path, or with no path for a job no skill fit. The notes the asker
+   * reads: everyone's for the keeper and an administrator, their own for anyone else. One
+   * closed, with what became of it: by the keeper or an administrator, or by its author, who
+   * takes it back.
+   */
+  leavePackNote(input: RestPackNoteInput): Promise<RestPackNoteLeft>;
+  packNotes(
+    query?: {
+      readonly state?: "open" | "all" | undefined;
+      readonly mine?: boolean | undefined;
+      readonly path?: string | undefined;
+      readonly limit?: number | undefined;
+      readonly offset?: number | undefined;
+    },
+    signal?: AbortSignal,
+  ): Promise<RestPackNotes>;
+  closePackNote(id: string, input: RestPackNoteCloseInput): Promise<RestPackNote>;
   /** The invitation that leads a machine to an agent account (ADR-0088), as it stands; for a supervisor. */
   agentInvitation(handle: string, signal?: AbortSignal): Promise<RestAgentInvitationState>;
   /** Makes the invitation, in place of the one there was: the code this once, and the command to run with it. */
@@ -1795,6 +1822,29 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     leaveSecretOffer: (id) =>
       request("DELETE", `${base}${agentPath("me", "secret-offers", id)}`, undefined, undefined),
+    leavePackNote: (input) =>
+      request("POST", `${base}${REST_ROUTES.packNotes}`, input, restPackNoteLeftSchema),
+    packNotes: (query, signal) =>
+      request(
+        "GET",
+        withQuery(REST_ROUTES.packNotes, {
+          state: query?.state,
+          mine: query?.mine === true ? "true" : undefined,
+          path: query?.path,
+          limit: query?.limit === undefined ? undefined : String(query.limit),
+          offset: query?.offset === undefined ? undefined : String(query.offset),
+        }),
+        undefined,
+        restPackNotesSchema,
+        signal,
+      ),
+    closePackNote: (id, input) =>
+      request(
+        "POST",
+        `${base}${REST_ROUTES.packNotes}/${encodeURIComponent(id)}/close`,
+        input,
+        restPackNoteSchema,
+      ),
     agentSecretAccesses: (handle, query, signal) =>
       request(
         "GET",

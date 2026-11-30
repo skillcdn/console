@@ -19,6 +19,7 @@ import {
 import { settledEnd, unsettledFor } from "../db/queries/event-order.js";
 import { type EventRecord, listAllEventsAfter } from "../db/queries/events.js";
 import { makeNotification } from "../db/queries/notifications.js";
+import { notePackRounded, packNotesWaiting, packRoundKeeper } from "../db/queries/pack-notes.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -28,6 +29,9 @@ import {
   clockIn,
   dayAfter,
   OWN_WAKE_WORDS,
+  packRoundDue,
+  packRoundNight,
+  packRoundWake,
   secretWake,
   WRAP_BRIEFING,
 } from "./briefings.js";
@@ -231,6 +235,7 @@ export class BoardWakes {
           const scheduled = { now, today, clock: clockIn(settings.timeZone, now) };
           woke += await this.#brief(workspaceId, settings.weekStart, scheduled);
           woke += await this.#warn(workspaceId, scheduled);
+          woke += await this.#round(workspaceId, settings.timeZone, scheduled);
           // An offered secret whose days ran out (ADR-0169): its value is gone from the row
           // from here on, whoever reads the account's listing or does not. Nobody is woken.
           await lapseSecretOffers(this.#database, workspaceId, now);
@@ -394,6 +399,55 @@ export class BoardWakes {
       });
     }
     return ending.length;
+  }
+
+  /**
+   * The round of whoever keeps the pack (ADR-0177, point 4): one wake a night at most, to a
+   * keeper that is an agent account, within the hours kept for it, where a note was left since
+   * the last one and its allowance is not near a limit. The moment is noted before the wake is
+   * sent, so that a pass that ends halfway wakes nobody twice for one night. The notes are
+   * counted only within the round's hours on a night not yet raised: every other pass reads the
+   * keeper's row and no more.
+   */
+  async #round(
+    workspaceId: string,
+    zone: string | null,
+    at: { readonly now: Date; readonly today: string; readonly clock: string },
+  ): Promise<number> {
+    const database = this.#database;
+    const round = await packRoundKeeper(database, workspaceId, at.now);
+    if (round === undefined) {
+      return 0;
+    }
+    const hours = { roundAt: round.roundAt, dayStart: round.dayStart };
+    const night = packRoundNight({ today: at.today, clock: at.clock, ...hours });
+    const lastNight =
+      round.roundedAt === undefined
+        ? undefined
+        : packRoundNight({
+            today: dayIn(zone, round.roundedAt),
+            clock: clockIn(zone, round.roundedAt),
+            ...hours,
+          });
+    if (night === undefined || night === lastNight || round.short) {
+      return 0;
+    }
+    const waiting = await packNotesWaiting(database, workspaceId, round.roundedAt);
+    if (!packRoundDue({ night, lastNight, fresh: waiting.fresh, short: round.short })) {
+      return 0;
+    }
+    await notePackRounded(database, workspaceId, at.now);
+    await sendSignal(database, {
+      account: round.keeper,
+      kind: "wake",
+      by: undefined,
+      source: "schedule",
+      key: "pack-round",
+      text: packRoundWake(waiting.open, waiting.fresh),
+      set: undefined,
+      now: at.now,
+    });
+    return 1;
   }
 
   /**

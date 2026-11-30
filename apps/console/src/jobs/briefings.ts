@@ -162,3 +162,61 @@ export function briefingsDue(input: {
   }
   return due;
 }
+
+/**
+ * The night a moment belongs to for the round of whoever keeps the pack (ADR-0177, point 4), as
+ * the day it began on; nothing where the moment is outside the round's hours. The round's hours
+ * run from its own hour to the start of the keeper's day: within one day where the hour is
+ * before the day's start, and past midnight where it is after, the small hours then belonging
+ * to the day before.
+ */
+export function packRoundNight(input: {
+  /** The day and the hour it is, in the workspace's time zone. */
+  readonly today: string;
+  readonly clock: string;
+  /** The hour kept for the round, `HH:MM`. */
+  readonly roundAt: string;
+  /** The hour the keeper's day starts at, where it keeps one of its own. */
+  readonly dayStart: string | undefined;
+}): string | undefined {
+  const start = input.dayStart ?? DEFAULT_DAY_START;
+  if (input.roundAt < start) {
+    return input.clock >= input.roundAt && input.clock < start ? input.today : undefined;
+  }
+  if (input.clock >= input.roundAt) {
+    return input.today;
+  }
+  return input.clock < start ? dayAfter(input.today, -1) : undefined;
+}
+
+/**
+ * Whether the round is due: within its hours, not yet raised for this night, with a note left
+ * since the last one, and while no window of the keeper's allowance stands near its limit. A
+ * night with nothing new raises none, so that a keeper is woken for what there is to read.
+ */
+export function packRoundDue(input: {
+  /** The night it is, by `packRoundNight`. */
+  readonly night: string | undefined;
+  /** The night the last round was raised in, by the same rule. */
+  readonly lastNight: string | undefined;
+  /** How many open notes were left since the last round. */
+  readonly fresh: number;
+  /** Whether a window of the keeper's allowance stands near its limit. */
+  readonly short: boolean;
+}): boolean {
+  return (
+    input.night !== undefined && input.night !== input.lastNight && input.fresh > 0 && !input.short
+  );
+}
+
+/**
+ * What the round's wake says: how many notes wait and how many are new, and the one command
+ * that reads them, which says to a keeper where the rest is written. What a keeper may change
+ * and what a round may spend is on that page, read when a round begins and by nobody else
+ * (ADR-0174).
+ */
+export function packRoundWake(open: number, fresh: number): string {
+  const waiting = `${open} ${open === 1 ? "note waits" : "notes wait"}`;
+  const since = fresh < open ? `, ${fresh} of them left since your last round` : "";
+  return `The round of the organization's skills, which you keep: ${waiting}${since}. Nothing in it is urgent: work that waits for a person comes first. Read the notes, and what a keeper does with them: console skills --notes`;
+}

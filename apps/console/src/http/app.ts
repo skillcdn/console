@@ -18,6 +18,7 @@ import { type AppAuth, createAccess, registerAuth } from "./auth.js";
 import type { ClientAddressResolver } from "./client-address.js";
 import { clientVersionGate, versionFactsOf } from "./client-version.js";
 import type { LiveFeed } from "./live-feed.js";
+import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
 import { registerPluginsRest } from "./plugins-rest.js";
 import type { Quotas } from "./quotas.js";
@@ -187,6 +188,8 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     clock,
     logger,
   });
+
+  registerPackNotesRest(app, { database, access, skills, clock, logger });
 
   // An invitation leads to an account's own sign-in: where nobody signs in, there is none.
   if (auth !== undefined) {

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PACK_ROUND,
   DEFAULT_PAGE_LIMIT,
   INVITATION_DAYS,
   MAX_AGENT_ELSEWHERE,
@@ -32,6 +33,10 @@ import {
   MAX_OWN_WAKE_DAYS,
   MAX_OWN_WAKES,
   MAX_OWN_WAKES_PER_HOUR,
+  MAX_PACK_NOTE_LENGTH,
+  MAX_PACK_NOTE_OUTCOME_LENGTH,
+  MAX_PACK_NOTES_OPEN_BY_ONE,
+  MAX_PACK_NOTES_PAGE_LIMIT,
   MAX_PERSON_NAME_LENGTH,
   MAX_PERSON_TITLE_LENGTH,
   MAX_PROJECT_DESCRIPTION_LENGTH,
@@ -55,6 +60,7 @@ import {
   MAX_WORKERS,
   MIN_HANDLE_LENGTH,
   MIN_OPTIONS,
+  PACK_NOTES_PAGE_LIMIT,
   SECRET_OFFER_DAYS,
 } from "../limits.js";
 import {
@@ -721,7 +727,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "The workspace's settings; or some changed, or its SkillCDN token set, for an administrator.",
     about:
-      "The workspace's settings: what it is called, who sees whom, the day a week begins on, its time zone and language, where the organization's skills come from, and the most days a token may last.",
+      "The workspace's settings: what it is called, who sees whom, the day a week begins on, its time zone and language, where the organization's skills come from and who keeps them, and the most days a token may last.",
     forms: {
       edit: {
         usage:
@@ -736,6 +742,25 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "request.invalid: the time zone is not a name the console knows; or a service does not read: a kind the console knows takes its own parameters, for a role it may have",
           "workspace.identity_unavailable: nobody signs in to this console through the service named for identity",
         ],
+      },
+      "pack-keeper": {
+        usage:
+          "workspace pack-keeper <login|none> [--round <HH:MM|none>]  |  workspace pack-keeper --round <HH:MM|none>",
+        synopsis: "Who keeps the organization's skills, and the hour of their round.",
+        about: [
+          "Names the member who keeps the organization's skills (ADR-0177), for an administrator: a person or an agent account, by login or handle; none for nobody. The notes members leave on the skills (console skill note) wait for the keeper, who reads everyone's and closes them (console skills --notes). With nobody named they wait for the administrators, and nothing wakes anyone.",
+          `--round is the hour of the keeper's round, in the workspace's time zone, ${DEFAULT_PACK_ROUND} where none was said: a keeper that is an agent account is woken then, once a night at most, between that hour and the start of its day, only where a note was left since the last round, and not while a window of its product's allowance stands at four fifths or more. none keeps no round: the keeper works the notes when told to. A person who keeps the skills is woken by nothing.`,
+          "Naming a keeper changes what the member may read and close, and nothing else: what a keeper changes in the pack alone and what waits for a person is the skill keeping-the-pack, and the pack's own agreement where it says more.",
+        ].join("\n\n"),
+        refusals: [
+          "auth.forbidden: only an administrator says who keeps the skills",
+          "workspace.keeper_not_found: the member is not in",
+          "request.invalid: the hour is not one of the day",
+        ],
+        skill: {
+          name: "keeping-the-pack",
+          says: "What whoever keeps the skills does, and what an administrator sets up for it",
+        },
       },
       "pack-token": {
         usage:
@@ -885,6 +910,22 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       rows: SKILLS_AS_DATA,
       code: SKILLS_AS_DATA,
+      notes: {
+        usage: "skills --notes [<folder|path>] [--all] [--mine] [--limit <n>] [--offset <n>]",
+        synopsis:
+          "The notes left on the pack's skills: everyone's for whoever keeps them, else your own.",
+        about: [
+          "The notes on the pack (ADR-0177): what a run showed a skill or a page to lack or to say wrong, and the jobs no skill fit, left with console skill note. Whoever keeps the organization's skills, the member console workspace names, reads everyone's, and so does an administrator, who stands in where nobody keeps them; anyone else reads their own. The open ones, the oldest first, under each skill or page; --all the closed too, with what became of each; --mine your own alone; a folder or a path keeps to the notes under it.",
+          "A note is the console's own record and never in the pack, which may be public. It tells nobody when it is left: a keeper that is an agent account is woken once a night at most, at the hour kept for its round, where a note was left since the last. To whoever keeps the skills the list ends with how a note is closed and with the skill that says what a keeper does.",
+        ].join("\n\n"),
+        limits: [
+          `limit: 1 to ${MAX_PACK_NOTES_PAGE_LIMIT}, ${PACK_NOTES_PAGE_LIMIT} where none is said; offset: 0 or more`,
+        ],
+        skill: {
+          name: "keeping-the-pack",
+          says: "What whoever keeps the skills does with the notes, alone and with a person's word",
+        },
+      },
       kinds: {
         usage: "skills --kinds",
         synopsis: "The kinds of work the pack has skills for, in a few lines.",
@@ -915,6 +956,33 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "file.too_large and its kind: the pack will not carry the file, too large or not text",
       "a pack that is not served to the console, or a token that no longer works: as console help skills says",
     ],
+    forms: {
+      note: {
+        usage:
+          'skill note <path> "<what a run showed>"|-  |  skill note --none "<the job, and the words searched>"|-  |  skill note <id> --done "<what changed>"  |  skill note <id> --drop "<why nothing was>"',
+        synopsis:
+          "Leaves a note on a skill for whoever keeps the pack, or says a job no skill fit; closes one.",
+        about: [
+          "A note on the pack (ADR-0177), for whoever keeps the organization's skills. Leave one where a run showed a skill wrong or lacking: a step that had to be guessed or made up, a sentence the tool or the person contradicted, something the result needed that the skill never asks for. Say it as behavior, in a few sentences, without the run's own material: no customer, no product, no person, nothing secret. <path> is the skill's folder or its SKILL.md, or a page of the pack; - reads the words from standard input.",
+          "--none is for a job of a kind that will come again and that the pack has no skill for: the job in a few words, and the words that were searched. A job that will not come again leaves none.",
+          "The note is left on the pack the command reads, the project's where one is named, else the organization's, and kept by the console, never in the pack. Nobody is told at once: the keeper reads what waits (console skills --notes). Where nobody keeps the skills the answer says so, and that is said where the work is reported.",
+          "--done and --drop close a note by its id with what became of it: for whoever keeps the skills, and an administrator. --done where what it asked for is in the pack, was there already, or is now before a person as a proposal; --drop where nothing follows from it. An author takes back a note of their own with --drop.",
+        ].join("\n\n"),
+        limits: [
+          `a note: 1 to ${MAX_PACK_NOTE_LENGTH} characters; what became of it: 1 to ${MAX_PACK_NOTE_OUTCOME_LENGTH}; open notes of one member: ${MAX_PACK_NOTES_OPEN_BY_ONE}`,
+        ],
+        refusals: [
+          "note.too_many: you have as many notes open as one may; whoever keeps the skills closes some first",
+          "note.not_found: no note has that id, or it is another member's and you do not keep the skills",
+          "note.closed: the note was closed already",
+          "project.not_found: the project the command names is not there for you",
+        ],
+        skill: {
+          name: "keeping-the-pack",
+          says: "What whoever keeps the skills does with the notes",
+        },
+      },
+    },
   },
   rules: {
     usage:
@@ -1347,7 +1415,7 @@ export const COMMAND_GROUPS: readonly {
     rows: [
       {
         commands: ["skills", "skill"],
-        says: "the project's pack, searched or listed; one skill loaded",
+        says: "the project's pack, searched or listed; one skill loaded, or noted",
       },
       {
         commands: ["docs", "doc"],

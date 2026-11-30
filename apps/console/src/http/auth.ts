@@ -29,6 +29,7 @@ import type { Database } from "../db/client.js";
 import { countWaitingDecisionsFor } from "../db/queries/decisions.js";
 import { countUnreadNotifications } from "../db/queries/notifications.js";
 import {
+  findPerson,
   homeOf,
   languageOf,
   type PersonRecord,
@@ -427,6 +428,17 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
       }
     }
     const found = await workspace();
+    // Whoever keeps the skills (ADR-0177) is a member who is in: a person or an agent account.
+    const keeperId = parsed.data.packKeeperId;
+    if (typeof keeperId === "string") {
+      const keeper = await findPerson(database, found.id, keeperId);
+      if (keeper === undefined || keeper.status !== "active") {
+        return c.json(
+          errorBody("workspace.keeper_not_found", "packKeeperId: no member who is in has that id."),
+          400,
+        );
+      }
+    }
     const settings = await updateWorkspaceSettings(database, {
       workspaceId: found.id,
       actor:

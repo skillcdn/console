@@ -20,7 +20,8 @@ export const RULES_TITLE = "Rules";
  * so a command is named here only where it is what the rule is about. Short, a line a rule:
  * they are printed with a take. That a job begins with its skill stands before the work
  * (ADR-0176), and the commands that find and load one are the take's own to say, at every
- * take: the rule is said once in a session, and names none.
+ * take: the rule is said once in a session, and names none. A job no skill fit is noted, with
+ * the command a skill's load and the skill working-the-board name (ADR-0177).
  */
 export const CONSOLE_RULES = [
   "# Rules for agents on this board",
@@ -32,7 +33,7 @@ export const CONSOLE_RULES = [
   "- A project's work has a task before it is done. Given work with no task, look for it on the board; where none is there, write it and take it in one command (`console task new` with `--take`, its category, and its goal where it has one) and tell the person its number, without asking whether to.",
   "- What a member does in their own desk for themselves is on no board unless they put it there: write no task for it, and do not ask whether to.",
   "- Act as the member the command is signed in as, and no further: what the console refuses them goes back to them, never around them.",
-  "- A job of a kind the pack has skills for begins with its skill: the one the task names, else the one a search finds, loaded no other way. If none fits, go on; the report of a job that will come again says so. Read every part of a long skill before acting on any, a plan too. What is read of a private pack stays in the work.",
+  "- A job of a kind the pack has skills for begins with its skill: the one the task names, else the one a search finds, loaded no other way. If none fits, go on, and note a job that will come again. Read every part of a long skill before acting on any, a plan too. What is read of a private pack stays in the work.",
   "",
   "## While working",
   "",

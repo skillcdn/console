@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person. Nothing else; the command needs no key of its own and the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.48"
+  version: "1.49"
 skillcdn:
   translations:
     ko:
@@ -99,7 +99,7 @@ What was learned and will be needed again (how a thing is set up, why a choice w
 
 ### Phase 7: Finish
 
-The last report says where the result is, with the check that ran and its result, or that a check did not run. Then `console finish --summary "<what was done, and what is left>"`; or `console fail --summary "<why, and what is left>"` when it could not be done. Either way the task goes up for review, where a person reads how the run ended; the verdict is theirs ("A review", above). A run is never left open but for a decision it waits on, and the closing message in chat then says so, with the decision's id.
+The last report says where the result is, with the check that ran and its result, or that a check did not run. Where the work was done with a skill of the pack and the run showed the skill wrong or lacking, a note says so for whoever keeps the pack, before the finish: `console skill note <path> "<what the run showed>"` ([the-pack.md](references/the-pack.md)). Then `console finish --summary "<what was done, and what is left>"`; or `console fail --summary "<why, and what is left>"` when it could not be done. Either way the task goes up for review, where a person reads how the run ended; the verdict is theirs ("A review", above). A run is never left open but for a decision it waits on, and the closing message in chat then says so, with the decision's id.
 
 ## Verdicts
 

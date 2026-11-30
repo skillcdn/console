@@ -49,10 +49,14 @@ import {
   MAX_DECIDERS,
   MAX_OPTIONS,
   MAX_OWN_WAKE_DAYS,
+  MAX_PACK_NOTE_LENGTH,
+  MAX_PACK_NOTE_OUTCOME_LENGTH,
+  MAX_PACK_NOTES_PAGE_LIMIT,
   MAX_RUNNER_LINE_LENGTH,
   MAX_SIGNALS_PAGE_LIMIT,
   MIN_OPTIONS,
   OWN_WAKE_KEY,
+  PACK_NOTES_PAGE_LIMIT,
 } from "../limits.js";
 import {
   MAX_NOTIFICATIONS_PAGE,
@@ -98,6 +102,7 @@ import {
   type RestSignal,
   type RestTask,
   type RestTaskPatch,
+  type RestWorkspace,
 } from "../schemas.js";
 import { agentLoginOf, deskRemoteOf } from "../services.js";
 import { setupGuideOf, setupGuideText, setupSentenceOf } from "../setup-guide.js";
@@ -173,6 +178,9 @@ import {
   formatNotifications,
   formatOptions,
   formatOwnWakeLine,
+  formatPackNoteClosed,
+  formatPackNoteLeft,
+  formatPackNotes,
   formatPersonLine,
   formatPersonWork,
   formatPlugin,
@@ -2347,8 +2355,118 @@ function answerPack(
   );
 }
 
+/** What `console skills --notes` takes beside what a read of the pack takes. */
+const SKILLS_NOTES_OPTIONS: OptionSpec = {
+  notes: { type: "boolean" },
+  all: { type: "boolean" },
+  mine: { type: "boolean" },
+  offset: { type: "string" },
+};
+const SKILLS_NOTES_USAGE =
+  "console skills --notes [<folder|path>] [--all] [--mine] [--limit <n>] [--offset <n>]";
+
+/** How a keeper closes a note, and how an author takes one back: said under a list of them. */
+const NOTE_CLOSING =
+  'Close one with what became of it: console skill note <id> --done "<what changed, and where>", or --drop "<why nothing was>".';
+const NOTE_TAKING_BACK =
+  'These are your own; whoever keeps the skills reads everyone\'s. Take one back: console skill note <id> --drop "<why>".';
+
+/**
+ * The notes on the pack (ADR-0177), as the asker reads them: everyone's for whoever keeps the
+ * skills and for an administrator, their own for anyone else. To whoever keeps them, the list
+ * ends with how one is closed and where a keeper's work is written, the skill keeping-the-pack
+ * with its place on this machine: a keeper woken for a round reads it from here, and nobody
+ * else pays for a word of it.
+ */
+async function listNotes(
+  io: CliIo,
+  session: Session,
+  values: Values,
+  positionals: readonly string[],
+): Promise<number> {
+  if (positionals.length > 1) {
+    throw misuse(`Say one folder or path: ${SKILLS_NOTES_USAGE}`);
+  }
+  if (
+    ["search", "path", "cursor", "heading", "format", "grep", "out"].some(
+      (name) => text(values, name) !== undefined,
+    ) ||
+    ["rows", "code", "kinds"].some((name) => on(values, name))
+  ) {
+    throw misuse(
+      `--notes lists the notes on the pack, and reads nothing of it: ${SKILLS_NOTES_USAGE}`,
+    );
+  }
+  const limit = numberOf(text(values, "limit"), "limit", 1, MAX_PACK_NOTES_PAGE_LIMIT);
+  const offset = numberOf(text(values, "offset"), "offset", 0, 1_000_000);
+  const all = on(values, "all");
+  const page = { limit: limit ?? PACK_NOTES_PAGE_LIMIT, offset: offset ?? 0, all };
+  const found = await session.client.packNotes({
+    state: all ? "all" : "open",
+    mine: on(values, "mine"),
+    path: positionals[0] === undefined ? undefined : notePathOf(positionals[0]),
+    limit: page.limit,
+    offset: page.offset,
+  });
+  const closing = found.everyones
+    ? [
+        NOTE_CLOSING,
+        `What whoever keeps the skills changes alone, what waits for a person and what a round may spend is the skill keeping-the-pack, shipped with this command${io.skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `: ${ownSkillPath(io.skillsDir, "keeping-the-pack")}`}`,
+      ]
+    : found.items.length === 0
+      ? []
+      : [NOTE_TAKING_BACK];
+  answer(io, session, found, () => formatPackNotes(found, page, closing));
+  return EXIT.ok;
+}
+
+/** A whole number a flag names, within its bounds; nothing where the flag was not given. */
+function numberOf(
+  given: string | undefined,
+  name: string,
+  least: number,
+  most: number,
+): number | undefined {
+  if (given === undefined) {
+    return undefined;
+  }
+  const value = Number(given);
+  if (!/^\d+$/.test(given) || value < least || value > most) {
+    throw misuse(`--${name} is a whole number from ${least} to ${most}: ${given}`);
+  }
+  return value;
+}
+
+/**
+ * A path of the pack as a note names it: from the root, with no slash at either end, and a
+ * skill by its folder, which is what a skill is called, whether its `SKILL.md` or its folder
+ * was said. A URI the pack names a skill by is its path.
+ */
+function notePathOf(given: string): string {
+  const named = skillPathIn(given, null);
+  if ("error" in named) {
+    throw misuse(named.error);
+  }
+  const path = (given.startsWith("skill://") ? named.path : given)
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/(?:^|\/)SKILL\.md$/, "");
+  if (path.length === 0 || path === ".") {
+    throw misuse(
+      'Say which skill or page the note is on, by its path in the pack; for a job no skill fit: console skill note --none "<the job, and the words searched>"',
+    );
+  }
+  return path;
+}
+
 const skills: Command = async (args, io) => {
-  const { values, positionals } = parse(args, SKILLS_OPTIONS);
+  const { values, positionals } = parse(args, { ...SKILLS_OPTIONS, ...SKILLS_NOTES_OPTIONS });
+  if (on(values, "notes")) {
+    return listNotes(io, await open(io, values), values, positionals);
+  }
+  if (on(values, "all") || on(values, "mine") || text(values, "offset") !== undefined) {
+    throw misuse(`--all, --mine and --offset go with --notes: ${SKILLS_NOTES_USAGE}`);
+  }
   const session = await open(io, values);
   const { reader, owner } = await packNamed(session);
   return readSkills(io, session, reader, values, positionals, {
@@ -2444,6 +2562,13 @@ async function readSkill(
   // the cursor. A part says how many pages of the skill follow it and ends with the command
   // that reads the next, asked as this one was, and the last says that it is the last: the
   // words are the skillcdn command's own (SkillCDN 0.6.2), and only the line is made here.
+  // What a load of the project's or the organization's pack ends with (ADR-0177): the command
+  // that leaves a note on this skill, with its folder in it, read by whoever is about to use
+  // the skill and nobody else. A plugin's pack is its package's, and takes no note here.
+  const noting =
+    command === "console skill" && !session.json
+      ? noteLineFor(skillFolderOf(wanted.path), again)
+      : undefined;
   const loaded = await readThrough(
     io,
     session,
@@ -2451,6 +2576,7 @@ async function readSkill(
     pack,
     { read: "skill", path: wanted.path, cursor },
     {
+      beside: [noting],
       words: toolWords,
       // Spelled so that bash and PowerShell run it as it is; where a word has no such spelling,
       // the command that was run is run again, with the cursor, and the line says why.
@@ -2465,11 +2591,109 @@ async function readSkill(
         `${command}s with this skill's folder, quoted for your shell. ${NO_LINE_TO_RUN}`,
     },
   );
-  say(jsonOfRead(session, pack, loaded), () => loaded.text);
+  // After the last part alone: a part that is not the last ends with the command for the next.
+  say(jsonOfRead(session, pack, loaded), () =>
+    noting === undefined || loaded.next !== undefined
+      ? loaded.text
+      : `${loaded.text.replace(/\n+$/, "")}\n${noting}`,
+  );
+  return EXIT.ok;
+}
+
+/** A skill's folder, which is what a skill is called, from the path of its `SKILL.md`. */
+const skillFolderOf = (path: string): string => path.replace(/(?:^|\/)SKILL\.md$/, "") || ".";
+
+/**
+ * The line a skill's load ends with: where a run shows the skill wrong or lacking, the command
+ * that says so to whoever keeps the pack, asked as this load was. The words are a placeholder,
+ * so the line is printed whole only where the folder has a spelling both shells take.
+ */
+function noteLineFor(folder: string, again: readonly string[]): string {
+  const line = commandLine("console skill note", [folder]);
+  const where = commandLine("", again)?.trim() ?? "";
+  return `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: ${line ?? "console skill note <this skill's folder>"} "<what the run showed>"${where.length === 0 ? "" : ` ${where}`}`;
+}
+
+const SKILL_NOTE_USAGE =
+  'console skill note <path> "<what a run showed>"  |  console skill note --none "<the job, and the words searched>"  |  console skill note <id> --done "<what changed>"  |  console skill note <id> --drop "<why nothing was>"';
+const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What a note says, given as a word or, as `-`, on standard input: something, after its edges are trimmed. */
+async function noteWords(io: CliIo, given: string): Promise<string> {
+  const words = (given === "-" ? await io.readStdin() : given).trim();
+  if (words.length === 0) {
+    throw misuse(`A note says something: ${SKILL_NOTE_USAGE}`);
+  }
+  if (words.length > MAX_PACK_NOTE_LENGTH) {
+    throw misuse(
+      `A note is at most ${MAX_PACK_NOTE_LENGTH} characters, and this is ${words.length}: say what the run showed in a few sentences, as behavior, without the run's own material.`,
+    );
+  }
+  return words;
+}
+
+/**
+ * A note on the pack (ADR-0177): left on a skill or a page of it, or with `--none` for a job no
+ * skill fit, by anyone who works through the console; and closed, by its id, with what became
+ * of it, by whoever keeps the skills, or taken back by its author. It is left on the pack the
+ * command reads: the project's where one is named, else the organization's.
+ */
+async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
+  const { values, positionals } = parse(args, {
+    none: { type: "boolean" },
+    done: { type: "string" },
+    drop: { type: "string" },
+  });
+  const done = text(values, "done");
+  const drop = text(values, "drop");
+  const none = on(values, "none");
+  if (done !== undefined || drop !== undefined) {
+    if ((done !== undefined && drop !== undefined) || none) {
+      throw misuse(`Say one of --done and --drop, with the note's id: ${SKILL_NOTE_USAGE}`);
+    }
+    const id = theOne(
+      positionals,
+      `Say which note, by its id as console skills --notes lists it: ${SKILL_NOTE_USAGE}`,
+    );
+    if (!NOTE_ID.test(id)) {
+      throw misuse(
+        `Not a note's id: ${id}. console skills --notes lists the notes with their ids.`,
+      );
+    }
+    const outcome = (done ?? drop ?? "").trim();
+    if (outcome.length === 0 || outcome.length > MAX_PACK_NOTE_OUTCOME_LENGTH) {
+      throw misuse(
+        `Say what became of the note, in up to ${MAX_PACK_NOTE_OUTCOME_LENGTH} characters: ${SKILL_NOTE_USAGE}`,
+      );
+    }
+    const session = await open(io, values);
+    const closed = await session.client.closePackNote(id, {
+      state: done === undefined ? "dropped" : "done",
+      outcome,
+    });
+    answer(io, session, closed, () => formatPackNoteClosed(closed));
+    return EXIT.ok;
+  }
+  const [path, words] = none
+    ? [undefined, theOne(positionals, `Say the job no skill fit: ${SKILL_NOTE_USAGE}`)]
+    : theTwo(positionals, `Say what the note is on, and what it says: ${SKILL_NOTE_USAGE}`);
+  const body = await noteWords(io, words);
+  const on_ = path === undefined ? undefined : notePathOf(path);
+  const session = await open(io, values);
+  const project = await session.projectKey();
+  const left = await session.client.leavePackNote({
+    ...(on_ === undefined ? {} : { path: on_ }),
+    body,
+    ...(project === undefined ? {} : { project }),
+  });
+  answer(io, session, left, () => formatPackNoteLeft(left));
   return EXIT.ok;
 }
 
 const skill: Command = async (args, io) => {
+  if (args[0] === "note") {
+    return skillNote(args.slice(1), io);
+  }
   const { values, positionals } = parse(args, SKILL_OPTIONS);
   const session = await open(io, values);
   const { reader, owner } = await packNamed(session);
@@ -7237,7 +7461,23 @@ function serviceOf(word: string): {
   }
   return { role: role as ServiceRole, service };
 }
-const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove`;
+const PACK_KEEPER_USAGE =
+  "console workspace pack-keeper <login|none> [--round <HH:MM|none>]  |  console workspace pack-keeper --round <HH:MM|none>";
+const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove  |  ${PACK_KEEPER_USAGE}`;
+
+/**
+ * What the member who keeps the organization's skills is called (ADR-0177), for the line that
+ * says who does: looked up among the people the asker sees, and nothing where the workspace
+ * names nobody, or somebody the asker does not see.
+ */
+async function keeperOf(session: Session, workspace: RestWorkspace): Promise<string | undefined> {
+  const id = workspace.skills.keeperId;
+  if (typeof id !== "string") {
+    return undefined;
+  }
+  const keeper = (await session.client.people()).items.find((one) => one.id === id);
+  return keeper === undefined ? undefined : calledOf(keeper);
+}
 
 const workspace: Command = async (args, io) => {
   const [verb, ...rest] = args;
@@ -7246,7 +7486,41 @@ const workspace: Command = async (args, io) => {
     const session = await open(io, values);
     const me = await session.client.me();
     await rememberZone(io, session, me.workspace.timeZone ?? undefined);
-    answer(io, session, me.workspace, () => formatWorkspace(me.workspace));
+    const keeper = session.json ? undefined : await keeperOf(session, me.workspace);
+    answer(io, session, me.workspace, () => formatWorkspace(me.workspace, keeper));
+    return EXIT.ok;
+  }
+  if (verb === "pack-keeper") {
+    // Who keeps the organization's skills, and the hour of their round (ADR-0177): an
+    // administrator's to say, as the workspace's other settings are.
+    const { values, positionals } = parse(rest, { round: { type: "string" } });
+    const round = text(values, "round");
+    if (positionals.length > 1 || (positionals.length === 0 && round === undefined)) {
+      throw misuse(
+        `Say who keeps the organization's skills, or the hour of their round: ${PACK_KEEPER_USAGE}`,
+      );
+    }
+    if (
+      round !== undefined &&
+      round !== "none" &&
+      !/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(round)
+    ) {
+      throw misuse(`Not an hour of the day: ${round}. Say --round <HH:MM>, as 03:00, or none.`);
+    }
+    const session = await open(io, values);
+    const [login] = positionals;
+    const keeperId =
+      login === undefined
+        ? undefined
+        : login === "none"
+          ? null
+          : (await personOf(session, login)).id;
+    const changed = await session.client.updateWorkspace({
+      ...(keeperId === undefined ? {} : { packKeeperId: keeperId }),
+      ...(round === undefined ? {} : { packRoundAt: round === "none" ? null : round }),
+    });
+    const keeper = session.json ? undefined : await keeperOf(session, changed);
+    answer(io, session, changed, () => formatWorkspace(changed, keeper));
     return EXIT.ok;
   }
   if (verb === "edit") {

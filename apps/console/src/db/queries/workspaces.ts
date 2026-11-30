@@ -1,4 +1,4 @@
-import type { PeopleVisibility, WeekStart } from "@skillcdn/console/api";
+import { DEFAULT_PACK_ROUND, type PeopleVisibility, type WeekStart } from "@skillcdn/console/api";
 import { eq, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { workspaces } from "../schema.js";
@@ -39,6 +39,12 @@ export interface WorkspaceSettings {
   readonly domain: string | null;
   /** The services its agents work with, by role: a kind and a few short parameters each. */
   readonly services: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * Who keeps the organization's skills (ADR-0177), by their id, null for nobody; and the hour
+   * of the keeper's round, `HH:MM` in the workspace's time zone, null for no round.
+   */
+  readonly packKeeperId: string | null;
+  readonly packRoundAt: string | null;
 }
 
 /** What a workspace is set to until an administrator says otherwise. */
@@ -51,6 +57,8 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   handle: null,
   domain: null,
   services: {},
+  packKeeperId: null,
+  packRoundAt: DEFAULT_PACK_ROUND,
 };
 
 /** The settings an administrator changes on the form; the token has routes of its own. */
@@ -61,6 +69,8 @@ const PATCHABLE = [
   "language",
   "handle",
   "domain",
+  "packKeeperId",
+  "packRoundAt",
 ] as const;
 export type WorkspaceSettingsPatch = Partial<
   Pick<WorkspaceSettings, (typeof PATCHABLE)[number]>
@@ -80,6 +90,8 @@ const settingsColumns = {
   handle: workspaces.handle,
   domain: workspaces.domain,
   services: workspaces.services,
+  packKeeperId: workspaces.packKeeperId,
+  packRoundAt: workspaces.packRoundAt,
 };
 
 /** The same parameters under the same names, whatever order they were written in. */
@@ -257,6 +269,8 @@ export async function updateWorkspaceSettings(
       packTokenSetAt: current.packTokenSetAt,
       handle: patch.handle === undefined ? current.handle : patch.handle,
       domain: patch.domain === undefined ? current.domain : patch.domain,
+      packKeeperId: patch.packKeeperId === undefined ? current.packKeeperId : patch.packKeeperId,
+      packRoundAt: patch.packRoundAt === undefined ? current.packRoundAt : patch.packRoundAt,
       services: (() => {
         const services: Record<string, Readonly<Record<string, string>>> = { ...current.services };
         for (const [role, service] of Object.entries(patch.services ?? {})) {
@@ -291,6 +305,8 @@ export async function updateWorkspaceSettings(
         handle: next.handle,
         domain: next.domain,
         services: { ...next.services },
+        packKeeperId: next.packKeeperId,
+        packRoundAt: next.packRoundAt,
         updatedAt: now,
       })
       .where(eq(workspaces.id, workspaceId));

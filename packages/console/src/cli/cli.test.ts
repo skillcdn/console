@@ -9016,8 +9016,16 @@ const endsWithNext = (printed: string, line: string): boolean =>
   printed.includes("This part ends before the skill does: ") &&
   printed.endsWith(`until a part says the skill is complete:\n${line}\n`);
 
-/** What the last part of a skill read in parts ends with, in the same command's words. */
+/** What the last part of a skill read in parts says at its end, in the same command's words. */
 const LAST_PART = "Skill context is complete: this was its last part.\n";
+
+/**
+ * What the console prints after the last part of a skill of the project's pack, and after one
+ * that came whole (ADR-0177): the command that leaves a note on it, with the skill's folder and
+ * where the pack is read, as the load was asked.
+ */
+const noteLine = (folder: string, where = ""): string =>
+  `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: console skill note ${folder} "<what the run showed>"${where}\n`;
 
 describe("the pack of the project, through the console (ADR-0028)", () => {
   const AT = {
@@ -9111,6 +9119,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(out).toContain("- tests");
     expect(out).not.toContain("Skill context is incomplete");
     expect(out).toContain("review/guide.md (available)");
+    // A skill that came whole ends with the command that leaves a note on it, by its folder.
+    expect(out.endsWith(`\n${noteLine("review")}`)).toBe(true);
     expect(calls.map((call) => call.key)).toEqual([
       `GET ${IN}/skills`,
       `GET ${IN}/skills/one?path=review%2FSKILL.md`,
@@ -10171,7 +10181,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // The last part says that it is: the end is said, and not only what is missing.
     const last = await part("five");
     expect(last).toContain("e".repeat(12_000));
-    expect(last.endsWith(`\n\n${LAST_PART}`)).toBe(true);
+    expect(last.endsWith(`\n\n${LAST_PART}${noteLine("review")}`)).toBe(true);
     expect(last).not.toContain("This part ends before");
     expect(last).not.toContain("more page");
     // The words are said once, by the library: the console's own sentence after them is gone.
@@ -10243,7 +10253,9 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(second.out()).not.toContain("aaa");
     expect(second.out()).not.toContain("This part ends before");
     expect(second.out()).not.toContain("Skill context is incomplete");
-    expect(second.out().endsWith(LAST_PART)).toBe(true);
+    expect(second.out().endsWith(`${LAST_PART}${noteLine("review")}`)).toBe(true);
+    // A part that is not the last ends with the command for the next, and names no note.
+    expect(part).not.toContain("console skill note");
     // The next part is asked as this one was: the project, the console and the account as given.
     const given = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skill", "review/SKILL.md", "--project", "web"], given.io)).toBe(EXIT.ok);
@@ -10262,6 +10274,18 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `${"a".repeat(12_000)}\n${"b".repeat(12_000)}\n${"c".repeat(12_000)}\n`,
     );
     expect(whole.read.skill.complete).toBe(true);
+    expect(json.out()).not.toContain("console skill note");
+    // The note is left as the skill was loaded: where the pack is read goes with its command.
+    const lastGiven = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(
+        ["skill", "review/SKILL.md", "--cursor", "three", "--project", "web"],
+        lastGiven.io,
+      ),
+    ).toBe(EXIT.ok);
+    expect(lastGiven.out().endsWith(`${LAST_PART}${noteLine("review", " --project web")}`)).toBe(
+      true,
+    );
     // A cursor goes with a skill; a file reads on from an offset.
     const mixed = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skill", "--file", "review/guide.md", "--cursor", "two"], mixed.io)).toBe(
@@ -10317,6 +10341,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       EXIT.ok,
     );
     expect(rest.out()).toContain("c".repeat(12_000));
+    // A plugin's pack is its package's: nobody of the organization keeps it, and no note is named.
+    expect(rest.out().endsWith(LAST_PART)).toBe(true);
     const missing = harness({ fetch: plugin.fetch, env: SIGNED_IN });
     expect(await runCli(["plugin", "hello", "skill", "nothing"], missing.io)).toBe(EXIT.failed);
     expect(missing.err()).toBe(
@@ -12107,5 +12133,298 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     });
     expect(await runCli(["rules"], w.io)).toBe(EXIT.ok);
     expect(w.out()).not.toContain("## Plugins");
+  });
+});
+
+describe("the notes on the pack, and who keeps it (ADR-0177)", () => {
+  const MIRA = {
+    ...PERSON,
+    id: "0199c4d8-0000-7000-8000-0000000000a1",
+    login: "acme-mira",
+    kind: "agent",
+    handle: "mira",
+  };
+  const NOTE = {
+    id: "0199c4d8-0000-7000-8000-0000000000b1",
+    pack: "/gh/acme/skills",
+    path: "review",
+    body: "Its second step names a flag the tool no longer has.\nThe run guessed the new one.",
+    state: "open",
+    by: PERSON,
+    agent: "Claude Code on laptop",
+    project: "web",
+    at: WHEN,
+    outcome: null,
+    closedBy: null,
+    closedAgent: null,
+    closedAt: null,
+  };
+  const GAP = {
+    ...NOTE,
+    id: "0199c4d8-0000-7000-8000-0000000000b2",
+    path: null,
+    body: 'A press release for a launch; searched "press release launch".',
+    agent: null,
+    project: null,
+  };
+  const SKILLS_DIR = "/usr/lib/node_modules/@skillcdn/console/skills/";
+
+  it("leaves a note on a skill, by its folder, from the project the command works in", async () => {
+    const { fetch, calls } = fakeConsole({
+      "POST /api/v1/pack-notes": [
+        { status: 201, body: { note: NOTE, keeper: MIRA } },
+        { status: 201, body: { note: GAP, keeper: null } },
+      ],
+    });
+    const left = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(
+        [
+          "skill",
+          "note",
+          "./review/SKILL.md",
+          "  Its second step names a flag the tool no longer has. ",
+        ],
+        left.io,
+      ),
+    ).toBe(EXIT.ok);
+    expect(calls[0]?.body).toEqual({
+      path: "review",
+      body: "Its second step names a flag the tool no longer has.",
+      project: "web",
+    });
+    expect(left.out()).toBe(
+      `Noted on review (note ${NOTE.id}), for @mira, who keeps the organization's skills.\n`,
+    );
+    // A job no skill fit, read from standard input, where no project is named; and nobody keeps the skills.
+    const gap = harness({
+      fetch,
+      env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
+      readStdin: async () => `${GAP.body}\n`,
+    });
+    expect(await runCli(["skill", "note", "--none", "-"], gap.io)).toBe(EXIT.ok);
+    expect(calls[1]?.body).toEqual({ body: GAP.body });
+    expect(gap.out()).toContain(`Noted that no skill fit (note ${GAP.id}). Nobody keeps`);
+    expect(gap.out()).toContain("where you report this work, say that a note waits");
+  });
+
+  it("refuses a note that says nothing, too much, or names nothing, and sends none", async () => {
+    const { fetch, calls } = fakeConsole({});
+    for (const words of [
+      ["skill", "note"],
+      ["skill", "note", "review"],
+      ["skill", "note", "review", "   "],
+      ["skill", "note", "review", "x".repeat(1201)],
+      ["skill", "note", "/", "fine"],
+      ["skill", "note", "--none"],
+      ["skill", "note", "--none", "review", "fine"],
+      ["skill", "note", "not-an-id", "--done", "fine"],
+      ["skill", "note", NOTE.id, "--done", "fine", "--drop", "fine"],
+      ["skill", "note", NOTE.id, "--done", " "],
+      ["skill", "note", "--done", "fine"],
+    ]) {
+      const refused = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      expect(refused.err(), words.join(" ")).toContain("console help skill note");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("closes a note with what became of it, and says the console's refusal", async () => {
+    const { fetch, calls } = fakeConsole({
+      [`POST /api/v1/pack-notes/${NOTE.id}/close`]: [
+        {
+          body: {
+            ...NOTE,
+            state: "done",
+            outcome: "The step names the flag by how the tool lists it, version 1.3.",
+            closedBy: MIRA,
+            closedAt: WHEN,
+          },
+        },
+        {
+          status: 409,
+          body: { error: { code: "note.closed", message: "the note is closed already" } },
+        },
+      ],
+    });
+    const done = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(
+        [
+          "skill",
+          "note",
+          NOTE.id,
+          "--done",
+          "The step names the flag by how the tool lists it, version 1.3.",
+        ],
+        done.io,
+      ),
+    ).toBe(EXIT.ok);
+    expect(calls[0]?.body).toEqual({
+      state: "done",
+      outcome: "The step names the flag by how the tool lists it, version 1.3.",
+    });
+    expect(done.out()).toBe(
+      `Note ${NOTE.id} is done: The step names the flag by how the tool lists it, version 1.3.\n`,
+    );
+    const again = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skill", "note", NOTE.id, "--drop", "Fits one run."], again.io)).toBe(
+      EXIT.failed,
+    );
+    expect(calls[1]?.body).toEqual({ state: "dropped", outcome: "Fits one run." });
+    expect(again.err()).toContain("note.closed");
+  });
+
+  it("lists everyone's notes to whoever keeps the skills, under each skill, with what a keeper reads next", async () => {
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/pack-notes?state=open&limit=50&offset=0": {
+        body: { items: [GAP, NOTE], open: 2, everyones: true, keeper: MIRA, roundAt: "03:00" },
+      },
+      "GET /api/v1/pack-notes?state=all&mine=true&path=review&limit=2&offset=4": {
+        body: {
+          items: [{ ...NOTE, state: "dropped", outcome: "Read it again: it says so." }, NOTE],
+          open: 1,
+          everyones: false,
+          keeper: null,
+          roundAt: null,
+        },
+      },
+      "GET /api/v1/pack-notes?state=open&mine=true&limit=50&offset=0": {
+        body: { items: [], open: 0, everyones: false, keeper: MIRA, roundAt: "03:00" },
+      },
+    });
+    const kept = harness({ fetch, env: SIGNED_IN, skillsDir: SKILLS_DIR });
+    expect(await runCli(["skills", "--notes"], kept.io)).toBe(EXIT.ok);
+    expect(kept.out()).toBe(
+      [
+        "Notes on the skills, everyone's: 2 open; kept by @mira.",
+        "review  (1)",
+        `  ${NOTE.id}  2026-10-09  alice through Claude Code on laptop, from web`,
+        "    Its second step names a flag the tool no longer has.",
+        "    The run guessed the new one.",
+        "No skill fit  (1)",
+        `  ${GAP.id}  2026-10-09  alice`,
+        `    ${GAP.body}`,
+        'Close one with what became of it: console skill note <id> --done "<what changed, and where>", or --drop "<why nothing was>".',
+        `What whoever keeps the skills changes alone, what waits for a person and what a round may spend is the skill keeping-the-pack, shipped with this command: ${SKILLS_DIR}keeping-the-pack/SKILL.md`,
+        "",
+      ].join("\n"),
+    );
+    // Anyone else reads their own: with the closed ones, under a path, a page at a time.
+    const own = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(
+        [
+          "skills",
+          "--notes",
+          "review/SKILL.md",
+          "--all",
+          "--mine",
+          "--limit",
+          "2",
+          "--offset",
+          "4",
+        ],
+        own.io,
+      ),
+    ).toBe(EXIT.ok);
+    expect(own.out()).toContain(
+      "Notes on the skills, your own: 1 open; nobody keeps the organization's skills, so they wait for the administrators.",
+    );
+    expect(own.out()).toContain("from web  dropped\n");
+    expect(own.out()).toContain("    -> Read it again: it says so.\n");
+    expect(own.out()).toContain("Take one back: console skill note <id> --drop");
+    expect(own.out().endsWith("... more: --offset 6\n")).toBe(true);
+    expect(own.out()).not.toContain("keeping-the-pack");
+    const none = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--notes", "--mine"], none.io)).toBe(EXIT.ok);
+    expect(none.out()).toBe(
+      "Notes on the skills, your own: 0 open; kept by @mira.\nNone is open here.\n",
+    );
+    // It reads nothing of the pack, and takes no flag of a read.
+    expect(calls.every((call) => call.key.startsWith("GET /api/v1/pack-notes"))).toBe(true);
+    for (const words of [
+      ["skills", "--notes", "--search", "review"],
+      ["skills", "--notes", "--kinds"],
+      ["skills", "--notes", "a", "b"],
+      ["skills", "--notes", "--limit", "0"],
+      ["skills", "--all"],
+      ["skills", "--offset", "3"],
+    ]) {
+      const refused = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      expect(refused.err(), words.join(" ")).toMatch(/--notes|console help skills notes/);
+    }
+  });
+
+  it("says who keeps the organization's skills, and lets an administrator name them and the hour of their round", async () => {
+    const kept = {
+      ...ME.workspace,
+      skills: { ...ME.workspace.skills, keeperId: MIRA.id, roundAt: "03:00" },
+    };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": [
+        {
+          body: {
+            ...ME,
+            workspace: {
+              ...ME.workspace,
+              skills: { ...ME.workspace.skills, keeperId: null, roundAt: "03:00" },
+            },
+          },
+        },
+        { body: ME },
+      ],
+      "GET /api/v1/people": { body: { items: [PERSON, MIRA], listed: [], organization: null } },
+      "GET /api/v1/people?login=%40mira": {
+        body: { items: [MIRA], listed: [], organization: null },
+      },
+      "PATCH /api/v1/workspace": [
+        { body: kept },
+        { body: { ...kept, skills: { ...kept.skills, roundAt: null } } },
+        { body: { ...kept, skills: { ...kept.skills, keeperId: null } } },
+      ],
+    });
+    const nobody = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["workspace"], nobody.io)).toBe(EXIT.ok);
+    expect(nobody.out()).toContain(
+      "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <login> names a keeper)",
+    );
+    // A console of before answers nothing of it, and the line is left out.
+    const before = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["workspace"], before.io)).toBe(EXIT.ok);
+    expect(before.out()).not.toContain("skills kept by");
+    const named = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["workspace", "pack-keeper", "@mira", "--round", "03:00"], named.io)).toBe(
+      EXIT.ok,
+    );
+    expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
+      packKeeperId: MIRA.id,
+      packRoundAt: "03:00",
+    });
+    expect(named.out()).toContain(
+      "skills kept by: @mira  (the notes on the skills wait for them: console skills --notes; an agent account that keeps them is woken for its round at 03:00, where a note is new)",
+    );
+    const noRound = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["workspace", "pack-keeper", "--round", "none"], noRound.io)).toBe(EXIT.ok);
+    expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
+      packRoundAt: null,
+    });
+    expect(noRound.out()).toContain("no round is kept");
+    const none = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["workspace", "pack-keeper", "none"], none.io)).toBe(EXIT.ok);
+    expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
+      packKeeperId: null,
+    });
+    for (const words of [
+      ["workspace", "pack-keeper"],
+      ["workspace", "pack-keeper", "mira", "bob"],
+      ["workspace", "pack-keeper", "--round", "3am"],
+      ["workspace", "pack-keeper", "--round", "24:00"],
+    ]) {
+      const refused = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+    }
   });
 });

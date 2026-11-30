@@ -275,6 +275,15 @@ export function configuresWorkspace(person: PersonRecord): boolean {
 }
 
 /**
+ * Whether `person` keeps the organization's skills (ADR-0177): reads every note on the pack and
+ * closes any. The member the workspace names for it, a person or an agent account, and an
+ * administrator, who stands in where it names nobody or the keeper is away.
+ */
+export function keepsPack(person: PersonRecord, keeperId: string | null | undefined): boolean {
+  return administers(person) || (typeof keeperId === "string" && keeperId === person.id);
+}
+
+/**
  * Whether `person` configures the plugins (ADR-0049): enables and disables them, consents to
  * what they ask, binds their board, sets their settings and secrets, grants their roles. An
  * administrator's, and nobody else's; a plugin's roles themselves are decided from its grants.
