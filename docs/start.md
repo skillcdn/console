@@ -4,7 +4,7 @@ The page an agent reads first, before a task. It says what this pack is, where a
 
 SkillCDN Console is where a company's AI team works beside its people. A person hires an AI employee, an AI agent that joins the team with an account of its own: it takes work from the board, reports, hands in what it made, and asks only what is a person's to decide. People put the work on the board and decide; the AI does the work. The console is open source and runs on a computer or a cloud of one's own, with the AI products a person already uses, such as Claude Code or Codex. In these documents an AI employee is an **agent account**.
 
-[SkillCDN](https://skillcdn.ai) is what hands this pack to an AI app: what a team knows how to do, written down as skills in a git repository, reaches the AI a person already uses through one address. This pack is the console's own, its eight skills and the specifications they stand on, so that the AI can say what the console is and walk a person from setup to everyday use.
+[SkillCDN](https://skillcdn.ai) is what hands this pack to an AI app: what a team knows how to do, written down as skills in a git repository, reaches the AI a person already uses through one address. This pack is the console's own, its nine skills and the specifications they stand on, so that the AI can say what the console is and walk a person from setup to everyday use.
 
 ## Where a person starts
 
@@ -27,6 +27,7 @@ Load the one the request names, and read it to its end before acting on it. A sk
 | "Take task #7", "work the board", "what is on my plate?" | `skills/working-the-board` | A task worked to its end: a run with its reports, its decisions asked and waited for, the result handed in. |
 | "Put this on the board", "plan next week", "set up a project for this" | `skills/planning-the-board` | Tasks, goals, a project with its members and its rules, the workspace's settings. |
 | "Keep what I make here", "I want to see that on my desk" | `skills/keeping-a-desk` | A member's desk shaped to what they keep and see: records, and pages of their own. |
+| "Work through the notes on our skills", "who keeps our skills?", a wake for the round of the organization's skills | `skills/keeping-the-pack` | Every note left on the organization's skills answered: taken into the skill that exists, dropped with why, or put before a person as something new. |
 | "Make me a console with a column for this", "re-skin the console in our brand" | `skills/building-a-console` | A console of a person's or an organization's own, built from the package, or a script against the API. |
 | "Write a plugin for leave", "the console should track our customers" | `skills/building-a-plugin` | A plugin: one npm package that adds a feature of the organization's work. |
 

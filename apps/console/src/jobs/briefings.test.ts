@@ -6,6 +6,9 @@ import {
   clockIn,
   dayAfter,
   MAX_BRIEFING_LENGTH,
+  packRoundDue,
+  packRoundNight,
+  packRoundWake,
   secretWake,
   WRAP_BRIEFING,
 } from "./briefings.js";
@@ -194,5 +197,58 @@ describe("the words of a briefing", () => {
     expect(secretWake("git.token", "2026-12-01")).toBe(
       "Your secret git.token ends on 2026-12-01. Renew what it holds where it was made, without an end where the service lets you choose, and set it again: console secret git.token --set --expires <its new day, or none>",
     );
+  });
+});
+
+describe("the round of whoever keeps the pack (ADR-0178)", () => {
+  const night = (clock: string, roundAt: string, dayStart?: string) =>
+    packRoundNight({ today: "2026-11-10", clock, roundAt, dayStart });
+
+  it("runs from its hour to the start of the keeper's day", () => {
+    // Three in the morning, a day that starts at nine where the account says no other hour.
+    expect(night("02:59", "03:00")).toBeUndefined();
+    expect(night("03:00", "03:00")).toBe("2026-11-10");
+    expect(night("08:59", "03:00")).toBe("2026-11-10");
+    expect(night("09:00", "03:00")).toBeUndefined();
+    expect(night("23:00", "03:00")).toBeUndefined();
+    // A day that starts earlier ends the round earlier.
+    expect(night("06:30", "03:00", "06:00")).toBeUndefined();
+  });
+
+  it("runs past midnight where its hour is in the evening, the small hours belonging to the day before", () => {
+    expect(night("21:59", "22:00")).toBeUndefined();
+    expect(night("22:00", "22:00")).toBe("2026-11-10");
+    expect(night("23:59", "22:00")).toBe("2026-11-10");
+    expect(night("00:00", "22:00")).toBe("2026-11-09");
+    expect(night("08:59", "22:00")).toBe("2026-11-09");
+    expect(night("09:00", "22:00")).toBeUndefined();
+    // An hour that is the day's start leaves no hour out.
+    expect(night("12:00", "09:00")).toBe("2026-11-10");
+    expect(night("08:00", "09:00")).toBe("2026-11-09");
+  });
+
+  it("is due once a night, for something new, while the allowance has room", () => {
+    const due = (over: Partial<Parameters<typeof packRoundDue>[0]> = {}) =>
+      packRoundDue({
+        night: "2026-11-10",
+        lastNight: "2026-11-09",
+        fresh: 1,
+        short: false,
+        ...over,
+      });
+    expect(due()).toBe(true);
+    expect(due({ lastNight: undefined })).toBe(true);
+    expect(due({ night: undefined })).toBe(false);
+    expect(due({ lastNight: "2026-11-10" })).toBe(false);
+    expect(due({ fresh: 0 })).toBe(false);
+    expect(due({ short: true })).toBe(false);
+  });
+
+  it("says how many notes wait, how many are new, and the one command that reads them", () => {
+    expect(packRoundWake(1, 1)).toBe(
+      "The round of the organization's skills, which you keep: 1 note waits. Nothing in it is urgent: work that waits for a person comes first. Read the notes, and what a keeper does with them: console skills --notes",
+    );
+    expect(packRoundWake(12, 3)).toContain("12 notes wait, 3 of them left since your last round.");
+    expect(packRoundWake(1_000_000, 1_000_000).length).toBeLessThan(300);
   });
 });

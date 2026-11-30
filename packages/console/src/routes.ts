@@ -19,6 +19,8 @@ export const REST_ROUTES = {
   workspacePackToken: "/api/v1/workspace/pack-token",
   /** The organization's pack, read where no project is named (ADR-0113): the reads of a project's pack, under it. */
   workspaceSkills: "/api/v1/workspace/skills",
+  /** The notes members leave on the pack's skills (ADR-0178): left by anyone, read and closed by whoever keeps the pack and by an administrator; `/<id>/close` under it closes one. */
+  packNotes: "/api/v1/pack-notes",
   /** The people of the workspace: everyone who has signed in, and the logins let in that have not. */
   people: "/api/v1/people",
   /** The teams of the workspace (ADR-0073): a name and its members, kept by an administrator. */

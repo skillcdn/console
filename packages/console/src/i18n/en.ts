@@ -269,6 +269,10 @@ export const en = {
       "A manager must be another active member, and not one who reports to this account.",
     "agent.invalid_project": "The project it starts in was not found.",
     "agent.unknown_host": "Nobody signs in through that provider here.",
+    "note.closed": "The note is closed already.",
+    "note.not_found": "The note was not found.",
+    "note.too_many":
+      "You have as many notes open on the skills as one may. Whoever keeps the skills closes some first.",
     "person.not_found": "The person was not found.",
     "person.of_organization": "The organization decides who is in. This can't be changed here.",
     "picture.refused": "This picture can't be shown.",
@@ -319,6 +323,7 @@ export const en = {
     "token.not_found": "The token was not found.",
     "session.not_found": "The session was not found.",
     "token.too_many": "You have as many tokens as you can hold. Remove one first.",
+    "workspace.keeper_not_found": "Nobody who is in has that id: the skills are kept by a member.",
     "workspace.pack_connect_refused": "SkillCDN refused the connection.",
     "workspace.pack_connect_unsupported": "This console can't connect a pack.",
     "workspace.identity_unavailable":

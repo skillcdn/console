@@ -22,6 +22,8 @@ export function restWorkspace(
       address: skills.address ?? null,
       packToken:
         settings.packTokenSetAt === null ? null : { setAt: settings.packTokenSetAt.toISOString() },
+      keeperId: settings.packKeeperId,
+      roundAt: settings.packRoundAt,
     },
     peopleVisibility: settings.peopleVisibility,
     weekStart: settings.weekStart,
@@ -35,7 +37,7 @@ export function restWorkspace(
  * whoever has none, which are what the sign-in page shows beside the ways in. Nothing else of
  * it: not its short name, its domain and the services its agents work with (ADR-0089), which
  * say what its accounts are named and where they are kept; not how long a token may last, where
- * its skills are read or with what, who sees whom, the day its weeks begin or its time zone,
+ * its skills are read, with what or who keeps them, who sees whom, the day its weeks begin or its time zone,
  * which are its members' to read and say how the organization is set up. The two keys every
  * answer has, `tokenDaysAtMost` and `skills`, are there and say nothing, so that a console
  * built on any version of the package still reads the answer; the rest are read as optional.

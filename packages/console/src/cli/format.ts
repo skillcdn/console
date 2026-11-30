@@ -25,6 +25,9 @@ import type {
   RestNotificationSettings,
   RestNotifications,
   RestOwnWake,
+  RestPackNote,
+  RestPackNoteLeft,
+  RestPackNotes,
   RestPerson,
   RestPersonWork,
   RestPlugin,
@@ -384,8 +387,36 @@ export function formatListingLine(listing: RestListing): string {
   return `${listing.login}  (let in at ${HOST_NAMES[listing.host]}, not signed in yet)`;
 }
 
-/** The workspace as its Settings page shows it: what it is called, who sees whom, the week, the time zone, where the skills come from, and what tokens may last. */
-export function formatWorkspace(workspace: RestWorkspace): string {
+/**
+ * Who keeps the organization's skills (ADR-0178), as the workspace says it: the keeper as they
+ * are called, where the command looked them up, with the hour of their round; or that nobody
+ * does, and who reads the notes then. Nothing for a console that answers none of it.
+ */
+function keeperLine(workspace: RestWorkspace, keeper: string | undefined): string[] {
+  const { keeperId, roundAt } = workspace.skills;
+  if (keeperId === undefined) {
+    return [];
+  }
+  if (keeperId === null) {
+    return [
+      "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <login> names a keeper)",
+    ];
+  }
+  const round =
+    roundAt == null
+      ? "no round is kept"
+      : `an agent account that keeps them is woken for its round at ${roundAt}, where a note is new`;
+  return [
+    `skills kept by: ${keeper ?? "a member"}  (the notes on the skills wait for them: console skills --notes; ${round})`,
+  ];
+}
+
+/**
+ * The workspace as its Settings page shows it: what it is called, who sees whom, the week, the
+ * time zone, where the skills come from and who keeps them, and what tokens may last. `keeper`
+ * is what the member who keeps the skills is called, where the command looked them up.
+ */
+export function formatWorkspace(workspace: RestWorkspace, keeper?: string | undefined): string {
   const visibility = workspace.peopleVisibility ?? "everyone";
   const zone = workspace.timeZone ?? null;
   const token = workspace.skills.packToken ?? null;
@@ -416,9 +447,105 @@ export function formatWorkspace(workspace: RestWorkspace): string {
     `time zone: ${zone ?? "none"}  (${zone === null ? "moments are printed as the API gives them, in UTC" : "moments are printed in it, as ISO 8601 with its offset"})`,
     `language: ${workspace.language ?? "none"}  (${workspace.language == null ? "whoever has not chosen a language reads English, and the plugins write to them in it" : "whoever has not chosen a language reads it, and the plugins write to them in it"})`,
     `skills: ${workspace.skills.address ?? "no address of the organization's"}  at ${workspace.skills.source}`,
+    ...keeperLine(workspace, keeper),
     `SkillCDN token: ${token === null ? "none" : `set ${moment(token.setAt)}`}  (${token === null ? "the organization's pack is read with none" : "the organization's pack is read with it by a project with no address and no token of its own"})`,
     `token days at most: ${workspace.tokenDaysAtMost ?? "a person chooses"}`,
   ].join("\n");
+}
+
+/** A note's text under its line: each line of it set in, so that a list of notes reads as one. */
+const setIn = (text: string): string =>
+  text
+    .split("\n")
+    .map((line) => `    ${line}`)
+    .join("\n");
+
+/** What a note is on, as a list groups it: the skill or the page, or that no skill fit. */
+const NO_SKILL_FIT = "No skill fit";
+
+/** Who left a note and from where: the member, the agent they left it through, the project. */
+function noteLine(note: RestPackNote): string {
+  const by = note.by === null ? "someone no longer here" : calledOf(note.by);
+  const through = note.agent === null ? "" : ` through ${note.agent}`;
+  const from = note.project === null ? "" : `, from ${note.project}`;
+  const standing = note.state === "open" ? "" : `  ${note.state}`;
+  return `  ${note.id}  ${moment(note.at).slice(0, 10)}  ${by}${through}${from}${standing}`;
+}
+
+/** One note in a list: its line, what it says, and, once closed, what became of it. */
+function formatPackNote(note: RestPackNote): string {
+  return [
+    noteLine(note),
+    setIn(note.body),
+    ...(note.outcome === null ? [] : [setIn(`-> ${note.outcome}`)]),
+  ].join("\n");
+}
+
+/** Whom the notes wait for, in a few words: the keeper as they are called, or the administrators. */
+const waitsFor = (keeper: RestPerson | null): string =>
+  keeper === null
+    ? "nobody keeps the organization's skills, so they wait for the administrators"
+    : `kept by ${calledOf(keeper)}`;
+
+/**
+ * The notes on the pack as `console skills --notes` lists them (ADR-0178): under a line that
+ * says whose they are, how many are open and whom they wait for, each skill or page with its
+ * notes, the oldest first, then the jobs no skill fit. `closing` is what the command says after
+ * them: to whoever keeps the pack, how one is closed and where a keeper's work is written.
+ */
+export function formatPackNotes(
+  notes: RestPackNotes,
+  page: { readonly limit: number; readonly offset: number; readonly all: boolean },
+  closing: readonly string[],
+): string {
+  const whose = notes.everyones ? "everyone's" : "your own";
+  const head = `Notes on the skills, ${whose}: ${notes.open} open; ${waitsFor(notes.keeper)}.`;
+  if (notes.items.length === 0) {
+    return [
+      head,
+      page.offset > 0
+        ? "No more on this page."
+        : page.all
+          ? "None was left."
+          : "None is open here.",
+      ...closing,
+    ].join("\n");
+  }
+  const groups = new Map<string, RestPackNote[]>();
+  for (const note of notes.items) {
+    const key = note.path ?? NO_SKILL_FIT;
+    groups.set(key, [...(groups.get(key) ?? []), note]);
+  }
+  // The jobs no skill fit come last: they ask for a skill that is not there, which is a person's to say.
+  const ordered = [...groups].sort(
+    ([a], [b]) => Number(a === NO_SKILL_FIT) - Number(b === NO_SKILL_FIT),
+  );
+  return (
+    [
+      head,
+      ...ordered.flatMap(([key, items]) => [
+        `${key}  (${items.length})`,
+        ...items.map(formatPackNote),
+      ]),
+      ...closing,
+    ].join("\n") + formatMore(notes.items.length === page.limit, page.limit, page.offset)
+  );
+}
+
+/**
+ * What leaving a note answers: its id, what it is on and whom it waits for. Where nobody keeps
+ * the skills, that is said as something to pass on: a note nobody reads mends nothing.
+ */
+export function formatPackNoteLeft(left: RestPackNoteLeft): string {
+  const on = left.note.path === null ? "that no skill fit" : `on ${left.note.path}`;
+  return left.keeper === null
+    ? `Noted ${on} (note ${left.note.id}). Nobody keeps the organization's skills, so it waits for an administrator, who reads it with console skills --notes: where you report this work, say that a note waits and nobody keeps the skills.`
+    : `Noted ${on} (note ${left.note.id}), for ${calledOf(left.keeper)}, who keeps the organization's skills.`;
+}
+
+/** What closing a note answers: how it ended, and what was said of it. */
+export function formatPackNoteClosed(note: RestPackNote): string {
+  return `Note ${note.id} is ${note.state}: ${note.outcome ?? ""}`;
 }
 
 /** One member of a project: their login, what they are in it, and since when. */

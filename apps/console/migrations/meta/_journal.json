@@ -505,6 +505,13 @@
       "when": 1795843073962,
       "tag": "0071_agent_secret_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796070521661,
+      "tag": "0072_pack_notes",
+      "breakpoints": true
     }
   ]
 }

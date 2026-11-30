@@ -1284,7 +1284,11 @@ describe("the command line", () => {
       // A skill, in parts: each within what a host shows whole, ending with the command that
       // reads the next, until the last. Each is what the skillcdn command prints and nothing
       // more (SkillCDN 0.6.2): how many pages follow a part, that it is read on from now, and
-      // that the last part is the last are that command's own words.
+      // that the last part is the last are that command's own words. After the last part
+      // alone comes one line of the console's own, the command that leaves a note on the
+      // skill (ADR-0178), which every part keeps room for.
+      const noting = (path: string): string =>
+        `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: console skill note ${path.replace(/\/SKILL\.md$/, "")} "<what the run showed>"`;
       const partsOf = async (path: string): Promise<string[]> => {
         const printedParts: string[] = [];
         const named = new RegExp(
@@ -1296,12 +1300,20 @@ describe("the command line", () => {
             path,
             ...(cursor === undefined ? [] : ["--cursor", cursor]),
           ]);
-          const theirs = await command({ read: "skill", path, cursor });
+          const theirs = (
+            await readPack(
+              direct,
+              { read: "skill", path, cursor },
+              { words, room: Buffer.byteLength(noting(path)) + 1 },
+            )
+          ).text;
           const next = named.exec(printed)?.[1];
           expect(next !== undefined, `part ${part + 1} of ${path}`).toBe(
             theirs.includes("This part ends before the skill does"),
           );
-          expect(printed).toBe(`${theirs}\n`);
+          expect(printed).toBe(
+            next === undefined ? `${theirs.replace(/\n+$/, "")}\n${noting(path)}\n` : `${theirs}\n`,
+          );
           // What is printed stays within what a host shows whole, counted in bytes as a host counts.
           expect(Buffer.byteLength(printed), `part ${part + 1} of ${path}`).toBeLessThanOrEqual(
             28_000 + 1,
@@ -1328,9 +1340,14 @@ describe("the command line", () => {
       // command that reads the next; the last part says that it is the last.
       expect(parts[0]).toMatch(/\d+ more pages? follows? this part/);
       expect(parts[0]).toMatch(/\nconsole skill review\/SKILL\.md --cursor \S+\n$/);
-      expect(parts.at(-1)?.endsWith("Skill context is complete: this was its last part.\n")).toBe(
-        true,
-      );
+      expect(
+        parts
+          .at(-1)
+          ?.endsWith(
+            `Skill context is complete: this was its last part.\n${noting("review/SKILL.md")}\n`,
+          ),
+      ).toBe(true);
+      expect(parts[0]).not.toContain("console skill note");
       // The skill a page cuts: where a part ends is the pack's to say (SkillCDN 0.6), and
       // through the console each part is what the skillcdn command prints, so that nothing of
       // it is lost on the way.

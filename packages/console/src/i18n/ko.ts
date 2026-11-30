@@ -224,6 +224,10 @@ export const ko: Messages = {
       "매니저는 활성 상태인 다른 구성원이어야 하고, 이 계정에게 보고하는 구성원은 될 수 없습니다.",
     "agent.invalid_project": "시작할 프로젝트를 찾을 수 없습니다.",
     "agent.unknown_host": "이 콘솔에서는 그 제공자로 로그인하지 않습니다.",
+    "note.closed": "이미 닫힌 메모입니다.",
+    "note.not_found": "메모를 찾을 수 없습니다.",
+    "note.too_many":
+      "스킬에 남긴 열린 메모가 한도에 도달했습니다. 스킬 관리자가 먼저 일부를 닫아야 합니다.",
     "person.not_found": "사람을 찾을 수 없습니다.",
     "person.of_organization": "조직 설정으로 정해지는 사람이라 여기서 바꿀 수 없습니다.",
     "picture.refused": "표시할 수 없는 이미지입니다.",
@@ -275,6 +279,8 @@ export const ko: Messages = {
     "token.not_found": "토큰을 찾을 수 없습니다.",
     "session.not_found": "세션을 찾을 수 없습니다.",
     "token.too_many": "만들 수 있는 토큰 수를 다 채웠습니다. 먼저 하나를 삭제하세요.",
+    "workspace.keeper_not_found":
+      "그 id의 구성원이 없습니다. 스킬 관리자는 구성원 가운데 한 명입니다.",
     "workspace.pack_connect_refused": "SkillCDN이 연결을 거부했습니다.",
     "workspace.pack_connect_unsupported": "이 콘솔에서는 팩을 연결할 수 없습니다.",
     "workspace.identity_unavailable":

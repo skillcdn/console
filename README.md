@@ -151,12 +151,13 @@ The console teaches an agent itself. This repository is a pack in the SkillCDN F
 | [building-a-plugin](skills/building-a-plugin/SKILL.md) | Writes a plugin of the SkillCDN Console: one npm package that adds a feature of an organization's work (leave, customers, money) to a console, under its rule that people decide and agents work. |
 | [deploying-a-console](skills/deploying-a-console/SKILL.md) | Deploys a SkillCDN Console for an organization on AWS behind Cloudflare, from a person's machine, no developer needed: a few plain questions (how many people, the address, how people sign in and who… |
 | [keeping-a-desk](skills/keeping-a-desk/SKILL.md) | Shapes a member's desk, their own repository, to what they ask to keep there and to see: what is kept goes under records/ in a shape chosen for it, what is shown is a page of their own under web/, bu… |
+| [keeping-the-pack](skills/keeping-the-pack/SKILL.md) | Keeps an organization's pack of skills as the member its SkillCDN Console names for it: reads the notes people and agents left on the skills they worked with, answers every one, folds what holds into… |
 | [planning-the-board](skills/planning-the-board/SKILL.md) | Puts work on the board of a SkillCDN Console and sets the board up, as a person asks, with the console command: tasks written from what they say or plan, each with its days, category, goal, parent an… |
 | [running-an-agent](skills/running-an-agent/SKILL.md) | Sets an agent account of a SkillCDN Console up on a machine of its own and keeps it running: the account and its invitation, the machine given its least from one line, the agent's own first task, and… |
 | [trying-a-console](skills/trying-a-console/SKILL.md) | Brings a SkillCDN Console up on one computer with Docker and takes its person from nothing to a first task worked on the board: the release fetched, the console started, signing in registered at GitH… |
 | [working-the-board](skills/working-the-board/SKILL.md) | Works a task of a SkillCDN Console to its end with the console command, as the person who signed it in: a run on the board, with its reports at the milestones, the choices a person had to make asked… |
 
-8 skills.
+9 skills.
 <!-- /skillcdn:catalog -->
 
 ## A private pack

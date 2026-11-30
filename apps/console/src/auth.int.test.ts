@@ -129,7 +129,14 @@ describe("signing in", () => {
         domain: null,
         services: {},
         tokenDaysAtMost: null,
-        skills: { source: "https://skillcdn.ai", address: null, packToken: null },
+        skills: {
+          source: "https://skillcdn.ai",
+          address: null,
+          packToken: null,
+          // Nobody keeps the organization's skills until an administrator names one (ADR-0178).
+          keeperId: null,
+          roundAt: "03:00",
+        },
         peopleVisibility: "everyone",
         weekStart: "auto",
         timeZone: null,
