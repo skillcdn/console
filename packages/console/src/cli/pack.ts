@@ -501,3 +501,95 @@ export function skillPathIn(
 /** Whether a read of data held nothing, by what the read says it holds: no table, or no code block. */
 export const holdsNothing = (holds: string | undefined): boolean =>
   holds !== undefined && /(^| )0 (tables|code blocks)$/.test(holds);
+
+/**
+ * The most the kinds of work a pack has skills for come to, in characters, as `skills --kinds`
+ * prints them (ADR-0176): read once in a conversation, at its first job, by an agent that then
+ * knows without a search whether a job is one the pack may have a skill for.
+ */
+export const KINDS_AT_MOST = 1200;
+
+/** One kind of work a pack has skills for: the folder, and the jobs its skills do, in the pack's words. */
+export interface PackKind {
+  /** The folder of the pack that holds the skills, or a skill's own path where no folder is described. */
+  readonly path: string;
+  /** The jobs, as the folder's description begins with them: its first sentence. */
+  readonly jobs: string;
+  /** How many skills the folder holds. */
+  readonly skills: number;
+}
+
+/** The first sentence of a description, without the full stop it ends on: what a line of the kinds has room for. */
+function firstSentence(text: string): string {
+  const flat = text.replaceAll(/\s+/g, " ").trim();
+  const end = /[.!?](?=\s+\p{Lu})/u.exec(flat);
+  const sentence = end === null ? flat : flat.slice(0, end.index + 1);
+  return sentence.replace(/[.]$/, "");
+}
+
+/**
+ * The kinds of work a pack has skills for (ADR-0176), from what the pack says of itself in the
+ * one answer the console already has: every folder that holds skills and says what it is for,
+ * with the first sentence of its description, which a pack in the format writes as the jobs its
+ * skills do, in the words they are asked for with. A pack that describes no such folder, its
+ * skills at its root, is said by its skills, each by its name. Nothing where the pack has no
+ * skill. A search is no way to this: it answers with what is nearest and no measure of whether
+ * it fits, so only what the pack says of itself tells a job it has no skill for from one it has.
+ */
+export function kindsOf(mount: RestMount): readonly PackKind[] {
+  const { index } = mount;
+  if (index.status !== "ready" || index.skills.length === 0) {
+    return [];
+  }
+  const folders = (index.groups ?? [])
+    .filter(
+      (group) =>
+        group.kind === "directory" &&
+        group.path.length > 0 &&
+        group.skillCount > 0 &&
+        (group.description ?? "").trim() !== "",
+    )
+    .map((group) => ({
+      path: group.path,
+      jobs: firstSentence(group.description ?? ""),
+      skills: group.skillCount,
+    }));
+  if (folders.length > 0) {
+    return folders.toSorted((one, other) => (one.path < other.path ? -1 : 1));
+  }
+  return index.skills.map((skill) => ({
+    path: skill.directory === "" ? skill.name : skill.directory,
+    jobs: firstSentence(skill.description),
+    skills: 1,
+  }));
+}
+
+/**
+ * The kinds as lines within `most` characters, a line a kind: where they do not fit whole,
+ * every one is cut to one length, the greatest that fits, so that none is said at another's
+ * cost; where they do not fit at forty characters each, as many as do, and a last line that
+ * counts the rest and names the listing.
+ */
+export function kindLines(
+  kinds: readonly PackKind[],
+  listing: string,
+  most = KINDS_AT_MOST,
+): readonly string[] {
+  const line = (kind: PackKind, room: number): string =>
+    `${kind.path}: ${kind.jobs.length <= room ? kind.jobs : `${kind.jobs.slice(0, Math.max(0, room - 1)).trimEnd()}\u2026`}`;
+  const lengthAt = (shown: readonly PackKind[], room: number): number =>
+    shown.reduce((sum, kind) => sum + line(kind, room).length + 1, 0);
+  const longest = Math.max(0, ...kinds.map((kind) => kind.jobs.length));
+  let shown = kinds;
+  let rest: string | undefined;
+  while (shown.length > 0 && lengthAt(shown, 40) + (rest?.length ?? 0) > most) {
+    shown = shown.slice(0, -1);
+    const left = kinds.length - shown.length;
+    rest = `and ${left} more ${left === 1 ? "folder" : "folders"} of skills: ${listing} lists them all`;
+  }
+  let room = longest;
+  while (room > 40 && lengthAt(shown, room) + (rest?.length ?? 0) > most) {
+    room -= 1;
+  }
+  return [...shown.map((kind) => line(kind, room)), ...(rest === undefined ? [] : [rest])];
+}

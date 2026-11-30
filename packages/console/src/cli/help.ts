@@ -864,7 +864,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "The project's pack, the organization's where none is named: its skills; a folder or an outline; a search; tables or code as data.",
     about: [
-      "The project's pack, read by the console at the project's address (ADR-0028, ADR-0031); in a directory that names no project, the organization's (ADR-0113), under a first line that says so. A skill is found by words (console help skills search) and loaded with console skill; the listing is for looking around.",
+      "The project's pack, read by the console at the project's address (ADR-0028, ADR-0031); in a directory that names no project, the organization's (ADR-0113), under a first line that says so. Whether a job is one the pack may have a skill for is said by its kinds of work (console help skills kinds); a skill is found by words (console help skills search) and loaded with console skill; the listing is for looking around.",
       "Alone: where the pack is, what a client is told of it on connect, and every skill with the path of its SKILL.md; the documents outside the skills are counted, with the commands that read them. A listing longer than one command's output comes in pages, each ending with the command that lists the rest.\nWith a folder (. for the root): a page of what it holds, its skills, its folders and its files, 50 entries unless --limit says otherwise; a page that ends before the folder does ends with the command that reads the next.\nWith a file's path: its outline, every heading with the offset and limit that read its section with console skill --file, paged the same way; a document that has tables or code blocks says how many, and the command that reads them as data.",
       "Each read is the skillcdn command's own, with the reads named as these commands (ADR-0124). A read the pack refused ends the command with exit 1 and the refusal on standard error. --json answers with what the pack answered.",
     ].join("\n\n"),
@@ -885,6 +885,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       rows: SKILLS_AS_DATA,
       code: SKILLS_AS_DATA,
+      kinds: {
+        usage: "skills --kinds",
+        synopsis: "The kinds of work the pack has skills for, in a few lines.",
+        about:
+          "What the pack says of itself (ADR-0176): a line a folder that holds skills, with the jobs its description begins with, or a line a skill where the pack describes no folder; within 1200 characters, every line cut to one length where they do not fit whole. Read once in a conversation, before its first job: a job of one of these kinds begins with its skill, found with --search, the folder after the words keeping the search to it, and a job of none of them needs no search. A search does not say this: it answers with what is nearest, for a job the pack has no skill for too.",
+      },
     },
   },
   skill: {

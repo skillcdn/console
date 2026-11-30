@@ -233,6 +233,8 @@ import {
   consolePack,
   formatSkills,
   holdsNothing,
+  kindLines,
+  kindsOf,
   ORGANIZATION_PACK_LINE,
   type PackOwner,
   PackRefusal,
@@ -1848,6 +1850,7 @@ const SKILLS_OPTIONS: OptionSpec = {
   cursor: { type: "string" },
   rows: { type: "boolean" },
   code: { type: "boolean" },
+  kinds: { type: "boolean" },
   heading: { type: "string" },
   format: { type: "string" },
   grep: { type: "string" },
@@ -2094,11 +2097,22 @@ async function readSkills(
   const cursor = text(values, "cursor");
   const rows = on(values, "rows");
   const code = on(values, "code");
+  const kinds = on(values, "kinds");
   const heading = text(values, "heading");
   const out = text(values, "out");
   const format = text(values, "format");
   const grep = text(values, "grep");
   const dataUsage = `${extras.command} --rows|--code [<folder|file>] [--heading <words>] [--out <path>]`;
+  // The kinds of work are of the pack whole, and are said in a few lines: nothing narrows them.
+  if (
+    kinds &&
+    (given !== undefined ||
+      rows ||
+      code ||
+      [words, within, limit, cursor, heading, out, format, grep].some((one) => one !== undefined))
+  ) {
+    throw misuse(`--kinds goes alone: ${extras.command} --kinds`);
+  }
   if (rows && code) {
     throw misuse(`Say one: --rows for the tables, or --code for the code blocks: ${dataUsage}`);
   }
@@ -2177,6 +2191,23 @@ async function readSkills(
         .filter((part): part is string => part !== undefined)
         .join("\n"),
     );
+  }
+  if (kinds) {
+    // The kinds of work the pack has skills for (ADR-0176): what it says of its folders of
+    // skills, a line each, with what a job of one of them begins with and that a job of none
+    // needs no search. Read once in a conversation, where a search would be made for every job.
+    const found = listing.mount === null ? [] : kindsOf(listing.mount);
+    const where = commandLine("", extras.again ?? []) ?? "";
+    say({ kinds: found }, () =>
+      found.length === 0
+        ? "The pack has no skill: a job is done without one."
+        : [
+            `The pack has skills for these kinds of work, a line a folder of them (${listing.counts?.skills ?? found.length} skills):`,
+            ...kindLines(found, extras.command),
+            `A job of one of these kinds begins with its skill: ${extras.command} --search "<two or three nouns of the job>" --limit 5${where} finds it, the folder after the words keeping the search to it, and ${skillCommand} <path>${where} loads it. A job of none of them needs no search.`,
+          ].join("\n"),
+    );
+    return EXIT.ok;
   }
   if (words === undefined && given === undefined) {
     // --json is the console's listing as it answered it, whole; the words are the pack's own,
@@ -3875,7 +3906,7 @@ interface Taking {
  */
 function skillStep(values: Values): string {
   const where = commandLine("", whereGiven(values)) ?? "";
-  return `First, the job's skill: console skill <path>${where} for the one the task names, else console skills --search "<two or three nouns of the job>" --limit 5${where} for one that fits; where none does, go on.`;
+  return `First, the job's skill: console skill <path>${where} for the one the task names; else console skills --kinds${where} says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.`;
 }
 
 /** Begins a run on a task, as the agent `--agent` names where it is said: the take itself. */
