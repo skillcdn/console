@@ -18,7 +18,9 @@ export const RULES_TITLE = "Rules";
  * while working, asking, reporting, and what never happens, which nothing added takes back.
  * How the board is worked is the skill working-the-board's and a command's use is its help's,
  * so a command is named here only where it is what the rule is about. Short, a line a rule:
- * they are printed with a take.
+ * they are printed with a take. That a job begins with its skill stands before the work
+ * (ADR-0176), and the commands that find and load one are the take's own to say, at every
+ * take: the rule is said once in a session, and names none.
  */
 export const CONSOLE_RULES = [
   "# Rules for agents on this board",
@@ -30,13 +32,13 @@ export const CONSOLE_RULES = [
   "- A project's work has a task before it is done. Given work with no task, look for it on the board; where none is there, write it and take it in one command (`console task new` with `--take`, its category, and its goal where it has one) and tell the person its number, without asking whether to.",
   "- What a member does in their own desk for themselves is on no board unless they put it there: write no task for it, and do not ask whether to.",
   "- Act as the member the command is signed in as, and no further: what the console refuses them goes back to them, never around them.",
+  "- A job begins with its skill: the one the task names, else the one a search of the pack finds, never another way. Where none fits, go on; the report of a job that will come again says so. A long skill comes in parts: read every part before acting on any, a plan included. What is read of a private pack stays in the work.",
   "",
   "## While working",
   "",
   "- The task says where the work lives. In a project several repositories share it names the repository, and is worked in a checkout of that one.",
   "- A repository's own agreement (AGENTS.md) says how a change is committed and pushed there. The board is not asked.",
   "- Work found on the way that the task does not cover is a new task, named in the report.",
-  "- Before a job is done by hand, look for a skill of the pack by search (`console skills --search <words> --limit 5`) and load the one the task names, else the one that fits, never another way. A long skill comes in parts: read every part before acting on any, a plan included. What is read of a private pack stays in the work.",
   "",
   "## Asking",
   "",

@@ -85,19 +85,35 @@ describe("the console's rules", () => {
   });
 
   it("name a command only where the command is what the rule is about, so that a rename is caught here", () => {
-    for (const named of [
-      "`console task new` with `--take`",
-      "console skills --search <words> --limit 5",
-      "console ask",
-    ]) {
+    for (const named of ["`console task new` with `--take`", "console ask"]) {
       expect(CONSOLE_RULES).toContain(named);
     }
     // How the board is worked is the skill's, and a command's use is its help's: none of it here.
     const commands = [...CONSOLE_RULES.matchAll(/`console ([a-z-]+)/g)].map((match) => match[1]);
-    expect([...new Set(commands)].sort()).toEqual(["ask", "skills", "task"]);
+    expect([...new Set(commands)].sort()).toEqual(["ask", "task"]);
     for (const elsewhere of ["working-the-board", "running-an-agent", "SKILLCDN.md"]) {
       expect(CONSOLE_RULES).not.toContain(elsewhere);
     }
+  });
+
+  it("say before the work that a job begins with its skill, and what is done where none fits (ADR-0176)", () => {
+    const lines = CONSOLE_RULES.split("\n");
+    const before = lines.slice(lines.indexOf("## Before work"), lines.indexOf("## While working"));
+    const rule = before.find((line) => line.startsWith("- A job begins with its skill"));
+    // The one the task names first, so that whoever wrote the task searched for everyone after.
+    expect(rule).toContain(
+      "the one the task names, else the one a search of the pack finds, never another way.",
+    );
+    // No skill is no stop, and the gap is said where a pack's keeper can find it: in the report,
+    // of a job that will come again, and of no other.
+    expect(rule).toContain(
+      "Where none fits, go on; the report of a job that will come again says so.",
+    );
+    expect(rule).toContain("read every part before acting on any, a plan included");
+    expect(rule).toContain("What is read of a private pack stays in the work.");
+    // The commands are the take's to say, at every take: the rule is read once in a session.
+    expect(CONSOLE_RULES).not.toContain("console skills");
+    expect(CONSOLE_RULES).not.toContain("by hand");
   });
 
   it("give a project's rules five things to say, and nothing an agent could mistake for a rule", () => {

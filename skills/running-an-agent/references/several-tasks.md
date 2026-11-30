@@ -8,6 +8,8 @@ A main session that works a long task itself answers people late, and its conver
 
 A task is still yours to do where handing it over costs more than it saves: a small one, or one that rests on what only your conversation holds.
 
+A job that came in a message and is no task is handed over with its skill. A subagent reads neither your conversation nor the rules a take prints, so it does by hand whatever its brief names no skill for: search the pack once before you write the brief, as your `AGENTS.md` says, and name the path of the skill that fits, for the subagent to load and follow, or say that none fits, so that it does not search again. A task's skill is the take's to say, and the subagent that takes it reads that itself.
+
 ## What your driver makes of it
 
 Handing a task over frees your session only where a message reaches you while the work goes on. That is your driver's, which `runner.json` names ([the runner](/docs/specs/runner.md#the-driver)).

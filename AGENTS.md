@@ -174,7 +174,7 @@ One topic, one file. Link to where something is documented instead of restating 
 
 ## Skills
 
-The skills this repository is worked with are the pack of its console project, read through the console with nothing to connect: `console skills --search <words> --limit 5` finds one, and `console skill <path>` loads it. The console's own skills are the files under `skills/`, which the command carries. A skill never overrides this file: where they differ, this file wins. Without a console, work goes on by this file alone.
+A job here begins with its skill, from the pack of this repository's console project, read through the console with nothing to connect: `console skill <path>` loads the one the task names, else `console skills --search "<two or three nouns of the job>" --limit 5` finds one that fits; where none fits, the work goes on by this file. The console's own skills are the files under `skills/`, which the command carries. A skill never overrides this file: where they differ, this file wins. Without a console, work goes on by this file alone.
 
 ## Gotchas
 

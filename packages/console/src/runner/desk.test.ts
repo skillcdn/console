@@ -282,10 +282,15 @@ describe("the desk's template", () => {
     expect(instructions).toContain("Scratch files go under `work/`, which the desk ignores.");
     expect(instructions).not.toContain("task it came from");
     expect(instructions).not.toContain("copied");
-    // The organization's pack is looked in before a job is done by hand.
+    // A job that comes with no task begins with its skill too (ADR-0176), said where the work
+    // arrives and not under the projects: such a job is in no repository and under no take,
+    // which says the same of a task's. One search; the path goes on with the job, so that
+    // whoever it is handed to searches no second time; where none fits the work goes on.
     expect(instructions).toContain(
-      "Before I do a job by hand, I look for a skill for it in the organization's pack: `console skills --search <words> --limit 5`.",
+      '\n- A job that comes with no task, in a tell or a message, begins with its skill. Before I start it or hand it on, I search the organization\'s pack once: `console skills --search "<two or three nouns of the job>" --limit 5`. One that fits I load (`console skill <path>`) and follow, and its path goes with the job to whoever I hand it; where none fits I go on at once. What a line of chat answers needs no search.\n- I work in one main session',
     );
+    expect(instructions).not.toContain("by hand");
+    expect(instructions.match(/console skills --search/g)).toHaveLength(1);
     // The services as the workspace names them, with what the agent is called at each.
     expect(instructions).toContain(
       "- I sign in to the console through Google Workspace, where I am `mira@acme.example`.",
@@ -465,10 +470,11 @@ describe("a person's desk", () => {
       "This desk is bound to no project and stays so: a board command run here names one, `--project <key>`, and `console use` is for a checkout.",
     );
     expect(instructions).toContain("read its `AGENTS.md` before the first change there");
-    // What no repository holds yet starts from the organization's pack.
-    // A search names a limit: a hit is most of a kilobyte, and the first is nearly always it.
+    // A job that comes with no task begins with its skill (ADR-0176), and goes on at once
+    // where none fits. A search names a limit: a hit is most of a kilobyte, and the first is
+    // nearly always it.
     expect(instructions).toContain(
-      "`console skills --search <words> --limit 5` finds the skill for it",
+      '- A job that comes with no task, a new repository among them, begins with its skill: `console skills --search "<two or three nouns of the job>" --limit 5` finds it in the organization\'s pack, and `console skill <path>` loads it. Where none fits, the work goes on at once; what a line of chat answers needs no search.\n',
     );
     // What changes in the desk is committed and pushed, and that is not asked.
     expect(instructions).toContain(
