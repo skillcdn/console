@@ -105,12 +105,12 @@ describe("the console's rules", () => {
     );
     // The one the task names first, so that whoever wrote the task searched for everyone after.
     expect(rule).toContain(
-      "the one the task names, else the one a search finds, never another way.",
+      "the one the task names, else the one a search finds, loaded no other way.",
     );
     // No skill is no stop, and the gap is said where a pack's keeper can find it: in the report,
     // of a job that will come again, and of no other.
     expect(rule).toContain(
-      "Where none fits, go on; the report of a job that will come again says so.",
+      "If none fits, go on; the report of a job that will come again says so.",
     );
     expect(rule).toContain("Read every part of a long skill before acting on any, a plan too.");
     expect(rule).toContain("What is read of a private pack stays in the work.");
