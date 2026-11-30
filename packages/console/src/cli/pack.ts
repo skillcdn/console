@@ -531,44 +531,53 @@ function firstSentence(text: string): string {
  * The kinds of work a pack has skills for (ADR-0176), from what the pack says of itself in the
  * one answer the console already has: every folder that holds skills and says what it is for,
  * with the first sentence of its description, which a pack in the format writes as the jobs its
- * skills do, in the words they are asked for with. A pack that describes no such folder, its
- * skills at its root, is said by its skills, each by its name. Nothing where the pack has no
- * skill. A search is no way to this: it answers with what is nearest and no measure of whether
- * it fits, so only what the pack says of itself tells a job it has no skill for from one it has.
+ * skills do, in the words they are asked for with; a folder within one that is said is said by
+ * it. A skill that no such folder holds, one at the pack's root or in a folder that says
+ * nothing of itself, is said by itself, so that every skill is behind some line: a job of none
+ * of the kinds is then one the pack has no skill for. Nothing where the pack has no skill, or
+ * its index is not there to read. A search is no way to this: it answers with what is nearest
+ * and no measure of whether it fits.
  */
 export function kindsOf(mount: RestMount): readonly PackKind[] {
   const { index } = mount;
   if (index.status !== "ready" || index.skills.length === 0) {
     return [];
   }
-  const folders = (index.groups ?? [])
+  const within = (path: string, folder: string): boolean =>
+    path === folder || path.startsWith(`${folder}/`);
+  const described = (index.groups ?? []).filter(
+    (group) =>
+      group.kind === "directory" &&
+      group.path.length > 0 &&
+      group.skillCount > 0 &&
+      (group.description ?? "").trim() !== "",
+  );
+  const folders = described
     .filter(
-      (group) =>
-        group.kind === "directory" &&
-        group.path.length > 0 &&
-        group.skillCount > 0 &&
-        (group.description ?? "").trim() !== "",
+      (group) => !described.some((other) => other !== group && within(group.path, other.path)),
     )
     .map((group) => ({
       path: group.path,
       jobs: firstSentence(group.description ?? ""),
       skills: group.skillCount,
+    }))
+    .toSorted((one, other) => (one.path < other.path ? -1 : 1));
+  const alone = index.skills
+    .filter((skill) => !folders.some((folder) => within(skill.directory, folder.path)))
+    .map((skill) => ({
+      path: skill.directory === "" ? skill.name : skill.directory,
+      jobs: firstSentence(skill.description),
+      skills: 1,
     }));
-  if (folders.length > 0) {
-    return folders.toSorted((one, other) => (one.path < other.path ? -1 : 1));
-  }
-  return index.skills.map((skill) => ({
-    path: skill.directory === "" ? skill.name : skill.directory,
-    jobs: firstSentence(skill.description),
-    skills: 1,
-  }));
+  return [...folders, ...alone];
 }
 
 /**
  * The kinds as lines within `most` characters, a line a kind: where they do not fit whole,
  * every one is cut to one length, the greatest that fits, so that none is said at another's
  * cost; where they do not fit at forty characters each, as many as do, and a last line that
- * counts the rest and names the listing.
+ * counts the rest and names the listing. The bound is of these lines: what the command says
+ * around them, its first line and what a job of one of the kinds begins with, stands beside it.
  */
 export function kindLines(
   kinds: readonly PackKind[],
@@ -585,7 +594,7 @@ export function kindLines(
   while (shown.length > 0 && lengthAt(shown, 40) + (rest?.length ?? 0) > most) {
     shown = shown.slice(0, -1);
     const left = kinds.length - shown.length;
-    rest = `and ${left} more ${left === 1 ? "folder" : "folders"} of skills: ${listing} lists them all`;
+    rest = `and ${left} more: ${listing} lists every skill`;
   }
   let room = longest;
   while (room > 40 && lengthAt(shown, room) + (rest?.length ?? 0) > most) {

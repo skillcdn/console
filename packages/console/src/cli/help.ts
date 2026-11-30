@@ -889,7 +889,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: "skills --kinds",
         synopsis: "The kinds of work the pack has skills for, in a few lines.",
         about:
-          "What the pack says of itself (ADR-0176): a line a folder that holds skills, with the jobs its description begins with, or a line a skill where the pack describes no folder; within 1500 characters, every line cut to one length where they do not fit whole. Read once in a conversation, before its first job: a job of one of these kinds begins with its skill, found with --search, the folder after the words keeping the search to it, and a job of none of them needs no search. A search does not say this: it answers with what is nearest, for a job the pack has no skill for too.",
+          "What the pack says of itself (ADR-0176): a line a folder that holds skills, with the jobs its description begins with, and a line a skill that no such folder holds; the lines within 1500 characters, each cut to one length where they do not fit whole. Read once in a conversation, before its first job: a job of one of these kinds begins with its skill, found with --search, the kind's folder after the words keeping the search to it, and a job of none of them needs no search. A search does not say this: it answers with what is nearest, for a job the pack has no skill for too.",
       },
     },
   },

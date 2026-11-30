@@ -384,6 +384,26 @@ describe("the kinds of work a pack has skills for (ADR-0176)", () => {
         jobs: "Markets to enter and watch, an idea reviewed in depth; the finding out before anything is made",
         skills: 6,
       },
+      // A skill no described folder holds is said by itself, after the folders: every skill is
+      // behind some line, so that a job of none of the kinds is one the pack has no skill for.
+      { path: "review", jobs: "Reviews a change", skills: 1 },
+      { path: "root", jobs: "The root's own", skills: 1 },
+    ]);
+    // A folder within one that is said is said by it, and a skill in either is behind that line.
+    expect(
+      kindsOf(
+        withFolders([
+          {
+            path: "review",
+            description: "Changes reviewed. Use when one is ready.",
+            skillCount: 1,
+          },
+          { path: "review/deep", description: "Reviewed in depth.", skillCount: 1 },
+        ]),
+      ),
+    ).toEqual([
+      { path: "review", jobs: "Changes reviewed", skills: 1 },
+      { path: "root", jobs: "The root's own", skills: 1 },
     ]);
   });
 
@@ -414,6 +434,6 @@ describe("the kinds of work a pack has skills for (ADR-0176)", () => {
     const cut = kindLines(many, "console skills");
     expect(cut.join("\n").length).toBeLessThanOrEqual(KINDS_AT_MOST);
     expect(cut.length).toBeLessThan(many.length);
-    expect(cut.at(-1)).toMatch(/^and \d+ more folders of skills: console skills lists them all$/);
+    expect(cut.at(-1)).toMatch(/^and \d+ more: console skills lists every skill$/);
   });
 });

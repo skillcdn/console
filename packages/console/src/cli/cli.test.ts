@@ -1692,10 +1692,12 @@ describe("the console command", () => {
     // what a search cannot say, since it answers with what is nearest.
     expect(h.out()).toBe(
       [
-        "The pack has skills for these kinds of work, a line a folder of them (4 skills):",
+        "The pack has skills for these kinds of work (4 skills); read once, the kinds hold for the conversation:",
         "design: Decks and card news, each rendered and checked",
         "product: Markets to enter, an idea reviewed in depth",
-        'A job of one of these kinds begins with its skill: console skills --search "<two or three nouns of the job>" --limit 5 finds it, the folder after the words keeping the search to it, and console skill <path> loads it. A job of none of them needs no search.',
+        // A skill that no described folder holds is said by itself: every skill is behind a line.
+        "review: Reviews a change",
+        'A job of one of these kinds begins with its skill: console skills --search "<two or three nouns of the job>" <the kind\'s folder> --limit 5 finds it, and console skill <path> loads it. A job of none of them needs no search.',
         "",
       ].join("\n"),
     );
@@ -1712,13 +1714,25 @@ describe("the console command", () => {
       kinds: [
         { path: "design", jobs: "Decks and card news, each rendered and checked", skills: 1 },
         { path: "product", jobs: "Markets to enter, an idea reviewed in depth", skills: 3 },
+        { path: "review", jobs: "Reviews a change", skills: 1 },
       ],
     });
     // A pack that describes no folder of skills is said by its skills, each by its name.
     const flat = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING } });
     const f = harness({ fetch: flat.fetch, env: SIGNED_IN });
     expect(await runCli(["skills", "--kinds"], f.io)).toBe(EXIT.ok);
-    expect(f.out()).toContain("(1 skills):\nreview: Reviews a change\nA job of one of these kinds");
+    expect(f.out()).toBe(
+      'The pack has skills for these kinds of work (1 skill); read once, the kinds hold for the conversation:\nreview: Reviews a change\nA job of one of these kinds begins with its skill: console skills --search "<two or three nouns of the job>" --limit 5 finds it, and console skill <path> loads it. A job of none of them needs no search.\n',
+    );
+    // An index that is not there to read is said as that, never as a pack with no skill.
+    const indexing = fakeConsole({
+      [`GET ${IN}/skills`]: {
+        body: { ...LISTING, mount: { ...MOUNT, index: { status: "indexing" } } },
+      },
+    });
+    const i = harness({ fetch: indexing.fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--kinds"], i.io)).not.toBe(EXIT.ok);
+    expect(i.out()).toBe("");
     // The kinds are of the pack whole: nothing narrows them, and a mistake is answered with
     // the form to type.
     for (const extra of [["design"], ["--search", "deck"], ["--limit", "3"], ["--rows"]]) {

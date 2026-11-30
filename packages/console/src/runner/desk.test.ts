@@ -288,7 +288,7 @@ describe("the desk's template", () => {
     // read that says the kinds, and that read says how a skill is found and loaded; the path
     // goes on with the job; a job of another kind costs no search.
     expect(instructions).toContain(
-      "\n- A job that comes with no task, in a tell or a message, begins with its skill where the organization's pack has skills for its kind: `console skills --kinds` says the kinds in a few lines, once in a conversation, and how a skill is found and loaded. I do that before I start such a job or hand it on, follow the skill that fits, and hand its path on with the job. Of another kind, or where none fits, I go on at once.\n- I work in one main session",
+      "\n- A job that comes with no task, in a tell or a message, begins with its skill where the organization's pack has skills for its kind: `console skills --kinds` says the kinds in a few lines, once in a conversation, and how a skill is found and loaded. A job of one of those kinds I do by the skill that fits, and hand to a subagent only with that skill's path; of another kind, or where none fits, I go on at once.\n- I work in one main session",
     );
     expect(instructions).not.toContain("by hand");
     expect(instructions.match(/console skills/g)).toHaveLength(1);

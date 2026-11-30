@@ -2196,15 +2196,22 @@ async function readSkills(
     // The kinds of work the pack has skills for (ADR-0176): what it says of its folders of
     // skills, a line each, with what a job of one of them begins with and that a job of none
     // needs no search. Read once in a conversation, where a search would be made for every job.
-    const found = listing.mount === null ? [] : kindsOf(listing.mount);
+    // An index that is not there to read is said as that, never as a pack with no skill.
+    if (listing.mount === null || listing.mount.index.status !== "ready") {
+      throw failed("The pack's index is not there to read yet; ask again in a moment.");
+    }
+    const found = kindsOf(listing.mount);
     const where = commandLine("", extras.again ?? []) ?? "";
+    // The search keeps to a kind's folder where the kinds are folders: named after the words,
+    // where a word after them is read as the folder.
+    const folder = found.some((kind) => kind.skills > 1) ? " <the kind's folder>" : "";
     say({ kinds: found }, () =>
       found.length === 0
         ? "The pack has no skill: a job is done without one."
         : [
-            `The pack has skills for these kinds of work, a line a folder of them (${listing.counts?.skills ?? found.length} skills):`,
+            `The pack has skills for these kinds of work (${counted(listing.counts?.skills ?? found.length, "skill")}); read once, the kinds hold for the conversation:`,
             ...kindLines(found, extras.command),
-            `A job of one of these kinds begins with its skill: ${extras.command} --search "<two or three nouns of the job>" --limit 5${where} finds it, the folder after the words keeping the search to it, and ${skillCommand} <path>${where} loads it. A job of none of them needs no search.`,
+            `A job of one of these kinds begins with its skill: ${extras.command} --search "<two or three nouns of the job>"${folder} --limit 5${where} finds it, and ${skillCommand} <path>${where} loads it. A job of none of them needs no search.`,
           ].join("\n"),
     );
     return EXIT.ok;

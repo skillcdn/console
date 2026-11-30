@@ -32,7 +32,7 @@ export const CONSOLE_RULES = [
   "- A project's work has a task before it is done. Given work with no task, look for it on the board; where none is there, write it and take it in one command (`console task new` with `--take`, its category, and its goal where it has one) and tell the person its number, without asking whether to.",
   "- What a member does in their own desk for themselves is on no board unless they put it there: write no task for it, and do not ask whether to.",
   "- Act as the member the command is signed in as, and no further: what the console refuses them goes back to them, never around them.",
-  "- A job of a kind the pack has skills for begins with its skill: the one the task names, else the one a search finds, never another way. Where none fits, go on; the report of a job that will come again says so. Read every part of a long skill before acting on any, a plan too. What is read of a private pack stays in the work.",
+  "- A job of a kind the pack has skills for begins with its skill: the one the task names, else the one a search finds, loaded no other way. If none fits, go on; the report of a job that will come again says so. Read every part of a long skill before acting on any, a plan too. What is read of a private pack stays in the work.",
   "",
   "## While working",
   "",

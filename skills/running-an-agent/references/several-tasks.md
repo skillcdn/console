@@ -8,7 +8,7 @@ A main session that works a long task itself answers people late, and its conver
 
 A task is still yours to do where handing it over costs more than it saves: a small one, or one that rests on what only your conversation holds.
 
-A job that came in a message and is no task is handed over with its skill. A subagent reads neither your conversation nor what a take prints, so it does by hand whatever its brief names no skill for: where the job is of a kind the pack has skills for, as your `AGENTS.md` says, find the skill before you write the brief and name its path, for the subagent to load and follow, or say that none fits, so that it does not look again. A task's skill is the take's to say, and the subagent that takes it reads that itself.
+A job that came in a message and is no task is handed over with its skill. A subagent handed such a job takes nothing, and reads neither your conversation nor what a take prints, so it does by hand whatever its brief names no skill for: where the job is of a kind the pack has skills for, as your `AGENTS.md` says, find the skill before you write the brief and name its path, for the subagent to load and follow, or say that none fits, so that it does not look again. A task's skill is the take's to say, and the subagent that takes it reads that itself.
 
 ## What your driver makes of it
 
