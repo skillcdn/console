@@ -3862,6 +3862,22 @@ interface Taking {
   words: () => string;
 }
 
+/**
+ * What a take says first of what to do next (ADR-0176): the job's skill, before anything is
+ * made. The rules say that a job begins with its skill; a take says the two commands, at the
+ * moment the work begins and at every take, a later one of a session that left the rules out
+ * among them. The one the task names is loaded; where it names none, the search is the
+ * agent's, by words it chooses for the job, and a take runs none itself: a search answers with
+ * what is nearest, with no measure of whether it fits, so a take that printed what a title
+ * finds would name a skill for every task that has none. The reads are of the project the
+ * take named: where the pack is read is said as it was given, since without it a desk reads
+ * the organization's pack, which may be another.
+ */
+function skillStep(values: Values): string {
+  const where = commandLine("", whereGiven(values)) ?? "";
+  return `First, the job's skill: console skill <path>${where} for the one the task names, else console skills --search "<two or three nouns of the job>" --limit 5${where} for one that fits; where none does, go on.`;
+}
+
 /** Begins a run on a task, as the agent `--agent` names where it is said: the take itself. */
 function runOn(project: ProjectClient, found: RestTask, values: Values): Promise<RestRun> {
   const agent = text(values, "agent");
@@ -3938,6 +3954,7 @@ async function taking(
         formatTask(taken, undefined, undefined, comments.items, page),
         "",
         ...ruled,
+        skillStep(values),
         'Say how it goes: console report "<what you found or did>". Hand in what you make: console hand-in <https url | file path>.',
         'Ask when a person must decide: console ask "<question>" --option "..." --option "...". A word for the task\'s people that is not a report: console comment <number> "<markdown>". End with: console finish --summary "<what was done, what is left>".',
       ].join("\n"),

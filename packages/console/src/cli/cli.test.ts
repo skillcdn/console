@@ -1860,6 +1860,13 @@ describe("the console command", () => {
       /\nRules [0-9a-f]{8}: this project's additions first \(\d+ characters\), then the console's \(\d+ characters\), the earlier holding where they differ; the organization adds nothing\. Now that they are read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
     );
     expect(h.out()).toMatch(/Ask before pushing\.[\s\S]*Read these\.[\s\S]*Say how it goes/);
+    // What to do next begins with the job's skill (ADR-0176): the one the task names, else
+    // one search by words the agent chooses, and on at once where none fits. The take runs
+    // no search itself: it would name the nearest skill for a task that has none.
+    expect(h.out()).toContain(
+      '\nFirst, the job\'s skill: console skill <path> for the one the task names, else console skills --search "<two or three nouns of the job>" --limit 5 for one that fits; where none does, go on.\nSay how it goes: ',
+    );
+    expect(calls.map((call) => call.key).filter((key) => key.includes("/skills"))).toEqual([]);
     // The discussion comes with the task, whole, each file with the command that reads it.
     expect(h.out()).toContain(
       `comments:\n  bob as Codex on the laptop, ${WHEN}, comment ${COMMENT.id}:`,
@@ -1899,6 +1906,9 @@ describe("the console command", () => {
     expect(again.out()).not.toContain("Ask before pushing.");
     expect(again.out()).not.toContain("Read these.");
     expect(again.out()).toContain("Say how it goes");
+    // The job's skill is said at every take, the one that leaves the rules out among them:
+    // the rule was read once in the session, and this task is another job.
+    expect(again.out()).toContain("\nFirst, the job's skill: console skill <path> for the one");
     // A mark that is not the rules' own, since they changed or it is of another project's:
     // the rules whole, under the mark they have now, and a line that says so first.
     const stale = harness({ fetch, env: SIGNED_IN });
@@ -1922,6 +1932,13 @@ describe("the console command", () => {
     const heldJson = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["take", "7", "--rules", mark, "--json"], heldJson.io)).toBe(EXIT.ok);
     expect(JSON.parse(heldJson.out())).toMatchObject({ rules: { ...RULES, mark } });
+    // A take that named its project, as one in a desk does, names it in the two reads too:
+    // without it a desk reads the organization's pack, which may be another than the project's.
+    const elsewhere = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["take", "7", "--project", "web"], elsewhere.io)).toBe(EXIT.ok);
+    expect(elsewhere.out()).toContain(
+      '\nFirst, the job\'s skill: console skill <path> --project web for the one the task names, else console skills --search "<two or three nouns of the job>" --limit 5 --project web for one that fits; where none does, go on.\n',
+    );
     // A run open on the task is taken over, and that is said.
     const busy = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: { ...TASK, openRuns: 1 } },
@@ -1996,6 +2013,9 @@ describe("the console command", () => {
     ).toBe(true);
     expect(h.out()).toContain("Ask before pushing.");
     expect(h.out()).toContain("Say how it goes");
+    // Work given in chat is written and taken in one command, and begins with its skill as
+    // any take does (ADR-0176).
+    expect(h.out()).toContain("\nFirst, the job's skill: console skill <path> for the one");
     // Written before it is taken, and ready where no state is said: an idea is not taken.
     const keys = calls.map((call) => call.key);
     expect(keys.indexOf(`POST ${IN}/tasks`)).toBe(0);

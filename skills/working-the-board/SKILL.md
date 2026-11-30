@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person. Nothing else; the command needs no key of its own and the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.47"
+  version: "1.48"
 skillcdn:
   translations:
     ko:
@@ -57,7 +57,7 @@ The task is read once. Told which task to take, look only for a run open on it, 
 - **A run open on it.** Taking the task ends that run as taken over, whoever's it is. So it is not taken yet: [an-open-run.md](references/an-open-run.md) says how to go on with a run of your person's own, and what to do with another person's.
 - **Where it is worked.** In a project several repositories share, the body names the repository. A task that names another repository than the one this directory is a checkout of is not worked here: say so, and name where.
 - **The discussion.** What people said about the task is in its comments; a picture they put in is saved with `console file <id>`.
-- **What it links.** Before anything is made: `console doc <path>` for a page of the project, `console skill <path>` for a skill of the pack, every part of it where it comes in parts (a part that is not the last ends with the command for the next: run it before acting on any of the skill), and with no skill named the one a search finds for the work, `console skills --search <words> --limit 5` ([the-pack.md](references/the-pack.md)).
+- **What it links.** Before anything is made: `console doc <path>` for a page of the project, `console skill <path>` for a skill of the pack, every part of it where it comes in parts (a part that is not the last ends with the command for the next: run it before acting on any of the skill), and with no skill named the one a search finds for the job, `console skills --search "<two or three nouns of the job>" --limit 5`, which a take prints first among what to do next. Where none fits, the work goes on at once; [the-pack.md](references/the-pack.md) says how a result is read, and what the report then says.
 
 A task past its due day is still the task: the first report says so.
 
