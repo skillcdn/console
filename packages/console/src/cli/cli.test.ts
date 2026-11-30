@@ -1648,6 +1648,97 @@ describe("the console command", () => {
     expect(words.out()).toBe("#7  ready  high  Fix the parser  (owner alice)\n");
   });
 
+  it("says the kinds of work the pack has skills for, a line a folder, and what a job of one begins with (ADR-0176)", async () => {
+    const folder = (path: string, description: string, skillCount: number) => ({
+      kind: "directory",
+      path,
+      name: path,
+      description,
+      skillCount,
+      documentCount: 0,
+      size: null,
+      manifestPath: null,
+      language: null,
+    });
+    const described = {
+      ...LISTING,
+      counts: { skills: 4, documents: 12 },
+      mount: {
+        ...MOUNT,
+        index: {
+          ...MOUNT.index,
+          groups: [
+            folder(
+              "product",
+              "Markets to enter, an idea reviewed in depth. Use when the task is to find out what is so.",
+              3,
+            ),
+            folder(
+              "design",
+              "Decks and card news, each rendered and checked. Use when it is seen.",
+              1,
+            ),
+            // A folder of documents alone is no kind of work the pack has a skill for.
+            folder("docs", "What the skills share.", 0),
+          ],
+        },
+      },
+    };
+    const { fetch, calls } = fakeConsole({ [`GET ${IN}/skills`]: { body: described } });
+    const h = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--kinds"], h.io)).toBe(EXIT.ok);
+    // The jobs each folder's description begins with, by folder; then what a job of one of
+    // them begins with, the two commands, and that a job of none of them needs no search:
+    // what a search cannot say, since it answers with what is nearest.
+    expect(h.out()).toBe(
+      [
+        "The pack has skills for these kinds of work, a line a folder of them (4 skills):",
+        "design: Decks and card news, each rendered and checked",
+        "product: Markets to enter, an idea reviewed in depth",
+        'A job of one of these kinds begins with its skill: console skills --search "<two or three nouns of the job>" --limit 5 finds it, the folder after the words keeping the search to it, and console skill <path> loads it. A job of none of them needs no search.',
+        "",
+      ].join("\n"),
+    );
+    // One answer of the console, the one a listing is made of: nothing is searched.
+    expect(calls.map((call) => call.key)).toEqual([`GET ${IN}/skills`]);
+    // Where the pack is read is said as it was given, for the commands to be run as they are.
+    const named = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--kinds", "--project", "web"], named.io)).toBe(EXIT.ok);
+    expect(named.out()).toContain("--limit 5 --project web finds it");
+    expect(named.out()).toContain("console skill <path> --project web loads it");
+    const asJson = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--kinds", "--json"], asJson.io)).toBe(EXIT.ok);
+    expect(JSON.parse(asJson.out())).toEqual({
+      kinds: [
+        { path: "design", jobs: "Decks and card news, each rendered and checked", skills: 1 },
+        { path: "product", jobs: "Markets to enter, an idea reviewed in depth", skills: 3 },
+      ],
+    });
+    // A pack that describes no folder of skills is said by its skills, each by its name.
+    const flat = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING } });
+    const f = harness({ fetch: flat.fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--kinds"], f.io)).toBe(EXIT.ok);
+    expect(f.out()).toContain("(1 skills):\nreview: Reviews a change\nA job of one of these kinds");
+    // The kinds are of the pack whole: nothing narrows them, and a mistake is answered with
+    // the form to type.
+    for (const extra of [["design"], ["--search", "deck"], ["--limit", "3"], ["--rows"]]) {
+      const wrong = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(["skills", "--kinds", ...extra], wrong.io)).toBe(EXIT.usage);
+      expect(wrong.err()).toContain("--kinds goes alone: console skills --kinds");
+      expect(wrong.out()).toBe("");
+    }
+    // A pack that is not there to read ends the command as refused, as every read of it does.
+    const none = fakeConsole({
+      [`GET ${IN}/skills`]: {
+        body: { ...LISTING, status: "none", address: null, mount: null, items: [] },
+      },
+    });
+    const n = harness({ fetch: none.fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--kinds"], n.io)).toBe(EXIT.failed);
+    expect(n.out()).toBe("");
+    expect(n.err()).toContain("No skills address");
+  });
+
   it("lists the pack as a client is told of it on connect, every skill with the documents counted, and where the console's own skills are", async () => {
     const { fetch } = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING } });
     const h = harness({
@@ -1861,10 +1952,11 @@ describe("the console command", () => {
     );
     expect(h.out()).toMatch(/Ask before pushing\.[\s\S]*Read these\.[\s\S]*Say how it goes/);
     // What to do next begins with the job's skill (ADR-0176): the one the task names, else
-    // one search by words the agent chooses, and on at once where none fits. The take runs
-    // no search itself: it would name the nearest skill for a task that has none.
+    // the one read that says whether the pack has skills for a job of this kind, and on at
+    // once where it has none. The take reads nothing of the pack itself, and runs no search:
+    // a search would name the nearest skill for a task that has none.
     expect(h.out()).toContain(
-      '\nFirst, the job\'s skill: console skill <path> for the one the task names, else console skills --search "<two or three nouns of the job>" --limit 5 for one that fits; where none does, go on.\nSay how it goes: ',
+      "\nFirst, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\nSay how it goes: ",
     );
     expect(calls.map((call) => call.key).filter((key) => key.includes("/skills"))).toEqual([]);
     // The discussion comes with the task, whole, each file with the command that reads it.
@@ -1937,7 +2029,7 @@ describe("the console command", () => {
     const elsewhere = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["take", "7", "--project", "web"], elsewhere.io)).toBe(EXIT.ok);
     expect(elsewhere.out()).toContain(
-      '\nFirst, the job\'s skill: console skill <path> --project web for the one the task names, else console skills --search "<two or three nouns of the job>" --limit 5 --project web for one that fits; where none does, go on.\n',
+      "\nFirst, the job's skill: console skill <path> --project web for the one the task names; else console skills --kinds --project web says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
     );
     // A run open on the task is taken over, and that is said.
     const busy = fakeConsole({

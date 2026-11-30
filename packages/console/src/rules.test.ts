@@ -96,20 +96,23 @@ describe("the console's rules", () => {
     }
   });
 
-  it("say before the work that a job begins with its skill, and what is done where none fits (ADR-0176)", () => {
+  it("say before the work that a job of a kind the pack has skills for begins with its skill, and what is done where none fits (ADR-0176)", () => {
     const lines = CONSOLE_RULES.split("\n");
     const before = lines.slice(lines.indexOf("## Before work"), lines.indexOf("## While working"));
-    const rule = before.find((line) => line.startsWith("- A job begins with its skill"));
+    // Of a kind the pack has skills for: a job of another kind is done with no search.
+    const rule = before.find((line) =>
+      line.startsWith("- A job of a kind the pack has skills for begins with its skill"),
+    );
     // The one the task names first, so that whoever wrote the task searched for everyone after.
     expect(rule).toContain(
-      "the one the task names, else the one a search of the pack finds, never another way.",
+      "the one the task names, else the one a search finds, never another way.",
     );
     // No skill is no stop, and the gap is said where a pack's keeper can find it: in the report,
     // of a job that will come again, and of no other.
     expect(rule).toContain(
       "Where none fits, go on; the report of a job that will come again says so.",
     );
-    expect(rule).toContain("read every part before acting on any, a plan included");
+    expect(rule).toContain("Read every part of a long skill before acting on any, a plan too.");
     expect(rule).toContain("What is read of a private pack stays in the work.");
     // The commands are the take's to say, at every take: the rule is read once in a session.
     expect(CONSOLE_RULES).not.toContain("console skills");

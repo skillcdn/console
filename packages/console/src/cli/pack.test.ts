@@ -6,7 +6,16 @@ import { describe, expect, it } from "vitest";
 import type { PackClient } from "../client.js";
 import type { RestSkills } from "../schemas.js";
 import { NO_LINE_TO_RUN } from "./command-words.js";
-import { CONSOLE_WORDS, consolePack, PackRefusal, packWords, refusalWords } from "./pack.js";
+import {
+  CONSOLE_WORDS,
+  consolePack,
+  KINDS_AT_MOST,
+  kindLines,
+  kindsOf,
+  PackRefusal,
+  packWords,
+  refusalWords,
+} from "./pack.js";
 
 // The pack the command makes of the console's answers (ADR-0124), by itself: what it hands the
 // reads of the skillcdn command, and what it throws for the command to say.
@@ -323,5 +332,88 @@ describe("the command's library of reads", () => {
     walk(src);
     expect(importing.length).toBeGreaterThan(0);
     expect(importing.filter((path) => !path.startsWith("cli/"))).toEqual([]);
+  });
+});
+
+describe("the kinds of work a pack has skills for (ADR-0176)", () => {
+  const mount = LISTING.mount;
+  if (mount === null || mount.index.status !== "ready") {
+    throw new Error("the listing answers a mount whose index is ready");
+  }
+  const index = mount.index;
+  const withFolders = (
+    folders: readonly { path: string; description: string | null; skillCount: number }[],
+  ) => ({
+    ...mount,
+    index: {
+      ...index,
+      groups: folders.map((folder) => ({
+        kind: "directory" as const,
+        name: folder.path,
+        documentCount: 0,
+        size: null,
+        manifestPath: null,
+        language: null,
+        ...folder,
+      })),
+    },
+  });
+
+  it("are the folders that hold skills, each with the jobs its description begins with", () => {
+    const kinds = kindsOf(
+      withFolders([
+        {
+          path: "product",
+          description:
+            "Markets to enter and watch, an idea reviewed in depth; the finding out before anything is made.  Use when the task is to find out what is so.",
+          skillCount: 6,
+        },
+        { path: "design", description: "Decks. Use when it is seen.", skillCount: 2 },
+        // No skill, no description, or the pack's own root: none is a kind of work.
+        { path: "docs", description: "What the skills share.", skillCount: 0 },
+        { path: "media", description: null, skillCount: 1 },
+        { path: "", description: "The pack itself.", skillCount: 9 },
+      ]),
+    );
+    // By folder, the first sentence alone, without its full stop: "Use when" is what a skill's
+    // own description says, once the skill is found.
+    expect(kinds).toEqual([
+      { path: "design", jobs: "Decks", skills: 2 },
+      {
+        path: "product",
+        jobs: "Markets to enter and watch, an idea reviewed in depth; the finding out before anything is made",
+        skills: 6,
+      },
+    ]);
+  });
+
+  it("are the skills by name where the pack describes no folder of them, and nothing where it has no skill", () => {
+    expect(kindsOf(mount)).toEqual([
+      { path: "review", jobs: "Reviews a change", skills: 1 },
+      { path: "root", jobs: "The root's own", skills: 1 },
+    ]);
+    expect(kindsOf({ ...mount, index: { ...index, skills: [] } })).toEqual([]);
+  });
+
+  it("stay within their bound: every line cut to one length, and the folders that do not fit counted", () => {
+    const long = (path: string) => ({ path, jobs: "w".repeat(400), skills: 1 });
+    const eight = ["a", "b", "c", "d", "e", "f", "g", "h"].map(long);
+    const lines = kindLines(eight, "console skills");
+    expect(lines).toHaveLength(8);
+    expect(lines.join("\n").length).toBeLessThanOrEqual(KINDS_AT_MOST);
+    // One length for all, so that no folder is said at another's cost, and what was cut is seen.
+    expect(new Set(lines.map((line) => line.length)).size).toBe(1);
+    expect(lines.every((line) => line.endsWith(String.fromCodePoint(0x2026)))).toBe(true);
+    // What fits whole is left whole.
+    expect(kindLines([{ path: "design", jobs: "Decks", skills: 2 }], "console skills")).toEqual([
+      "design: Decks",
+    ]);
+    // More folders than forty characters each leave room for: as many as fit, and the rest
+    // counted, with the command that lists them all.
+    const many = Array.from({ length: 60 }, (_, index) => long(`folder-${index}`));
+    const cut = kindLines(many, "console skills");
+    expect(cut.join("\n").length).toBeLessThanOrEqual(KINDS_AT_MOST);
+    expect(cut.length).toBeLessThan(many.length);
+    expect(cut.at(-1)).toMatch(/^and \d+ more folders of skills: console skills lists them all$/);
   });
 });

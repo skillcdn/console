@@ -12,7 +12,7 @@ I am Alice Kim (`alice@acme.example`), a member of Acme (https://console.acme.ex
 - What is done in this desk is my own and is on no board unless I put it there: setting it up, a record or a page is no task. Work that should be done on the board is put there by whoever needs it.
 - This desk is bound to no project and stays so: a board command run here names one, `--project <key>`, and `console use` is for a checkout.
 - Work in a repository happens in its checkout, under `work/<name>`. A session begun in the desk was not handed that repository's agreement: read its `AGENTS.md` before the first change there, and run the board's commands for that work inside the checkout.
-- A job that comes with no task, a new repository among them, begins with its skill: `console skills --search "<two or three nouns of the job>" --limit 5` finds it in the organization's pack, and `console skill <path>` loads it. Where none fits, the work goes on at once; what a line of chat answers needs no search.
+- A job that comes with no task, a new repository among them, begins with its skill where the organization's pack has skills for its kind: `console skills --kinds` says the kinds in a few lines, and how a skill is found and loaded. Of another kind, or where none fits, the work goes on at once.
 
 ## This desk
 
