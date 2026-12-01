@@ -123,7 +123,7 @@ describe("the onboarding of an agent account", () => {
     // project it is in, when it has something to ask; in none yet, it says so where its
     // supervisors read it.
     const rule =
-      'Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. A decision is asked on a task, in a project you are in (`console projects` lists them): write one for your setup there and take it in one command, `console task new "Set up @mira" --project <key> --take`, and ask on its run. Say the exact values, what to hand back and how, and offer "Done" and "Not now": `console ask "<question>" --option "Done" --option "Not now"`, with `--to <login>` for whom it is asked of and `--project <key>`. The run stays open while a decision waits: the answer wakes you, and you go on with that run (`--run <id>`). Where you are in no project yet, say what you need in your answer to this message, which your supervisors read on your page, and ask it as a decision once you are in one. A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console\'s own and then `/agents/mira/settings`, with the name to put it in under. Go on with the rest meanwhile.';
+      'Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. A decision is asked on a task, in a project you are in (`console projects` lists them): write one for your setup there and take it in one command, `console task new "Set up @mira" --project <key> --take`, and ask on its run. Ask it in a line, and say the exact values, what to hand back and how, in its body; offer "Done" and "Not now": `console ask "<question>" --body "<the values, what to hand back>" --option "Done" --option "Not now"`, with `--to <login>` for whom it is asked of and `--project <key>`. The run stays open while a decision waits: the answer wakes you, and you go on with that run (`--run <id>`). Where you are in no project yet, say what you need in your answer to this message, which your supervisors read on your page, and ask it as a decision once you are in one. A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console\'s own and then `/agents/mira/settings`, with the name to put it in under. Go on with the rest meanwhile.';
     // Where the services may leave the account without something, the rule and then the list.
     const full = asking(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body);
     expect(full.startsWith(`## What you ask for\n\n${rule}\n\n- **The account`)).toBe(true);
@@ -159,7 +159,11 @@ describe("the onboarding of an agent account", () => {
     // Who makes an account at a service, and what a service's terms ask, is the organization's
     // to say: the message says neither (ADR-0094).
     expect(body).not.toMatch(/only a person|a person makes|terms/i);
-    expect(asked).toContain('`console ask "<question>" --option "Done" --option "Not now"`');
+    expect(asked).toContain(
+      '`console ask "<question>" --body "<the values, what to hand back>" --option "Done" --option "Not now"`',
+    );
+    // The values go in the body, so that the question stays within its bound.
+    expect(asked).toContain("Ask it in a line, and say the exact values");
     // A person is given a page's address, and no command to run (ADR-0184).
     expect(asked).toContain("on your page of the console");
     expect(asked).toContain("`/agents/mira/settings`");

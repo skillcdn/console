@@ -33,11 +33,13 @@ import {
   EVENTS_PAGE_LIMIT,
   LIST_LIMIT,
   MAX_DECIDERS,
+  MAX_OPTION_LABEL_LENGTH,
   MAX_OPTIONS,
   MAX_OWN_WAKE_DAYS,
   MAX_PACK_NOTE_LENGTH,
   MAX_PACK_NOTE_OUTCOME_LENGTH,
   MAX_PACK_NOTES_PAGE_LIMIT,
+  MAX_QUESTION_LENGTH,
   MAX_RUNNER_LINE_LENGTH,
   MAX_SIGNALS_PAGE_LIMIT,
   MIN_OPTIONS,
@@ -1683,11 +1685,15 @@ const projects: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
   const session = await open(io, values);
   const found = await session.client.projects();
-  answer(io, session, found, () =>
+  // In none: an administrator makes one, and anyone else is listed in one by an administrator.
+  // Asked only then, so that a listing costs no request more.
+  const none =
     found.items.length === 0
-      ? 'No projects you may work in. Make one: console project new <key> "<name>"'
-      : found.items.map(formatProjectLine).join("\n"),
-  );
+      ? (await session.client.me()).person?.role === "admin"
+        ? 'No projects you may work in. Make one: console project new <key> "<name>"'
+        : "No projects you may work in. An administrator lists you in one, or opens one to the workspace, which has everyone in it."
+      : undefined;
+  answer(io, session, found, () => none ?? found.items.map(formatProjectLine).join("\n"));
   return EXIT.ok;
 };
 
@@ -4542,6 +4548,18 @@ const ask: Command = async (args, io) => {
   const options = texts(values, "option");
   if (options.length < MIN_OPTIONS || options.length > MAX_OPTIONS) {
     throw misuse(`Give ${MIN_OPTIONS} to ${MAX_OPTIONS} options, one --option each.`);
+  }
+  // Said before the console is asked, with where the rest goes: its refusal names a field.
+  if (question.length > MAX_QUESTION_LENGTH) {
+    throw misuse(
+      `The question is ${question.length} characters, and one is at most ${MAX_QUESTION_LENGTH}: ask it in a line, and put what the person needs to know, the exact values among it, in --body or --file, which take Markdown.`,
+    );
+  }
+  const long = options.find((label) => label.length > MAX_OPTION_LABEL_LENGTH);
+  if (long !== undefined) {
+    throw misuse(
+      `An option is ${long.length} characters, and one is at most ${MAX_OPTION_LABEL_LENGTH}: name it in a few words, and say what it means in --body or --file.`,
+    );
   }
   const seconds = secondsOf(text(values, "wait"), DEFAULT_ASK_WAIT_SECONDS);
   const body = await bodyOf(io, values, text(values, "body"));

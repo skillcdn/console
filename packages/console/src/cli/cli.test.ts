@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_SUMMARY_LENGTH } from "../limits.js";
+import { MAX_OPTION_LABEL_LENGTH, MAX_QUESTION_LENGTH, MAX_SUMMARY_LENGTH } from "../limits.js";
 import { type CliIo, COMMAND_WORDS, EXIT, keepRunning, ownWakeMoment, runCli } from "./cli.js";
 import { type CredentialStore, type Credentials, CredentialsError } from "./credentials.js";
 import type { DirectorySettings, DirectoryStore } from "./directory.js";
@@ -1449,6 +1449,22 @@ describe("the console command", () => {
     expect(listed.out()).toBe(
       "web  The web app  (member; 1 decision waiting)\nops  Ops  (owner)\n",
     );
+    // In none: an administrator makes one; anyone else is listed in one by an administrator.
+    for (const [role, said] of [
+      ["admin", 'No projects you may work in. Make one: console project new <key> "<name>"\n'],
+      [
+        "member",
+        "No projects you may work in. An administrator lists you in one, or opens one to the workspace, which has everyone in it.\n",
+      ],
+    ] as const) {
+      const empty = fakeConsole({
+        "GET /api/v1/projects": { body: { items: [] } },
+        "GET /api/v1/me": { body: { ...ME, person: { ...PERSON, role } } },
+      });
+      const none = harness({ fetch: empty.fetch, env: SIGNED_IN });
+      expect(await runCli(["projects"], none.io), role).toBe(EXIT.ok);
+      expect(none.out(), role).toBe(said);
+    }
     const directory = memoryDirectory();
     const used = harness({
       fetch,
@@ -2705,6 +2721,29 @@ describe("the console command", () => {
     expect(calls[3]?.body).toEqual({ body: "from stdin\n" });
     const nothing = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["report"], nothing.io)).toBe(EXIT.usage);
+  });
+
+  it("says a question longer than one may be, and where the rest goes, before the console is asked", async () => {
+    const { fetch, calls } = fakeConsole({});
+    const long = "x".repeat(MAX_QUESTION_LENGTH + 1);
+    const asked = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["ask", long, "--option", "Done", "--option", "Not now"], asked.io)).toBe(
+      EXIT.usage,
+    );
+    expect(asked.err()).toContain(
+      `The question is ${MAX_QUESTION_LENGTH + 1} characters, and one is at most ${MAX_QUESTION_LENGTH}`,
+    );
+    expect(asked.err()).toContain("--body");
+    // And an option's label, by its own bound.
+    const label = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(
+        ["ask", "Which?", "--option", "y".repeat(MAX_OPTION_LABEL_LENGTH + 1), "--option", "b"],
+        label.io,
+      ),
+    ).toBe(EXIT.usage);
+    expect(label.err()).toContain(`at most ${MAX_OPTION_LABEL_LENGTH}`);
+    expect(calls).toEqual([]);
   });
 
   it("does not wait at the terminal as an agent account, which the answer wakes, unless it is asked to", async () => {
