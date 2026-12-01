@@ -4522,6 +4522,23 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
   /** Past the half minute a turn is given before the agent is said to be at work. */
   const HALF_MINUTE = 31_000;
 
+  it("shows nothing of a message whose wake the console takes none of for a while, which is let go", async () => {
+    const at = chat();
+    const { console } = setup({ sources: [at.source] });
+    await until("the first word", () => at.shown.length > 0);
+    // As many as an hour takes: the console refuses the next, and the runner holds the rest.
+    console.says.full.wakes = true;
+    expect(await at.raise()).toBe(false);
+    await sleep(100);
+    const from = at.shown.length;
+    // The source takes a message: its wake will be let go, and nobody is shown a thought.
+    const over = await at.hear();
+    await sleep(100);
+    expect(at.shown.slice(from).map((status) => status.state)).not.toContain("thinking");
+    over();
+    expect(await at.raise("chat:ops:18")).toBe(false);
+  });
+
   it("shows that the agent thinks over what the source raised, from when it reached the runner until the turn it began is over", async () => {
     const at = chat();
     const { product } = setup({ sources: [at.source] });
@@ -5013,6 +5030,30 @@ describe("the runner, of a newer command (ADR-0182)", () => {
       "the console runs 0.5.3, and this runner runs from 0.5.0",
     );
     await until("it to be kept", () => saved.at(-1)?.newer === "0.5.3");
+  });
+
+  it("says nothing again where the console goes back to a version it told of, or two of a deployment answer in turn", async () => {
+    let version = "0.5.3";
+    const { console, product } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => INSTALL,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("the console runs 0.5.3, and this runner runs from");
+    // Gone back, then on again, then back: a rollback, or replicas of two versions in turn.
+    for (const [n, was] of [
+      [2, "0.5.2"],
+      [3, "0.5.3"],
+      [4, "0.5.2"],
+    ] as const) {
+      session.emit(...(n === 2 ? STARTED : []), { type: "taken" }, { type: "turn_completed" });
+      version = was;
+      console.signal({ text: `Message ${n}.` });
+      await until(`message ${n}`, () => session.sent.length === n);
+      expect(session.sent[n - 1]?.text, was).not.toContain("A newer command exists");
+    }
   });
 
   it("says nothing a second time for a version a runner before it told the agent of", async () => {

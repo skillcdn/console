@@ -1,5 +1,5 @@
 import { ApiError, type ConsoleClient } from "../client.js";
-import { judgeClient, parseVersion } from "../compat.js";
+import { compareVersions, judgeClient, parseVersion } from "../compat.js";
 import {
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
@@ -2624,7 +2624,8 @@ export function createRunner(options: RunnerOptions): Runner {
   /**
    * What the agent is told of a newer command (ADR-0182), or nothing: the console runs a
    * version newer than the one the runner runs from, within what it takes, and the agent was
-   * not told so of that version yet. Said with the next message the agent is handed, ahead of
+   * not told of that version or of a newer one yet: a console that goes back, or two of one
+   * deployment that answer in turn, tell nothing again. Said with the next message the agent is handed, ahead of
    * it and under the runner's own header: a turn begins with that message anyway, so none is
    * begun for an update, and an agent with nothing to do is told when it next has. Nothing
    * while the package on the machine is another version already, which the runner ends for by
@@ -2634,7 +2635,11 @@ export function createRunner(options: RunnerOptions): Runner {
     const seen = options.consoleVersion?.();
     const theirs = parseVersion(seen);
     const own = parseVersion(options.version);
-    if (seen === undefined || theirs === undefined || own === undefined || seen === toldNewer) {
+    if (seen === undefined || theirs === undefined || own === undefined) {
+      return undefined;
+    }
+    const told = parseVersion(toldNewer);
+    if (told !== undefined && compareVersions(theirs, told) <= 0) {
       return undefined;
     }
     if (updatedTo !== undefined || seenVersion !== undefined) {
@@ -3141,6 +3146,11 @@ export function createRunner(options: RunnerOptions): Runner {
       // Taken by the source, and on its way to the agent before any wake of it went up
       // (ADR-0170): shown from here, until the source says the wake was raised or will not be.
       heard: () => {
+        // A message whose wake the console takes none of for a while is let go when it is
+        // raised (ADR-0132): it reaches no agent, and nothing shows the agent thinking it over.
+        if (wakesHeld !== undefined && options.now() < wakesHeld.until) {
+          return () => undefined;
+        }
         const taken: { readonly at: number; number: number | undefined } = {
           at: options.now(),
           number: undefined,
