@@ -1,0 +1,2 @@
+ALTER TABLE "people" DROP CONSTRAINT "people_agent_standing_check";--> statement-breakpoint
+ALTER TABLE "people" ADD CONSTRAINT "people_agent_standing_check" CHECK ("people"."kind" <> 'agent' or "people"."manager_id" is not null);

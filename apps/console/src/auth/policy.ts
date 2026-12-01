@@ -42,19 +42,15 @@ export function memberOfProject(person: PersonRef): SQL {
 }
 
 /**
- * Whether a member may be a workspace administrator at all: a person may, an agent account never
- * (ADR-0084). The one rule of the policy that reads `kind`. Whatever else is kept from an agent
- * account is kept as it would be from a person, by the project it is not listed in, the role it
- * is not given, the grant it does not hold; every other function here answers the same for the
- * two, and the table test says so.
+ * Whether `person` administers the workspace: sees every project and everyone, and configures it.
+ * By the role alone, a person's or an agent account's (ADR-0180): no rule here reads `kind` to
+ * say what a member may do. What is kept from an agent account is kept as it would be from a
+ * person, by the project it is not listed in, the role it is not given, the grant it does not
+ * hold; every function here answers the same for the two, and the table test says so. The kind
+ * is read where it says whom a rule is about: `supervises` is of an agent account.
  */
-export function mayAdminister(person: Pick<PersonRecord, "kind">): boolean {
-  return person.kind !== "agent";
-}
-
-/** Whether `person` administers the workspace: sees every project and everyone, and configures it. */
 export function administers(person: PersonRecord): boolean {
-  return person.role === "admin" && mayAdminister(person);
+  return person.role === "admin";
 }
 
 /**
@@ -99,15 +95,33 @@ export function aboveInLine(person: PersonRef): SQL {
 }
 
 /**
+ * Whether `asker` supervises `member` (ADR-0084, ADR-0180): the member is an agent account and
+ * another than the asker, and the asker is an administrator or above it in the reporting line,
+ * which `above` says of the line. Nobody supervises themselves: an agent account that
+ * administers supervises every other agent account, as any administrator does, and has over
+ * itself what every account has over itself and no more. For where the member is at hand and
+ * the line was read; a query asks `supervises`.
+ */
+export function supervisesMember(
+  asker: PersonRecord,
+  member: Pick<PersonRecord, "id" | "kind">,
+  above: boolean,
+): boolean {
+  return member.kind === "agent" && member.id !== asker.id && (administers(asker) || above);
+}
+
+/**
  * On a `people` row: whether `asker` supervises the member (ADR-0084): the member is an agent
  * account, and the asker is an administrator or above it in the reporting line. A supervisor
  * watches its sessions, tells it, stops it and starts it again, sees where it is signed in, seeds
  * its secrets and keeps its persona; nobody else does, an owner of a project it works in among
- * them. Supervision is what is added over an agent account, and takes nothing from it.
+ * them. Supervision is what is added over an agent account, and takes nothing from it. It is of
+ * another: an agent account that administers supervises the others and never itself (ADR-0180).
+ * The line cannot name the asker above themselves, since it never loops.
  */
 export function supervises(asker: PersonRecord): SQL {
   return administers(asker)
-    ? sql`${people.kind} = 'agent'`
+    ? sql`(${people.kind} = 'agent' and ${people.id} <> ${asker.id}::uuid)`
     : sql`(${people.kind} = 'agent' and ${aboveInLine(asker.id)})`;
 }
 

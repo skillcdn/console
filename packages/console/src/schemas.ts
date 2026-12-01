@@ -1535,8 +1535,9 @@ export type RestAgentSecretOfferTakeInput = z.infer<typeof restAgentSecretOfferT
 /**
  * `GET /api/v1/me/manager`: whom whoever asks reports to, a person or an agent account, `null`
  * for nobody; and the administrators of the workspace, who stand in where there is nobody, or
- * the manager is out (ADR-0084). A manager is whom a member turns to first, not a rule of the
- * board: a decision is addressed to whomever the asker names.
+ * the manager is out (ADR-0084), whoever asks left out where they are one (ADR-0180). A manager
+ * is whom a member turns to first, not a rule of the board: a decision is addressed to whomever
+ * the asker names.
  */
 export const restManagerSchema = z.object({
   manager: z.nullable(restPersonSchema),

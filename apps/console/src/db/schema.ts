@@ -166,7 +166,8 @@ export const people = pgTable(
       .references(() => workspaces.id),
     /**
      * What the member is (ADR-0084): a person, or an agent account, a member of its own under the
-     * same rules, which is never an administrator and always has a manager. It never goes back.
+     * same rules, an administrator's among them (ADR-0180), which always has a manager. It never
+     * goes back.
      */
     kind: text({ enum: PERSON_KINDS }).notNull().default("person"),
     /**
@@ -229,14 +230,14 @@ export const people = pgTable(
       .on(table.workspaceId, table.handle)
       .where(sql`${table.handle} is not null`),
     check("people_kind_check", sql`${table.kind} in (${sql.raw(literals(PERSON_KINDS))})`),
-    // An agent account has a handle, a manager and no administration; a person has signed in.
+    // An agent account has a handle and a manager, in either role (ADR-0180); a person has signed in.
     check(
       "people_agent_check",
       sql`(${table.kind} = 'agent') = (${table.handle} is not null) and (${table.kind} = 'agent') = (${table.avatarParts} is not null)`,
     ),
     check(
       "people_agent_standing_check",
-      sql`${table.kind} <> 'agent' or (${table.role} = 'member' and ${table.managerId} is not null)`,
+      sql`${table.kind} <> 'agent' or ${table.managerId} is not null`,
     ),
     check(
       "people_signed_in_check",

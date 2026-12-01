@@ -5654,7 +5654,7 @@ const manager: Command = async (args, io) => {
     if (found.manager === null || found.manager.status !== "active") {
       lines.push(
         found.administrators.length === 0
-          ? "No administrator is in."
+          ? "No administrator stands in."
           : "The administrators, who stand in:",
         ...found.administrators.map((person) => `  ${formatPersonLine(person)}`),
       );
@@ -8581,7 +8581,7 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "category.in_use":
       return "Tasks are sorted into the category. Move them out first: console task edit <number> --category <other|none>\n";
     case "person.last_admin":
-      return "The board keeps at least one administrator in. Make another one first.\n";
+      return "The board keeps at least one administrator in who is a person. Make another person one first.\n";
     case "person.of_organization":
       return "The organization says who is in: a person it let in comes and goes with it, and is listed by login to stay.\n";
     case "agent.login_is_member":

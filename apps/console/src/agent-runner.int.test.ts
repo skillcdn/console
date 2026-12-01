@@ -1399,6 +1399,44 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     }
   });
 
+  it("has an agent account that administers supervise another account, and no account supervise itself (ADR-0180)", async () => {
+    const db = drizzleOf(testDatabase.database);
+    const role = (login: string, to: "admin" | "member") =>
+      db
+        .update(people)
+        .set({ role: to })
+        .where(eq(people.id, ids.get(login) ?? ""));
+    const stands = async (account: string) => {
+      const member = (await one(account))?.member;
+      return member === null || member === undefined
+        ? undefined
+        : [member.kind, member.supervisor, member.administrator, member.line];
+    };
+    expect(await put("messenger", "nova", "U0NOVA")).toMatchObject({ plugin: "messenger" });
+    // Nova is another agent account, nowhere in the line of the one that asks: no supervisor.
+    expect(await stands("U0NOVA")).toEqual(["agent", false, false, null]);
+    // Made an administrator, it supervises the account as any administrator does, out of its line.
+    await role("nova", "admin");
+    expect(await stands("U0NOVA")).toEqual(["agent", true, true, null]);
+    // The account that asks administers too: its own account at the messenger is an
+    // administrator's and no supervisor's, since nobody supervises themselves.
+    await role("carol", "admin");
+    expect(await stands("U0MIRA")).toEqual(["agent", false, true, null]);
+    expect(await stands("U0NOVA")).toEqual(["agent", true, true, null]);
+    // As it was for the tests after this one.
+    await role("carol", "member");
+    await role("nova", "member");
+    await removeMessengerAccount(testDatabase.database, {
+      workspaceId,
+      plugin: "messenger",
+      messenger: "slack",
+      team: "T0ACME",
+      personId: ids.get("nova") ?? "",
+      actor: undefined,
+      now,
+    });
+  });
+
   it("counts what a plugin said only while it is enabled and holds the capability", async () => {
     await install("messenger", "enabled", ["people:read"]);
     expect(await one("U0ALICE")).toMatchObject({ told: false, member: null });

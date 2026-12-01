@@ -6,6 +6,7 @@ import {
   aboveInLine,
   administers,
   asActedFor,
+  configuresPlugins,
   configuresWorkspace,
   decisionAddressedTo,
   decisionAnswerableBy,
@@ -14,7 +15,6 @@ import {
   decisionReachableBy,
   decisionWaitsFor,
   keepsPack,
-  mayAdminister,
   mayWorkIn,
   memberOfProject,
   packNoteReadableBy,
@@ -26,6 +26,7 @@ import {
   readsListings,
   readsWorkspaceEvents,
   supervises,
+  supervisesMember,
 } from "./policy.js";
 
 const person = (role: "admin" | "member", id = `id-${role}`): PersonRecord => ({
@@ -166,55 +167,58 @@ describe("the policy", () => {
     expect(render(packNoteReadableBy(agent, agent.id, ORGANIZATIONS))).toEqual(kept);
   });
 
-  it("keeps one thing from an agent account, the administration, and answers every other rule as for a person (ADR-0084)", () => {
-    const agent: PersonRecord = { ...member, kind: "agent", handle: "mira" };
-    // The one rule that reads the kind.
-    expect(mayAdminister(member)).toBe(true);
-    expect(mayAdminister(admin)).toBe(true);
-    expect(mayAdminister(agent)).toBe(false);
-    // Held closed: a row that named an agent account an administrator would administer nothing.
-    expect(administers({ ...agent, role: "admin" })).toBe(false);
-    expect(configuresWorkspace({ ...agent, role: "admin" })).toBe(false);
-
-    // Every other rule: an agent account in a person's place, and the same answer.
-    for (const settings of [everyone, shared]) {
-      expect(peopleNarrowedFor(agent, settings)).toBe(peopleNarrowedFor(member, settings));
-      expect(readsListings(agent, settings)).toBe(readsListings(member, settings));
-      expect(readsWorkspaceEvents(agent, settings)).toBe(readsWorkspaceEvents(member, settings));
-      expect(render(personVisibleTo(agent, settings))).toEqual(
-        render(personVisibleTo(member, settings)),
-      );
-      for (const owns of [true, false]) {
-        expect(render(personFindableBy(agent, settings, owns))).toEqual(
-          render(personFindableBy(member, settings, owns)),
+  it("answers every rule for an agent account as for a person, a member's and an administrator's alike (ADR-0180)", () => {
+    // An agent account in a person's place, in each role, and the same answer: no rule reads the
+    // kind to say what a member may do.
+    for (const one of [member, admin]) {
+      const agent: PersonRecord = { ...one, kind: "agent", handle: "mira" };
+      for (const settings of [everyone, shared]) {
+        expect(peopleNarrowedFor(agent, settings)).toBe(peopleNarrowedFor(one, settings));
+        expect(readsListings(agent, settings)).toBe(readsListings(one, settings));
+        expect(readsWorkspaceEvents(agent, settings)).toBe(readsWorkspaceEvents(one, settings));
+        expect(render(personVisibleTo(agent, settings))).toEqual(
+          render(personVisibleTo(one, settings)),
         );
+        for (const owns of [true, false]) {
+          expect(render(personFindableBy(agent, settings, owns))).toEqual(
+            render(personFindableBy(one, settings, owns)),
+          );
+        }
       }
+      expect(administers(agent)).toBe(administers(one));
+      expect(configuresWorkspace(agent)).toBe(configuresWorkspace(one));
+      expect(configuresPlugins(agent)).toBe(configuresPlugins(one));
+      // Whom a plugin acts for is a member, an agent account that administers as a person who does.
+      expect(administers(asActedFor(agent))).toBe(false);
+      expect(asActedFor(agent).kind).toBe("agent");
+      const same: [string, (who: PersonRecord) => ReturnType<typeof projectVisibleTo>][] = [
+        ["projectVisibleTo", projectVisibleTo],
+        ["pluginEventReadableBy", pluginEventReadableBy],
+        ["decisionReachableBy", decisionReachableBy],
+        ["decisionAnswerableBy", decisionAnswerableBy],
+        ["decisionWaitsFor", decisionWaitsFor],
+        ["decisionRaisedBy", decisionRaisedBy],
+        ["supervises", supervises],
+      ];
+      for (const [name, rule] of same) {
+        expect(render(rule(agent)), name).toEqual(render(rule(one)));
+      }
+      // Where a rule takes the member by id or by column, it cannot tell the two apart at all.
+      expect(render(mayWorkIn("project-1", agent.id))).toEqual(
+        render(mayWorkIn("project-1", one.id)),
+      );
+      expect(render(decisionOnPlateOf(agent.id))).toEqual(render(decisionOnPlateOf(one.id)));
     }
-    expect(administers(agent)).toBe(administers(member));
-    expect(configuresWorkspace(agent)).toBe(configuresWorkspace(member));
-    expect(asActedFor(agent)).toBe(agent);
-    const same: [string, (who: PersonRecord) => ReturnType<typeof projectVisibleTo>][] = [
-      ["projectVisibleTo", projectVisibleTo],
-      ["pluginEventReadableBy", pluginEventReadableBy],
-      ["decisionReachableBy", decisionReachableBy],
-      ["decisionAnswerableBy", decisionAnswerableBy],
-      ["decisionWaitsFor", decisionWaitsFor],
-      ["decisionRaisedBy", decisionRaisedBy],
-      ["supervises", supervises],
-    ];
-    for (const [name, rule] of same) {
-      expect(render(rule(agent)), name).toEqual(render(rule(member)));
-    }
-    // Where a rule takes the member by id or by column, it cannot tell the two apart at all.
-    expect(render(mayWorkIn("project-1", agent.id))).toEqual(
-      render(mayWorkIn("project-1", member.id)),
-    );
-    expect(render(decisionOnPlateOf(agent.id))).toEqual(render(decisionOnPlateOf(member.id)));
+    // An agent account that administers does: the role says so, and nothing takes it back.
+    expect(administers({ ...admin, kind: "agent" })).toBe(true);
+    expect(configuresWorkspace({ ...admin, kind: "agent" })).toBe(true);
   });
 
   it("names the supervisors of an agent account: the administrators, and the line above it (ADR-0084)", () => {
-    // An administrator supervises every agent account, and nobody who is not one.
-    expect(render(supervises(admin)).sql).toBe(`"people"."kind" = 'agent'`);
+    // An administrator supervises every agent account but themselves, and nobody who is not one.
+    const asAdmin = render(supervises(admin));
+    expect(asAdmin.sql).toBe(`("people"."kind" = 'agent' and "people"."id" <> $1::uuid)`);
+    expect(asAdmin.params).toEqual([admin.id]);
     const above = render(supervises(member));
     expect(above.sql).toContain(`"people"."kind" = 'agent'`);
     // Up the reporting line from the account, to its manager and whoever is above them.
@@ -222,6 +226,64 @@ describe("the policy", () => {
     expect(above.sql).toContain(`select "people"."manager_id" union`);
     expect(above.sql).toContain("above.id = $1::uuid");
     expect(above.params).toEqual([member.id]);
+  });
+
+  // The relation whole, a case each (AGENTS.md, "Relations between members"): the line, by
+  // what was read of it, and the administrators, out of the line and in it; and of an agent
+  // account that administers, another account and itself.
+  const mira: PersonRecord = { ...member, id: "id-mira", kind: "agent", handle: "mira" };
+  const otis: PersonRecord = { ...member, id: "id-otis", kind: "agent", handle: "otis" };
+  /** The member as one who reports to `manager`. */
+  const under = (one: PersonRecord, manager: PersonRecord): PersonRecord => ({
+    ...one,
+    managerId: manager.id,
+  });
+
+  it("has an account's manager supervise it", () => {
+    expect(supervisesMember(member, under(mira, member), true)).toBe(true);
+  });
+
+  it("has whoever is above an account's manager supervise it, at any level", () => {
+    // The line was climbed by whoever asks: `above` is true for the manager's manager too.
+    expect(supervisesMember(person("member", "id-boss"), mira, true)).toBe(true);
+  });
+
+  it("has an administrator out of the line supervise an account", () => {
+    expect(supervisesMember(admin, mira, false)).toBe(true);
+  });
+
+  it("has an administrator in the line supervise an account", () => {
+    expect(supervisesMember(admin, under(mira, admin), true)).toBe(true);
+  });
+
+  it("has neither a report of an account nor a report's report supervise it", () => {
+    // Below the account, at any depth, is not above it: the line says no, and nothing else says yes.
+    expect(supervisesMember(under(member, mira), mira, false)).toBe(false);
+    expect(supervisesMember(person("member", "id-below"), mira, false)).toBe(false);
+    expect(supervisesMember(under(otis, mira), mira, false)).toBe(false);
+  });
+
+  it("supervises no person, whoever asks", () => {
+    expect(supervisesMember(admin, member, false)).toBe(false);
+    expect(supervisesMember(admin, under(member, admin), true)).toBe(false);
+  });
+
+  it("has an agent account that administers supervise another account, out of its line and in it (ADR-0180)", () => {
+    const keeper: PersonRecord = { ...otis, role: "admin" };
+    expect(supervisesMember(keeper, mira, false)).toBe(true);
+    expect(supervisesMember(keeper, under(mira, keeper), true)).toBe(true);
+    // As a query asks it: every agent account but the one that asks.
+    const asked = render(supervises(keeper));
+    expect(asked.sql).toBe(`("people"."kind" = 'agent' and "people"."id" <> $1::uuid)`);
+    expect(asked.params).toEqual([keeper.id]);
+  });
+
+  it("has no account supervise itself, one that administers among them (ADR-0180)", () => {
+    const keeper: PersonRecord = { ...otis, role: "admin" };
+    expect(supervisesMember(keeper, keeper, false)).toBe(false);
+    // Whatever was read of the line: nobody is above themselves.
+    expect(supervisesMember(keeper, keeper, true)).toBe(false);
+    expect(supervisesMember(mira, mira, false)).toBe(false);
   });
 
   it("lets an owner find anyone active by login when narrowed, and everyone else only whom they see", () => {

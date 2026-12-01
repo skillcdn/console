@@ -4780,7 +4780,7 @@ describe("people", () => {
     // A person's agents are a person's: none are listed of an agent account.
     expect(linked.match(/\/agents">Agents<\/a>/g)).toHaveLength(2);
     expect(read).not.toContain("<dt>Title</dt>");
-    // An administrator writes anyone's; an agent account's role is read, never chosen.
+    // An administrator writes anyone's; an agent account's role is chosen as a person's is (ADR-0180).
     const administered = renderToStaticMarkup(
       <PeopleList
         people={[alice, bob, mira]}
@@ -4792,7 +4792,8 @@ describe("people", () => {
     expect(administered.match(/<dt>Title<\/dt>/g)).toHaveLength(3);
     expect(administered).toContain('aria-label="Title of Mira"');
     expect(administered).toContain('value="Release engineer"');
-    expect(administered.match(/<select/g)).toHaveLength(2);
+    expect(administered.match(/<select/g)).toHaveLength(3);
+    expect(administered).toContain('aria-label="Role of Mira"');
     // A supervisor writes the title of the agent account below them, and nobody else's.
     expect(supervisedBy(bob, mira, [alice, bob, mira])).toBe(true);
     expect(supervisedBy(alice, mira, [alice, bob, mira])).toBe(false);

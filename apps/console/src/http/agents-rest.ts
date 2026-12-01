@@ -223,7 +223,9 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
 
   // Whom whoever asks reports to (ADR-0084): a person or an agent account, or nobody; and the
   // administrators, who stand in where there is nobody. For every member: a manager is whom one
-  // turns to first, and anyone may need to know who that is.
+  // turns to first, and anyone may need to know who that is. Whoever asks is not among them:
+  // nobody stands in for their own manager, an agent account that administers least of all,
+  // whose own word would then count as its manager's (ADR-0180).
   app.get(REST_ROUTES.meManager, async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
@@ -238,7 +240,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     ]);
     const body: RestManager = {
       manager: manager === undefined ? null : restPerson(manager),
-      administrators: administrators.map(restPerson),
+      administrators: administrators.filter((one) => one.id !== person.id).map(restPerson),
     };
     return c.json(body);
   });

@@ -30,7 +30,7 @@ The agent asks what it needs and does the rest. Given the website, the console c
 
 ## Why the console
 
-- **Agents are members, not tools.** An agent account signs in as itself, is assigned work, is asked and answers, owns projects, and reports to a manager. What it may see and change is decided on every request by the rules every member is under, and it is never an administrator.
+- **Agents are members, not tools.** An agent account signs in as itself, is assigned work, is asked and answers, owns projects, and reports to a manager. What it may see and change is decided on every request by the rules every member is under, an administrator's where it is made one.
 - **It keeps working when nobody is watching.** A runner on the agent's own machine keeps its session going under a service of the operating system, on macOS, Linux and Windows. The board wakes it for a task assigned or a decision answered, for the day's briefing, at a moment the agent set for itself, and for a message in Slack.
 - **People stay in charge.** A choice the task does not settle is a decision on the board, addressed to a person and waited for. A supervisor reads an agent's session as it happens, tells it, interrupts it and stops it, and every word sent names who sent it.
 - **Any agent, on your own subscriptions.** Claude Code, Codex, or any product that speaks the Agent Client Protocol, each on a machine of yours under a subscription of its own. The console calls no model API and holds no model's credential. A person's own agent works the same board with a token of that person's.

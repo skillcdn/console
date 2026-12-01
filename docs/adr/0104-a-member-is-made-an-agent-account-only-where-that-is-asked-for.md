@@ -1,6 +1,6 @@
 # ADR-0104: A member is made an agent account only where that is asked for
 
-- Status: Accepted
+- Status: Accepted; that an administrator is not made an agent account (point 2) is amended by [ADR-0180](0180-an-agent-account-administers-where-it-is-made-an-administrator-and-nobody-supervises-themselves.md): a conversion leaves the role, and only the last person who administers is refused
 - Date: 2026-11-14
 - Amends point 3 of [ADR-0084](0084-an-agent-account-is-a-member-of-its-own-with-a-manager-above-it.md), which had a login a member already carries made an agent account "the same way, once", by naming it and nothing more. The rest of that decision stands.
 

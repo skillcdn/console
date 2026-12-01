@@ -417,6 +417,11 @@ describe("what the command asks of a member's line (ADR-0084)", () => {
     );
     expect(ofBob.manager).toBeNull();
     expect(ofBob.administrators.map((person) => person.login)).toEqual(["Alice"]);
+    // Nobody stands in for their own manager: an administrator is told the others (ADR-0180).
+    const ofAlice = restManagerSchema.parse(
+      await (await get({ cookie: alice }, REST_ROUTES.meManager)).json(),
+    );
+    expect(ofAlice.administrators).toEqual([]);
     expect((await get({}, REST_ROUTES.meManager)).status).toBe(401);
   });
 });

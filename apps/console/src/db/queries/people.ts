@@ -23,7 +23,6 @@ import {
 } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import * as z from "zod";
-import { mayAdminister } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
@@ -83,7 +82,6 @@ export class PersonError extends DomainError {
       | "person.of_organization"
       | "person.invalid_manager"
       | "person.email_taken"
-      | "person.agent_admin"
       | "person.manager_required",
   ) {
     super(code, PERSON_ERROR_WORDS[code]);
@@ -92,12 +90,11 @@ export class PersonError extends DomainError {
 
 const PERSON_ERROR_WORDS = {
   "person.not_found": "the person was not found",
-  "person.last_admin": "the board would be left without an administrator",
+  "person.last_admin": "the board would be left without an administrator who is a person",
   "person.of_organization": "the organization says who is in; the person cannot be changed here",
   "person.invalid_manager":
     "the manager is not another active person of the workspace, or reports to this person already",
   "person.email_taken": "the address is another person's in this workspace",
-  "person.agent_admin": "an agent account is never an administrator",
   "person.manager_required":
     "an agent account always has a manager: name another, the manager is never taken away",
 } as const;
@@ -564,11 +561,11 @@ export async function savePerson(
         set: {
           login: account.login,
           // An agent account's name and picture are the console's own (ADR-0084), where a
-          // person's are the provider's at each sign-in; and it is never an administrator,
-          // whatever the operator's naming says of its login.
+          // person's are the provider's at each sign-in. The role the operator's naming gives
+          // its login is written as a person's is (ADR-0180).
           ...(agent ? {} : { name: account.name ?? null, avatarUrl: account.avatarUrl ?? null }),
           ...(email === undefined ? {} : { email }),
-          ...(role === undefined || agent ? {} : { role }),
+          ...(role === undefined ? {} : { role }),
           source,
           status: "active",
           deactivatedAt: null,
@@ -664,8 +661,16 @@ async function lockedPerson(
   return toPerson(current);
 }
 
-/** Whether taking this administrator away, or out, would leave the board without one in. */
-async function lastAdministrator(
+/**
+ * Whether taking this administrator away, or out, or making them an agent account, would leave
+ * the board without an administrator in who is a person (ADR-0180). People decide: a workspace
+ * keeps a person who administers it, however many agent accounts administer it too, so that
+ * what configures it never rests on accounts alone, whose sign-ins live on machines. This is
+ * the one place the directory reads the kind of an administrator. Where no person administers
+ * any more, since the organization took them out, which the console never refuses, the last
+ * administrator there is stays, whatever it is. Under the lock on the workspace's row.
+ */
+export async function lastAdministrator(
   tx: Transaction,
   workspaceId: string,
   person: PersonRecord,
@@ -674,7 +679,10 @@ async function lastAdministrator(
     return false;
   }
   const [admins] = await tx
-    .select({ count: count() })
+    .select({
+      everyone: count(),
+      people: sql<number>`count(*) filter (where ${people.kind} = 'person')::int`,
+    })
     .from(people)
     .where(
       and(
@@ -683,7 +691,7 @@ async function lastAdministrator(
         eq(people.status, "active"),
       ),
     );
-  return (admins?.count ?? 0) <= 1;
+  return person.kind === "agent" ? (admins?.everyone ?? 0) <= 1 : (admins?.people ?? 0) <= 1;
 }
 
 /**
@@ -707,10 +715,8 @@ export async function updatePersonRole(
     if (person.role === role) {
       return person;
     }
-    // The one thing kept from an agent account (ADR-0084): it is never an administrator.
-    if (role === "admin" && !mayAdminister(person)) {
-      throw new PersonError("person.agent_admin");
-    }
+    // An agent account is made an administrator as a person is (ADR-0180); what is kept is a
+    // person who administers.
     if (await lastAdministrator(tx, workspaceId, person)) {
       throw new PersonError("person.last_admin");
     }

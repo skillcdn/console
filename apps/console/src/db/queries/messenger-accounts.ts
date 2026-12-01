@@ -1,5 +1,10 @@
 import { and, asc, eq, gt, inArray, or, type SQL, sql } from "drizzle-orm";
-import { type AccessSettings, administers, personVisibleTo } from "../../auth/policy.js";
+import {
+  type AccessSettings,
+  administers,
+  personVisibleTo,
+  supervisesMember,
+} from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { messengerAccounts, people, pluginInstalls } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
@@ -309,7 +314,8 @@ export interface AccountWriter {
  * Who wrote, for an agent account's runner: of each account at a messenger, the member it is and
  * whether they supervise `agent`. Only what a plugin said that is enabled now and holds the
  * capability now counts; a member who is deactivated is nobody; and a supervisor is who
- * `supervises` says: an administrator, or whoever is above the account in the reporting line.
+ * `supervises` says: an administrator, or whoever is above the account in the reporting line,
+ * and never the account itself (ADR-0180).
  *
  * The relation is read whole, both ways (AGENTS.md, "Conventions"): the direct link, every
  * level of the line, and administrators. Above the account its manager and everyone above
@@ -418,7 +424,9 @@ export async function writersFor(
       member: {
         person,
         seen: one.visible || line !== undefined,
-        supervisor: agent.kind === "agent" && (administers(person) || above.has(person.id)),
+        // By the policy's own rule: an account at the messenger that is the agent's own is no
+        // supervisor's, an agent account that administers among them (ADR-0180).
+        supervisor: supervisesMember(person, agent, above.has(person.id)),
         administrator: administers(person),
         line,
       },

@@ -87,8 +87,8 @@ export type PersonRole = (typeof PERSON_ROLES)[number];
 
 /**
  * What a member is (ADR-0084): a person, as every member has been, or an agent account, an
- * agent that is a member of its own. The rules make no difference between them but one: an
- * agent account is never a workspace administrator.
+ * agent that is a member of its own. The rules make no difference between them in what a
+ * member may do: an agent account is an administrator where it is made one (ADR-0180).
  */
 export const PERSON_KINDS = ["person", "agent"] as const;
 

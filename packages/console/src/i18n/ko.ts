@@ -176,8 +176,7 @@ export const ko: Messages = {
     "team.invalid_member": "활성 상태인 워크스페이스의 사람만 팀에 넣을 수 있습니다.",
     "team.not_a_member": "그 사람은 이 팀에 없습니다.",
     "person.invalid_manager": "본인, 본인의 팀원, 비활성화된 사람은 매니저로 지정할 수 없습니다.",
-    "person.last_admin": "관리자가 한 명은 있어야 합니다.",
-    "person.agent_admin": "에이전트 계정은 관리자가 될 수 없습니다.",
+    "person.last_admin": "사람인 관리자가 한 명은 있어야 합니다.",
     "person.manager_required":
       "에이전트 계정에는 매니저가 꼭 있어야 합니다. 비울 수 없으니 다른 사람을 지정하세요.",
     "agent.too_many_accounts":
@@ -217,7 +216,6 @@ export const ko: Messages = {
     "agent.not_found": "에이전트 계정을 찾을 수 없습니다.",
     "agent.handle_taken": "이미 다른 에이전트 계정이 쓰는 핸들입니다.",
     "agent.exists": "이미 에이전트 계정인 로그인입니다.",
-    "agent.administrator": "관리자는 에이전트 계정으로 바꿀 수 없습니다. 먼저 멤버로 바꾸세요.",
     "agent.login_is_member":
       "이미 멤버가 쓰는 로그인입니다. 바뀐 것은 없습니다. 에이전트가 쓸 계정의 로그인을 적거나, 이 멤버를 에이전트 계정으로 바꾼다고 표시하세요.",
     "agent.invalid_manager":

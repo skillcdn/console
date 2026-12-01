@@ -1,6 +1,6 @@
 # ADR-0022: Who is in is the console's own record, and an administrator keeps it
 
-- Status: Accepted
+- Status: Accepted; which administrator the board keeps in (point 6) is amended by [ADR-0180](0180-an-agent-account-administers-where-it-is-made-an-administrator-and-nobody-supervises-themselves.md): one who is a person
 - Date: 2026-10-12
 
 ## Context

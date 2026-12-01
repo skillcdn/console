@@ -6,7 +6,13 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentAccounts, listings, people, workspaces } from "../schema.js";
 import { writeSignal } from "./agent-runners.js";
 import { type Actor, recordEvent } from "./events.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import {
+  lastAdministrator,
+  PersonError,
+  type PersonRecord,
+  personColumns,
+  toPerson,
+} from "./people.js";
 
 // The agent accounts of the workspace (ADR-0084): members of their own, rows of the directory
 // with `kind = 'agent'`, made by an administrator and bound to their provider's account at
@@ -20,7 +26,6 @@ export class AgentError extends DomainError {
       | "agent.not_found"
       | "agent.handle_taken"
       | "agent.exists"
-      | "agent.administrator"
       | "agent.login_is_member"
       | "agent.invalid_manager"
       | "agent.too_many_accounts",
@@ -33,7 +38,6 @@ const AGENT_ERROR_WORDS = {
   "agent.not_found": "the agent account was not found",
   "agent.handle_taken": "another agent account has this handle",
   "agent.exists": "the login is an agent account already",
-  "agent.administrator": "an administrator is not made an agent account",
   "agent.login_is_member":
     "a member carries the login already; say convert to make that member the agent account",
   "agent.invalid_manager":
@@ -121,7 +125,8 @@ export interface AgentAccountInput {
  * A login a member already carries, or an account a member already is under another name, is
  * made an agent account only where that
  * is asked for (`convert`, ADR-0104), once: the member's row becomes the account, with
- * everything it did, unless they administer the workspace; unasked, it is refused, since a
+ * everything it did and the role it has, an administrator's too (ADR-0180), unless they are
+ * the last person who administers the workspace; unasked, it is refused, since a
  * persona's proposed login may spell a colleague's and `kind` never goes back. Where the host
  * said which account the login is, a member bound to another account is not that member,
  * whatever the console last saw them called, and stays as they are. Its manager is another
@@ -211,11 +216,13 @@ export async function createAgentAccount(
       if (member.kind === "agent") {
         throw new AgentError("agent.exists");
       }
-      if (member.role === "admin") {
-        throw new AgentError("agent.administrator");
-      }
       if (!input.convert) {
         throw new AgentError("agent.login_is_member");
+      }
+      // The role stays as it is: a conversion changes the kind, and an administrator made an
+      // agent account administers still (ADR-0180), unless they are the last person who does.
+      if (await lastAdministrator(tx, workspaceId, toPerson(member))) {
+        throw new PersonError("person.last_admin");
       }
       if (await reportsTo(tx, manager.id, member.id)) {
         throw new AgentError("agent.invalid_manager");

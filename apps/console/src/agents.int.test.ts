@@ -21,7 +21,8 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // The agent accounts of the directory (ADR-0084): made by an administrator, a member before
 // anyone signed in with it, bound to its provider's account at its first sign-in, and under the
-// rules a person is under but one. On a database of its own.
+// rules a person is under, an administrator's among them (ADR-0180; `agent-admins.int.test.ts`
+// has an account that administers at work). On a database of its own.
 
 let testDatabase: TestDatabase;
 let h: Harness;
@@ -80,7 +81,8 @@ beforeAll(async () => {
   testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
   h = createHarness(testDatabase, {
     providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
-    // The operator names an agent's login an administrator too: it is made none (ADR-0084).
+    // The operator names an agent's login an administrator too: it is made one at its
+    // sign-in, as a person's is (ADR-0180).
     admins: ["alice", "erin@mail.test"],
     domains: ["acme.test"],
     listed: ["alice", "bob"],
@@ -217,7 +219,7 @@ describe("an agent account (ADR-0084)", () => {
     expect(again).toMatchObject({ id: miraId, name: "Mira", kind: "agent" });
   });
 
-  it("is the same row when its domain lets it in, and never an administrator by the operator's naming", async () => {
+  it("is the same row when its domain lets it in, and an administrator by the operator's naming, as a person is", async () => {
     const dave = await send(
       alice,
       "POST",
@@ -261,12 +263,23 @@ describe("an agent account (ADR-0084)", () => {
     expect(erin.status).toBe(201);
     echoId = restAgentSchema.parse(await erin.json()).person.id;
     await list("lab", echoId);
+    // Made a member, as every account is; the operator's naming writes the role at its sign-in.
+    expect(
+      restAgentSchema.parse(await (await get(alice, agentPath("echo"))).json()).person,
+    ).toMatchObject({ role: "member" });
     echo = await h.signIn("erin");
     expect(await meOf(echo)).toMatchObject({
       kind: "agent",
       handle: "echo",
+      role: "admin",
+    });
+    // And an administrator takes the role away again, as a person's: the rest of this file has
+    // Echo a member.
+    const unmade = await send(alice, "PATCH", `${REST_ROUTES.people}/${echoId}`, {
       role: "member",
     });
+    expect(restPersonSchema.parse(await unmade.json())).toMatchObject({ role: "member" });
+    expect(await meOf(echo)).toMatchObject({ kind: "agent", role: "member" });
   });
 
   it("refuses a handle taken or reserved, a login that is one already, and a manager that is none", async () => {
@@ -303,7 +316,9 @@ describe("an agent account (ADR-0084)", () => {
     expect(await errorOf(unknown)).toBe("agent.unknown_host");
   });
 
-  it("is what a member's login is made only where that is asked for, once, unless they administer the workspace", async () => {
+  it("is what a member's login is made only where that is asked for, once, unless they are the last person who administers", async () => {
+    // Alice is the one person who administers: made an agent account, she would leave the
+    // workspace to accounts alone (ADR-0180).
     const own = await send(
       alice,
       "POST",
@@ -311,7 +326,8 @@ describe("an agent account (ADR-0084)", () => {
       account({ login: "alice", handle: "ally", convert: true }),
     );
     expect(own.status).toBe(409);
-    expect(await errorOf(own)).toBe("agent.administrator");
+    expect(await errorOf(own)).toBe("person.last_admin");
+    expect((await meOf(alice)).kind ?? "person").toBe("person");
     const updatedBefore = (await eventsOf(alice)).filter(
       (event) => event.kind === "person.updated",
     ).length;
@@ -369,12 +385,18 @@ describe("an agent account (ADR-0084)", () => {
     expect(await errorOf(again)).toBe("agent.exists");
   });
 
-  it("is never an administrator and always has a manager, who may be an agent account", async () => {
+  it("is made an administrator as a person is, and always has a manager, who may be an agent account", async () => {
     const patch = (id: string, body: unknown) =>
       send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, body);
+    // The role is given and taken back as any member's (ADR-0180).
     const admin = await patch(miraId, { role: "admin" });
-    expect(admin.status).toBe(409);
-    expect(await errorOf(admin)).toBe("person.agent_admin");
+    expect(admin.status).toBe(200);
+    expect(restPersonSchema.parse(await admin.json())).toMatchObject({
+      role: "admin",
+      kind: "agent",
+    });
+    const member = await patch(miraId, { role: "member" });
+    expect(restPersonSchema.parse(await member.json())).toMatchObject({ role: "member" });
     const nobody = await patch(miraId, { managerId: null });
     expect(nobody.status).toBe(409);
     expect(await errorOf(nobody)).toBe("person.manager_required");

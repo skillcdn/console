@@ -275,8 +275,8 @@ export function PeopleList(props: PeopleListProps) {
           <div className="sc-person-fact">
             <dt>{people.role}</dt>
             <dd>
-              {/* An agent account is never an administrator (ADR-0084): its role is read. */}
-              {props.onChangeRole === undefined || agent ? (
+              {/* An agent account's role is chosen as a person's is (ADR-0180). */}
+              {props.onChangeRole === undefined ? (
                 <RoleBadge role={person.role} />
               ) : (
                 <select
