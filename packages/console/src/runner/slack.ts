@@ -1837,13 +1837,24 @@ export const slack: WakeSource = {
     let waiting = 0;
     const hear = (heard: Heard): void => {
       waiting += 1;
-      raising = raising.then(() => {
+      // Whoever wrote sees that the agent has the message from this moment (ADR-0170), and not
+      // once the wake went up: before that the conversation is read and the console asked who
+      // wrote, for as long as five seconds, behind the wakes heard before this one. Not for a
+      // message that woke already and whose event came again.
+      const over =
+        host.kept.get(carriedAs(heard.channel, heard.ts)) === "woke" ? undefined : host.heard?.();
+      raising = raising.then(async () => {
         waiting -= 1;
-        return raiseOf(
-          host,
-          heard,
-          waiting > MAX_WAITING ? AbortSignal.abort("too_many_waiting") : reading.signal,
-        );
+        try {
+          await raiseOf(
+            host,
+            heard,
+            waiting > MAX_WAITING ? AbortSignal.abort("too_many_waiting") : reading.signal,
+          );
+        } finally {
+          // Raised, and shown as every wake on its way is; or not raised, and nothing stays shown.
+          over?.();
+        }
       });
     };
     try {

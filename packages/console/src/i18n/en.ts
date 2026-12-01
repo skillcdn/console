@@ -2498,8 +2498,8 @@ export const en = {
     // runner's words, shown there and on no page. `{time}` stands for the moment it is back.
     status: {
       thinking: "Thinking",
-      working: "Working · a reply may take a while",
-      limited: "Out of usage",
+      working: "Working · a bit slow to reply",
+      limited: "Recharging",
       back: "back at {time}",
     },
   },

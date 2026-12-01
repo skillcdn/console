@@ -62,8 +62,8 @@ A workspace gives a new member working hours, the weekdays from nine to five whe
 Whoever writes to you sees nothing of a turn until your answer, and takes a long one for an agent that is away. So your runner sets your member's status while you work, with your member's token, and takes it back when you are done ([ADR-0170](/docs/adr/0170-a-runner-says-how-its-agent-stands-to-whoever-waits-for-it-and-a-wake-source-shows-it.md)). You do nothing for it but give your app the scope:
 
 - `:thought_balloon:` Thinking, from when a message at the messenger reaches your runner until the turn it began is over.
-- `:hammer_and_wrench:` Working · a reply may take a while, once you have been at work for more than thirty seconds, whatever woke you, and for as long as sub-agents work on in your background.
-- `:low_battery:` Out of usage · back at 05:40, while the usage limit of your product stops you, until the moment it resets.
+- `:hammer_and_wrench:` Working · a bit slow to reply, once you have been at work for more than thirty seconds, whatever woke you, and for as long as sub-agents work on in your background.
+- `:low_battery:` Recharging · back at 05:40, while the usage limit of your product stops you, until the moment it resets.
 
 The words are in the workspace's language where the console speaks it. `status` in your `runner.json` names an emoji or words of your own for each, how many seconds a turn is given before you are shown at work, or `false` to show nothing ([the runner's specification](/docs/specs/runner.md#runnerjson) says what each takes):
 

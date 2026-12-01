@@ -2703,10 +2703,10 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /**
    * Whether the agent is thinking over what a wake source raised (ADR-0170): the turn a wake
-   * of that source's was handed over in is under way, or one is on its way to the agent,
-   * raised and not back on the stream yet or waiting to be handed over. What waits is nothing
-   * the agent thinks over while nothing is handed over at all, a supervisor's stop standing
-   * or the agent unable to go on.
+   * of that source's was handed over in is under way, or one is on its way to the agent, a
+   * message the source took and reads for, a wake raised and not back on the stream yet, or
+   * one waiting to be handed over. What waits is nothing the agent thinks over while nothing
+   * is handed over at all, a supervisor's stop standing or the agent unable to go on.
    */
   const thinksOf = (name: string, now: number): boolean => {
     const own = (signal: RestSignal): boolean =>
@@ -3137,6 +3137,22 @@ export function createRunner(options: RunnerOptions): Runner {
           sayOver("wakes", "the console takes the wakes of this runner's wake sources again");
         }
         return true;
+      },
+      // Taken by the source, and on its way to the agent before any wake of it went up
+      // (ADR-0170): shown from here, until the source says the wake was raised or will not be.
+      heard: () => {
+        const taken: { readonly at: number; number: number | undefined } = {
+          at: options.now(),
+          number: undefined,
+        };
+        const others = raising.get(source.name) ?? new Set();
+        raising.set(source.name, others.add(taken));
+        push({ t: "shown" });
+        return () => {
+          if (others.delete(taken)) {
+            push({ t: "shown" });
+          }
+        };
       },
       kept,
       began: beganBy,

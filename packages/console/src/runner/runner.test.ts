@@ -4491,6 +4491,15 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
         await until("the source to listen", () => hosts.length > 0);
         return (await hosts[0]?.raise({ key, text })) ?? false;
       },
+      /** Says that the source took a message, as it does before it reads anything for the wake: what ends that word. */
+      async hear(): Promise<() => void> {
+        await until("the source to listen", () => hosts.length > 0);
+        const over = hosts[0]?.heard?.();
+        if (over === undefined) {
+          throw new Error("the host takes no such word");
+        }
+        return over;
+      },
       /** What it was told to show, one after another, each once however often it was said again. */
       states(): string[] {
         const said = shown.map((status) =>
@@ -4756,6 +4765,66 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     await sleep(80);
     expect(product.sessions).toHaveLength(0);
     expect(at.states().at(-1)).toBe("idle");
+  });
+
+  it("shows that the agent thinks from the moment the source says it took a message, before any wake went up, and on through the wake with no gap", async () => {
+    const at = chat();
+    const { console, product } = setup({ sources: [at.source] });
+    await until("the first word", () => at.shown.length > 0);
+    // The source took a message and reads for its wake: nothing was raised, and it is shown.
+    const over = await at.hear();
+    await until("the source to be told", () => at.states().at(-1) === "thinking");
+    expect(console.raised).toEqual([]);
+    expect(product.sessions).toHaveLength(0);
+    // The wake goes up, and the word of the message taken ends: shown still, as a wake on its way is.
+    expect(await at.raise()).toBe(true);
+    over();
+    const session = await sessionOf(product);
+    await until("the wake to reach the agent", () => session.sent.length === 1);
+    await sleep(60);
+    expect(at.states()).toEqual(["idle", "thinking"]);
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await until("the turn's end to be shown", () => at.states().at(-1) === "idle");
+    expect(at.states()).toEqual(["idle", "thinking", "idle"]);
+  });
+
+  it("leaves nothing shown for a message whose wake never went up, whether the console did not take it or the source raised none", async () => {
+    const at = chat();
+    const { console, product } = setup({ sources: [at.source] });
+    await until("the first word", () => at.shown.length > 0);
+    // Not raised at all: the source ends its word, twice for all the runner minds.
+    const first = await at.hear();
+    await until("the source to be told", () => at.states().at(-1) === "thinking");
+    first();
+    first();
+    await until("it to be taken back", () => at.states().at(-1) === "idle");
+    // Raised, and let go by the console.
+    console.says.full.wakes = true;
+    const second = await at.hear();
+    await until("the source to be told", () => at.states().at(-1) === "thinking");
+    expect(await at.raise()).toBe(false);
+    second();
+    await until("it to be taken back", () => at.states().at(-1) === "idle");
+    await sleep(60);
+    expect(at.states()).toEqual(["idle", "thinking", "idle", "thinking", "idle"]);
+    expect(product.sessions).toHaveLength(0);
+  });
+
+  it("shows nothing for a message taken while a supervisor's stop stands", async () => {
+    const at = chat();
+    const { console, product } = setup({
+      sources: [at.source],
+      before: (one) => {
+        one.says.state = "stopped";
+      },
+    });
+    await until("the first word", () => at.shown.length > 0);
+    await until("the stop to stand", () => console.beats.at(-1)?.state === "stopped");
+    const over = await at.hear();
+    await sleep(80);
+    expect(at.states()).toEqual(["idle"]);
+    over();
+    expect(product.sessions).toHaveLength(0);
   });
 });
 

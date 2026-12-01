@@ -2332,6 +2332,60 @@ describe("the slack wake source", () => {
       ]);
     });
 
+    it("says that it took a message the moment it arrives, before anything is read for its wake, and ends that word once the wake was raised or was not (ADR-0170)", async () => {
+      const order: string[] = [];
+      let heard = 0;
+      const at = fakeHost({
+        token: "xapp-x",
+        member: TOKEN,
+        // The second went up before, under a runner before this one, and its event comes again.
+        kept: new Map([["carried:D0MIRA:1762800601.000100", "woke"]]),
+        arrives: arrives(
+          inGroup({ ts: "1762800600.000100", text: "First." }),
+          payload(direct({ ts: "1762800601.000100", text: "Second." })),
+          // Talk in a channel that names nobody wakes nobody, and nothing is said of it.
+          payload(message({ ts: "1762800601.500100", text: "Noon." })),
+          inGroup({ ts: "1762800602.000100", text: "Third." }),
+        ),
+        read: (url) => {
+          order.push(`read ${url.searchParams.get("latest")}`);
+          return { ok: true, messages: [] };
+        },
+        // The console takes the first wake, and not the next one.
+        takes: (before) => before === 0,
+      });
+      const sent = at.host.raise;
+      const host: WakeHost = {
+        ...at.host,
+        raise: async (wake) => {
+          const taken = await sent(wake);
+          order.push(`raise ${wake.key} ${taken ? "taken" : "let go"}`);
+          return taken;
+        },
+        heard: () => {
+          heard += 1;
+          const mine = heard;
+          order.push(`took ${mine}`);
+          return () => {
+            order.push(`over ${mine}`);
+          };
+        },
+      };
+      await run(host);
+      expect(order).toEqual([
+        // Before the conversation is read, and for the third while the first is still read for.
+        "took 1",
+        "read 1762800600.000100",
+        "took 2",
+        "raise slack:G0TEAM:1762800600.000100 taken",
+        "over 1",
+        // A wake the console did not take leaves nothing said either.
+        "read 1762800602.000100",
+        "raise slack:G0TEAM:1762800602.000100 let go",
+        "over 2",
+      ]);
+    });
+
     it("carries what leads up to a message where the agent's conversation began since, its own words among it (ADR-0166)", async () => {
       const says = (wake: RaisedWake | undefined) =>
         partsOf(wake).map((part) => ("says" in part ? part.says : part.words));

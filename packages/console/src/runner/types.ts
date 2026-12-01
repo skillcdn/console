@@ -380,6 +380,15 @@ export interface WakeHost {
    */
   raise(wake: RaisedWake): Promise<boolean>;
   /**
+   * Says that the source took a message it will raise a wake for (ADR-0170), before it reads
+   * anything for that wake: the agent is shown as thinking it over from here, and not from when
+   * the wake went up, which is as much later as those reads take. Answers what ends the word,
+   * called once the wake was raised or will not be: one that went up is shown from then on as
+   * any wake on its way is, and one that did not leaves nothing shown. A word never ended
+   * lapses by itself within the minute. Left out by a host that shows nothing before a wake.
+   */
+  heard?(): () => void;
+  /**
    * What the source keeps from one run of its own to the next, under names of its own, and from
    * one runner to the one started after it where the machine keeps it (ADR-0166): the ids and
    * the moments of what it brought the agent. Never a secret, and never a word of a message.

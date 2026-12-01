@@ -127,7 +127,7 @@ describe("the agent's status at Slack (ADR-0170)", () => {
     ]);
     await at.show(WORKING);
     expect(at.asked[1]?.profile).toEqual({
-      status_text: "Working · a reply may take a while",
+      status_text: "Working · a bit slow to reply",
       status_emoji: ":hammer_and_wrench:",
       status_expiration: NOON_S + 15 * 60,
     });
@@ -214,7 +214,7 @@ describe("the agent's status at Slack (ADR-0170)", () => {
     const until = NOON + 2 * 3_600_000 + 40 * 60_000 + 500;
     await at.show({ state: "limited", until });
     expect(at.asked[0]?.profile).toEqual({
-      status_text: "Out of usage · back at 05:40",
+      status_text: "Recharging · back at 05:40",
       status_emoji: ":low_battery:",
       // The moment itself, to the second after it: the messenger takes the status back then.
       status_expiration: Math.ceil(until / 1000),
@@ -226,7 +226,7 @@ describe("the agent's status at Slack (ADR-0170)", () => {
     // Another moment, as the product said one since: written with it.
     await at.show({ state: "limited", until: until + 3_600_000 });
     expect(at.asked[1]?.profile).toMatchObject({
-      status_text: "Out of usage · back at 06:40",
+      status_text: "Recharging · back at 06:40",
       status_expiration: Math.ceil(until / 1000) + 3600,
     });
     const korean = fakeHost();
@@ -240,14 +240,14 @@ describe("the agent's status at Slack (ADR-0170)", () => {
     const at = fakeHost();
     await at.show({ state: "limited" });
     expect(at.asked[0]?.profile).toEqual({
-      status_text: "Out of usage",
+      status_text: "Recharging",
       status_emoji: ":low_battery:",
       status_expiration: NOON_S + 30 * 60,
     });
     // A moment that is past is none to be back at.
     const past = fakeHost();
     await past.show({ state: "limited", until: NOON - 1000 });
-    expect(past.asked[0]?.profile).toMatchObject({ status_text: "Out of usage" });
+    expect(past.asked[0]?.profile).toMatchObject({ status_text: "Recharging" });
   });
 
   it("says the usage limit in the desk's own words, and leaves the moment out where the two together are more than a status holds", async () => {
@@ -294,7 +294,7 @@ describe("the agent's status at Slack (ADR-0170)", () => {
     expect(at.waited).toEqual([7000, 7000]);
     expect(at.asked.map((one) => (one.profile as { status_text: string }).status_text)).toEqual([
       "Thinking",
-      "Working · a reply may take a while",
+      "Working · a bit slow to reply",
     ]);
     expect(at.asked[1]?.at).toBeGreaterThanOrEqual(NOON + 7000);
     expect(at.log).toEqual([]);
