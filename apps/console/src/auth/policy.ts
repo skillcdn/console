@@ -135,6 +135,28 @@ export function supervises(asker: PersonRecord): SQL {
 }
 
 /**
+ * Whether `asker` says whom the member `memberId` reports to (ADR-0021, ADR-0180): an
+ * administrator, and never an agent account of itself. An account's manager answers for it and
+ * supervises it, so an account that named its own would choose who supervises it, and take by
+ * that hand what it does not take by its own: its line from whoever stood in it, and a stop its
+ * supervisors set. Nobody supervises a person, who says their own manager as before. The kind
+ * read here is the member's the rule is about, who is the asker.
+ */
+export function namesManagerOf(asker: PersonRecord, memberId: string): boolean {
+  return administers(asker) && !(asker.kind === "agent" && asker.id === memberId);
+}
+
+/**
+ * Whether `asker` seals an event of the transcript of the agent account `agentId` (ADR-0086,
+ * point 5; ADR-0180): an administrator, of another's. A transcript is what an account's
+ * supervisors read of what it did, and a seal is the one way anything leaves it: an account
+ * that administers seals nothing of its own, as it supervises nothing of its own.
+ */
+export function sealsTranscriptOf(asker: PersonRecord, agentId: string): boolean {
+  return administers(asker) && asker.id !== agentId;
+}
+
+/**
  * On a `people` row: whether `asker` may see the person. Everyone, unless the people are
  * narrowed: then the active people who are in a project the asker is in, the asker themselves,
  * the administrators, whom anyone may need to turn to, and the asker's own line, whom they

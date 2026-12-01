@@ -796,6 +796,52 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     ]);
   });
 
+  it("is sealed by no account of its own, one that administers among them (ADR-0180)", async () => {
+    // A seal is an administrator's over another's record. Administering adds nothing over an
+    // account's own: what it did stays for its supervisors to read.
+    const role = (to: string) =>
+      send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${miraId}`, { role: to });
+    expect((await role("admin")).status).toBe(200);
+    try {
+      const fromItsPages = await send(
+        fromPages(mira),
+        "POST",
+        theirs(session, "events", "1", "seal"),
+        { reason: "Nothing to see." },
+      );
+      expect(fromItsPages.status).toBe(403);
+      expect(await errorOf(fromItsPages)).toBe("auth.forbidden");
+      const withItsCommand = await send(
+        bearer(command),
+        "POST",
+        own(session, "events", "2", "seal"),
+        { reason: "Nothing to see." },
+      );
+      expect(withItsCommand.status).toBe(403);
+      expect(await errorOf(withItsCommand)).toBe("auth.forbidden");
+      const read = await eventsOf({ cookie: alice }, session, "?limit=2");
+      expect(read.items.map((item) => [item.n, item.text, item.sealed])).toEqual([
+        [1, "Event 1.", null],
+        [2, "Event 2.", null],
+      ]);
+      // Another account's it seals, as any administrator does.
+      const other = await begin(noorCommand);
+      expect((await append(other.id, [event(1)], noorCommand)).status).toBe(200);
+      const ofAnother = await send(
+        fromPages(mira),
+        "POST",
+        agentPath("noor", "sessions", other.id, "events", "1", "seal"),
+        { reason: "A token in it." },
+      );
+      expect(ofAnother.status).toBe(200);
+      expect(restTranscriptEventSchema.parse(await ofAnother.json()).sealed?.by).toMatchObject({
+        login: "carol",
+      });
+    } finally {
+      expect((await role("member")).status).toBe(200);
+    }
+  });
+
   it("keeps the bytes two events share until neither is left, and bounds how fast pictures come", async () => {
     const next = (await begin()).id;
     const long = `A long answer. ${"x".repeat(40_000)}`;

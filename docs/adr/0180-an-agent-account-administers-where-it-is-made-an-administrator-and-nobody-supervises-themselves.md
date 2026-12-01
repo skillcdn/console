@@ -26,7 +26,7 @@ An organization that works with agent accounts wants one of them to keep its con
 - **An account the operator names in `ADMINS` is an administrator from its next sign-in**, where it stayed a member before. Whoever keeps that list keeps it to the logins meant.
 - **`console manager` no longer names whoever asks among the administrators**: an administrator with no manager reads the others, or `No administrator stands in.`
 - **A plugin** reads an agent account that administers as an administrator, in `caller.person.admin` and in `role`. One that must tell a person from an account reads `kind`.
-- **The image before starts on the database as it is now** and reads an account that administers as a member, since its own rule reads the kind; it counts such an account among the administrators it keeps in, so that going back is safe and such an account is no administrator there.
+- **The image before starts on the database as it is now** and reads an account that administers as a member in most of its rules, since they read the kind, but not in all: two read the role alone, who may work in a project and who changes the teams, and it counts such an account among the administrators it keeps in, so that the last person who administers could be taken away there. Whoever goes back takes the role from every agent account first, as `deploy/README.md` says.
 - **Rejected:**
   - a narrower administration for an account, a second role to keep equal to the first in every rule;
   - the conversion's refusal left in place: a clause that reads the role where it is the kind that changes;

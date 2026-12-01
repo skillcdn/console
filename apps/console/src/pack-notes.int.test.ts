@@ -601,6 +601,15 @@ describe("what a keeper who is no administrator reads (ADR-0178, ADR-0035)", () 
         note: { by: { login: "eli" }, agent: "Codex" },
       });
       expect(await notesOf("eli")).toMatchObject({ everyones: false, kept: true, keeper: null });
+      // Nor by the workspace it is told of, which names the keeper by id to whoever sees them.
+      const skillsOf = async (who: string) =>
+        restMeSchema.parse(
+          await (await get({ cookie: cookies.get(who) ?? "" }, REST_ROUTES.me)).json(),
+        ).workspace.skills;
+      expect((await skillsOf("eli")).keeperId).toBeUndefined();
+      expect((await skillsOf("eli")).roundAt).toBeDefined();
+      expect((await skillsOf("bob")).keeperId).toBe(ids.get("mira"));
+      expect((await skillsOf("alice")).keeperId).toBe(ids.get("mira"));
       // The keeper reads what it says, and neither who said it nor through which agent.
       const kept = await notesOf("mira");
       expect(kept.items.find((note) => note.id === left.note.id)).toMatchObject({

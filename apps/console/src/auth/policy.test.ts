@@ -18,6 +18,7 @@ import {
   listedInPrivateProject,
   mayWorkIn,
   memberOfProject,
+  namesManagerOf,
   packNoteReadableBy,
   peopleNarrowedFor,
   personFindableBy,
@@ -26,6 +27,7 @@ import {
   projectVisibleTo,
   readsListings,
   readsWorkspaceEvents,
+  sealsTranscriptOf,
   supervises,
   supervisesMember,
 } from "./policy.js";
@@ -297,6 +299,32 @@ describe("the policy", () => {
     // Whatever was read of the line: nobody is above themselves.
     expect(supervisesMember(keeper, keeper, true)).toBe(false);
     expect(supervisesMember(mira, mira, false)).toBe(false);
+  });
+
+  it("has an administrator name whom a member reports to, and no account its own (ADR-0180)", () => {
+    const keeper: PersonRecord = { ...otis, role: "admin" };
+    // An administrator who is a person: anyone's, their own among them, since nobody supervises a person.
+    expect(namesManagerOf(admin, mira.id)).toBe(true);
+    expect(namesManagerOf(admin, member.id)).toBe(true);
+    expect(namesManagerOf(admin, admin.id)).toBe(true);
+    // An account that administers: another account's and a person's, never its own, which
+    // would choose who supervises it.
+    expect(namesManagerOf(keeper, mira.id)).toBe(true);
+    expect(namesManagerOf(keeper, member.id)).toBe(true);
+    expect(namesManagerOf(keeper, keeper.id)).toBe(false);
+    // Nobody who does not administer, an account's own manager among them.
+    expect(namesManagerOf(member, under(mira, member).id)).toBe(false);
+    expect(namesManagerOf(mira, mira.id)).toBe(false);
+  });
+
+  it("has an administrator seal an event of another account's transcript, and never of its own (ADR-0180)", () => {
+    const keeper: PersonRecord = { ...otis, role: "admin" };
+    expect(sealsTranscriptOf(admin, mira.id)).toBe(true);
+    expect(sealsTranscriptOf(keeper, mira.id)).toBe(true);
+    expect(sealsTranscriptOf(keeper, keeper.id)).toBe(false);
+    // Its manager, who supervises it and reads its transcript, seals nothing.
+    expect(sealsTranscriptOf(member, under(mira, member).id)).toBe(false);
+    expect(sealsTranscriptOf(mira, mira.id)).toBe(false);
   });
 
   it("lets an owner find anyone active by login when narrowed, and everyone else only whom they see", () => {

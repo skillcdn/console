@@ -21,13 +21,14 @@ import type { Connections } from "../auth/connect.js";
 import type { Login, LoginStep } from "../auth/login.js";
 import { safeReturnTo } from "../auth/login.js";
 import { type Membership, refusalOf } from "../auth/membership.js";
-import { configuresWorkspace } from "../auth/policy.js";
+import { configuresWorkspace, peopleNarrowedFor, personVisibleTo } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { CommandSession, SessionClient, Sessions } from "../auth/sessions.js";
 import type { Tokens } from "../auth/tokens.js";
 import type { Database } from "../db/client.js";
 import { countWaitingDecisionsFor } from "../db/queries/decisions.js";
 import { countUnreadNotifications } from "../db/queries/notifications.js";
+import { readPackKeeper } from "../db/queries/pack-notes.js";
 import {
   findPerson,
   homeOf,
@@ -49,7 +50,7 @@ import type { OrganizationDirectory } from "../ports/organization.js";
 import { errorBody } from "./app.js";
 import type { AppEnv } from "./request-context.js";
 import { restPersonWithEmail } from "./rest-shapes.js";
-import { restWorkspace, restWorkspaceForNobody } from "./workspace.js";
+import { restWorkspace, restWorkspaceForNobody, restWorkspaceWithoutKeeper } from "./workspace.js";
 
 /** What signing in is made of, on a deployment where people can. */
 export interface AppAuth {
@@ -268,9 +269,22 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
   const meOf = async (caller: AccessCaller | undefined): Promise<RestMe> => {
     const found = await workspace();
     const person = caller?.person;
-    const whole = workspaceOf(found, await readWorkspaceSettings(database, found.id));
+    const settings = await readWorkspaceSettings(database, found.id);
+    const whole = workspaceOf(found, settings);
+    // Whoever keeps the skills is named, by id too, to whoever may see them (ADR-0178).
+    const keeperUnseen =
+      person !== undefined &&
+      typeof settings.packKeeperId === "string" &&
+      peopleNarrowedFor(person, settings) &&
+      (await readPackKeeper(database, found.id, personVisibleTo(person, settings)))?.visible !==
+        true;
     return {
-      workspace: person === undefined ? restWorkspaceForNobody(whole) : whole,
+      workspace:
+        person === undefined
+          ? restWorkspaceForNobody(whole)
+          : keeperUnseen
+            ? restWorkspaceWithoutKeeper(whole)
+            : whole,
       person: person === undefined ? null : restPersonWithEmail(person),
       agent: caller?.token?.name ?? null,
       // The session asking, where one asks: the command's, signed in as the account itself, which

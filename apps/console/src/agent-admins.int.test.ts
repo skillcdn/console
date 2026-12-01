@@ -191,6 +191,33 @@ describe("an agent account that administers (ADR-0180)", () => {
     expect((await get(mira, agentPath("mira"))).status).toBe(200);
   });
 
+  it("does not name its own manager: who answers for it is another's to say", async () => {
+    const managerOf = async (id: string) =>
+      (await agentsOf(alice)).find((agent) => agent.person.id === id)?.manager?.id;
+    // Otis is an account it supervises: named its manager, Otis would supervise it in Bob's
+    // place, and lift a stop at its word.
+    const own = await patch(mira, miraId, { managerId: otisId });
+    expect(own.status).toBe(403);
+    expect(await errorOf(own)).toBe("auth.forbidden");
+    // Beside what it may say of itself the manager is refused still, and nothing is written.
+    const among = await patch(mira, miraId, { title: "Keeps the console", managerId: aliceId });
+    expect(among.status).toBe(403);
+    expect(await managerOf(miraId)).toBe(bobId);
+    expect((await meOf(mira)).title ?? null).toBeNull();
+    expect(await supervisedBy(bob, miraId)).toBe(true);
+    // Another administrator names it, and it names another account's, as any administrator does.
+    expect((await patch(alice, miraId, { managerId: aliceId })).status).toBe(200);
+    expect(await managerOf(miraId)).toBe(aliceId);
+    expect((await patch(alice, miraId, { managerId: bobId })).status).toBe(200);
+    expect((await patch(mira, otisId, { managerId: bobId })).status).toBe(200);
+    expect(await managerOf(otisId)).toBe(bobId);
+    expect((await patch(mira, otisId, { managerId: aliceId })).status).toBe(200);
+    // A person who administers says whom they report to themselves, as before: nobody
+    // supervises a person.
+    expect((await patch(alice, aliceId, { managerId: bobId })).status).toBe(200);
+    expect((await patch(alice, aliceId, { managerId: null })).status).toBe(200);
+  });
+
   it("stays under its supervisors, whose stop it does not take away", async () => {
     // Its manager, and an administrator who is a person, supervise it as before.
     expect(await supervisedBy(bob, miraId)).toBe(true);

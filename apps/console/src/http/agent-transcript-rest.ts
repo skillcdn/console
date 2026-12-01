@@ -29,7 +29,7 @@ import {
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { administers } from "../auth/policy.js";
+import { administers, sealsTranscriptOf } from "../auth/policy.js";
 import type { Database } from "../db/client.js";
 import {
   addTranscriptFile,
@@ -620,6 +620,16 @@ export function registerAgentTranscriptRest(
     const caller = await access.caller(c);
     if (caller === undefined || !administers(caller.person)) {
       return c.json(errorBody("auth.forbidden", "Only an administrator may do this."), 403);
+    }
+    // Of another's: an account that administers seals nothing of what it did itself (ADR-0180).
+    if (!sealsTranscriptOf(caller.person, found.agentId)) {
+      return c.json(
+        errorBody(
+          "auth.forbidden",
+          "An account seals nothing of its own transcript: another administrator does.",
+        ),
+        403,
+      );
     }
     const n = wholeOf(c.req.param("n"), 1);
     const parsed = restTranscriptSealInputSchema.safeParse(await json(c));

@@ -33,6 +33,17 @@ export function restWorkspace(
 }
 
 /**
+ * The workspace as a member who may not see whoever keeps the skills is told of it: the rest of
+ * it whole, and the keeper not named, by id either (ADR-0178), as the notes name them to such a
+ * member. `keeperId` is left out, as a console that answers none of it leaves it out, and the
+ * command then says nothing of who keeps them.
+ */
+export function restWorkspaceWithoutKeeper(workspace: RestWorkspace): RestWorkspace {
+  const { keeperId: _unseen, ...skills } = workspace.skills;
+  return { ...workspace, skills };
+}
+
+/**
  * The workspace as nobody signed in is told of it: its name, and the language it speaks to
  * whoever has none, which are what the sign-in page shows beside the ways in. Nothing else of
  * it: not its short name, its domain and the services its agents work with (ADR-0089), which

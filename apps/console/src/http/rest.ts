@@ -139,6 +139,7 @@ import * as z from "zod";
 import type { Connections } from "../auth/connect.js";
 import {
   configuresWorkspace,
+  namesManagerOf,
   personFindableBy,
   personVisibleTo,
   readsListings,
@@ -1331,6 +1332,17 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     if (!UUID.test(id)) {
       return notFound(c, "person.not_found", "The person was not found.");
+    }
+    // Whom an agent account reports to is another's to say (ADR-0180): refused before anything
+    // of the patch is written.
+    if (patch.managerId !== undefined && !namesManagerOf(person, id)) {
+      return c.json(
+        errorBody(
+          "auth.forbidden",
+          "An agent account does not name its own manager: another administrator does.",
+        ),
+        403,
+      );
     }
     try {
       let changed: PersonRecord | undefined;
