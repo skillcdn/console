@@ -196,7 +196,7 @@ export async function seedPreviewWork(options: {
     });
   }
 
-  // The projects, before the agent accounts, each of which starts in one.
+  // The projects, before the work on their boards.
   const projectIds = new Map<string, string>();
   for (const project of PROJECTS) {
     const made = await admin.createProject({

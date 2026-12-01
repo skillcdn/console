@@ -1,6 +1,6 @@
 # ADR-0124: The command's reads of a pack are the skillcdn command's own
 
-- Status: Accepted
+- Status: Accepted; what follows the flag that names a read (point 5) and which module loads the library (point 6) are amended by [ADR-0179](0179-a-read-of-a-pack-is-asked-for-by-the-skillcdn-commands-own-arguments-its-search-and-its-kinds-are-that-commands-and-its-library-is-loaded-where-a-pack-is-read.md): the skillcdn command's own arguments, and the library loaded where a pack is read
 - Date: 2026-11-15
 - Supersedes [ADR-0118](0118-the-consoles-reads-of-a-pack-keep-to-the-skillcdn-commands-read-by-read.md) in how the two commands are held equal (its last consequence, a layer kept equal by hand), in point 6 (a skill whole) and in the size of a file's page (point 2). The rest of it stands: which reads there are, how a refused read ends, what is the console's own, the listing made from one answer (point 5). Builds on [ADR-0031](0031-the-console-reads-a-pack-as-the-skillcdn-command-does-and-a-local-one-from-a-directory.md) and [ADR-0001](0001-the-console-is-the-reference-console-built-on-the-published-packages.md). The contract is in [specs/cli.md](../specs/cli.md#commands-for-skills-rules-and-plugins).
 

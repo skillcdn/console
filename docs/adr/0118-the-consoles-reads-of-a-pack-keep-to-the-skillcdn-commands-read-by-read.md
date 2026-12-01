@@ -1,6 +1,6 @@
 # ADR-0118: The console's reads of a pack keep to the skillcdn command's, read by read
 
-- Status: Accepted; how the two commands are held equal (the last consequence), a skill whole (point 6) and the size of a file's page (point 2) are superseded by [ADR-0124](0124-the-commands-reads-of-a-pack-are-the-skillcdn-commands-own.md), by which the command's reads are the skillcdn command's own
+- Status: Accepted; how the two commands are held equal (the last consequence), a skill whole (point 6) and the size of a file's page (point 2) are superseded by [ADR-0124](0124-the-commands-reads-of-a-pack-are-the-skillcdn-commands-own.md), by which the command's reads are the skillcdn command's own; the folder of a search taken after its words, and the console's own line beside what a search found (point 4), are superseded by [ADR-0179](0179-a-read-of-a-pack-is-asked-for-by-the-skillcdn-commands-own-arguments-its-search-and-its-kinds-are-that-commands-and-its-library-is-loaded-where-a-pack-is-read.md): every bare word is of the search, and a search prints what the skillcdn command prints
 - Date: 2026-11-15
 - Amends [ADR-0031](0031-the-console-reads-a-pack-as-the-skillcdn-command-does-and-a-local-one-from-a-directory.md), point 5: which reads the command joins, and how a refused read ends. The contract is in [specs/cli.md](../specs/cli.md#commands-for-skills-rules-and-plugins).
 

@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs the console command (npm install -g @skillcdn/console, Node.js 24 or newer). The service that keeps a runner running is written for macOS, for Linux and for Windows; on another system the runner is started by hand. An agent product, Claude Code or Codex, signed in with the agent's own subscription.
 metadata:
   author: skillcdn
-  version: "1.56"
+  version: "1.57"
 skillcdn:
   translations:
     ko:
@@ -28,7 +28,7 @@ Read the part that is yours, and no other. What was not seen run yet is in [what
 - **Questions:** which account (its handle), and for a new one what it is called, what it does and whom it reports to. The services are read from the workspace (`console workspace`).
 - **Checkpoints:** making the account, and the invitation, are said before they are done, since the account's login is let in at once. Who makes an account at a provider is the organization's to say: ask, and never assume.
 - **Secrets:** never in a chat, a file of the desk, a task or a report. A person signs in themselves, in the machine's browser. An account's secrets live in its store in the console (`console secret`), which only the account reads. A person puts one in on the account's page, `<console>/agents/<handle>/settings`, typed unseen or as the text of a file they choose there, a `.env` say: a supervisor seeds it write-only, and any other member who sees the account offers it, which changes nothing the account keeps until the account takes it ([ADR-0169](/docs/adr/0169-a-member-offers-an-agent-account-a-secret-and-the-account-takes-it-or-leaves-it.md)). Whoever asks a person for a secret gives them that address, whole, and no command to run ([ADR-0184](/docs/adr/0184-what-a-person-must-do-has-a-page-which-guidance-names-and-a-secret-is-put-in-there-from-a-file-too.md)); at a terminal the same is `console agent secret <handle> <name>`, with `--offer` for whoever supervises the account not.
-- **Language:** what people read is in their language; the guide, the task and this skill are in English, as the agent reads them.
+- **Language:** what people read is in their language; the guide, the console's first message and this skill are in English, as the agent reads them.
 
 ## The agent: working as an account
 

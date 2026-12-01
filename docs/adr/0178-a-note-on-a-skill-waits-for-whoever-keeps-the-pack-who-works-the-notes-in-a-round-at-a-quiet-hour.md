@@ -27,7 +27,7 @@ Whoever works with a skill is the one who finds what it lacks. An agent account 
 
 ## Consequences
 
-- **What every session reads is no longer**: the first words 1,967 characters and the desk's `AGENTS.md` 7,843 for the account the test sets up, as they were; the rules 3,585, where they were 3,598, since a job no skill fit is noted where the report said it. The load of a skill prints some 180 characters and the skill's folder more, once, after its last part.
+- **What every session reads is no longer**: the first words 1,967 characters and the desk's `AGENTS.md` 7,503 for the account the test sets up, as they were; the rules 3,585, where they were 3,598, since a job no skill fit is noted where the report said it. The load of a skill prints some 180 characters and the skill's folder more, once, after its last part.
 - **A round is paid for only when there is something to read.** A night with no new note raises no wake; a keeper whose allowance is short is left alone until the window resets, within the same hours. The worker reads one row a pass for it, and counts the notes only inside the round's hours on a night not yet raised.
 - **A pack has to say how a skill in it is changed.** The skill sends the keeper to the pack's own agreement and skills; where a pack has none, a keeper changes nothing alone and proposes.
 - **A note says what its author chose to say.** Whoever keeps the pack reads a note on the organization's pack from a project they are not in, though not which project; the command asks for behavior and no material of the run, and nothing checks it.

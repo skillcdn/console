@@ -1,6 +1,6 @@
 # ADR-0176: A job begins with its skill where the pack has skills for its kind, which one read says
 
-- Status: Accepted; point 6 amended by [ADR-0178](0178-a-note-on-a-skill-waits-for-whoever-keeps-the-pack-who-works-the-notes-in-a-round-at-a-quiet-hour.md): a job no skill fit is noted with the console, and not in a line of the run's report
+- Status: Accepted; point 6 amended by [ADR-0178](0178-a-note-on-a-skill-waits-for-whoever-keeps-the-pack-who-works-the-notes-in-a-round-at-a-quiet-hour.md): a job no skill fit is noted with the console, and not in a line of the run's report; point 1 amended by [ADR-0179](0179-a-read-of-a-pack-is-asked-for-by-the-skillcdn-commands-own-arguments-its-search-and-its-kinds-are-that-commands-and-its-library-is-loaded-where-a-pack-is-read.md): the read of the kinds is the skillcdn command's own, and a search says when nothing matches closely
 - Date: 2026-12-01
 
 ## Context
