@@ -1301,7 +1301,7 @@ describe("the slack wake source", () => {
     const GROUP =
       "A message in a group conversation at Slack, from the member U0TOM, in the conversation G0TEAM";
     const ANSWERING = (named: string, where = "G0TEAM", after = "1762800600.000100") =>
-      `Others here that write through an app, as agents do, the last to write first: ${named}. Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer. Before you send, read what was said since: console agent messages slack:${where} --after ${after}`;
+      `Others here that write through an app, as agents do, the last to write first: ${named}. Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. Before you send, read what was said since: console agent messages slack:${where} --after ${after}`;
     const arrives = (...events: unknown[]) =>
       events.map((one, at) => ({ type: "events_api", envelope_id: `e-${at + 1}`, payload: one }));
     const partsOf = (wake: RaisedWake | undefined): readonly WakePart[] =>
@@ -3588,7 +3588,7 @@ describe("the slack wake source", () => {
         ),
       ).toEqual([
         "A message in a group conversation at Slack, from the member U0TOM (@tom in the console, no supervisor of yours), in the conversation G0TEAM",
-        "Others here that write through an app, as agents do, the last to write first: you, U0LEAD (@lead in the console, an agent account, a supervisor of yours), U0NOVA (@nova in the console, an agent account, no supervisor of yours). Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer. Before you send, read what was said since: console agent messages slack:G0TEAM --after 1762800600.000100",
+        "Others here that write through an app, as agents do, the last to write first: you, U0LEAD (@lead in the console, an agent account, a supervisor of yours), U0NOVA (@nova in the console, an agent account, no supervisor of yours). Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. Before you send, read what was said since: console agent messages slack:G0TEAM --after 1762800600.000100",
       ]);
       // Whoever wrote the message that woke is asked of by itself, and the others at once.
       expect(at.askedOf.map((accounts) => accounts.map((one) => one.account))).toEqual([

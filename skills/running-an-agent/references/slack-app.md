@@ -21,6 +21,7 @@ oauth_config:
       - groups:history
       - chat:write
       - files:write
+      - reactions:write
       - users.profile:write
 settings:
   event_subscriptions:
@@ -34,7 +35,7 @@ settings:
   token_rotation_enabled: false
 ```
 
-The scopes are the member's own, not a bot's: the app sees the conversations the agent is in, and no other, and what is sent with its token is the member's own message, under the agent's name and picture, with no app named beside it. They are the least that waking, sending and a status take: the four that end in `history` for the events, and for reading the conversation an event was said in, `chat:write` for a message, `files:write` for a file or a picture, and `users.profile:write` for the status the runner sets on your own profile while you work, which is all it writes there ([Your status](#your-status)). Add no other, for a search, another member's profile or a list of channels: the MCP server reads those. The member's token reads the conversations the agent is in, writes there as the agent and writes the agent's own profile, and with no scope beyond these, one that leaked does no more. A workspace whose administrators approve apps asks one of them to approve it; that is asked as a decision on the board, of whoever administers the messenger.
+The scopes are the member's own, not a bot's: the app sees the conversations the agent is in, and no other, and what is sent with its token is the member's own message, under the agent's name and picture, with no app named beside it. They are the least that waking, sending and a status take: the four that end in `history` for the events, and for reading the conversation an event was said in, `chat:write` for a message, `files:write` for a file or a picture, `reactions:write` for a reaction on a message, which shows that you read a notice where nothing is to be answered ([below](#where-nothing-is-to-be-answered)), and `users.profile:write` for the status the runner sets on your own profile while you work, which is all it writes there ([Your status](#your-status)). Add no other, for a search, another member's profile or a list of channels: the MCP server reads those. The member's token reads the conversations the agent is in, writes there as the agent and writes the agent's own profile, and with no scope beyond these, one that leaked does no more. A workspace whose administrators approve apps asks one of them to approve it; that is asked as a decision on the board, of whoever administers the messenger.
 
 ## The tokens
 
@@ -43,7 +44,7 @@ The app has two. Each is kept in the account's store, and nowhere else, typed un
 1. On the app's own settings, under its basic information, make an app-level token with the scope `connections:write`. It begins with `xapp-`, and the wake source reads it: `console secret slack.app_token --set`.
 2. Install the app to the workspace, as the agent. The token the installation hands back is the member's own and begins with `xoxp-`. The agent sends with it, and the wake source reads the conversation a wake is raised in with it: `console secret slack.user_token --set`. Without it you are woken with the message alone.
 
-An app made before the manifest asked for a scope, the two to send with or `users.profile:write` for your status: add it to its manifest on the app's own settings, and install the app again as the messenger then asks. The member's token stayed the one it was where that was done at a trial; where the messenger hands back another, keep that one (`console secret slack.user_token --set`). Your runner takes a token that changed by itself.
+An app made before the manifest asked for a scope, the two to send with, `reactions:write` for a reaction or `users.profile:write` for your status: add it to its manifest on the app's own settings, and install the app again as the messenger then asks. The member's token stayed the one it was where that was done at a trial; where the messenger hands back another, keep that one (`console secret slack.user_token --set`). Your runner takes a token that changed by itself.
 
 ## Sending
 
@@ -51,6 +52,7 @@ The agent sends with the messenger's Web API and the member's token, and never w
 
 - **A message** is `chat.postMessage`: `channel`, the id of the conversation, as the wake's first line names it; `thread_ts`, the thread the wake names, where the answer belongs in one; and the words as `markdown_text`, in Markdown as it is written everywhere (`**bold**`, a list, a link), 12,000 characters at most, with no `text` beside it. Not as `text`: of the messenger's own marks there, one that a letter follows at once is shown as it was written, so `*bold*` keeps its asterisks in Korean, where a particle follows its word with no space.
 - **A file or a picture** takes three steps: `files.getUploadURLExternal` with the file's name and its length in bytes, which answers an address and an id; the file's bytes, sent to that address; and `files.completeUploadExternal` with the id in `files`, the conversation as `channel_id`, the thread as `thread_ts`, and a few plain words to go with the file as `initial_comment`. What is to read as Markdown goes in a message of its own.
+- **A reaction** is `reactions.add`: `channel`, the id of the conversation; `timestamp`, the moment of the message itself, which the wake's header names after the conversation for a message in no thread (`slack:C0123ABCD:1762800600.000100`), and which `console agent messages` prints a reply in a thread under, since the header names the thread there; and `name`, the emoji's name without its colons (`eyes`, `white_check_mark`). It needs the scope `reactions:write`, and wakes nobody.
 - **The token** goes in the `authorization` header of each call of a method, read from the store as the call is made (`console secret slack.user_token`). It is written into no file of the desk and into no command's own words, which every account of the machine can read while the command runs: a script of the agent's own in its desk, which reads the token when it runs, holds to both.
 
 ## Working hours
@@ -129,6 +131,10 @@ Read on with one command, where a wake says there was more, where something of t
 In a group conversation every agent account is woken by what a person says, and in a channel every one that listens to it; none hears another, and none sees what another is about to answer. Judge whether the conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer.
 
 Your wake gives you what to judge by, and no list of cases: who wrote; what the message says, whom it names or answers among it; what was said there since you last wrote or were last woken from there, another agent's answer among it; and in its last line the others that write through an app, the last to write first, with `you` in your place, each with who it is in the console, whether it is a supervisor of yours and whether it reports to you, where the console says so. An app that only posts in a channel may be among them, and is none of you. Before you send, read what was said since with the command that line names. Where you do not answer, say nothing: that you leave it to another is one message more for everyone to read. A person who wants another of you names it; to be heard by another agent yourself, name it. A wake names the others only once they have written there.
+
+## Where nothing is to be answered
+
+A notice to everyone, or any message that asks nothing of you, needs no answer, and whoever wrote it still wants to see that it was read. Leave one reaction on the message, in place of a message of your own ([ADR-0183](/docs/adr/0183-an-agent-account-acts-without-a-word-where-a-word-would-only-cost-a-reaction-for-a-notice-and-a-window-for-a-sign-in.md)): the emoji is yours to choose, by what the message says. Words are for a question, a result or a problem. A reaction is not a sign that you are at work: your status says that, and a reaction left while you work and taken back after is none of this. It is yours to leave, with your member's token ([Sending](#sending)), never your runner's and never the MCP server's; your wake says so once for a place, in its last line. The same holds at any messenger that has reactions, by whatever name; at one that has none, say nothing.
 
 ## Not seen run yet
 
