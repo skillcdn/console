@@ -14,7 +14,9 @@ import { cx } from "./ui.js";
 // part of, the goal it works towards. The picker asks for what the words typed find, a page at a
 // time, and never holds the listing: the first page as soon as the field is entered, the words'
 // page once the typing rests, the next page on a press. What is chosen stands in the field's
-// place, and a press clears it. Takes a search and nothing else from the network.
+// place, and a press clears it; where something must always be chosen, the press opens the
+// field over it and what stood stands again unless another is chosen. Takes a search and
+// nothing else from the network.
 
 /** How many items one page of a picker holds: enough to find the one meant, few enough to read at a glance. */
 export const PICKER_PAGE_LIMIT = 10;
@@ -50,9 +52,31 @@ export function opensAbove(
   return listHeight > below && over > below;
 }
 
+/**
+ * What the press on a chosen value's button does. It clears a value that may be none. One that
+ * is required is never cleared, so the press opens the field in its place and saves nothing:
+ * another is chosen there, and the one that stood stands again where the field is left with
+ * nothing chosen. A press that saved "none" first would be refused by whatever requires the
+ * value, and the field to choose another in would never open.
+ */
+export function pressOnChosen(required: boolean | undefined): "clear" | "replace" {
+  return required === true ? "replace" : "clear";
+}
+
+/** Whether choosing `next` in the place of `current` is a change to save: what stands already is none. */
+export function savesChoice(current: string | undefined, next: string): boolean {
+  return current !== next;
+}
+
 export interface PickerProps<T> {
   /** What is chosen, if anything. */
   readonly value: T | undefined;
+  /**
+   * Whether something is always chosen once something is, as an agent account's manager is:
+   * the press on it then changes it and never clears it (`pressOnChosen`). A value that is
+   * not there yet is chosen as any other.
+   */
+  readonly required?: boolean | undefined;
   /** What stands for a choice made but not read back yet: shown in the chip's place, and cleared as one. */
   readonly held?: ReactNode | undefined;
   readonly search: PickerSearch<T>;
@@ -88,8 +112,14 @@ export function Picker<T>(props: PickerProps<T>) {
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(-1);
   const [above, setAbove] = useState(false);
+  // Whether the field stands over what is chosen, for another to be chosen in its place.
+  const [replacing, setReplacing] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const press = useRef<HTMLButtonElement>(null);
+  // Whether the chip's button takes the focus back once the chip stands again: after a choice
+  // or Escape, which the keyboard goes on from, and not where the focus moved on by itself.
+  const back = useRef(false);
   // The search and the exclusion as the page last gave them, read at the moment of a request,
   // so that a page rendering again starts no search over.
   const search = useRef(props.search);
@@ -180,7 +210,37 @@ export function Picker<T>(props: PickerProps<T>) {
       });
   };
 
+  // The field takes the focus as it opens over what is chosen; the chip's button takes it back
+  // when the chip stands again after a choice or Escape.
+  useEffect(() => {
+    if (replacing) {
+      field.current?.focus();
+    } else if (back.current) {
+      back.current = false;
+      press.current?.focus();
+    }
+  }, [replacing]);
+
+  /** The field over what is chosen is left: what stood stands again, unless another was chosen. */
+  const leave = (toButton: boolean) => {
+    back.current = toButton;
+    setReplacing(false);
+    setQuery("");
+    setOpen(false);
+    // The field opens again at once on the next press, over the list it last held: no option
+    // of that list is the one the keyboard goes on from.
+    setActive(-1);
+  };
+
   const choose = (item: T) => {
+    if (replacing) {
+      const current = props.value === undefined ? undefined : props.keyOf(props.value);
+      if (savesChoice(current, props.keyOf(item))) {
+        props.onChange(item);
+      }
+      leave(true);
+      return;
+    }
     props.onChange(item);
     setQuery("");
     setOpen(false);
@@ -206,24 +266,30 @@ export function Picker<T>(props: PickerProps<T>) {
       if (chosen !== undefined) {
         choose(chosen);
       }
+    } else if (event.key === "Escape" && replacing) {
+      // Nothing was chosen in the place of what stood: it stands again.
+      event.preventDefault();
+      leave(true);
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
       setOpen(false);
     }
   };
 
-  if (props.value !== undefined || props.held !== undefined) {
+  if ((props.value !== undefined || props.held !== undefined) && !replacing) {
+    const replaces = pressOnChosen(props.required) === "replace";
     return (
       <div className={cx("sc-picker", "sc-picker-chosen", props.className)}>
         <span className="sc-picker-value">
           {props.value === undefined ? props.held : props.render(props.value)}
         </span>
         <button
+          ref={press}
           type="button"
           className="sc-picker-clear"
-          aria-label={words.remove}
+          aria-label={replaces ? words.change : words.remove}
           disabled={props.disabled}
-          onClick={() => props.onChange(undefined)}
+          onClick={() => (replaces ? setReplacing(true) : props.onChange(undefined))}
         >
           <span aria-hidden="true">&times;</span>
         </button>
@@ -253,7 +319,15 @@ export function Picker<T>(props: PickerProps<T>) {
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          setOpen(false);
+          // The focus moved on with nothing chosen in the place of what stood: it stands again.
+          // Not where a choice or Escape already left the field, which a browser may tell of
+          // as the field goes.
+          if (replacing && !back.current) {
+            leave(false);
+          }
+        }}
         onKeyDown={onKeyDown}
       />
       {open && (

@@ -59,6 +59,7 @@ export const ko: Messages = {
     cancel: "취소",
     save: "저장",
     remove: "제거",
+    change: "변경",
     edit: "편집",
     done: "확인",
     loading: "불러오는 중",

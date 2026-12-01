@@ -97,6 +97,7 @@ export const en = {
     cancel: "Cancel",
     save: "Save",
     remove: "Remove",
+    change: "Change",
     edit: "Edit",
     done: "Done",
     loading: "Loading",

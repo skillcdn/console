@@ -310,6 +310,9 @@ export function PeopleList(props: PeopleListProps) {
                 <Picker
                   className="sc-picker-quiet"
                   value={manager}
+                  // An agent account always has a manager (ADR-0084): another is chosen in the
+                  // place of the one it has, and the field never asks the console for none.
+                  required={agent}
                   search={peopleSearch(
                     props.people.filter(
                       (candidate) =>
@@ -321,7 +324,8 @@ export function PeopleList(props: PeopleListProps) {
                   render={(candidate) => <PersonChip person={candidate} />}
                   renderOption={(candidate) => <PersonOption person={candidate} />}
                   label={people.managerOf(name)}
-                  placeholder={people.nobody}
+                  // Over a manager that stays unless another is chosen, the field names them.
+                  placeholder={agent && manager !== undefined ? personName(manager) : people.nobody}
                   disabled={busy}
                   onChange={(candidate) => props.onChangeManager?.(person, candidate?.id ?? null)}
                 />

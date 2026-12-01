@@ -105,7 +105,7 @@ import { Markdown } from "./markdown.js";
 import { MyDecisions, ReachedDecision } from "./my-decisions.js";
 import { PackConnect } from "./pack-connect.js";
 import { ListingForm, PeopleList, supervisedBy, TeamForm, TeamList } from "./people.js";
-import { opensAbove, Picker } from "./picker.js";
+import { opensAbove, Picker, pressOnChosen, savesChoice } from "./picker.js";
 import {
   boundView,
   openingView,
@@ -4580,6 +4580,32 @@ describe("people", () => {
     // Changed in place, the manager reads as a fact does until the pointer or the focus is on it.
     expect(change.match(/class="sc-picker sc-picker-quiet"/g)).toHaveLength(1);
     expect(change.match(/class="sc-picker sc-picker-chosen sc-picker-quiet"/g)).toHaveLength(1);
+    // A person's manager may be nobody: the press on it takes it away.
+    expect(change.match(/class="sc-picker-clear" aria-label="Remove"/g)).toHaveLength(1);
+  });
+
+  it("changes an agent account's manager in place, which is never taken away (ADR-0084)", () => {
+    const mira: RestPerson = {
+      ...bob,
+      id: "0199c4d8-0000-7000-8000-000000000009",
+      login: "carol",
+      name: "Mira",
+      kind: "agent",
+      handle: "mira",
+      managerId: alice.id,
+    };
+    const managed: RestPerson = { ...bob, managerId: alice.id };
+    const change = renderToStaticMarkup(
+      <PeopleList people={[alice, managed, mira]} me={alice} onChangeManager={() => undefined} />,
+    );
+    // The account's manager stands as a person's does, and the press on it opens the field to
+    // choose another: the console refuses an account with no manager, so the page asks for none.
+    expect(change.match(/class="sc-picker sc-picker-chosen sc-picker-quiet"/g)).toHaveLength(2);
+    expect(change.match(/class="sc-picker-clear" aria-label="Change"/g)).toHaveLength(1);
+    expect(change.match(/class="sc-picker-clear" aria-label="Remove"/g)).toHaveLength(1);
+    expect(change.indexOf('aria-label="Remove"')).toBeLessThan(
+      change.indexOf('aria-label="Change"'),
+    );
   });
 
   it("says what a member does under their name, marks an agent account, and lets whoever may write a title (ADR-0084)", () => {
@@ -8029,6 +8055,52 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(chosen).toContain("#42");
     expect(chosen).toContain('aria-label="Remove"');
     expect(chosen).not.toContain('role="combobox"');
+  });
+
+  it("changes a value that is required where it would clear another, and saves nothing by the press", () => {
+    // The press on what is chosen: it clears a value that may be none, and opens the field over
+    // one that is required, so that another is chosen in its place and none is ever saved.
+    expect(pressOnChosen(false)).toBe("clear");
+    expect(pressOnChosen(undefined)).toBe("clear");
+    expect(pressOnChosen(true)).toBe("replace");
+    const saved: unknown[] = [];
+    const required = renderToStaticMarkup(
+      <Picker
+        required
+        value={task({ number: 42 })}
+        search={nothing}
+        keyOf={(item) => item.id}
+        render={(item) => <span>#{item.number}</span>}
+        label="Part of"
+        placeholder="Search"
+        onChange={(item) => saved.push(item)}
+      />,
+    );
+    // What is chosen stands as before, and its button says what the press does.
+    expect(required).toContain("#42");
+    expect(required).toContain('aria-label="Change"');
+    expect(required).not.toContain('aria-label="Remove"');
+    expect(required).not.toContain('role="combobox"');
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <Picker
+          required
+          value={task({ number: 42 })}
+          search={nothing}
+          keyOf={(item) => item.id}
+          render={(item) => <span>#{item.number}</span>}
+          label="Part of"
+          placeholder="Search"
+          onChange={() => undefined}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain('aria-label="변경"');
+    // Choosing what stands already is no change to save.
+    expect(savesChoice("a", "b")).toBe(true);
+    expect(savesChoice(undefined, "b")).toBe(true);
+    expect(savesChoice("a", "a")).toBe(false);
+    expect(saved).toEqual([]);
   });
 });
 

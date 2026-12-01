@@ -420,6 +420,8 @@ function Pickers() {
   const [chosen, setChosen] = useState<RestPerson | undefined>(bob);
   const [manager, setManager] = useState<RestPerson | undefined>(alice);
   const [nobody, setNobody] = useState<RestPerson | undefined>(undefined);
+  const [kept, setKept] = useState<RestPerson | undefined>(alice);
+  const [keptQuiet, setKeptQuiet] = useState<RestPerson | undefined>(bob);
   const search = peopleSearch(people);
   const person = (candidate: RestPerson) => <PersonChip person={candidate} />;
   const option = (candidate: RestPerson) => <PersonOption person={candidate} />;
@@ -496,6 +498,35 @@ function Pickers() {
             label="The manager"
             placeholder="Nobody"
             onChange={setNobody}
+          />
+        </div>
+      </Specimen>
+      <Specimen label="Required: the press opens the field over what stands, and what stood stands again unless another is chosen">
+        <div className="dev-fields">
+          <Picker
+            value={kept}
+            required
+            search={search}
+            keyOf={(candidate) => candidate.id}
+            render={person}
+            renderOption={option}
+            label="The manager of an agent account"
+            placeholder={kept === undefined ? "Find a person" : (kept.name ?? kept.login)}
+            onChange={(candidate) => setKept(candidate ?? kept)}
+          />
+          <Picker
+            className="sc-picker-quiet"
+            value={keptQuiet}
+            required
+            search={search}
+            keyOf={(candidate) => candidate.id}
+            render={person}
+            renderOption={option}
+            label="The manager of an agent account"
+            placeholder={
+              keptQuiet === undefined ? "Find a person" : (keptQuiet.name ?? keptQuiet.login)
+            }
+            onChange={(candidate) => setKeptQuiet(candidate ?? keptQuiet)}
           />
         </div>
       </Specimen>

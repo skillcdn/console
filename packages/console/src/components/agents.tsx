@@ -633,12 +633,15 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
             <span className="sc-field-label">{form.manager}</span>
             <Picker
               value={manager}
+              // An account is made with a manager (ADR-0084): another is chosen in the place of
+              // whoever stands there, and the form is never left with none.
+              required
               search={peopleSearch(props.people.filter((person) => person.status === "active"))}
               keyOf={(person) => person.id}
               render={(person) => <PersonChip person={person} />}
               renderOption={(person) => <PersonOption person={person} />}
               label={form.manager}
-              placeholder={words.people.nobody}
+              placeholder={manager === undefined ? words.people.nobody : personName(manager)}
               disabled={props.busy === true}
               onChange={(person) => setManager(person)}
             />
