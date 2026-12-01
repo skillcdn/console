@@ -142,18 +142,15 @@ describe("the desk's template", () => {
     // lead the agent judges by and not a rule (ADR-0085, point 3), which the sentence says.
     expect(instructions).toContain("I work in one main session and carry it on:");
     expect(instructions).toContain(
-      "With several tasks at hand, I keep this session free for people and the board and, unless I judge otherwise, give each task to a subagent, where my product has them:",
+      "With several tasks at hand, I keep this session free for people and the board and, unless I judge otherwise, give each task to a subagent, where my product has them. Before the first I hand over, I read",
     );
     expect(instructions).not.toContain("A task I may give to a subagent");
-    // What lets a subagent begin a task at once (ADR-0115): what it is handed, a folder of its
-    // own under work/, since two of them told to keep out of one another's way wrote two levels
-    // above the desk, what it reads itself, and whose the run is.
-    expect(instructions).toContain(
-      "I hand it the task by its number and its project, the checkout it works in and a folder of its own under `work/`, and it reads the task, the rules and the skill working-the-board itself.",
-    );
-    expect(instructions).toContain(
-      "It takes the task as me, once, and names its run on every command after (`--run <id>`).",
-    );
+    // What lets a subagent begin a task at once (ADR-0115, point 7) is the page's to say, read
+    // before the first task handed over (ADR-0177): every session reads this file, and few of
+    // them hand a task over. The file names the read and what the page holds, and says none of it.
+    expect(instructions).not.toContain("I hand it the task by its number");
+    expect(instructions).not.toContain("--run <id>");
+    expect(instructions).not.toContain("a second take ends the first run");
     // Where its work has a break it begins a new conversation itself, with what must go on
     // kept first, which nothing but the template would tell a session of (ADR-0154).
     expect(instructions).toContain(
@@ -163,17 +160,17 @@ describe("the desk's template", () => {
     expect(instructions).toContain(
       'I wake myself for: `console agent wake me "<what for>" --in <minutes>`.',
     );
-    expect(instructions).toContain(
-      "A task I hand over I do not take myself: a second take ends the first run.",
-    );
     // The rest is a page a session reads when it needs it, named in one sentence: every session
     // reads this file, and few of them have several tasks at hand (ADR-0146).
     expect(instructions).toContain(
-      `How several tasks go under my product, with subagents or without, and tips for my allowance are in \`${SEVERAL_TASKS}\` of the skill running-an-agent, beside working-the-board.\n`,
+      `Before the first I hand over, I read \`${SEVERAL_TASKS}\` of the skill running-an-agent, beside working-the-board: what a subagent is handed and which of us takes the task, how several tasks go under my product, with subagents or without, and tips for my allowance.\n`,
     );
+    // That a wake names its project is the wake's own to say, with the command that reads the
+    // task: the file says what a command run in the desk names, and no more (ADR-0177).
     expect(instructions).toContain(
-      "This desk is bound to no project and stays so: a board command I run here names one, `--project <key>`, as a wake does when it names a task (`console task <number> --project <key>`), and `console use` is for a checkout.",
+      "This desk is bound to no project and stays so: a board command I run here names one, `--project <key>`, and `console use` is for a checkout.",
     );
+    expect(instructions).not.toContain("as a wake does");
     expect(instructions).toContain(
       "A project's repository is cloned under `work/<name>` and worked there.",
     );
@@ -335,6 +332,11 @@ describe("the desk's template", () => {
     // A desk keeps the sentence for good, so the page it names stays where it is.
     const page = await readFile(join(RUNNING_AN_AGENT, SEVERAL_TASKS), "utf8");
     expect(page.startsWith("# Several tasks at once\n")).toBe(true);
+    // What a subagent is handed, which the desk's file said before, is said by the page
+    // (ADR-0177): what it is handed and reads itself, whose the run is, and who does not take.
+    expect(page).toContain(
+      "Hand a subagent the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch: a brief that names the task and does not restate it. It reads the task, the rules and the skill working-the-board itself. It takes the task as you, once, and names its run on every command after (`--run <id>`). A task you hand over you do not take yourself: a second take ends the first run",
+    );
     // Whether a task handed over frees the session is whether a message reaches it while a turn
     // runs, which a driver declares (`steer`). The page says so of each driver the package
     // ships, in a row of its own: a driver added, or one that learns to take a message in a
