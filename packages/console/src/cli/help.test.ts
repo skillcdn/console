@@ -117,4 +117,14 @@ describe("the help of the command (ADR-0167)", () => {
     // A command with one page leaves a second word unread: its page is what was asked for.
     expect(helpFor(["take", "7"])).toEqual(helpFor(["take"]));
   });
+
+  it("says of --rules what the first line of the rules says: a take in this session", () => {
+    // "A later take" was read as the take after the next, and the rules were printed twice.
+    for (const words of [["take"], ["rules"]]) {
+      const found = helpFor(words, SKILLS);
+      const page = "page" in found ? found.page : "";
+      expect(page, words.join(" ")).toContain("a take in this session");
+      expect(page, words.join(" ")).not.toContain("a later take");
+    }
+  });
 });

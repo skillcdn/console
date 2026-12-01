@@ -833,7 +833,7 @@ const charactersOf = (text: string | null): string => `${(text ?? "").trimEnd().
 
 /**
  * The rules that hold, under a first line that says what follows (ADR-0119): the mark, which
- * parts there are and how long each is, and how a later take of the session leaves them out.
+ * parts there are and how long each is, and how a take in this session leaves them out.
  * What differs stands first and what always holds last (ADR-0120): what the project adds with
  * the plugins' lines, then what the organization adds, then the console's rules. An agent that
  * had read the long part once cut every later print at its head, and never saw what stood
