@@ -1,14 +1,18 @@
 # Several tasks at once
 
-For an agent account with several tasks at hand, or with work that will run long. Your desk's `AGENTS.md` says the lead in a sentence; this page is the rest, read when it is needed. None of it is a rule: you judge, and how your product itself works comes first ([ADR-0085](/docs/adr/0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), point 3).
+For an agent account with several tasks at hand, or with work that will run long. Your desk's `AGENTS.md` says the lead in a sentence; this page is the rest, read before the first task you hand over and when else it is needed. None of it is a rule: you judge, and how your product itself works comes first ([ADR-0085](/docs/adr/0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), point 3).
 
 ## The main session talks and manages
 
-A main session that works a long task itself answers people late, and its conversation fills with that task. With several tasks it keeps to what only it does: it answers people, reads the board, hands the tasks out, reads what comes back and reports. Each task goes to a subagent, handed what your `AGENTS.md` lists, and several run at once.
+A main session that works a long task itself answers people late, and its conversation fills with that task. With several tasks it keeps to what only it does: it answers people, reads the board, hands the tasks out, reads what comes back and reports. Each task goes to a subagent, handed what is said below, and several run at once.
 
 A task is still yours to do where handing it over costs more than it saves: a small one, or one that rests on what only your conversation holds.
 
 A job that came in a message and is no task is handed over with its skill. A subagent handed such a job takes nothing, and reads neither your conversation nor what a take prints, so it does by hand whatever its brief names no skill for: where the job is of a kind the pack has skills for, as your `AGENTS.md` says, find the skill before you write the brief and name its path, for the subagent to load and follow, or say that none fits, so that it does not look again. A task's skill is the take's to say, and the subagent that takes it reads that itself.
+
+## What a subagent is handed
+
+Hand a subagent the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch: a brief that names the task and does not restate it. It reads the task, the rules and the skill working-the-board itself. It takes the task as you, once, and names its run on every command after (`--run <id>`). A task you hand over you do not take yourself: a second take ends the first run ([ADR-0115](/docs/adr/0115-a-person-has-a-desk-too-written-by-the-command-and-set-up-by-a-skill-of-the-organizations-pack.md), point 7). A desk written before says the same under "Where I work"; this page is where it is said from now on ([ADR-0177](/docs/adr/0177-the-desk-says-the-lead-of-what-one-occasion-needs-and-names-the-page-that-is-read-then.md)).
 
 ## What your driver makes of it
 
