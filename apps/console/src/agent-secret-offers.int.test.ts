@@ -190,10 +190,13 @@ beforeAll(async () => {
       login,
       handle,
       name,
-      project: "ops",
     });
     ids.set(handle, restAgentSchema.parse(await made.json()).person.id);
     cookies.set(handle, await h.signIn(login));
+    // An account is made in no project (ADR-0181): Operations lists it as it lists any member.
+    await send(fromPages("alice"), "POST", projectPath("ops", "members"), {
+      personId: ids.get(handle),
+    });
   }
   const reportsTo = (who: string, manager: string) =>
     send(fromPages("alice"), "PATCH", `${REST_ROUTES.people}/${ids.get(who)}`, {

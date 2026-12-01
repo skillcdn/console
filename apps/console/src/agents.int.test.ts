@@ -63,9 +63,16 @@ const account = (fields: Record<string, unknown>) => ({
   host: "gh",
   name: "Mira",
   avatarParts: PARTS,
-  project: "ops",
   ...fields,
 });
+/** Lists a member in a private project, as an owner does of any member: an account is made in none (ADR-0181). */
+const list = async (key: string, personId: string) => {
+  const listed = await send(alice, "POST", projectPath(key, "members"), {
+    personId,
+    role: "member",
+  });
+  expect(listed.status, key).toBeLessThan(300);
+};
 const eventsOf = async (cookie: string) =>
   restEventsSchema.parse(await (await get(cookie, `${REST_ROUTES.events}?after=0`)).json()).items;
 
@@ -159,18 +166,23 @@ describe("an agent account (ADR-0084)", () => {
     expect(people.items.find((person) => person.id === aliceId)).not.toHaveProperty("invited");
     expect(people.listed.map((listing) => listing.login)).toEqual([]);
 
-    // The board is told as it is of a login let in, with the handle, and of the project it starts in.
+    // The board is told as it is of a login let in, with the handle. It is listed in no
+    // project: nothing says that it was (ADR-0181).
     const events = await eventsOf(alice);
     expect(events.find((event) => event.kind === "person.listed")?.data).toMatchObject({
       login: "carol",
       handle: "mira",
     });
+    expect(events.some((event) => event.kind === "project.member_added")).toBe(false);
 
-    // Work is assigned to it before it has signed in.
-    const task = await send(alice, "POST", projectPath("ops", "tasks"), {
-      title: "Cut the release",
-      workerIds: [miraId],
-    });
+    // Work is assigned to it before it has signed in: in a private project once the project
+    // lists it, as it lists any member, and not before.
+    const cut = { title: "Cut the release", workerIds: [miraId] };
+    const early = await send(alice, "POST", projectPath("ops", "tasks"), cut);
+    expect(early.status).toBe(400);
+    expect(await errorOf(early)).toBe("task.invalid_worker");
+    await list("ops", miraId);
+    const task = await send(alice, "POST", projectPath("ops", "tasks"), cut);
     expect(task.status).toBe(201);
     expect(restTaskSchema.parse(await task.json()).workers.map((worker) => worker.handle)).toEqual([
       "mira",
@@ -197,8 +209,9 @@ describe("an agent account (ADR-0084)", () => {
     // The first sign-in is the joining.
     const joined = (await eventsOf(alice)).filter((event) => event.kind === "person.joined");
     expect(joined.map((event) => event.actor?.id)).toContain(miraId);
-    // It is in the project it started in, as a member, and sees it.
+    // It sees the project that lists it, and not the one that does not.
     expect((await get(mira, projectPath("ops"))).status).toBe(200);
+    expect((await get(mira, projectPath("lab"))).status).toBe(404);
     // A second sign-in changes nothing of what it is.
     const again = await meOf(await h.signIn("carol"));
     expect(again).toMatchObject({ id: miraId, name: "Mira", kind: "agent" });
@@ -214,7 +227,6 @@ describe("an agent account (ADR-0084)", () => {
         login: "dave@acme.test",
         handle: "dex",
         name: "Dex",
-        project: "lab",
         // Said of a login nobody carries, it asks nothing: the account is made as any is.
         convert: true,
       }),
@@ -224,6 +236,7 @@ describe("an agent account (ADR-0084)", () => {
     // A Workspace makes its own addresses: nothing is held of its first sign-in (ADR-0126).
     expect(dexMade.firstSignIn).toBeUndefined();
     dexId = dexMade.person.id;
+    await list("lab", dexId);
     dex = await h.signIn("dave");
     expect(await meOf(dex)).toMatchObject({
       id: dexId,
@@ -243,11 +256,11 @@ describe("an agent account (ADR-0084)", () => {
         login: "erin@mail.test",
         handle: "echo",
         name: "Echo",
-        project: "lab",
       }),
     );
     expect(erin.status).toBe(201);
     echoId = restAgentSchema.parse(await erin.json()).person.id;
+    await list("lab", echoId);
     echo = await h.signIn("erin");
     expect(await meOf(echo)).toMatchObject({
       kind: "agent",
@@ -256,7 +269,7 @@ describe("an agent account (ADR-0084)", () => {
     });
   });
 
-  it("refuses a handle taken or reserved, a login that is one already, and a manager or a project that is none", async () => {
+  it("refuses a handle taken or reserved, a login that is one already, and a manager that is none", async () => {
     const post = (fields: Record<string, unknown>) =>
       send(alice, "POST", REST_ROUTES.agents, account({ login: "zed", handle: "zed", ...fields }));
     const taken = await post({ handle: "mira" });
@@ -270,9 +283,6 @@ describe("an agent account (ADR-0084)", () => {
     const exists = await post({ login: "Carol" });
     expect(exists.status).toBe(409);
     expect(await errorOf(exists)).toBe("agent.exists");
-    const noProject = await post({ project: "nowhere" });
-    expect(noProject.status).toBe(400);
-    expect(await errorOf(noProject)).toBe("agent.invalid_project");
     const noManager = await post({ managerId: "0199c4d8-0000-7000-8000-00000000dead" });
     expect(noManager.status).toBe(400);
     expect(await errorOf(noManager)).toBe("agent.invalid_manager");
@@ -346,6 +356,8 @@ describe("an agent account (ADR-0084)", () => {
     expect(updated.at(-1)?.data).toMatchObject({ login: "bob", handle: "bolt", fields: ["kind"] });
     // The session it holds is the account's still.
     expect(await meOf(bob)).toMatchObject({ id: bobId, kind: "agent", handle: "bolt" });
+    // Made the account, it is listed nowhere it was not: Operations lists it as any member.
+    await list("ops", bobId);
 
     const again = await send(
       alice,
@@ -522,14 +534,13 @@ describe("an agent account (ADR-0084)", () => {
     // Made with a proposal as it was proposed; and with no parts at all, which the console rolls
     // from the seed given, or from one of its own.
     const [first] = items;
-    const { project: _, avatarParts: __, ...rest } = account({});
+    const { avatarParts: _, ...rest } = account({});
     const seeded = await send(alice, "POST", REST_ROUTES.agents, {
       ...rest,
       login: "zed",
       handle: first?.handle,
       name: first?.name,
       avatarSeed: first?.seed,
-      project: "lab",
     });
     expect(seeded.status).toBe(201);
     expect(restAgentSchema.parse(await seeded.json()).person.avatarParts).toEqual(
@@ -539,7 +550,6 @@ describe("an agent account (ADR-0084)", () => {
       ...rest,
       login: "yan",
       handle: "yan",
-      project: "lab",
     });
     expect(unseeded.status).toBe(201);
     expect(restAgentSchema.parse(await unseeded.json()).person.avatarParts).toMatchObject({

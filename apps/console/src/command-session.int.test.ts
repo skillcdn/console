@@ -93,10 +93,14 @@ beforeAll(async () => {
     handle: "mira",
     name: "Mira",
     managerId: bobId,
-    project: "ops",
   });
   expect(made.status).toBe(201);
   miraId = restAgentSchema.parse(await made.json()).person.id;
+  // An account is made in no project (ADR-0181): Operations lists it as it lists any member.
+  const listed = await send(fromPages(alice), "POST", projectPath("ops", "members"), {
+    personId: miraId,
+  });
+  expect(listed.status).toBe(201);
   mira = await h.signIn("carol");
 });
 

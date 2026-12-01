@@ -36,7 +36,7 @@ async function newPage(): Promise<Page> {
   return context.newPage();
 }
 
-/** An agent account with the project it starts in, made as the administrator on this page. */
+/** An agent account, made as the administrator on this page: in no project (ADR-0181). */
 async function agentMade(page: Page): Promise<void> {
   const made = await page.evaluate(async () => {
     const post = (path: string, body: unknown) =>
@@ -45,14 +45,12 @@ async function agentMade(page: Page): Promise<void> {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    await post("/api/v1/projects", { key: "ops", name: "Operations" });
     const answer = await post("/api/v1/agents", {
       host: "gh",
       login: "dana",
       handle: "mira",
       name: "Mira",
       title: "Release engineer",
-      project: "ops",
     });
     return answer.status;
   });

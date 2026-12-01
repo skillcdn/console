@@ -229,7 +229,6 @@ export async function seedPreviewWork(options: {
       // Rolled from its handle, so that an account has the same face at every start.
       avatarSeed: agent.handle,
       managerId: idOf(agent.manager),
-      project: agent.project,
     });
     if (agent.state === "invited") {
       await admin.inviteAgent(agent.handle);
@@ -241,7 +240,6 @@ export async function seedPreviewWork(options: {
   }
   await readPeople();
   for (const project of PROJECTS) {
-    // An agent account is listed in the project it starts in already.
     const listed = new Set(
       project.members === undefined
         ? []

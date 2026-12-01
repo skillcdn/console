@@ -1760,7 +1760,11 @@ export const restAgentSchema = z.object({
   accounts: z.optional(restAgentElsewhereSchema),
   /** The hours it keeps: answered where one account is read, to its supervisors and to the account. */
   hours: z.optional(restAgentHoursSchema),
-  /** Its onboarding task (ADR-0088), where the console made one with the account: answered when the account is made. */
+  /**
+   * The onboarding task a console before 0.6.4 made with the account (ADR-0088), answered there
+   * when the account was made. A console from 0.6.4 on makes none and leaves this out: the
+   * onboarding is its first message to the account (ADR-0181).
+   */
   onboarding: z.optional(
     z.nullable(z.object({ project: z.string(), number: z.number().check(z.int()) })),
   ),
@@ -1782,8 +1786,9 @@ export type RestAgents = z.infer<typeof restAgentsSchema>;
 /**
  * What `POST /api/v1/agents` is sent, by an administrator: the account the agent will sign in
  * with, at one of the providers the deployment has, as a listing names one; its persona; its
- * manager, whoever makes it where none is named; and the project it starts in. A login a member
- * already carries is made an agent account only where `convert` asks for it, once (ADR-0104).
+ * manager, whoever makes it where none is named. A login a member already carries is made an
+ * agent account only where `convert` asks for it, once (ADR-0104). An account is made in no
+ * project (ADR-0181): it is put in one later, as any member is.
  */
 export const restAgentInputSchema = z
   .object({
@@ -1797,8 +1802,11 @@ export const restAgentInputSchema = z
     /** Left out, the console rolls them: from the seed where one is given, from one of its own otherwise. */
     avatarParts: z.optional(restAvatarPartsSchema),
     managerId: z.optional(uuid),
-    /** The key of the project it starts in. */
-    project: z.string().check(z.minLength(1), z.maxLength(MAX_PROJECT_KEY_LENGTH)),
+    /**
+     * Taken and not used (ADR-0181): the key of the project an account started in, which a
+     * console before 0.6.4 required and a command of before still sends.
+     */
+    project: z.optional(z.string().check(z.minLength(1), z.maxLength(MAX_PROJECT_KEY_LENGTH))),
     /**
      * `true` says that the member who carries the login already is to become the account, for
      * good (ADR-0104); left out, such a login is refused (`agent.login_is_member`). It asks

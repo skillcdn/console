@@ -159,7 +159,6 @@ beforeAll(async () => {
     login: "carol",
     handle: "mira",
     name: "Mira",
-    project: "ops",
   });
   const mira = await h.signIn("carol");
   const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
@@ -218,18 +217,44 @@ describe("a runner and the console, together (ADR-0085, ADR-0086)", () => {
       /** The event by which the record says a turn ended: a session is read whole once it is there. */
       const turnEnded = ([kind, text]: readonly [string, string]): boolean =>
         kind === "status" && text === "The turn completed.";
-      // A tell: the stream carries it, a session begins, the agent reads it under a header.
+      /** The session that is open, once the record holds so many turns of it that ended. */
+      const afterTurns = (turns: number, what: string) =>
+        until(what, async () => {
+          const [open] = await sessions();
+          if (open === undefined) {
+            return undefined;
+          }
+          const events = await transcript(open.id);
+          return events.filter(turnEnded).length >= turns ? { open, events } : undefined;
+        });
+      // The first runner that connects is handed the console's first message to the account
+      // (ADR-0181), with nobody having said a word: a session begins with it, under a header
+      // that says it is the console's own, and what the product did with it is on the record.
+      const onboarded = await afterTurns(1, "the turn of the console's first message");
+      expect(onboarded.open).toMatchObject({ ended: null, resumed: false, model: null });
+      expect(onboarded.events.map(([kind]) => kind)).toEqual([
+        "wake",
+        "tool_result",
+        "assistant",
+        "status",
+      ]);
+      expect(onboarded.events[0]?.[1]).toContain(
+        "This is the console's first message to you, @mira: making your account ready to work.",
+      );
+      expect(product.started[0]?.options.env).toEqual({ GIT_TOKEN: TOKEN });
+      expect(product.started[0]?.sent[0]?.text).toMatch(
+        /^\[console [a-z0-9]{6} · session\]\n[\s\S]+\n\n\[console [a-z0-9]{6} #1 · wake · console: onboarding · 14:02\]\nThis is the console's first message to you, @mira: /,
+      );
+      await until("the first message's delivery to be said", async () =>
+        (await agent()).runner?.delivered === 1 ? true : undefined,
+      );
+
+      // A tell: the stream carries it, the session that is open takes it, the agent reads it
+      // under a header.
       await tell({ kind: "tell", text: "Hold the release." });
-      const first = await until("the first session's transcript", async () => {
-        const [open] = await sessions();
-        if (open === undefined) {
-          return undefined;
-        }
-        const events = await transcript(open.id);
-        return events.some(turnEnded) ? { open, events } : undefined;
-      });
-      expect(first.open).toMatchObject({ ended: null, resumed: false, model: null });
-      expect(first.events).toEqual([
+      const first = await afterTurns(2, "the turn of the tell");
+      expect(first.open.id).toBe(onboarded.open.id);
+      expect(first.events.slice(onboarded.events.length)).toEqual([
         ["person", "Hold the release."],
         // What the product printed of the secret it was handed never left the machine.
         ["tool_result", `GIT_TOKEN=${WITHHELD}`],
@@ -237,16 +262,17 @@ describe("a runner and the console, together (ADR-0085, ADR-0086)", () => {
         // The record says where the turn ended.
         ["status", "The turn completed."],
       ]);
-      expect(product.started[0]?.options.env).toEqual({ GIT_TOKEN: TOKEN });
-      expect(product.started[0]?.sent[0]?.text).toMatch(
-        /^\[console [a-z0-9]{6} · session\]\n[\s\S]+\n\n\[console [a-z0-9]{6} #1 · tell · Alice Example · 14:02\]\nHold the release\.$/,
+      expect(product.started[0]?.sent[1]?.text).toMatch(
+        /^\[console [a-z0-9]{6} #2 · tell · Alice Example · 14:02\]\nHold the release\.$/,
       );
       // The mark is the session's own: nothing of it is in what the console keeps.
       const mark = /^\[console ([a-z0-9]{6})/.exec(product.started[0]?.sent[0]?.text ?? "")?.[1];
       expect(JSON.stringify(first.events)).not.toContain(mark);
+      // Both are delivered, and the first message is handed over no second time.
       await until("the delivery to be said", async () =>
-        (await agent()).runner?.delivered === 1 ? true : undefined,
+        (await agent()).runner?.delivered === 2 ? true : undefined,
       );
+      expect(product.started[0]?.sent).toHaveLength(2);
       expect((await agent()).runner?.session).toBe(first.open.id);
 
       // The model is chosen: the session ends, since the product takes it when it starts, and
@@ -298,6 +324,12 @@ describe("a runner and the console, together (ADR-0085, ADR-0086)", () => {
         product.started[2]?.sent.length === 1 ? true : undefined,
       );
       expect(product.started[2]?.sent[0]?.text).toContain("Kept for later.");
+      // Through three sessions the console's first message was handed over once.
+      expect(
+        product.started
+          .flatMap((session) => session.sent)
+          .filter((message) => message.text.includes("first message to you")),
+      ).toHaveLength(1);
     } finally {
       runner.stop();
       await done;

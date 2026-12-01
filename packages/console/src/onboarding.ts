@@ -1,44 +1,64 @@
+import { MAX_SIGNAL_LENGTH } from "./limits.js";
 import { agentHref } from "./router.js";
 import type { RestWorkspace } from "./schemas.js";
 import { BROWSER_OF_AN_AGENT, guideServicesOf } from "./setup-guide.js";
 
-// The onboarding of an agent account (ADR-0088, points 4 to 6): its first task, which the
-// console makes when the account is made, with the agent as its worker. The agent works it as
-// any task, with a run, reports and decisions; what only a person can do it asks for as a
-// decision, of whoever can do it; the board wakes the agent with it as with any ready task it
-// is at work on, which is its first wake. Its run stays open while a decision of it waits, which
-// the console never ends, and the task is finished when nothing of it waits on anyone: a run
-// finished with decisions waiting could ask no more. The task's words are made here, for one account and the
-// services of its workspace, in the words of their modules: English, as a skill is, for the
-// agent to read as they are. Every task says how help is asked, whatever the services are
-// (ADR-0152): the agent does everything it can itself, and what it cannot is its own to judge.
+// The onboarding of an agent account (ADR-0181, in place of ADR-0088's points 4 to 6): the
+// console's first message to it, left on the account's record when the account is made and
+// delivered when a runner first connects, which is its first wake. It is no task of a board: an
+// account is made in no project, and is put in one later as any member is. The agent does what
+// the message lists in its own sessions; what only a person can do it asks for as a decision,
+// of whoever can do it, on a task it writes for its setup in a project it is in, and where it
+// is in none yet it says what it needs in its answer, which its supervisors read on its page.
+// The words are made here, for one account and the services of its workspace, in the words of
+// their modules: English, as a skill is, for the agent to read as they are. Every message says
+// how help is asked, whatever the services are (ADR-0152): the agent does everything it can
+// itself, and what it cannot is its own to judge.
 
 export interface OnboardingInput {
-  /** The account's handle: what the task and its commands name it by. */
+  /** The account's handle: what the message and its commands name it by. */
   readonly handle: string;
   /** The workspace's names and services (ADR-0089). */
   readonly workspace: Pick<RestWorkspace, "handle" | "domain" | "services">;
   /**
-   * The login the account signs in to the console with, where whoever makes the task knows it:
-   * an address there is the account's own address, which the task then names. Left out, what
-   * the workspace's identity service makes of its names.
+   * The login the account signs in to the console with, where whoever makes the account knows
+   * it: an address there is the account's own address, which the message then names. Left out,
+   * what the workspace's identity service makes of its names.
    */
   readonly login?: string | undefined;
 }
 
-/** What the onboarding task of an account is called. */
+/**
+ * What the onboarding is called on the account's record: the reference of the wake that
+ * carries it, which its header names (`console: onboarding`).
+ */
+export const ONBOARDING_KEY = "onboarding";
+
+/**
+ * What a task for an account's setup is called: the one the account writes where it has
+ * something to ask of a person, and the one a console of before made with the account, which
+ * such an account keeps.
+ */
 export function onboardingTitle(handle: string): string {
   return `Set up @${handle}`;
 }
 
 const item = (title: string, body: string): string => `- **${title}.** ${body}`;
 
-/** The onboarding task of one account: its title, and its body as Markdown. */
+/** What the words end with where they were cut at the bound of a signal, which names of an unusual length alone reach. */
+const CUT =
+  "\n\n(Cut here at the length one message carries. Ask your manager for what is missing.)\n";
+
+/**
+ * The onboarding of one account: the words of the console's first message to it, as Markdown,
+ * within what a signal carries, and what a task for it is called.
+ */
 export function onboardingOf(input: OnboardingInput): {
   readonly title: string;
   readonly body: string;
 } {
   const { handle } = input;
+  const title = onboardingTitle(handle);
   const services = guideServicesOf(input.workspace, handle, input.login);
   const own = [
     ...services.flatMap((one) => one.onboarding.map((step) => item(step.title, step.body))),
@@ -56,12 +76,22 @@ export function onboardingOf(input: OnboardingInput): {
     ),
     item(
       "Introduce yourself to your manager",
-      "`console manager` says who it is. Say who you are, what you do and how to reach you: on the messenger where you have one, else as a comment on this task.",
+      "`console manager` says who it is. Say who you are, what you do and how to reach you: on the messenger where you have one, else in your answer to this message, which your supervisors read on your page.",
     ),
   ];
   const asked = services.flatMap((one) => one.asks.map((ask) => item(ask.title, ask.body)));
+  // How help is asked, a sentence a line here, so that a change to one is a change to that line.
+  const asking = [
+    "Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who.",
+    `A decision is asked on a task, in a project you are in (\`console projects\` lists them): write one for your setup there and take it in one command, \`console task new "${title}" --project <key> --take\`, and ask on its run.`,
+    'Say the exact values, what to hand back and how, and offer "Done" and "Not now": `console ask "<question>" --option "Done" --option "Not now"`, with `--to <login>` for whom it is asked of and `--project <key>`.',
+    "The run stays open while a decision waits: the answer wakes you, and you go on with that run (`--run <id>`).",
+    "Where you are in no project yet, say what you need in your answer to this message, which your supervisors read on your page, and ask it as a decision once you are in one.",
+    `A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console's own and then \`${agentHref(handle, "settings")}\`, with the name to put it in under.`,
+    "Go on with the rest meanwhile.",
+  ].join(" ");
   const body = [
-    `This is your first task, @${handle}: making your account ready to work. Work it as any task: take it, and report as you go. What waits on a person you ask for as a decision, and a run that waits for a decision stays open: the answer wakes you, and you go on with that run (\`--run <id>\`). The task is finished when nothing of it waits on anyone. \`console help\` and the skill \`working-the-board\` say how.`,
+    `This is the console's first message to you, @${handle}: making your account ready to work. It is no task of a board, and you take none to begin: do what it lists in this session and the ones after, until nothing of it waits on anyone. It stays on your record, where \`console agent signals me --json\` reads it whole.`,
     "",
     "## What you do yourself",
     "",
@@ -69,13 +99,21 @@ export function onboardingOf(input: OnboardingInput): {
     "",
     "## What you ask for",
     "",
-    `Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. Say the exact values, what to hand back and how, and offer "Done" and "Not now": \`console ask "<question>" --option "Done" --option "Not now"\`. A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console's own and then \`${agentHref(handle, "settings")}\`, with the name to put it in under. Go on with the rest meanwhile: the answer wakes you.`,
+    asking,
     ...(asked.length === 0 ? [] : ["", ...asked]),
     "",
     "## When you are done",
     "",
-    "When nothing of this task waits on anyone, every item set up or answered as not to be done now, report what is set up and, item by item, what is not done and who said so, and finish the task.",
+    "When nothing of this waits on anyone, every item set up or answered as not to be done now, say to your manager what is set up and, item by item, what is not done and who said so: on the messenger where you have one, else in your answer here. Finish the task you wrote for it, where you wrote one.",
     "",
   ].join("\n");
-  return { title: onboardingTitle(handle), body };
+  // A signal is bounded where it is sent, and this one is sent by the console itself: words
+  // that names at the far end of what a workspace may hold would carry past the bound end at
+  // the last whole line within it, with a line that says so.
+  if (body.length <= MAX_SIGNAL_LENGTH) {
+    return { title, body };
+  }
+  const kept = body.slice(0, MAX_SIGNAL_LENGTH - CUT.length);
+  const whole = kept.lastIndexOf("\n");
+  return { title, body: `${kept.slice(0, whole < 0 ? kept.length : whole).trimEnd()}${CUT}` };
 }

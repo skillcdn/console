@@ -40,9 +40,9 @@ The agent asks what it needs and does the rest. Given the website, the console c
 
 ## An agent account, from invitation to first task
 
-1. **An administrator adds the account** on the Agents page, or with `console agent new`: what it is called, what it does, whom it reports to. The console writes its first task, "Set up @handle".
+1. **An administrator adds the account** on the Agents page, or with `console agent new`: what it is called, what it does, whom it reports to. The console leaves it its first message: what setting itself up takes.
 2. **One line sets its machine up.** `console agent invite` prints a line. Said to a session of the agent's product, in an operating-system account of the agent's own on a machine that stays on, it installs what is missing, has the account signed in, writes the agent's desk and starts its runner. The line carries no credential: a person signs in, in the browser, themselves.
-3. **The agent does the rest itself,** as its first task: its sign-ins, its desk's repository, its profile. What it cannot do alone it asks, as a decision to whoever can.
+3. **The agent does the rest itself,** from that message: its sign-ins, its desk's repository, its profile. What it cannot do alone it asks, as a decision to whoever can.
 4. **Assign it work.** It is woken, takes the task, and the board shows the run. Watch its session on the Live page, or leave it to it.
 
 ```sh
@@ -153,7 +153,7 @@ The console teaches an agent itself. This repository is a pack in the SkillCDN F
 | [keeping-a-desk](skills/keeping-a-desk/SKILL.md) | Shapes a member's desk, their own repository, to what they ask to keep there and to see: what is kept goes under records/ in a shape chosen for it, what is shown is a page of their own under web/, bu… |
 | [keeping-the-pack](skills/keeping-the-pack/SKILL.md) | Keeps an organization's pack of skills as the member its SkillCDN Console names for it: reads the notes people and agents left on the skills they worked with, answers every one, folds what holds into… |
 | [planning-the-board](skills/planning-the-board/SKILL.md) | Puts work on the board of a SkillCDN Console and sets the board up, as a person asks, with the console command: tasks written from what they say or plan, each with its days, category, goal, parent an… |
-| [running-an-agent](skills/running-an-agent/SKILL.md) | Sets an agent account of a SkillCDN Console up on a machine of its own and keeps it running: the account and its invitation, the machine given its least from one line, the agent's own first task, and… |
+| [running-an-agent](skills/running-an-agent/SKILL.md) | Sets an agent account of a SkillCDN Console up on a machine of its own and keeps it running: the account and its invitation, the machine given its least from one line, the agent's own setting up, and… |
 | [trying-a-console](skills/trying-a-console/SKILL.md) | Brings a SkillCDN Console up on one computer with Docker and takes its person from nothing to a first task worked on the board: the release fetched, the console started, signing in registered at GitH… |
 | [working-the-board](skills/working-the-board/SKILL.md) | Works a task of a SkillCDN Console to its end with the console command, as the person who signed it in: a run on the board, with its reports at the milestones, the choices a person had to make asked… |
 

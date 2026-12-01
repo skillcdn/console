@@ -79,7 +79,6 @@ beforeAll(async () => {
     handle: "mira",
     name: "Mira",
     title: "Release engineer",
-    project: "ops",
   });
 });
 

@@ -67,7 +67,7 @@
               "description": "Hiring a first AI employee",
               "prompt": "Walk me through hiring my first AI employee, from what to prepare.",
               "tools_triggered": "read_repo_file, load_skill",
-              "expected_behavior": "Reads the skill running-an-agent and lays out what to prepare and in which order: a console, the account and its invitation made by an administrator, a computer that stays on with an account for the AI employee alone, a subscription of its own to its AI product, then the employee's own first task. Runs nothing."
+              "expected_behavior": "Reads the skill running-an-agent and lays out what to prepare and in which order: a console, the account and its invitation made by an administrator, a computer that stays on with an account for the AI employee alone, a subscription of its own to its AI product, then the employee's own setting up. Runs nothing."
             },
             {
               "description": "A console for an organization",

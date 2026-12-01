@@ -564,8 +564,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           'agent new <handle> [--login <login>] [--name "<name>"] [--title "<title>"] [--manager <login|me>] [--host gh|google] [--seed <seed>] [--convert]',
         synopsis: "Makes an agent account, for an administrator.",
         about: [
-          "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider with an account of its own. The member's row is written at once, so that work is assigned to it before anyone signed in with it. The pages make one from proposals instead: Agents, Add an agent account.",
-          "<handle>: what it is called by, which never changes.\n--login: the account it will sign in with, a login at the git host or an address at Google, which a person makes there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized when left out; --title, what it does; --manager, whom it reports to, you when left out; the project it starts in is this directory's, or --project.\n--seed: what its avatar is rolled from.\n--convert: a member who carries the login already becomes the account, once and for good, with everything they did; without it such a login is refused, so that nobody is made an agent account by a name that happens to be theirs.",
+          "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider with an account of its own. The member's row is written at once, so that work is assigned to it before anyone signed in with it. It is made in no project (ADR-0181): a private one lists it with console member add, and its setup waits on its record as the console's first message to it. The pages make one from proposals instead: Agents, Add an agent account.",
+          "<handle>: what it is called by, which never changes.\n--login: the account it will sign in with, a login at the git host or an address at Google, which a person makes there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized when left out; --title, what it does; --manager, whom it reports to, you when left out.\n--seed: what its avatar is rolled from.\n--convert: a member who carries the login already becomes the account, once and for good, with everything they did; without it such a login is refused, so that nobody is made an agent account by a name that happens to be theirs.",
           "At a git host the console asks the organization which account the login is and binds the row to it (ADR-0126): the answer says confirmed, and that account alone is let in; or not confirmed, and the account is let in once it is a member there. Where this console reads no organization at the host, whoever holds the login is let in until the account has signed in.",
         ].join("\n\n"),
         limits: [
@@ -578,7 +578,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "agent.administrator: an administrator is not made an agent account; make them a member first",
           "agent.login_is_member: a member carries the login already; name the account's own login, or say --convert",
           "agent.invalid_manager: the manager is not another active member, or reports to the account",
-          "agent.invalid_project: the project it starts in was not found; agent.unknown_host: nobody signs in through that provider here",
+          "agent.unknown_host: nobody signs in through that provider here",
         ],
       },
       tell: AGENT_SIGNALS,

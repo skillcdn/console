@@ -107,7 +107,6 @@ beforeAll(async () => {
           login,
           handle,
           name: handle,
-          project: "ops",
         })
       ).json(),
     ).person.id;
@@ -152,18 +151,16 @@ describe("the board's wakes (ADR-0085)", () => {
     ]);
   });
 
-  it("wakes an account first with its onboarding task, once", async () => {
+  it("wakes no account for its onboarding, which is the console's first message on its record", async () => {
     await wakes.sweep();
-    expect(await record("mira")).toEqual([
-      {
-        kind: "wake",
-        source: "board",
-        key: "ops#1",
-        by: "Alice",
-        text: '#1 "Set up @mira" in ops is ready, and you are at work on it. Read it: console task 1 --project ops',
-      },
+    // Written with the account, by nobody (ADR-0181): no task was made, so the board has
+    // nothing to wake it with, and a pass of the worker adds nothing.
+    const first = await record("mira");
+    expect(first.map(({ text: _, ...signal }) => signal)).toEqual([
+      { kind: "wake", source: "console", key: "onboarding", by: null },
     ]);
-    expect((await record("noor")).map((signal) => signal.key)).toEqual(["ops#2"]);
+    expect(first[0]?.text).toContain("This is the console's first message to you, @mira");
+    expect((await record("noor")).map((signal) => signal.key)).toEqual(["onboarding"]);
     // The feed is read once: a pass that finds nothing new sends nothing.
     expect(await sent("mira")).toEqual([]);
     expect(await sent("noor")).toEqual([]);
@@ -456,7 +453,6 @@ describe("the board's wakes (ADR-0085)", () => {
       login: "erin",
       handle: "pia",
       name: "pia",
-      project: "ops",
     });
     expect((await sent("mira")).map((signal) => signal.key)).toEqual(["services"]);
     expect((await record("pia")).map((signal) => signal.key)).not.toContain("services");

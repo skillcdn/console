@@ -202,7 +202,6 @@ beforeAll(async () => {
     login: "carol",
     handle: "mira",
     name: "Mira",
-    project: "ops",
   });
   mira = await h.signIn("carol");
   command = await commandOf(mira);
@@ -218,10 +217,12 @@ describe("an agent account's runner (ADR-0085)", () => {
     // Before any runner said anything, the console says nothing of how the agent stands.
     expect((await agentOf({ cookie: alice })).state).toBeNull();
 
+    // The record begins with the console's first message to the account, written with it
+    // (ADR-0181), which waits: the runner is answered that one signal is there, and none taken.
     const first = await send(bearer(command), "PUT", RUNNER, beat());
     expect(first.status).toBe(200);
     expect(restRunnerHeartbeatSchema.parse(await first.json())).toEqual({
-      latest: 0,
+      latest: 1,
       delivered: 0,
       settings: { model: null, effort: null },
       state: "running",
@@ -254,7 +255,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect(supervised.state?.heardAt).not.toBeNull();
     expect(supervised.runner).toMatchObject({
       delivered: 0,
-      latest: 0,
+      latest: 1,
       session: null,
       machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
       runner: "0.5.0",
@@ -485,8 +486,9 @@ describe("an agent account's runner (ADR-0085)", () => {
       text: "  Hold the release until the migration is checked.  ",
     });
     expect(told.status).toBe(201);
+    // The next number of the record, after the console's first message.
     expect(restSignalSchema.parse(await told.json())).toMatchObject({
-      number: 1,
+      number: 2,
       kind: "tell",
       by: { login: "Alice" },
       agent: null,
@@ -501,7 +503,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     const made = await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" });
     const alicesAgent = restTokenCreatedSchema.parse(await made.json()).secret;
     expect(await signal(bearer(alicesAgent), { kind: "wake" })).toMatchObject({
-      number: 2,
+      number: 3,
       kind: "wake",
       by: { login: "Alice" },
       agent: "Claude Code",
@@ -509,9 +511,9 @@ describe("an agent account's runner (ADR-0085)", () => {
     });
     // The heartbeat is answered where the record stands, and what the console has as delivered:
     // the most it was ever told, for a runner that lost its own count.
-    expect(await heartbeat({ delivered: 1 })).toMatchObject({ latest: 2, delivered: 1 });
-    expect((await heartbeat({ delivered: 0 })).delivered).toBe(1);
-    expect((await agentOf({ cookie: alice })).runner).toMatchObject({ delivered: 1, latest: 2 });
+    expect(await heartbeat({ delivered: 2 })).toMatchObject({ latest: 3, delivered: 2 });
+    expect((await heartbeat({ delivered: 0 })).delivered).toBe(2);
+    expect((await agentOf({ cookie: alice })).runner).toMatchObject({ delivered: 2, latest: 3 });
 
     // Only a supervisor sends one; from a browser, from the console's own pages.
     const beside = await send(fromPages(bob), "POST", SIGNALS, { kind: "tell", text: "Hello" });
@@ -547,22 +549,24 @@ describe("an agent account's runner (ADR-0085)", () => {
 
     // The record, the newest first, for its supervisors and for the account itself.
     const record = restSignalsSchema.parse(await (await get({ cookie: alice }, SIGNALS)).json());
-    expect(record.items.map((item) => [item.number, item.kind])).toEqual([
-      [2, "wake"],
-      [1, "tell"],
+    expect(record.items.map((item) => [item.number, item.kind, item.source, item.key])).toEqual([
+      [3, "wake", "person", null],
+      [2, "tell", "person", null],
+      [1, "wake", "console", "onboarding"],
     ]);
     expect(record.more).toBe(false);
-    // With how far the record is delivered, as the runner last said: the first, not the second.
-    expect(record.delivered).toBe(1);
+    // With how far the record is delivered, as the runner last said: the tell, not the wake
+    // after it.
+    expect(record.delivered).toBe(2);
     const page = restSignalsSchema.parse(
       await (await get({ cookie: alice }, `${SIGNALS}?limit=1`)).json(),
     );
-    expect(page.items.map((item) => item.number)).toEqual([2]);
+    expect(page.items.map((item) => item.number)).toEqual([3]);
     expect(page.more).toBe(true);
     const before = restSignalsSchema.parse(
-      await (await get({ cookie: alice }, `${SIGNALS}?before=2`)).json(),
+      await (await get({ cookie: alice }, `${SIGNALS}?before=3`)).json(),
     );
-    expect(before.items.map((item) => item.number)).toEqual([1]);
+    expect(before.items.map((item) => item.number)).toEqual([2, 1]);
     for (const query of [
       "limit=0",
       "limit=1000",
@@ -576,8 +580,8 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await get({ cookie: bob }, SIGNALS)).status).toBe(403);
     for (const headers of [bearer(command), { cookie: mira }]) {
       const mine = restSignalsSchema.parse(await (await get(headers, OWN_SIGNALS)).json());
-      expect(mine.items.map((item) => item.number)).toEqual([2, 1]);
-      expect(mine.delivered).toBe(1);
+      expect(mine.items.map((item) => item.number)).toEqual([3, 2, 1]);
+      expect(mine.delivered).toBe(2);
     }
     expect((await get({ cookie: bob }, OWN_SIGNALS)).status).toBe(404);
 
@@ -588,7 +592,7 @@ describe("an agent account's runner (ADR-0085)", () => {
 
   it("keeps the model and the effort chosen for it, among those its runner offered", async () => {
     const chosen = await signal(fromPages(alice), { kind: "set", set: { model: "opus" } });
-    expect(chosen).toMatchObject({ number: 3, kind: "set", set: { model: "opus", effort: null } });
+    expect(chosen).toMatchObject({ number: 4, kind: "set", set: { model: "opus", effort: null } });
     // A field left out stays as it is; `null` is the product's own again.
     expect((await signal(fromPages(alice), { kind: "set", set: { effort: "high" } })).set).toEqual({
       model: "opus",
@@ -627,12 +631,12 @@ describe("an agent account's runner (ADR-0085)", () => {
       expect(refused.status).toBe(400);
       expect(await errorOf(refused)).toBe("signal.not_offered");
     }
-    expect((await heartbeat()).latest).toBe(5);
+    expect((await heartbeat()).latest).toBe(6);
   });
 
   it("is stopped by a supervisor at once, and stays so until a restart, whatever the runner says", async () => {
     const stopped = await signal(fromPages(alice), { kind: "stop", text: "Wait for the review." });
-    expect(stopped).toMatchObject({ number: 6, kind: "stop", text: "Wait for the review." });
+    expect(stopped).toMatchObject({ number: 7, kind: "stop", text: "Wait for the review." });
     expect((await agentOf({ cookie: bob })).state).toMatchObject({
       state: "stopped",
       reason: "stop",
@@ -1329,7 +1333,6 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
       login: "nova",
       handle: "nova",
       name: "Nova",
-      project: "ops",
     });
     expect(made.status).toBe(201);
     const [nova] = await db.select({ id: people.id }).from(people).where(eq(people.login, "nova"));

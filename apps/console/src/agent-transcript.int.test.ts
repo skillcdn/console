@@ -223,16 +223,18 @@ beforeAll(async () => {
     login: "carol",
     handle: "mira",
     name: "Mira",
-    project: "ops",
   });
   miraId = restAgentSchema.parse(await made.json()).person.id;
-  await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+  const noor = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
     host: "google",
     login: "erin@mail.test",
     handle: "noor",
     name: "Noor",
-    project: "ops",
   });
+  // An account is made in no project (ADR-0181): Operations lists both as it lists any member.
+  for (const personId of [miraId, restAgentSchema.parse(await noor.json()).person.id]) {
+    await send(fromPages(alice), "POST", projectPath("ops", "members"), { personId });
+  }
   mira = await h.signIn("carol");
   command = await commandOf(mira);
   noorCommand = await commandOf(await h.signIn("erin"));

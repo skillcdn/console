@@ -267,7 +267,6 @@ export const en = {
       "A member signs in with this login already. Nothing was changed: write the login of the agent's own account, or say that this member is to become the agent account.",
     "agent.invalid_manager":
       "A manager must be another active member, and not one who reports to this account.",
-    "agent.invalid_project": "The project it starts in was not found.",
     "agent.unknown_host": "Nobody signs in through that provider here.",
     "note.closed": "The note is closed already.",
     "note.not_found": "The note was not found.",
@@ -2488,12 +2487,11 @@ export const en = {
         },
         loginDerived:
           "Put together from the workspace's services; change it where the account is called otherwise.",
-        reports: "Whom it reports to, and where it starts",
+        reports: "Whom it reports to",
         next: "Next, on its page: an invitation that leads a machine to it.",
         manager: "Manager",
         managerHint:
-          "Its manager is whom it turns to first and who answers for it; an administrator names another at any time. It starts in the project chosen, as a member.",
-        project: "Starts in",
+          "Its manager is whom it turns to first and who answers for it; an administrator names another at any time. A private project adds it as it adds any member.",
         submit: "Add the agent account",
       },
     },

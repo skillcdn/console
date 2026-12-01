@@ -229,7 +229,6 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
       ...derived,
       handle: "mira",
       name: "Mira",
-      project: "ops",
     });
     expect(made.status).toBe(201);
     expect(restAgentSchema.parse(await made.json()).person).toMatchObject({

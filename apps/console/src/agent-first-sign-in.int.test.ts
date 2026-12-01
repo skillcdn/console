@@ -34,7 +34,7 @@ const post = (cookie: string, path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 const add = (fields: { readonly login: string; readonly handle: string }) =>
-  post(alice, REST_ROUTES.agents, { host: "gh", name: "An agent", project: "ops", ...fields });
+  post(alice, REST_ROUTES.agents, { host: "gh", name: "An agent", ...fields });
 const meOf = async (cookie: string) => {
   const { person } = restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json());
   if (person === null) {
@@ -205,7 +205,6 @@ describe("an agent account's first sign-in at a git host (ADR-0126)", () => {
       post(alice, REST_ROUTES.agents, {
         host: "gh",
         name: "An agent",
-        project: "ops",
         convert: true,
         ...fields,
       });

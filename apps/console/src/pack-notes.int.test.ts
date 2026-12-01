@@ -133,7 +133,6 @@ beforeAll(async () => {
     login: "carol",
     handle: "mira",
     name: "Mira",
-    project: "ops",
   });
   ids.set("mira", restAgentSchema.parse(await made.json()).person.id);
   cookies.set("mira", await h.signIn("carol"));

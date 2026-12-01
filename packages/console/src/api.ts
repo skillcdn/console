@@ -258,6 +258,7 @@ export {
   unseenSince,
 } from "./notifications.js";
 export {
+  ONBOARDING_KEY,
   type OnboardingInput,
   onboardingOf,
   onboardingTitle,

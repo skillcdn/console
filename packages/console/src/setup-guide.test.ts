@@ -126,6 +126,12 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     expect(machine?.steps[2]?.body).toContain("It needs no administrator's rights");
     // What comes after is the agent's own, and the way to tell it what changed on the machine.
     expect(machine?.steps[3]?.body).toContain("Do none of it for it.");
+    // What comes after is the agent's, from the console's first message to it (ADR-0181): no
+    // task of a board is named, since the console writes none.
+    expect(machine?.steps[3]?.body).toContain(
+      "done in its own session from the console's first message to it",
+    );
+    expect(JSON.stringify(setupGuideOf(SETUP, CODE))).not.toContain("first task");
     expect(machine?.steps[3]?.body).toContain('`console agent wake me "<what changed>"`');
     // How it signs in elsewhere, at a page: in the browser its runner starts it with, where a
     // sign-in stays, of the two it chooses between itself (ADR-0151); nothing in a message, and
@@ -267,7 +273,8 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     expect(lines).toContain("## 1. Before the line (whoever prepares the machine)");
     expect(lines).toContain("## 2. On the machine (whoever prepares the machine)");
     // The command prints the part of whoever prepares the machine and no more (ADR-0140): what
-    // the agent does when it starts is its first task, read by the agent in its own session.
+    // the agent does when it starts is the console's first message to it, read by the agent in
+    // its own session.
     expect(text).not.toContain("When the agent starts");
     expect(text).not.toContain("Signing in elsewhere, in a browser");
     expect(text).not.toContain("What the agent asks for");

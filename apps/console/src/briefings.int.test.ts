@@ -84,7 +84,6 @@ beforeAll(async () => {
         login: "carol",
         handle: "mira",
         name: "Mira",
-        project: "ops",
       })
     ).json(),
   ).person.id;
@@ -115,6 +114,12 @@ describe("the briefings of an agent account (ADR-0085)", () => {
       .update(agentRunners)
       .set({ heardAt: now })
       .where(eq(agentRunners.personId, miraId));
+    // A task with no day of its plan, which a briefing counts and leaves to the plate to name.
+    await send(alice, "POST", projectPath("ops", "tasks"), {
+      title: "Sort the inbox",
+      state: "ready",
+      workerIds: [miraId],
+    });
     const planned = restTaskSchema.parse(
       await (
         await send(alice, "POST", projectPath("ops", "tasks"), {
@@ -132,7 +137,7 @@ describe("the briefings of an agent account (ADR-0085)", () => {
         text: [
           "Your day's briefing, Tuesday 2026-11-10.",
           `Planned for today: 1 (#${planned.number} "Cut the release" in ops).`,
-          // Its onboarding task, which has no day: counted, and named by its plate.
+          // The task that has no day: counted, and named by its plate.
           "Open with no day: 1.",
           "Your whole plate, with the decisions: console work",
         ].join("\n"),

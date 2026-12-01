@@ -111,7 +111,6 @@ beforeAll(async () => {
         login: "carol",
         handle: "mira",
         name: "Mira",
-        project: "ops",
       })
     ).json(),
   ).person.id;
@@ -123,7 +122,7 @@ beforeAll(async () => {
     clock: { now: () => now },
     logger: pino({ level: "silent" }),
   });
-  // What making the account wrote, its onboarding task among it, is read and behind.
+  // What making the account wrote is read and behind.
   await wakes.sweep();
   await send(mira, "POST", `${REST_ROUTES.notifications}/read`, { all: true });
 });
@@ -437,7 +436,9 @@ describe("what a member is told of (ADR-0157)", () => {
     expect((await send(alice, "DELETE", `${members}/${bobId}`)).status).toBe(204);
     const after = await told(bob);
     expect(
-      after.said.some((one) => one.number === kept.number && one.event === "task.commented"),
+      after.items.some(
+        (one) => one.project?.key === "vault" && one.event.kind === "task.commented",
+      ),
     ).toBe(false);
     expect(after.items.some((one) => one.project?.key === "vault")).toBe(false);
     expect(after.unread).toBe(unread - 1);

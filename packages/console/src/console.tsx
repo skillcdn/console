@@ -3268,7 +3268,6 @@ function NewAgentPage(props: {
             workspace={data.me?.workspace}
             people={data.people}
             me={me}
-            projects={data.projects}
             busy={busy}
             error={error}
             onSubmit={(input) =>

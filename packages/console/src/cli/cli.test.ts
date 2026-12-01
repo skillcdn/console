@@ -4274,7 +4274,7 @@ describe("configuring, as the person", () => {
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
       "POST /api/v1/agents": [
-        { status: 201, body: { ...made, onboarding: { project: "web", number: 412 } } },
+        { status: 201, body: made },
         { status: 201, body: { ...made, manager: null } },
         {
           status: 409,
@@ -4301,7 +4301,8 @@ describe("configuring, as the person", () => {
         full.io,
       ),
     ).toBe(EXIT.ok);
-    // The host is read off the login, the name off the handle, and the project is the directory's.
+    // The host is read off the login and the name off the handle. No project is sent, the
+    // directory's neither: an account is made in none (ADR-0181).
     expect(calls.find((call) => call.key === "POST /api/v1/agents")?.body).toEqual({
       host: "gh",
       login: "acme-mira",
@@ -4310,7 +4311,6 @@ describe("configuring, as the person", () => {
       title: "Release engineer",
       avatarSeed: "s-1",
       managerId: BOB.id,
-      project: "web",
     });
     expect(full.out()).toContain(
       "@mira  Mira, Release engineer  (signs in as acme-mira, reports to bob, not signed in yet, its account not confirmed)",
@@ -4323,10 +4323,12 @@ describe("configuring, as the person", () => {
     );
     expect(full.out()).not.toContain("is made at the provider before its machine is set up");
     expect(full.out()).not.toMatch(/a person makes|person's to make|terms/i);
-    // Its first task, where the console made one with it, and what comes next: a machine.
+    // Where what setting it up takes is, how a private project lists it, by a line that runs
+    // once the key is put in, and what comes next: a machine.
     expect(full.out()).toContain(
-      "Its first task is #412 in web, with what setting it up takes; its runner is woken with it when it first starts.",
+      "What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: console member add acme-mira --project <key>",
     );
+    expect(full.out()).not.toContain("Its first task");
     expect(full.out()).toContain("Next, a machine: console agent invite mira");
     // The least there is to say: the handle and the login; whoever makes it is its manager.
     const least = harness({ fetch, env: SIGNED_IN });
@@ -4338,9 +4340,7 @@ describe("configuring, as the person", () => {
       login: "mira@acme.example",
       handle: "mira",
       name: "Mira",
-      project: "web",
     });
-    // An older console, or a board that took no more tasks: nothing is said of a task.
     expect(least.out()).not.toContain("Its first task");
     // A Workspace makes its own addresses, so the account may be made on the way.
     expect(least.out()).toContain(
@@ -4351,6 +4351,84 @@ describe("configuring, as the person", () => {
     const unsaid = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "new", "mira"], unsaid.io)).toBe(EXIT.usage);
     expect(unsaid.err()).toContain("--login <login>");
+    expect(unsaid.err()).not.toContain("--project");
+  });
+
+  it("makes an agent account at a console of before, which makes one in a project (ADR-0181)", async () => {
+    const made = {
+      person: {
+        ...BOB,
+        id: "0199c4d8-0000-7000-8000-000000000009",
+        login: "acme-mira",
+        name: "Mira",
+        kind: "agent",
+        handle: "mira",
+        invited: true,
+      },
+      manager: null,
+      supervised: true,
+    };
+    // What a console before 0.6.4 answers an account sent with no project: its body is not
+    // one it reads, by the field's name. It made nothing.
+    const refused = {
+      status: 400,
+      body: {
+        error: {
+          code: "request.invalid",
+          message: "project: Invalid input: expected string, received undefined",
+        },
+      },
+    };
+    const { fetch, calls } = fakeConsole(
+      {
+        "POST /api/v1/agents": [
+          refused,
+          { status: 201, body: { ...made, onboarding: { project: "web", number: 412 } } },
+          refused,
+          {
+            status: 400,
+            body: { error: { code: "request.invalid", message: "handle: Invalid input" } },
+          },
+        ],
+      },
+      { version: "0.6.3" },
+    );
+    // Where the directory names a project, the account is sent again with it, and that console
+    // does what it did: the account is in the project, with a task for its setup.
+    const named = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "new", "mira", "--login", "acme-mira"], named.io)).toBe(EXIT.ok);
+    const sent = calls.filter((call) => call.key === "POST /api/v1/agents");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.body).not.toHaveProperty("project");
+    expect(sent[1]?.body).toEqual({
+      host: "gh",
+      login: "acme-mira",
+      handle: "mira",
+      name: "Mira",
+      project: "web",
+    });
+    expect(named.out()).toContain(
+      "Its first task is #412 in web, with what setting it up takes; its runner is woken with it when it first starts.",
+    );
+    // Nothing is said of a first message, which that console does not leave.
+    expect(named.out()).not.toContain("first message");
+    // Where none is named, nothing is sent again, and the answer says what to type.
+    const { CONSOLE_PROJECT: _, ...nowhere } = SIGNED_IN;
+    const unnamed = harness({ fetch, env: nowhere });
+    expect(await runCli(["agent", "new", "mira", "--login", "acme-mira"], unnamed.io)).toBe(
+      EXIT.failed,
+    );
+    expect(calls.filter((call) => call.key === "POST /api/v1/agents")).toHaveLength(3);
+    expect(unnamed.err()).toContain(
+      "This console, 0.6.3, is older than the command and makes an agent account in a project. Name one: console agent new mira --login acme-mira --project <key>",
+    );
+    // Anything else a console cannot read of the body is said as it answered it, once.
+    const other = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "new", "mira", "--login", "acme-mira"], other.io)).toBe(
+      EXIT.failed,
+    );
+    expect(calls.filter((call) => call.key === "POST /api/v1/agents")).toHaveLength(4);
+    expect(other.err()).toContain("handle: Invalid input");
   });
 
   it("says what the first sign-in of an account at a git host is held to (ADR-0126)", async () => {
@@ -5604,7 +5682,8 @@ describe("configuring, as the person", () => {
     expect(read.out()).toContain("# Setting up @mira (Mira, Release engineer)");
     expect(read.out()).toContain("The invitation is good until 2026-10-16T10:00:00.000Z.");
     // The part of whoever prepares the machine, and no more (ADR-0140): what the agent does
-    // when it starts is its first task, and is printed to no session at the machine.
+    // when it starts is the console's first message to it, and is printed to no session at
+    // the machine.
     expect(read.out()).toContain("## 2. On the machine (whoever prepares the machine)");
     expect(read.out()).toContain("- Then stop. That is the machine prepared.");
     expect(read.out()).not.toContain("When the agent starts");

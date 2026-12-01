@@ -141,7 +141,6 @@ beforeAll(async () => {
     login: "carol",
     handle: "mira",
     name: "Mira",
-    project: "ops",
   });
   command = await commandOf(await h.signIn("carol"));
 });
@@ -238,11 +237,12 @@ describe("what an agent account's runner writes within an hour (ADR-0132)", () =
     expect(await errorOf(over)).toBe("signal.too_many");
     expect(retryOf(over)).toBeGreaterThan(44 * 60);
     expect(retryOf(over)).toBeLessThanOrEqual(45 * 60);
-    // Nothing was recorded for the wake refused: the next signal takes the next number.
+    // Nothing was recorded for the wake refused: the next signal takes the next number, after
+    // the console's first message, the two wakes and the three tells.
     later(46);
     const third = await raise("C1/4");
     expect(third.status).toBe(201);
-    expect(restSignalSchema.parse(await third.json()).number).toBe(6);
+    expect(restSignalSchema.parse(await third.json()).number).toBe(7);
     expect((await raise("C1/5")).status).toBe(429);
   });
 

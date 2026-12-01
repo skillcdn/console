@@ -1964,7 +1964,6 @@ describe("the agent accounts (ADR-0084)", () => {
         ]}
         people={[alice, bob]}
         me={alice}
-        projects={[]}
         onSubmit={() => undefined}
         onCancel={() => undefined}
       />,
@@ -1983,8 +1982,12 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(form.match(/<section class="sc-form-part" aria-label="([^"]+)"/g)).toEqual([
       '<section class="sc-form-part" aria-label="Who it is"',
       '<section class="sc-form-part" aria-label="The account it signs in with"',
-      '<section class="sc-form-part" aria-label="Whom it reports to, and where it starts"',
+      '<section class="sc-form-part" aria-label="Whom it reports to"',
     ]);
+    // It names no project (ADR-0181): an account is made in none, and a private one lists it
+    // later, as any member.
+    expect(form).not.toMatch(/Starts in|where it starts|the project chosen/);
+    expect(form).toContain("A private project adds it as it adds any member.");
     // The account it signs in with is the one thing to get right: the form says what kind of
     // name it is, and that the account has to be there before the machine is set up. Who makes
     // it at the provider, and what a provider's terms ask, it does not say (ADR-0094).
@@ -1999,7 +2002,7 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(form).not.toContain("Make this member the agent account");
     expect(form).toContain(">Add the agent account<");
     expect(form).toContain("Next, on its page: an invitation that leads a machine to it.");
-    // Nothing is sent until there is a name, a login and a project.
+    // Nothing is sent until there is a name and a login.
     expect(form).toMatch(
       /<button[^>]*type="submit"[^>]*disabled=""|<button[^>]*disabled=""[^>]*type="submit"/,
     );
@@ -2098,7 +2101,6 @@ describe("the agent accounts (ADR-0084)", () => {
           }}
           people={[alice]}
           me={alice}
-          projects={[]}
           onSubmit={() => undefined}
         />,
       );
@@ -2124,7 +2126,6 @@ describe("the agent accounts (ADR-0084)", () => {
           providers={[{ key: "gh", label: "GitHub" }]}
           people={[alice]}
           me={alice}
-          projects={[]}
           onSubmit={() => undefined}
         />
       );

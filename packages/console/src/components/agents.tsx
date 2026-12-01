@@ -10,7 +10,6 @@ import {
   type RestAgentInput,
   type RestAgentProposal,
   type RestPerson,
-  type RestProject,
   type RestProvider,
   type RestWorkspace,
   usageStanding,
@@ -378,8 +377,6 @@ export interface AgentAccountFormProps {
   readonly people: readonly RestPerson[];
   /** Whoever makes the account, who is its manager unless another is chosen. */
   readonly me?: RestPerson | undefined;
-  /** The projects it may start in. */
-  readonly projects: readonly RestProject[];
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
   readonly onSubmit: (input: RestAgentInput) => void;
@@ -390,7 +387,8 @@ export interface AgentAccountFormProps {
  * "Add an agent account", in the three things it settles: who the account is, a persona chosen
  * among the proposals and edited; the account it signs in to this console with, at one of the
  * providers the deployment has, put together from the workspace's services and edited freely;
- * and whom it reports to and where it starts. The one thing the form has to get right is that
+ * and whom it reports to. It names no project (ADR-0181): an account is put in one later, as
+ * any member is. The one thing the form has to get right is that
  * login, so it says what kind of name it is and when the account has to be there: at a git host,
  * before the account is added, since a login nobody holds there is whoever registers it first.
  * Who makes the account at the provider is the organization's to say, and the form says nothing
@@ -415,7 +413,6 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
   /** The login as typed; while nothing was typed, the one the handle and the provider suggest. */
   const [typedLogin, setTypedLogin] = useState<string | undefined>(undefined);
   const [manager, setManager] = useState<RestPerson | undefined>(props.me);
-  const [project, setProject] = useState(props.projects[0]?.key ?? "");
   /** The login of the member whom the person said is to become the account, as it was then. */
   const [converting, setConverting] = useState<string | undefined>(undefined);
   const provider = props.providers.find((candidate) => candidate.key === host);
@@ -456,8 +453,7 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
     handleOk &&
     loginOk &&
     (member === undefined || convert) &&
-    manager !== undefined &&
-    project !== "";
+    manager !== undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!valid || host === undefined || manager === undefined) {
@@ -471,7 +467,6 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
       ...(title.trim() === "" ? {} : { title: title.trim() }),
       ...(chosen === undefined ? {} : { avatarSeed: chosen.seed, avatarParts: chosen.avatarParts }),
       managerId: manager.id,
-      project,
       ...(convert ? { convert: true } : {}),
     });
   };
@@ -646,20 +641,6 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
               onChange={(person) => setManager(person)}
             />
           </div>
-          <label className="sc-field">
-            <span className="sc-field-label">{form.project}</span>
-            <select
-              className="sc-input"
-              value={project}
-              onChange={(event) => setProject(event.target.value)}
-            >
-              {props.projects.map((candidate) => (
-                <option key={candidate.id} value={candidate.key}>
-                  {candidate.name}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
         <p className="sc-field-hint">{form.managerHint}</p>
       </section>

@@ -11,6 +11,7 @@ import {
   MAX_AGENT_ELSEWHERE,
   MAX_LANGUAGE_TAG_LENGTH,
   MAX_PROPOSALS,
+  ONBOARDING_KEY,
   onboardingOf,
   type ProviderKey,
   proposeAgents,
@@ -54,8 +55,6 @@ import {
   PersonError,
   type PersonRecord,
 } from "../db/queries/people.js";
-import { findProjectByKey } from "../db/queries/plugin-board.js";
-import { createTask } from "../db/queries/tasks.js";
 import type { TokenRecord } from "../db/queries/tokens.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
@@ -210,11 +209,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof AgentError) {
       const status =
-        error.code === "agent.not_found"
-          ? 404
-          : error.code === "agent.invalid_manager" || error.code === "agent.invalid_project"
-            ? 400
-            : 409;
+        error.code === "agent.not_found" ? 404 : error.code === "agent.invalid_manager" ? 400 : 409;
       return c.json(errorBody(error.code, error.message), status);
     }
     if (error instanceof PersonError) {
@@ -356,36 +351,11 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     return c.json(body);
   });
 
-  /**
-   * The onboarding of an account just made (ADR-0088, points 4 and 5): its first task, in the
-   * project it starts in, with the account as its worker and whoever made the account as its
-   * owner, in the words of the workspace's services. The board wakes the account with it, as
-   * with any ready task it is at work on (ADR-0085), and the wake waits on the account's record
-   * until a runner first connects.
-   */
-  const onboard = async (
-    caller: Caller,
-    account: PersonRecord,
-    projectKey: string,
-  ): Promise<{ project: string; number: number } | null> => {
-    const handle = account.handle;
-    const project = await findProjectByKey(database, account.workspaceId, projectKey);
-    if (handle === undefined || project === undefined) {
-      return null;
-    }
-    const settings = await readWorkspaceSettings(database, account.workspaceId);
-    const words = onboardingOf({ handle, workspace: settings, login: account.login });
-    const task = await createTask(database, {
-      scope: { workspaceId: account.workspaceId, projectId: project.id },
-      actor: actorOf(caller),
-      task: { title: words.title, body: words.body, state: "ready", workerIds: [account.id] },
-      now: clock.now(),
-    });
-    return { project: projectKey, number: task.number };
-  };
-
   // An administrator makes an agent account (ADR-0084), signed in or through their agent's
-  // token (ADR-0021): the member's row at once, and the login let in.
+  // token (ADR-0021): the member's row at once, and the login let in. It is made in no project,
+  // and with it the console's first message to it (ADR-0181): its onboarding, in the words of
+  // the workspace's services, a wake of the console's own that waits on the account's record
+  // until a runner first connects. A project a command of before names is taken and not used.
   app.post(REST_ROUTES.agents, tooLarge, async (c) => {
     const caller = await changing(c);
     if (caller instanceof Response) {
@@ -416,6 +386,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
       // At a git host a login is whoever's registers it: the organization is asked which
       // account this one is, and the account is bound to it from the start (ADR-0126).
       const hostAccountId = await accountAtHost(c, input.host, input.login);
+      const settings = await readWorkspaceSettings(database, person.workspaceId);
       const agent = await createAgentAccount(database, {
         workspaceId: person.workspaceId,
         actor: actorOf(caller),
@@ -429,7 +400,16 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         ...personaOf(input),
         // Whoever makes it answers for it, unless they name another.
         managerId: input.managerId ?? person.id,
-        projectKey: input.project,
+        // Its onboarding, for the account as its row stands: a member made the account keeps
+        // the login the console knows them by, which may be spelled otherwise than the one sent.
+        firstMessage: (account) => ({
+          key: ONBOARDING_KEY,
+          text: onboardingOf({
+            handle: input.handle,
+            workspace: settings,
+            login: account.login,
+          }).body,
+        }),
         convert: input.convert === true,
         now: clock.now(),
       });
@@ -437,22 +417,8 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         { person: person.id, agent: agent.person.id, requestId: c.get("requestId") },
         "an agent account was made",
       );
-      const onboarding = await onboard(caller, agent.person, input.project).catch(
-        (error: unknown) => {
-          // The account is made: its first task is the console's courtesy, and a board that
-          // takes no more tasks does not unmake it.
-          logger.warn(
-            { agent: agent.person.id, err: error, requestId: c.get("requestId") },
-            "the onboarding task of an agent account was not made",
-          );
-          return null;
-        },
-      );
       return c.json(
-        restAgent(agent, undefined, false, {
-          onboarding,
-          firstSignIn: firstSignInOf(agent.person),
-        }),
+        restAgent(agent, undefined, false, { firstSignIn: firstSignInOf(agent.person) }),
         201,
       );
     } catch (error) {

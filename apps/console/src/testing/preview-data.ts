@@ -44,8 +44,6 @@ export const AGENTS: readonly {
   readonly name: string;
   readonly title: string;
   readonly manager: Member;
-  /** The project it starts in, where its first task is made. */
-  readonly project: string;
   /** How it stands; `invited` was never set up, `unheard` is the console's own word. */
   readonly state: "running" | "stopped" | "refused" | "failed" | "unheard" | "invited";
   readonly product: "claude" | "codex";
@@ -61,7 +59,6 @@ export const AGENTS: readonly {
     name: "Mira",
     title: "Release engineer",
     manager: "alice",
-    project: "website",
     state: "running",
     product: "claude",
     machine: "studio-2",
@@ -75,7 +72,6 @@ export const AGENTS: readonly {
     name: "Juno",
     title: "Bookkeeping assistant",
     manager: "bob",
-    project: "ops",
     state: "stopped",
     product: "claude",
     machine: "studio-2",
@@ -87,7 +83,6 @@ export const AGENTS: readonly {
     name: "Otis",
     title: "Support triage, first answers and the weekly digest of what people asked",
     manager: "alice",
-    project: "handbook",
     state: "refused",
     product: "claude",
     machine: "studio-3",
@@ -99,7 +94,6 @@ export const AGENTS: readonly {
     name: "Wren",
     title: "Documentation writer",
     manager: "dana",
-    project: "handbook",
     state: "failed",
     product: "codex",
     machine: "build-1",
@@ -111,7 +105,6 @@ export const AGENTS: readonly {
     name: "Pax",
     title: "Night watch for the build",
     manager: "alice",
-    project: "website",
     state: "unheard",
     product: "codex",
     machine: "build-1",
@@ -123,7 +116,6 @@ export const AGENTS: readonly {
     name: "Remy",
     title: "Research assistant",
     manager: "carol",
-    project: "ops",
     state: "invited",
     product: "claude",
     machine: "studio-3",

@@ -3,14 +3,8 @@ import { and, asc, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import {
-  agentAccounts,
-  listings,
-  people,
-  projectMembers,
-  projects,
-  workspaces,
-} from "../schema.js";
+import { agentAccounts, listings, people, workspaces } from "../schema.js";
+import { writeSignal } from "./agent-runners.js";
 import { type Actor, recordEvent } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -29,7 +23,6 @@ export class AgentError extends DomainError {
       | "agent.administrator"
       | "agent.login_is_member"
       | "agent.invalid_manager"
-      | "agent.invalid_project"
       | "agent.too_many_accounts",
   ) {
     super(code, AGENT_ERROR_WORDS[code]);
@@ -45,7 +38,6 @@ const AGENT_ERROR_WORDS = {
     "a member carries the login already; say convert to make that member the agent account",
   "agent.invalid_manager":
     "the manager is not another active member of the workspace, or reports to this account",
-  "agent.invalid_project": "the project it starts in was not found",
   "agent.too_many_accounts": "the account records as many accounts held elsewhere as one may",
 } as const;
 
@@ -106,8 +98,14 @@ export interface AgentAccountInput {
   readonly avatarParts: RestAvatarParts;
   /** Whom it reports to: an active member of the workspace. */
   readonly managerId: string;
-  /** The project it starts in, by key. */
-  readonly projectKey: string;
+  /**
+   * The console's first message to the account (ADR-0181): its onboarding, in the words made
+   * for the account as its row stands, under the reference its wake carries.
+   */
+  readonly firstMessage: (account: PersonRecord) => {
+    readonly key: string;
+    readonly text: string;
+  };
   /** Whether the member who carries the login already is to become the account (ADR-0104). */
   readonly convert: boolean;
   readonly now: Date;
@@ -126,9 +124,11 @@ export interface AgentAccountInput {
  * everything it did, unless they administer the workspace; unasked, it is refused, since a
  * persona's proposed login may spell a colleague's and `kind` never goes back. Where the host
  * said which account the login is, a member bound to another account is not that member,
- * whatever the console last saw them called, and stays as they are. The account is
- * listed in the project it starts in, where the project lists its
- * members. Its manager is another active member, who does not report to it.
+ * whatever the console last saw them called, and stays as they are. Its manager is another
+ * active member, who does not report to it. The account is made in no project (ADR-0181): it
+ * is put in one later, as any member is. With it the console leaves its first message on the
+ * account's record, a wake of the console's own that carries its onboarding and waits there
+ * until a runner first connects: the account and the message are written together or neither.
  */
 export async function createAgentAccount(
   database: Database,
@@ -165,19 +165,6 @@ export async function createAgentAccount(
       .limit(1);
     if (manager === undefined) {
       throw new AgentError("agent.invalid_manager");
-    }
-    const [project] = await tx
-      .select({
-        id: projects.id,
-        key: projects.key,
-        name: projects.name,
-        visibility: projects.visibility,
-      })
-      .from(projects)
-      .where(and(eq(projects.workspaceId, workspaceId), eq(projects.key, input.projectKey)))
-      .limit(1);
-    if (project === undefined) {
-      throw new AgentError("agent.invalid_project");
     }
     // Whoever is the account already, whatever they are called here, then whoever carries the
     // login: a member in before one out, one signed in with before a row that waits for its
@@ -318,24 +305,19 @@ export async function createAgentAccount(
       throw new Error("agent account write returned no row");
     }
     const person = toPerson(row);
-    // A project open to the workspace has everyone in it; a private one lists its members.
-    if (project.visibility === "private") {
-      const [added] = await tx
-        .insert(projectMembers)
-        .values({ projectId: project.id, personId: person.id, role: "member", createdAt: now })
-        .onConflictDoNothing()
-        .returning({ personId: projectMembers.personId });
-      if (added !== undefined) {
-        await recordEvent(tx, {
-          workspaceId,
-          projectId: project.id,
-          kind: "project.member_added",
-          actor,
-          data: { key: project.key, name: project.name, login: person.login, role: "member" },
-          now,
-        });
-      }
-    }
+    // The console's own words, by nobody: whoever made the account is on the feed, and a
+    // message under their name would read as a supervisor's.
+    const first = input.firstMessage(person);
+    await writeSignal(tx, {
+      account: person,
+      kind: "wake",
+      by: undefined,
+      source: "console",
+      key: first.key,
+      text: first.text,
+      set: undefined,
+      now,
+    });
     // Made by an administrator, who supervises every agent account.
     return { person, manager: toPerson(manager), supervised: true };
   });

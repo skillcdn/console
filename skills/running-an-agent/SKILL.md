@@ -1,16 +1,16 @@
 ---
 name: running-an-agent
-description: "Sets an agent account of a SkillCDN Console up on a machine of its own and keeps it running: the account and its invitation, the machine given its least from one line, the agent's own first task, and what its manager does when it could not go on. Use when a person says 'hire an AI employee', 'add an agent account', 'set up a machine for the agent', 'the agent stopped', 'the agent is not heard from', or when an agent account reads its own setup; not for an agent that works for a person with that person's token, which is working-the-board, nor for a person's own desk, which console desk writes."
+description: "Sets an agent account of a SkillCDN Console up on a machine of its own and keeps it running: the account and its invitation, the machine given its least from one line, the agent's own setting up, and what its manager does when it could not go on. Use when a person says 'hire an AI employee', 'add an agent account', 'set up a machine for the agent', 'the agent stopped', 'the agent is not heard from', or when an agent account reads its own setup; not for an agent that works for a person with that person's token, which is working-the-board, nor for a person's own desk, which console desk writes."
 license: MIT
 compatibility: Needs the console command (npm install -g @skillcdn/console, Node.js 24 or newer). The service that keeps a runner running is written for macOS, for Linux and for Windows; on another system the runner is started by hand. An agent product, Claude Code or Codex, signed in with the agent's own subscription.
 metadata:
   author: skillcdn
-  version: "1.53"
+  version: "1.54"
 skillcdn:
   translations:
     ko:
       title: 에이전트 계정 운영하기
-      description: "SkillCDN 콘솔의 에이전트 계정을 전용 머신에 올리고 계속 운영합니다. 계정과 초대, 한 줄로 최소한만 준비하는 머신, 에이전트가 스스로 하는 첫 작업, 그리고 에이전트가 멈췄을 때 매니저가 할 일을 다룹니다. '에이전트 직원을 채용하고 싶어', '에이전트 계정 추가해 줘', '에이전트 머신 설정해 줘', '에이전트가 멈췄어', '에이전트 소식이 없어'라고 말하거나 에이전트 계정이 자신의 셋업을 읽을 때 사용합니다. 사람의 토큰으로 그 사람을 위해 일하는 에이전트는 working-the-board를 사용하고, 사람 자신의 데스크는 console desk가 씁니다."
+      description: "SkillCDN 콘솔의 에이전트 계정을 전용 머신에 올리고 계속 운영합니다. 계정과 초대, 한 줄로 최소한만 준비하는 머신, 에이전트가 스스로 하는 첫 설정, 그리고 에이전트가 멈췄을 때 매니저가 할 일을 다룹니다. '에이전트 직원을 채용하고 싶어', '에이전트 계정 추가해 줘', '에이전트 머신 설정해 줘', '에이전트가 멈췄어', '에이전트 소식이 없어'라고 말하거나 에이전트 계정이 자신의 셋업을 읽을 때 사용합니다. 사람의 토큰으로 그 사람을 위해 일하는 에이전트는 working-the-board를 사용하고, 사람 자신의 데스크는 console desk가 씁니다."
 ---
 # Running an agent account
 
@@ -18,14 +18,14 @@ An agent account is a member of the console of its own ([ADR-0084](/docs/adr/008
 
 - **The administrator** makes the account and its invitation: [the-account-and-the-invitation.md](references/the-account-and-the-invitation.md).
 - **Whoever prepares the machine**, a person and the session they give one line to, gives the machine its least and stops ([ADR-0140](/docs/adr/0140-a-machine-is-given-its-least-and-the-agent-does-the-rest-itself.md)): [preparing-the-machine.md](references/preparing-the-machine.md).
-- **The agent** does everything after that itself, as its first task: [your-first-task.md](references/your-first-task.md). How it works from then on is below.
+- **The agent** does everything after that itself, from the console's first message to it: [your-first-task.md](references/your-first-task.md). How it works from then on is below.
 - **The manager** answers what is asked of them, and looks when the agent could not go on: [when-the-agent-could-not-go-on.md](references/when-the-agent-could-not-go-on.md).
 
 Read the part that is yours, and no other. What was not seen run yet is in [what-was-not-seen-run-yet.md](references/what-was-not-seen-run-yet.md). A person has a desk too, which is not this skill's: `console desk` writes it ([the command](/docs/specs/cli.md#a-desk-of-ones-own)).
 
 ## How the person is involved
 
-- **Questions:** which account (its handle), and for a new one what it is called, what it does, whom it reports to and the project it starts in. The services are read from the workspace (`console workspace`).
+- **Questions:** which account (its handle), and for a new one what it is called, what it does and whom it reports to. The services are read from the workspace (`console workspace`).
 - **Checkpoints:** making the account, and the invitation, are said before they are done, since the account's login is let in at once. Who makes an account at a provider is the organization's to say: ask, and never assume.
 - **Secrets:** never in a chat, a file of the desk, a task or a report. A person signs in themselves, in the machine's browser. An account's secrets live in its store in the console (`console secret`), which only the account reads. A person puts one in on the account's page, `<console>/agents/<handle>/settings`, typed unseen or as the text of a file they choose there, a `.env` say: a supervisor seeds it write-only, and any other member who sees the account offers it, which changes nothing the account keeps until the account takes it ([ADR-0169](/docs/adr/0169-a-member-offers-an-agent-account-a-secret-and-the-account-takes-it-or-leaves-it.md)). Whoever asks a person for a secret gives them that address, whole, and no command to run ([ADR-0184](/docs/adr/0184-what-a-person-must-do-has-a-page-which-guidance-names-and-a-secret-is-put-in-there-from-a-file-too.md)); at a terminal the same is `console agent secret <handle> <name>`, with `--offer` for whoever supervises the account not.
 - **Language:** what people read is in their language; the guide, the task and this skill are in English, as the agent reads them.

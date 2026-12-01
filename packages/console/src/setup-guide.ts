@@ -214,7 +214,7 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
     },
     {
       title: "Then stop",
-      body: `That is the machine prepared. What comes after is the agent's own, done in its own session from its first task: its sign-ins at the services, its tokens, its desk's repository, its profile, its messenger. Do none of it for it. What you change on this machine afterwards, say to it: \`console agent wake me "<what changed>"\`.`,
+      body: `That is the machine prepared. What comes after is the agent's own, done in its own session from the console's first message to it: its sign-ins at the services, its tokens, its desk's repository, its profile, its messenger. Do none of it for it. What you change on this machine afterwards, say to it: \`console agent wake me "<what changed>"\`.`,
     },
   ];
 
@@ -263,7 +263,7 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
             who: "agent" as const,
             title: "When the agent starts",
             about:
-              "What the agent does itself, in its own session, as its first task says. What it signs in with it keeps in its store (console secret), never in a file or a message.",
+              "What the agent does itself, in its own session, as the console's first message to it says. What it signs in with it keeps in its store (console secret), never in a file or a message.",
             steps: start,
           },
         ]),
@@ -309,8 +309,8 @@ const WHO: Readonly<Record<SetupRole, string>> = {
 /**
  * The guide as the command prints it (ADR-0140): Markdown, every line to run on a line of its
  * own, and of its sections only those of whoever prepares the machine, since the command is run
- * by them. What the agent does when it starts and what it asks for are the agent's first task,
- * read by the agent in its own session: a session at the machine that read them took them for
+ * by them. What the agent does when it starts and what it asks for are the console's first
+ * message to the agent (ADR-0181), read by the agent in its own session: a session at the machine that read them took them for
  * its own work. `moment` says the invitation's day as the command says a moment; left out, as
  * the API gives it.
  */

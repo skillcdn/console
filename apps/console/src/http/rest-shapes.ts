@@ -115,10 +115,9 @@ export function restAgent(
   agent: AgentRecord,
   runner?: RunnerRecord | undefined,
   detailed = false,
-  /** What is answered of one account alone: the accounts it holds elsewhere, and the onboarding task made with it. */
+  /** What is answered of one account alone: the accounts it holds elsewhere. */
   more: {
     readonly accounts?: Readonly<Record<string, string>> | undefined;
-    readonly onboarding?: { readonly project: string; readonly number: number } | null | undefined;
     /** What its first sign-in is held to (ADR-0126), while it waits for one at a git host. */
     readonly firstSignIn?: FirstSignIn | undefined;
   } = {},
@@ -135,7 +134,6 @@ export function restAgent(
         }
       : {}),
     ...(more.accounts === undefined ? {} : { accounts: { ...more.accounts } }),
-    ...(more.onboarding === undefined ? {} : { onboarding: more.onboarding }),
     person: restPerson(agent.person),
     manager: agent.manager === undefined ? null : restPerson(agent.manager),
     supervised: agent.supervised,

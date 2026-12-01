@@ -523,6 +523,43 @@ export async function setAgentHours(
   });
 }
 
+/** What a signal is sent with. */
+export interface SignalInput {
+  readonly account: PersonRecord;
+  readonly kind: SignalKind;
+  /** Who sends it; nobody for the console itself. */
+  readonly by: Actor | undefined;
+  readonly source: SignalSource;
+  readonly key: string | undefined;
+  readonly text: string;
+  /** For `set`: what to change, a field left out staying as it is, `null` for the product's own. */
+  readonly set:
+    | { model?: string | null | undefined; effort?: string | null | undefined }
+    | undefined;
+  /** The pictures sent with it, their bytes kept already. */
+  readonly files?: readonly Omit<SignalFileRecord, "id">[] | undefined;
+  /**
+   * For a reset the account sends itself (ADR-0154), which a supervisor's stop that stands
+   * refuses, `agent.stopped`, and which takes no stop away.
+   */
+  readonly own?: boolean | undefined;
+  /**
+   * For a wake the account's runner raises itself, or the account for itself (ADR-0145), and
+   * for the account's own reset (ADR-0154): how many of them the record takes within an hour
+   * (ADR-0132), counted among those of the same source, kind and sender. One more is
+   * refused, `signal.too_many`. Unbounded where left out, as what a supervisor, the board
+   * and the schedule send is.
+   */
+  readonly perHour?: number | undefined;
+  /**
+   * What is done with the signal, in its transaction, once the hour's bound let it through:
+   * a wake kept for later is taken as it is raised, so that it is raised once and stays kept
+   * where the hour refused it. Where it throws, nothing is sent.
+   */
+  readonly within?: ((tx: Transaction) => Promise<void>) | undefined;
+  readonly now: Date;
+}
+
 /**
  * Sends a signal: the next number of the account's record, with who sent it. A `stop` stands
  * from then on, and the agent is `stopped` at once, by whoever sent it; a `restart` or a `reset`
@@ -531,149 +568,119 @@ export async function setAgentHours(
  * stands: it takes no stop away, and is refused while one stands. The account's stream is
  * woken, in every process, through the database's own channel.
  */
-export async function sendSignal(
-  database: Database,
-  input: {
-    readonly account: PersonRecord;
-    readonly kind: SignalKind;
-    /** Who sends it; nobody for the console itself. */
-    readonly by: Actor | undefined;
-    readonly source: SignalSource;
-    readonly key: string | undefined;
-    readonly text: string;
-    /** For `set`: what to change, a field left out staying as it is, `null` for the product's own. */
-    readonly set:
-      | { model?: string | null | undefined; effort?: string | null | undefined }
-      | undefined;
-    /** The pictures sent with it, their bytes kept already. */
-    readonly files?: readonly Omit<SignalFileRecord, "id">[] | undefined;
-    /**
-     * For a reset the account sends itself (ADR-0154), which a supervisor's stop that stands
-     * refuses, `agent.stopped`, and which takes no stop away.
-     */
-    readonly own?: boolean | undefined;
-    /**
-     * For a wake the account's runner raises itself, or the account for itself (ADR-0145), and
-     * for the account's own reset (ADR-0154): how many of them the record takes within an hour
-     * (ADR-0132), counted among those of the same source, kind and sender. One more is
-     * refused, `signal.too_many`. Unbounded where left out, as what a supervisor, the board
-     * and the schedule send is.
-     */
-    readonly perHour?: number | undefined;
-    /**
-     * What is done with the signal, in its transaction, once the hour's bound let it through:
-     * a wake kept for later is taken as it is raised, so that it is raised once and stays kept
-     * where the hour refused it. Where it throws, nothing is sent.
-     */
-    readonly within?: ((tx: Transaction) => Promise<void>) | undefined;
-    readonly now: Date;
-  },
-): Promise<SignalRecord> {
-  const { account, kind, by, now } = input;
-  const number = await drizzleOf(database).transaction(async (tx) => {
-    const before = await lockedRunner(tx, account.id, now);
-    const next = before.nextSignal;
-    if (input.own === true && before.stopSignal !== null) {
-      throw new StoppedError();
-    }
-    if (input.perHour !== undefined) {
-      // The wake that would be one too many: the one that many before it is not an hour old.
-      // Looked for among the account's last signals alone, under the row's lock, so that two
-      // raised at once are counted one after the other.
-      const [oldest] = await tx
-        .select({ createdAt: agentSignals.createdAt })
-        .from(agentSignals)
-        .where(
-          and(
-            eq(agentSignals.personId, account.id),
-            gt(agentSignals.number, next - 1 - SIGNALS_LOOKED_THROUGH),
-            eq(agentSignals.source, input.source),
-            // What the runner raises is by nobody; what the account raises for itself is its own.
-            by === undefined ? isNull(agentSignals.byId) : eq(agentSignals.byId, by.id),
-            eq(agentSignals.kind, kind),
-            gt(agentSignals.createdAt, new Date(now.getTime() - HOUR_MS)),
-          ),
-        )
-        .orderBy(desc(agentSignals.number))
-        .limit(1)
-        .offset(Math.max(0, input.perHour - 1));
-      if (oldest !== undefined || input.perHour < 1) {
-        throw new RunnerError(
-          "signal.too_many",
-          oldest === undefined
-            ? HOUR_MS / 1000
-            : Math.max(1, Math.ceil((oldest.createdAt.getTime() + HOUR_MS - now.getTime()) / 1000)),
-        );
-      }
-    }
-    await input.within?.(tx);
-    const chosen =
-      kind === "set" && input.set !== undefined
-        ? {
-            model: input.set.model === undefined ? before.model : input.set.model,
-            effort: input.set.effort === undefined ? before.effort : input.set.effort,
-          }
-        : undefined;
-    await tx.insert(agentSignals).values({
-      personId: account.id,
-      number: next,
-      kind,
-      byId: by?.id ?? null,
-      agent: by?.agent ?? null,
-      plugin: by?.plugin ?? null,
-      source: input.source,
-      key: input.key ?? null,
-      text: input.text,
-      set: chosen ?? null,
-      createdAt: now,
-    });
-    if (input.files !== undefined && input.files.length > 0) {
-      await tx.insert(agentSignalFiles).values(
-        input.files.map((file) => ({
-          personId: account.id,
-          number: next,
-          name: file.name,
-          size: file.size,
-          contentType: file.contentType,
-          sha256: file.sha256,
-          createdAt: now,
-        })),
-      );
-    }
-    const stops = kind === "stop";
-    const starts = (kind === "restart" || kind === "reset") && input.own !== true;
-    const becomesStopped = stops && before.state !== "stopped";
-    await tx
-      .update(agentRunners)
-      .set({
-        nextSignal: next + 1,
-        ...(stops ? { stopSignal: next } : {}),
-        ...(starts ? { stopSignal: null } : {}),
-        ...(becomesStopped
-          ? { state: "stopped", reason: "stop", stateAt: now, reasonAt: now, stateUntil: null }
-          : {}),
-        ...(chosen === undefined ? {} : { model: chosen.model, effort: chosen.effort }),
-        updatedAt: now,
-      })
-      .where(eq(agentRunners.personId, account.id));
-    if (becomesStopped) {
-      await tellState(tx, {
-        account,
-        actor: by,
-        state: "stopped",
-        was: before.state,
-        reason: "stop",
-        now,
-      });
-    }
-    await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${account.id})`);
-    return next;
-  });
-  const [signal] = await listSignalsAfter(database, account.id, number - 1, 1);
+export async function sendSignal(database: Database, input: SignalInput): Promise<SignalRecord> {
+  const number = await drizzleOf(database).transaction((tx) => writeSignal(tx, input));
+  const [signal] = await listSignalsAfter(database, input.account.id, number - 1, 1);
   if (signal === undefined) {
     throw new Error("the signal written was not found");
   }
   return signal;
+}
+
+/**
+ * Writes a signal within a transaction that is under way, and answers its number: for what
+ * is sent with something else or not at all, as the console's first message to an account is
+ * with the account (ADR-0181). The account's stream is woken when the transaction commits.
+ */
+export async function writeSignal(tx: Transaction, input: SignalInput): Promise<number> {
+  const { account, kind, by, now } = input;
+  const before = await lockedRunner(tx, account.id, now);
+  const next = before.nextSignal;
+  if (input.own === true && before.stopSignal !== null) {
+    throw new StoppedError();
+  }
+  if (input.perHour !== undefined) {
+    // The wake that would be one too many: the one that many before it is not an hour old.
+    // Looked for among the account's last signals alone, under the row's lock, so that two
+    // raised at once are counted one after the other.
+    const [oldest] = await tx
+      .select({ createdAt: agentSignals.createdAt })
+      .from(agentSignals)
+      .where(
+        and(
+          eq(agentSignals.personId, account.id),
+          gt(agentSignals.number, next - 1 - SIGNALS_LOOKED_THROUGH),
+          eq(agentSignals.source, input.source),
+          // What the runner raises is by nobody; what the account raises for itself is its own.
+          by === undefined ? isNull(agentSignals.byId) : eq(agentSignals.byId, by.id),
+          eq(agentSignals.kind, kind),
+          gt(agentSignals.createdAt, new Date(now.getTime() - HOUR_MS)),
+        ),
+      )
+      .orderBy(desc(agentSignals.number))
+      .limit(1)
+      .offset(Math.max(0, input.perHour - 1));
+    if (oldest !== undefined || input.perHour < 1) {
+      throw new RunnerError(
+        "signal.too_many",
+        oldest === undefined
+          ? HOUR_MS / 1000
+          : Math.max(1, Math.ceil((oldest.createdAt.getTime() + HOUR_MS - now.getTime()) / 1000)),
+      );
+    }
+  }
+  await input.within?.(tx);
+  const chosen =
+    kind === "set" && input.set !== undefined
+      ? {
+          model: input.set.model === undefined ? before.model : input.set.model,
+          effort: input.set.effort === undefined ? before.effort : input.set.effort,
+        }
+      : undefined;
+  await tx.insert(agentSignals).values({
+    personId: account.id,
+    number: next,
+    kind,
+    byId: by?.id ?? null,
+    agent: by?.agent ?? null,
+    plugin: by?.plugin ?? null,
+    source: input.source,
+    key: input.key ?? null,
+    text: input.text,
+    set: chosen ?? null,
+    createdAt: now,
+  });
+  if (input.files !== undefined && input.files.length > 0) {
+    await tx.insert(agentSignalFiles).values(
+      input.files.map((file) => ({
+        personId: account.id,
+        number: next,
+        name: file.name,
+        size: file.size,
+        contentType: file.contentType,
+        sha256: file.sha256,
+        createdAt: now,
+      })),
+    );
+  }
+  const stops = kind === "stop";
+  const starts = (kind === "restart" || kind === "reset") && input.own !== true;
+  const becomesStopped = stops && before.state !== "stopped";
+  await tx
+    .update(agentRunners)
+    .set({
+      nextSignal: next + 1,
+      ...(stops ? { stopSignal: next } : {}),
+      ...(starts ? { stopSignal: null } : {}),
+      ...(becomesStopped
+        ? { state: "stopped", reason: "stop", stateAt: now, reasonAt: now, stateUntil: null }
+        : {}),
+      ...(chosen === undefined ? {} : { model: chosen.model, effort: chosen.effort }),
+      updatedAt: now,
+    })
+    .where(eq(agentRunners.personId, account.id));
+  if (becomesStopped) {
+    await tellState(tx, {
+      account,
+      actor: by,
+      state: "stopped",
+      was: before.state,
+      reason: "stop",
+      now,
+    });
+  }
+  await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${account.id})`);
+  return next;
 }
 
 /** The signals of an account after a number, in order: what its runner's stream sends next. */

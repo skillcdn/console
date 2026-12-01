@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { onboardingOf, onboardingTitle } from "./onboarding.js";
+import { MAX_SERVICE_VALUE_LENGTH, MAX_SIGNAL_LENGTH } from "./limits.js";
+import { ONBOARDING_KEY, onboardingOf, onboardingTitle } from "./onboarding.js";
 
-// The onboarding task of an agent account (ADR-0088): its words, made for one account and the
-// services of its workspace.
+// The onboarding of an agent account (ADR-0181): the words of the console's first message to
+// it, made for one account and the services of its workspace.
 
 const WORKSPACE = {
   handle: "acme",
@@ -14,10 +15,26 @@ const WORKSPACE = {
   },
 };
 
-describe("the onboarding task of an agent account", () => {
-  it("is called after the account", () => {
+describe("the onboarding of an agent account", () => {
+  it("names the wake that carries it, and what a task for it is called", () => {
+    // Its header reads `console: onboarding`, and wakes of one reference are one entry.
+    expect(ONBOARDING_KEY).toBe("onboarding");
+    // The task an account writes where it has something to ask, and the one a console of
+    // before made, are called the same.
     expect(onboardingTitle("mira")).toBe("Set up @mira");
     expect(onboardingOf({ handle: "mira", workspace: WORKSPACE }).title).toBe("Set up @mira");
+  });
+
+  it("is a message and no task: it says so, where it is read again, and names no take", () => {
+    const { body } = onboardingOf({ handle: "mira", workspace: WORKSPACE });
+    expect(
+      body.startsWith(
+        "This is the console's first message to you, @mira: making your account ready to work. It is no task of a board, and you take none to begin: do what it lists in this session and the ones after, until nothing of it waits on anyone. It stays on your record, where `console agent signals me --json` reads it whole.\n",
+      ),
+    ).toBe(true);
+    // Nothing of a task that the console made: none is taken, reported on or commented.
+    expect(body).not.toMatch(/your first task|Work it as any task|comment on this task/);
+    expect(body).not.toContain("console take");
   });
 
   it("says what the agent does itself, in the words of the services, then what is its own everywhere", () => {
@@ -91,17 +108,22 @@ describe("the onboarding task of an agent account", () => {
     expect(own).toContain(
       "- **Introduce yourself to your manager.** `console manager` says who it is.",
     );
-    expect(
-      body.startsWith("This is your first task, @mira: making your account ready to work."),
-    ).toBe(true);
-    expect(body.endsWith("finish the task.\n")).toBe(true);
+    // With no task to comment on, it introduces itself where it is read: at the messenger, or
+    // in its answer, which is on its page.
+    expect(own).toContain(
+      "Say who you are, what you do and how to reach you: on the messenger where you have one, else in your answer to this message, which your supervisors read on your page.",
+    );
+    expect(body.endsWith("Finish the task you wrote for it, where you wrote one.\n")).toBe(true);
   });
 
   it("says the one rule and how help is asked, whatever the services are (ADR-0152)", () => {
     const asking = (body: string) =>
       body.slice(body.indexOf("## What you ask for"), body.indexOf("## When you are done"));
+    // A decision is asked on a run, so the account writes the task for its setup itself, in a
+    // project it is in, when it has something to ask; in none yet, it says so where its
+    // supervisors read it.
     const rule =
-      'Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. Say the exact values, what to hand back and how, and offer "Done" and "Not now": `console ask "<question>" --option "Done" --option "Not now"`. A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console\'s own and then `/agents/mira/settings`, with the name to put it in under. Go on with the rest meanwhile: the answer wakes you.';
+      'Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. A decision is asked on a task, in a project you are in (`console projects` lists them): write one for your setup there and take it in one command, `console task new "Set up @mira" --project <key> --take`, and ask on its run. Say the exact values, what to hand back and how, and offer "Done" and "Not now": `console ask "<question>" --option "Done" --option "Not now"`, with `--to <login>` for whom it is asked of and `--project <key>`. The run stays open while a decision waits: the answer wakes you, and you go on with that run (`--run <id>`). Where you are in no project yet, say what you need in your answer to this message, which your supervisors read on your page, and ask it as a decision once you are in one. A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console\'s own and then `/agents/mira/settings`, with the name to put it in under. Go on with the rest meanwhile.';
     // Where the services may leave the account without something, the rule and then the list.
     const full = asking(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body);
     expect(full.startsWith(`## What you ask for\n\n${rule}\n\n- **The account`)).toBe(true);
@@ -117,11 +139,11 @@ describe("the onboarding task of an agent account", () => {
     ]) {
       const said = asking(onboardingOf({ handle: "mira", workspace }).body);
       expect(said).toBe(`## What you ask for\n\n${rule}\n\n`);
-      // What the task says there names no kind of work as a person's, and lists nothing an
+      // What the message says there names no kind of work as a person's, and lists nothing an
       // agent cannot do: that is the agent's own to judge.
       expect(said).not.toMatch(/sign|password|phone|picture|product/i);
     }
-    // Nor does any item of a task whose services ask for everything set a step aside for a
+    // Nor does any item of a message whose services ask for everything set a step aside for a
     // person from the start.
     expect(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body).not.toMatch(
       /wants a person|ask for a person|a person signs|by a person/i,
@@ -135,7 +157,7 @@ describe("the onboarding task of an agent account", () => {
       body.indexOf("## When you are done"),
     );
     // Who makes an account at a service, and what a service's terms ask, is the organization's
-    // to say: the task says neither (ADR-0094).
+    // to say: the message says neither (ADR-0094).
     expect(body).not.toMatch(/only a person|a person makes|terms/i);
     expect(asked).toContain('`console ask "<question>" --option "Done" --option "Not now"`');
     // A person is given a page's address, and no command to run (ADR-0184).
@@ -181,22 +203,54 @@ describe("the onboarding task of an agent account", () => {
     ]);
   });
 
-  it("keeps the run open while anything of the task waits on a person, and is done when nothing does", () => {
+  it("keeps the run that asked open while a decision waits, and is done when nothing waits on anyone", () => {
     const { body } = onboardingOf({ handle: "mira", workspace: WORKSPACE });
     // A run that waits for a decision is never ended by the console, and a finished run asks
-    // nothing more: the task is not finished around what it asked.
+    // nothing more: the task the account wrote is not finished around what it asked.
     expect(body).toContain(
-      "What waits on a person you ask for as a decision, and a run that waits for a decision stays open: the answer wakes you, and you go on with that run (`--run <id>`). The task is finished when nothing of it waits on anyone.",
+      "The run stays open while a decision waits: the answer wakes you, and you go on with that run (`--run <id>`).",
     );
+    // With no task of the console's to report on, it tells its manager, where it reaches them.
     expect(body.slice(body.indexOf("## When you are done"))).toBe(
       [
         "## When you are done",
         "",
-        "When nothing of this task waits on anyone, every item set up or answered as not to be done now, report what is set up and, item by item, what is not done and who said so, and finish the task.",
+        "When nothing of this waits on anyone, every item set up or answered as not to be done now, say to your manager what is set up and, item by item, what is not done and who said so: on the messenger where you have one, else in your answer here. Finish the task you wrote for it, where you wrote one.",
         "",
       ].join("\n"),
     );
     expect(body).not.toContain("what still waits on a person");
+  });
+
+  it("stays within what a signal carries, whatever the workspace's names are", () => {
+    // As a workspace usually is, far within the bound.
+    expect(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body.length).toBeLessThan(
+      MAX_SIGNAL_LENGTH - 1000,
+    );
+    // Names at the far end of what a workspace may hold: cut at a whole line, with a line that
+    // says so, and never past the bound.
+    const long = "x".repeat(MAX_SERVICE_VALUE_LENGTH);
+    const { body } = onboardingOf({
+      handle: "a".repeat(39),
+      login: `${"l".repeat(180)}@${long}.example`,
+      workspace: {
+        handle: long,
+        domain: `${long}.example`,
+        services: {
+          identity: { kind: "google-workspace" },
+          git: { kind: "github", organization: long },
+          messenger: { kind: "slack", workspace: `${long}.slack.com` },
+        },
+      },
+    });
+    expect(body.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+    expect(body.length).toBeGreaterThan(MAX_SIGNAL_LENGTH - 1500);
+    expect(
+      body.endsWith(
+        "\n\n(Cut here at the length one message carries. Ask your manager for what is missing.)\n",
+      ),
+    ).toBe(true);
+    expect(body.startsWith("This is the console's first message to you")).toBe(true);
   });
 
   it("names the account's own address where it signs in with one, and has it ask for one where it does not", () => {

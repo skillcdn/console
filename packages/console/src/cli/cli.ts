@@ -70,6 +70,7 @@ import { createRunner, GIT_TOKEN_SECRET, type Runner, type RunnerEnd } from "../
 import type { ServiceCommand } from "../runner/types.js";
 import {
   hostOfLogin,
+  type RestAgentInput,
   type RestAgentSetup,
   type RestAnswerInput,
   type RestClaim,
@@ -5678,10 +5679,21 @@ const agents: Command = async (args, io) => {
 const AGENT_USAGE =
   "Say which agent account, or what to do: console agent <handle>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...";
 
+/**
+ * Whether a console refused an agent account for the project it was not sent: one before 0.6.4,
+ * which made an account in a project (ADR-0088) where a console now makes it in none
+ * (ADR-0181), and says so as any body it cannot read, by the field's name.
+ */
+const asksForProject = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  error.status === 400 &&
+  error.code === "request.invalid" &&
+  error.message.startsWith("project:");
+
 // An administrator makes an agent account with flags, where the pages make one from a form
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
 // name is the handle's, capitalized, and the console rolls the avatar from the seed, or from one
-// of its own.
+// of its own. It is made in no project (ADR-0181), and the console leaves it its first message.
 const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, {
     login: { type: "string" },
@@ -5705,21 +5717,15 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
   const login = text(values, "login") ?? derived?.login;
   if (login === undefined) {
     throw misuse(
-      `Say the account it will sign in with: console agent new ${handle} --login <login> --project <key>`,
+      `Say the account it will sign in with: console agent new ${handle} --login <login>`,
     );
   }
   const chosen = text(values, "host");
   const host = chosen === undefined ? (derived?.host ?? hostOfLogin(login)) : providerOf(chosen);
-  const project = await session.projectKey();
-  if (project === undefined) {
-    throw misuse(
-      `Say the project it starts in: console agent new ${handle} --login ${login} --project <key>`,
-    );
-  }
   const manager = text(values, "manager");
   const seed = text(values, "seed");
   const title = text(values, "title");
-  const made = await session.client.createAgent({
+  const input: RestAgentInput = {
     host,
     login,
     handle,
@@ -5729,9 +5735,27 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
     ...(manager === undefined || manager === "me"
       ? {}
       : { managerId: (await personOf(session, manager)).id }),
-    project,
     // A member who carries the login becomes the account only where that is said (ADR-0104).
     ...(on(values, "convert") ? { convert: true } : {}),
+  };
+  /** Whether a console of before made the account, in a project and with a task for its setup. */
+  let before = false;
+  const made = await session.client.createAgent(input).catch(async (error: unknown) => {
+    if (!asksForProject(error)) {
+      throw error;
+    }
+    // A console of before, which made nothing of what it refused: it is sent the project this
+    // directory or --project names, and does with it what it did; where none is named, the
+    // answer says what to type.
+    before = true;
+    const project = await session.projectKey();
+    if (project === undefined) {
+      const version = io.consoleVersion?.();
+      throw failed(
+        `This console${version === undefined ? "" : `, ${version},`} is older than the command and makes an agent account in a project. Name one: console agent new ${handle} --login ${login} --project <key>`,
+      );
+    }
+    return session.client.createAgent({ ...input, project });
   });
   answer(io, session, made, () =>
     [
@@ -5747,11 +5771,17 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
               : `It is a member now, and work can be assigned to it. It signs in as ${made.person.login}: not confirmed, since this console reads no organization at the git host. That account has to be the organization's own at the git host already, since until its first sign-in binds it here the console lets in whoever holds that login.`
           : `It is a member now, and work can be assigned to it. It signs in as ${made.person.login}: that account is made at the provider before its machine is set up, and its first sign-in with it binds it here.`
         : `${made.person.login} is an agent account from now on, with everything it did.`,
-      ...(made.onboarding === null || made.onboarding === undefined
-        ? []
-        : [
+      // What setting it up takes: a console of now left it as its first message to the
+      // account, made in no project; one of before wrote a task, which it answers where it did.
+      ...(made.onboarding !== null && made.onboarding !== undefined
+        ? [
             `Its first task is #${made.onboarding.number} in ${made.onboarding.project}, with what setting it up takes; its runner is woken with it when it first starts.`,
-          ]),
+          ]
+        : before
+          ? []
+          : [
+              `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: console member add ${made.person.login} --project <key>`,
+            ]),
       `Next, a machine: console agent invite ${handle} makes the invitation that leads one to it.`,
     ].join("\n"),
   );
@@ -7006,6 +7036,8 @@ async function handOver(
       await io.sleep(FIRST_SESSION_PAUSE_MS);
     }
   }
+  // The task for its setup, where its plate holds one: an account a console before 0.6.4 made
+  // has the one that console wrote, and keeps it (ADR-0181).
   const plate = await client.work().catch(() => undefined);
   const first = plate?.tasks.find((one) => one.task.title === onboardingTitle(handle));
   const inTheWay = await standsInTheWay(machine);

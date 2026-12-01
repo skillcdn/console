@@ -118,14 +118,14 @@ beforeAll(async () => {
       }),
     );
   }
-  // An agent account that starts in alpha, and reports to alice, who made it.
+  // An agent account that reports to alice, who made it, and is listed in alpha as any member
+  // is: an account is made in no project (ADR-0181).
   await made(
     await send(alice, "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "acme-mira",
       handle: "mira",
       name: "Mira",
-      project: "alpha",
     }),
   );
   const mira = await h.signIn("acme-mira");
@@ -133,6 +133,12 @@ beforeAll(async () => {
     await (await h.request(REST_ROUTES.me, { headers: { cookie: mira } })).json(),
   );
   ids.set("mira", account.person?.id ?? "");
+  await made(
+    await send(alice, "POST", projectPath("alpha", "members"), {
+      personId: idOf("mira"),
+      role: "member",
+    }),
+  );
   expect((await h.request(agentPath("mira"), { headers: { cookie: alice } })).status).toBe(200);
   // Alice is listed in neither project from here on: hers to see as an administrator alone.
   for (const key of ["alpha", "beta"]) {

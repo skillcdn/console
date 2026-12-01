@@ -72,7 +72,6 @@ beforeAll(async () => {
     login: "carol",
     handle: "mira",
     name: "Mira",
-    project: "ops",
   });
   miraId = restAgentSchema.parse(await made.json()).person.id;
   mira = await h.signIn("carol");
