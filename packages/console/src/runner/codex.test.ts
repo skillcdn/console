@@ -322,7 +322,8 @@ describe("the codex driver", () => {
     });
     expect(product.args).toEqual(["app-server"]);
     expect(product.options).toEqual({ cwd: DESK, env: { GIT_TOKEN: "not-a-real-token" } });
-    const settings = await opens(opened({ model: "gpt-6-luna" }));
+    // The conversation's own effort, which no turn runs with where the account names one.
+    const settings = await opens(opened({ model: "gpt-6-luna", reasoningEffort: "medium" }));
     // The product leaves the protocol's version out on the wire, and is written to without.
     expect(sent().every((one) => one.jsonrpc === undefined)).toBe(true);
     expect(sent()[0]).toEqual({
@@ -350,13 +351,15 @@ describe("the codex driver", () => {
     expect(settings).toEqual({ cwd: DESK, ...REVIEWED, model: "gpt-6-luna" });
     expect(await said(3)).toEqual([
       { type: "conversation", id: THREAD },
-      // What the product says it runs with, and its own version.
-      { type: "running", model: "gpt-6-luna", effort: null, version: "0.172.0" },
+      // What the product says it runs with, its own version, and the effort the account's
+      // settings name, which every turn is said with: never the conversation's own, "medium",
+      // which the first line of a session would show while the turns ran "low".
+      { type: "running", model: "gpt-6-luna", effort: "low", version: "0.172.0" },
       {
         type: "event",
         kind: "status",
         text: "The product started.",
-        data: { model: "gpt-6-luna", effort: null, version: "0.172.0", mode: "approve-for-me" },
+        data: { model: "gpt-6-luna", effort: "low", version: "0.172.0", mode: "approve-for-me" },
       },
     ]);
 
@@ -475,8 +478,9 @@ describe("the codex driver", () => {
       model: "gpt-6-luna",
       effort: "low",
     });
-    // The effort the account's settings name is said with the turn, and the session says so.
-    expect((await said(4)).at(3)).toEqual({
+    // The effort the account's settings name is said with the turn, and the session said it from
+    // its start: the turn changes nothing of what it runs with, and says nothing of it again.
+    expect((await said(3)).at(1)).toEqual({
       type: "running",
       model: "gpt-6-luna",
       effort: "low",
@@ -489,7 +493,7 @@ describe("the codex driver", () => {
     product.says(...saidBack("m-1", told));
     await until("the message to be taken", () => taken.count === 1);
     product.says(answer("item-1", "Hello."), turnCompleted(TURN));
-    expect((await said(6)).slice(4)).toEqual([
+    expect((await said(5)).slice(3)).toEqual([
       { type: "event", kind: "assistant", text: "Hello." },
       { type: "turn_completed" },
     ]);

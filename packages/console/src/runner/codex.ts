@@ -989,9 +989,12 @@ function sessionOf(
       );
       return;
     }
+    // The effort is said with every turn, where the account's settings name one, so that is the
+    // one the conversation runs with, and not the default it answered with, which no turn of it
+    // runs at then.
     runs = {
       model: word(textOf(said.model)) ?? model ?? null,
-      effort: word(textOf(said.reasoningEffort)) ?? null,
+      effort: word(choice.effort) ?? word(textOf(said.reasoningEffort)) ?? null,
     };
     emit(
       { type: "conversation", id: thread, ...(anew ? { anew: true } : {}) },
