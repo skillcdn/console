@@ -205,11 +205,13 @@ async function init(args: readonly string[], io: PluginCliIo): Promise<number> {
     io.stdout(`Wrote the plugin ${key} into ${target}: ${written.length} files.\n`);
     // The folder as every shell takes it whole, by the skillcdn command's own rule, whose
     // library is loaded here and by nothing else of this command; where it has no such
-    // spelling, it is named above, and no line is printed to run.
-    const { commandLine, NO_LINE_TO_RUN } = await import("./pack.js");
-    const into = commandLine("", [dir])?.trim();
+    // spelling, it is named above, and no line is printed to run. The plugin is written by
+    // then: where the library does not load, that is said all the same, the folder by name.
+    const reads = await import("./pack.js").catch(() => undefined);
+    const into = reads?.commandLine("", [dir])?.trim();
+    const noLine = reads === undefined || into !== undefined ? "" : ` ${reads.NO_LINE_TO_RUN}`;
     io.stdout(
-      `Next: ${into === undefined ? "go into that folder" : `cd ${into}`}, install the dependencies (npm install), build (npm run build), run the tests (npm test), and check it as a console would (npm run check). The contract is docs/specs/plugins.md in node_modules/@skillcdn/console/.${into === undefined ? ` ${NO_LINE_TO_RUN}` : ""}\n`,
+      `Next: ${into === undefined ? "go into that folder" : `cd ${into}`}, install the dependencies (npm install), build (npm run build), run the tests (npm test), and check it as a console would (npm run check). The contract is docs/specs/plugins.md in node_modules/@skillcdn/console/.${noLine}\n`,
     );
     return PLUGIN_EXIT.ok;
   } catch (error) {

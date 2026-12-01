@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_SUMMARY_LENGTH } from "../limits.js";
 import { type CliIo, COMMAND_WORDS, EXIT, keepRunning, ownWakeMoment, runCli } from "./cli.js";
 import { type CredentialStore, type Credentials, CredentialsError } from "./credentials.js";
@@ -1711,6 +1711,14 @@ describe("the console command", () => {
     expect(h.out()).toBe(`${renderKinds(kindsOf(state.catalog), CONSOLE_WORDS)}\n`);
     // One answer of the console, the one a listing is made of: nothing is searched.
     expect(calls.map((call) => call.key)).toEqual([`GET ${IN}/skills`]);
+    // Asked of a project named on the line, as a take in a desk says it, the search and the
+    // load the kinds end with are asked of that project too: without it a desk reads the
+    // organization's pack, which may be another.
+    const named = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--kinds", "--project", "web"], named.io)).toBe(EXIT.ok);
+    expect(named.out()).toContain(
+      "\nA job of one of these kinds begins with its skill: console skills --project web --search finds it by two or three nouns of the job, kept to the kind's folder, and console skill --project web loads it by the path of its SKILL.md. A job of none of them needs no search.\n",
+    );
     // --json is the kinds as that command prints them as data.
     const asJson = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skills", "--kinds", "--json"], asJson.io)).toBe(EXIT.ok);
@@ -3443,6 +3451,8 @@ describe("the console command", () => {
         },
       },
       [`PUT ${IN}/docs/guides%2Fonboarding`]: { status: 201, body: page },
+      [`GET ${IN}/docs?q=guides+card`]: { body: { folder: "", folders: [], items: [] } },
+      [`GET ${IN}/docs?q=card`]: { body: { folder: "", folders: [], items: [] } },
       [`POST ${IN}/docs/guides%2Fonboarding/files`]: { status: 201, body: attached },
       [`POST ${IN}/docs/guides%2Fonboarding/archive`]: { body: { ...page, archivedAt: WHEN } },
       [`POST ${IN}/docs/guides%2Fonboarding/restore`]: { body: page },
@@ -3467,6 +3477,16 @@ describe("the console command", () => {
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=welcome+guide`);
     await runCli(["docs", "guide", "--search", "welcome"], searching.io);
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=guide+welcome`);
+    // A search that finds nothing says what it looked for: a folder typed before the words is
+    // a word of them, and the answer shows it.
+    const nothing = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["docs", "guides", "--search", "card"], nothing.io)).toBe(EXIT.ok);
+    expect(nothing.out()).toBe(
+      'No pages: none holds every word of "guides card". A search is of every page of the project, whatever its folder, and fewer words find more.\n',
+    );
+    const one = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["docs", "--search", "card"], one.io)).toBe(EXIT.ok);
+    expect(one.out()).toBe('No pages: none holds "card".\n');
     const blank = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["docs", "--search", " "], blank.io)).toBe(EXIT.usage);
     expect(blank.err()).toContain('Say what to search for: console docs --search "<words>"');
@@ -4410,8 +4430,12 @@ describe("configuring, as the person", () => {
     expect(named.out()).toContain(
       "Its first task is #412 in web, with what setting it up takes; its runner is woken with it when it first starts.",
     );
-    // Nothing is said of a first message, which that console does not leave.
+    // Nothing is said of a first message, which that console does not leave; the project it
+    // made the account in is said, a private one too, and how the account is taken out of it.
     expect(named.out()).not.toContain("first message");
+    expect(named.out()).toContain(
+      "This console, 0.6.3, is older than the command and makes an agent account in a project: it is in web, the project named here. Where it is not to work there: console member remove acme-mira --project web\n",
+    );
     // Where none is named, nothing is sent again, and the answer says what to type.
     const { CONSOLE_PROJECT: _, ...nowhere } = SIGNED_IN;
     const unnamed = harness({ fetch, env: nowhere });
@@ -9492,6 +9516,10 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${IN}/skills/browse?path=docs`,
       `GET ${IN}/skills/browse?path=docs&cursor=two`,
     ]);
+    // A folder as a listing prints it, with its closing slash, is the same folder.
+    const slashed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "docs/"], slashed.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/browse?path=docs`);
     // --limit says how long a page of a folder is, within what the pack takes.
     const sized = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skills", "docs", "--limit", "500"], sized.io)).toBe(EXIT.usage);
@@ -9652,6 +9680,11 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // A folder keeps a search to it with --path, and a word after the words is a word of them:
     // the form of before, which read that word as the folder, is a search of two words now.
     expect((await asks("skills", "--search", "card", "news", "--path", "design")).key).toBe(
+      `GET ${IN}/skills/find?query=card+news&path=design`,
+    );
+    // A folder as the kinds and a listing print it, with its closing slash, is the same
+    // folder: the deployment refuses a path that ends with one.
+    expect((await asks("skills", "--search", "card", "news", "--path", "design/")).key).toBe(
       `GET ${IN}/skills/find?query=card+news&path=design`,
     );
     expect((await asks("skills", "--search", "review", "docs")).key).toBe(
@@ -12873,5 +12906,62 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(away.out()).toContain(
       "skills kept by: @mira, who is out  (the notes on the skills wait for the administrators until they are back: console skills --notes; console workspace pack-keeper <login> names another)",
     );
+  });
+});
+
+describe("the command where the library of a pack's reads does not load (ADR-0179)", () => {
+  afterEach(() => {
+    vi.doUnmock("./pack.js");
+    vi.resetModules();
+  });
+
+  it("says what it did all the same, and names in a sentence what a line would have spelled", async () => {
+    vi.resetModules();
+    vi.doMock("./pack.js", () => {
+      throw new Error("The library is not there.");
+    });
+    const { runCli: withoutTheLibrary } = await import("./cli.js");
+    const { fetch } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`POST ${IN}/runs`]: { status: 201, body: RUN },
+      [`GET ${IN}/rules`]: { body: RULES },
+      "GET /api/v1/me": { body: ME },
+      [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [COMMENT] } },
+      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      "POST /api/v1/agents/mira/invitation": {
+        status: 201,
+        body: {
+          invitation: {
+            createdAt: WHEN,
+            expiresAt: "2026-10-16T10:00:00.000Z",
+            by: { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" },
+          },
+          code: "ABCD-EFGH",
+          command: "console agent setup --console https://console.test --code ABCD-EFGH",
+        },
+      },
+    });
+    // The take began its run: it says so, and the job's skill with where the pack is read in
+    // words, since no line of it can be spelled.
+    const took = harness({ fetch, env: SIGNED_IN });
+    expect(await withoutTheLibrary(["take", "7", "--project", "web"], took.io)).toBe(EXIT.ok);
+    expect(took.out()).toContain(`Run ${RUN.id} began on #7 Fix the parser`);
+    expect(took.out()).toContain(
+      "\nFirst, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found; each asked with --project as this take was, quoted for your shell. Of another kind, or where none fits, go on.\n",
+    );
+    expect(took.err()).toBe("");
+    // The invitation is made and its line written: said, with the file named in words.
+    const invited = harness({
+      fetch,
+      env: SIGNED_IN,
+      terminal: false,
+      writeBytes: async (path) => (path.startsWith("/") ? path : `/home/bob/${path}`),
+    });
+    expect(
+      await withoutTheLibrary(["agent", "invite", "mira", "--out", "line.md"], invited.io),
+    ).toBe(EXIT.ok);
+    expect(invited.out()).toContain("Its line is written to /home/bob/line.md");
+    expect(invited.out()).toContain("--file <the file's path, quoted for your shell> --to <login>");
+    expect(invited.err()).toBe("");
   });
 });

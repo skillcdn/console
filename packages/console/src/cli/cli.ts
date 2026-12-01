@@ -1873,6 +1873,23 @@ type PackReader = PackClient;
 type PackReads = typeof import("./pack.js");
 const packReads = (): Promise<PackReads> => import("./pack.js");
 
+/**
+ * The reads of a pack where only a word is to be spelled, after an act that is done: nothing
+ * where the library does not load, so that what was done is said all the same and the words
+ * are named in a sentence, never a line, as where a word has no spelling every shell takes.
+ */
+async function packReadsAfter(): Promise<PackReads | undefined> {
+  try {
+    return await packReads();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The flags `whereGiven` names, said in words: `--project and --url`. */
+const flagNamesOf = (given: readonly string[]): string =>
+  given.filter((_, index) => index % 2 === 0).join(" and ");
+
 const SKILLS_OPTIONS: OptionSpec = {
   search: { type: "string" },
   path: { type: "string" },
@@ -2107,6 +2124,9 @@ const PLUGIN_SKILLS_LINE =
 const readOnWithoutLine = (reads: PackReads, cursor: string): string =>
   `the command you ran, with --cursor ${reads.commandLine("", [cursor])?.trim() ?? JSON.stringify(cursor)} in place of any it had, each word quoted for your shell. ${reads.NO_LINE_TO_RUN}`;
 
+/** A folder or a file of a pack as it was typed, without the slashes it may end with: `design/` is `design`, and `/` the root. */
+const folderOf = (typed: string | undefined): string | undefined => typed?.replace(/\/+$/, "");
+
 /**
  * The pack as the words say: whole, its kinds of work, a page of a folder or of a file's
  * outline, or what words find; for the project's pack as `console skills`, and for a plugin's
@@ -2146,7 +2166,9 @@ async function readSkills(
   // itself, once (`loadFound`).
   const loading = `A skill is loaded, its rules first, with ${skillCommand} <the path of its SKILL.md>, a long one in parts; --file reads a file of the pack as it is, without the rules.`;
   const words = searchTyped(parsed);
-  const within = text(values, "path");
+  // A folder is taken as the pack prints it, `design/`, and as it is named, `design`, as a
+  // folder of the documents is: the deployment refuses a path that ends with a slash.
+  const within = folderOf(text(values, "path"));
   const full = on(values, "full");
   const limit = text(values, "limit");
   const cursor = text(values, "cursor");
@@ -2169,7 +2191,7 @@ async function readSkills(
     throw misuse(`Say what to search for: ${searchUsage}`);
   }
   // The root of the pack is the mounted folder, which the deployment reads as no path at all.
-  const given = words === undefined ? positionals[0] : undefined;
+  const given = words === undefined ? folderOf(positionals[0]) : undefined;
   const dataUsage = `${extras.command} --rows|--code [<folder|file>] [--heading <words>] [--out <path>]`;
   // The kinds of work are of the pack whole, and are said in a few lines: nothing narrows them.
   if (
@@ -2217,7 +2239,7 @@ async function readSkills(
     throw misuse(`--full goes with --search: ${searchUsage}`);
   }
   const named = given ?? within;
-  const folder = named === undefined || named === "/" || named === "." ? undefined : named;
+  const folder = named === undefined || named === "" || named === "." ? undefined : named;
   // The listing is as long as one read prints, and goes on from the cursor its page ended with.
   if (words === undefined && given === undefined && limit !== undefined) {
     throw misuse(
@@ -2274,7 +2296,10 @@ async function readSkills(
     // The kinds of work the pack has skills for (ADR-0176), as the skillcdn command reads them
     // (ADR-0179): its lines, its bound and its closing sentence, in the words of this pack's
     // commands, made of the one answer the console already has. Read once in a conversation.
-    // --json is the kinds as that command prints them as data.
+    // --json is the kinds as that command prints them as data. The search and the load it
+    // names are asked where this read was: without --project a desk reads the organization's
+    // pack, which may be another than the one these kinds are of.
+    const where = again.length === 0 ? "" : reads.commandLine("", again);
     const told = await readThrough(
       reads,
       io,
@@ -2283,7 +2308,14 @@ async function readSkills(
       pack,
       { read: "kinds" },
       {
-        words: toolWords,
+        words:
+          where === undefined
+            ? {
+                ...toolWords,
+                search: `${extras.command} --search, asked with ${flagNamesOf(again)} as this read was and quoted for your shell,`,
+                load: `${skillCommand}, asked so too,`,
+              }
+            : reads.packWords(`${extras.command}${where}`, `${skillCommand}${where}`),
       },
     );
     say(session.json ? JSON.parse(told.text) : undefined, () => told.text);
@@ -2378,7 +2410,7 @@ async function readSkills(
         nextPart: nextPage([
           "--search",
           words,
-          ...(within === undefined ? [] : ["--path", within]),
+          ...(folder === undefined ? [] : ["--path", folder]),
         ]),
       },
     );
@@ -2397,7 +2429,7 @@ async function readSkills(
     {
       words: toolWords,
       readFile,
-      nextPart: nextPage(given === undefined ? [] : [given]),
+      nextPart: nextPage(folder === undefined ? [] : [folder]),
     },
   );
   say(jsonOfRead(session, pack, browsed), () => browsed.text);
@@ -4278,7 +4310,10 @@ interface Taking {
  */
 async function skillStep(values: Values): Promise<string> {
   const given = whereGiven(values);
-  const where = given.length === 0 ? "" : ((await packReads()).commandLine("", given) ?? "");
+  const where = given.length === 0 ? "" : (await packReadsAfter())?.commandLine("", given);
+  if (where === undefined) {
+    return `First, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found; each asked with ${flagNamesOf(given)} as this take was, quoted for your shell. Of another kind, or where none fits, go on.`;
+  }
   return `First, the job's skill: console skill <path>${where} for the one the task names; else console skills --kinds${where} says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.`;
 }
 
@@ -4789,7 +4824,15 @@ const docs: Command = async (args, io) => {
     ...(search === undefined ? {} : { q: search }),
     ...(on(values, "archived") ? { archived: true } : {}),
   });
-  answer(io, session, found, () => formatDocuments(found));
+  // A search that finds nothing says what it looked for, as one of the tasks does: a word
+  // typed as a folder is a word of the search, and every word must be on a page.
+  answer(io, session, found, () =>
+    search !== undefined && found.folders.length === 0 && found.items.length === 0
+      ? /\s/.test(search.trim())
+        ? `No pages: none holds every word of "${search.trim()}". A search is of every page of the project, whatever its folder, and fewer words find more.`
+        : `No pages: none holds "${search.trim()}".`
+      : formatDocuments(found),
+  );
   return EXIT.ok;
 };
 
@@ -5694,6 +5737,12 @@ const AGENT_USAGE =
  * which made an account in a project (ADR-0088) where a console now makes it in none
  * (ADR-0181), and says so as any body it cannot read, by the field's name.
  */
+/** The console's version as a sentence names it, `, 0.6.3,`, where it said one. */
+const consoleNamed = (io: CliIo): string => {
+  const version = io.consoleVersion?.();
+  return version === undefined ? "" : `, ${version},`;
+};
+
 const asksForProject = (error: unknown): boolean =>
   error instanceof ApiError &&
   error.status === 400 &&
@@ -5748,8 +5797,8 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
     // A member who carries the login becomes the account only where that is said (ADR-0104).
     ...(on(values, "convert") ? { convert: true } : {}),
   };
-  /** Whether a console of before made the account, in a project and with a task for its setup. */
-  let before = false;
+  /** The project a console of before made the account in, with a task for its setup. */
+  let before: string | undefined;
   const made = await session.client.createAgent(input).catch(async (error: unknown) => {
     if (!asksForProject(error)) {
       throw error;
@@ -5757,12 +5806,11 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
     // A console of before, which made nothing of what it refused: it is sent the project this
     // directory or --project names, and does with it what it did; where none is named, the
     // answer says what to type.
-    before = true;
     const project = await session.projectKey();
+    before = project;
     if (project === undefined) {
-      const version = io.consoleVersion?.();
       throw failed(
-        `This console${version === undefined ? "" : `, ${version},`} is older than the command and makes an agent account in a project. Name one: console agent new ${handle} --login ${login} --project <key>`,
+        `This console${consoleNamed(io)} is older than the command and makes an agent account in a project. Name one: console agent new ${handle} --login ${login} --project <key>`,
       );
     }
     return session.client.createAgent({ ...input, project });
@@ -5783,11 +5831,18 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
         : `${made.person.login} is an agent account from now on, with everything it did.`,
       // What setting it up takes: a console of now left it as its first message to the
       // account, made in no project; one of before wrote a task, which it answers where it did.
+      // A console of before lists the account in the project named here, a private one too:
+      // said, since nothing was asked of a project.
+      ...(before === undefined
+        ? []
+        : [
+            `This console${consoleNamed(io)} is older than the command and makes an agent account in a project: it is in ${before}, ${typeof values.project === "string" ? "which --project names" : "the project named here"}. Where it is not to work there: console member remove ${made.person.login} --project ${before}`,
+          ]),
       ...(made.onboarding !== null && made.onboarding !== undefined
         ? [
             `Its first task is #${made.onboarding.number} in ${made.onboarding.project}, with what setting it up takes; its runner is woken with it when it first starts.`,
           ]
-        : before
+        : before !== undefined
           ? []
           : [
               `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: console member add ${made.person.login} --project <key>`,
@@ -6553,7 +6608,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
   // The path as every shell takes it whole, by the skillcdn command's own rule; where it has
   // no such spelling, it is named in words.
   const path =
-    (await packReads()).commandLine("", [written])?.trim() ??
+    (await packReadsAfter())?.commandLine("", [written])?.trim() ??
     "<the file's path, quoted for your shell>";
   answer(io, session, { handle, invitation: made.invitation, file: written }, () =>
     [
