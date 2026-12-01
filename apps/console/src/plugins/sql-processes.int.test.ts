@@ -365,24 +365,32 @@ describe("a transaction of a plugin's past its time", () => {
 
   it("is rolled back where it runs nothing, and its connection kept", async () => {
     const key = keyOf("idle");
-    const api = processOf({ transactionMs: 300 });
+    // Time enough for the two statements below on a machine at work: one sent past the
+    // transaction's time is refused, which is not what this test holds.
+    const api = processOf({ transactionMs: 1_500 });
     await api.provision(key);
     await api.query(key, "create table things (id int)", []);
     const tx = await api.begin(key);
     await api.query(key, "insert into things values (1)", [], tx);
     const pid = await api.query(key, "select pg_backend_pid() as pid", [], tx);
+    const session = (pid.rows[0] as { pid: number }).pid;
+    // Nothing is sent on the transaction while its time runs out: a statement in flight at that
+    // moment is ended with its session, which is another case, and a test that asked "is it
+    // over?" on the transaction itself met that case whenever the machine was slow. The database
+    // says when the session was rolled back and handed back: it is there still, idle, and the
+    // last it ran is what a connection is cleaned with.
     await expect
       .poll(
-        () =>
-          api.query(key, "select 1", [], tx).then(
-            () => "open",
-            () => "over",
-          ),
-        {
-          timeout: 5_000,
+        async () => {
+          const seen = await drizzleOf(console_).execute<{ state: string; query: string }>(
+            sql`select state, query from pg_stat_activity where pid = ${session} and usename = ${`plugin_${key}`}`,
+          );
+          return seen.rows[0];
         },
+        { timeout: 10_000 },
       )
-      .toBe("over");
+      .toEqual({ state: "idle", query: "discard all" });
+    await expect(api.query(key, "select 1", [], tx)).rejects.toThrow();
     expect((await api.query(key, "select count(*)::int as n from things", [])).rows).toEqual([
       { n: 0 },
     ]);

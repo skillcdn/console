@@ -12,6 +12,18 @@ import {
 
 const SECRET = "a secret for tests that is long enough to be one";
 
+/**
+ * A sealed value with one character changed, never the value itself. The character stands
+ * well before the end: the last ones of a value in base64url may carry bits a decoder leaves
+ * out, so that a value ending on two characters of one's own choosing was, once in some
+ * hundred runs, the same bytes as before, and opened.
+ */
+function tampered(sealed: string): string {
+  const at = sealed.length - 8;
+  const other = sealed[at] === "A" ? "B" : "A";
+  return `${sealed.slice(0, at)}${other}${sealed.slice(at + 1)}`;
+}
+
 describe("secrets", () => {
   it("seal what only the same secret opens, and say nothing about why not", () => {
     const secrets = createSecrets(SECRET);
@@ -23,7 +35,7 @@ describe("secrets", () => {
 
     const other = createSecrets("another secret that is also long enough to be one");
     expect(other.open("login", sealed)).toBeUndefined();
-    for (const bad of ["", "v1.", "v2.abc", `${sealed}.x`, `${sealed.slice(0, -2)}xx`, "v1.AAAA"]) {
+    for (const bad of ["", "v1.", "v2.abc", `${sealed}.x`, tampered(sealed), "v1.AAAA"]) {
       expect(secrets.open("login", bad), bad).toBeUndefined();
     }
   });
@@ -77,7 +89,7 @@ describe("a rotation of the secret (ADR-0127)", () => {
     expect(both.open("login", old)).toBe("a sign-in in flight");
     expect(both.open("pack-token", old)).toBeUndefined();
     expect(both.open("login", createSecrets(OTHER).seal("login", "x"))).toBeUndefined();
-    for (const bad of ["", "v1.", "v2.abc", `${old}.x`, `${old.slice(0, -2)}xx`, "v1.AAAA"]) {
+    for (const bad of ["", "v1.", "v2.abc", `${old}.x`, tampered(old), "v1.AAAA"]) {
       expect(both.open("login", bad), bad).toBeUndefined();
     }
     // What is good until a moment is read under either secret, and no longer.
