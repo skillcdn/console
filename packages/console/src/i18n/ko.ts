@@ -2198,7 +2198,6 @@ export const ko: Messages = {
           user: "OS 계정",
           version: "러너",
           product: "제품",
-          untried: "드라이버가 시험되지 않은 버전",
           signals: "신호",
           delivered: (delivered: number, latest: number) => `${latest}개 중 ${delivered}개 전달됨`,
           sources: "깨움 소스",

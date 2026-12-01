@@ -89,6 +89,13 @@ export type DriverEvent =
    * nothing of it, of which the runner then knows nothing.
    */
   | { readonly type: "usage"; readonly windows: readonly UsageWindow[] }
+  /**
+   * The product wrote something the driver has no reading for (ADR-0182): `what` names its kind
+   * in a few words of the driver's own, a line, and never what the product wrote. Said once for
+   * a kind in a session, by a driver whose product's output has no kind a client is to pass
+   * over: under a protocol that names such kinds, a driver says it never.
+   */
+  | { readonly type: "unknown"; readonly what: string }
   /** The product's process is gone: by itself, or mid-turn. Always the last. */
   | { readonly type: "ended"; readonly how: "exited" | "crashed" };
 

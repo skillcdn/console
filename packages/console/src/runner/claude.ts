@@ -348,8 +348,56 @@ interface Read {
   limit: { until: number | undefined; said: string | undefined } | undefined;
   /** When the limit resets that a request of the turn under way was refused by, where the product said so of the request. */
   resets: number | undefined;
+  /** The kinds of line the driver had no reading for and said so of, a few at the most. */
+  readonly unknown: Set<string>;
   /** What cuts a text to what is shown of it. */
   readonly cut: Cut;
+}
+
+/** The kinds of line the driver reads, by the type each names. */
+const READ_TYPES: ReadonlySet<string> = new Set([
+  "system",
+  "assistant",
+  "user",
+  "result",
+  "rate_limit_event",
+  "command_lifecycle",
+]);
+/**
+ * The kinds it passes over knowing what they are: the answer to a request of its own, an
+ * interrupt (seen with 2.1.321 and 2.1.332), and a line that says the stream is alive.
+ */
+const PASSED_OVER: ReadonlySet<string> = new Set(["control_response", "keep_alive"]);
+/** How many kinds of line a session says it does not know: a product that invents one a line is said no further. */
+const MAX_UNKNOWN = 8;
+const PLAIN_TYPE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+/**
+ * What the driver says of a line it has no reading for (ADR-0182), once for a kind in a
+ * session: a line that is no message of the stream at all, or one of a type the driver neither
+ * reads nor knows to pass over. A system line of a subtype it does not read is the product
+ * saying something of itself, and is passed over as before. Its kind is named, by the type
+ * where that is a plain word, and never anything the line said.
+ */
+function unknownOf(text: string, line: Json | undefined, state: Read): DriverEvent | undefined {
+  if (text.trim().length === 0) {
+    return undefined;
+  }
+  const type = line?.type;
+  if (typeof type === "string" && (READ_TYPES.has(type) || PASSED_OVER.has(type))) {
+    return undefined;
+  }
+  const what =
+    typeof type !== "string"
+      ? "a line that is no message of its stream"
+      : PLAIN_TYPE.test(type)
+        ? `a line of the kind "${type}"`
+        : "a line of a kind with no plain name";
+  if (state.unknown.has(what) || state.unknown.size >= MAX_UNKNOWN) {
+    return undefined;
+  }
+  state.unknown.add(what);
+  return { type: "unknown", what };
 }
 
 /**
@@ -923,6 +971,7 @@ function sessionOf(
     background: undefined,
     limit: undefined,
     resets: undefined,
+    unknown: new Set(),
     cut,
   };
 
@@ -931,6 +980,10 @@ function sessionOf(
     try {
       for await (const text of child.lines) {
         const line = lineOf(text);
+        const unknown = unknownOf(text, line, state);
+        if (unknown !== undefined) {
+          yield unknown;
+        }
         for (const event of line === undefined ? [] : eventsOf(line, state)) {
           waits = event.type === "cannot_go_on" || (waits && event.type !== "turn_completed");
           yield event;

@@ -2326,7 +2326,6 @@ export const en = {
           user: "OS account",
           version: "Runner",
           product: "Product",
-          untried: "a version the driver was not tried with",
           signals: "Signals",
           delivered: (delivered: number, latest: number) => `${delivered} of ${latest} delivered`,
           sources: "Wake sources",

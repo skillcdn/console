@@ -1,4 +1,5 @@
 import { ApiError, type ConsoleClient } from "../client.js";
+import { judgeClient, parseVersion } from "../compat.js";
 import {
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
@@ -121,8 +122,16 @@ const ANSWERS: ReadonlySet<TranscriptKind> = new Set(["assistant", "thinking", "
  * most, and the messenger's clock and the console's differ by less than the rest.
  */
 const RAISED_AFTER_MS = 60_000;
+/** What an agent told to update the command is told with it (ADR-0101): the runner does the rest. */
+const UPDATE_FOLLOWS =
+  "The runner sees the update and is started again with it by itself, once no turn is under way.";
+const UPDATE_OTHERWISE = "Where you cannot update it, say so to whom you report to.";
 /** How many signals the runner writes down as kept for the agent beside what the record sends again. */
 const MAX_KEPT = 50;
+/** How many kinds of output a driver has no reading for the runner keeps as said on a record already. */
+const MAX_UNKNOWN_SAID = 32;
+/** How many of them a session names where it says that the product's version may be why. */
+const MAX_UNKNOWN_NAMED = 3;
 /** How long before its moment a timer may ring: a delivery asked for at a moment is taken within it. */
 const TIMER_EARLY_MS = 20;
 /**
@@ -211,6 +220,17 @@ export interface RunnerState {
    * all it was handed.
    */
   readonly began?: number | undefined;
+  /**
+   * The kinds of the product's output the driver had no reading for that are on a session's
+   * record already (ADR-0182), each in the driver's own words: a kind is said there once, and
+   * not at every session a version of the product writes it in.
+   */
+  readonly unknown?: readonly string[] | undefined;
+  /**
+   * The version of the console the agent was told a newer command exists for (ADR-0182): said
+   * once for a version, whichever runner said it.
+   */
+  readonly newer?: string | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -241,6 +261,11 @@ export interface RunnerOptions {
    * for an agent whose runner the console refuses as too old; nothing where it cannot be said.
    */
   readonly updateCommand?: (() => string | undefined) | undefined;
+  /**
+   * The console's version, as its last answer said it (ADR-0025); nothing where none said one.
+   * Left out, the runner says nothing to its agent of a newer command (ADR-0182).
+   */
+  readonly consoleVersion?: (() => string | undefined) | undefined;
   readonly now: () => number;
   readonly random: () => number;
   /** A moment as a header says it: the hour and the minute in the workspace's zone. */
@@ -455,6 +480,10 @@ interface OpenSession {
   /** Why the console did not take what waits, in its code: said where the session ends with it unsent. */
   unsent?: string | undefined;
   running: { model: string | null; effort: string | null };
+  /** The kinds of output the driver said it has no reading for, in this session (ADR-0182). */
+  readonly unknown: string[];
+  /** Whether its record says that the product's version may be why something went wrong. */
+  versionSaid: boolean;
   /** The files written for it, to remove at its end. */
   readonly written: string[];
   /** Resolves when the product's output has been read to its end. */
@@ -672,6 +701,8 @@ export function createRunner(options: RunnerOptions): Runner {
   let settings: { model: string | null; effort: string | null } = { model: null, effort: null };
   let probe: Probe = { version: undefined, models: [], efforts: [] };
   let productVersion: string | null = null;
+  /** The kinds of output the driver had no reading for that a record says already (ADR-0182). */
+  const unknownSaid = new Set<string>();
   let session: OpenSession | undefined;
   /** What was received and not handed to the product yet, in order. */
   let pending: RestSignal[] = [];
@@ -718,6 +749,8 @@ export function createRunner(options: RunnerOptions): Runner {
   let secretValues = new Map<string, string>();
   let redact: Redactor = redactorOf([]);
   let tooOldSaid = false;
+  /** The version of the console the agent was told a newer command exists for (ADR-0182). */
+  let toldNewer: string | undefined;
   /** The console took as many wakes of this runner's as an hour takes: until when none is raised, and how long that was. */
   let wakesHeld: { readonly until: number; readonly pause: number } | undefined;
   /**
@@ -810,6 +843,8 @@ export function createRunner(options: RunnerOptions): Runner {
           : { limited: { since: limited.since, until: limited.until } }),
         ...(kept.length === 0 ? {} : { kept }),
         ...(began === 0 ? {} : { began }),
+        ...(unknownSaid.size === 0 ? {} : { unknown: [...unknownSaid] }),
+        ...(toldNewer === undefined ? {} : { newer: toldNewer }),
       });
     } catch {
       log("the runner's state could not be written; it goes on from the console's record");
@@ -1372,6 +1407,8 @@ export function createRunner(options: RunnerOptions): Runner {
       waiting: 0,
       refused: false,
       running: { model: settings.model, effort: settings.effort },
+      unknown: [],
+      versionSaid: false,
       written: handed.written,
       pumped: Promise.resolve(),
     };
@@ -1666,6 +1703,7 @@ export function createRunner(options: RunnerOptions): Runner {
     const returned = back ? limited : undefined;
     look();
     const told = slept;
+    const newer = newerCommand();
     const text = [
       intro,
       returned === undefined
@@ -1681,6 +1719,7 @@ export function createRunner(options: RunnerOptions): Runner {
             }),
           ),
       told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment }),
+      newer === undefined ? undefined : runnerSays(target.mark, newer.words),
       composed.text,
     ]
       .filter((part) => part !== undefined)
@@ -1697,6 +1736,14 @@ export function createRunner(options: RunnerOptions): Runner {
     // while the message was handed over is said with the next one.
     if (slept === told) {
       slept = undefined;
+    }
+    if (newer !== undefined) {
+      // Told once for that version of the console, whichever runner is started after.
+      toldNewer = newer.version;
+      log(
+        `a newer command exists: the console runs ${newer.version}, and this runner runs from ${options.version}; the agent was told, with what installs it`,
+      );
+      await persist();
     }
     if (returned !== undefined) {
       // Handed over, and not yet read: the agent stands as stopped until it answers.
@@ -2306,6 +2353,76 @@ export function createRunner(options: RunnerOptions): Runner {
     scheduleDeliver();
   };
 
+  /**
+   * What is said of the product's version where the driver was not tried with it (ADR-0182),
+   * or nothing: where it was, where the product said no version, and for a driver that names
+   * no version it was tried with, a protocol's say, which is held to the protocol and to no
+   * build. Said where something went wrong and never as a standing word of the account: a
+   * product updates itself every few days and works on, and a line that always stands is read
+   * by nobody.
+   */
+  const untried = (): string | undefined => {
+    const version = lineOf(productVersion ?? probe.version ?? null);
+    const { name, tried } = driver.product;
+    const newest = tried.at(-1);
+    return version === null || newest === undefined || tried.includes(version)
+      ? undefined
+      : `${name} ${version} is a version the driver was not tried with (the newest it was tried with is ${newest})`;
+  };
+
+  /**
+   * The driver had no reading for something the product wrote (ADR-0182). In the runner's own
+   * lines once for a kind in a session, whatever the version. On the record once for a kind,
+   * whichever session first met it, and only under a version the driver was not tried with:
+   * there it may be why the agent is not heard as it should be, and whoever reads the record
+   * for that finds it where it happened.
+   */
+  const meetsUnknown = async (target: OpenSession, what: string): Promise<void> => {
+    if (target.unknown.includes(what)) {
+      return;
+    }
+    target.unknown.push(what);
+    const version = untried();
+    log(
+      `the product wrote ${what}, which the driver does not read${version === undefined ? "" : `; ${version}`}`,
+    );
+    if (version === undefined || unknownSaid.has(what) || unknownSaid.size >= MAX_UNKNOWN_SAID) {
+      return;
+    }
+    unknownSaid.add(what);
+    record(
+      target,
+      "status",
+      `The product wrote ${what}, which the driver does not read: something it says may be missed. ${version}. A newer console command may know it.`,
+      { unknown: what },
+    );
+    await persist();
+  };
+
+  /**
+   * The product failed, or its session ended as none should: where the driver was not tried
+   * with the product's version, the record says that the version may be why (ADR-0182), once
+   * in a session, with what the driver had no reading for in it.
+   */
+  const versionMayBeWhy = (target: OpenSession): void => {
+    const version = untried();
+    if (version === undefined || target.versionSaid) {
+      return;
+    }
+    target.versionSaid = true;
+    const met =
+      target.unknown.length === 0
+        ? ""
+        : ` In this session it wrote what the driver does not read: ${target.unknown.slice(0, MAX_UNKNOWN_NAMED).join("; ")}${target.unknown.length > MAX_UNKNOWN_NAMED ? ", and more" : ""}.`;
+    record(
+      target,
+      "status",
+      `The product's version may be why: ${version}.${met} A newer console command may know it.`,
+      { untried: true },
+    );
+    log(`the product's version may be why the agent could not go on: ${version}`);
+  };
+
   const onDriver = async (target: OpenSession, event: DriverEvent, unread = 0): Promise<void> => {
     if (target !== session) {
       return;
@@ -2371,6 +2488,10 @@ export function createRunner(options: RunnerOptions): Runner {
         await onUsage(target, event.windows);
         return;
       }
+      case "unknown": {
+        await meetsUnknown(target, event.what);
+        return;
+      }
       case "cannot_go_on": {
         // Reported, and nothing restarted: a supervisor's signal is tried at once, the rest after the cool-down.
         target.turn = false;
@@ -2426,6 +2547,10 @@ export function createRunner(options: RunnerOptions): Runner {
         target.sent = [];
         waits = cooled(waits);
         setState(event.state, event.reason);
+        // The product failed, and no sign-in or model's refusal is why: its version may be.
+        if (event.reason === "crashed" || event.reason === "start") {
+          versionMayBeWhy(target);
+        }
         if (pending.length > 0) {
           scheduleDeliver(waits.until);
         }
@@ -2445,6 +2570,15 @@ export function createRunner(options: RunnerOptions): Runner {
             ...untaken.filter((signal) => !pending.some((kept) => kept.number === signal.number)),
             ...pending,
           ].sort((one, other) => one.number - other.number);
+        }
+        // An end as none should be, which nothing the product said explains: not after a
+        // usage limit, a sign-in that ran out or a model's refusal, which say why themselves.
+        if (
+          event.how === "crashed" &&
+          limited === undefined &&
+          !["usage_limit", "sign_in", "model_refused"].includes(stands.reason)
+        ) {
+          versionMayBeWhy(target);
         }
         await end(event.how, true);
         // A product that ended before it answered the word that it is back, or refused it, was
@@ -2486,6 +2620,35 @@ export function createRunner(options: RunnerOptions): Runner {
     images: driver.can.images,
     resume: driver.can.resume,
   });
+
+  /**
+   * What the agent is told of a newer command (ADR-0182), or nothing: the console runs a
+   * version newer than the one the runner runs from, within what it takes, and the agent was
+   * not told so of that version yet. Said with the next message the agent is handed, ahead of
+   * it and under the runner's own header: a turn begins with that message anyway, so none is
+   * begun for an update, and an agent with nothing to do is told when it next has. Nothing
+   * while the package on the machine is another version already, which the runner ends for by
+   * itself. Nothing installs anything: the agent does, and the runner sees it (ADR-0101).
+   */
+  const newerCommand = (): { readonly version: string; readonly words: string } | undefined => {
+    const seen = options.consoleVersion?.();
+    const theirs = parseVersion(seen);
+    const own = parseVersion(options.version);
+    if (seen === undefined || theirs === undefined || own === undefined || seen === toldNewer) {
+      return undefined;
+    }
+    if (updatedTo !== undefined || seenVersion !== undefined) {
+      return undefined;
+    }
+    const install = options.updateCommand?.();
+    if (install === undefined || judgeClient(own, theirs).verdict !== "behind") {
+      return undefined;
+    }
+    return {
+      version: seen,
+      words: `A newer command exists: the console runs ${seen}, and this runner runs from ${options.version}. Nothing is refused meanwhile. Update it once what you are at allows: ${install}\n${UPDATE_FOLLOWS}\n${UPDATE_OTHERWISE}`,
+    };
+  };
 
   /**
    * Says something of the runner's own to the agent, in the open session, under a header that
@@ -2776,15 +2939,12 @@ export function createRunner(options: RunnerOptions): Runner {
           // runner then sees and starts again for; and whom to tell where it cannot.
           if (session !== undefined && !session.first) {
             const target = session;
-            const update =
-              install === undefined
-                ? ""
-                : ` Update it: ${install}\nThe runner sees the update and is started again with it by itself, once no turn is under way.`;
+            const update = install === undefined ? "" : ` Update it: ${install}\n${UPDATE_FOLLOWS}`;
             // Not told where it could not be: the runner's own line above says it to whoever
             // reads its output.
             await sayToAgent(
               target,
-              `The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated.${update}\nWhere you cannot update it, say so to whom you report to.`,
+              `The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated.${update}\n${UPDATE_OTHERWISE}`,
             );
           }
         }
@@ -3083,6 +3243,10 @@ export function createRunner(options: RunnerOptions): Runner {
       for (const number of kept?.kept ?? []) {
         reread.add(number);
       }
+      for (const what of (kept?.unknown ?? []).slice(-MAX_UNKNOWN_SAID)) {
+        unknownSaid.add(what);
+      }
+      toldNewer = kept?.newer;
       if (kept?.limited !== undefined) {
         // A usage limit stopped the agent under a runner before this one: it is brought back
         // all the same, when the limit resets or after the cool-down where no moment is known.

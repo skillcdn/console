@@ -1,3 +1,4 @@
+import { parseVersion } from "../compat.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
 
 // The runner's own files under the desk's `work/`, as `console runner` reads them back and
@@ -25,6 +26,8 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const limited = "limited" in json ? json.limited : undefined;
   const kept: unknown = "kept" in json ? json.kept : undefined;
   const began: unknown = "began" in json ? json.began : undefined;
+  const unknown: unknown = "unknown" in json ? json.unknown : undefined;
+  const newer: unknown = "newer" in json ? json.newer : undefined;
   if (typeof delivered !== "number" || !Number.isSafeInteger(delivered) || delivered < 0) {
     return undefined;
   }
@@ -69,6 +72,20 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // When the conversation kept began (ADR-0166): nothing for a file of before, or a number that
     // is none. One ahead of the machine's clock is the runner's to hold to it, which knows the time.
     ...(momentOf(began) === undefined ? {} : { began: momentOf(began) }),
+    // The kinds of output a driver had no reading for that a record says already (ADR-0182):
+    // each a line of the driver's own words, of printable ASCII, a few dozen at the most.
+    ...(Array.isArray(unknown)
+      ? {
+          unknown: unknown
+            .filter(
+              (what): what is string => typeof what === "string" && /^[ -~]{1,80}$/.test(what),
+            )
+            .slice(0, 32),
+        }
+      : {}),
+    // The console's version the agent was told a newer command exists for (ADR-0182): a version
+    // as the package spells one, or nothing.
+    ...(typeof newer === "string" && parseVersion(newer) !== undefined ? { newer } : {}),
   };
 }
 

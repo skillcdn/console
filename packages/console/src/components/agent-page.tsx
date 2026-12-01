@@ -2556,7 +2556,6 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
             <span key="product" className="sc-agent-product">
               {runner.product.name}
               {runner.product.version !== null && ` ${runner.product.version}`}
-              {!runner.product.tried && <Badge tone="warning">{words.untried}</Badge>}
             </span>,
           ],
         ] as [string, ReactNode][])),

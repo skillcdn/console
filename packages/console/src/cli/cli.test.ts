@@ -5391,7 +5391,9 @@ describe("configuring, as the person", () => {
         `state: refused since ${WHEN}; why: model refused; its runner was last heard from ${WHEN}`,
         `usage: 5-hour 82% used, near its limit, resets 2026-10-09T13:00:00.000Z; weekly near its limit (as its product said ${WHEN})`,
         "runner: 0.5.0 on mac-mini (macOS 15.1), as mira",
-        "product: Claude Code 2.1.0, a version the driver was not tried with",
+        // A version the driver was not tried with stands as any other: said where something
+        // went wrong, on the session's record, and never as a standing label (ADR-0182).
+        "product: Claude Code 2.1.0",
         "set to: model sonnet, effort high",
         "runs with: model opus, effort the product's own",
         "signals: 8 of 10 delivered",

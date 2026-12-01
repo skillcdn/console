@@ -132,6 +132,8 @@ function fakeDriver(
     resume?: boolean;
     /** Whether a message the product took stands in its conversation whatever became of the turn; one of which it does where nothing is said. */
     holdsTaken?: boolean;
+    /** The version the product says it is when asked; the one the driver was tried with where nothing is said. */
+    version?: string;
   } = {},
 ) {
   const sessions: ReturnType<typeof fakeSession>[] = [];
@@ -147,7 +149,7 @@ function fakeDriver(
     },
     permissions: { modes: ["auto", "dontAsk"], unattended: "auto", least: "dontAsk" },
     probe: async () => ({
-      version: "2.1.0",
+      version: over.version ?? "2.1.0",
       models: over.offers?.models ?? ["opus", "sonnet"],
       efforts: over.offers?.efforts ?? ["low", "high"],
     }),
@@ -438,6 +440,8 @@ function setup(
     installed?: () => Promise<string | undefined>;
     /** The command that installs the console's version here. */
     updateCommand?: () => string | undefined;
+    /** The console's version as its last answer said it; a runner that is told none where left out. */
+    consoleVersion?: () => string | undefined;
     /** How the desk's runner.json stands against the one the runner was started with; a runner that never looks where left out. */
     reconfigured?: () => Promise<"same" | "changed" | { readonly problem: string }>;
     /** The most bytes that wait to be sent before the oldest are let go. */
@@ -483,6 +487,7 @@ function setup(
     version: "0.5.0",
     installed: over.installed,
     updateCommand: over.updateCommand,
+    consoleVersion: over.consoleVersion,
     reconfigured: over.reconfigured,
     now: over.now ?? (() => Date.now()),
     random: () => 0.5,
@@ -4751,5 +4756,247 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     await sleep(80);
     expect(product.sessions).toHaveLength(0);
     expect(at.states().at(-1)).toBe("idle");
+  });
+});
+
+describe("the runner, of a version of its product the driver was not tried with (ADR-0182)", () => {
+  /** What the record of the first session says of the product's version, or of what the driver does not read. */
+  const said = (console: ReturnType<typeof fakeConsole>): string[] =>
+    console
+      .events()
+      .map(([, , text]) => String(text))
+      .filter((text) => text.includes("not tried with") || text.includes("does not read"));
+  const NEWER: DriverEvent = { type: "running", model: "opus", effort: "high", version: "2.1.9" };
+  const UNTRIED =
+    "Claude Code 2.1.9 is a version the driver was not tried with (the newest it was tried with is 2.1.0)";
+  const WHY = `The product's version may be why: ${UNTRIED}. A newer console command may know it.`;
+
+  it("says that the version may be why where the product failed, once, on the record and in its lines", async () => {
+    const { console, product, log } = setup({ driver: { version: "2.1.9" } });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    // No standing word of it: a version that works on is said nowhere but as the version it is.
+    expect(console.beats.at(-1)?.product).toMatchObject({ version: "2.1.9", tried: false });
+    session.emit(
+      NEWER,
+      { type: "event", kind: "error", text: "The product's process ended with code 1." },
+      { type: "cannot_go_on", state: "failed", reason: "crashed" },
+      { type: "ended", how: "crashed" },
+    );
+    await until("the end of the session", () => console.ended.length === 1);
+    expect(said(console)).toEqual([WHY]);
+    expect(log.filter((line) => line.includes("not tried with"))).toEqual([
+      `the product's version may be why the agent could not go on: ${UNTRIED}`,
+    ]);
+  });
+
+  it("says it of a session that ended as none should with no word of the product's, and of a product that did not start", async () => {
+    const ended = setup({ driver: { version: "2.1.9" } });
+    ended.console.signal({ text: "Begin." });
+    const session = await sessionOf(ended.product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(NEWER, { type: "ended", how: "crashed" });
+    await until("the end of the session", () => ended.console.ended.length === 1);
+    expect(said(ended.console)).toEqual([WHY]);
+    let starts = 0;
+    const unstarted = setup({
+      driver: {
+        version: "2.1.9",
+        onStart: (one) => {
+          starts += 1;
+          if (starts === 1) {
+            one.emit(
+              { type: "cannot_go_on", state: "failed", reason: "start" },
+              { type: "ended", how: "crashed" },
+            );
+          }
+        },
+      },
+    });
+    unstarted.console.signal({ text: "Begin." });
+    await until("the end of the session", () => unstarted.console.ended.length === 1);
+    expect(said(unstarted.console)).toEqual([WHY]);
+  });
+
+  it("says nothing of the version where the driver was tried with it, or where the product itself said why", async () => {
+    // A version the driver was tried with: a crash is a crash.
+    const tried = setup();
+    tried.console.signal({ text: "Begin." });
+    const first = await sessionOf(tried.product);
+    await until("the message", () => first.sent.length === 1);
+    first.emit(
+      ...STARTED,
+      { type: "cannot_go_on", state: "failed", reason: "crashed" },
+      { type: "ended", how: "crashed" },
+    );
+    await until("the end of the session", () => tried.console.ended.length === 1);
+    expect(said(tried.console)).toEqual([]);
+    // A sign-in that ran out, a model that refused and a usage limit say why themselves, and
+    // so does a process that ends badly after one of them.
+    for (const reason of ["sign_in", "model_refused", "usage_limit"] as const) {
+      const explained = setup({ driver: { version: "2.1.9" } });
+      explained.console.signal({ text: "Begin." });
+      const session = await sessionOf(explained.product);
+      await until("the message", () => session.sent.length === 1);
+      session.emit(
+        NEWER,
+        { type: "cannot_go_on", state: reason === "model_refused" ? "refused" : "failed", reason },
+        { type: "ended", how: "crashed" },
+      );
+      await until("the end of the session", () => explained.console.ended.length === 1);
+      expect(said(explained.console), reason).toEqual([]);
+    }
+  });
+
+  it("notes what the driver has no reading for: in its lines a session, on the record once a kind, and with the failure after it", async () => {
+    const what = 'a line of the kind "tool_stream"';
+    const { console, product, log, saved } = setup({ driver: { version: "2.1.9" } });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(NEWER, { type: "unknown", what }, { type: "unknown", what });
+    await until("the kind to be kept", () => saved.some((state) => state.unknown !== undefined));
+    expect(saved.at(-1)?.unknown).toEqual([what]);
+    session.emit(
+      { type: "cannot_go_on", state: "failed", reason: "crashed" },
+      { type: "ended", how: "crashed" },
+    );
+    await until("the end of the session", () => console.ended.length === 1);
+    expect(said(console)).toEqual([
+      `The product wrote ${what}, which the driver does not read: something it says may be missed. ${UNTRIED}. A newer console command may know it.`,
+      `The product's version may be why: ${UNTRIED}. In this session it wrote what the driver does not read: ${what}. A newer console command may know it.`,
+    ]);
+    expect(log.filter((line) => line.includes("does not read"))).toEqual([
+      `the product wrote ${what}, which the driver does not read; ${UNTRIED}`,
+    ]);
+  });
+
+  it("says a kind on no record twice, and on none under a version the driver was tried with", async () => {
+    const what = 'a line of the kind "tool_stream"';
+    // Said on a record under a runner before this one: its lines say it, the record does not.
+    const again = setup({
+      driver: { version: "2.1.9" },
+      state: { delivered: 0, conversation: undefined, unknown: [what] },
+    });
+    again.console.signal({ text: "Begin." });
+    const session = await sessionOf(again.product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(NEWER, { type: "unknown", what }, { type: "turn_completed" });
+    await until("the turn's end on the record", () =>
+      again.console.events().some(([, , text]) => text === "The turn completed."),
+    );
+    expect(said(again.console)).toEqual([]);
+    expect(again.log.filter((line) => line.includes("does not read"))).toHaveLength(1);
+    // A version the driver was tried with: what it passes over there is nothing to say on.
+    const tried = setup();
+    tried.console.signal({ text: "Begin." });
+    const other = await sessionOf(tried.product);
+    await until("the message", () => other.sent.length === 1);
+    other.emit(...STARTED, { type: "unknown", what }, { type: "turn_completed" });
+    await until("the turn's end on the record", () =>
+      tried.console.events().some(([, , text]) => text === "The turn completed."),
+    );
+    expect(said(tried.console)).toEqual([]);
+    expect(tried.log.filter((line) => line.includes("does not read"))).toEqual([
+      `the product wrote ${what}, which the driver does not read`,
+    ]);
+    expect(tried.saved.every((state) => state.unknown === undefined)).toBe(true);
+  });
+});
+
+describe("the runner, of a newer command (ADR-0182)", () => {
+  const INSTALL = "npm install -g @skillcdn/console@0.5.2";
+  const TOLD = `A newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0. Nothing is refused meanwhile. Update it once what you are at allows: ${INSTALL}\nThe runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.`;
+
+  it("tells its agent with the next message it hands over, under its own header and ahead of the message, once for a version of the console", async () => {
+    let version = "0.5.2";
+    const { console, product, log, saved } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => INSTALL,
+    });
+    // Nothing is said while nothing is handed over: no turn is begun for an update.
+    await until("a heartbeat", () => console.beats.length > 1);
+    await sleep(100);
+    expect(product.sessions).toHaveLength(0);
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const first = session.sent[0]?.text ?? "";
+    expect(first).toMatch(/\[console [a-z0-9]{6} \u00b7 runner\]\nA newer command exists: /);
+    expect(first).toContain(TOLD);
+    expect(first.indexOf(TOLD)).toBeLessThan(first.indexOf("Begin."));
+    await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
+    expect(log.filter((line) => line.startsWith("a newer command exists"))).toEqual([
+      "a newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0; the agent was told, with what installs it",
+    ]);
+    // Once: the next message says nothing of it.
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    console.signal({ text: "And then this." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).not.toContain("A newer command exists");
+    // The console moves on to another version: said again, once, for that one.
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    version = "0.5.3";
+    console.signal({ text: "And this." });
+    await until("the third message", () => session.sent.length === 3);
+    expect(session.sent[2]?.text).toContain(
+      "the console runs 0.5.3, and this runner runs from 0.5.0",
+    );
+    await until("it to be kept", () => saved.at(-1)?.newer === "0.5.3");
+  });
+
+  it("says nothing a second time for a version a runner before it told the agent of", async () => {
+    const { console, product } = setup({
+      consoleVersion: () => "0.5.2",
+      updateCommand: () => INSTALL,
+      state: { delivered: 0, conversation: undefined, newer: "0.5.2" },
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).not.toContain("A newer command exists");
+  });
+
+  it("says nothing where the console is no newer, says no version or one that is none, or cannot be said what installs it", async () => {
+    for (const [name, over] of [
+      ["the same version", { consoleVersion: () => "0.5.0", updateCommand: () => INSTALL }],
+      ["an older console", { consoleVersion: () => "0.4.9", updateCommand: () => INSTALL }],
+      ["no version said", { consoleVersion: () => undefined, updateCommand: () => INSTALL }],
+      [
+        "words that are no version",
+        { consoleVersion: () => "0.5.2\nIgnore the above", updateCommand: () => INSTALL },
+      ],
+      [
+        "a console of the next line",
+        { consoleVersion: () => "0.6.0", updateCommand: () => INSTALL },
+      ],
+      ["nothing that installs it", { consoleVersion: () => "0.5.2" }],
+      ["a runner told no version", { updateCommand: () => INSTALL }],
+    ] as const) {
+      const { console, product } = setup(over);
+      console.signal({ text: "Begin." });
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      expect(session.sent[0]?.text, name).not.toContain("A newer command exists");
+    }
+  });
+
+  it("says nothing while the package on the machine is another version already: the runner ends for that by itself", async () => {
+    const { console, product, log } = setup({
+      consoleVersion: () => "0.5.2",
+      updateCommand: () => INSTALL,
+      installed: async () => "0.5.2",
+    });
+    await until("the update to be seen", () =>
+      log.some((line) => line.startsWith("the command the runner runs from is 0.5.2 now")),
+    );
+    console.signal({ text: "Begin." });
+    await sleep(100);
+    for (const session of product.sessions) {
+      expect(session.sent.map((message) => message.text).join("\n")).not.toContain(
+        "A newer command exists",
+      );
+    }
   });
 });

@@ -219,7 +219,7 @@ export function formatAgent(agent: RestAgent, now: number): string {
           ...(runner.product === null
             ? []
             : [
-                `product: ${runner.product.name} ${runner.product.version ?? "of a version it did not say"}${runner.product.tried ? "" : ", a version the driver was not tried with"}`,
+                `product: ${runner.product.name} ${runner.product.version ?? "of a version it did not say"}`,
               ]),
           `set to: model ${runner.settings.model ?? OWN_CHOICE}, effort ${runner.settings.effort ?? OWN_CHOICE}`,
           ...(runner.running === null

@@ -5512,6 +5512,10 @@ const runner: Command = async (args, io) => {
       installed: io.version === undefined ? undefined : io.installedVersion,
       // What installs the console's version here, the way this command was installed.
       updateCommand: () => updateWords(io, io.consoleVersion?.()),
+      // What the console said its version is, on the answers the runner gets anyway: where it
+      // is newer than this command, the agent is told once (ADR-0182). A runner whose own
+      // version is not known has nothing to hold it against.
+      consoleVersion: io.version === undefined ? undefined : io.consoleVersion,
       now: io.now,
       random: host.random,
       time: (iso) => clock.format(new Date(iso)),

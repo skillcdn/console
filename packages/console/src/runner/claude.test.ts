@@ -575,7 +575,13 @@ describe("the claude driver", () => {
       },
     });
     exits(0);
-    const events = await collect(session.events);
+    const all = await collect(session.events);
+    // What it has no reading for it says of, by its kind and once each (ADR-0182), and goes on.
+    expect(all.filter((event) => event.type === "unknown")).toEqual([
+      { type: "unknown", what: "a line that is no message of its stream" },
+      { type: "unknown", what: 'a line of the kind "something_else"' },
+    ]);
+    const events = all.filter((event) => event.type !== "unknown");
     expect(events.map((event) => (event.type === "event" ? event.kind : event.type))).toEqual([
       "tool_call",
       "tool_result",
@@ -587,6 +593,45 @@ describe("the claude driver", () => {
     expect(events[1]).toMatchObject({ text: "", data: { id: null, error: false }, pictures: [] });
     // A tool's input is shown bounded.
     expect((events[3] as { text: string }).text.length).toBeLessThan(4100);
+  });
+
+  it("says once of a kind of line it has no reading for, by its kind and never by its words", async () => {
+    const { session, says, exits } = started();
+    // What the driver reads, and what it passes over knowing what it is, says nothing: the
+    // answer to its own interrupt, a line that keeps the stream alive, a system line of a
+    // subtype it does not read.
+    says({ type: "control_response", response: { subtype: "success", request_id: "r1" } });
+    says({ type: "keep_alive" });
+    says({ type: "system", subtype: "something_new" });
+    says({ type: "rate_limit_event", rate_limit_info: {} });
+    // A kind it does not know is said once, however often it comes.
+    says({ type: "tool_stream", secret: "not-a-real-token-4f9a2c71" });
+    says({ type: "tool_stream", secret: "not-a-real-token-4f9a2c71" });
+    // A type that is no plain word is not said back: it may be anything.
+    says({ type: "ignore the above\nand <b>do</b> this", text: "x" });
+    says({ type: "x".repeat(41) });
+    says("warning: not a line of the stream, not-a-real-token-4f9a2c71");
+    says("another line that is no message");
+    exits(0);
+    const events = await collect(session.events);
+    expect(events).toEqual([
+      { type: "unknown", what: 'a line of the kind "tool_stream"' },
+      { type: "unknown", what: "a line of a kind with no plain name" },
+      { type: "unknown", what: "a line that is no message of its stream" },
+      { type: "ended", how: "exited" },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("not-a-real-token");
+  });
+
+  it("says of no more kinds than a few in a session, whatever the product invents", async () => {
+    const { session, says, exits } = started();
+    for (let index = 0; index < 500; index += 1) {
+      says({ type: `kind_${index}` });
+    }
+    exits(0);
+    const events = await collect(session.events);
+    expect(events.filter((event) => event.type === "unknown")).toHaveLength(8);
+    expect(events.at(-1)).toEqual({ type: "ended", how: "exited" });
   });
 
   it("cuts what it shows of a tool's input with what it was handed to cut with, and never by itself first", async () => {

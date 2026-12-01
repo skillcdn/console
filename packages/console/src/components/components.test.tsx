@@ -4172,7 +4172,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const facts = renderToStaticMarkup(<AgentRunnerFacts runner={runner} />);
     expect(facts).toContain("<dt>Machine</dt><dd>mac-mini · Darwin 24.1.0</dd>");
     expect(facts).toContain("<dt>OS account</dt><dd>mira</dd>");
-    expect(facts).toContain("a version the driver was not tried with");
+    // The product and its version, and no standing label for a version the driver was not
+    // tried with: the runner says so on the record where something went wrong (ADR-0182).
+    expect(facts).toContain(
+      '<dt>Product</dt><dd><span class="sc-agent-product">Claude Code 2.1.0</span></dd>',
+    );
+    expect(facts).not.toContain("tried");
     expect(facts).toContain("8 of 10 delivered");
     expect(renderToStaticMarkup(<AgentRunnerFacts runner={null} />)).toContain(
       "No runner has been heard from.",
