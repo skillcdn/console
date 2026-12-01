@@ -9369,11 +9369,13 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       EXIT.ok,
     );
     const results = found.out();
-    expect(results).toContain('2 results for "review" in acme/skills (commit 0123456):');
-    expect(results).toContain("1. skill: review (docs/review/SKILL.md)\n   Reviews a change.");
+    // A search kept to a folder names the folder, and a skill's matching files are one line,
+    // by their paths in its folder (SkillCDN 0.6.4).
     expect(results).toContain(
-      "   Matching files:\n   - docs/review/guide.md - Guide\n   - ... (2 more)",
+      '2 results for "review" under docs/ in acme/skills (commit 0123456):',
     );
+    expect(results).toContain("1. skill: review (docs/review/SKILL.md)\n   Reviews a change.");
+    expect(results).toContain("   Matching files in its folder: guide.md (2 more)");
     expect(results).toContain("2. document: docs/handbook.md - Handbook\n   Welcome.");
     // A page that ends before what was found does ends with the command that reads the next,
     // asked as this one was: the words, the folder and the length. How a skill is loaded
@@ -9391,7 +9393,9 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(
       await runCli(["skills", "--search", "review", "--path", "docs", "--limit", "5"], within.io),
     ).toBe(EXIT.ok);
-    expect(within.out()).toContain('2 results for "review" in acme/skills (commit 0123456):');
+    expect(within.out()).toContain(
+      '2 results for "review" under docs/ in acme/skills (commit 0123456):',
+    );
     expect(
       within
         .out()
