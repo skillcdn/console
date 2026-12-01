@@ -2821,18 +2821,25 @@ export interface SecretValueMoreProps {
   readonly disabled?: boolean | undefined;
   /** Called with the file a person chose as the value. */
   readonly onChoose: (file: File | undefined) => void;
-  /** The day the value ends on, as a date field gives one, or nothing. */
-  readonly expiresOn: string;
-  readonly onExpiresOn: (day: string) => void;
+  /**
+   * The day the value ends on: `null` where it ends on none, which is how a form begins; else
+   * what the date field gives, empty until a day is entered.
+   */
+  readonly expiresOn: string | null;
+  readonly onExpiresOn: (day: string | null) => void;
 }
 
 /**
  * Under a secret's fields, what the command says with flags (ADR-0184): the way to choose a
  * file as the value (`--file`), and the day the value ends on (`--expires`), which a token made
- * for a time has and most secrets have not.
+ * for a time has and most secrets have not. So that it ends on no day is what stands chosen, in
+ * words, and the day's field is there only once a person says the value has one: an empty date
+ * field said nothing of what leaving it empty means. The day is the value's own, never an
+ * offer's, which waits its days whatever is said here.
  */
 export function SecretValueMore(props: SecretValueMoreProps) {
   const words = useWords().agents.page.secretFile;
+  const dated = props.expiresOn !== null;
   return (
     <div className="sc-agent-secret-more">
       <label className="sc-button sc-button-ghost sc-button-sm sc-file-choice">
@@ -2849,15 +2856,32 @@ export function SecretValueMore(props: SecretValueMoreProps) {
         />
       </label>
       <label className="sc-field sc-field-inline">
-        <span className="sc-field-label">{words.expiresOn}</span>
-        <input
+        <span className="sc-field-label">{words.ends}</span>
+        <select
           className="sc-input"
-          type="date"
-          value={props.expiresOn}
+          value={dated ? "day" : "none"}
           disabled={props.disabled}
-          onChange={(event) => props.onExpiresOn(event.target.value)}
-        />
+          onChange={(event) => props.onExpiresOn(event.target.value === "day" ? "" : null)}
+        >
+          <option value="none">{words.endsNever}</option>
+          <option value="day">{words.endsOnDay}</option>
+        </select>
       </label>
+      {dated && (
+        <label className="sc-field sc-field-inline">
+          <span className="sc-field-label">{words.expiresOn}</span>
+          <input
+            className="sc-input"
+            type="date"
+            // A day was asked for: the form is not sent without one, or the value would be kept
+            // as one that never ends.
+            required
+            value={props.expiresOn ?? ""}
+            disabled={props.disabled}
+            onChange={(event) => props.onExpiresOn(event.target.value)}
+          />
+        </label>
+      )}
     </div>
   );
 }
@@ -2904,7 +2928,7 @@ export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
   const words = useWords().agents.page.offers;
   const [name, setName] = useState("");
   const secret = useSecretValue();
-  const [expiresOn, setExpiresOn] = useState("");
+  const [expiresOn, setExpiresOn] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const busy = props.busy === true;
   const ready = isSecretName(name.trim()) && secret.value.length > 0;
@@ -2917,11 +2941,11 @@ export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
       name: name.trim(),
       value: secret.value,
       note: note.trim().length === 0 ? undefined : note.trim(),
-      expiresOn: expiresOn === "" ? undefined : expiresOn,
+      expiresOn: expiresOn === null || expiresOn === "" ? undefined : expiresOn,
     });
     setName("");
     secret.clear();
-    setExpiresOn("");
+    setExpiresOn(null);
     setNote("");
   };
   // A field is its label's while it is typed into; a chosen file has a button of its own, which
@@ -3002,7 +3026,7 @@ export function AgentSecretList(props: AgentSecretListProps) {
   const words = useWords().agents.page.settings.secrets;
   const [name, setName] = useState("");
   const secret = useSecretValue();
-  const [expiresOn, setExpiresOn] = useState("");
+  const [expiresOn, setExpiresOn] = useState<string | null>(null);
   const busy = props.busy === true;
   const ready = isSecretName(name.trim()) && secret.value.length > 0;
   const submit = (event: FormEvent) => {
@@ -3010,14 +3034,14 @@ export function AgentSecretList(props: AgentSecretListProps) {
     if (!ready || busy) {
       return;
     }
-    if (expiresOn === "") {
+    if (expiresOn === null || expiresOn === "") {
       props.onSeed(name.trim(), secret.value);
     } else {
       props.onSeed(name.trim(), secret.value, expiresOn);
     }
     setName("");
     secret.clear();
-    setExpiresOn("");
+    setExpiresOn(null);
   };
   return (
     <div>

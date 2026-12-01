@@ -50,6 +50,7 @@ import {
   pastedName,
   SecretFileProblemLine,
   SecretValueInput,
+  SecretValueMore,
   SignalComposer,
   saidLine,
   sameLine,
@@ -4227,17 +4228,38 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         '<label class="sc-button sc-button-ghost sc-button-sm sc-file-choice">Choose a file<input class="sc-file-input" type="file"/></label>',
       );
       expect(seen).not.toContain("multiple");
+      // Most values end on no day: that stands chosen, in words, and no field asks for a day
+      // until a person says the value has one.
       expect(seen).toContain(
-        '<label class="sc-field sc-field-inline"><span class="sc-field-label">Ends on</span><input class="sc-input" type="date" value=""/></label>',
+        '<label class="sc-field sc-field-inline"><span class="sc-field-label">Value ends</span><select class="sc-input"><option value="none" selected="">Never</option><option value="day">On a day</option></select></label>',
       );
+      expect(seen).not.toContain('type="date"');
       expect(seen).toContain("or taken from a file&#x27;s text");
       const korean = renderToStaticMarkup(
         <LanguageContext.Provider value={KOREAN}>{form}</LanguageContext.Provider>,
       );
       expect(korean).toContain(">파일 선택<input");
-      expect(korean).toContain(">만료일</span>");
+      // The day is the value's own, never the offer's, which waits its seven days whatever is said here.
+      expect(korean).toContain(
+        '<span class="sc-field-label">값 만료</span><select class="sc-input"><option value="none" selected="">만료 없음</option><option value="day">날짜 지정</option></select>',
+      );
       expect(korean).toContain("파일의 내용으로 넣으며");
     }
+    // Once a day is asked for, its field is there and must be filled: a form sent with the
+    // choice made and no day would keep the value as one that never ends.
+    const nothingChosen = () => undefined;
+    const dated = renderToStaticMarkup(
+      <SecretValueMore onChoose={nothingChosen} expiresOn="" onExpiresOn={nothingChosen} />,
+    );
+    expect(dated).toContain('<option value="day" selected="">On a day</option>');
+    expect(dated).toContain(
+      '<label class="sc-field sc-field-inline"><span class="sc-field-label">Ends on</span><input class="sc-input" type="date" required="" value=""/></label>',
+    );
+    const undated = renderToStaticMarkup(
+      <SecretValueMore onChoose={nothingChosen} expiresOn={null} onExpiresOn={nothingChosen} />,
+    );
+    expect(undated).toContain('<option value="none" selected="">Never</option>');
+    expect(undated).not.toContain('type="date"');
     // A chosen file stands in the field's place by its name and its size, with the way to take
     // it out, and nothing of its text. Its name is text a person brought: drawn as text.
     const chosen = renderToStaticMarkup(

@@ -1997,7 +1997,10 @@ export const ko: Messages = {
       secretFile: {
         choose: "파일 선택",
         remove: (name) => `${name} 빼기`,
-        expiresOn: "만료일",
+        ends: "값 만료",
+        endsNever: "만료 없음",
+        endsOnDay: "날짜 지정",
+        expiresOn: "값 만료일",
         tooLarge: (most) => `파일 내용이 너무 깁니다. 시크릿 값은 ${most}까지입니다.`,
         notText: "텍스트 파일이 아닙니다. 시크릿 값은 .env 파일처럼 텍스트여야 합니다.",
         empty: "빈 파일입니다.",

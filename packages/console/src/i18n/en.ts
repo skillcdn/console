@@ -2105,6 +2105,10 @@ export const en = {
       secretFile: {
         choose: "Choose a file",
         remove: (name: string) => `Take ${name} out`,
+        /** When the value itself ends, a token made for a time say: never, unless a day is chosen. */
+        ends: "Value ends",
+        endsNever: "Never",
+        endsOnDay: "On a day",
         expiresOn: "Ends on",
         tooLarge: (most: string) =>
           `The file's text is longer than a secret's value may be: ${most} at the most.`,
