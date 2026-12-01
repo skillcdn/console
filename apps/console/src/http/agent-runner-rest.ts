@@ -25,6 +25,7 @@ import {
   restRunnerWakeSchema,
   restSignalInputSchema,
   restWritersInputSchema,
+  SIGNAL_KINDS,
   SIGNALS_PAGE_LIMIT,
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
@@ -93,6 +94,13 @@ const PICTURE_TYPES: ReadonlyMap<string, KeptPictureType> = new Map([
   ["image/gif", "image/gif"],
   ["image/webp", "image/webp"],
 ]);
+/**
+ * What an account that sends itself what a supervisor sends is told (ADR-0180): its own runner's
+ * route takes a wake from the messenger alone, and an account's own wake and new conversation
+ * have routes of their own.
+ */
+const SUPERVISORS_ONLY =
+  "Nobody supervises themselves: a tell, an interruption, a stop, a start and a setting are an account's supervisors' to send, never its own. What an account raises for itself is a wake or a new conversation of its own.";
 /** How many signals one look of a stream sends before it looks again. */
 const STREAM_PAGE = 100;
 /** The largest number a signal has: what the column that keeps it takes. */
@@ -322,6 +330,13 @@ export function registerAgentRunnerRest(
       json = await c.req.json();
     } catch {
       return invalid(c, "The request body is not readable JSON.");
+    }
+    // What a supervisor sends, sent to the account's own record by the account: refused in
+    // words, where the schema below would name a field (ADR-0180).
+    const kind =
+      typeof json === "object" && json !== null && "kind" in json ? json.kind : undefined;
+    if (kind !== "wake" && SIGNAL_KINDS.some((one) => one === kind)) {
+      return c.json(errorBody("auth.forbidden", SUPERVISORS_ONLY), 403);
     }
     const parsed = restRunnerWakeSchema.safeParse(json);
     if (!parsed.success) {

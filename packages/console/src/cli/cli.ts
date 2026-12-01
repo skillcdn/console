@@ -6291,6 +6291,41 @@ const ownReset = async (args: readonly string[], io: CliIo): Promise<number> => 
   return EXIT.ok;
 };
 
+/**
+ * What an account is told that asks of itself what its supervisors do (ADR-0180): a tell, an
+ * interruption, a stop, a start, a setting, an invitation. Said before anything is sent where it
+ * names itself `me`, which no such form takes, and where the console refused it by its handle.
+ */
+const NOBODY_SUPERVISES_THEMSELVES =
+  'Nobody supervises themselves (ADR-0180): a tell, an interruption, a stop, a start, a setting and an invitation are an account\'s supervisors\', never its own, whatever its role. What you raise for yourself is a wake, console agent wake me ["<words>"], and a new conversation, console agent reset me "<why>".';
+
+/** Whether a word names the account itself where a supervisor's form wants a handle. */
+const namesItself = (word: string | undefined): boolean => word === "me" || word === "@me";
+
+/**
+ * A supervisor's act on an agent account (ADR-0084), refused as what it is. The console's
+ * refusal says that only a supervisor may, and the hint after it would say the step is an
+ * administrator's: of the account's own handle, the account is told that nobody supervises
+ * themselves, which an account that administers is not told otherwise; of another's, whose the
+ * step is. `me` is asked only on a refusal, so that the act costs no request more.
+ */
+async function supervising<T>(session: Session, handle: string, act: () => Promise<T>): Promise<T> {
+  try {
+    return await act();
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== "auth.forbidden") {
+      throw error;
+    }
+    const me = await session.client.me().catch(() => undefined);
+    if (me?.person?.handle === handle) {
+      throw failed(`auth.forbidden: ${NOBODY_SUPERVISES_THEMSELVES}`);
+    }
+    throw failed(
+      `auth.forbidden: ${error.message}\nWhat a supervisor does to an agent account is its manager's, whoever is above them in the reporting line and the administrators': hand the step to one of them.`,
+    );
+  }
+}
+
 /** The kinds of signal a supervisor sends with words: which need them, and which take them. */
 const WORDED_SIGNALS: Readonly<Record<string, { readonly needs: boolean }>> = {
   tell: { needs: true },
@@ -6338,6 +6373,9 @@ const agentSignal = async (
   const [given, words, ...rest] = positionals;
   const needs = WORDED_SIGNALS[kind]?.needs === true;
   const usage = `Say whom${needs ? " and what" : ""}: console agent ${kind} <handle> ${needs ? '"<words>"' : '["<words>"]'} [--file <path>]`;
+  if (namesItself(given)) {
+    throw misuse(NOBODY_SUPERVISES_THEMSELVES);
+  }
   if (given === undefined || rest.length > 0) {
     throw misuse(usage);
   }
@@ -6347,10 +6385,12 @@ const agentSignal = async (
   }
   const handle = handleOf(given);
   const session = await open(io, values);
-  const sent = await session.client.sendSignal(handle, {
-    kind,
-    ...(said.length === 0 ? {} : { text: said }),
-  });
+  const sent = await supervising(session, handle, () =>
+    session.client.sendSignal(handle, {
+      kind,
+      ...(said.length === 0 ? {} : { text: said }),
+    }),
+  );
   answer(io, session, sent, () => `Sent to @${handle}: ${formatSignalLine(sent)}`);
   return EXIT.ok;
 };
@@ -6364,6 +6404,9 @@ const agentSet = async (args: readonly string[], io: CliIo): Promise<number> => 
   });
   const usage =
     "Say whom and what: console agent set <handle> [--model <name|none>] [--effort <level|none>]";
+  if (namesItself(positionals[0])) {
+    throw misuse(NOBODY_SUPERVISES_THEMSELVES);
+  }
   const handle = handleOf(theOne(positionals, usage));
   const model = orNone(text(values, "model"));
   const effort = orNone(text(values, "effort"));
@@ -6371,13 +6414,15 @@ const agentSet = async (args: readonly string[], io: CliIo): Promise<number> => 
     throw misuse(usage);
   }
   const session = await open(io, values);
-  const sent = await session.client.sendSignal(handle, {
-    kind: "set",
-    set: {
-      ...(model === undefined ? {} : { model }),
-      ...(effort === undefined ? {} : { effort }),
-    },
-  });
+  const sent = await supervising(session, handle, () =>
+    session.client.sendSignal(handle, {
+      kind: "set",
+      set: {
+        ...(model === undefined ? {} : { model }),
+        ...(effort === undefined ? {} : { effort }),
+      },
+    }),
+  );
   answer(io, session, sent, () => `Sent to @${handle}: ${formatSignalLine(sent)}`);
   return EXIT.ok;
 };
@@ -6532,6 +6577,9 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
     revoke: { type: "boolean" },
     out: { type: "string" },
   });
+  if (namesItself(positionals[0])) {
+    throw misuse(NOBODY_SUPERVISES_THEMSELVES);
+  }
   const handle = handleOf(
     theOne(positionals, "Say whose: console agent invite <handle> [--out <path>] | --revoke"),
   );
@@ -6543,7 +6591,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
   }
   const session = await open(io, values);
   if (on(values, "revoke")) {
-    await session.client.revokeAgentInvitation(handle);
+    await supervising(session, handle, () => session.client.revokeAgentInvitation(handle));
     answer(
       io,
       session,
@@ -6568,7 +6616,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
       );
     }
   }
-  const made = await session.client.inviteAgent(handle);
+  const made = await supervising(session, handle, () => session.client.inviteAgent(handle));
   const until = `good until ${moment(made.invitation.expiresAt)} or until its command has signed in`;
   const guide = `${session.url}/setup/${made.code}`;
   if (file === undefined) {

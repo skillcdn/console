@@ -5007,6 +5007,71 @@ describe("configuring, as the person", () => {
     expect(mine.out()).toBe("No signal yet.\n");
   });
 
+  it("tells an account that nobody supervises themselves, before anything is sent and where the console refuses (ADR-0180)", async () => {
+    const mira = {
+      ...ME,
+      person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },
+      agent: null,
+      session: { kind: "command", name: "console as mira on mac-mini" },
+    };
+    const forbidden = {
+      status: 403,
+      body: {
+        error: {
+          code: "auth.forbidden",
+          message: "Only a supervisor of the agent account may do this.",
+        },
+      },
+    };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": { body: mira },
+      "POST /api/v1/agents/mira/signals": forbidden,
+      "POST /api/v1/agents/otis/signals": forbidden,
+      "POST /api/v1/agents/mira/invitation": forbidden,
+      "DELETE /api/v1/agents/mira/invitation": forbidden,
+    });
+    // As `me` these are no form at all: what is true, and what to type, before the console is
+    // asked, where the request would have reached the runner's own route and been answered
+    // with a field's name.
+    const before = calls.length;
+    for (const args of [
+      ["agent", "tell", "me", "Start again."],
+      ["agent", "interrupt", "me"],
+      ["agent", "stop", "me"],
+      ["agent", "restart", "@me"],
+      ["agent", "set", "me", "--effort", "low"],
+      ["agent", "invite", "me"],
+      ["agent", "invite", "me", "--revoke"],
+    ]) {
+      const own = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, own.io), args.join(" ")).toBe(EXIT.usage);
+      expect(own.err(), args.join(" ")).toContain("Nobody supervises themselves");
+      expect(own.err(), args.join(" ")).toContain("console agent wake me");
+      expect(own.err(), args.join(" ")).toContain("console agent reset me");
+    }
+    expect(calls.length).toBe(before);
+    // By its own handle the console refuses, and the command says why: not that the step is an
+    // administrator's, which an account that administers is.
+    for (const args of [
+      ["agent", "stop", "mira"],
+      ["agent", "tell", "@mira", "Go on."],
+      ["agent", "set", "mira", "--model", "opus"],
+      ["agent", "invite", "mira"],
+      ["agent", "invite", "mira", "--revoke"],
+    ]) {
+      const own = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, own.io), args.join(" ")).toBe(EXIT.failed);
+      expect(own.err(), args.join(" ")).toContain("Nobody supervises themselves");
+      expect(own.err(), args.join(" ")).not.toContain("Hand the step to them");
+    }
+    // Another's, which it does not supervise: the refusal says whose the step is.
+    const other = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "stop", "otis"], other.io)).toBe(EXIT.failed);
+    expect(other.err()).toContain("auth.forbidden: Only a supervisor of the agent account");
+    expect(other.err()).toContain("its manager's, whoever is above them");
+    expect(other.err()).not.toContain("Nobody supervises themselves");
+  });
+
   it("reads what was said where a wake from the messenger was raised, for the account itself (ADR-0163)", async () => {
     const NOW = Date.parse("2026-11-10T19:00:00.000Z");
     const at = (secondsAgo: number) => `${NOW / 1000 - secondsAgo}.000100`;

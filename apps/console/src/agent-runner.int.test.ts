@@ -939,9 +939,22 @@ describe("an agent account's runner (ADR-0085)", () => {
     const record = restSignalsSchema.parse(await (await get({ cookie: alice }, SIGNALS)).json());
     expect(record.items[0]?.number).toBe(signal.number);
     // A runner tells its own agent nothing in anyone's name: a wake alone, from the messenger alone.
+    // What a supervisor sends is refused in words (ADR-0180), as the account's own command sends
+    // it too, where a schema would name a field.
     for (const body of [
       { ...wake, kind: "tell" },
       { ...wake, kind: "reset" },
+      { kind: "stop" },
+      { kind: "tell", text: "Start again." },
+      { kind: "set", set: { effort: "low" } },
+    ]) {
+      const refused = await raise(bearer(command), body);
+      expect(refused.status, JSON.stringify(body)).toBe(403);
+      const { error } = restErrorSchema.parse(await refused.json());
+      expect(error.code).toBe("auth.forbidden");
+      expect(error.message).toContain("Nobody supervises themselves");
+    }
+    for (const body of [
       { ...wake, source: "person" },
       { ...wake, source: "board" },
       { ...wake, source: "console" },
