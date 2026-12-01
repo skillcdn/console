@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PackError, readPack, shellLine } from "@skillcdn/cli";
 import { describe, expect, it } from "vitest";
@@ -340,28 +340,81 @@ describe("the command's library of reads", () => {
     expect(importing.filter((path) => !path.startsWith("cli/"))).toEqual([]);
   });
 
+  /**
+   * What loads the library elsewhere than where a pack is read: a static import or re-export of
+   * it by any module but cli/pack.ts, a dynamic import of it by any; and cli/pack.ts itself
+   * imported or re-exported statically by any module, or dynamically from outside the command.
+   * What names their types alone loads nothing, and is left out.
+   */
+  const loadsOfTheLibrary = (
+    files: readonly { readonly path: string; readonly text: string }[],
+  ): string[] => {
+    const heavy = /^(@skillcdn\/cli|@skillcdn\/core)$/;
+    const statements =
+      /(?:^|[\n;])\s*(?:import|export)\s+(type\s+)?(?:[\w*\s{},$]+?\s+from\s+)?"([^"]+)"/g;
+    const dynamic = /(?<!typeof\s+)import\(\s*"([^"]+)"\s*\)/g;
+    const thePack = (from: string, module: string): boolean =>
+      module.startsWith(".") &&
+      posix.normalize(posix.join(posix.dirname(from), module)) === "cli/pack.js";
+    const loading: string[] = [];
+    for (const { path, text } of files) {
+      for (const [, typeOnly, module] of text.matchAll(statements)) {
+        if (typeOnly !== undefined || module === undefined) {
+          continue;
+        }
+        if ((heavy.test(module) && path !== "cli/pack.ts") || thePack(path, module)) {
+          loading.push(`${path}: ${module}`);
+        }
+      }
+      for (const [, module] of text.matchAll(dynamic)) {
+        if (module === undefined) {
+          continue;
+        }
+        if (heavy.test(module) || (thePack(path, module) && !path.startsWith("cli/"))) {
+          loading.push(`${path}: import(${module})`);
+        }
+      }
+    }
+    return loading;
+  };
+
   it("is loaded where a pack is read and by nothing else of the command (ADR-0179)", () => {
     // Importing @skillcdn/cli, or the main entry point of @skillcdn/core, loads the whole of
     // the main repository's library: a quarter of a second a report or a page of help would
     // pay for nothing. So one module imports them for what they do, cli/pack.ts; every other
     // takes their types alone, which cost nothing to load, and reaches that module by an
     // import made when a pack is read.
-    const heavy = /^(@skillcdn\/cli|@skillcdn\/core)$/;
-    const statements = /import\s+(type\s+)?(?:[\w*\s{},$]+?)\s+from\s+"([^"]+)"/g;
-    const loading: string[] = [];
-    for (const { path, text } of sources()) {
-      for (const [, typeOnly, module] of text.matchAll(statements)) {
-        if (typeOnly !== undefined || module === undefined) {
-          continue;
-        }
-        const ofTheLibrary = heavy.test(module) && path !== "cli/pack.ts";
-        const ofThePack = path.startsWith("cli/") && module === "./pack.js";
-        if (ofTheLibrary || ofThePack) {
-          loading.push(`${path}: ${module}`);
-        }
-      }
-    }
-    expect(loading).toEqual([]);
+    expect(loadsOfTheLibrary(sources())).toEqual([]);
+    // The reading holds what would load it all the same: a re-export, a dynamic import of the
+    // library, a module of the pages or of the runner reaching the command's module, statically
+    // or not; and leaves the command's own reads, which are made where a pack is read.
+    expect(
+      loadsOfTheLibrary([
+        { path: "cli/other.ts", text: 'export { readPack } from "@skillcdn/cli";' },
+        { path: "components/page.tsx", text: 'const core = await import("@skillcdn/core");' },
+        { path: "runner/runner.ts", text: 'import {\n  commandLine,\n} from "../cli/pack.js";' },
+        { path: "runner/late.ts", text: 'const reads = await import("../cli/pack.js");' },
+        { path: "cli/main.ts", text: 'export * from "./pack.js";' },
+        { path: "cli/side.ts", text: 'import "@skillcdn/cli";' },
+        {
+          path: "cli/fine.ts",
+          text: 'import type { Pack } from "@skillcdn/cli";\nexport type { PackOwner } from "./pack.js";\nconst reads = await import("./pack.js");\ntype Reads = typeof import("@skillcdn/cli");',
+        },
+      ]),
+    ).toEqual([
+      "cli/other.ts: @skillcdn/cli",
+      "components/page.tsx: import(@skillcdn/core)",
+      "runner/runner.ts: ../cli/pack.js",
+      "runner/late.ts: import(../cli/pack.js)",
+      "cli/main.ts: ./pack.js",
+      "cli/side.ts: @skillcdn/cli",
+    ]);
+    // The command's own reads are there to be seen, or the reading reads nothing.
+    expect(
+      sources().some(
+        ({ path, text }) => path === "cli/cli.ts" && text.includes('import("./pack.js")'),
+      ),
+    ).toBe(true);
     // The narrow entry points load only what they need (SkillCDN 0.6.4), and are what the
     // schemas every command parses with are made of.
     const schemas = sources().find(({ path }) => path === "schemas.ts")?.text ?? "";
