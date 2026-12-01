@@ -101,7 +101,7 @@ describe("the onboarding task of an agent account", () => {
     const asking = (body: string) =>
       body.slice(body.indexOf("## What you ask for"), body.indexOf("## When you are done"));
     const rule =
-      'Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. Say the exact values, what to hand back and how, and offer "Done" and "Not now": `console ask "<question>" --option "Done" --option "Not now"`. A secret that is handed back is seeded where only you read it, by whoever has it: `console agent secret mira <name>`. Go on with the rest meanwhile: the answer wakes you.';
+      'Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. Say the exact values, what to hand back and how, and offer "Done" and "Not now": `console ask "<question>" --option "Done" --option "Not now"`. A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console\'s own and then `/agents/mira/settings`, with the name to put it in under. Go on with the rest meanwhile: the answer wakes you.';
     // Where the services may leave the account without something, the rule and then the list.
     const full = asking(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body);
     expect(full.startsWith(`## What you ask for\n\n${rule}\n\n- **The account`)).toBe(true);
@@ -138,7 +138,10 @@ describe("the onboarding task of an agent account", () => {
     // to say: the task says neither (ADR-0094).
     expect(body).not.toMatch(/only a person|a person makes|terms/i);
     expect(asked).toContain('`console ask "<question>" --option "Done" --option "Not now"`');
-    expect(asked).toContain("`console agent secret mira <name>`");
+    // A person is given a page's address, and no command to run (ADR-0184).
+    expect(asked).toContain("on your page of the console");
+    expect(asked).toContain("`/agents/mira/settings`");
+    expect(asked).not.toContain("console agent secret");
     expect(asked).toContain("of your manager where you do not know who");
     expect(asked.split("\n").filter((line) => line.startsWith("- **"))).toEqual([
       expect.stringContaining(

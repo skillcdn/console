@@ -1981,7 +1981,7 @@ export const ko: Messages = {
         offerTitle: "시크릿 제안",
         offerAria: "시크릿 제안",
         intro: (name: string, days: number) =>
-          `${name}에게 알려지며, 받을지 말지는 계정이 직접 정합니다. 값은 여기에 한 번 입력하면 누구에게도 보이지 않으며, 받지 않은 제안은 ${days}일 뒤 사라집니다.`,
+          `${name}에게 알려지며, 받을지 말지는 계정이 직접 정합니다. 값은 여기에 한 번 입력하거나 파일의 내용으로 넣으며, 누구에게도 보이지 않습니다. 받지 않은 제안은 ${days}일 뒤 사라집니다.`,
         waits: (name: string) =>
           `받을지 말지는 ${name} 계정이 직접 정합니다. 값은 보이지 않습니다.`,
         own: "명령으로 받거나 받지 않습니다: console secrets --offered",
@@ -1993,6 +1993,15 @@ export const ko: Messages = {
         someone: "지금은 없는 사람",
         takenAs: (name: string) => `받은 이름: ${name}`,
         state: { waiting: "대기 중", taken: "받음", left: "받지 않음", lapsed: "기한 지남" },
+      },
+      secretFile: {
+        choose: "파일 선택",
+        remove: (name) => `${name} 빼기`,
+        expiresOn: "만료일",
+        tooLarge: (most) => `파일 내용이 너무 깁니다. 시크릿 값은 ${most}까지입니다.`,
+        notText: "텍스트 파일이 아닙니다. 시크릿 값은 .env 파일처럼 텍스트여야 합니다.",
+        empty: "빈 파일입니다.",
+        unread: "파일을 읽지 못했습니다. 다시 선택해 주세요.",
       },
       notSupervised: {
         title: "감독자만 볼 수 있습니다",
@@ -2224,7 +2233,7 @@ export const ko: Messages = {
         secrets: {
           title: "시크릿",
           intro:
-            "이름으로만 보입니다. 값은 여기에 한 번 입력하면 다시 보이지 않으며, 계정만 값을 읽습니다.",
+            "이름으로만 보입니다. 값은 여기에 한 번 입력하거나 파일의 내용으로 넣으며, 다시 보이지 않습니다. 계정만 값을 읽습니다.",
           empty: "아직 보관된 시크릿이 없습니다.",
           seedAria: "시크릿 넣기",
           seeded: "감독자가 넣음",

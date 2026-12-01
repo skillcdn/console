@@ -1,0 +1,37 @@
+# ADR-0184: What a person must do has a page, which guidance names, and a secret is put in there from a file too
+
+- Status: Accepted
+- Date: 2026-12-01
+- Adds to [ADR-0087](0087-an-agent-account-keeps-its-secrets-in-a-store-of-its-own-that-only-it-reads.md) and to [ADR-0169](0169-a-member-offers-an-agent-account-a-secret-and-the-account-takes-it-or-leaves-it.md), point 9: on the pages a secret's value is also the text of a file a person chose, with the day it ends on, as the command takes both.
+- Adds to [ADR-0152](0152-an-agent-does-everything-it-can-itself-and-asks-for-help-only-with-what-it-cannot-do.md): what an agent asks a person to do, it asks by a page's address.
+- Amends [ADR-0088](0088-an-agent-account-has-a-desk-and-is-set-up-from-an-invitation-by-signing-in-as-itself.md), point 6: where a secret that comes of a decision is put in is said by the page's address, and no longer by `console agent secret <handle> <name>`.
+
+## Context
+
+Many of the people who use a console are no developers. They have no terminal at hand, and where they are handed a command the first thing they meet is its install. Yet wherever an agent told a person what to do themselves, it handed them a command, because that is what it had read: the skill `running-an-agent` said that a supervisor seeds a secret "from their own machine (`console agent secret`)", and an account's onboarding task, the setup guide and the guide of a git host's service account said the same. An agent account that needed a file of keys from its supervisor asked for it with a command line; the supervisor ran it in a folder bound to another console, was answered `agent.not_found`, and had to learn `--url` to hand a file over.
+
+The page was there all along. A supervisor has seeded a secret under Settings on the account's page since the store was built, and a member who supervises the account not offers one on that page ([ADR-0169](0169-a-member-offers-an-agent-account-a-secret-and-the-account-takes-it-or-leaves-it.md)). Nothing said so where an agent reads what to tell a person. And the page took less than the command: a value was one line typed into a field, so a `.env` of several lines went in with `--file` alone, and the day a value ends on with `--expires` alone.
+
+## Decision
+
+1. **What a person must do in the console has a page, and what tells a person to do it names the page.** The command is the way of developers, of automation and of agents; a person's own agent that runs the command for them is one of those, and is told commands as before. Where a skill, a task the console writes, a guide or a page's own words say what a person does themselves, they name the page, by its address where they can, and at the most the command after it, as the way of whoever sits at a terminal. An agent that asks a person for something gives them the address whole, and no command to run.
+2. **A new feature keeps to it.** An act that only a person may do, because an agent must not do it for them or see it pass, a secret put in, an approval, a consent, ships with its page, or is not asked of a person yet. An act an agent does for its person needs none.
+3. **A secret is put in at one address**, `/agents/<handle>/settings`: a supervisor seeds it there, under Secrets, as before. Whoever opens that address and supervises the account not is shown, under the line that says whose the view is, the way to offer one ([ADR-0169](0169-a-member-offers-an-agent-account-a-secret-and-the-account-takes-it-or-leaves-it.md)), which stands on the account's plate too. So an agent hands one address to whoever has the secret, and need not know how they stand to it.
+4. **On the page a value is typed unseen, or is the text of a file the person chose there**, for a secret seeded and for one offered. A file comes to the value `--file` makes of it: its text whole, but for the one newline a file ends with, which one function says for the command and the pages. The file is read in the browser and never sent as one: what reaches the console is the value, by the route there was, sealed as it was, under the bound there was, 8,192 bytes of UTF-8. What is no value is refused on the page with a sentence that says which: bytes that are no text, in UTF-8 or, where the file begins with its mark, in UTF-16, and a text with a control character in it; a file with nothing in it; a text past the bound. A file past twice the bound is refused by its size, unread. A chosen file stands in the field's place by its name and its size, with the way to take it out, and nothing of its text is drawn.
+5. **The day a value ends on is said on the page too**, beside the file's choice, as `--expires` says it: a token made for a time is put in with its day by whoever made it.
+6. **From the parts there are.** The choice of a file is the `files` part, as a tell and a decision choose one, and the day a field of the `form` part. A page's class places them and no part was added.
+
+## Consequences
+
+- **What an agent tells a person.** The onboarding task of an account says where a secret handed back is put in by the page's address, and so do the setup guide's sign-in and the guide of a git host's service account, whose token goes in with its day; the skill `running-an-agent` says the page first and the command as the terminal's way, and its page for a manager names the page's controls before the commands. `skills/planning-the-board` says a plugin's settings page before the prompt. None of it is a text every session reads ([ADR-0174](0174-what-an-agent-account-reads-in-every-session-is-held-within-a-bound.md)).
+- **The form a supervisor seeds with holds a name to the store's rule**, as the form of an offer does: lowercase as it is typed, within its length, and nothing is sent that the console would refuse by its name.
+- **A view of an account's page that is not a member's to open** was a line that says so; under Settings it now has the way to offer a secret under that line. The other views are as they were.
+- **A value still crosses the person's browser**, as one typed there does, and is held by the page until it is sent or the file taken out. It is in no address, no storage of the browser and no log.
+- **What a person does that still has no page**, each a task of its own where it is wanted: recording for an account, as its supervisor, what it is called at a service elsewhere (`console agent <handle> --account`), which the page lists and the account records itself; reading the record of who set and read which secret; and the machine's own, the line pasted into a session there, which is a terminal's by its nature and has its guide at `/setup/<code>`.
+- **Not seen:** a file chosen on a phone; a file of an encoding other than UTF-8 and UTF-16, which is refused as no text.
+- **Rejected:**
+  - the file sent to the console as a file: a secret would lie where files are kept, bounded and logged as they are, and the store takes a value;
+  - a box of several lines to paste into: what is pasted stands in the clear while it is there, and a field that shows dots takes no second line;
+  - a part of its own for a secret's file: the `files` part does it;
+  - a sentence in the desk's `AGENTS.md` or in a session's first words: what an agent tells a person is read when it asks, in the task and the skill, and those texts are at their bounds;
+  - the command taken out of the guidance: whoever has a terminal uses it, and an agent working for its person does.

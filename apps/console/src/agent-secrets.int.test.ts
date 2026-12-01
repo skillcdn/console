@@ -60,7 +60,7 @@ beforeAll(async () => {
   h = createHarness(testDatabase, {
     providers: [createFixtureProvider("gh")],
     admins: ["alice"],
-    listed: ["alice", "bob"],
+    listed: ["alice", "bob", "dana", "eli", "gus"],
   });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
@@ -294,5 +294,89 @@ describe("an agent account's secret store (ADR-0087)", () => {
     expect(
       restAgentSecretValueSchema.parse(await (await get(bearer(command), own("a"))).json()).value,
     ).toBe("of a");
+  });
+
+  it("is seeded by each of its supervisors and by nobody else, a file's text kept whole with the day it ends on (ADR-0184)", async () => {
+    const idOf = async (cookie: string) =>
+      restMeSchema.parse(await (await get({ cookie }, REST_ROUTES.me)).json()).person?.id ?? "";
+    const reportsTo = (who: string, manager: string) =>
+      send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${who}`, { managerId: manager });
+    // Bob is Mira's manager, and Dana is Bob's. Juno, an agent account, reports to Mira, and Eli
+    // to Juno; Gus stands nowhere in the line.
+    const dana = await h.signIn("dana");
+    const eli = await h.signIn("eli");
+    const gus = await h.signIn("gus");
+    const danaId = await idOf(dana);
+    expect((await reportsTo(bobId, danaId)).status).toBe(200);
+    const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+      host: "gh",
+      login: "acme-juno",
+      handle: "juno",
+      name: "Juno",
+      project: "ops",
+      managerId: miraId,
+    });
+    const junoId = restAgentSchema.parse(await made.json()).person.id;
+    const juno = await h.signIn("acme-juno");
+    expect((await reportsTo(await idOf(eli), junoId)).status).toBe(200);
+
+    // What the page sends of a file a person chose: its text whole, every line of it and what
+    // stands between them, with the day the value ends on.
+    const env = ["API_URL=https://example.test", "API_KEY=not-a-real-key", "", "# kept as it is"]
+      .join("\n")
+      .concat("\twith a tab");
+    const seeds = async (cookie: string, name: string) => {
+      const seeded = await send(fromPages(cookie), "PUT", theirs(name), {
+        value: env,
+        expiresOn: "2027-06-30",
+      });
+      const body = await seeded.text();
+      // Never the value back, to whoever seeded it or was refused.
+      expect(body, name).not.toContain("not-a-real-key");
+      return { status: seeded.status, body };
+    };
+    // The manager, the manager's manager, and an administrator outside the line.
+    for (const [who, cookie] of [
+      ["bob", bob],
+      ["dana", dana],
+      ["alice", alice],
+    ] as const) {
+      const seeded = await seeds(cookie, `env.${who}`);
+      expect(seeded.status, who).toBe(200);
+      expect(restAgentSecretSchema.parse(JSON.parse(seeded.body)), who).toMatchObject({
+        name: `env.${who}`,
+        seeded: true,
+        expiresOn: "2027-06-30",
+      });
+      expect(
+        restAgentSecretValueSchema.parse(
+          await (await get(bearer(command), own(`env.${who}`))).json(),
+        ),
+        who,
+      ).toMatchObject({ value: env, seeded: true, expiresOn: "2027-06-30" });
+    }
+    // An administrator who stands in the line seeds as one outside it does.
+    expect((await reportsTo(danaId, await idOf(alice))).status).toBe(200);
+    expect((await seeds(alice, "env.inline")).status).toBe(200);
+    // Whoever supervises it not is refused, and nothing is kept: a member outside the line, its
+    // own report, its report's report, and the account itself by its supervisors' route.
+    for (const [who, cookie] of [
+      ["gus", gus],
+      ["juno", juno],
+      ["eli", eli],
+      ["mira", mira],
+    ] as const) {
+      const refused = await seeds(cookie, `not.${who}`);
+      expect(refused.status, who).toBe(403);
+      expect(restErrorSchema.parse(JSON.parse(refused.body)).error.code, who).toBe(
+        "auth.forbidden",
+      );
+    }
+    const kept = restAgentSecretsSchema.parse(await (await get({ cookie: bob }, theirs())).json());
+    expect(kept.items.filter((item) => item.name.startsWith("not."))).toEqual([]);
+    // A change on a browser's session comes from the console's own pages, a supervisor's too.
+    expect(
+      (await send({ cookie: bob }, "PUT", theirs("env.elsewhere"), { value: env })).status,
+    ).toBe(403);
   });
 });

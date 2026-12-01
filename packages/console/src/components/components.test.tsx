@@ -48,6 +48,8 @@ import {
   NO_WHOLE,
   ownResetWaiting,
   pastedName,
+  SecretFileProblemLine,
+  SecretValueInput,
   SignalComposer,
   saidLine,
   sameLine,
@@ -4206,6 +4208,89 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain('type="password"');
     expect(seen).toContain("only the account reads it back");
     expect(seen.match(/>Remove</g)).toHaveLength(2);
+    // A name is held to what the console takes, as the form of an offer holds it.
+    expect(seen).toContain('maxLength="64"');
+    // With no name and no value, there is nothing to seed yet.
+    expect(seen).toContain(
+      '<button disabled="" type="submit" class="sc-button sc-button-secondary">Seed</button>',
+    );
+  });
+
+  it("takes a secret's value from a file a person chose, and says the day it ends on (ADR-0184)", () => {
+    const nothing = () => undefined;
+    const seed = <AgentSecretList secrets={[]} onSeed={nothing} onRemove={nothing} />;
+    const offer = <AgentSecretOfferForm account="Mira" onOffer={nothing} />;
+    for (const form of [seed, offer]) {
+      const seen = renderToStaticMarkup(form);
+      // The way to choose a file is the part every form chooses one with, and one file at a time.
+      expect(seen).toContain(
+        '<label class="sc-button sc-button-ghost sc-button-sm sc-file-choice">Choose a file<input class="sc-file-input" type="file"/></label>',
+      );
+      expect(seen).not.toContain("multiple");
+      expect(seen).toContain(
+        '<label class="sc-field sc-field-inline"><span class="sc-field-label">Ends on</span><input class="sc-input" type="date" value=""/></label>',
+      );
+      expect(seen).toContain("or taken from a file&#x27;s text");
+      const korean = renderToStaticMarkup(
+        <LanguageContext.Provider value={KOREAN}>{form}</LanguageContext.Provider>,
+      );
+      expect(korean).toContain(">파일 선택<input");
+      expect(korean).toContain(">만료일</span>");
+      expect(korean).toContain("파일의 내용으로 넣으며");
+    }
+    // A chosen file stands in the field's place by its name and its size, with the way to take
+    // it out, and nothing of its text. Its name is text a person brought: drawn as text.
+    const chosen = renderToStaticMarkup(
+      <SecretValueInput
+        label="Value"
+        typed=""
+        chosen={{ name: '<img src=x onerror="alert(1)">.env', bytes: 1536 }}
+        onType={nothing}
+        onClear={nothing}
+      />,
+    );
+    expect(chosen).toContain('<ul class="sc-chosen-files" aria-label="Value">');
+    expect(chosen).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;.env");
+    expect(chosen).not.toContain("<img");
+    expect(chosen).toContain(">1.5 KB</span>");
+    expect(chosen).toContain(
+      'aria-label="Take &lt;img src=x onerror=&quot;alert(1)&quot;&gt;.env out"',
+    );
+    expect(chosen).not.toContain('type="password"');
+    // Typed, it is a field that shows dots and that no browser fills in.
+    const typed = renderToStaticMarkup(
+      <SecretValueInput
+        label="Value"
+        typed="x"
+        chosen={undefined}
+        onType={nothing}
+        onClear={nothing}
+      />,
+    );
+    expect(typed).toContain('type="password"');
+    expect(typed).toContain('autoComplete="new-password"');
+    // A file that is no value is refused in a sentence, in the person's language.
+    const said = (problem: "too_large" | "not_text" | "empty" | "unread", korean = false) =>
+      renderToStaticMarkup(
+        korean ? (
+          <LanguageContext.Provider value={KOREAN}>
+            <SecretFileProblemLine problem={problem} />
+          </LanguageContext.Provider>
+        ) : (
+          <SecretFileProblemLine problem={problem} />
+        ),
+      );
+    expect(said("too_large")).toBe(
+      '<p class="sc-form-error" role="alert">The file&#x27;s text is longer than a secret&#x27;s value may be: 8.0 KB at the most.</p>',
+    );
+    expect(said("not_text")).toContain("The file is no text.");
+    expect(said("empty")).toContain("The file holds nothing.");
+    expect(said("unread")).toContain("could not be read here");
+    expect(said("too_large", true)).toContain("시크릿 값은 8.0 KB까지입니다.");
+    expect(said("not_text", true)).toContain("텍스트 파일이 아닙니다.");
+    expect(said("empty", true)).toContain("빈 파일입니다.");
+    expect(said("unread", true)).toContain("파일을 읽지 못했습니다.");
+    expect(renderToStaticMarkup(<SecretFileProblemLine problem={undefined} />)).toBe("");
   });
 
   it("lists the secrets offered to an account by name, with who offers each and how it stands (ADR-0169)", () => {
@@ -4270,7 +4355,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain(">What it is for</span>");
     expect(seen).toContain('maxLength="200"');
     expect(seen).toContain(
-      "Mira is told, and takes it or leaves it. The value is typed here once and shown to nobody; an offer not taken is gone after 7 days.",
+      "Mira is told, and takes it or leaves it. The value is typed here once, or taken from a file&#x27;s text, and shown to nobody; an offer not taken is gone after 7 days.",
     );
     // With no name and no value, there is nothing to offer yet.
     expect(seen).toContain(

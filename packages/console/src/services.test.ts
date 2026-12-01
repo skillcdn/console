@@ -193,11 +193,15 @@ describe("what a kind of service says of itself", () => {
     const machine = describeService("git", service, ACME);
     expect(machine.guide[0]).toContain("makes a service account for the agent, `acme-mira`");
     expect(machine.guide[0]).toContain("signs in at no page and takes no seat");
-    expect(machine.guide[1]).toContain("console agent secret mira git.token --expires <day>");
+    // A person is told the page, and no command to run (ADR-0184).
+    expect(machine.guide[1]).toContain(
+      "on the agent's page of the console under Settings (/agents/mira/settings): as the secret git.token, with the day it ends.",
+    );
+    expect(machine.guide.join(" ")).not.toContain("console agent secret");
     expect(machine.asks).toEqual([
       {
         title: "Make a service account for mira at GitLab",
-        body: "In the settings of the group `acme/platform`, under Service accounts, add one named `acme-mira`, give it the role its work needs in the group and no more, and make it a token that reads and writes repositories. Seed the token where only the agent reads it, with the day it ends: console agent secret mira git.token --expires <day>.",
+        body: "In the settings of the group `acme/platform`, under Service accounts, add one named `acme-mira`, give it the role its work needs in the group and no more, and make it a token that reads and writes repositories. Put the token in where only the agent reads it, on the agent's page of the console under Settings (/agents/mira/settings): as the secret git.token, with the day it ends.",
       },
     ]);
     const held = machine.onboarding.map((item) => item.body).join("\n");

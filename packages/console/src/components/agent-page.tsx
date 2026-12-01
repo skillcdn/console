@@ -14,8 +14,10 @@ import {
   type AgentState,
   type FileUpload,
   isSecretName,
+  MAX_AGENT_SECRET_BYTES,
   MAX_AGENT_SECRET_NAME_LENGTH,
   MAX_FILE_BYTES,
+  MAX_SECRET_FILE_BYTES,
   MAX_SECRET_OFFER_NOTE_LENGTH,
   MAX_SIGNAL_ATTACHMENTS,
   MAX_SIGNAL_LENGTH,
@@ -29,6 +31,8 @@ import {
   type RestSignal,
   type RestTranscriptEvent,
   SECRET_OFFER_DAYS,
+  type SecretFileRefusal,
+  secretOfFile,
   usageNear,
   usageSaidTogether,
   usedHundredths,
@@ -2669,6 +2673,214 @@ export function AgentSecretOfferList(props: AgentSecretOfferListProps) {
   );
 }
 
+/** A file chosen as a secret's value: what it is called and how large it is, to show, and its text, to send. */
+interface ChosenSecret {
+  readonly name: string;
+  readonly bytes: number;
+  readonly value: string;
+}
+
+/** Why a file a person chose stands for no value: what the file is, or that it could not be read here. */
+type SecretFileProblem = SecretFileRefusal | "unread";
+
+/**
+ * The value of a secret on a form of the page (ADR-0184): typed unseen, or the text of a file
+ * the person chose, a `.env` of several lines among them, as the command takes one with
+ * `--file`. The file is read here, as bytes, and what it comes to is held until the form is sent
+ * or the file taken out; one that is no value, too large, no text or empty, is refused with why
+ * and nothing of it is kept. What was typed and what a file holds are never both the value.
+ */
+function useSecretValue() {
+  const [typed, setTyped] = useState("");
+  const [chosen, setChosen] = useState<ChosenSecret>();
+  const [problem, setProblem] = useState<SecretFileProblem>();
+  /** The file asked for last: one chosen after another is the one that stands, whichever is read first. */
+  const asked = useRef(0);
+  const refuse = (why: SecretFileProblem) => {
+    setChosen(undefined);
+    setProblem(why);
+  };
+  const choose = (file: File | undefined) => {
+    if (file === undefined) {
+      return;
+    }
+    asked.current += 1;
+    const mine = asked.current;
+    setProblem(undefined);
+    // A file past what a value may ever be is refused by its size, unread.
+    if (file.size > MAX_SECRET_FILE_BYTES) {
+      refuse("too_large");
+      return;
+    }
+    if (typeof FileReader === "undefined") {
+      refuse("unread");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (mine !== asked.current) {
+        return;
+      }
+      const read = reader.result;
+      if (!(read instanceof ArrayBuffer)) {
+        refuse("unread");
+        return;
+      }
+      const found = secretOfFile(new Uint8Array(read));
+      if ("refused" in found) {
+        refuse(found.refused);
+        return;
+      }
+      setTyped("");
+      setChosen({ name: file.name, bytes: file.size, value: found.value });
+    };
+    reader.onerror = () => {
+      if (mine === asked.current) {
+        refuse("unread");
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+  return {
+    /** The value as it would be sent: the file's text where one is chosen, else what was typed. */
+    value: chosen?.value ?? typed,
+    typed,
+    chosen,
+    problem,
+    type: (value: string) => {
+      setTyped(value);
+      setProblem(undefined);
+    },
+    choose,
+    /** Takes the file out, or empties the form once it was sent. */
+    clear: () => {
+      asked.current += 1;
+      setTyped("");
+      setChosen(undefined);
+      setProblem(undefined);
+    },
+  };
+}
+
+export interface SecretValueInputProps {
+  /** What the field is called, for whoever does not see it. */
+  readonly label: string;
+  readonly placeholder?: string | undefined;
+  /** What was typed, shown as dots. */
+  readonly typed: string;
+  /** The file chosen in the place of what is typed: its name and how large it is, and never its text. */
+  readonly chosen: { readonly name: string; readonly bytes: number } | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onType: (value: string) => void;
+  /** Takes the chosen file out, and the field is typed into again. */
+  readonly onClear: () => void;
+}
+
+/**
+ * Where a secret's value stands on a form: a field typed unseen, or, once a file was chosen,
+ * the file by its name with the way to take it out. A file's name is text a person brought, and
+ * is drawn as text.
+ */
+export function SecretValueInput(props: SecretValueInputProps) {
+  const words = useWords().agents.page.secretFile;
+  const { chosen } = props;
+  if (chosen === undefined) {
+    return (
+      <input
+        className="sc-input"
+        type="password"
+        aria-label={props.label}
+        placeholder={props.placeholder}
+        value={props.typed}
+        autoComplete="new-password"
+        disabled={props.disabled}
+        onChange={(event) => props.onType(event.target.value)}
+      />
+    );
+  }
+  return (
+    <ul className="sc-chosen-files" aria-label={props.label}>
+      <li className="sc-chosen-file sc-agent-secret-file">
+        <span className="sc-agent-secret-file-name">{chosen.name}</span>{" "}
+        <span className="sc-muted">{formatBytes(chosen.bytes)}</span>{" "}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={words.remove(chosen.name)}
+          disabled={props.disabled}
+          onClick={props.onClear}
+        >
+          ×
+        </Button>
+      </li>
+    </ul>
+  );
+}
+
+export interface SecretValueMoreProps {
+  readonly disabled?: boolean | undefined;
+  /** Called with the file a person chose as the value. */
+  readonly onChoose: (file: File | undefined) => void;
+  /** The day the value ends on, as a date field gives one, or nothing. */
+  readonly expiresOn: string;
+  readonly onExpiresOn: (day: string) => void;
+}
+
+/**
+ * Under a secret's fields, what the command says with flags (ADR-0184): the way to choose a
+ * file as the value (`--file`), and the day the value ends on (`--expires`), which a token made
+ * for a time has and most secrets have not.
+ */
+export function SecretValueMore(props: SecretValueMoreProps) {
+  const words = useWords().agents.page.secretFile;
+  return (
+    <div className="sc-agent-secret-more">
+      <label className="sc-button sc-button-ghost sc-button-sm sc-file-choice">
+        {words.choose}
+        <input
+          className="sc-file-input"
+          type="file"
+          disabled={props.disabled}
+          onChange={(event) => {
+            props.onChoose(event.target.files?.[0]);
+            // The box is emptied, so that a file taken out can be chosen again.
+            event.target.value = "";
+          }}
+        />
+      </label>
+      <label className="sc-field sc-field-inline">
+        <span className="sc-field-label">{words.expiresOn}</span>
+        <input
+          className="sc-input"
+          type="date"
+          value={props.expiresOn}
+          disabled={props.disabled}
+          onChange={(event) => props.onExpiresOn(event.target.value)}
+        />
+      </label>
+    </div>
+  );
+}
+
+/** Why a chosen file stands for no value, as a line under the form. Nothing of the file but that. */
+export function SecretFileProblemLine(props: { readonly problem: SecretFileProblem | undefined }) {
+  const words = useWords().agents.page.secretFile;
+  if (props.problem === undefined) {
+    return null;
+  }
+  return (
+    <p className="sc-form-error" role="alert">
+      {props.problem === "too_large"
+        ? words.tooLarge(formatBytes(MAX_AGENT_SECRET_BYTES))
+        : props.problem === "not_text"
+          ? words.notText
+          : props.problem === "empty"
+            ? words.empty
+            : words.unread}
+    </p>
+  );
+}
+
 export interface AgentSecretOfferFormProps {
   /** What the account is called, for the line that says what becomes of an offer. */
   readonly account: string;
@@ -2678,17 +2890,24 @@ export interface AgentSecretOfferFormProps {
     readonly name: string;
     readonly value: string;
     readonly note: string | undefined;
+    /** The day the value ends on, where one was said. */
+    readonly expiresOn: string | undefined;
   }) => void;
 }
 
-/** The way a member offers an agent account a secret (ADR-0169): its name, its value, typed unseen, and what it is for. */
+/**
+ * The way a member offers an agent account a secret (ADR-0169): its name, its value, typed
+ * unseen or the text of a file chosen here (ADR-0184), the day it ends on where it has one, and
+ * what it is for.
+ */
 export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
   const words = useWords().agents.page.offers;
   const [name, setName] = useState("");
-  const [value, setValue] = useState("");
+  const secret = useSecretValue();
+  const [expiresOn, setExpiresOn] = useState("");
   const [note, setNote] = useState("");
   const busy = props.busy === true;
-  const ready = isSecretName(name.trim()) && value.length > 0;
+  const ready = isSecretName(name.trim()) && secret.value.length > 0;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready || busy) {
@@ -2696,13 +2915,18 @@ export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
     }
     props.onOffer({
       name: name.trim(),
-      value,
+      value: secret.value,
       note: note.trim().length === 0 ? undefined : note.trim(),
+      expiresOn: expiresOn === "" ? undefined : expiresOn,
     });
     setName("");
-    setValue("");
+    secret.clear();
+    setExpiresOn("");
     setNote("");
   };
+  // A field is its label's while it is typed into; a chosen file has a button of its own, which
+  // a label would press.
+  const ValueField = secret.chosen === undefined ? "label" : "div";
   return (
     <form className="sc-form" aria-label={words.offerAria} onSubmit={submit}>
       <div className="sc-field-row">
@@ -2719,17 +2943,25 @@ export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
             onChange={(event) => setName(event.target.value.toLowerCase())}
           />
         </label>
-        <label className="sc-field">
+        <ValueField className="sc-field">
           <span className="sc-field-label">{words.value}</span>
-          <input
-            className="sc-input"
-            type="password"
-            value={value}
-            autoComplete="new-password"
-            onChange={(event) => setValue(event.target.value)}
+          <SecretValueInput
+            label={words.value}
+            typed={secret.typed}
+            chosen={secret.chosen}
+            disabled={busy}
+            onType={secret.type}
+            onClear={secret.clear}
           />
-        </label>
+        </ValueField>
       </div>
+      <SecretValueMore
+        disabled={busy}
+        onChoose={secret.choose}
+        expiresOn={expiresOn}
+        onExpiresOn={setExpiresOn}
+      />
+      <SecretFileProblemLine problem={secret.problem} />
       <label className="sc-field">
         <span className="sc-field-label">{words.note}</span>
         <input
@@ -2753,25 +2985,39 @@ export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
 export interface AgentSecretListProps {
   readonly secrets: readonly RestAgentSecret[];
   readonly busy?: boolean | undefined;
-  /** Seeds a secret, write-only: only the account reads the value back. */
-  readonly onSeed: (name: string, value: string) => void;
+  /**
+   * Seeds a secret, write-only: only the account reads the value back. With the day the value
+   * ends on, where one was said.
+   */
+  readonly onSeed: (name: string, value: string, expiresOn?: string) => void;
   readonly onRemove: (name: string) => void;
 }
 
-/** The names of an agent account's secrets, and the way a supervisor seeds one or removes one. Never a value. */
+/**
+ * The names of an agent account's secrets, and the way a supervisor seeds one or removes one:
+ * the value typed unseen, or the text of a file chosen here, as the command takes one with
+ * `--file` (ADR-0184). Never a value.
+ */
 export function AgentSecretList(props: AgentSecretListProps) {
   const words = useWords().agents.page.settings.secrets;
   const [name, setName] = useState("");
-  const [value, setValue] = useState("");
+  const secret = useSecretValue();
+  const [expiresOn, setExpiresOn] = useState("");
   const busy = props.busy === true;
+  const ready = isSecretName(name.trim()) && secret.value.length > 0;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (name.trim().length === 0 || value.length === 0 || busy) {
+    if (!ready || busy) {
       return;
     }
-    props.onSeed(name.trim(), value);
+    if (expiresOn === "") {
+      props.onSeed(name.trim(), secret.value);
+    } else {
+      props.onSeed(name.trim(), secret.value, expiresOn);
+    }
     setName("");
-    setValue("");
+    secret.clear();
+    setExpiresOn("");
   };
   return (
     <div>
@@ -2805,22 +3051,32 @@ export function AgentSecretList(props: AgentSecretListProps) {
           aria-label={words.name}
           placeholder={words.namePlaceholder}
           value={name}
+          maxLength={MAX_AGENT_SECRET_NAME_LENGTH}
           autoComplete="off"
-          onChange={(event) => setName(event.target.value)}
+          spellCheck={false}
+          aria-invalid={name.trim() !== "" && !isSecretName(name.trim())}
+          onChange={(event) => setName(event.target.value.toLowerCase())}
         />
-        <input
-          className="sc-input"
-          type="password"
-          aria-label={words.value}
+        <SecretValueInput
+          label={words.value}
           placeholder={words.value}
-          value={value}
-          autoComplete="new-password"
-          onChange={(event) => setValue(event.target.value)}
+          typed={secret.typed}
+          chosen={secret.chosen}
+          disabled={busy}
+          onType={secret.type}
+          onClear={secret.clear}
         />
-        <Button type="submit" disabled={busy || name.trim().length === 0 || value.length === 0}>
+        <Button type="submit" disabled={busy || !ready}>
           {words.seed}
         </Button>
+        <SecretValueMore
+          disabled={busy}
+          onChoose={secret.choose}
+          expiresOn={expiresOn}
+          onExpiresOn={setExpiresOn}
+        />
       </form>
+      <SecretFileProblemLine problem={secret.problem} />
       <p className="sc-field-hint">{words.intro}</p>
     </div>
   );

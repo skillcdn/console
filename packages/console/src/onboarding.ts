@@ -1,3 +1,4 @@
+import { agentHref } from "./router.js";
 import type { RestWorkspace } from "./schemas.js";
 import { BROWSER_OF_AN_AGENT, guideServicesOf } from "./setup-guide.js";
 
@@ -68,7 +69,7 @@ export function onboardingOf(input: OnboardingInput): {
     "",
     "## What you ask for",
     "",
-    `Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. Say the exact values, what to hand back and how, and offer "Done" and "Not now": \`console ask "<question>" --option "Done" --option "Not now"\`. A secret that is handed back is seeded where only you read it, by whoever has it: \`console agent secret ${handle} <name>\`. Go on with the rest meanwhile: the answer wakes you.`,
+    `Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who. Say the exact values, what to hand back and how, and offer "Done" and "Not now": \`console ask "<question>" --option "Done" --option "Not now"\`. A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console's own and then \`${agentHref(handle, "settings")}\`, with the name to put it in under. Go on with the rest meanwhile: the answer wakes you.`,
     ...(asked.length === 0 ? [] : ["", ...asked]),
     "",
     "## When you are done",

@@ -1,4 +1,5 @@
 import { en } from "./i18n/en.js";
+import { agentHref } from "./router.js";
 import type { RestAgentSetup, RestWorkspace } from "./schemas.js";
 import {
   agentAddressOf,
@@ -205,7 +206,7 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
     },
     {
       title: "The sign-in",
-      body: `Then the command opens an address in the machine's browser, prints it with a code, and waits. Say to the person at the machine: "Sign in there through ${provider} as \`${account.login}\`, check that the page shows this code, and say that it is you." They sign in themselves, and no password is written in a chat: a secret the agent is to hold, they seed from their own machine (\`console agent secret ${account.handle} <name>\`). Nobody else's sign-in answers for the account; where the page shows another member, they sign out there first.`,
+      body: `Then the command opens an address in the machine's browser, prints it with a code, and waits. Say to the person at the machine: "Sign in there through ${provider} as \`${account.login}\`, check that the page shows this code, and say that it is you." They sign in themselves, and no password is written in a chat: a secret the agent is to hold, they put in on the agent's page of the console, ${setup.console.url}${agentHref(account.handle, "settings")}. Nobody else's sign-in answers for the account; where the page shows another member, they sign out there first.`,
     },
     {
       title: "What the command does then",

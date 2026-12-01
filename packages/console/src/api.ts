@@ -764,6 +764,12 @@ export {
   serviceProblemOf,
 } from "./schemas.js";
 export {
+  MAX_SECRET_FILE_BYTES,
+  type SecretFileRefusal,
+  secretOfFile,
+  secretOfText,
+} from "./secret-file.js";
+export {
   agentAddressOf,
   agentLoginOf,
   describeService,

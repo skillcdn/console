@@ -1,3 +1,4 @@
+import { agentHref } from "./router.js";
 import type { RestWorkspace, RestWorkspaceService } from "./schemas.js";
 import type { ProviderKey, ServiceRole } from "./vocabulary.js";
 
@@ -168,7 +169,7 @@ const gitlab: ServiceProvider = {
     service.form === "service"
       ? [
           `An owner of ${service.group === undefined ? "the group" : `the group \`${service.group}\``} at ${gitlabHost(service)} makes a service account for the agent, ${called(account, "under its name")}: the form of account the host has for a machine, which signs in at no page and takes no seat.`,
-          `They give it the role its work needs in the group and no more, make it a token that reads and writes repositories and nothing else, and seed the token where only the agent reads it, with the day it ends: console agent secret ${names.agent} git.token --expires <day>.`,
+          `They give it the role its work needs in the group and no more, make it a token that reads and writes repositories and nothing else, and put the token in where only the agent reads it, on the agent's page of the console under Settings (${agentHref(names.agent, "settings")}): as the secret git.token, with the day it ends.`,
         ]
       : [
           `The account ${called(account, "of the agent")} at ${gitlabHost(service)}, made if it is not there yet, with the agent's own mailbox where it has one.`,
@@ -210,7 +211,7 @@ const gitlab: ServiceProvider = {
       ? [
           {
             title: `Make a service account for ${names.agent} at GitLab`,
-            body: `In the settings of ${service.group === undefined ? "the group" : `the group \`${service.group}\``}, under Service accounts, add one${account === undefined ? "" : ` named \`${account}\``}, give it the role its work needs in the group and no more, and make it a token that reads and writes repositories. Seed the token where only the agent reads it, with the day it ends: console agent secret ${names.agent} git.token --expires <day>.`,
+            body: `In the settings of ${service.group === undefined ? "the group" : `the group \`${service.group}\``}, under Service accounts, add one${account === undefined ? "" : ` named \`${account}\``}, give it the role its work needs in the group and no more, and make it a token that reads and writes repositories. Put the token in where only the agent reads it, on the agent's page of the console under Settings (${agentHref(names.agent, "settings")}): as the secret git.token, with the day it ends.`,
           },
         ]
       : [

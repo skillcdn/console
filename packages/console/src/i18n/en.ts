@@ -2089,7 +2089,7 @@ export const en = {
         offerTitle: "Offer a secret",
         offerAria: "Offer a secret",
         intro: (name: string, days: number) =>
-          `${name} is told, and takes it or leaves it. The value is typed here once and shown to nobody; an offer not taken is gone after ${days} days.`,
+          `${name} is told, and takes it or leaves it. The value is typed here once, or taken from a file's text, and shown to nobody; an offer not taken is gone after ${days} days.`,
         waits: (name: string) => `${name} takes each or leaves it. Never a value.`,
         own: "Take one or leave one with your command: console secrets --offered",
         name: "Name",
@@ -2100,6 +2100,17 @@ export const en = {
         someone: "Someone who is gone",
         takenAs: (name: string) => `as ${name}`,
         state: { waiting: "Waiting", taken: "Taken", left: "Left", lapsed: "Ran out" },
+      },
+      /** A secret's value taken from a file a person chose, and the day it ends on (ADR-0184). */
+      secretFile: {
+        choose: "Choose a file",
+        remove: (name: string) => `Take ${name} out`,
+        expiresOn: "Ends on",
+        tooLarge: (most: string) =>
+          `The file's text is longer than a secret's value may be: ${most} at the most.`,
+        notText: "The file is no text. A secret's value is text, as a .env file's is.",
+        empty: "The file holds nothing.",
+        unread: "The file could not be read here. Choose it again.",
       },
       notSupervised: {
         title: "For its supervisors",
@@ -2349,7 +2360,7 @@ export const en = {
         secrets: {
           title: "Secrets",
           intro:
-            "By name. A value is typed here once and never shown again: only the account reads it back.",
+            "By name. A value is typed here once, or taken from a file's text, and never shown again: only the account reads it back.",
           empty: "No secret is kept yet.",
           seedAria: "Seed a secret",
           seeded: "seeded by a supervisor",

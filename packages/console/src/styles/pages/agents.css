@@ -1232,6 +1232,46 @@
   width: 100%;
 }
 
+/* A view that is not the asker's to open, and under it what is theirs to do there. */
+.sc-agent-closed {
+  display: grid;
+  gap: var(--sc-space-5);
+}
+
+/* Under a secret's fields: the way to choose a file as the value, and the day it ends on. */
+.sc-agent-secret-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc-space-2) var(--sc-space-4);
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* A file chosen as the value gives way to its cell: a long name is cut, never the form widened. */
+.sc-agent-secret-form > .sc-chosen-files {
+  min-width: 0;
+}
+
+.sc-agent-secret-file {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.sc-agent-secret-file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its size stays on one line beside it: the name is what gives way. */
+.sc-agent-secret-file > .sc-muted {
+  flex: none;
+  white-space: nowrap;
+}
+
 @media (max-width: 40rem) {
   .sc-agent-secret-form {
     grid-template-columns: minmax(0, 1fr) auto;

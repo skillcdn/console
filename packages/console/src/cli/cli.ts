@@ -104,6 +104,7 @@ import {
   type RestTaskPatch,
   type RestWorkspace,
 } from "../schemas.js";
+import { secretOfText } from "../secret-file.js";
 import { agentLoginOf, deskRemoteOf } from "../services.js";
 import { setupGuideOf, setupGuideText, setupSentenceOf } from "../setup-guide.js";
 import {
@@ -5673,7 +5674,8 @@ async function secretValue(io: CliIo, values: Values, prompt: string): Promise<s
   const value =
     file === undefined
       ? await secretGiven(io, prompt)
-      : (await io.readFile(file)).replace(/\r?\n$/, "");
+      : // What a file comes to as a value is said once, for the command and the pages (ADR-0184).
+        secretOfText(await io.readFile(file));
   if (value.length === 0) {
     throw failed("No value was given.");
   }

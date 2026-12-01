@@ -117,7 +117,10 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       '"Sign in there through Google as `mira@acme.example`, check that the page shows this code, and say that it is you."',
     );
     expect(machine?.steps[1]?.body).toContain("no password is written in a chat");
-    expect(machine?.steps[1]?.body).toContain("`console agent secret mira <name>`");
+    expect(machine?.steps[1]?.body).toContain(
+      "they put in on the agent's page of the console, https://console.acme.example/agents/mira/settings.",
+    );
+    expect(setupGuideText(guide)).not.toContain("console agent secret");
     expect(machine?.steps[1]?.body).toContain("Nobody else's sign-in answers for the account");
     expect(setupGuideText(guide)).not.toMatch(/and I type it|give me what it signs in with/);
     expect(machine?.steps[2]?.body).toContain("It needs no administrator's rights");

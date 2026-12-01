@@ -733,6 +733,7 @@ function AgentOffers(props: {
                 name: offer.name,
                 value: offer.value,
                 ...(offer.note === undefined ? {} : { note: offer.note }),
+                ...(offer.expiresOn === undefined ? {} : { expiresOn: offer.expiresOn }),
               });
               found.again();
             })
@@ -951,9 +952,12 @@ function AgentSettings(props: {
           <AgentSecretList
             secrets={kept}
             busy={busy}
-            onSeed={(secret, value) =>
+            onSeed={(secret, value, expiresOn) =>
               void act(async () => {
-                await client.seedAgentSecret(handle, secret, { value });
+                await client.seedAgentSecret(handle, secret, {
+                  value,
+                  ...(expiresOn === undefined ? {} : { expiresOn }),
+                });
                 secrets.again();
               })
             }
@@ -1100,7 +1104,19 @@ export function AgentPage(props: AgentPageProps) {
           )}
         </>
       ) : view === "closed" ? (
-        <EmptyState title={words.notSupervised.title} body={words.notSupervised.body} />
+        <div className="sc-agent-closed">
+          <EmptyState title={words.notSupervised.title} body={words.notSupervised.body} />
+          {/* The address a supervisor seeds a secret at is the one an agent hands to whoever
+              has one for it (ADR-0184): whoever supervises it not offers one there. */}
+          {tab === "settings" && props.me !== undefined && (
+            <AgentOffers
+              client={client}
+              agent={agent}
+              handle={handle}
+              own={props.me === person.id}
+            />
+          )}
+        </div>
       ) : view === "live" ? (
         <AgentLive
           client={client}
