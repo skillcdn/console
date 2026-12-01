@@ -140,13 +140,16 @@ export const MAX_ELSEWHERE_NAME_LENGTH = 200;
 export const DEFAULT_DAY_START = "09:00";
 /**
  * A note a member leaves on the pack (ADR-0178): what it says, in a few sentences; what is said
- * of what became of it; the path it is on; how many one member has open at once; and how many a
- * page of the list carries when none is asked for, and the most it may.
+ * of what became of it; the path it is on; how many one member has open at once, and how many
+ * they leave within an hour, whatever became of them, which is the bound a script that leaves
+ * and takes back in a loop meets; and how many a page of the list carries when none is asked
+ * for, and the most it may.
  */
 export const MAX_PACK_NOTE_LENGTH = 1200;
 export const MAX_PACK_NOTE_OUTCOME_LENGTH = 600;
 export const MAX_PACK_NOTE_PATH_LENGTH = 300;
 export const MAX_PACK_NOTES_OPEN_BY_ONE = 50;
+export const MAX_PACK_NOTES_PER_HOUR = 60;
 export const PACK_NOTES_PAGE_LIMIT = 50;
 export const MAX_PACK_NOTES_PAGE_LIMIT = 200;
 /** The hour of the round of whoever keeps the pack, in the workspace's time zone, where the workspace says no other (ADR-0178). */

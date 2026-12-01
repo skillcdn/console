@@ -8,6 +8,7 @@ import { OrganizationSync } from "../jobs/organization-sync.js";
 import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import type { Logger } from "../logger.js";
+import { organizationPackOf } from "../skills.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
   blobStoreOf,
@@ -107,6 +108,7 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
     workspaceId: async () => (await workspace()).id,
     clock: systemClock,
     logger,
+    organizationPack: organizationPackOf(config.skills),
   });
   await boardWakes.sweep();
   boardWakes.start();

@@ -88,6 +88,14 @@ export interface SkillsConfig {
   readonly address: Address | undefined;
 }
 
+/**
+ * The address of the organization's pack as the console writes one, canonical: what a project
+ * that names none reads, and what a note on that pack keeps (ADR-0178). Nothing where the
+ * deployment names no address.
+ */
+export const organizationPackOf = (config: Pick<SkillsConfig, "address">): string | undefined =>
+  config.address === undefined ? undefined : formatAddress(config.address);
+
 /** Where a pack is read, for the people's pages: the deployment and the page of the address, or nothing for a directory. */
 interface Where {
   readonly source: string | null;
@@ -173,7 +181,7 @@ export class Skills {
 
   /** The organization's address, canonical, for a project that names none; or nothing. */
   get address(): string | undefined {
-    return this.#config.address === undefined ? undefined : formatAddress(this.#config.address);
+    return organizationPackOf(this.#config);
   }
 
   /**

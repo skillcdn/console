@@ -1,11 +1,15 @@
 // The routes of the notes on the pack (docs/specs/rest.md, "The notes on the pack"; ADR-0178):
-// any member leaves one, on a skill or a page of the pack or for a job no skill fit; whoever
-// keeps the pack, and an administrator, reads everyone's and closes any; anyone else reads their
-// own and takes one back. A note is kept by the console and is no event of the feed.
+// any member leaves one, on a skill or a page of the pack or for a job no skill fit; an
+// administrator reads everyone's and closes any, and so does whoever keeps the pack, of the
+// notes on the organization's pack and of those on a pack a project names for itself where
+// they may see the project; anyone else reads their own and takes one back. Who reads what is
+// the policy's to say (`packNoteReadableBy`), and a member a note names is named to whoever may
+// see them. A note is kept by the console and is no event of the feed.
 
 import {
   MAX_PACK_NOTES_OPEN_BY_ONE,
   MAX_PACK_NOTES_PAGE_LIMIT,
+  MAX_PACK_NOTES_PER_HOUR,
   MAX_PROJECT_KEY_LENGTH,
   PACK_NOTES_PAGE_LIMIT,
   REST_ROUTES,
@@ -18,7 +22,7 @@ import {
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
-import { keepsPack } from "../auth/policy.js";
+import { keepsPack, packNoteReadableBy, personVisibleTo } from "../auth/policy.js";
 import type { Database } from "../db/client.js";
 import type { Actor } from "../db/queries/events.js";
 import {
@@ -26,11 +30,12 @@ import {
   leavePackNote,
   listPackNotes,
   PackNoteError,
+  type PackNoteReader,
   type PackNoteRecord,
   readPackKeeper,
 } from "../db/queries/pack-notes.js";
 import { findProjectFor, listProjectsFor } from "../db/queries/projects.js";
-import { readWorkspaceSettings } from "../db/queries/workspaces.js";
+import { readWorkspaceSettings, type WorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { errorBody } from "./app.js";
@@ -73,7 +78,10 @@ const actorOf = (caller: AccessCaller): Actor =>
 
 /**
  * A note as it is answered. The project it was left from is named only to whoever may see that
- * project: whoever keeps the pack reads the note all the same, and learns of no project by it.
+ * project: whoever keeps the pack reads a note on the organization's pack all the same, and
+ * learns of no project by it. Who left it and who closed it are named, with the agent each
+ * acted through, only to whoever may see them (ADR-0035): where people see those they share a
+ * project with, a keeper reads what a note says and not who said it.
  */
 const restNote = (note: PackNoteRecord, visible: ReadonlySet<string>): RestPackNote => ({
   id: note.id,
@@ -81,13 +89,13 @@ const restNote = (note: PackNoteRecord, visible: ReadonlySet<string>): RestPackN
   path: note.path ?? null,
   body: note.body,
   state: note.state,
-  by: restPerson(note.author),
-  agent: note.agent ?? null,
+  by: note.authorVisible ? restPerson(note.author) : null,
+  agent: note.authorVisible ? (note.agent ?? null) : null,
   project: note.project !== undefined && visible.has(note.project.id) ? note.project.key : null,
   at: note.at.toISOString(),
   outcome: note.outcome ?? null,
-  closedBy: note.closedBy === undefined ? null : restPerson(note.closedBy),
-  closedAgent: note.closedAgent ?? null,
+  closedBy: note.closedBy === undefined || !note.closerVisible ? null : restPerson(note.closedBy),
+  closedAgent: note.closerVisible ? (note.closedAgent ?? null) : null,
   closedAt: note.closedAt?.toISOString() ?? null,
 });
 
@@ -137,6 +145,23 @@ export function registerPackNotesRest(
     const parsed = schema.safeParse(json);
     return parsed.success && parsed.data !== undefined ? parsed.data : invalid(c, problem);
   };
+  /** What the asker reads of the notes and sees of the people they name, by the policy. */
+  const readerOf = (caller: AccessCaller, settings: WorkspaceSettings): PackNoteReader => ({
+    readable: packNoteReadableBy(caller.person, settings.packKeeperId, skills.address),
+    visible: personVisibleTo(caller.person, settings),
+  });
+  /** Whether a member keeps the pack, and who, for whoever may see them. */
+  const keeperFor = async (caller: AccessCaller, settings: WorkspaceSettings) => {
+    const found = await readPackKeeper(
+      database,
+      caller.person.workspaceId,
+      personVisibleTo(caller.person, settings),
+    );
+    return {
+      kept: found !== undefined,
+      keeper: found?.visible === true ? restPerson(found.keeper) : null,
+    };
+  };
   /** The projects the asker may see, by id: the ones a note names to them. */
   const visibleTo = async (caller: AccessCaller): Promise<ReadonlySet<string>> =>
     new Set(
@@ -174,6 +199,7 @@ export function registerPackNotesRest(
       }
       project = found;
     }
+    const settings = await readWorkspaceSettings(database, person.workspaceId);
     try {
       const note = await leavePackNote(database, {
         workspaceId: person.workspaceId,
@@ -183,16 +209,17 @@ export function registerPackNotesRest(
         body: input.body,
         projectId: project?.id,
         limit: MAX_PACK_NOTES_OPEN_BY_ONE,
+        perHour: MAX_PACK_NOTES_PER_HOUR,
+        reader: readerOf(caller, settings),
         now: clock.now(),
       });
       logger.info(
         { person: person.id, note: note.id, requestId: c.get("requestId") },
         "a note on the pack was left",
       );
-      const keeper = await readPackKeeper(database, person.workspaceId);
       const body: RestPackNoteLeft = {
         note: restNote(note, new Set(project === undefined ? [] : [project.id])),
-        keeper: keeper === undefined ? null : restPerson(keeper),
+        ...(await keeperFor(caller, settings)),
       };
       return c.json(body, 201);
     } catch (error) {
@@ -200,8 +227,9 @@ export function registerPackNotesRest(
     }
   });
 
-  // The notes the asker reads: everyone's for whoever keeps the pack and for an administrator,
-  // their own for anyone else, who is answered nothing of another's whatever they ask for.
+  // The notes the asker reads: everyone's for an administrator and, as the policy has it, for
+  // whoever keeps the pack; their own for anyone else, who is answered nothing of another's
+  // whatever they ask for.
   app.get(REST_ROUTES.packNotes, async (c) => {
     c.header("cache-control", "no-store");
     const caller = await asking(c);
@@ -218,27 +246,28 @@ export function registerPackNotesRest(
     const [listed, keeper, visible] = await Promise.all([
       listPackNotes(database, {
         workspaceId: person.workspaceId,
+        reader: readerOf(caller, settings),
         authorId: everyones ? undefined : person.id,
         state: query.data.state,
         path: query.data.path,
         limit: query.data.limit,
         offset: query.data.offset,
       }),
-      readPackKeeper(database, person.workspaceId),
+      keeperFor(caller, settings),
       visibleTo(caller),
     ]);
     const body: RestPackNotes = {
       items: listed.items.map((note) => restNote(note, visible)),
       open: listed.open,
       everyones,
-      keeper: keeper === undefined ? null : restPerson(keeper),
+      ...keeper,
       roundAt: settings.packRoundAt,
     };
     return c.json(body);
   });
 
-  // A note closed, with what became of it: by whoever keeps the pack or an administrator, any;
-  // by its author, their own, which takes it back. Another's is not found.
+  // A note closed, with what became of it: by an administrator, any; by whoever keeps the
+  // pack, any they read; by its author, their own, which takes it back. Another's is not found.
   app.post(`${REST_ROUTES.packNotes}/:id/close`, tooLarge, async (c) => {
     c.header("cache-control", "no-store");
     const caller = await changing(c);
@@ -264,6 +293,7 @@ export function registerPackNotesRest(
         workspaceId: person.workspaceId,
         id,
         actor: actorOf(caller),
+        reader: readerOf(caller, settings),
         keeps: keepsPack(person, settings.packKeeperId),
         state: input.state,
         outcome: input.outcome,

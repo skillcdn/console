@@ -387,12 +387,20 @@ export function formatListingLine(listing: RestListing): string {
   return `${listing.login}  (let in at ${HOST_NAMES[listing.host]}, not signed in yet)`;
 }
 
+/** The member who keeps the skills, as the command looked them up: what they are called, and whether they are out. */
+export interface KeeperCalled {
+  readonly called: string;
+  /** Out of the workspace for now: the notes wait for the administrators until they are back. */
+  readonly away: boolean;
+}
+
 /**
  * Who keeps the organization's skills (ADR-0178), as the workspace says it: the keeper as they
- * are called, where the command looked them up, with the hour of their round; or that nobody
- * does, and who reads the notes then. Nothing for a console that answers none of it.
+ * are called, where the command looked them up, with the hour of their round; that the keeper
+ * is out, when the notes wait for the administrators as they do with nobody named; or that
+ * nobody keeps them. Nothing for a console that answers none of it.
  */
-function keeperLine(workspace: RestWorkspace, keeper: string | undefined): string[] {
+function keeperLine(workspace: RestWorkspace, keeper: KeeperCalled | undefined): string[] {
   const { keeperId, roundAt } = workspace.skills;
   if (keeperId === undefined) {
     return [];
@@ -402,21 +410,29 @@ function keeperLine(workspace: RestWorkspace, keeper: string | undefined): strin
       "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <login> names a keeper)",
     ];
   }
+  if (keeper?.away === true) {
+    return [
+      `skills kept by: ${keeper.called}, who is out  (the notes on the skills wait for the administrators until they are back: console skills --notes; console workspace pack-keeper <login> names another)`,
+    ];
+  }
   const round =
     roundAt == null
       ? "no round is kept"
       : `an agent account that keeps them is woken for its round at ${roundAt}, where a note is new`;
   return [
-    `skills kept by: ${keeper ?? "a member"}  (the notes on the skills wait for them: console skills --notes; ${round})`,
+    `skills kept by: ${keeper?.called ?? "a member"}  (the notes on the skills wait for them: console skills --notes; ${round})`,
   ];
 }
 
 /**
  * The workspace as its Settings page shows it: what it is called, who sees whom, the week, the
  * time zone, where the skills come from and who keeps them, and what tokens may last. `keeper`
- * is what the member who keeps the skills is called, where the command looked them up.
+ * is the member who keeps the skills, where the command looked them up.
  */
-export function formatWorkspace(workspace: RestWorkspace, keeper?: string | undefined): string {
+export function formatWorkspace(
+  workspace: RestWorkspace,
+  keeper?: KeeperCalled | undefined,
+): string {
   const visibility = workspace.peopleVisibility ?? "everyone";
   const zone = workspace.timeZone ?? null;
   const token = workspace.skills.packToken ?? null;
@@ -463,9 +479,12 @@ const setIn = (text: string): string =>
 /** What a note is on, as a list groups it: the skill or the page, or that no skill fit. */
 const NO_SKILL_FIT = "No skill fit";
 
-/** Who left a note and from where: the member, the agent they left it through, the project. */
+/**
+ * Who left a note and from where: the member, the agent they left it through, the project. A
+ * member the console did not name, since the reader may not see them, is a member and no more.
+ */
 function noteLine(note: RestPackNote): string {
-  const by = note.by === null ? "someone no longer here" : calledOf(note.by);
+  const by = note.by === null ? "a member" : calledOf(note.by);
   const through = note.agent === null ? "" : ` through ${note.agent}`;
   const from = note.project === null ? "" : `, from ${note.project}`;
   const standing = note.state === "open" ? "" : `  ${note.state}`;
@@ -481,11 +500,16 @@ function formatPackNote(note: RestPackNote): string {
   ].join("\n");
 }
 
-/** Whom the notes wait for, in a few words: the keeper as they are called, or the administrators. */
-const waitsFor = (keeper: RestPerson | null): string =>
-  keeper === null
-    ? "nobody keeps the organization's skills, so they wait for the administrators"
-    : `kept by ${calledOf(keeper)}`;
+/**
+ * Whom the notes wait for, in a few words: the keeper as they are called, a keeper the console
+ * did not name to this reader, or the administrators where nobody keeps the skills.
+ */
+const waitsFor = (kept: boolean, keeper: RestPerson | null): string =>
+  keeper !== null
+    ? `kept by ${calledOf(keeper)}`
+    : kept
+      ? "kept by a member"
+      : "nobody keeps the organization's skills, so they wait for the administrators";
 
 /**
  * The notes on the pack as `console skills --notes` lists them (ADR-0178): under a line that
@@ -499,7 +523,7 @@ export function formatPackNotes(
   closing: readonly string[],
 ): string {
   const whose = notes.everyones ? "everyone's" : "your own";
-  const head = `Notes on the skills, ${whose}: ${notes.open} open; ${waitsFor(notes.keeper)}.`;
+  const head = `Notes on the skills, ${whose}: ${notes.open} open; ${waitsFor(notes.kept, notes.keeper)}.`;
   if (notes.items.length === 0) {
     return [
       head,
@@ -538,9 +562,12 @@ export function formatPackNotes(
  */
 export function formatPackNoteLeft(left: RestPackNoteLeft): string {
   const on = left.note.path === null ? "that no skill fit" : `on ${left.note.path}`;
-  return left.keeper === null
-    ? `Noted ${on} (note ${left.note.id}). Nobody keeps the organization's skills, so it waits for an administrator, who reads it with console skills --notes: where you report this work, say that a note waits and nobody keeps the skills.`
-    : `Noted ${on} (note ${left.note.id}), for ${calledOf(left.keeper)}, who keeps the organization's skills.`;
+  if (left.keeper !== null) {
+    return `Noted ${on} (note ${left.note.id}), for ${calledOf(left.keeper)}, who keeps the organization's skills.`;
+  }
+  return left.kept
+    ? `Noted ${on} (note ${left.note.id}), for the member who keeps the organization's skills.`
+    : `Noted ${on} (note ${left.note.id}). Nobody keeps the organization's skills, so it waits for an administrator, who reads it with console skills --notes: where you report this work, say that a note waits and nobody keeps the skills.`;
 }
 
 /** What closing a note answers: how it ended, and what was said of it. */

@@ -211,6 +211,7 @@ import {
   formatVersionLine,
   formatWork,
   formatWorkspace,
+  type KeeperCalled,
   localized,
   moment,
   pageLine,
@@ -2355,6 +2356,25 @@ function answerPack(
   );
 }
 
+/**
+ * What the console answers of the notes on the pack (ADR-0178), where it has them: one of
+ * before answers their path as nothing, which is said as what it is, with where the finding
+ * goes meanwhile, since a skill's load named the command whatever the console is.
+ */
+async function ofPackNotes<T>(io: CliIo, asked: Promise<T>): Promise<T> {
+  try {
+    return await asked;
+  } catch (error) {
+    if (noSuchRoute(error)) {
+      const version = io.consoleVersion?.();
+      throw failed(
+        `This console${version === undefined ? "" : `, ${version},`} takes no notes on the pack yet: it is older than the command. Say what the run showed where the work is reported.`,
+      );
+    }
+    throw error;
+  }
+}
+
 /** What `console skills --notes` takes beside what a read of the pack takes. */
 const SKILLS_NOTES_OPTIONS: OptionSpec = {
   notes: { type: "boolean" },
@@ -2401,13 +2421,16 @@ async function listNotes(
   const offset = numberOf(text(values, "offset"), "offset", 0, 1_000_000);
   const all = on(values, "all");
   const page = { limit: limit ?? PACK_NOTES_PAGE_LIMIT, offset: offset ?? 0, all };
-  const found = await session.client.packNotes({
-    state: all ? "all" : "open",
-    mine: on(values, "mine"),
-    path: positionals[0] === undefined ? undefined : notePathOf(positionals[0]),
-    limit: page.limit,
-    offset: page.offset,
-  });
+  const found = await ofPackNotes(
+    io,
+    session.client.packNotes({
+      state: all ? "all" : "open",
+      mine: on(values, "mine"),
+      path: positionals[0] === undefined ? undefined : notePathOf(positionals[0]),
+      limit: page.limit,
+      offset: page.offset,
+    }),
+  );
   const closing = found.everyones
     ? [
         NOTE_CLOSING,
@@ -2672,25 +2695,36 @@ async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
       );
     }
     const session = await open(io, values);
-    const closed = await session.client.closePackNote(id, {
-      state: done === undefined ? "dropped" : "done",
-      outcome,
-    });
+    const closed = await ofPackNotes(
+      io,
+      session.client.closePackNote(id, {
+        state: done === undefined ? "dropped" : "done",
+        outcome,
+      }),
+    );
     answer(io, session, closed, () => formatPackNoteClosed(closed));
     return EXIT.ok;
   }
+  // `console skill note` alone read, before this form, as the load of a skill whose folder is
+  // called note: that load is still there, by the path of its file, and the sentence says so.
   const [path, words] = none
     ? [undefined, theOne(positionals, `Say the job no skill fit: ${SKILL_NOTE_USAGE}`)]
-    : theTwo(positionals, `Say what the note is on, and what it says: ${SKILL_NOTE_USAGE}`);
+    : theTwo(
+        positionals,
+        `Say what the note is on, and what it says: ${SKILL_NOTE_USAGE}${positionals.length === 0 ? "  |  a skill in a folder called note is loaded by its file: console skill note/SKILL.md" : ""}`,
+      );
   const body = await noteWords(io, words);
   const on_ = path === undefined ? undefined : notePathOf(path);
   const session = await open(io, values);
   const project = await session.projectKey();
-  const left = await session.client.leavePackNote({
-    ...(on_ === undefined ? {} : { path: on_ }),
-    body,
-    ...(project === undefined ? {} : { project }),
-  });
+  const left = await ofPackNotes(
+    io,
+    session.client.leavePackNote({
+      ...(on_ === undefined ? {} : { path: on_ }),
+      body,
+      ...(project === undefined ? {} : { project }),
+    }),
+  );
   answer(io, session, left, () => formatPackNoteLeft(left));
   return EXIT.ok;
 }
@@ -7471,17 +7505,22 @@ const PACK_KEEPER_USAGE =
 const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove  |  ${PACK_KEEPER_USAGE}`;
 
 /**
- * What the member who keeps the organization's skills is called (ADR-0178), for the line that
- * says who does: looked up among the people the asker sees, and nothing where the workspace
- * names nobody, or somebody the asker does not see.
+ * What the member who keeps the organization's skills is called (ADR-0178), and whether they
+ * are out, for the line that says who does: looked up among the people the asker sees, and
+ * nothing where the workspace names nobody, or somebody the asker does not see.
  */
-async function keeperOf(session: Session, workspace: RestWorkspace): Promise<string | undefined> {
+async function keeperOf(
+  session: Session,
+  workspace: RestWorkspace,
+): Promise<KeeperCalled | undefined> {
   const id = workspace.skills.keeperId;
   if (typeof id !== "string") {
     return undefined;
   }
   const keeper = (await session.client.people()).items.find((one) => one.id === id);
-  return keeper === undefined ? undefined : calledOf(keeper);
+  return keeper === undefined
+    ? undefined
+    : { called: calledOf(keeper), away: keeper.status !== "active" };
 }
 
 const workspace: Command = async (args, io) => {

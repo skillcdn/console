@@ -2,7 +2,15 @@ import type { EventKind, PeopleVisibility } from "@skillcdn/console/api";
 import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { PersonRecord } from "../db/queries/people.js";
-import { decisions, events, people, pluginLinks, projectMembers, projects } from "../db/schema.js";
+import {
+  decisions,
+  events,
+  packNotes,
+  people,
+  pluginLinks,
+  projectMembers,
+  projects,
+} from "../db/schema.js";
 
 // Who may see whom, and what (ADR-0035). Every decision about people and projects is made here
 // and nowhere else: a query takes its condition from this module and applies it in SQL, so that
@@ -275,12 +283,40 @@ export function configuresWorkspace(person: PersonRecord): boolean {
 }
 
 /**
- * Whether `person` keeps the organization's skills (ADR-0178): reads every note on the pack and
- * closes any. The member the workspace names for it, a person or an agent account, and an
+ * Whether `person` keeps the organization's skills (ADR-0178): reads the notes on the pack and
+ * closes them. The member the workspace names for it, whatever else they are, and an
  * administrator, who stands in where it names nobody or the keeper is away.
  */
 export function keepsPack(person: PersonRecord, keeperId: string | null | undefined): boolean {
   return administers(person) || (typeof keeperId === "string" && keeperId === person.id);
+}
+
+/**
+ * On a `pack_notes` row: whether `person` reads the note, and may close it (ADR-0178). Their
+ * own, always. An administrator, every one. The member who keeps the organization's skills,
+ * every note on the organization's pack, whichever project it was left from, and a note on a
+ * pack a project names for itself only where they may see that project: such a pack is the
+ * project's, and its address and the paths in it are not said to whoever is not in it, a keeper
+ * among them. `organizationPack` is the address a project that names none reads, as the notes
+ * keep it; a note on no pack at all is on the organization's where it has none.
+ */
+export function packNoteReadableBy(
+  person: PersonRecord,
+  keeperId: string | null | undefined,
+  organizationPack: string | undefined,
+): SQL {
+  if (administers(person)) {
+    return sql`true`;
+  }
+  const own = sql`${packNotes.authorId} = ${person.id}`;
+  if (!keepsPack(person, keeperId)) {
+    return own;
+  }
+  const organizations =
+    organizationPack === undefined
+      ? sql`${packNotes.pack} is null`
+      : sql`${packNotes.pack} = ${organizationPack}`;
+  return sql`(${own} or ${organizations} or exists (select 1 from ${projects} where ${projects.id} = ${packNotes.projectId} and ${memberOfProject(person.id)}))`;
 }
 
 /**

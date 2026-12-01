@@ -272,7 +272,7 @@ export const en = {
     "note.closed": "The note is closed already.",
     "note.not_found": "The note was not found.",
     "note.too_many":
-      "You have as many notes open on the skills as one may. Whoever keeps the skills closes some first.",
+      "You have as many notes open on the skills as one may, or left as many within the hour. Whoever keeps the skills closes some first, and an hour passes by itself.",
     "person.not_found": "The person was not found.",
     "person.of_organization": "The organization decides who is in. This can't be changed here.",
     "picture.refused": "This picture can't be shown.",

@@ -37,6 +37,7 @@ import {
   MAX_PACK_NOTE_OUTCOME_LENGTH,
   MAX_PACK_NOTES_OPEN_BY_ONE,
   MAX_PACK_NOTES_PAGE_LIMIT,
+  MAX_PACK_NOTES_PER_HOUR,
   MAX_PERSON_NAME_LENGTH,
   MAX_PERSON_TITLE_LENGTH,
   MAX_PROJECT_DESCRIPTION_LENGTH,
@@ -915,7 +916,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis:
           "The notes left on the pack's skills: everyone's for whoever keeps them, else your own.",
         about: [
-          "The notes on the pack (ADR-0178): what a run showed a skill or a page to lack or to say wrong, and the jobs no skill fit, left with console skill note. Whoever keeps the organization's skills, the member console workspace names, reads everyone's, and so does an administrator, who stands in where nobody keeps them; anyone else reads their own. The open ones, the oldest first, under each skill or page; --all the closed too, with what became of each; --mine your own alone; a folder or a path keeps to the notes under it.",
+          "The notes on the pack (ADR-0178): what a run showed a skill or a page to lack or to say wrong, and the jobs no skill fit, left with console skill note. Whoever keeps the organization's skills, the member console workspace names, reads everyone's on the organization's pack, and on a project's own pack where they may see the project; an administrator, who stands in where nobody keeps them, reads every one; anyone else reads their own. A member you may not see is a member and no more. The open ones, the oldest first, under each skill or page; --all the closed too, with what became of each; --mine your own alone; a folder or a path keeps to the notes under it.",
           "A note is the console's own record and never in the pack, which may be public. It tells nobody when it is left: a keeper that is an agent account is woken once a night at most, at the hour kept for its round, where a note was left since the last. To whoever keeps the skills the list ends with how a note is closed and with the skill that says what a keeper does.",
         ].join("\n\n"),
         limits: [
@@ -969,11 +970,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "--done and --drop close a note by its id with what became of it: for whoever keeps the skills, and an administrator. --done where what it asked for is in the pack, was there already, or is now before a person as a proposal; --drop where nothing follows from it. An author takes back a note of their own with --drop.",
         ].join("\n\n"),
         limits: [
-          `a note: 1 to ${MAX_PACK_NOTE_LENGTH} characters; what became of it: 1 to ${MAX_PACK_NOTE_OUTCOME_LENGTH}; open notes of one member: ${MAX_PACK_NOTES_OPEN_BY_ONE}`,
+          `a note: 1 to ${MAX_PACK_NOTE_LENGTH} characters; what became of it: 1 to ${MAX_PACK_NOTE_OUTCOME_LENGTH}; open notes of one member: ${MAX_PACK_NOTES_OPEN_BY_ONE}, and ${MAX_PACK_NOTES_PER_HOUR} left within an hour`,
         ],
         refusals: [
-          "note.too_many: you have as many notes open as one may; whoever keeps the skills closes some first",
-          "note.not_found: no note has that id, or it is another member's and you do not keep the skills",
+          "note.too_many: you have as many notes open as one may, which whoever keeps the skills closes some of first, or left as many within the hour",
+          "note.not_found: no note has that id, or it is not yours to read: another member's, or one on a project's own pack you may not see",
           "note.closed: the note was closed already",
           "project.not_found: the project the command names is not there for you",
         ],

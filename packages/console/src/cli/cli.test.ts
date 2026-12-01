@@ -12172,8 +12172,13 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
   it("leaves a note on a skill, by its folder, from the project the command works in", async () => {
     const { fetch, calls } = fakeConsole({
       "POST /api/v1/pack-notes": [
-        ...Array.from({ length: 5 }, () => ({ status: 201, body: { note: NOTE, keeper: MIRA } })),
-        { status: 201, body: { note: GAP, keeper: null } },
+        ...Array.from({ length: 5 }, () => ({
+          status: 201,
+          body: { note: NOTE, kept: true, keeper: MIRA },
+        })),
+        { status: 201, body: { note: GAP, kept: false, keeper: null } },
+        // A keeper the console does not name to this member, who may not see them (ADR-0035).
+        { status: 201, body: { note: NOTE, kept: true, keeper: null } },
       ],
     });
     const left = harness({ fetch, env: SIGNED_IN });
@@ -12219,10 +12224,40 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(calls.at(-1)?.body).toEqual({ body: GAP.body });
     expect(gap.out()).toContain(`Noted that no skill fit (note ${GAP.id}). Nobody keeps`);
     expect(gap.out()).toContain("where you report this work, say that a note waits");
+    // Someone keeps the skills whom this member is not told: said as that, never as nobody.
+    const unnamed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skill", "note", "review", "It names no look-alike."], unnamed.io)).toBe(
+      EXIT.ok,
+    );
+    expect(unnamed.out()).toBe(
+      `Noted on review (note ${NOTE.id}), for the member who keeps the organization's skills.\n`,
+    );
+  });
+
+  it("says of a console of before that it takes no notes yet, and where the finding goes", async () => {
+    // A console older than the notes answers their paths as nothing (ADR-0178).
+    const { fetch } = fakeConsole({}, { version: "0.6.3" });
+    for (const words of [
+      ["skill", "note", "review", "Its second step names a flag the tool no longer has."],
+      ["skill", "note", NOTE.id, "--drop", "Fits one run."],
+      ["skills", "--notes"],
+    ]) {
+      const before = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(words, before.io), words.join(" ")).toBe(EXIT.failed);
+      expect(before.err(), words.join(" ")).toContain(
+        "This console, 0.6.3, takes no notes on the pack yet: it is older than the command. Say what the run showed where the work is reported.",
+      );
+    }
   });
 
   it("refuses a note that says nothing, too much, or names nothing, and sends none", async () => {
     const { fetch, calls } = fakeConsole({});
+    // Alone, the form was the load of a skill whose folder is called note: the sentence says how that is loaded.
+    const alone = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skill", "note"], alone.io)).toBe(EXIT.usage);
+    expect(alone.err()).toContain(
+      "a skill in a folder called note is loaded by its file: console skill note/SKILL.md",
+    );
     for (const words of [
       ["skill", "note"],
       ["skill", "note", "review"],
@@ -12292,19 +12327,46 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
   it("lists everyone's notes to whoever keeps the skills, under each skill, with what a keeper reads next", async () => {
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/pack-notes?state=open&limit=50&offset=0": {
-        body: { items: [GAP, NOTE], open: 2, everyones: true, keeper: MIRA, roundAt: "03:00" },
+        body: {
+          items: [GAP, NOTE],
+          open: 2,
+          everyones: true,
+          kept: true,
+          keeper: MIRA,
+          roundAt: "03:00",
+        },
+      },
+      // Where people see those they share a project with: a note by a member the keeper may
+      // not see names nobody, and a keeper a member may not see is a member and no more.
+      "GET /api/v1/pack-notes?state=open&limit=50&offset=7": {
+        body: {
+          items: [{ ...NOTE, by: null, agent: null, project: null }],
+          open: 1,
+          everyones: false,
+          kept: true,
+          keeper: null,
+          roundAt: "03:00",
+        },
       },
       "GET /api/v1/pack-notes?state=all&mine=true&path=review&limit=2&offset=4": {
         body: {
           items: [{ ...NOTE, state: "dropped", outcome: "Read it again: it says so." }, NOTE],
           open: 1,
           everyones: false,
+          kept: false,
           keeper: null,
           roundAt: null,
         },
       },
       "GET /api/v1/pack-notes?state=open&mine=true&limit=50&offset=0": {
-        body: { items: [], open: 0, everyones: false, keeper: MIRA, roundAt: "03:00" },
+        body: {
+          items: [],
+          open: 0,
+          everyones: false,
+          kept: true,
+          keeper: MIRA,
+          roundAt: "03:00",
+        },
       },
     });
     const kept = harness({ fetch, env: SIGNED_IN, skillsDir: SKILLS_DIR });
@@ -12355,6 +12417,10 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(none.out()).toBe(
       "Notes on the skills, your own: 0 open; kept by @mira.\nNone is open here.\n",
     );
+    const narrowed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["skills", "--notes", "--offset", "7"], narrowed.io)).toBe(EXIT.ok);
+    expect(narrowed.out()).toContain("Notes on the skills, your own: 1 open; kept by a member.\n");
+    expect(narrowed.out()).toContain(`  ${NOTE.id}  2026-10-09  a member\n`);
     // It reads nothing of the pack, and takes no flag of a read.
     expect(calls.every((call) => call.key.startsWith("GET /api/v1/pack-notes"))).toBe(true);
     for (const words of [
@@ -12439,5 +12505,31 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       const refused = harness({ fetch, env: SIGNED_IN });
       expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
     }
+  });
+
+  it("says that the keeper is out, and whom the notes wait for meanwhile", async () => {
+    const { fetch } = fakeConsole({
+      "GET /api/v1/me": {
+        body: {
+          ...ME,
+          workspace: {
+            ...ME.workspace,
+            skills: { ...ME.workspace.skills, keeperId: MIRA.id, roundAt: "03:00" },
+          },
+        },
+      },
+      "GET /api/v1/people": {
+        body: {
+          items: [PERSON, { ...MIRA, status: "deactivated" }],
+          listed: [],
+          organization: null,
+        },
+      },
+    });
+    const away = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["workspace"], away.io)).toBe(EXIT.ok);
+    expect(away.out()).toContain(
+      "skills kept by: @mira, who is out  (the notes on the skills wait for the administrators until they are back: console skills --notes; console workspace pack-keeper <login> names another)",
+    );
   });
 });

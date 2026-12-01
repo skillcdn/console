@@ -1,4 +1,5 @@
 import { MAX_OWN_WAKES_PER_HOUR } from "@skillcdn/console/api";
+import { packNoteReadableBy } from "../auth/policy.js";
 import type { Database } from "../db/client.js";
 import { drizzleOf } from "../db/client.js";
 import { RunnerError, sendSignal } from "../db/queries/agent-runners.js";
@@ -106,6 +107,7 @@ export class BoardWakes {
   readonly #tries: number;
   readonly #unsettledWarningMs: number;
   readonly #ownWakesPerHour: number;
+  readonly #organizationPack: string | undefined;
   /** When the job last said that the feed stands unsettled, on this process's own clock. */
   #warnedOfUnsettled: number | undefined;
   /** The event the last failed pass stopped at, and how many passes in a row have: kept by this process. */
@@ -124,6 +126,12 @@ export class BoardWakes {
     readonly unsettledWarningMs?: number | undefined;
     /** How many wakes an account raises for itself within an hour, those kept for later among them; `MAX_OWN_WAKES_PER_HOUR` when left out. */
     readonly ownWakesPerHour?: number | undefined;
+    /**
+     * The address of the organization's pack, as the notes on it keep it (ADR-0178): the round
+     * counts the notes its keeper reads, which the policy decides by it. None where the
+     * deployment names no address.
+     */
+    readonly organizationPack?: string | undefined;
   }) {
     this.#database = options.database;
     this.#workspaceId = options.workspaceId;
@@ -132,6 +140,7 @@ export class BoardWakes {
     this.#tries = options.tries ?? WAKE_TRIES;
     this.#unsettledWarningMs = options.unsettledWarningMs ?? UNSETTLED_WARNING_MS;
     this.#ownWakesPerHour = options.ownWakesPerHour ?? MAX_OWN_WAKES_PER_HOUR;
+    this.#organizationPack = options.organizationPack;
   }
 
   /** One pass. Resolves when it is done, or given up on: a failed pass is the next one's work. */
@@ -402,12 +411,15 @@ export class BoardWakes {
   }
 
   /**
-   * The round of whoever keeps the pack (ADR-0178, point 4): one wake a night at most, to a
+   * The round of whoever keeps the pack (ADR-0178, point 6): one wake a night at most, to a
    * keeper that is an agent account, within the hours kept for it, where a note was left since
-   * the last one and its allowance is not near a limit. The moment is noted before the wake is
-   * sent, so that a pass that ends halfway wakes nobody twice for one night. The notes are
-   * counted only within the round's hours on a night not yet raised: every other pass reads the
-   * keeper's row and no more.
+   * the last one and its allowance is not near a limit. The notes counted are those the keeper
+   * reads, by the policy's one condition, so that no round is raised for a note its keeper
+   * cannot list. The moment is noted in the transaction that sends the wake: a pass that ends
+   * halfway wakes nobody twice for one night, and notes no night it sent no wake for, which
+   * would leave the notes before it waiting for a new one. The notes are counted only within
+   * the round's hours on a night not yet raised: every other pass reads the keeper's row and
+   * no more.
    */
   async #round(
     workspaceId: string,
@@ -432,11 +444,15 @@ export class BoardWakes {
     if (night === undefined || night === lastNight || round.short) {
       return 0;
     }
-    const waiting = await packNotesWaiting(database, workspaceId, round.roundedAt);
+    const waiting = await packNotesWaiting(
+      database,
+      workspaceId,
+      round.roundedAt,
+      packNoteReadableBy(round.keeper, round.keeper.id, this.#organizationPack),
+    );
     if (!packRoundDue({ night, lastNight, fresh: waiting.fresh, short: round.short })) {
       return 0;
     }
-    await notePackRounded(database, workspaceId, at.now);
     await sendSignal(database, {
       account: round.keeper,
       kind: "wake",
@@ -445,6 +461,7 @@ export class BoardWakes {
       key: "pack-round",
       text: packRoundWake(waiting.open, waiting.fresh),
       set: undefined,
+      within: (tx) => notePackRounded(tx, workspaceId, at.now),
       now: at.now,
     });
     return 1;

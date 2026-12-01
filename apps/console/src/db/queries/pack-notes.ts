@@ -1,8 +1,8 @@
-import { type PackNoteState, USAGE_NEAR, usageStanding } from "@skillcdn/console/api";
-import { and, asc, count, eq, gt, like, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { type PackNoteState, usageNear, usageStanding } from "@skillcdn/console/api";
+import { and, asc, count, eq, gt, like, or, type SQL, sql } from "drizzle-orm";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DomainError } from "../../errors.js";
-import { type Database, drizzleOf } from "../client.js";
+import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentRunners, packNotes, people, projects, workspaces } from "../schema.js";
 import type { Actor } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
@@ -23,6 +23,8 @@ export interface PackNoteRecord {
   readonly body: string;
   readonly state: PackNoteState;
   readonly author: PersonRecord;
+  /** Whether the reader may see the author: where not, neither they nor their agent is named. */
+  readonly authorVisible: boolean;
   /** The agent the author left it through, when they did. */
   readonly agent: string | undefined;
   /** The project it was left from, where the command named one. */
@@ -30,6 +32,8 @@ export interface PackNoteRecord {
   readonly at: Date;
   readonly outcome: string | undefined;
   readonly closedBy: PersonRecord | undefined;
+  /** Whether the reader may see whoever closed it. */
+  readonly closerVisible: boolean;
   readonly closedAgent: string | undefined;
   readonly closedAt: Date | undefined;
 }
@@ -43,14 +47,30 @@ export class PackNoteError extends DomainError {
 
 const PACK_NOTE_ERROR_WORDS = {
   "note.not_found": "no such note is there, or it is not the asker's to read",
-  "note.too_many": "the member has as many notes open as one may; the keeper closes some first",
+  "note.too_many":
+    "the member has as many notes open as one may, which the keeper closes some of first, or left as many within the hour",
   "note.closed": "the note is closed already",
 } as const;
 
 const authors = alias(people, "note_authors");
 const closers = alias(people, "note_closers");
 
-const columns = {
+/**
+ * Who reads the notes: the policy's conditions for the asker (`auth/policy.ts`), so that what
+ * a listing, a count and a close decide is decided in one place.
+ */
+export interface PackNoteReader {
+  /** On a `pack_notes` row: whether the asker reads the note (`packNoteReadableBy`). */
+  readonly readable: SQL;
+  /** On a `people` row: whether the asker may see the member (`personVisibleTo`). */
+  readonly visible: SQL;
+}
+
+/** Whether the reader may see a member a note names, read on the member's own row. */
+const seen = (reader: PackNoteReader, id: AnyPgColumn): SQL<boolean> =>
+  sql<boolean>`exists (select 1 from ${people} where ${people.id} = ${id} and ${reader.visible})`;
+
+const columnsFor = (reader: PackNoteReader) => ({
   id: packNotes.id,
   pack: packNotes.pack,
   path: packNotes.path,
@@ -64,8 +84,10 @@ const columns = {
   closedAt: packNotes.closedAt,
   createdAt: packNotes.createdAt,
   author: personColumns(authors),
+  authorVisible: seen(reader, authors.id),
   closer: personColumns(closers),
-};
+  closerVisible: seen(reader, closers.id),
+});
 
 type Row = {
   readonly id: string;
@@ -81,7 +103,9 @@ type Row = {
   readonly closedAt: Date | null;
   readonly createdAt: Date;
   readonly author: Parameters<typeof toPerson>[0];
+  readonly authorVisible: boolean;
   readonly closer: Parameters<typeof toPerson>[0] | null;
+  readonly closerVisible: boolean;
 };
 
 const toRecord = (row: Row): PackNoteRecord => ({
@@ -91,6 +115,7 @@ const toRecord = (row: Row): PackNoteRecord => ({
   body: row.body,
   state: row.state,
   author: toPerson(row.author),
+  authorVisible: row.authorVisible,
   agent: row.agent ?? undefined,
   project:
     row.projectId === null || row.projectKey === null
@@ -100,15 +125,16 @@ const toRecord = (row: Row): PackNoteRecord => ({
   outcome: row.outcome ?? undefined,
   // A left join answers a row of nulls for nobody: a closer is there where their id is.
   closedBy: row.closer === null || row.closer.id === null ? undefined : toPerson(row.closer),
+  closerVisible: row.closerVisible,
   closedAgent: row.closedAgent ?? undefined,
   closedAt: row.closedAt ?? undefined,
 });
 
 type Handle = Pick<ReturnType<typeof drizzleOf>, "select">;
 
-const selectNotes = (handle: Handle) =>
+const selectNotes = (handle: Handle, reader: PackNoteReader) =>
   handle
-    .select(columns)
+    .select(columnsFor(reader))
     .from(packNotes)
     .innerJoin(authors, eq(authors.id, packNotes.authorId))
     .leftJoin(closers, eq(closers.id, packNotes.closedById))
@@ -117,9 +143,13 @@ const selectNotes = (handle: Handle) =>
 /** `%` and `_` mean themselves in a path that is matched from its start. */
 const likeLiteral = (text: string): string => text.replaceAll(/[\\%_]/g, (found) => `\\${found}`);
 
+const HOUR_MS = 60 * 60_000;
+
 /**
- * Leaves a note. The author's own row is locked while their open notes are counted, so that two
- * left at once do not take them past the bound together. No event tells the board of it.
+ * Leaves a note. The author's own row is locked while their notes are counted, so that two left
+ * at once do not take them past a bound together: how many they have open, and how many they
+ * left within the hour, the closed among them, which is the bound a script that leaves and
+ * takes back in a loop meets. No event tells the board of it.
  */
 export async function leavePackNote(
   database: Database,
@@ -132,6 +162,10 @@ export async function leavePackNote(
     readonly projectId: string | undefined;
     /** How many notes one member has open at once. */
     readonly limit: number;
+    /** How many notes one member leaves within an hour, whatever became of them. */
+    readonly perHour: number;
+    /** Who reads the answer: the author, who sees themselves. */
+    readonly reader: PackNoteReader;
     readonly now: Date;
   },
 ): Promise<PackNoteRecord> {
@@ -151,6 +185,20 @@ export async function leavePackNote(
     if ((held?.count ?? 0) >= input.limit) {
       throw new PackNoteError("note.too_many");
     }
+    // By the console's clock on both sides: a note is dated by it when it is written.
+    const [lately] = await tx
+      .select({ count: count() })
+      .from(packNotes)
+      .where(
+        and(
+          eq(packNotes.workspaceId, workspaceId),
+          eq(packNotes.authorId, actor.id),
+          gt(packNotes.createdAt, new Date(now.getTime() - HOUR_MS)),
+        ),
+      );
+    if ((lately?.count ?? 0) >= input.perHour) {
+      throw new PackNoteError("note.too_many");
+    }
     const [written] = await tx
       .insert(packNotes)
       .values({
@@ -167,7 +215,7 @@ export async function leavePackNote(
     if (written === undefined) {
       throw new Error("note insert returned no row");
     }
-    const [row] = await selectNotes(tx).where(eq(packNotes.id, written.id)).limit(1);
+    const [row] = await selectNotes(tx, input.reader).where(eq(packNotes.id, written.id)).limit(1);
     if (row === undefined) {
       throw new Error("the note written was not found");
     }
@@ -176,15 +224,16 @@ export async function leavePackNote(
 }
 
 /**
- * A page of the notes, the oldest first, so that what waited longest is read first: everyone's,
- * or one author's alone; the open ones, or all; and those on a path or under a folder. With how
- * many of the same reader's are open, whatever the page and the path.
+ * A page of the notes the reader reads, the oldest first, so that what waited longest is read
+ * first: all of them, or one author's alone; the open ones, or all; and those on a path or
+ * under a folder. With how many of the same reader's are open, whatever the page and the path.
  */
 export async function listPackNotes(
   database: Database,
   input: {
     readonly workspaceId: string;
-    /** The one author whose notes are read; everyone's where left out. */
+    readonly reader: PackNoteReader;
+    /** The one author whose notes are read; every note the reader reads where left out. */
     readonly authorId?: string | undefined;
     readonly state: "open" | "all";
     /** A path, or a folder the paths begin with. */
@@ -196,11 +245,12 @@ export async function listPackNotes(
   const handle = drizzleOf(database);
   const theirs = and(
     eq(packNotes.workspaceId, input.workspaceId),
+    input.reader.readable,
     input.authorId === undefined ? undefined : eq(packNotes.authorId, input.authorId),
   );
   const folder = input.path?.replace(/\/+$/, "");
   const [rows, [open]] = await Promise.all([
-    selectNotes(handle)
+    selectNotes(handle, input.reader)
       .where(
         and(
           theirs,
@@ -222,8 +272,9 @@ export async function listPackNotes(
 }
 
 /**
- * Closes a note with what became of it. Whoever keeps the pack closes any; anyone else closes
- * their own alone, which takes it back, and a note that is not theirs is not found.
+ * Closes a note with what became of it. Whoever keeps the pack closes any they read; anyone
+ * else closes their own alone, which takes it back. A note the actor does not read is not
+ * found, whoever they are: the one condition a listing reads by decides it here too.
  */
 export async function closePackNote(
   database: Database,
@@ -231,7 +282,8 @@ export async function closePackNote(
     readonly workspaceId: string;
     readonly id: string;
     readonly actor: Actor;
-    /** Whether the actor keeps the pack: any note is theirs to close. */
+    readonly reader: PackNoteReader;
+    /** Whether the actor keeps the pack: a note they read is theirs to close. */
     readonly keeps: boolean;
     readonly state: "done" | "dropped";
     readonly outcome: string;
@@ -243,7 +295,9 @@ export async function closePackNote(
     const [found] = await tx
       .select({ authorId: packNotes.authorId, state: packNotes.state })
       .from(packNotes)
-      .where(and(eq(packNotes.workspaceId, workspaceId), eq(packNotes.id, id)))
+      .where(
+        and(eq(packNotes.workspaceId, workspaceId), eq(packNotes.id, id), input.reader.readable),
+      )
       .for("update");
     if (found === undefined || (!input.keeps && found.authorId !== actor.id)) {
       throw new PackNoteError("note.not_found");
@@ -262,7 +316,7 @@ export async function closePackNote(
         closedAt: now,
       })
       .where(eq(packNotes.id, id));
-    const [row] = await selectNotes(tx).where(eq(packNotes.id, id)).limit(1);
+    const [row] = await selectNotes(tx, input.reader).where(eq(packNotes.id, id)).limit(1);
     if (row === undefined) {
       throw new Error("the note closed was not found");
     }
@@ -270,21 +324,26 @@ export async function closePackNote(
   });
 }
 
-/** Who keeps the organization's skills, where the workspace names a member who is still in. */
+/**
+ * Who keeps the organization's skills, where the workspace names a member who is still in, and
+ * whether the asker may see them (`visible`, the policy's condition on a `people` row): that
+ * someone keeps the skills is said to every member, and who it is to whoever may see them.
+ */
 export async function readPackKeeper(
   database: Database,
   workspaceId: string,
-): Promise<PersonRecord | undefined> {
+  visible: SQL,
+): Promise<{ readonly keeper: PersonRecord; readonly visible: boolean } | undefined> {
   const [row] = await drizzleOf(database)
-    .select(personColumns(people))
+    .select({ keeper: personColumns(people), visible: sql<boolean>`(${visible})` })
     .from(workspaces)
     .innerJoin(people, eq(people.id, workspaces.packKeeperId))
     .where(and(eq(workspaces.id, workspaceId), eq(people.status, "active")))
     .limit(1);
-  return row === undefined ? undefined : toPerson(row);
+  return row === undefined ? undefined : { keeper: toPerson(row.keeper), visible: row.visible };
 }
 
-/** The keeper as the worker reads it for a round (ADR-0178, point 4). */
+/** The keeper as the worker reads it for a round (ADR-0178, point 6). */
 export interface PackRoundKeeper {
   /** The keeper: an agent account that is in and whose runner was heard from. */
   readonly keeper: PersonRecord;
@@ -332,17 +391,22 @@ export async function packRoundKeeper(
     roundAt: row.roundAt,
     roundedAt: row.roundedAt ?? undefined,
     dayStart: row.dayStart ?? undefined,
-    short: usageStanding(row.usage, now.getTime()).some(
-      (window) => window.used !== null && window.used >= USAGE_NEAR,
-    ),
+    // Near by its share, or because the product says so itself, as every page reads a window.
+    short: usageStanding(row.usage, now.getTime()).some(usageNear),
   };
 }
 
-/** How many notes are open, and how many of them were left after a moment: all of them where none is said. */
+/**
+ * How many notes are open of those a reader reads (`readable`, the policy's condition on a
+ * `pack_notes` row), and how many of them were left after a moment: all of them where none is
+ * said. Counted as the keeper would list them, so that a round is raised for what its keeper
+ * can read and says the number its list will show.
+ */
 export async function packNotesWaiting(
   database: Database,
   workspaceId: string,
   since: Date | undefined,
+  readable: SQL,
 ): Promise<{ readonly open: number; readonly fresh: number }> {
   const [counted] = await drizzleOf(database)
     .select({
@@ -353,18 +417,20 @@ export async function packNotesWaiting(
           : sql<number>`(count(*) filter (where ${gt(packNotes.createdAt, since)}))::int`,
     })
     .from(packNotes)
-    .where(and(eq(packNotes.workspaceId, workspaceId), eq(packNotes.state, "open")));
+    .where(and(eq(packNotes.workspaceId, workspaceId), eq(packNotes.state, "open"), readable));
   return { open: counted?.open ?? 0, fresh: counted?.fresh ?? 0 };
 }
 
-/** Notes the moment the console woke the keeper for a round: what is left after it is the next one's. */
+/**
+ * Notes the moment the console woke the keeper for a round, in the transaction that sends the
+ * wake: what is left after it is the next one's, and the two are written together or neither,
+ * since a moment noted for a wake that was never sent would leave the notes before it waiting
+ * for a new one to raise the next round.
+ */
 export async function notePackRounded(
-  database: Database,
+  tx: Transaction,
   workspaceId: string,
   now: Date,
 ): Promise<void> {
-  await drizzleOf(database)
-    .update(workspaces)
-    .set({ packRoundedAt: now })
-    .where(eq(workspaces.id, workspaceId));
+  await tx.update(workspaces).set({ packRoundedAt: now }).where(eq(workspaces.id, workspaceId));
 }

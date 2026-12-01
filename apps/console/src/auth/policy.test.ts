@@ -13,9 +13,11 @@ import {
   decisionRaisedBy,
   decisionReachableBy,
   decisionWaitsFor,
+  keepsPack,
   mayAdminister,
   mayWorkIn,
   memberOfProject,
+  packNoteReadableBy,
   peopleNarrowedFor,
   personFindableBy,
   personVisibleTo,
@@ -121,6 +123,47 @@ describe("the policy", () => {
     const reporting = render(personVisibleTo({ ...member, managerId: "id-boss" }, shared));
     expect(reporting.sql).toContain(`"people"."id" = $2`);
     expect(reporting.params).toEqual([member.id, "id-boss", member.id, member.id]);
+  });
+
+  it("has an administrator read every note on the pack, the keeper those of the organization's pack and of the projects they see, and anyone else their own (ADR-0178)", () => {
+    const ORGANIZATIONS = "/gh/acme/skills";
+    // Who keeps the pack: the member the workspace names, and an administrator, who stands in.
+    const keeping: [PersonRecord, string | null | undefined, boolean][] = [
+      [admin, null, true],
+      [admin, member.id, true],
+      [member, member.id, true],
+      [member, "id-other", false],
+      [member, null, false],
+      [member, undefined, false],
+    ];
+    for (const [who, keeperId, keeps] of keeping) {
+      expect(keepsPack(who, keeperId)).toBe(keeps);
+    }
+    expect(render(packNoteReadableBy(admin, null, ORGANIZATIONS)).sql).toBe("true");
+    expect(render(packNoteReadableBy(admin, member.id, undefined)).sql).toBe("true");
+    // Anyone else: their own, whatever is asked.
+    for (const keeperId of [null, undefined, "id-other"]) {
+      const own = render(packNoteReadableBy(member, keeperId, ORGANIZATIONS));
+      expect(own.sql).toBe(`"pack_notes"."author_id" = $1`);
+      expect(own.params).toEqual([member.id]);
+    }
+    // The keeper: their own, every note on the organization's pack, and one on a pack a project
+    // names for itself by the one condition of membership, the same text wherever it is asked.
+    const kept = render(packNoteReadableBy(member, member.id, ORGANIZATIONS));
+    expect(kept.sql).toBe(
+      `("pack_notes"."author_id" = $1 or "pack_notes"."pack" = $2 or exists (select 1 from "projects" where "projects"."id" = "pack_notes"."project_id" and ${render(
+        memberOfProject(member.id),
+      ).sql.replace("$1", "$3")}))`,
+    );
+    expect(kept.params).toEqual([member.id, ORGANIZATIONS, member.id]);
+    // Where the deployment names no pack, the organization's notes are those on none.
+    expect(render(packNoteReadableBy(member, member.id, undefined)).sql).toContain(
+      `"pack_notes"."pack" is null or exists`,
+    );
+    // An agent account in a person's place, and the same answer: the rule reads no kind.
+    const agent: PersonRecord = { ...member, kind: "agent", handle: "mira" };
+    expect(keepsPack(agent, agent.id)).toBe(true);
+    expect(render(packNoteReadableBy(agent, agent.id, ORGANIZATIONS))).toEqual(kept);
   });
 
   it("keeps one thing from an agent account, the administration, and answers every other rule as for a person (ADR-0084)", () => {

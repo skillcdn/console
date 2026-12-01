@@ -55,7 +55,7 @@ import type { IdentityProvider } from "../ports/identity-provider.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
 import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
-import { Skills, type SkillsConfig } from "../skills.js";
+import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 
 /** How often what time has ended is removed, when this process does the worker's work. */
@@ -526,6 +526,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
         workspaceId: async () => (await workspace()).id,
         clock: systemClock,
         logger,
+        organizationPack: organizationPackOf(config.skills),
       })
     : undefined;
   boardWakes?.start();

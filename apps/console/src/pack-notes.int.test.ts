@@ -3,6 +3,7 @@ import {
   DEFAULT_PACK_ROUND,
   MAX_PACK_NOTE_LENGTH,
   MAX_PACK_NOTES_OPEN_BY_ONE,
+  MAX_PACK_NOTES_PER_HOUR,
   REST_ROUTES,
   type RestPackNote,
   restAgentSchema,
@@ -20,7 +21,7 @@ import { eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { agentRunners, packNotes, workspaces } from "./db/schema.js";
+import { agentRunners, packNotes, projectMembers, projects, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -34,7 +35,8 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 // everyone shares, with a clock the test moves and the pass run by hand.
 //
 // Alice is an administrator. Bob and Eli are members; Bob alone works in Lab, a private project.
-// Mira is an agent account, and keeps the pack from the second test on.
+// Mira is an agent account, and keeps the pack from the second test on. The last group is what
+// a keeper who is no administrator reads: Vault is Bob's too, private, with a pack of its own.
 
 let testDatabase: TestDatabase;
 let h: Harness;
@@ -160,7 +162,7 @@ describe("a note on the pack (ADR-0178)", () => {
       project: "lab",
     });
     bobs = left.note;
-    expect(left.keeper).toBeNull();
+    expect(left).toMatchObject({ kept: false, keeper: null });
     expect(bobs).toMatchObject({
       path: "product/skills/web-idea-review/SKILL.md",
       state: "open",
@@ -193,15 +195,52 @@ describe("a note on the pack (ADR-0178)", () => {
   });
 
   it("refuses what is no note, a project the asker may not see, and nobody", async () => {
+    // What an agent could send on purpose: no object, a text that is none, one nested deep, a
+    // character that hides or turns the line, a path of two lines, and a field nobody asked for.
+    let deep: unknown = "fine";
+    for (let level = 0; level < 500; level += 1) {
+      deep = { body: deep };
+    }
     for (const body of [
       {},
+      [],
+      "fine",
+      null,
+      { body: 7 },
+      { body: ["fine"] },
+      deep,
       { body: "   " },
       { body: "x".repeat(MAX_PACK_NOTE_LENGTH + 1) },
+      { body: `fine${String.fromCodePoint(0x1b)}[2J` },
+      { body: `fine${String.fromCodePoint(0x202e)}` },
       { body: "fine", path: "" },
       { body: "fine", path: `a${String.fromCodePoint(0)}b` },
+      { body: "fine", path: "a\nb" },
+      { body: "fine", path: "x".repeat(301) },
+      { body: "fine", project: "x".repeat(200) },
     ]) {
       const refused = await send(fromPages("bob"), "POST", REST_ROUTES.packNotes, body);
       expect(refused.status, JSON.stringify(body).slice(0, 40)).toBe(400);
+    }
+    // More than a request may carry is refused before it is read; what is no JSON, as that.
+    const large = await send(fromPages("bob"), "POST", REST_ROUTES.packNotes, {
+      body: "fine",
+      more: "x".repeat(70_000),
+    });
+    expect(large.status).toBe(413);
+    const unreadable = await h.request(REST_ROUTES.packNotes, {
+      method: "POST",
+      headers: { ...fromPages("bob"), ...JSON_HEADERS },
+      body: "{",
+    });
+    expect(unreadable.status).toBe(400);
+    // A list is asked for within its bounds, and nothing beyond them is read.
+    for (const query of ["?limit=0", "?limit=201", "?offset=-1", "?state=closed", "?mine=yes"]) {
+      expect(
+        (await get({ cookie: cookies.get("bob") ?? "" }, `${REST_ROUTES.packNotes}${query}`))
+          .status,
+        query,
+      ).toBe(400);
     }
     // Lab is Bob's alone: Eli names it and is told it is not there.
     const hidden = await send(fromPages("eli"), "POST", REST_ROUTES.packNotes, {
@@ -232,6 +271,7 @@ describe("a note on the pack (ADR-0178)", () => {
     expect(all).toMatchObject({
       everyones: true,
       open: 2,
+      kept: false,
       keeper: null,
       roundAt: DEFAULT_PACK_ROUND,
     });
@@ -279,14 +319,19 @@ describe("a note on the pack (ADR-0178)", () => {
     expect(await changes()).toEqual(before);
     // The keeper reads everyone's, as an administrator does, and learns of no project by it.
     const kept = await notesOf("mira");
-    expect(kept).toMatchObject({ everyones: true, open: 2, keeper: { id: ids.get("mira") } });
+    expect(kept).toMatchObject({
+      everyones: true,
+      open: 2,
+      kept: true,
+      keeper: { id: ids.get("mira") },
+    });
     expect(kept.items[0]).toMatchObject({ id: bobs.id, project: null });
     // And whoever leaves a note is told whom it waits for.
     const left = await leave("eli", {
       path: "docs/pack/jobs.md",
       body: "The section of the review names no look-alike.",
     });
-    expect(left.keeper).toMatchObject({ id: ids.get("mira") });
+    expect(left).toMatchObject({ kept: true, keeper: { id: ids.get("mira") } });
   });
 
   it("is closed by whoever keeps the pack with what became of it, and taken back by its author", async () => {
@@ -455,7 +500,195 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
     expect((await notesOf("bob")).everyones).toBe(true);
     await patchWorkspace("alice", { packKeeperId: null });
     expect(await at("2026-11-20T18:00:00.000Z")).toEqual([]);
-    expect(await notesOf("bob")).toMatchObject({ everyones: false, keeper: null });
-    expect((await leave("eli", { body: "A seventh." })).keeper).toBeNull();
+    expect(await notesOf("bob")).toMatchObject({ everyones: false, kept: false, keeper: null });
+    expect(await leave("eli", { body: "A seventh." })).toMatchObject({ kept: false, keeper: null });
+  });
+});
+
+describe("what a keeper who is no administrator reads (ADR-0178, ADR-0035)", () => {
+  let vaults: RestPackNote;
+
+  it("reads no note on a pack a project names for itself unless they may see the project, and is woken for none", async () => {
+    await patchWorkspace("alice", { packRoundAt: "03:00", packKeeperId: ids.get("mira") });
+    // Three on the 22nd, where the workspace is: the round for what was left before.
+    expect(await at("2026-11-21T18:00:00.000Z")).toHaveLength(1);
+    const before = await notesOf("mira");
+    // Vault is Bob's alone, and reads a pack of its own: a note left from it is on that pack.
+    await h.project(cookies.get("bob") ?? "", {
+      key: "vault",
+      name: "Vault",
+      visibility: "private",
+      skillsAddress: "/gh/acme/vault-skills",
+    });
+    now = new Date("2026-11-22T01:00:00.000Z");
+    const left = await leave("bob", {
+      path: "negotiation",
+      body: "Its opening step assumes one counterparty.",
+      project: "vault",
+    });
+    vaults = left.note;
+    expect(vaults).toMatchObject({ pack: "/gh/acme/vault-skills", project: "vault" });
+    // The keeper is told nothing of it: not the note, not its pack or its path, not a count.
+    for (const query of ["", "?state=all", "?path=negotiation"]) {
+      const kept = await notesOf("mira", query);
+      expect(
+        kept.items.map((note) => note.id),
+        query,
+      ).not.toContain(vaults.id);
+      expect(JSON.stringify(kept), query).not.toContain("vault");
+    }
+    expect((await notesOf("mira")).open).toBe(before.open);
+    // Nor is it theirs to close, by an id they were never given.
+    const closed = await close("mira", vaults.id, { state: "dropped", outcome: "Not here." });
+    expect(closed.status).toBe(404);
+    expect(await errorOf(closed)).toBe("note.not_found");
+    // Its author reads it, and an administrator, who sees every project.
+    expect((await notesOf("bob")).items.map((note) => note.id)).toContain(vaults.id);
+    expect((await notesOf("alice")).items.find((note) => note.id === vaults.id)).toMatchObject({
+      pack: "/gh/acme/vault-skills",
+      path: "negotiation",
+      project: "vault",
+    });
+    // No round is raised for a note its keeper cannot list.
+    expect(await at("2026-11-22T18:00:00.000Z")).toEqual([]);
+    // Listed in the project, the keeper reads it as any note, closes it, and is woken for it.
+    const [vault] = await db()
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.key, "vault"));
+    await db()
+      .insert(projectMembers)
+      .values({
+        projectId: vault?.id ?? "",
+        personId: ids.get("mira") ?? "",
+        role: "member",
+        createdAt: now,
+      });
+    expect((await notesOf("mira")).items.find((note) => note.id === vaults.id)).toMatchObject({
+      pack: "/gh/acme/vault-skills",
+      project: "vault",
+      by: { login: "bob" },
+    });
+    const woken = await at("2026-11-23T18:00:00.000Z");
+    expect(woken).toHaveLength(1);
+    expect(woken[0]).toContain("1 of them left since your last round");
+    expect(
+      (await close("mira", vaults.id, { state: "done", outcome: "Says so, version 2." })).status,
+    ).toBe(200);
+  });
+
+  it("names a member a note carries only to whoever may see them, and a keeper as a keeper where not", async () => {
+    // People see those they share a project with, and no project is open to everyone: Eli is
+    // in none, Mira and Bob are in Vault, and Alice, who administers, is seen by all.
+    const open = (visibility: "workspace" | "private") =>
+      db().update(projects).set({ visibility }).where(eq(projects.key, "ops"));
+    await open("private");
+    expect((await patchWorkspace("alice", { peopleVisibility: "shared_projects" })).status).toBe(
+      200,
+    );
+    try {
+      now = new Date("2026-11-24T01:00:00.000Z");
+      const token = restTokenCreatedSchema.parse(
+        await (await send(fromPages("eli"), "POST", REST_ROUTES.tokens, { name: "Codex" })).json(),
+      ).secret;
+      // Eli is told that someone keeps the skills, and not who.
+      const left = await leave(bearer(token), {
+        path: "review",
+        body: "Its last check names no file.",
+      });
+      expect(left).toMatchObject({
+        kept: true,
+        keeper: null,
+        note: { by: { login: "eli" }, agent: "Codex" },
+      });
+      expect(await notesOf("eli")).toMatchObject({ everyones: false, kept: true, keeper: null });
+      // The keeper reads what it says, and neither who said it nor through which agent.
+      const kept = await notesOf("mira");
+      expect(kept.items.find((note) => note.id === left.note.id)).toMatchObject({
+        body: "Its last check names no file.",
+        by: null,
+        agent: null,
+      });
+      // Someone they share a project with is named as before.
+      const bobs = await leave("bob", { path: "review", body: "Its first step names no input." });
+      expect((await notesOf("mira")).items.find((note) => note.id === bobs.note.id)).toMatchObject({
+        by: { login: "bob" },
+      });
+      expect(bobs).toMatchObject({ kept: true, keeper: { id: ids.get("mira") } });
+      // Closed by the keeper: its author reads what became of it, and not who said so.
+      const closed = await close("mira", left.note.id, {
+        state: "done",
+        outcome: "It names the file now.",
+      });
+      expect(restPackNoteSchema.parse(await closed.json())).toMatchObject({
+        by: null,
+        closedBy: { id: ids.get("mira") },
+      });
+      expect(
+        (await notesOf("eli", "?state=all")).items.find((note) => note.id === left.note.id),
+      ).toMatchObject({
+        state: "done",
+        outcome: "It names the file now.",
+        closedBy: null,
+        closedAgent: null,
+      });
+      // An administrator sees everyone, whatever the workspace says.
+      expect(
+        (await notesOf("alice", "?state=all")).items.find((note) => note.id === left.note.id),
+      ).toMatchObject({ by: { login: "eli" }, agent: "Codex", closedBy: { id: ids.get("mira") } });
+    } finally {
+      await patchWorkspace("alice", { peopleVisibility: "everyone" });
+      await open("workspace");
+    }
+  });
+
+  it("is bounded by how many one member leaves within an hour, whatever became of them", async () => {
+    now = new Date("2026-11-25T01:00:00.000Z");
+    const [workspace] = await db().select({ id: workspaces.id }).from(workspaces).limit(1);
+    // A script that leaves a note and takes it back, over and over: none of them is open.
+    await db()
+      .insert(packNotes)
+      .values(
+        Array.from({ length: MAX_PACK_NOTES_PER_HOUR }, (_, index) => ({
+          workspaceId: workspace?.id ?? "",
+          body: `looped ${index}`,
+          authorId: ids.get("eli") ?? "",
+          state: "dropped" as const,
+          outcome: "Taken back.",
+          closedById: ids.get("eli") ?? "",
+          closedAt: now,
+          createdAt: new Date(now.getTime() - 30 * 60_000),
+        })),
+      );
+    const refused = await send(fromPages("eli"), "POST", REST_ROUTES.packNotes, {
+      body: "one more",
+    });
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toBe("note.too_many");
+    // Another member's are their own count; and the hour passes by itself.
+    await leave("bob", { body: "Bob's, within the same hour." });
+    now = new Date("2026-11-25T01:31:00.000Z");
+    await leave("eli", { body: "After the hour." });
+  });
+
+  it("waits for a window the product itself calls near its limit, though it says no share of it", async () => {
+    now = new Date("2026-11-26T01:00:00.000Z");
+    await db()
+      .update(agentRunners)
+      .set({
+        usage: [
+          {
+            name: "5-hour",
+            used: null,
+            near: true,
+            resetsAt: "2026-11-26T20:00:00.000Z",
+            at: now.toISOString(),
+          },
+        ],
+      })
+      .where(eq(agentRunners.personId, ids.get("mira") ?? ""));
+    // Three on the 27th: notes were left since the last round, and the window stands until five.
+    expect(await at("2026-11-26T18:00:00.000Z")).toEqual([]);
+    expect(await at("2026-11-26T20:30:00.000Z")).toHaveLength(1);
   });
 });

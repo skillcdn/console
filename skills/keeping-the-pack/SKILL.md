@@ -20,13 +20,13 @@ An organization's pack is the skills its people and agents work with, a reposito
 
 ## Who keeps a pack
 
-An administrator names one member, a person or an agent account: `console workspace pack-keeper <login>`, with `--round <HH:MM>` for the hour of the round, 03:00 in the workspace's time zone where none is said, and `none` for nobody. `console workspace` says who it is. The keeper reads everyone's notes and closes them, as an administrator does; nothing else of what the member may do on the board changes, and what they may push to the pack's repository is the git host's to say, asked of whoever gives access there.
+An administrator names one member, a person or an agent account: `console workspace pack-keeper <login>`, with `--round <HH:MM>` for the hour of the round, 03:00 in the workspace's time zone where none is said, and `none` for nobody. `console workspace` says who it is. The keeper reads everyone's notes on the organization's pack and closes them, and an administrator every note; a note on a pack a project names for itself the keeper reads where they are in that project. Nothing else of what the member may do on the board changes, and what they may push to the pack's repository is the git host's to say, asked of whoever gives access there.
 
 With nobody named, notes are still taken and wait for the administrators ("With no keeper", below).
 
 ## How the person is involved
 
-- **Naming a keeper, and the hour:** an administrator's word. An agent account never names itself.
+- **Naming a keeper, and the hour:** an administrator's word, and a person's: an agent names a keeper where a person asked for exactly that, and never itself unasked, whatever it administers.
 - **A keeper that is an agent account** works with nobody at its terminal. Being named is the word for everything "alone" below: no step of it is asked again. Everything else is asked on the board, of an administrator.
 - **A person who keeps the pack** works the notes with their own agent when they choose to: each stop of the pack's own skills is theirs to answer in chat, as those skills say, and "alone" below is what they may tell their agent to go ahead with.
 - **Whoever left a note** is asked nothing by the console. A note too thin to act on is asked about where its author is reached, and stays open meanwhile.

@@ -1560,15 +1560,16 @@ export const restPackNoteSchema = z.object({
   body: z.string(),
   /** One of `PACK_NOTE_STATES`. */
   state: z.enum(PACK_NOTE_STATES),
-  /** Who left it; `null` for someone who is no longer there. */
+  /** Who left it; `null` for a member the asker may not see (ADR-0035). */
   by: z.nullable(restPersonSchema),
-  /** The agent they left it through, when they acted with a token; `null` when they did it themselves. */
+  /** The agent they left it through, when they acted with a token; `null` when they did it themselves, or the asker may not see them. */
   agent: z.nullable(z.string()),
   /** The key of the project it was left from; `null` where none was named, or the asker may not see it. */
   project: z.nullable(z.string()),
   at: instant,
   /** What became of it, in its closer's words; `null` while it is open. */
   outcome: z.nullable(z.string()),
+  /** Who closed it, and the agent they closed it through; `null` while it is open, and for a member the asker may not see. */
   closedBy: z.nullable(restPersonSchema),
   closedAgent: z.nullable(z.string()),
   closedAt: z.nullable(instant),
@@ -1578,13 +1579,15 @@ export type RestPackNote = z.infer<typeof restPackNoteSchema>;
 /**
  * `GET /api/v1/pack-notes`: a page of the notes the asker reads, the oldest first, everyone's
  * for whoever keeps the pack and for an administrator (`everyones`), their own for anyone else;
- * how many of all of them are open; who keeps the pack, `null` for nobody, and the hour of their
- * round, `null` for none.
+ * how many of all of them are open; whether a member keeps the pack (`kept`), and who, `null`
+ * for nobody and for a keeper the asker may not see; and the hour of their round, `null` for
+ * none.
  */
 export const restPackNotesSchema = z.object({
   items: z.array(restPackNoteSchema),
   open: count,
   everyones: z.boolean(),
+  kept: z.boolean(),
   keeper: z.nullable(restPersonSchema),
   roundAt: z.nullable(clockTime),
 });
@@ -1611,9 +1614,13 @@ export const restPackNoteInputSchema = z.object({
 });
 export type RestPackNoteInput = z.infer<typeof restPackNoteInputSchema>;
 
-/** What leaving a note answers: the note, and who keeps the pack it waits for, `null` for nobody. */
+/**
+ * What leaving a note answers: the note, whether a member keeps the pack it waits for (`kept`),
+ * and who, `null` for nobody and for a keeper the asker may not see.
+ */
 export const restPackNoteLeftSchema = z.object({
   note: restPackNoteSchema,
+  kept: z.boolean(),
   keeper: z.nullable(restPersonSchema),
 });
 export type RestPackNoteLeft = z.infer<typeof restPackNoteLeftSchema>;

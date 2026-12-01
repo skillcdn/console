@@ -164,7 +164,7 @@ export function briefingsDue(input: {
 }
 
 /**
- * The night a moment belongs to for the round of whoever keeps the pack (ADR-0178, point 4), as
+ * The night a moment belongs to for the round of whoever keeps the pack (ADR-0178, point 6), as
  * the day it began on; nothing where the moment is outside the round's hours. The round's hours
  * run from its own hour to the start of the keeper's day: within one day where the hour is
  * before the day's start, and past midnight where it is after, the small hours then belonging
