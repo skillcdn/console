@@ -2,6 +2,8 @@
 // most of what a page downloads. The server validates what it is sent with the input schemas
 // and builds the output shapes; the pages and a custom console parse answers with the rest.
 // Absent values are `null` on the wire, never missing keys. Changes within a version are additive.
+
+import { parseRepoPath } from "@skillcdn/core/address";
 import {
   restBrowseSchema as packBrowseSchema,
   restCodeSchema as packCodeSchema,
@@ -1604,12 +1606,30 @@ const packNoteText = (maxLength: number) =>
   );
 
 /**
+ * Whether a note may be on this path: a path of the pack from its root, as the pack's own
+ * reads hold one (`parseRepoPath` of @skillcdn/core), with no slash at either end and no `.`
+ * or `..` among its parts, or `.` alone, a pack that is one skill at its root. A note names
+ * what it is on and reads nothing there, yet what is listed as a path is one.
+ */
+export const isPackNotePath = (path: string): boolean =>
+  path === "." || (path.length > 0 && parseRepoPath(path).ok && !path.endsWith("/"));
+
+/**
  * What `POST /api/v1/pack-notes` is sent: what the note says; the path of the skill or the page
  * it is on, left out or `null` for a job no skill fit; and the key of the project it is left
  * from, where the command names one, whose pack it is then on.
  */
 export const restPackNoteInputSchema = z.object({
-  path: z.optional(z.nullable(line(MAX_PACK_NOTE_PATH_LENGTH))),
+  path: z.optional(
+    z.nullable(
+      line(MAX_PACK_NOTE_PATH_LENGTH).check(
+        z.refine(
+          isPackNotePath,
+          "is a path of the pack from its root, with no slash at either end, no backslash and no . or .. among its parts",
+        ),
+      ),
+    ),
+  ),
   body: packNoteText(MAX_PACK_NOTE_LENGTH),
   project: z.optional(z.string().check(z.minLength(1), z.maxLength(MAX_PROJECT_KEY_LENGTH))),
 });

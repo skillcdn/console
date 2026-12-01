@@ -34,6 +34,7 @@ import {
   restMemberInputSchema,
   restMeSchema,
   restOwnResetInputSchema,
+  restPackNoteInputSchema,
   restPersonPatchSchema,
   restPersonSchema,
   restProjectIconSchema,
@@ -707,6 +708,38 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
       "Anew.",
     ]) {
       expect(restOwnResetInputSchema.safeParse(input).success, JSON.stringify(input)).toBe(false);
+    }
+  });
+});
+
+describe("a note on the pack (ADR-0178)", () => {
+  it("is on a path of the pack from its root, and on nothing that climbs out of it or is no path", () => {
+    const body = "Its second step names a flag the tool no longer has.";
+    for (const path of ["review", "design/deck", "docs/pack/jobs.md", ".", " review ", null]) {
+      expect(restPackNoteInputSchema.safeParse({ path, body }).success, String(path)).toBe(true);
+    }
+    expect(restPackNoteInputSchema.safeParse({ body }).success).toBe(true);
+    for (const path of [
+      "",
+      "../../etc/passwd",
+      "review/../../x",
+      "./review",
+      "/etc/passwd",
+      "review/",
+      "docs//guide.md",
+      "docs\\guide.md",
+      `review${String.fromCodePoint(0)}`,
+      `re${String.fromCodePoint(0x1b)}[2Jview`,
+      "review\nmore",
+      "x".repeat(301),
+      "a/".repeat(200),
+      42,
+      ["review"],
+      { path: "review" },
+    ]) {
+      expect(restPackNoteInputSchema.safeParse({ path, body }).success, JSON.stringify(path)).toBe(
+        false,
+      );
     }
   });
 });

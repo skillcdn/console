@@ -12546,9 +12546,55 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     }
   });
 
+  it("says of a console of before that it names nobody who keeps the skills yet", async () => {
+    // A console older than the setting reads neither field of the change, and answers it as
+    // one of nothing (ADR-0178).
+    const { fetch } = fakeConsole(
+      {
+        "PATCH /api/v1/workspace": {
+          status: 400,
+          body: {
+            error: {
+              code: "request.invalid",
+              message: "The patch names nothing to change, or no setting.",
+            },
+          },
+        },
+      },
+      { version: "0.6.3" },
+    );
+    for (const words of [
+      ["workspace", "pack-keeper", "none"],
+      ["workspace", "pack-keeper", "--round", "03:00"],
+    ]) {
+      const before = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(words, before.io), words.join(" ")).toBe(EXIT.failed);
+      expect(before.err(), words.join(" ")).toBe(
+        "This console, 0.6.3, names nobody who keeps the organization's skills yet: it is older than the command.\n",
+      );
+    }
+  });
+
   it("refuses a note that says nothing, too much, or names nothing, and sends none", async () => {
     const { fetch, calls } = fakeConsole({});
     // Alone, the form was the load of a skill whose folder is called note: the sentence says how that is loaded.
+    // A note is on a path of the pack: one that climbs out of it, or is no path, is refused
+    // with what to say instead.
+    for (const given of [
+      "../../etc/passwd",
+      "review/../../x",
+      "docs\\guide.md",
+      "docs//guide.md",
+    ]) {
+      const astray = harness({ fetch, env: SIGNED_IN });
+      expect(
+        await runCli(["skill", "note", given, "It names no look-alike."], astray.io),
+        given,
+      ).toBe(EXIT.usage);
+      expect(astray.err(), given).toContain(
+        `Not a path of the pack: ${given}. Say the skill's folder or the page's path from the pack's root, as console skills lists it`,
+      );
+    }
     const alone = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skill", "note"], alone.io)).toBe(EXIT.usage);
     expect(alone.err()).toContain(

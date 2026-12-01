@@ -70,6 +70,7 @@ import { createRunner, GIT_TOKEN_SECRET, type Runner, type RunnerEnd } from "../
 import type { ServiceCommand } from "../runner/types.js";
 import {
   hostOfLogin,
+  isPackNotePath,
   type RestAgentInput,
   type RestAgentSetup,
   type RestAnswerInput,
@@ -2559,6 +2560,11 @@ function notePathOf(given: string): string {
   if (path.length === 0) {
     throw misuse(
       'Say which skill or page the note is on, by its path in the pack; for a job no skill fit: console skill note --none "<the job, and the words searched>"',
+    );
+  }
+  if (!isPackNotePath(path)) {
+    throw misuse(
+      `Not a path of the pack: ${given}. Say the skill's folder or the page's path from the pack's root, as console skills lists it, with no . or .. among its parts.`,
     );
   }
   return path;
@@ -7699,10 +7705,25 @@ const workspace: Command = async (args, io) => {
         : login === "none"
           ? null
           : (await personOf(session, login)).id;
-    const changed = await session.client.updateWorkspace({
-      ...(keeperId === undefined ? {} : { packKeeperId: keeperId }),
-      ...(round === undefined ? {} : { packRoundAt: round === "none" ? null : round }),
-    });
+    const changed = await session.client
+      .updateWorkspace({
+        ...(keeperId === undefined ? {} : { packKeeperId: keeperId }),
+        ...(round === undefined ? {} : { packRoundAt: round === "none" ? null : round }),
+      })
+      .catch((error: unknown) => {
+        // A console of before reads neither setting, and answers the change as one of nothing.
+        if (
+          error instanceof ApiError &&
+          error.code === "request.invalid" &&
+          error.message.startsWith("The patch names nothing to change")
+        ) {
+          const version = io.consoleVersion?.();
+          throw failed(
+            `This console${version === undefined ? "" : `, ${version},`} names nobody who keeps the organization's skills yet: it is older than the command.`,
+          );
+        }
+        throw error;
+      });
     const keeper = session.json ? undefined : await keeperOf(session, changed);
     answer(io, session, changed, () => formatWorkspace(changed, keeper));
     return EXIT.ok;
