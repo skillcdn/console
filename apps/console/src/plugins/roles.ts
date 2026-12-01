@@ -33,6 +33,31 @@ export function rolesHeld(input: RolesInput): string[] {
 }
 
 /**
+ * Whether a person argument that may be anyone (`arg.person({ anyone: true })`, ADR-0185) is
+ * resolved among everyone of the workspace for this caller, where it is otherwise one the caller
+ * may see: the plugin holds the whole directory now, the operation names roles, and the caller
+ * holds one of them `apart` from what every member holds, by a grant of their own or by the
+ * reporting line, or administers. Whoever reaches the operation by the default role, by a grant
+ * to everyone, or because it names no roles is every member: they name whom they may see, so
+ * that a refusal tells nobody whether a login they may not see exists.
+ */
+export function namesAnyone(input: {
+  /** What the plugin was given, as its install has it now. */
+  readonly consent: readonly string[];
+  /** The roles the operation names, or `null` where every member may use it. */
+  readonly required: readonly string[] | null;
+  /** The roles the caller holds apart from every member: granted to them, or by the line. */
+  readonly apart: readonly string[];
+  /** Whether the caller administers the workspace, and so sees everyone already. */
+  readonly admin: boolean;
+}): boolean {
+  if (input.required === null || !input.consent.includes("people:read:all")) {
+    return false;
+  }
+  return input.admin || input.required.some((role) => input.apart.includes(role));
+}
+
+/**
  * Whether a person with `held` roles may use what names `required` roles: any of them. `null`
  * names none, and every member may, provided the person is in some role of the plugin, so that a
  * plugin's address and commands are closed to those it is not for; a plugin that declares no

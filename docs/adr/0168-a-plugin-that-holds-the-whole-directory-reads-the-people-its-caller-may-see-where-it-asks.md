@@ -1,6 +1,6 @@
 # ADR-0168: A plugin that holds the whole directory reads the people its caller may see, where it asks
 
-- Status: Accepted
+- Status: Accepted; whom a person argument of a command names is added by [ADR-0185](0185-a-person-a-plugins-command-names-may-be-anyone-of-the-workspace-for-a-role-that-opens-the-directory.md): anyone of the workspace, for a role that opens the directory
 - Date: 2026-11-28
 - Adds to [ADR-0035](0035-who-may-see-whom-is-decided-by-one-policy-and-the-workspace-keeps-its-settings.md), under which one policy decides who sees whom, and to [ADR-0050](0050-plugin-code-runs-in-a-host-process-of-its-own-and-reaches-the-console-only-through-the-capabilities-it-declared.md) and [ADR-0072](0072-a-plugin-is-a-principal-it-holds-roles-granted-to-it-calls-as-itself-and-acts-for-a-person-within-what-both-may-do.md), under which a read of the console in a person's call is the person's.
 

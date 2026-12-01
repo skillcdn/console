@@ -167,6 +167,45 @@ describe("definePlugin", () => {
     ]);
   });
 
+  it("holds a person who may be anyone to a plugin that holds the directory and an operation that names roles (ADR-0185)", () => {
+    const enrolling = definePlugin({
+      commands: {
+        enroll: defineCommand({
+          about: "Enrols.",
+          args: { who: arg.person({ anyone: true, positional: true }) },
+          roles: ["approver"],
+          run: async () => ({ text: "" }),
+        }),
+        invite: defineCommand({
+          about: "Invites.",
+          args: { people: arg.list(arg.person({ anyone: true })) },
+          run: async () => ({ text: "" }),
+        }),
+      },
+    });
+    const description = describePlugin(enrolling);
+    // The option crosses to the console with the rest of the argument.
+    expect(description.commands.enroll?.args.who).toEqual({
+      type: "person",
+      optional: false,
+      positional: true,
+      anyone: true,
+    });
+    expect(description.commands.invite?.args.people?.of).toMatchObject({ anyone: true });
+    const manifest = { ...MANIFEST, dataVersion: 1 };
+    expect(descriptionProblems(description, manifest)).toEqual([
+      "the command enroll's argument who, a person who may be anyone, needs the capability people:read:all, which the manifest does not declare",
+      "the command invite's argument people, a person who may be anyone, needs the capability people:read:all, which the manifest does not declare",
+      "the command invite's argument people is a person who may be anyone, and the command invite names no roles: every member runs it, and names whom they may see",
+    ]);
+    // Declared as one the plugin can go without, the capability is declared.
+    expect(
+      descriptionProblems(description, { ...manifest, optionalCapabilities: ["people:read:all"] }),
+    ).toEqual([
+      "the command invite's argument people is a person who may be anyone, and the command invite names no roles: every member runs it, and names whom they may see",
+    ]);
+  });
+
   it("refuses what the console cannot hold, naming every problem", () => {
     const problemsOf = (parts: Parameters<typeof definePlugin>[0]): readonly string[] => {
       try {

@@ -53,6 +53,18 @@ describe("arg", () => {
       max: 5,
       of: { type: "person", optional: false, positional: false },
     });
+    // A person who may be anyone says so, and one who may not says nothing (ADR-0185).
+    expect(arg.person({ anyone: true, positional: true })).toEqual({
+      type: "person",
+      optional: false,
+      positional: true,
+      anyone: true,
+    });
+    expect(arg.person({ anyone: false })).toEqual({
+      type: "person",
+      optional: false,
+      positional: false,
+    });
     expect(JSON.parse(JSON.stringify(arg.file({ optional: true })))).toEqual({
       type: "file",
       optional: true,

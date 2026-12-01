@@ -42,6 +42,15 @@ export function memberOfProject(person: PersonRef): SQL {
 }
 
 /**
+ * On a `projects` row: whether `person` is a member of it by name, listed in a private project,
+ * and not as everyone of the workspace is a member of an open one. What is given to the members
+ * of a project is then given to those people and not to every member (ADR-0185).
+ */
+export function listedInPrivateProject(person: PersonRef): SQL {
+  return sql`(${projects.visibility} = 'private' and ${listedIn(person)})`;
+}
+
+/**
  * Whether `person` administers the workspace: sees every project and everyone, and configures it.
  * By the role alone, a person's or an agent account's (ADR-0180): no rule here reads `kind` to
  * say what a member may do. What is kept from an agent account is kept as it would be from a

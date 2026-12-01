@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { settingProblem } from "./registry.js";
-import { mayUse, rolesHeld } from "./roles.js";
+import { mayUse, namesAnyone, rolesHeld } from "./roles.js";
 
 describe("rolesHeld", () => {
   it("gives an administrator every role, a member the granted and the default ones, in the manifest's order", () => {
@@ -58,6 +58,42 @@ describe("mayUse", () => {
     expect(mayUse(null, [], ["employee", "approver"])).toBe(false);
     expect(mayUse(null, [], [])).toBe(true);
     expect(mayUse(["employee"], [], [])).toBe(false);
+  });
+});
+
+describe("namesAnyone (ADR-0185)", () => {
+  const WHOLE = ["people:read", "people:read:all"];
+  const asked = (over: Partial<Parameters<typeof namesAnyone>[0]>) =>
+    namesAnyone({ consent: WHOLE, required: ["hr"], apart: ["hr"], admin: false, ...over });
+
+  it("opens the directory to whoever holds a role the operation names apart from every member", () => {
+    expect(asked({})).toBe(true);
+    // Any one of the roles it names.
+    expect(asked({ required: ["employee", "hr"], apart: ["hr"] })).toBe(true);
+    expect(asked({ required: ["manager"], apart: ["manager"] })).toBe(true);
+  });
+
+  it("opens nothing to a caller who holds the operation's role as every member does", () => {
+    // By the default role, or by a grant to everyone: nothing of theirs apart.
+    expect(asked({ required: ["employee", "hr"], apart: [] })).toBe(false);
+    // A role of their own that the operation does not name opens nothing either.
+    expect(asked({ required: ["hr"], apart: ["manager"] })).toBe(false);
+  });
+
+  it("opens nothing on an operation every member may use, whoever calls", () => {
+    expect(asked({ required: null })).toBe(false);
+    expect(asked({ required: null, admin: true })).toBe(false);
+    expect(asked({ required: [], apart: ["hr"] })).toBe(false);
+  });
+
+  it("opens nothing in a plugin that does not hold the whole directory now", () => {
+    expect(asked({ consent: ["people:read"] })).toBe(false);
+    expect(asked({ consent: [] })).toBe(false);
+    expect(asked({ consent: ["people:read"], admin: true })).toBe(false);
+  });
+
+  it("answers an administrator as a holder of the role, where the operation names roles", () => {
+    expect(asked({ apart: [], admin: true })).toBe(true);
   });
 });
 

@@ -15,6 +15,7 @@ import {
   decisionReachableBy,
   decisionWaitsFor,
   keepsPack,
+  listedInPrivateProject,
   mayWorkIn,
   memberOfProject,
   packNoteReadableBy,
@@ -87,6 +88,18 @@ describe("the policy", () => {
     expect(asMember.params).toEqual([member.id]);
     // The one condition of membership is the same text wherever it is asked.
     expect(asMember.sql).toBe(render(memberOfProject(member.id)).sql);
+  });
+
+  it("tells a member by name of a private project from a member as everyone is of an open one (ADR-0185)", () => {
+    const listed = render(listedInPrivateProject(member.id));
+    expect(listed.sql).toBe(
+      `("projects"."visibility" = 'private' and exists (select 1 from "project_members" where "project_members"."project_id" = "projects"."id" and "project_members"."person_id" = $1))`,
+    );
+    expect(listed.params).toEqual([member.id]);
+    // Membership itself is as it was: everyone of an open project, those listed of a private one.
+    expect(render(memberOfProject(member.id)).sql).toContain(
+      `"projects"."visibility" = 'workspace'`,
+    );
   });
 
   it("reads every event of a plugin as an administrator, and as a member a visible project's, their own, and the console's word of the plugin", () => {

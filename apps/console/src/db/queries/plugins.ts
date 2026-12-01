@@ -1,6 +1,6 @@
 import type { PluginCommandOutcome } from "@skillcdn/console/api";
 import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { memberOfProject } from "../../auth/policy.js";
+import { listedInPrivateProject, memberOfProject } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
@@ -807,6 +807,35 @@ export async function grantedRoles(
           eq(pluginGrants.personId, person.id),
           eq(pluginGrants.everyone, true),
           sql`exists (select 1 from ${projects} where ${projects.id} = ${pluginGrants.projectId} and ${memberOfProject(person.id)})`,
+          sql`exists (select 1 from ${teamMembers} where ${teamMembers.teamId} = ${pluginGrants.teamId} and ${teamMembers.personId} = ${person.id})`,
+        ),
+      ),
+    );
+  return rows.map((row) => row.role).sort();
+}
+
+/**
+ * The roles granted to a person in a plugin apart from what every member is granted (ADR-0185):
+ * to them by name, to a team they are in, or to the members of a private project that lists
+ * them. A grant to everyone, and one to a project open to the workspace, which has everyone in
+ * it, are every member's and say nothing of this person.
+ */
+export async function rolesGrantedApart(
+  database: Database,
+  workspaceId: string,
+  key: string,
+  person: PersonRecord,
+): Promise<string[]> {
+  const rows = await drizzleOf(database)
+    .selectDistinct({ role: pluginGrants.role })
+    .from(pluginGrants)
+    .where(
+      and(
+        eq(pluginGrants.workspaceId, workspaceId),
+        eq(pluginGrants.pluginKey, key),
+        or(
+          eq(pluginGrants.personId, person.id),
+          sql`exists (select 1 from ${projects} where ${projects.id} = ${pluginGrants.projectId} and ${listedInPrivateProject(person.id)})`,
           sql`exists (select 1 from ${teamMembers} where ${teamMembers.teamId} = ${pluginGrants.teamId} and ${teamMembers.personId} = ${person.id})`,
         ),
       ),

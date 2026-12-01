@@ -110,6 +110,7 @@ import {
   removeGrant,
   removeKeyedSecret,
   removeSecret,
+  rolesGrantedApart,
   rolesGrantedToPlugin,
   setInstallState,
   setKeyedSecret,
@@ -138,7 +139,7 @@ import { type CallResult, measure, type PluginCall, UNAVAILABLE } from "./protoc
 import { createRateLimiter, type RateLimiter } from "./rate.js";
 import type { RecordScope, RecordStore, Visibility, Writer } from "./records.js";
 import { type SweepTarget, sweepCollections } from "./retention.js";
-import { mayUse, rolesHeld } from "./roles.js";
+import { mayUse, namesAnyone, rolesHeld } from "./roles.js";
 import { failsRepeatedly, type JobTarget } from "./scheduler.js";
 import type { PluginSqlService } from "./sql.js";
 import { runPluginUpgrades, type UpgradeOutcome } from "./upgrades.js";
@@ -746,22 +747,52 @@ export class Plugins {
     }
     const workspace = await this.options.workspace();
     const granted = await grantedRoles(this.options.database, workspace.id, key, person);
-    // A role that follows the reporting line (ADR-0068) is held by whoever manages someone,
-    // read from the directory on every call, so that it comes and goes with the line.
-    const following = Object.entries(entry.manifest.roles)
-      .filter(([, role]) => role.follows === "reports")
-      .map(([role]) => role);
-    const followed =
-      following.length > 0 &&
-      (await hasActiveReports(this.options.database, workspace.id, person.id))
-        ? following
-        : [];
     return rolesHeld({
       admin: asAdmin,
       declared: Object.keys(entry.manifest.roles),
       defaultRole: entry.manifest.defaultRole,
       granted,
-      followed,
+      followed: await this.followedBy(entry.manifest, workspace.id, person),
+    });
+  }
+
+  /**
+   * The roles a person holds by what they are (ADR-0068): a role that follows the reporting
+   * line is held by whoever manages someone, read from the directory on every call, so that it
+   * comes and goes with the line.
+   */
+  private async followedBy(
+    manifest: PluginManifest,
+    workspaceId: string,
+    person: PersonRecord,
+  ): Promise<string[]> {
+    const following = Object.entries(manifest.roles)
+      .filter(([, role]) => role.follows === "reports")
+      .map(([role]) => role);
+    return following.length > 0 &&
+      (await hasActiveReports(this.options.database, workspaceId, person.id))
+      ? following
+      : [];
+  }
+
+  /**
+   * The roles a person holds in a plugin apart from what every member holds (ADR-0185): granted
+   * to them by name, to a team they are in or to the members of a private project that lists
+   * them, or held by the reporting line. Never the default role, never a grant to everyone, and
+   * nothing by administering: who administers is asked beside it.
+   */
+  private async rolesApart(key: string, person: PersonRecord): Promise<string[]> {
+    const entry = this.entries.get(key);
+    if (entry?.manifest === undefined) {
+      return [];
+    }
+    const workspace = await this.options.workspace();
+    return rolesHeld({
+      admin: false,
+      declared: Object.keys(entry.manifest.roles),
+      defaultRole: undefined,
+      granted: await rolesGrantedApart(this.options.database, workspace.id, key, person),
+      followed: await this.followedBy(entry.manifest, workspace.id, person),
     });
   }
 
@@ -1823,7 +1854,18 @@ export class Plugins {
     if (problem !== undefined) {
       throw new PluginRefusal("plugin.invalid_args", problem);
     }
-    const payload = await this.resolveArgs(key, operation.args, args, by);
+    // A person who may be anyone (ADR-0185) is one for whoever holds a role the operation
+    // names by more than every member does, in a plugin that holds the whole directory now;
+    // asked only where an argument says so, and decided before any login is looked up.
+    const anyone =
+      Object.values(operation.args).some((one) => one.anyone === true || one.of?.anyone === true) &&
+      namesAnyone({
+        consent: install.consent,
+        required: operation.roles,
+        apart: await this.rolesApart(key, by.person),
+        admin: configuresPlugins(by.person),
+      });
+    const payload = await this.resolveArgs(key, operation.args, args, by, anyone);
     const info = await this.infoOf(entry, install);
     const caller: PluginCaller = {
       kind: "person",
@@ -1952,15 +1994,18 @@ export class Plugins {
   }
 
   /**
-   * The arguments as `run` receives them: a person by login, or `me`, as one the caller may see;
-   * a project by key as one they may see; a file by the handle of an upload of theirs for this
-   * plugin; everything else as checked. The first that resolves to nothing is the refusal.
+   * The arguments as `run` receives them: a person by login, or `me`, as one the caller may see,
+   * or as anyone of the workspace where the argument says so and `anyone` holds for this caller
+   * (ADR-0185); a project by key as one they may see; a file by the handle of an upload of
+   * theirs for this plugin; everything else as checked. The first that resolves to nothing is
+   * the refusal.
    */
   private async resolveArgs(
     key: string,
     definitions: Readonly<Record<string, ArgDescription>>,
     values: Readonly<Record<string, unknown>>,
     by: Invoker,
+    anyone: boolean,
   ): Promise<Record<string, unknown>> {
     const resolved: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(values)) {
@@ -1972,9 +2017,11 @@ export class Plugins {
       resolved[name] =
         description.type === "list" && of !== undefined && Array.isArray(value)
           ? await Promise.all(
-              value.map((item, index) => this.resolveArg(key, `${name}[${index}]`, of, item, by)),
+              value.map((item, index) =>
+                this.resolveArg(key, `${name}[${index}]`, of, item, by, anyone),
+              ),
             )
-          : await this.resolveArg(key, name, description, value, by);
+          : await this.resolveArg(key, name, description, value, by, anyone);
     }
     return resolved;
   }
@@ -1985,6 +2032,7 @@ export class Plugins {
     description: ArgDescription,
     value: unknown,
     by: Invoker,
+    anyone: boolean,
   ): Promise<unknown> {
     const workspace = await this.options.workspace();
     switch (description.type) {
@@ -1993,13 +2041,22 @@ export class Plugins {
         if (login === "me") {
           return { id: by.person.id, login: by.person.login, name: by.person.name ?? null };
         }
+        // Among everyone only where the argument says so and the caller's role opens the
+        // directory (ADR-0185); else in the caller's view, where a login nobody has and one the
+        // caller may not see are refused in the same words.
+        const wide = anyone && description.anyone === true;
         const settings = await readWorkspaceSettings(this.options.database, workspace.id);
         const [person] = await listPeople(this.options.database, workspace.id, {
-          visible: personVisibleTo(by.person, settings),
+          visible: wide ? sql`true` : personVisibleTo(by.person, settings),
           login,
         });
         if (person === undefined) {
-          throw new PluginRefusal("plugin.invalid_args", `${name}: no person ${login} you may see`);
+          throw new PluginRefusal(
+            "plugin.invalid_args",
+            wide
+              ? `${name}: no person ${login} in the workspace`
+              : `${name}: no person ${login} you may see`,
+          );
         }
         return { id: person.id, login: person.login, name: person.name ?? null };
       }

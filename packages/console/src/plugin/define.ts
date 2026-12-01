@@ -677,6 +677,7 @@ function describeArg(description: ArgDescription): ArgDescription {
     "integer",
     "options",
     "collection",
+    "anyone",
   ] as const) {
     if (description[field] !== undefined) {
       copy[field] = description[field];
@@ -784,9 +785,23 @@ export function descriptionProblems(
     undeclared(`the collection ${collection.name}'s read`, collection.read);
     undeclared(`the collection ${collection.name}'s readOwn`, collection.readOwn);
   }
-  const checkArgs = (where: string, args: Readonly<Record<string, ArgDescription>>) => {
+  const checkArgs = (
+    where: string,
+    args: Readonly<Record<string, ArgDescription>>,
+    named: readonly string[] | null,
+  ) => {
     for (const [name, description] of Object.entries(args)) {
       const inner = description.type === "list" ? description.of : description;
+      // A person who may be anyone (ADR-0185) is one only for a role the operation names, in a
+      // plugin that holds the whole directory: said here, since elsewhere it changes nothing.
+      if (inner?.type === "person" && inner.anyone === true) {
+        needs(`${where}'s argument ${name}, a person who may be anyone,`, "people:read:all");
+        if (named === null) {
+          problems.push(
+            `${where}'s argument ${name} is a person who may be anyone, and ${where} names no roles: every member runs it, and names whom they may see`,
+          );
+        }
+      }
       if (
         inner?.type === "record" &&
         inner.collection !== undefined &&
@@ -803,11 +818,11 @@ export function descriptionProblems(
   };
   for (const [name, command] of Object.entries(description.commands)) {
     undeclared(`the command ${name}`, command.roles);
-    checkArgs(`the command ${name}`, command.args);
+    checkArgs(`the command ${name}`, command.args, command.roles);
   }
   for (const [name, query] of Object.entries(description.queries)) {
     undeclared(`the query ${name}`, query.roles);
-    checkArgs(`the query ${name}`, query.args);
+    checkArgs(`the query ${name}`, query.args, query.roles);
   }
   for (const [name, endpoint] of Object.entries(description.endpoints)) {
     needs(`the endpoint ${name}`, "endpoints");

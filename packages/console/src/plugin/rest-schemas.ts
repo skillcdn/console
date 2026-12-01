@@ -53,6 +53,7 @@ export const restPluginArgSchema: z.ZodMiniType<RestPluginArg> = z.object({
   integer: z.optional(z.boolean()),
   options: z.optional(z.array(z.string())),
   collection: z.optional(z.string()),
+  anyone: z.optional(z.boolean()),
   get of() {
     return z.optional(restPluginArgSchema);
   },
@@ -68,6 +69,8 @@ export interface RestPluginArg {
   readonly integer?: boolean | undefined;
   readonly options?: readonly string[] | undefined;
   readonly collection?: string | undefined;
+  /** A person who may be anyone of the workspace, for whoever holds a role the operation names (ADR-0185). */
+  readonly anyone?: boolean | undefined;
   readonly of?: RestPluginArg | undefined;
 }
 

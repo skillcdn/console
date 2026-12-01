@@ -43,6 +43,12 @@ export interface ArgDescription {
   readonly options?: readonly string[];
   /** The collection a `record` names an id of. */
   readonly collection?: string;
+  /**
+   * A `person` that may be anyone of the workspace (ADR-0185), for whoever holds a role the
+   * command names, by a grant of their own or by the reporting line, in a plugin that holds
+   * `people:read:all`; for everyone else, one the caller may see.
+   */
+  readonly anyone?: boolean;
   /** What each item of a `list` is. */
   readonly of?: ArgDescription;
 }
@@ -218,9 +224,29 @@ export const arg = {
     }
     return { type: "enum", ...common(options), options: [...values] };
   },
-  /** A person: a login or `me` on the command line, resolved by the console to one the caller may see. */
-  person<O extends boolean = false>(options?: CommonOptions<O>): ArgDefinition<PluginPersonRef, O> {
-    return { type: "person", ...common(options) };
+  /**
+   * A person: a login or `me` on the command line, resolved by the console to one the caller may
+   * see (ADR-0035), and refused where it is none, in the same words whether nobody has the login
+   * or the caller may not see who has.
+   *
+   * `anyone: true` is for a command a role of the plugin works the whole directory with, an
+   * enrolment say (ADR-0185): the console then resolves the login among everyone of the
+   * workspace, where the plugin holds `people:read:all` and the caller holds a role the command
+   * names by more than every member does: granted to them by name, to a team they are in or to
+   * the members of a private project that lists them, held by the reporting line, or as an
+   * administrator. For anyone else it changes nothing: whoever runs the command by the default
+   * role, by a grant to everyone, or where the command names no roles, names whom they may see,
+   * so that no member learns by a refusal whether a login they may not see exists. A console
+   * older than 0.6.4 reads past the option and resolves in the caller's view.
+   */
+  person<O extends boolean = false>(
+    options?: CommonOptions<O> & { readonly anyone?: boolean },
+  ): ArgDefinition<PluginPersonRef, O> {
+    return {
+      type: "person",
+      ...common(options),
+      ...(options?.anyone === true ? { anyone: true } : {}),
+    };
   },
   /** A project: a key the caller may see. */
   project<O extends boolean = false>(

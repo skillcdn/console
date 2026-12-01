@@ -36,6 +36,27 @@ export default {
   pluginApi: 1,
   collections: [requests],
   commands: {
+    // A person who may be anyone (ADR-0185): for an approver, by a grant of their own; an
+    // employee, which every member is, names whom they may see.
+    enroll: command(
+      "Puts a person on the rolls: an approver names anyone of the workspace.",
+      { who: argument("person", { positional: true, anyone: true }) },
+      async (_ctx, args) => ({ text: `enrolled ${args.who.login}`, data: { who: args.who } }),
+      ["approver", "employee"],
+    ),
+    // The same for a role held by the reporting line: whoever manages someone.
+    cover: command(
+      "Names who covers for a report: a manager names anyone of the workspace.",
+      { who: argument("person", { positional: true, anyone: true }) },
+      async (_ctx, args) => ({ text: `covered by ${args.who.login}`, data: { who: args.who } }),
+      ["manager"],
+    ),
+    // The same argument where the command names no roles: every member's, and never anyone.
+    whois: command(
+      "Says who a login is, to anyone.",
+      { who: argument("person", { positional: true, anyone: true }) },
+      async (_ctx, args) => ({ text: `${args.who.login}`, data: { who: args.who } }),
+    ),
     request: command(
       "Requests leave from a day to a day; the approval is a decision for the approver named.",
       {
