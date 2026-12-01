@@ -6,6 +6,7 @@ import {
   PackError as CommandPackError,
   type PackRead,
   readPack,
+  shellLine,
 } from "@skillcdn/cli";
 import {
   connectPath,
@@ -1232,8 +1233,15 @@ describe("the command line", () => {
       load: "console skill",
       read: "console skill --file",
     };
+    // A file is named by the line that reads it (SkillCDN 0.6.4), which each command makes of
+    // its own words; a skill a search found is loaded by the default line, in these words.
     const command = async (read: PackRead): Promise<string> =>
-      (await readPack(direct, read, { words })).text;
+      (
+        await readPack(direct, read, {
+          words,
+          readFile: (path) => shellLine(["console", "skill", "--file", path]) ?? "",
+        })
+      ).text;
     const served = createHarness(testDatabase, {
       providers: [createFixtureProvider()],
       skills: {
@@ -1269,18 +1277,72 @@ describe("the command line", () => {
           "",
         ].join("\n"),
       );
-      // The page the manifest names as the first to read is said, in the console's word for
-      // the read.
+      // The page the manifest names as the first to read is said by the line that reads it,
+      // which is run as it stands: the console's own command, and no full stop after it.
       expect(await through(["skills"])).toContain(
-        "Start here, before a task: console skill --file docs/README.md.",
+        "Start here, before a task: console skill --file docs/README.md\n",
       );
-      // A folder, and what words find.
-      expect(await through(["skills", "docs"])).toBe(
-        `${await command({ read: "browse", path: "docs" })}\n`,
+      // What is typed after the flag that names a read is what the skillcdn command takes
+      // after its own word for that read, the pack left out (ADR-0179): each line typed, and
+      // the read it comes to, printed as that command prints it and nothing more. With
+      // --search every bare word is of the query, in the order typed, a flag between them or
+      // not, and a folder is --path alone; without it the one bare word is a folder or a file.
+      const typed: readonly (readonly [readonly string[], PackRead])[] = [
+        [["skills", "docs"], { read: "browse", path: "docs" }],
+        [["skills", "docs", "--limit", "9"], { read: "browse", path: "docs", limit: "9" }],
+        [["skills", "docs/guide.md"], { read: "browse", path: "docs/guide.md" }],
+        [["skills", "--search", "review"], { read: "find", words: "review" }],
+        [["skills", "--search", "review", "guide"], { read: "find", words: "review guide" }],
+        [["skills", "--search", "review guide"], { read: "find", words: "review guide" }],
+        [
+          ["skills", "--search", "review", "--limit", "3", "guide"],
+          { read: "find", words: "review guide", limit: "3" },
+        ],
+        [["skills", "review", "--search", "guide"], { read: "find", words: "review guide" }],
+        [
+          ["skills", "--search", "guide", "--path", "docs"],
+          { read: "find", words: "guide", path: "docs" },
+        ],
+        [
+          ["skills", "--search", "starting", "stopping", "--path", "docs", "--full"],
+          { read: "find", words: "starting stopping", path: "docs", full: true },
+        ],
+        // A word after the words was once the folder: it is a word of the query now.
+        [["skills", "--search", "guide", "docs"], { read: "find", words: "guide docs" }],
+        [
+          ["skills", "--search", "nothing-of-the-kind"],
+          { read: "find", words: "nothing-of-the-kind" },
+        ],
+        [["skills", "--kinds"], { read: "kinds" }],
+      ];
+      for (const [line, read] of typed) {
+        expect(await through(line), line.join(" ")).toBe(`${await command(read)}\n`);
+      }
+      // A search of two words is a search of both: the second was once read as a folder, and
+      // one word searched in a folder nobody named found nothing.
+      const both = await through(["skills", "--search", "review", "guide"]);
+      expect(both).toContain('for "review guide" in acme/manual');
+      expect(both).toContain("skill: review (review/SKILL.md)");
+      // Where a skill was found the next step is said once, by the search itself.
+      expect(both).toContain(
+        "Load the one that fits, or go on without one where none does: console skill <its path>\n",
       );
-      expect(await through(["skills", "--search", "review"])).toBe(
-        `${await command({ read: "find", words: "review" })}\n${LOADING}\n`,
+      expect(both).not.toContain(LOADING);
+      // A search says how a result matches (SkillCDN 0.6.4): a pack on the console's machine
+      // is searched by its words alone, and judged by them. A skill that holds the query says
+      // that it matches closely; a job the pack has no skill for is answered with that, where
+      // the nearest skill was once all a search said.
+      expect(await through(["skills", "--search", "review"])).toContain(
+        "skill: review (review/SKILL.md); a close match by words",
       );
+      const none = await through(["skills", "--search", "review", "planets", "orbit", "telescope"]);
+      expect(none).toContain(
+        'No close match for "review planets orbit telescope" in acme/manual (commit 0000000). The nearest 2, each with what counts against it:',
+      );
+      expect(none).toContain(
+        "1. skill: review (review/SKILL.md); few of the words in its description",
+      );
+      expect(none).not.toContain("Load the one that fits");
       // A skill, in parts: each within what a host shows whole, ending with the command that
       // reads the next, until the last. Each is what the skillcdn command prints and nothing
       // more (SkillCDN 0.6.2): how many pages follow a part, that it is read on from now, and

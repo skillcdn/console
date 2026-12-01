@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PluginDescription } from "../plugin/define.js";
 import type { ServerLoad } from "../plugin/load.js";
 import { forbiddenImportsIn, removedGlobalsIn } from "../plugin/sandbox.js";
-import { NO_LINE_TO_RUN } from "./command-words.js";
+import { NO_LINE_TO_RUN } from "./pack.js";
 import {
   classesIn,
   consoleNamesIn,

@@ -51,7 +51,7 @@ An agent account is an agent that is a member of its own: it signs in as itself,
 
 ## The goals, for an owner
 
-`console goal new "<title>" [--body <markdown>] [--state <state>] [--category <key>] [--starts <day>] [--due <day>]` sets a goal on the roadmap; `console goal edit <id> [the same flags; none clears a category or a day]` changes one; `console goals` lists them, `--search <words>` by the words of a title; `console task archive --goal <id>` puts every done or dropped task of a goal away at once.
+`console goal new "<title>" [--body <markdown>] [--state <state>] [--category <key>] [--starts <day>] [--due <day>]` sets a goal on the roadmap; `console goal edit <id> [the same flags; none clears a category or a day]` changes one; `console goals` lists them, `--search "<words>"` by the words of a title; `console task archive --goal <id>` puts every done or dropped task of a goal away at once.
 
 ## A private pack, for an owner or an administrator
 

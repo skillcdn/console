@@ -1,22 +1,8 @@
 import { basename, extname, isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
-import {
-  PackError,
-  type PackRead,
-  ReadMisuse,
-  type ReadOutput,
-  readNumber,
-  readPack,
-  wroteLine,
-} from "@skillcdn/cli";
-import {
-  BROWSE_MAX_LIMIT,
-  FIND_MAX_LIMIT,
-  READ_FILE_MAX_LIMIT,
-  type ToolWords,
-  utf8Length,
-} from "@skillcdn/core";
+import type { PackRead, ReadOutput } from "@skillcdn/cli";
+import type { ToolWords } from "@skillcdn/core";
 import { avatarScanlines, MAX_AVATAR_PIXELS, pngFile } from "../avatar.js";
 import {
   ApiError,
@@ -132,7 +118,6 @@ import {
   WEEK_STARTS,
 } from "../vocabulary.js";
 import { loadWebRoot, type WebRoot, WebRootError } from "../web.js";
-import { commandLine, commandWord, NO_LINE_TO_RUN } from "./command-words.js";
 import {
   type CredentialStore,
   type Credentials,
@@ -238,21 +223,7 @@ import {
   standsInTheWay,
 } from "./machine-check.js";
 import type { NoticeStore } from "./notices.js";
-import {
-  type ConsolePack,
-  consolePack,
-  formatSkills,
-  holdsNothing,
-  kindLines,
-  kindsOf,
-  ORGANIZATION_PACK_LINE,
-  type PackOwner,
-  PackRefusal,
-  packWords,
-  refusalWords,
-  skillPathIn,
-  skillsAround,
-} from "./pack.js";
+import type { ConsolePack, PackOwner } from "./pack.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
 import { secretNotes } from "./secret-notes.js";
@@ -265,6 +236,7 @@ import {
   RecordsRootError,
 } from "./serve.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
+import { skillPathIn } from "./skill-path.js";
 
 // The `console` command (docs/specs/cli.md): the agent's side of the console. A thin client of
 // the REST API with no logic of its own: every command is one or two requests and the words to
@@ -431,10 +403,34 @@ function parse(args: readonly string[], options: OptionSpec, allowPositionals = 
       options: { ...GLOBAL_OPTIONS, ...options },
       allowPositionals,
       strict: true,
+      // The words in the order they were typed, for a search, whose words are every bare word.
+      tokens: true,
     });
   } catch (error) {
     throw misuse(refusedByParser(error, options));
   }
+}
+
+/**
+ * The words of a search as they were typed (ADR-0179): what `--search` was given and every
+ * bare word, in their order, as the skillcdn command takes every word after `find` as the
+ * query. So `--search card news` asks for two words, where the second was once read as a
+ * folder and the search, of one word in a folder nobody named, found nothing. Nothing where no
+ * `--search` was typed: a bare word is then the command's own to read.
+ */
+function searchTyped(parsed: ReturnType<typeof parse>): string | undefined {
+  if (typeof parsed.values.search !== "string") {
+    return undefined;
+  }
+  const typed: string[] = [];
+  for (const token of parsed.tokens) {
+    if (token.kind === "positional") {
+      typed.push(token.value);
+    } else if (token.kind === "option" && token.name === "search" && token.value !== undefined) {
+      typed.push(token.value);
+    }
+  }
+  return typed.join(" ").trim();
 }
 
 /**
@@ -1749,23 +1745,40 @@ async function endOfWeek(io: CliIo, session: Session, today: string): Promise<st
   return weekOf(today, firstDayOfWeek(language, me.workspace.weekStart ?? "auto")).at(-1) ?? today;
 }
 
+/**
+ * The words a listing is searched by (ADR-0179): what `--search` was given and every bare word,
+ * in the order typed, for a listing that takes no word of its own. A bare word without
+ * `--search` is not understood, and the answer says where the words of a search go.
+ */
+function listingSearch(parsed: ReturnType<typeof parse>, command: string): string | undefined {
+  const search = searchTyped(parsed);
+  if (search === undefined && parsed.positionals.length > 0) {
+    throw misuse(
+      `This command takes no word beside its options: ${parsed.positionals[0]}. The words of a search go after --search: ${command} --search "<words>"`,
+    );
+  }
+  if (search === "") {
+    throw misuse(`Say what to search for: ${command} --search "<words>"`);
+  }
+  return search;
+}
+
 const tasks: Command = async (args, io) => {
-  const { values } = parse(
-    args,
-    {
-      state: { type: "string" },
-      open: { type: "boolean" },
-      mine: { type: "boolean" },
-      unassigned: { type: "boolean" },
-      category: { type: "string" },
-      goal: { type: "string" },
-      due: { type: "string" },
-      search: { type: "string" },
-      archived: { type: "boolean" },
-      ...PAGE_OPTIONS,
-    },
-    false,
-  );
+  const parsed = parse(args, {
+    state: { type: "string" },
+    open: { type: "boolean" },
+    mine: { type: "boolean" },
+    unassigned: { type: "boolean" },
+    category: { type: "string" },
+    goal: { type: "string" },
+    due: { type: "string" },
+    search: { type: "string" },
+    archived: { type: "boolean" },
+    ...PAGE_OPTIONS,
+  });
+  const { values } = parsed;
+  // Every bare word is of the search where --search was typed, and no word goes without it.
+  const search = listingSearch(parsed, "console tasks");
   const state = stateOf(text(values, "state"));
   if (on(values, "mine") && on(values, "unassigned")) {
     throw misuse(
@@ -1787,10 +1800,6 @@ const tasks: Command = async (args, io) => {
           ? await endOfWeek(io, session, today)
           : (dayOf(io, due) ?? undefined);
   const worker = on(values, "mine") ? ((await personIdOf(session, "me")) ?? undefined) : undefined;
-  const search = text(values, "search")?.trim();
-  if (search === "") {
-    throw misuse("Say what to search for: console tasks --search <words>");
-  }
   const filter = {
     ...(state === undefined ? {} : { state }),
     ...(on(values, "open") || due === "overdue" ? { open: true } : {}),
@@ -1853,9 +1862,19 @@ const categories: Command = async (args, io) => {
 /** What reads a pack: a project's client, a plugin's, whose skills are a pack of their own, or the console's for the organization's. */
 type PackReader = PackClient;
 
+/**
+ * The reads of a pack, with the skillcdn command's own library behind them (ADR-0124), loaded
+ * by the commands that read a pack and by no other (ADR-0179): importing it loads the whole of
+ * @skillcdn/cli and @skillcdn/core, a quarter of a second that a report, a take or a page of
+ * help would pay for nothing.
+ */
+type PackReads = typeof import("./pack.js");
+const packReads = (): Promise<PackReads> => import("./pack.js");
+
 const SKILLS_OPTIONS: OptionSpec = {
   search: { type: "string" },
   path: { type: "string" },
+  full: { type: "boolean" },
   limit: { type: "string" },
   cursor: { type: "string" },
   rows: { type: "boolean" },
@@ -1874,6 +1893,7 @@ const SKILLS_OPTIONS: OptionSpec = {
  * the status. Thrown by the caller, so that nothing follows it.
  */
 function refusedRead(
+  reads: PackReads,
   io: CliIo,
   session: Session,
   owner: PackOwner,
@@ -1883,7 +1903,7 @@ function refusedRead(
   if (session.json) {
     io.stdout(`${JSON.stringify(answered, null, 2)}\n`);
   }
-  return failed(owner === "organization" ? `${ORGANIZATION_PACK_LINE}\n${words}` : words);
+  return failed(owner === "organization" ? `${reads.ORGANIZATION_PACK_LINE}\n${words}` : words);
 }
 
 /** A whole number a flag carries, within its bounds; nothing when it is not given. */
@@ -1912,11 +1932,16 @@ function countOf(
  * A number a read of a pack takes, checked as the skillcdn command checks it and said in its
  * words, before anything is asked of the console.
  */
-function checkedNumber(given: string | undefined, name: string, most: number): void {
+function checkedNumber(
+  reads: PackReads,
+  given: string | undefined,
+  name: string,
+  most: number,
+): void {
   try {
-    readNumber(given, name, most);
+    reads.readNumber(given, name, most);
   } catch (error) {
-    throw error instanceof ReadMisuse ? misuse(error.message) : error;
+    throw error instanceof reads.ReadMisuse ? misuse(error.message) : error;
   }
 }
 
@@ -1942,6 +1967,7 @@ function whereGiven(values: Readonly<Record<string, unknown>>): readonly string[
  * the whole output is one a host shows whole.
  */
 async function readThrough(
+  reads: PackReads,
   io: CliIo,
   session: Session,
   owner: PackOwner,
@@ -1951,26 +1977,30 @@ async function readThrough(
     readonly words: ToolWords;
     readonly nextPart?: ((cursor: string) => string) | undefined;
     readonly browseFolder?: ((path: string) => string) | undefined;
+    readonly readFile?: ((path: string) => string) | undefined;
+    readonly loadFound?: string | undefined;
     readonly data?: boolean | undefined;
     readonly beside?: readonly (string | undefined)[] | undefined;
   },
 ): Promise<ReadOutput> {
   try {
-    return await readPack(pack, read, {
+    return await reads.readPack(pack, read, {
       words: options.words,
       json: session.json,
       nextPart: options.nextPart,
       browseFolder: options.browseFolder,
-      room: roomFor(owner, options.beside ?? []),
+      readFile: options.readFile,
+      loadFound: options.loadFound,
+      room: roomFor(reads, owner, options.beside ?? []),
     });
   } catch (error) {
-    if (error instanceof ReadMisuse) {
+    if (error instanceof reads.ReadMisuse) {
       throw misuse(error.message);
     }
     const refusal =
-      error instanceof PackRefusal
-        ? { answer: error.answer, words: refusalWords(error.what, error.answer, owner) }
-        : error instanceof PackError
+      error instanceof reads.PackRefusal
+        ? { answer: error.answer, words: reads.refusalWords(error.what, error.answer, owner) }
+        : error instanceof reads.PackError
           ? { answer: pack.answered(), words: `${error.code}: ${error.message}` }
           : undefined;
     if (refusal === undefined) {
@@ -1978,7 +2008,7 @@ async function readThrough(
     }
     throw options.data === true || refusal.answer === undefined
       ? failed(refusal.words)
-      : refusedRead(io, session, owner, refusal.answer, refusal.words);
+      : refusedRead(reads, io, session, owner, refusal.answer, refusal.words);
   }
 }
 
@@ -1987,10 +2017,14 @@ async function readThrough(
  * its own with the break that sets it apart, and the line that says the pack is the
  * organization's where it is.
  */
-function roomFor(owner: PackOwner, beside: readonly (string | undefined)[]): number {
-  const lines = [owner === "organization" ? ORGANIZATION_PACK_LINE : undefined, ...beside];
+function roomFor(
+  reads: PackReads,
+  owner: PackOwner,
+  beside: readonly (string | undefined)[],
+): number {
+  const lines = [owner === "organization" ? reads.ORGANIZATION_PACK_LINE : undefined, ...beside];
   return lines.reduce(
-    (bytes, line) => (line === undefined ? bytes : bytes + utf8Length(line) + 1),
+    (bytes, line) => (line === undefined ? bytes : bytes + reads.utf8Length(line) + 1),
     0,
   );
 }
@@ -2010,6 +2044,7 @@ function jsonOfRead(session: Session, pack: ConsolePack, output: ReadOutput): un
  * refusal: a read the pack refused fails with why.
  */
 async function readData(
+  reads: PackReads,
   io: CliIo,
   session: Session,
   pack: ConsolePack,
@@ -2021,12 +2056,12 @@ async function readData(
   },
 ): Promise<number> {
   const { read } = asked;
-  const output = await readThrough(io, session, asked.owner, pack, read, {
+  const output = await readThrough(reads, io, session, asked.owner, pack, read, {
     words: asked.words,
     data: true,
   });
   // Nothing is printed for nothing, which a program takes as it is; a line beside it says so.
-  if (holdsNothing(output.holds) && asked.out === undefined && !session.json) {
+  if (reads.holdsNothing(output.holds) && asked.out === undefined && !session.json) {
     io.stderr(
       `No ${read.read === "rows" ? "tables" : "code blocks"} in ${read.path ?? "the pack"}${read.heading === undefined ? "" : " under that heading"}.\n`,
     );
@@ -2047,7 +2082,7 @@ async function readData(
   } catch {
     throw failed(`The file could not be written at ${asked.out}.`);
   }
-  io.stdout(`${wroteLine(output.holds ?? "", saved)}\n`);
+  io.stdout(`${reads.wroteLine(output.holds ?? "", saved)}\n`);
   return EXIT.ok;
 }
 
@@ -2063,17 +2098,25 @@ const PLUGIN_SKILLS_LINE =
   "The plugins of this console have skills of their own: console plugins lists the plugins, console plugin <key> skills the skills of one.";
 
 /**
- * The pack as the words say: whole, a page of a folder or of a file's outline, or what words
- * find; for the project's pack as `console skills`, and for a plugin's as
- * `console plugin <key> skills`. Each as the skillcdn command reads it, through its own reads
- * (ADR-0124).
+ * What stands in place of the line that reads on from a cursor where a word of it has no
+ * spelling every shell takes: the cursor, and what to give it to. Its reader ran the command,
+ * so it has the other words.
+ */
+const readOnWithoutLine = (reads: PackReads, cursor: string): string =>
+  `the command you ran, with --cursor ${reads.commandLine("", [cursor])?.trim() ?? JSON.stringify(cursor)} in place of any it had, each word quoted for your shell. ${reads.NO_LINE_TO_RUN}`;
+
+/**
+ * The pack as the words say: whole, its kinds of work, a page of a folder or of a file's
+ * outline, or what words find; for the project's pack as `console skills`, and for a plugin's
+ * as `console plugin <key> skills`. Each as the skillcdn command reads it, through its own reads
+ * (ADR-0124), and asked for by that command's own arguments after the flag that names the read
+ * (ADR-0179): with `--search`, every bare word is of the query and a folder is `--path`.
  */
 async function readSkills(
   io: CliIo,
   session: Session,
   reader: PackReader,
-  values: Values,
-  positionals: readonly string[],
+  parsed: ReturnType<typeof parse>,
   extras: {
     /** The command these words came after, for what is said when they are not understood. */
     readonly command: string;
@@ -2087,22 +2130,22 @@ async function readSkills(
     readonly again?: readonly string[] | undefined;
   },
 ): Promise<number> {
+  const { values, positionals } = parsed;
+  const reads = await packReads();
   const owner = extras.owner ?? "project";
+  const again = extras.again ?? [];
   const say = (value: unknown, words: () => string): void =>
-    answerPack(io, session, owner, value, words);
+    answerPack(reads, io, session, owner, value, words);
   // The reads by the names of this pack's own commands: a plugin's are not the project's.
   const skillCommand = extras.command.replace(/skills$/, "skill");
-  const toolWords = packWords(extras.command, skillCommand);
-  // How a skill is loaded, said after a listing and after what a search found: the pack's own
-  // words there name how a section is read, and a skill read as a file comes without its rules.
+  const toolWords = reads.packWords(extras.command, skillCommand);
+  // How a skill is loaded, said after a listing: the pack's own words there name how a section
+  // is read, and a skill read as a file comes without its rules. A search says its next step
+  // itself, once (`loadFound`).
   const loading = `A skill is loaded, its rules first, with ${skillCommand} <the path of its SKILL.md>, a long one in parts; --file reads a file of the pack as it is, without the rules.`;
-  if (positionals.length > 1) {
-    throw misuse(`Say one folder: ${extras.command} [<folder>] [--search <words>]`);
-  }
-  // The root of the pack is the mounted folder, which the deployment reads as no path at all.
-  const given = positionals[0];
-  const words = text(values, "search");
+  const words = searchTyped(parsed);
   const within = text(values, "path");
+  const full = on(values, "full");
   const limit = text(values, "limit");
   const cursor = text(values, "cursor");
   const rows = on(values, "rows");
@@ -2112,6 +2155,19 @@ async function readSkills(
   const out = text(values, "out");
   const format = text(values, "format");
   const grep = text(values, "grep");
+  const searchUsage = `${extras.command} --search "<words>" [--path <folder>] [--full] [--limit <n>]`;
+  // With --search every bare word is of the query; without it, the one bare word is a folder
+  // or a file of the pack.
+  if (words === undefined && positionals.length > 1) {
+    throw misuse(
+      `Say one folder, or the words of a search after --search: ${extras.command} [<folder>], or ${searchUsage}`,
+    );
+  }
+  if (words !== undefined && words.length === 0) {
+    throw misuse(`Say what to search for: ${searchUsage}`);
+  }
+  // The root of the pack is the mounted folder, which the deployment reads as no path at all.
+  const given = words === undefined ? positionals[0] : undefined;
   const dataUsage = `${extras.command} --rows|--code [<folder|file>] [--heading <words>] [--out <path>]`;
   // The kinds of work are of the pack whole, and are said in a few lines: nothing narrows them.
   if (
@@ -2119,6 +2175,7 @@ async function readSkills(
     (given !== undefined ||
       rows ||
       code ||
+      full ||
       [words, within, limit, cursor, heading, out, format, grep].some((one) => one !== undefined))
   ) {
     throw misuse(`--kinds goes alone: ${extras.command} --kinds`);
@@ -2147,17 +2204,15 @@ async function readSkills(
       `--grep goes with --code: ${extras.command} --code [<folder|file>] [--grep <pattern>]`,
     );
   }
-  // The folder a search keeps to is said once: after the words, or with --path as the
-  // skillcdn command takes it.
+  // The folder a search keeps to is said with --path, as the skillcdn command takes it, and
+  // everything a search prints of a result with --full.
   if (within !== undefined && words === undefined) {
     throw misuse(
-      `--path goes with --search; a folder is read with ${extras.command} <folder>: ${extras.command} --search <words> [--path <folder>]`,
+      `--path goes with --search; a folder is read with ${extras.command} <folder>: ${searchUsage}`,
     );
   }
-  if (within !== undefined && given !== undefined) {
-    throw misuse(
-      `Say the folder once: after the words, or with --path: ${extras.command} --search <words> [<folder>]`,
-    );
+  if (full && words === undefined) {
+    throw misuse(`--full goes with --search: ${searchUsage}`);
   }
   const named = given ?? within;
   const folder = named === undefined || named === "/" || named === "." ? undefined : named;
@@ -2168,20 +2223,25 @@ async function readSkills(
     );
   }
   // A page of what words find, or of what a folder holds: the bounds of each, as the pack has them.
-  checkedNumber(limit, "limit", words === undefined ? BROWSE_MAX_LIMIT : FIND_MAX_LIMIT);
+  checkedNumber(
+    reads,
+    limit,
+    "limit",
+    words === undefined ? reads.BROWSE_MAX_LIMIT : reads.FIND_MAX_LIMIT,
+  );
   const listing = await reader.skills();
   // With --json the console's own addresses stay in a document's outline; in words, the
   // commands that read its tables and its code blocks.
-  const pack = consolePack(reader, listing, {
+  const pack = reads.consolePack(reader, listing, {
     url: session.url,
     dataCommand: session.json ? undefined : extras.command,
   });
   // As data: a read the pack refused fails with why, and nothing is printed.
   if (rows || code) {
     if (pack === undefined) {
-      throw failed(refusalWords(rows ? "tables" : "code blocks", listing, owner));
+      throw failed(reads.refusalWords(rows ? "tables" : "code blocks", listing, owner));
     }
-    return readData(io, session, pack, {
+    return readData(reads, io, session, pack, {
       read: rows
         ? { read: "rows", path: folder, heading, format }
         : { read: "code", path: folder, heading, grep },
@@ -2193,37 +2253,38 @@ async function readSkills(
   // A pack that does not answer: said as that, which a folder or a search would meet too.
   if (pack === undefined) {
     throw refusedRead(
+      reads,
       io,
       session,
       owner,
       listing,
-      [formatSkills(listing, undefined, extras.own, owner, toolWords), extras.afterwards]
+      [reads.formatSkills(listing, undefined, extras.own, owner, toolWords), extras.afterwards]
         .filter((part): part is string => part !== undefined)
         .join("\n"),
     );
   }
+  // A file of the pack is named by the line that reads it, whole, asked as this read was
+  // (SkillCDN 0.6.4): the page a pack says to start from, an overview, the manifest.
+  const readFile = (path: string): string =>
+    reads.commandLine(skillCommand, ["--file", path, ...again]) ??
+    `${skillCommand} --file with this file's path, quoted for your shell. ${reads.NO_LINE_TO_RUN}`;
   if (kinds) {
-    // The kinds of work the pack has skills for (ADR-0176): what it says of its folders of
-    // skills, a line each, with what a job of one of them begins with and that a job of none
-    // needs no search. Read once in a conversation, where a search would be made for every job.
-    // An index that is not there to read is said as that, never as a pack with no skill.
-    if (listing.mount === null || listing.mount.index.status !== "ready") {
-      throw failed("The pack's index is not there to read yet; ask again in a moment.");
-    }
-    const found = kindsOf(listing.mount);
-    const where = commandLine("", extras.again ?? []) ?? "";
-    // The search keeps to a kind's folder where the kinds are folders: named after the words,
-    // where a word after them is read as the folder.
-    const folder = found.some((kind) => kind.skills > 1) ? " <the kind's folder>" : "";
-    say({ kinds: found }, () =>
-      found.length === 0
-        ? "The pack has no skill: a job is done without one."
-        : [
-            `The pack has skills for these kinds of work (${counted(listing.counts?.skills ?? found.length, "skill")}); read once, the kinds hold for the conversation:`,
-            ...kindLines(found, extras.command),
-            `A job of one of these kinds begins with its skill: ${extras.command} --search "<two or three nouns of the job>"${folder} --limit 5${where} finds it, and ${skillCommand} <path>${where} loads it. A job of none of them needs no search.`,
-          ].join("\n"),
+    // The kinds of work the pack has skills for (ADR-0176), as the skillcdn command reads them
+    // (ADR-0179): its lines, its bound and its closing sentence, in the words of this pack's
+    // commands, made of the one answer the console already has. Read once in a conversation.
+    // --json is the kinds as that command prints them as data.
+    const told = await readThrough(
+      reads,
+      io,
+      session,
+      owner,
+      pack,
+      { read: "kinds" },
+      {
+        words: toolWords,
+      },
     );
+    say(session.json ? JSON.parse(told.text) : undefined, () => told.text);
     return EXIT.ok;
   }
   if (words === undefined && given === undefined) {
@@ -2235,7 +2296,7 @@ async function readSkills(
     }
     // The console's own lines stand around the first page, and the read keeps room for them
     // and for the empty lines that set them apart.
-    const around = skillsAround(listing, extras.own, toolWords);
+    const around = reads.skillsAround(listing, extras.own, toolWords);
     const own = [
       ...around.host,
       ...around.own,
@@ -2243,6 +2304,7 @@ async function readSkills(
       ...(extras.afterwards === undefined ? [] : [extras.afterwards]),
     ];
     const told = await readThrough(
+      reads,
       io,
       session,
       owner,
@@ -2251,9 +2313,10 @@ async function readSkills(
       {
         words: toolWords,
         beside: cursor === undefined ? [around.head, ...own, "", "", ""] : [],
+        readFile,
         nextPart: (next) =>
-          commandLine(extras.command, ["--cursor", next, ...(extras.again ?? [])]) ??
-          `${extras.command} with --cursor ${commandWord(next) ?? JSON.stringify(next)}, each word quoted for your shell. ${NO_LINE_TO_RUN}`,
+          reads.commandLine(extras.command, ["--cursor", next, ...again]) ??
+          `${extras.command} with --cursor ${reads.commandLine("", [next])?.trim() ?? JSON.stringify(next)}, each word quoted for your shell. ${reads.NO_LINE_TO_RUN}`,
       },
     );
     say(listing, () => {
@@ -2267,7 +2330,7 @@ async function readSkills(
       // lines stand above the listing then, and after it where it is whole.
       return told.next === undefined
         ? [
-            formatSkills(listing, told.text, extras.own, owner, toolWords),
+            reads.formatSkills(listing, told.text, extras.own, owner, toolWords),
             loading,
             ...(extras.afterwards === undefined ? [] : [extras.afterwards]),
           ].join("\n")
@@ -2277,52 +2340,63 @@ async function readSkills(
   }
   // The command that reads the next page of a folder or of a search (SkillCDN 0.6.3): this
   // one again, asked as it was, with the cursor the page ended on. Where a word of it has no
-  // spelling both shells take, the command that was run is run again, and the line says why.
+  // spelling every shell takes, the command that was run is run again, and the line says why.
   const nextPage =
     (asked: readonly string[]) =>
     (next: string): string =>
-      commandLine(extras.command, [
+      reads.commandLine(extras.command, [
         ...asked,
         ...(limit === undefined ? [] : ["--limit", limit]),
+        ...(full ? ["--full"] : []),
         "--cursor",
         next,
-        ...(extras.again ?? []),
-      ]) ??
-      `the command you ran, with --cursor ${commandWord(next) ?? JSON.stringify(next)} in place of any it had, each word quoted for your shell. ${NO_LINE_TO_RUN}`;
+        ...again,
+      ]) ?? readOnWithoutLine(reads, next);
   if (words !== undefined) {
-    // One page of what the words find, which ends with the command that reads the next where
-    // more was found. How a skill is loaded stands above it then, so that the command is last.
+    // One page of what the words find, as the skillcdn command prints it (ADR-0179): each
+    // result with what choosing needs and how it matches, and, where a skill was found, the
+    // next step once, the command that loads it, asked as this search was. A page that ends
+    // before the results do ends with the command that reads the next: the words as one word
+    // of the line, which every version of the command reads as the query, the folder as --path.
+    const where = reads.commandLine("", again);
     const found = await readThrough(
+      reads,
       io,
       session,
       owner,
       pack,
-      { read: "find", words, path: folder, cursor, limit },
+      { read: "find", words, path: folder, cursor, limit, full },
       {
         words: toolWords,
-        beside: [loading],
+        readFile,
+        loadFound:
+          where === undefined
+            ? `${skillCommand} with its path and where this pack is read, each quoted for your shell. ${reads.NO_LINE_TO_RUN}`
+            : `${skillCommand} <its path>${where}`,
         nextPart: nextPage([
           "--search",
           words,
-          ...(given === undefined ? [] : [given]),
           ...(within === undefined ? [] : ["--path", within]),
         ]),
       },
     );
-    say(jsonOfRead(session, pack, found), () =>
-      found.next === undefined ? `${found.text}\n${loading}` : `${loading}\n${found.text}`,
-    );
+    say(jsonOfRead(session, pack, found), () => found.text);
     return EXIT.ok;
   }
   // One page of the folder, or of a file's outline, as the skillcdn command browses: a page
   // that ends before the folder does ends with the command that reads the next.
   const browsed = await readThrough(
+    reads,
     io,
     session,
     owner,
     pack,
     { read: "browse", path: folder, cursor, limit },
-    { words: toolWords, nextPart: nextPage(given === undefined ? [] : [given]) },
+    {
+      words: toolWords,
+      readFile,
+      nextPart: nextPage(given === undefined ? [] : [given]),
+    },
   );
   say(jsonOfRead(session, pack, browsed), () => browsed.text);
   return EXIT.ok;
@@ -2346,6 +2420,7 @@ async function packNamed(
  * the line that says so. `--json` stays what the console answered.
  */
 function answerPack(
+  reads: PackReads,
   io: CliIo,
   session: Session,
   owner: PackOwner,
@@ -2353,7 +2428,7 @@ function answerPack(
   words: () => string,
 ): void {
   answer(io, session, value, () =>
-    owner === "organization" ? `${ORGANIZATION_PACK_LINE}\n${words()}` : words(),
+    owner === "organization" ? `${reads.ORGANIZATION_PACK_LINE}\n${words()}` : words(),
   );
 }
 
@@ -2412,7 +2487,7 @@ async function listNotes(
     ["search", "path", "cursor", "heading", "format", "grep", "out"].some(
       (name) => text(values, name) !== undefined,
     ) ||
-    ["rows", "code", "kinds"].some((name) => on(values, name))
+    ["rows", "code", "kinds", "full"].some((name) => on(values, name))
   ) {
     throw misuse(
       `--notes lists the notes on the pack, and reads nothing of it: ${SKILLS_NOTES_USAGE}`,
@@ -2489,7 +2564,8 @@ function notePathOf(given: string): string {
 }
 
 const skills: Command = async (args, io) => {
-  const { values, positionals } = parse(args, { ...SKILLS_OPTIONS, ...SKILLS_NOTES_OPTIONS });
+  const parsed = parse(args, { ...SKILLS_OPTIONS, ...SKILLS_NOTES_OPTIONS });
+  const { values, positionals } = parsed;
   if (on(values, "notes")) {
     return listNotes(io, await open(io, values), values, positionals);
   }
@@ -2498,7 +2574,7 @@ const skills: Command = async (args, io) => {
   }
   const session = await open(io, values);
   const { reader, owner } = await packNamed(session);
-  return readSkills(io, session, reader, values, positionals, {
+  return readSkills(io, session, reader, parsed, {
     command: "console skills",
     own: io.skillsDir,
     afterwards: PLUGIN_SKILLS_LINE,
@@ -2525,9 +2601,10 @@ async function readSkill(
   owner: PackOwner = "project",
   again: readonly string[] = [],
 ): Promise<number> {
+  const reads = await packReads();
   const say = (value: unknown, words: () => string): void =>
-    answerPack(io, session, owner, value, words);
-  const toolWords = packWords(`${command}s`, command);
+    answerPack(reads, io, session, owner, value, words);
+  const toolWords = reads.packWords(`${command}s`, command);
   const file = text(values, "file");
   const cursor = text(values, "cursor");
   // A file is read by its own path from the repository's root; a skill's path beside it would be
@@ -2552,29 +2629,36 @@ async function readSkill(
       `--cursor reads the next part of a skill; a file reads on from --offset: ${command} --file <path> [--offset <n>] [--limit <n>]`,
     );
   }
-  checkedNumber(text(values, "offset"), "offset", Number.MAX_SAFE_INTEGER);
-  checkedNumber(text(values, "limit"), "limit", READ_FILE_MAX_LIMIT);
+  checkedNumber(reads, text(values, "offset"), "offset", Number.MAX_SAFE_INTEGER);
+  checkedNumber(reads, text(values, "limit"), "limit", reads.READ_FILE_MAX_LIMIT);
   const listing = await reader.skills();
-  const pack = consolePack(reader, listing, { url: session.url });
+  const pack = reads.consolePack(reader, listing, { url: session.url });
   if (pack === undefined) {
     throw refusedRead(
+      reads,
       io,
       session,
       owner,
       listing,
-      formatSkills(listing, undefined, io.skillsDir, owner, toolWords),
+      reads.formatSkills(listing, undefined, io.skillsDir, owner, toolWords),
     );
   }
+  // A file of the pack is named by the line that reads it, whole, asked as this read was
+  // (SkillCDN 0.6.4): the source a skill names, and what a folder read as a file holds.
+  const readFile = (path: string): string =>
+    reads.commandLine(command, ["--file", path, ...again]) ??
+    `${command} --file with this file's path, quoted for your shell. ${reads.NO_LINE_TO_RUN}`;
   if (file !== undefined) {
     // A page of the file, as the skillcdn command reads one: from --offset, as long as a host
     // shows whole where --limit says nothing, and where the next begins when the file goes on.
     const page = await readThrough(
+      reads,
       io,
       session,
       owner,
       pack,
       { read: "file", path: file, offset: text(values, "offset"), limit: text(values, "limit") },
-      { words: toolWords },
+      { words: toolWords, readFile },
     );
     say(jsonOfRead(session, pack, page), () => page.text);
     return EXIT.ok;
@@ -2596,9 +2680,10 @@ async function readSkill(
   // the skill and nobody else. A plugin's pack is its package's, and takes no note here.
   const noting =
     command === "console skill" && !session.json
-      ? noteLineFor(skillFolderOf(wanted.path), again)
+      ? noteLineFor(reads, skillFolderOf(wanted.path), again)
       : undefined;
   const loaded = await readThrough(
+    reads,
     io,
     session,
     owner,
@@ -2607,17 +2692,18 @@ async function readSkill(
     {
       beside: [noting],
       words: toolWords,
-      // Spelled so that bash and PowerShell run it as it is; where a word has no such spelling,
-      // the command that was run is run again, with the cursor, and the line says why.
+      readFile,
+      // Spelled so that every shell runs it as it is; where a word has no such spelling, the
+      // command that was run is run again, with the cursor, and the line says why.
       nextPart: (next) =>
-        commandLine(command, [given, "--cursor", next, ...again]) ??
-        `the command you ran, with --cursor ${commandWord(next) ?? JSON.stringify(next)} in place of any it had, each word quoted for your shell. ${NO_LINE_TO_RUN}`,
+        reads.commandLine(command, [given, "--cursor", next, ...again]) ??
+        readOnWithoutLine(reads, next),
       // The skill's own folder, where it does not list every file of it, as the command that
       // lists a folder of this pack (SkillCDN 0.6.3): the dot for the root, since the command
       // without a folder is the listing.
       browseFolder: (path) =>
-        commandLine(`${command}s`, [path.length === 0 ? "." : path, ...again]) ??
-        `${command}s with this skill's folder, quoted for your shell. ${NO_LINE_TO_RUN}`,
+        reads.commandLine(`${command}s`, [path.length === 0 ? "." : path, ...again]) ??
+        `${command}s with this skill's folder, quoted for your shell. ${reads.NO_LINE_TO_RUN}`,
     },
   );
   // After the last part alone: a part that is not the last ends with the command for the next.
@@ -2635,11 +2721,11 @@ const skillFolderOf = (path: string): string => path.replace(/(?:^|\/)SKILL\.md$
 /**
  * The line a skill's load ends with: where a run shows the skill wrong or lacking, the command
  * that says so to whoever keeps the pack, asked as this load was. The words are a placeholder,
- * so the line is printed whole only where the folder has a spelling both shells take.
+ * so the line is printed whole only where the folder has a spelling every shell takes.
  */
-function noteLineFor(folder: string, again: readonly string[]): string {
-  const line = commandLine("console skill note", [folder]);
-  const where = commandLine("", again)?.trim() ?? "";
+function noteLineFor(reads: PackReads, folder: string, again: readonly string[]): string {
+  const line = reads.commandLine("console skill note", [folder]);
+  const where = reads.commandLine("", again)?.trim() ?? "";
   return `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: ${line ?? "console skill note <this skill's folder>"} "<what the run showed>"${where.length === 0 ? "" : ` ${where}`}`;
 }
 
@@ -2861,8 +2947,7 @@ const plugin: Command = async (args, io) => {
     case "events":
       return pluginEvents(io, session, client, rest);
     case "skills": {
-      const parsed = parse(rest, SKILLS_OPTIONS);
-      return readSkills(io, session, client, parsed.values, parsed.positionals, {
+      return readSkills(io, session, client, parse(rest, SKILLS_OPTIONS), {
         command: `console plugin ${key} skills`,
         again: whereGiven(values),
       });
@@ -3081,10 +3166,18 @@ async function pluginRecords(
   const [collection, id, ...more] = positionals;
   if (collection === undefined || more.length > 0) {
     throw misuse(
-      `Say which collection: console plugin ${client.key} records <collection> [<id>] [--where <field>=<value>]... [--search <words>] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]`,
+      `Say which collection: console plugin ${client.key} records <collection> [<id>] [--where <field>=<value>]... [--search "<words>"] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]`,
     );
   }
   if (id !== undefined) {
+    // A second word is a record's id, and a record is read alone: a search beside it would be
+    // dropped without a line, and the second word of a search was read so (`--search annual
+    // leave` read the record "leave"). Here the words of a search are one word (ADR-0179).
+    if (text(values, "search") !== undefined) {
+      throw misuse(
+        `A record is read by its id alone, and ${id} was read as one: --search goes with a collection, its words as one word in quotes: console plugin ${client.key} records ${collection} --search "<words>"`,
+      );
+    }
     if (on(values, "versions")) {
       const versions = await client.recordVersions(collection, id);
       answer(io, session, versions, () => formatPluginRecordVersions(versions));
@@ -4169,14 +4262,16 @@ interface Taking {
  * made. The rules say that a job begins with its skill; a take says the two commands, at the
  * moment the work begins and at every take, a later one of a session that left the rules out
  * among them. The one the task names is loaded; where it names none, the search is the
- * agent's, by words it chooses for the job, and a take runs none itself: a search answers with
- * what is nearest, with no measure of whether it fits, so a take that printed what a title
- * finds would name a skill for every task that has none. The reads are of the project the
- * take named: where the pack is read is said as it was given, since without it a desk reads
- * the organization's pack, which may be another.
+ * agent's, by words it chooses for the job, and a take runs none itself: a title is not the
+ * words a skill is found by, and every take would pay for the read. The reads are of the
+ * project the take named: where the pack is read is said as it was given, since without it a
+ * desk reads the organization's pack, which may be another. Those words are spelled by the
+ * skillcdn command's own rule, whose library a take loads only where it has a word to spell
+ * (ADR-0179).
  */
-function skillStep(values: Values): string {
-  const where = commandLine("", whereGiven(values)) ?? "";
+async function skillStep(values: Values): Promise<string> {
+  const given = whereGiven(values);
+  const where = given.length === 0 ? "" : ((await packReads()).commandLine("", given) ?? "");
   return `First, the job's skill: console skill <path>${where} for the one the task names; else console skills --kinds${where} says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.`;
 }
 
@@ -4243,6 +4338,7 @@ async function taking(
     held === undefined ? [] : [held === mark ? formatRulesLeftOut(mark) : formatRulesChanged(held)];
   const ruled = held === mark ? [] : [formatRules(rules, language), ""];
   const page = await taskPage(session, taken.number);
+  const first = await skillStep(values);
   return {
     value: { run, task: taken, comments: comments.items, rules: { ...rules, mark } },
     words: () =>
@@ -4256,7 +4352,7 @@ async function taking(
         formatTask(taken, undefined, undefined, comments.items, page),
         "",
         ...ruled,
-        skillStep(values),
+        first,
         'Say how it goes: console report "<what you found or did>". Hand in what you make: console hand-in <https url | file path>.',
         'Ask when a person must decide: console ask "<question>" --option "..." --option "...". A word for the task\'s people that is not a report: console comment <number> "<markdown>". End with: console finish --summary "<what was done, what is left>".',
       ].join("\n"),
@@ -4661,18 +4757,26 @@ const decision: Command = async (args, io) => {
 };
 
 const docs: Command = async (args, io) => {
-  const { values, positionals } = parse(args, {
+  const parsed = parse(args, {
     search: { type: "string" },
     archived: { type: "boolean" },
   });
-  if (positionals.length > 1) {
-    throw misuse("Say one folder: console docs [<folder>] [--search <words>] [--archived]");
+  const { values, positionals } = parsed;
+  // A search is of every page of the project, and every bare word is of it (ADR-0179): a
+  // folder beside the words narrowed nothing, and its word was dropped without a line.
+  const search = searchTyped(parsed);
+  if (search === undefined && positionals.length > 1) {
+    throw misuse(
+      'Say one folder, or the words of a search after --search: console docs [<folder>] [--archived], or console docs --search "<words>"',
+    );
   }
-  const search = text(values, "search");
+  if (search === "") {
+    throw misuse('Say what to search for: console docs --search "<words>"');
+  }
   const session = await open(io, values);
   const project = await session.project();
   // A folder is taken as the listing prints it, `guides/`, and as it is named, `guides`.
-  const folder = positionals[0]?.replace(/\/+$/, "");
+  const folder = search === undefined ? positionals[0]?.replace(/\/+$/, "") : undefined;
   const found = await project.documents({
     ...(folder === undefined || folder === "" ? {} : { folder }),
     ...(search === undefined ? {} : { q: search }),
@@ -4848,22 +4952,17 @@ const restore: Command = async (args, io) => {
 const DOC_FORMS: Readonly<Record<string, Command>> = { write, attach, archive, restore };
 
 const goals: Command = async (args, io) => {
-  const { values } = parse(
-    args,
-    {
-      category: { type: "string" },
-      state: { type: "string" },
-      search: { type: "string" },
-      ...PAGE_OPTIONS,
-    },
-    false,
-  );
+  const parsed = parse(args, {
+    category: { type: "string" },
+    state: { type: "string" },
+    search: { type: "string" },
+    ...PAGE_OPTIONS,
+  });
+  const { values } = parsed;
   const state = goalStateOf(text(values, "state"));
   const category = text(values, "category");
-  const search = text(values, "search")?.trim();
-  if (search === "") {
-    throw misuse("Say what to search for: console goals --search <words>");
-  }
+  // Every bare word is of the search where --search was typed, and no word goes without it.
+  const search = listingSearch(parsed, "console goals");
   const page = pageOf(values);
   const session = await open(io, values);
   const project = await session.project();
@@ -6411,8 +6510,11 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
       `The invitation of @${handle} is made, and its line could not be written at ${file}, so nobody has it. Make the invitation again with a path that can be written: it takes the place of this one.`,
     );
   }
-  // The path as both shells take it whole; where it has no such spelling, it is named in words.
-  const path = commandWord(written) ?? "<the file's path, quoted for your shell>";
+  // The path as every shell takes it whole, by the skillcdn command's own rule; where it has
+  // no such spelling, it is named in words.
+  const path =
+    (await packReads()).commandLine("", [written])?.trim() ??
+    "<the file's path, quoted for your shell>";
   answer(io, session, { handle, invitation: made.invitation, file: written }, () =>
     [
       `An invitation for @${handle}, ${until}. Its line is written to ${written} and is not shown here: it carries the code, which is shown nowhere else.`,

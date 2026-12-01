@@ -45,7 +45,7 @@ codex mcp add skillcdn-console --url https://skillcdn.ai/gh/skillcdn/console    
 ## Two ways to read this pack
 
 - **Through a connection of the host.** The four tools the connection names: search for a skill, load it by its path, read a file it links, browse a folder.
-- **Through the `console` command,** where the package is installed (`npm install -g @skillcdn/console`): `console skills --search <words> --limit 5` finds a skill, `console skill <path>` loads it, `console skill --file <path>` reads a file. The package carries these skills and documents as they are, so nothing is fetched to read them, and `console help` is the command's own guide.
+- **Through the `console` command,** where the package is installed (`npm install -g @skillcdn/console`): `console skills --search "<words>" --limit 5` finds a skill, `console skill <path>` loads it, `console skill --file <path>` reads a file. The package carries these skills and documents as they are, so nothing is fetched to read them, and `console help` is the command's own guide.
 
 In a checkout, run `console whoami` before the first step. Where it names a project, the work goes through that console's board, under its rules (`console rules`).
 

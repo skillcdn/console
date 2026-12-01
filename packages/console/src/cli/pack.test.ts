@@ -1,17 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PackError, readPack } from "@skillcdn/cli";
+import { PackError, readPack, shellLine } from "@skillcdn/cli";
 import { describe, expect, it } from "vitest";
 import type { PackClient } from "../client.js";
 import type { RestSkills } from "../schemas.js";
-import { NO_LINE_TO_RUN } from "./command-words.js";
 import {
   CONSOLE_WORDS,
+  commandLine,
   consolePack,
-  KINDS_AT_MOST,
-  kindLines,
-  kindsOf,
+  NO_LINE_TO_RUN,
   PackRefusal,
   packWords,
   refusalWords,
@@ -313,127 +311,86 @@ describe("the pack made of the console's answers (ADR-0124)", () => {
 });
 
 describe("the command's library of reads", () => {
-  it("is imported by the command alone, so that no page's bundle carries it", () => {
-    const src = fileURLToPath(new URL("..", import.meta.url));
-    const importing: string[] = [];
+  const src = fileURLToPath(new URL("..", import.meta.url));
+  /** Every source file of the package but the tests, by its path from `src`. */
+  const sources = (): readonly { readonly path: string; readonly text: string }[] => {
+    const found: { path: string; text: string }[] = [];
     const walk = (directory: string): void => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         const path = join(directory, entry.name);
         if (entry.isDirectory()) {
           walk(path);
-        } else if (
-          /\.tsx?$/.test(entry.name) &&
-          /from\s+"@skillcdn\/cli"|import\("@skillcdn\/cli"\)/.test(readFileSync(path, "utf8"))
-        ) {
-          importing.push(relative(src, path).split(sep).join("/"));
+        } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+          found.push({
+            path: relative(src, path).split(sep).join("/"),
+            text: readFileSync(path, "utf8"),
+          });
         }
       }
     };
     walk(src);
+    return found;
+  };
+
+  it("is imported by the command alone, so that no page's bundle carries it", () => {
+    const importing = sources()
+      .filter(({ text }) => /from\s+"@skillcdn\/cli"|import\("@skillcdn\/cli"\)/.test(text))
+      .map(({ path }) => path);
     expect(importing.length).toBeGreaterThan(0);
     expect(importing.filter((path) => !path.startsWith("cli/"))).toEqual([]);
   });
+
+  it("is loaded where a pack is read and by nothing else of the command (ADR-0179)", () => {
+    // Importing @skillcdn/cli, or the main entry point of @skillcdn/core, loads the whole of
+    // the main repository's library: a quarter of a second a report or a page of help would
+    // pay for nothing. So one module imports them for what they do, cli/pack.ts; every other
+    // takes their types alone, which cost nothing to load, and reaches that module by an
+    // import made when a pack is read.
+    const heavy = /^(@skillcdn\/cli|@skillcdn\/core)$/;
+    const statements = /import\s+(type\s+)?(?:[\w*\s{},$]+?)\s+from\s+"([^"]+)"/g;
+    const loading: string[] = [];
+    for (const { path, text } of sources()) {
+      for (const [, typeOnly, module] of text.matchAll(statements)) {
+        if (typeOnly !== undefined || module === undefined) {
+          continue;
+        }
+        const ofTheLibrary = heavy.test(module) && path !== "cli/pack.ts";
+        const ofThePack = path.startsWith("cli/") && module === "./pack.js";
+        if (ofTheLibrary || ofThePack) {
+          loading.push(`${path}: ${module}`);
+        }
+      }
+    }
+    expect(loading).toEqual([]);
+    // The narrow entry points load only what they need (SkillCDN 0.6.4), and are what the
+    // schemas every command parses with are made of.
+    const schemas = sources().find(({ path }) => path === "schemas.ts")?.text ?? "";
+    expect(schemas).toContain('from "@skillcdn/core/rest"');
+  });
 });
 
-describe("the kinds of work a pack has skills for (ADR-0176)", () => {
-  const mount = LISTING.mount;
-  if (mount === null || mount.index.status !== "ready") {
-    throw new Error("the listing answers a mount whose index is ready");
-  }
-  const index = mount.index;
-  const withFolders = (
-    folders: readonly { path: string; description: string | null; skillCount: number }[],
-  ) => ({
-    ...mount,
-    index: {
-      ...index,
-      groups: folders.map((folder) => ({
-        kind: "directory" as const,
-        name: folder.path,
-        documentCount: 0,
-        size: null,
-        manifestPath: null,
-        language: null,
-        ...folder,
-      })),
-    },
-  });
-
-  it("are the folders that hold skills, each with the jobs its description begins with", () => {
-    const kinds = kindsOf(
-      withFolders([
-        {
-          path: "product",
-          description:
-            "Markets to enter and watch, an idea reviewed in depth; the finding out before anything is made.  Use when the task is to find out what is so.",
-          skillCount: 6,
-        },
-        { path: "design", description: "Decks. Use when it is seen.", skillCount: 2 },
-        // No skill, no description, or the pack's own root: none is a kind of work.
-        { path: "docs", description: "What the skills share.", skillCount: 0 },
-        { path: "media", description: null, skillCount: 1 },
-        { path: "", description: "The pack itself.", skillCount: 9 },
-      ]),
+describe("a line printed to run", () => {
+  it("is spelled by the skillcdn command's own rule, after the command's own words", () => {
+    // Plain words as they are; what a shell would read into in single quotes; a single quote in
+    // double quotes; and nothing where no one spelling is taken whole by every shell.
+    expect(commandLine("console skills", ["docs", "--cursor", "two"])).toBe(
+      "console skills docs --cursor two",
     );
-    // By folder, the first sentence alone, without its full stop: "Use when" is what a skill's
-    // own description says, once the skill is found.
-    expect(kinds).toEqual([
-      { path: "design", jobs: "Decks", skills: 2 },
-      {
-        path: "product",
-        jobs: "Markets to enter and watch, an idea reviewed in depth; the finding out before anything is made",
-        skills: 6,
-      },
-      // A skill no described folder holds is said by itself, after the folders: every skill is
-      // behind some line, so that a job of none of the kinds is one the pack has no skill for.
-      { path: "review", jobs: "Reviews a change", skills: 1 },
-      { path: "root", jobs: "The root's own", skills: 1 },
-    ]);
-    // A folder within one that is said is said by it, and a skill in either is behind that line.
-    expect(
-      kindsOf(
-        withFolders([
-          {
-            path: "review",
-            description: "Changes reviewed. Use when one is ready.",
-            skillCount: 1,
-          },
-          { path: "review/deep", description: "Reviewed in depth.", skillCount: 1 },
-        ]),
-      ),
-    ).toEqual([
-      { path: "review", jobs: "Changes reviewed", skills: 1 },
-      { path: "root", jobs: "The root's own", skills: 1 },
-    ]);
-  });
-
-  it("are the skills by name where the pack describes no folder of them, and nothing where it has no skill", () => {
-    expect(kindsOf(mount)).toEqual([
-      { path: "review", jobs: "Reviews a change", skills: 1 },
-      { path: "root", jobs: "The root's own", skills: 1 },
-    ]);
-    expect(kindsOf({ ...mount, index: { ...index, skills: [] } })).toEqual([]);
-  });
-
-  it("stay within their bound: every line cut to one length, and the folders that do not fit counted", () => {
-    const long = (path: string) => ({ path, jobs: "w".repeat(400), skills: 1 });
-    const eight = ["a", "b", "c", "d", "e", "f", "g", "h"].map(long);
-    const lines = kindLines(eight, "console skills");
-    expect(lines).toHaveLength(8);
-    expect(lines.join("\n").length).toBeLessThanOrEqual(KINDS_AT_MOST);
-    // One length for all, so that no folder is said at another's cost, and what was cut is seen.
-    expect(new Set(lines.map((line) => line.length)).size).toBe(1);
-    expect(lines.every((line) => line.endsWith(String.fromCodePoint(0x2026)))).toBe(true);
-    // What fits whole is left whole.
-    expect(kindLines([{ path: "design", jobs: "Decks", skills: 2 }], "console skills")).toEqual([
-      "design: Decks",
-    ]);
-    // More folders than forty characters each leave room for: as many as fit, and the rest
-    // counted, with the command that lists them all.
-    const many = Array.from({ length: 60 }, (_, index) => long(`folder-${index}`));
-    const cut = kindLines(many, "console skills");
-    expect(cut.join("\n").length).toBeLessThanOrEqual(KINDS_AT_MOST);
-    expect(cut.length).toBeLessThan(many.length);
-    expect(cut.at(-1)).toMatch(/^and \d+ more: console skills lists every skill$/);
+    expect(commandLine("console skills", ["--search", "card news"])).toBe(
+      "console skills --search 'card news'",
+    );
+    expect(commandLine("console skill", ["skills/it's/SKILL.md"])).toBe(
+      'console skill "skills/it\'s/SKILL.md"',
+    );
+    expect(commandLine("console skill", ["@docs/x", "~/y", "a,b", "50%"])).toBe(
+      "console skill '@docs/x' '~/y' 'a,b' '50%'",
+    );
+    expect(commandLine("console skill", ["it's $(x)"])).toBeUndefined();
+    expect(commandLine("console skill", ['say "hi"'])).toBeUndefined();
+    // The words of where a pack is read, alone: what follows a command, or nothing.
+    expect(commandLine("", ["--project", "web"])).toBe(" --project web");
+    expect(commandLine("", [])).toBe("");
+    // The library's own line is what is spelled, word for word.
+    expect(commandLine("x", ["a b", "c"])).toBe(`x ${shellLine(["a b", "c"])}`);
   });
 });

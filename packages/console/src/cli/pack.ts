@@ -7,23 +7,20 @@ import {
   type Pack,
   PackError,
   type RowsPage,
+  shellLine,
 } from "@skillcdn/cli";
-import {
-  isReadmePath,
-  parseAddress,
-  parseRepoPath,
-  parseSkillUri,
-  type RestBrowse,
-  type RestFile,
-  type RestFind,
-  type RestMount,
-  type RestSkill as RestSkillPage,
-  type ToolWords,
-} from "@skillcdn/core";
+import { isReadmePath, type ToolWords } from "@skillcdn/core";
+import { parseAddress, parseRepoPath } from "@skillcdn/core/address";
+import type {
+  RestBrowse,
+  RestFile,
+  RestFind,
+  RestMount,
+  RestSkill as RestSkillPage,
+} from "@skillcdn/core/rest";
 import type { PackClient } from "../client.js";
 import type { RestSkills } from "../schemas.js";
 import type { SkillsStatus } from "../vocabulary.js";
-import { commandLine, NO_LINE_TO_RUN } from "./command-words.js";
 
 // The pack of the project, as the command prints it (ADR-0028, ADR-0031, ADR-0124): the console
 // answers what the pack's REST API answered, in the shapes of @skillcdn/core, and the command
@@ -33,6 +30,44 @@ import { commandLine, NO_LINE_TO_RUN } from "./command-words.js";
 // comes with its next version. What is here is the console's own: the pack made of the console's
 // answers, the lines around a listing, and the words of a pack the console could not read,
 // which is a project's or the organization's and whose token is the console's to hold.
+//
+// This module is the one place of the command that imports @skillcdn/cli and the main entry
+// point of @skillcdn/core, and the command loads it only where a pack is read (ADR-0179):
+// importing either loads the whole of the main repository's library, a quarter of a second
+// every other command would pay for nothing. What the command takes of the library for a read
+// it takes from here.
+
+export {
+  PackError,
+  ReadMisuse,
+  readNumber,
+  readPack,
+  wroteLine,
+} from "@skillcdn/cli";
+export {
+  BROWSE_MAX_LIMIT,
+  FIND_MAX_LIMIT,
+  READ_FILE_MAX_LIMIT,
+  utf8Length,
+} from "@skillcdn/core";
+
+/**
+ * Words as one line printed for a person or an agent to run, after `command`, the command's own
+ * words: each spelled by the skillcdn command's own rule (`shellLine` of @skillcdn/cli), so that
+ * bash, zsh and PowerShell all take it whole as it is. Nothing where one of them has no such
+ * spelling: what to run is then said in a sentence, and no line is printed.
+ */
+export function commandLine(command: string, words: readonly string[]): string | undefined {
+  const spelled = shellLine(words);
+  if (spelled === undefined) {
+    return undefined;
+  }
+  return spelled.length === 0 ? command : `${command} ${spelled}`;
+}
+
+/** Why a line is not printed for a person or an agent to run, said in its place. */
+export const NO_LINE_TO_RUN =
+  "No line is printed to run: a word of it has no one spelling that bash, zsh and PowerShell all take whole.";
 
 /** How the results name the four reads of a pack read with `skills` and `skill`, so that an agent is told the command and not a tool. */
 export const packWords = (skills: string, skill: string): ToolWords => ({
@@ -255,7 +290,7 @@ function listingStart(cursor: string | undefined, commit: string, count: number)
  * A document's outline with the reads of its tables and its code blocks named as commands
  * (ADR-0100): where the console said an address of its own for one, the command that reads it,
  * `command` being the one the pack is read with, so that an agent is told what to run. Where the
- * path has no spelling both shells take whole, what to run is said in words, with why.
+ * path has no spelling every shell takes whole, what to run is said in words, with why.
  */
 function withDataCommands(read: Ready<RestBrowse>, command: string): Ready<RestBrowse> {
   const outline = read.outline;
@@ -454,151 +489,6 @@ export function skillsAround(
   };
 }
 
-/**
- * The `SKILL.md` a path names: the path itself where it names one, else the one in the folder
- * it names, since a skill is its folder and a listing cut short shows the folder alone; the
- * root's own for the dot, as the root is everywhere.
- */
-function skillFileOf(given: string): string {
-  const path = given.replace(/\/+$/, "");
-  if (path === "" || path === ".") {
-    return "SKILL.md";
-  }
-  return path === "SKILL.md" || path.endsWith("/SKILL.md") ? path : `${path}/SKILL.md`;
-}
-
-/**
- * A skill's path as given, or taken out of the URI the listing names it by
- * (`skill://<host>/<owner>/<name>/<path>`); a URI of another pack would read this pack's skill
- * at the same path, or nothing, so it is said instead.
- */
-export function skillPathIn(
-  given: string,
-  packAddress: string | null,
-): { readonly path: string } | { readonly error: string } {
-  const uri = parseSkillUri(given);
-  if (uri === undefined) {
-    return given.startsWith("skill://")
-      ? {
-          error: `Not a skill's URI the console knows: ${given}. Say the path of its SKILL.md from the repository's root, or the URI console skills lists.`,
-        }
-      : { path: skillFileOf(given) };
-  }
-  const pack = packAddress === null ? undefined : parseAddress(packAddress);
-  if (
-    pack?.ok === true &&
-    (uri.address.host !== pack.value.host ||
-      uri.address.owner !== pack.value.owner ||
-      uri.address.repo !== pack.value.repo)
-  ) {
-    return {
-      error: `That URI is of another pack, /${uri.address.host}/${uri.address.owner}/${uri.address.repo}; this project's pack is at ${packAddress}. Say the path of the SKILL.md, or a URI console skills lists.`,
-    };
-  }
-  return { path: uri.path };
-}
-
 /** Whether a read of data held nothing, by what the read says it holds: no table, or no code block. */
 export const holdsNothing = (holds: string | undefined): boolean =>
   holds !== undefined && /(^| )0 (tables|code blocks)$/.test(holds);
-
-/**
- * The most the kinds of work a pack has skills for come to, in characters, as `skills --kinds`
- * prints them (ADR-0176): read once in a conversation, at its first job, by an agent that then
- * knows without a search whether a job is one the pack may have a skill for.
- */
-export const KINDS_AT_MOST = 1500;
-
-/** One kind of work a pack has skills for: the folder, and the jobs its skills do, in the pack's words. */
-export interface PackKind {
-  /** The folder of the pack that holds the skills, or a skill's own path where no folder is described. */
-  readonly path: string;
-  /** The jobs, as the folder's description begins with them: its first sentence. */
-  readonly jobs: string;
-  /** How many skills the folder holds. */
-  readonly skills: number;
-}
-
-/** The first sentence of a description, without the full stop it ends on: what a line of the kinds has room for. */
-function firstSentence(text: string): string {
-  const flat = text.replaceAll(/\s+/g, " ").trim();
-  const end = /[.!?](?=\s+\p{Lu})/u.exec(flat);
-  const sentence = end === null ? flat : flat.slice(0, end.index + 1);
-  return sentence.replace(/[.]$/, "");
-}
-
-/**
- * The kinds of work a pack has skills for (ADR-0176), from what the pack says of itself in the
- * one answer the console already has: every folder that holds skills and says what it is for,
- * with the first sentence of its description, which a pack in the format writes as the jobs its
- * skills do, in the words they are asked for with; a folder within one that is said is said by
- * it. A skill that no such folder holds, one at the pack's root or in a folder that says
- * nothing of itself, is said by itself, so that every skill is behind some line: a job of none
- * of the kinds is then one the pack has no skill for. Nothing where the pack has no skill, or
- * its index is not there to read. A search is no way to this: it answers with what is nearest
- * and no measure of whether it fits.
- */
-export function kindsOf(mount: RestMount): readonly PackKind[] {
-  const { index } = mount;
-  if (index.status !== "ready" || index.skills.length === 0) {
-    return [];
-  }
-  const within = (path: string, folder: string): boolean =>
-    path === folder || path.startsWith(`${folder}/`);
-  const described = (index.groups ?? []).filter(
-    (group) =>
-      group.kind === "directory" &&
-      group.path.length > 0 &&
-      group.skillCount > 0 &&
-      (group.description ?? "").trim() !== "",
-  );
-  const folders = described
-    .filter(
-      (group) => !described.some((other) => other !== group && within(group.path, other.path)),
-    )
-    .map((group) => ({
-      path: group.path,
-      jobs: firstSentence(group.description ?? ""),
-      skills: group.skillCount,
-    }))
-    .toSorted((one, other) => (one.path < other.path ? -1 : 1));
-  const alone = index.skills
-    .filter((skill) => !folders.some((folder) => within(skill.directory, folder.path)))
-    .map((skill) => ({
-      path: skill.directory === "" ? skill.name : skill.directory,
-      jobs: firstSentence(skill.description),
-      skills: 1,
-    }));
-  return [...folders, ...alone];
-}
-
-/**
- * The kinds as lines within `most` characters, a line a kind: where they do not fit whole,
- * every one is cut to one length, the greatest that fits, so that none is said at another's
- * cost; where they do not fit at forty characters each, as many as do, and a last line that
- * counts the rest and names the listing. The bound is of these lines: what the command says
- * around them, its first line and what a job of one of the kinds begins with, stands beside it.
- */
-export function kindLines(
-  kinds: readonly PackKind[],
-  listing: string,
-  most = KINDS_AT_MOST,
-): readonly string[] {
-  const line = (kind: PackKind, room: number): string =>
-    `${kind.path}: ${kind.jobs.length <= room ? kind.jobs : `${kind.jobs.slice(0, Math.max(0, room - 1)).trimEnd()}\u2026`}`;
-  const lengthAt = (shown: readonly PackKind[], room: number): number =>
-    shown.reduce((sum, kind) => sum + line(kind, room).length + 1, 0);
-  const longest = Math.max(0, ...kinds.map((kind) => kind.jobs.length));
-  let shown = kinds;
-  let rest: string | undefined;
-  while (shown.length > 0 && lengthAt(shown, 40) + (rest?.length ?? 0) > most) {
-    shown = shown.slice(0, -1);
-    const left = kinds.length - shown.length;
-    rest = `and ${left} more: ${listing} lists every skill`;
-  }
-  let room = longest;
-  while (room > 40 && lengthAt(shown, room) + (rest?.length ?? 0) > most) {
-    room -= 1;
-  }
-  return [...shown.map((kind) => line(kind, room)), ...(rest === undefined ? [] : [rest])];
-}

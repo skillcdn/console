@@ -166,7 +166,7 @@ const TASK_FIELD_FLAGS =
 const TASK_FIELD_LIMITS = [
   `starts, due: ${DAY}; the due day is not before the start`,
   "category: the key of one of the workspace's categories (console categories); goal: the id of one of the project's goals (console goals)",
-  `worker: a login of the workspace, or me; given again, or with commas between, for several, up to ${MAX_WORKERS}, in place of the workers there were; none alone for nobody. parent: a task of the project, by its number or its id; console tasks --search <words> finds one by its title`,
+  `worker: a login of the workspace, or me; given again, or with commas between, for several, up to ${MAX_WORKERS}, in place of the workers there were; none alone for nobody. parent: a task of the project, by its number or its id; console tasks --search "<words>" finds one by its title`,
 ];
 const TASK_FIELD_REFUSALS = [
   "task.invalid_category: no category has that key",
@@ -309,7 +309,7 @@ const PLUGIN_ADMIN: PageHelp = {
 
 const PLUGIN_SKILLS: PageHelp = {
   usage:
-    "plugin <key> skills [<folder>|<file>] [--search <words> [--limit <n>] [--cursor <cursor>]]  |  plugin <key> skill <path>  |  plugin <key> skill --file <path> [--offset <n>] [--limit <n>]",
+    'plugin <key> skills [<folder>|<file>]  |  plugin <key> skills --search "<words>" [--path <folder>] [--limit <n>] [--cursor <cursor>]  |  plugin <key> skill <path>  |  plugin <key> skill --file <path> [--offset <n>] [--limit <n>]',
   synopsis: "The plugin's own skills, a pack read from its package.",
   about:
     "The plugin's own skills, a pack read from its package, exactly as console skills and console skill read a project's pack: console help skills and console help skill say every form.",
@@ -439,10 +439,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   tasks: {
     usage:
-      "tasks [--state <state>] [--open] [--mine] [--category <key>] [--goal <id>] [--due <day|today|week|overdue>] [--unassigned] [--search <words>] [--archived] [--limit <n>] [--offset <n>]",
+      'tasks [--state <state>] [--open] [--mine] [--category <key>] [--goal <id>] [--due <day|today|week|overdue>] [--unassigned] [--search "<words>"] [--archived] [--limit <n>] [--offset <n>]',
     synopsis:
       "The tasks on the board, newest first, narrowed by state, worker, category, goal, due day or words of the title.",
-    about: `The tasks on the board, newest first: number, state, priority, title, who owns and who works on each, its category and its due day, and what waits on it. --open keeps the ones not done or dropped, --mine those you work on, --unassigned those nobody works on (not with --mine), --category and --goal those sorted into one, --due those due by a day: today, this week (through its last day, the week beginning as the workspace says, console workspace, or as your language has it), or overdue (the open ones past their day), --search those whose title has every word given, whatever the case, and the task of that number for a number (12 or #12): how a task is found by its title, as a parent or otherwise. The tasks put away (ADR-0029) are left out unless --archived asks for them alone. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on; a last line says when there is more. States: idea, ready, in_progress, in_review, done, dropped.`,
+    about: `The tasks on the board, newest first: number, state, priority, title, who owns and who works on each, its category and its due day, and what waits on it. --open keeps the ones not done or dropped, --mine those you work on, --unassigned those nobody works on (not with --mine), --category and --goal those sorted into one, --due those due by a day: today, this week (through its last day, the week beginning as the workspace says, console workspace, or as your language has it), or overdue (the open ones past their day), --search those whose title has every word given, whatever the case, every bare word being of the search, and the task of that number for a number (12 or #12): how a task is found by its title, as a parent or otherwise. The tasks put away (ADR-0029) are left out unless --archived asks for them alone. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on; a last line says when there is more. States: idea, ready, in_progress, in_review, done, dropped.`,
     limits: [`search: 1 to ${MAX_SEARCH_LENGTH} characters`],
   },
   task: {
@@ -491,9 +491,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   goals: {
     usage:
-      "goals [--category <key>] [--state <state>] [--search <words>] [--limit <n>] [--offset <n>]",
+      'goals [--category <key>] [--state <state>] [--search "<words>"] [--limit <n>] [--offset <n>]',
     synopsis: "The roadmap: the project's goals, with their state, their days and how far each is.",
-    about: `The roadmap of the project: its goals, the active first, each with its id, its state (planned, active, done, dropped), its category, the days it starts and is meant to be reached by, and how far it is, counted from the tasks that work towards it. --category keeps those sorted into one, --state those in one state, --search those whose title has every word given, whatever the case: how a goal's id is found for --goal. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on; a last line says when there is more.`,
+    about: `The roadmap of the project: its goals, the active first, each with its id, its state (planned, active, done, dropped), its category, the days it starts and is meant to be reached by, and how far it is, counted from the tasks that work towards it. --category keeps those sorted into one, --state those in one state, --search those whose title has every word given, whatever the case, every bare word being of the search: how a goal's id is found for --goal. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on; a last line says when there is more.`,
     limits: [`search: 1 to ${MAX_SEARCH_LENGTH} characters`],
   },
   goal: {
@@ -890,7 +890,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "The project's pack, the organization's where none is named: its skills; a folder or an outline; a search; tables or code as data.",
     about: [
-      "The project's pack, read by the console at the project's address (ADR-0028, ADR-0031); in a directory that names no project, the organization's (ADR-0113), under a first line that says so. Whether a job is one the pack may have a skill for is said by its kinds of work (console help skills kinds); a skill is found by words (console help skills search) and loaded with console skill; the listing is for looking around.",
+      "The project's pack, read by the console at the project's address (ADR-0028, ADR-0031); in a directory that names no project, the organization's (ADR-0113), under a first line that says so. Whether a job is one the pack may have a skill for is said by its kinds of work (console help skills kinds); a skill is found by words (console help skills search), which say too when none matches closely, and loaded with console skill; the listing is for looking around.",
       "Alone: where the pack is, what a client is told of it on connect, and every skill with the path of its SKILL.md; the documents outside the skills are counted, with the commands that read them. A listing longer than one command's output comes in pages, each ending with the command that lists the rest.\nWith a folder (. for the root): a page of what it holds, its skills, its folders and its files, 50 entries unless --limit says otherwise; a page that ends before the folder does ends with the command that reads the next.\nWith a file's path: its outline, every heading with the offset and limit that read its section with console skill --file, paged the same way; a document that has tables or code blocks says how many, and the command that reads them as data.",
       "Each read is the skillcdn command's own, with the reads named as these commands (ADR-0124). A read the pack refused ends the command with exit 1 and the refusal on standard error. --json answers with what the pack answered.",
     ].join("\n\n"),
@@ -903,10 +903,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     forms: {
       search: {
         usage:
-          "skills --search <words> [<folder>|--path <folder>] [--limit <n>] [--cursor <cursor>]",
+          'skills --search "<words>" [--path <folder>] [--full] [--limit <n>] [--cursor <cursor>]',
         synopsis: "What words find in the pack: how a skill, or a page, is found.",
         about:
-          "What the words find, as search_repo does: skills first, with the files of theirs that matched, then documents, each with the sections that matched and what reads each, in relevance order. Words in the language the pack is written in, and meaning too where the deployment searches by it, which the result then says. Within a folder when one is named, after the words or with --path. 10 results unless --limit says otherwise: a hit is some hundreds of characters and the skill a task needs is among the first, so a --limit of three to five finds it. Where more matched, the last line is the command that reads the next page.",
+          "What the words find, as the skillcdn command's find prints it (ADR-0179), in relevance order: a result is its name, its path and the start of its description, a skill with the files of its that matched on one line and a document with the sections that matched and what reads each; --full prints everything the search keeps of a result. A result that matches closely says so after its name, the loose ones follow the others on a line each, and where none matches closely the first sentence says so: the pack then has no skill for the job, and the work goes on without one. Where a skill was found, the results end with the command that loads it.\nEvery bare word is of the query, so --search card news asks for both words; in quotes they are one word, which every version of the command reads so. --path <folder> keeps the search to a folder. Words in the language the pack is written in, and meaning too where the deployment searches by it, which the result then says. 10 results unless --limit says otherwise; a --limit of three to five finds the skill a task needs. Where more matched, the last line is the command that reads the next page.",
         limits: ["search: 1 to 500 characters; limit: 1 to 25"],
       },
       rows: SKILLS_AS_DATA,
@@ -931,7 +931,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: "skills --kinds",
         synopsis: "The kinds of work the pack has skills for, in a few lines.",
         about:
-          "What the pack says of itself (ADR-0176): a line a folder that holds skills, with the jobs its description begins with, and a line a skill that no such folder holds; the lines within 1500 characters, each cut to one length where they do not fit whole. Read once in a conversation, before its first job: a job of one of these kinds begins with its skill, found with --search, the kind's folder after the words keeping the search to it, and a job of none of them needs no search. A search does not say this: it answers with what is nearest, for a job the pack has no skill for too.",
+          "What the pack says of itself (ADR-0176), as the skillcdn command reads it (ADR-0179): a line a folder that holds skills, with the jobs its description begins with, and a line a skill that no such folder holds; the lines within 1500 characters, each cut to one length where they do not fit whole. Read once in a conversation, before its first job: a job of one of these kinds begins with its skill, found with --search, --path <the kind's folder> keeping the search to it, and a job of none of them needs no search. --json answers the kinds as data: kinds, each with its path, its jobs and how many skills it holds, skillCount, and beyond, the skills behind none of the lines.",
       },
     },
   },
@@ -1031,10 +1031,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     forms: {
       records: {
         usage:
-          "plugin <key> records <collection> [<id>] [--where <field>=<value>]... [--search <words>] [--project <key>] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]",
+          'plugin <key> records <collection> [<id>] [--where <field>=<value>]... [--search "<words>"] [--project <key>] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]',
         synopsis: "The records of a plugin's collection you may read.",
         about:
-          "The records of a collection you may read, one a line, newest first. --where <field>=<value>, given again for several, narrows by a field the collection indexes (id, owner and project always; a number, true, false and null are read as such); --search <words> by words; --project <key> to those linked to a project; --order <field>, with :desc for the newest first; a page of --limit with --after <cursor> as the last page printed; --archived the ones put away. <id> reads one record whole, --versions its versions.",
+          "The records of a collection you may read, one a line, newest first. --where <field>=<value>, given again for several, narrows by a field the collection indexes (id, owner and project always; a number, true, false and null are read as such); --search <words> by words, which are one word, in quotes, since a second bare word is a record's id; --project <key> to those linked to a project; --order <field>, with :desc for the newest first; a page of --limit with --after <cursor> as the last page printed; --archived the ones put away. <id> reads one record whole, --versions its versions.",
         limits: ["a page of up to 200; where: a field the collection indexes"],
       },
       events: {
@@ -1224,10 +1224,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   docs: {
-    usage: "docs [<folder>] [--search <words>] [--archived]",
+    usage: 'docs [<folder>] [--archived]  |  docs --search "<words>" [--archived]',
     synopsis: "The pages of the project's documents: a folder, or those found by words.",
     about:
-      "The pages of the project's documents: those in a folder, with the folders in it (the root when none is named), or those found by words in their title or body. Archived pages are left out unless --archived.",
+      "The pages of the project's documents: those in a folder, with the folders in it (the root when none is named), or, with --search, those found by words in their title or body, in every folder: every bare word is then of the search, and no folder narrows it. Archived pages are left out unless --archived.",
   },
   doc: {
     usage: "doc <path> [--version <n>|--versions]",

@@ -10,7 +10,7 @@ import {
   restMountSchema as packMountSchema,
   restRowsSchema as packRowsSchema,
   restSkillSchema as packSkillSchema,
-} from "@skillcdn/core";
+} from "@skillcdn/core/rest";
 import * as z from "zod/mini";
 import { isDocumentPath } from "./documents.js";
 import { isIconName } from "./icons/index.js";

@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person who works in the project, owns it, or administers the workspace, as the step needs. Nothing else; the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.13"
+  version: "1.14"
 skillcdn:
   translations:
     ko:
@@ -38,10 +38,10 @@ The board's words, task, state, goal, category, run, decision, page, project, bi
 |---|---|
 | The project | The one the directory works in (`console whoami`); in a directory that names none, a desk or a new folder, `--project <key>` on every command, from what the person said or the question above. |
 | The work, or the plan | What the person said, in chat or in a document they point to: the pieces of work, their time, who does what. One piece of work is one task; a milestone that several tasks reach is a goal; a task waits for another only when the person said so, and a list is not an order. |
-| The board as it is | `console categories`, the keys a task is sorted by; `console goals`, the roadmap; `console tasks --open` and `console tasks --search <words>`, so that a task is not written twice and a parent is found by its title; `console workspace`, the day the week begins and the time zone; `console rules`, which may say how tasks are written here: the language, the folders of the pages, who decides what. |
+| The board as it is | `console categories`, the keys a task is sorted by; `console goals`, the roadmap; `console tasks --open` and `console tasks --search "<words>"`, so that a task is not written twice and a parent is found by its title; `console workspace`, the day the week begins and the time zone; `console rules`, which may say how tasks are written here: the language, the folders of the pages, who decides what. |
 | The people | `console members` for the project, `console people` for the workspace, by login, which `--worker`, `member` and `person` take. A name is matched against the members' logins and names: exactly one match is the login, shown at the checkpoint; none, or several, is the question above. A login is matched as typed, so a person the list hides (where who sees whom is narrowed) is still named by their login. |
 | The days | From the plan's words, by this machine's clock: `today`, `tomorrow`, `+7`, or a day as `2026-11-03`. A week named ("next week", "this week") is a start on its first day and a due on its last, the week beginning as `console workspace` says, and on Monday when it says `auto`; "by Friday" is a due day alone; a span the person gave in working days ends on its Friday only when they said so. A time that is not a day ("by the launch") is the question above. A due day is never before the start. |
-| Everything else | Derived and marked in the plan: the category whose name the task's words name or imply, and when two fit alike the one the project's tasks of that kind use (`console tasks --search`), else left empty and named in the account; the state, `ready` when the task can be taken from today on, its start day being the plan and not a gate, and `idea` only when a decision or a fact the body lacks must come first; the priority, `normal` unless the person said otherwise; the goal from the milestone the person named, found with `console goals --search <words>`. |
+| Everything else | Derived and marked in the plan: the category whose name the task's words name or imply, and when two fit alike the one the project's tasks of that kind use (`console tasks --search`), else left empty and named in the account; the state, `ready` when the task can be taken from today on, its start day being the plan and not a gate, and `idea` only when a decision or a fact the body lacks must come first; the priority, `normal` unless the person said otherwise; the goal from the milestone the person named, found with `console goals --search "<words>"`. |
 
 ## Workflow
 
@@ -80,7 +80,7 @@ Produces the **account**: the table of phase 2 as it stands on the board, with t
 
 - The plan is the person's: nothing on the board is changed that they did not ask for, and a task's days, category, goal and workers are set from their words by the rules of the Inputs, never from the agent's own view of what should come first.
 - The board writes its moments itself: when a task was started and done is never typed. The state is set by hand only as the plan or a person's verdict says (`idea`, `ready`; `done` for work that passed its review or was done elsewhere; `dropped` for work given up), and never around a run: taking a task, finishing, failing and abandoning move it themselves.
-- A number or an id is read from what the command printed, never assumed; a task whose number is not known is found with `console tasks --search <words>`, a goal's id with `console goals --search <words>`.
+- A number or an id is read from what the command printed, never assumed; a task whose number is not known is found with `console tasks --search "<words>"`, a goal's id with `console goals --search "<words>"`.
 - Nothing is deleted: a task, a page and the rules are put away, and come back.
 - A project is made by an administrator, and a private one tells a member nothing of itself; a key does not change once made, so it is chosen with the person, and a key the console says is taken (`project.key_taken`) is not guessed around.
 - What a board adds to the console's rules is the people's: written only when a person asked for exactly that, in the example's shape, and never to loosen what they ask of agents. The console's rules themselves are nobody's to edit.
