@@ -117,6 +117,7 @@ export type {
   StatusWords,
   WakeAccount,
   WakeHost,
+  WakeListen,
   WakePart,
   WakeRead,
   WakeSaid,
