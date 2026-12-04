@@ -244,10 +244,15 @@ class SlackError extends Error {
   }
 }
 
-/** A wake as this source raises one: its key, and its parts in the order the agent reads them. */
+/**
+ * A wake as this source raises one: its key, and its parts in the order the agent reads them.
+ * `listened` where it is raised by the account's listening to the channel whole and by nothing
+ * else (ADR-0201).
+ */
 export interface SlackWake {
   readonly key: string;
   readonly parts: readonly WakePart[];
+  readonly listened?: boolean | undefined;
 }
 
 type Json = Record<string, unknown>;
@@ -821,6 +826,12 @@ interface Heard {
   /** Whether it was said in a direct conversation, where nobody else is, or in a group conversation. */
   readonly direct: boolean;
   readonly group: boolean;
+  /**
+   * Whether it wakes by the account's listening to the channel whole (ADR-0190) and by nothing
+   * else: said to nobody by name, in no thread the account follows. The hour's bound counts
+   * such wakes apart, so that they leave room for what is said to the agent (ADR-0201).
+   */
+  readonly listened: boolean;
   /** The agent's own workspace and organization, as the event names them. */
   readonly own: readonly (string | undefined)[];
   /** What the event says of whoever wrote, for the console to be asked who that is. */
@@ -907,6 +918,10 @@ function heardOf(payload: unknown, hears: Hears): Heard | undefined {
   // Woken by its following the thread and by nothing else: the first line says so, with the
   // line that lets the thread go, which is what this wake is for the agent to know.
   const following = !direct && !mentioned && !listened && called === undefined;
+  // Woken by its listening to the channel whole and by nothing else (ADR-0201): what an app
+  // posts there by the hundred is of this kind. A group conversation is none: the few who are
+  // in it chose the agent among them, and what they write there is said to it.
+  const listenedAlone = !direct && !group && !mentioned && !followed && called === undefined;
   const thread = event.thread_ts ?? event.ts;
   // A message of a conversation outside any thread is said as one: named a thread, it is answered
   // in one, where whoever wrote it reads the conversation itself.
@@ -978,6 +993,7 @@ function heardOf(payload: unknown, hears: Hears): Heard | undefined {
     follows: mentioned && !direct ? thread : undefined,
     direct,
     group,
+    listened: listenedAlone,
     own,
     from: {
       user: event.user,
@@ -1002,7 +1018,13 @@ export function slackWakeOf(
   kept: ReadonlyMap<string, string> = new Map(),
 ): SlackWake | undefined {
   const heard = heardOf(payload, hearsOf(listens, kept));
-  return heard === undefined ? undefined : { key: heard.key, parts: heard.saying(NOBODY) };
+  return heard === undefined
+    ? undefined
+    : {
+        key: heard.key,
+        parts: heard.saying(NOBODY),
+        ...(heard.listened ? { listened: true } : {}),
+      };
 }
 
 /** Whether one moment of the messenger's is before another: by the seconds, then by the counter. */
@@ -1845,7 +1867,11 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
     note === undefined ? undefined : [...carried, { says: note }];
   const noted = withNote !== undefined && wakeTextOf(withNote).length <= MAX_SIGNAL_LENGTH;
   const taken = await host
-    .raise({ key: heard.key, parts: noted ? withNote : carried })
+    .raise({
+      key: heard.key,
+      parts: noted ? withNote : carried,
+      ...(heard.listened ? { listened: true } : {}),
+    })
     .catch((error: unknown) => {
       host.log(
         `a wake from slack was not raised (${error instanceof Error ? error.name : "error"})`,
@@ -2393,6 +2419,11 @@ export const slack: WakeSource = {
     let raising: Promise<void> = Promise.resolve();
     let waiting = 0;
     const hear = (heard: Heard): void => {
+      // Let go where the hour has no room for it (ADR-0201), before anything is read for it or
+      // shown of the agent: past its share, a channel heard whole costs the messenger nothing.
+      if (host.room?.({ listened: heard.listened }) === false) {
+        return;
+      }
       waiting += 1;
       // Whoever wrote sees that the agent has the message from this moment (ADR-0170), and not
       // once the wake went up: before that the conversation is read and the console asked who

@@ -2,6 +2,7 @@ import { ApiError, type ConsoleClient } from "../client.js";
 import { compareVersions, judgeClient, parseVersion } from "../compat.js";
 import {
   MAX_AGENT_LISTENED,
+  MAX_LISTENED_WAKES_PER_HOUR,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
   MAX_TRANSCRIPT_ATTACHMENTS,
@@ -44,6 +45,7 @@ import type {
   Picture,
   Probe,
   WakeHost,
+  WakeKind,
   WakeListen,
   WakeSource,
 } from "./types.js";
@@ -113,6 +115,8 @@ export const AUTOSAVE_MESSAGE = "Autosave at the end of a session";
  */
 export const HOLD_MS = 60_000;
 export const MAX_HOLD_MS = 15 * 60_000;
+/** The hour the wakes raised by listening alone are counted over (ADR-0201), as the console counts every wake of a runner's. */
+const LISTENED_OVER_MS = 60 * 60_000;
 /** The longest the runner waits before it starts a wake source again that keeps ending at once. */
 export const MAX_SOURCE_PAUSE_MS = 5 * 60_000;
 /** How long a wake source holds before the runner takes it to have worked. */
@@ -249,6 +253,13 @@ export interface RunnerState {
    * after it; a file of before names none, and is told of every version.
    */
   readonly version?: string | undefined;
+  /**
+   * When each wake raised by the account's listening to a conversation whole and by nothing
+   * else went up, within the hour before the state was written, in milliseconds since the
+   * epoch (ADR-0201): kept, so that a runner started meanwhile counts on from them, and what
+   * is heard whole leaves room for what is said to the agent across a restart too.
+   */
+  readonly listened?: readonly number[] | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -385,7 +396,7 @@ export interface RunnerOptions {
     reportMs: number;
   }>;
   /** The bounds, for a test to lower. */
-  readonly bounds?: Partial<{ outboxBytes: number }>;
+  readonly bounds?: Partial<{ outboxBytes: number; listenedWakesPerHour: number }>;
 }
 
 /**
@@ -641,7 +652,11 @@ export function createRunner(options: RunnerOptions): Runner {
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
   const heldFor = (before: { readonly pause: number } | undefined): number =>
     before === undefined ? timing.holdMs : Math.min(before.pause * 2, timing.maxHoldMs);
-  const bounds = { outboxBytes: MAX_OUTBOX_BYTES, ...options.bounds };
+  const bounds = {
+    outboxBytes: MAX_OUTBOX_BYTES,
+    listenedWakesPerHour: MAX_LISTENED_WAKES_PER_HOUR,
+    ...options.bounds,
+  };
   const moment = options.moment ?? ((iso: string): string => iso);
 
   // What keeps failing is said once, and again when what is said of it changes, so that an hour
@@ -808,6 +823,14 @@ export function createRunner(options: RunnerOptions): Runner {
   /** The console took as many wakes of this runner's as an hour takes: until when none is raised, and how long that was. */
   let wakesHeld: { readonly until: number; readonly pause: number } | undefined;
   /**
+   * When each wake raised by listening alone went up, within the hour past (ADR-0201): the
+   * runner's own count of them, which it holds below the console's bound on every wake, so
+   * that the hour always has room for what is said to the agent.
+   */
+  let listenedAt: number[] = [];
+  /** When the runner last let go of a wake raised by listening alone, as more than their share of the hour. */
+  let listenedGone: number | undefined;
+  /**
    * The package the runner runs from, where it is another version than the runner's: the one
    * last seen, and the one seen twice running, which the runner ends for.
    */
@@ -884,8 +907,44 @@ export function createRunner(options: RunnerOptions): Runner {
       .sort((one, other) => one - other)
       .slice(0, MAX_KEPT);
 
+  /**
+   * The wakes raised by listening alone that count now (ADR-0201): those of the hour past. One
+   * dated after now, by a clock set back since, is none of that hour and counts no more.
+   */
+  const listenedWithin = (): readonly number[] => {
+    const now = options.now();
+    listenedAt = listenedAt.filter((at) => at > now - LISTENED_OVER_MS && at <= now);
+    return listenedAt;
+  };
+
+  /**
+   * Whether the hour has room for a wake of this kind, as far as the runner counts (ADR-0132,
+   * ADR-0201): none for any while the console takes no more of this runner's, and none for one
+   * raised by listening alone once those are as many as their share of the hour. That it lets
+   * them go is said in a line once for as long as it goes on, and again where none was let go
+   * for an hour between: at the bound one of them finds room whenever an older one is an hour
+   * old, which is no end of it.
+   */
+  const roomFor = (wake: WakeKind): boolean => {
+    const now = options.now();
+    if (wakesHeld !== undefined && now < wakesHeld.until) {
+      return false;
+    }
+    if (wake.listened !== true || listenedWithin().length < bounds.listenedWakesPerHour) {
+      return true;
+    }
+    if (listenedGone === undefined || now - listenedGone >= LISTENED_OVER_MS) {
+      log(
+        `the wake sources raised as many wakes by listening to a conversation whole as an hour takes of them (${bounds.listenedWakesPerHour}); more of them are let go, and what is said to the agent is raised as before`,
+      );
+    }
+    listenedGone = now;
+    return false;
+  };
+
   const persist = async (): Promise<void> => {
     const kept = keptOf();
+    const listened = listenedWithin();
     keptSaved = kept.join(",");
     try {
       await options.state.save({
@@ -900,6 +959,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(unknownSaid.size === 0 ? {} : { unknown: [...unknownSaid] }),
         ...(toldNewer === undefined ? {} : { newer: toldNewer }),
         ...(ranAs === undefined ? {} : { version: ranAs }),
+        ...(listened.length === 0 ? {} : { listened: [...listened] }),
       });
     } catch {
       log("the runner's state could not be written; it goes on from the console's record");
@@ -3342,11 +3402,13 @@ export function createRunner(options: RunnerOptions): Runner {
     const host: WakeHost = {
       secret: async (name) => secretValues.get(name),
       listens: () => listensOf(source),
+      room: roomFor,
       raise: async (raised) => {
         // The console takes so many wakes a runner raises itself within an hour (ADR-0132):
         // past that, what the sources raise is let go for a while, longer each time, and said
-        // once, so that a source that repeats itself costs the console nothing more.
-        if (wakesHeld !== undefined && options.now() < wakesHeld.until) {
+        // once, so that a source that repeats itself costs the console nothing more. Of those,
+        // the runner raises so many by listening alone (ADR-0201), and lets go of one more.
+        if (!roomFor(raised)) {
           return false;
         }
         // Written in parts whatever the source handed over (ADR-0163): its own lines apart from
@@ -3362,12 +3424,24 @@ export function createRunner(options: RunnerOptions): Runner {
         const others = raising.get(source.name) ?? new Set();
         raising.set(source.name, others.add(underWay));
         push({ t: "shown" });
+        // Counted before the console is asked, so that two raised at once are counted one after
+        // the other, and counted no more where the console did not take it.
+        const listened = raised.listened === true ? underWay.at : undefined;
+        if (listened !== undefined) {
+          listenedAt.push(listened);
+        }
         try {
           underWay.number = (
             await client.raiseWake({ source: "messenger", key: raised.key, text })
           ).number;
         } catch (error) {
           others.delete(underWay);
+          if (listened !== undefined) {
+            const counted = listenedAt.lastIndexOf(listened);
+            if (counted !== -1) {
+              listenedAt.splice(counted, 1);
+            }
+          }
           push({ t: "shown" });
           if (codeOf(error) !== "signal.too_many") {
             throw error;
@@ -3516,6 +3590,11 @@ export function createRunner(options: RunnerOptions): Runner {
         unknownSaid.add(what);
       }
       toldNewer = kept?.newer;
+      // What a runner before this one counted of the wakes raised by listening alone
+      // (ADR-0201): those of the hour past count on, no more of them than the hour takes.
+      listenedAt = [...(kept?.listened ?? [])]
+        .sort((one, other) => one - other)
+        .slice(-bounds.listenedWakesPerHour);
       // What the update asks of the account (ADR-0187): a runner started from a state another
       // version wrote, an older one or one of before that kept none, reads the package's
       // changelog once for the versions between. A fresh account was set up with this

@@ -309,6 +309,50 @@ describe("what an event of the messenger wakes the agent for", () => {
     expect(wakeOf(payload(talk({ bot_id: "B0DEPLOY" }), null), ["C0OPS"])).toBeUndefined();
   });
 
+  it("says which wakes are raised by the account's listening to a channel and by nothing else (ADR-0201)", () => {
+    const FOLLOWED = new Map([["followed:C0OPS:1762800000.000100", "1762800000.000100"]]);
+    /** Whether an event wakes, and whether by the listening alone or as what is said to the agent. */
+    const kindOf = (
+      event: unknown,
+      channels: readonly string[] = ["C0OPS"],
+      kept?: Map<string, string>,
+    ) => {
+      const wake = slackWakeOf(event, heardWhole(channels), kept);
+      return wake === undefined ? "none" : wake.listened === true ? "listened" : "said";
+    };
+    const talk = (over: Record<string, unknown> = {}) =>
+      message({ text: "Shipping at noon.", ...over });
+    const reply = talk({ ts: "1762800500.000200", thread_ts: "1762800000.000100" });
+    // What is written in a channel the account hears whole, to nobody by name: a person's,
+    // another agent account's, an app's, and a reply that was sent to the channel too.
+    for (const posted of [
+      talk(),
+      talk({ channel: "G0PLAN", channel_type: "group" }),
+      talk({ user: "U0ERATO", bot_id: "B0ERATO" }),
+      talk({ user: undefined, subtype: "bot_message", bot_id: "B0DEPLOY" }),
+      { ...reply, subtype: "thread_broadcast" },
+    ]) {
+      expect(kindOf(payload(posted), ["C0OPS", "G0PLAN"]), JSON.stringify(posted)).toBe("listened");
+    }
+    // What is said to the agent is none of them, in that channel as in any other: a mention, a
+    // call of everyone, and a reply in a thread it follows, sent to the channel too or not.
+    for (const channels of [["C0OPS"], []]) {
+      expect(kindOf(payload(message()), channels)).toBe("said");
+      expect(kindOf(payload(talk({ text: "<!here> shipping at noon" })), channels)).toBe("said");
+      expect(kindOf(payload(reply), channels, FOLLOWED)).toBe("said");
+    }
+    expect(kindOf(payload({ ...reply, subtype: "thread_broadcast" }), ["C0OPS"], FOLLOWED)).toBe(
+      "said",
+    );
+    // Nor a direct message, nor a message of a group conversation, whose few chose the agent
+    // among them: also where the account says that it listens to that conversation.
+    expect(kindOf(payload(direct()))).toBe("said");
+    const group = talk({ channel: "G0TEAM", channel_type: "mpim" });
+    expect(kindOf(payload(group))).toBe("said");
+    expect(kindOf(payload(group), ["G0TEAM"])).toBe("said");
+    expect(kindOf(payload(talk()), [])).toBe("none");
+  });
+
   it("is nothing the agent was not spoken to in, and nothing it said itself", () => {
     for (const quiet of [
       // Talk in a channel that names nobody, or names someone else.
@@ -1615,6 +1659,69 @@ describe("the slack wake source", () => {
     await run(at.host);
     expect(at.sent).toHaveLength(2);
     expect(at.raised.map((wake) => wake.key)).toEqual(["slack:C0OPS:1762800000.000100"]);
+  });
+
+  it("raises what is posted in a channel the account listens to as heard by listening alone, and lets go of one the hour has no room for before anything is read for it (ADR-0201)", async () => {
+    const posted = (ts: string) =>
+      payload(
+        message({ text: "Deployed.", ts, user: undefined, subtype: "bot_message", bot_id: "B0D" }),
+      );
+    const order: string[] = [];
+    const at = fakeHost({
+      token: "xapp-not-a-real-token",
+      member: "xoxp-not-a-real-token",
+      channels: ["C0OPS"],
+      arrives: [
+        { type: "events_api", envelope_id: "e-1", payload: posted("1762800000.000100") },
+        { type: "events_api", envelope_id: "e-2", payload: posted("1762800001.000100") },
+        {
+          type: "events_api",
+          envelope_id: "e-3",
+          payload: payload(message({ ts: "1762800002.000100" })),
+        },
+        { type: "events_api", envelope_id: "e-4", payload: posted("1762800003.000100") },
+        {
+          type: "events_api",
+          envelope_id: "e-5",
+          payload: payload(direct({ ts: "1762800004.000100" })),
+        },
+      ],
+      read: (url) => {
+        order.push(`read ${url.searchParams.get("latest")}`);
+        return { ok: true, messages: [] };
+      },
+    });
+    // The hour has room for one that is heard by listening alone, and for whatever is said to
+    // the agent.
+    const asked: (boolean | undefined)[] = [];
+    const host: WakeHost = {
+      ...at.host,
+      room: (wake) => {
+        asked.push(wake.listened);
+        return wake.listened !== true || asked.filter((one) => one === true).length <= 1;
+      },
+      heard: () => {
+        order.push("took");
+        return () => undefined;
+      },
+    };
+    await run(host);
+    // Asked of every message that wakes, by its kind, as it arrives.
+    expect(asked).toEqual([true, true, false, true, false]);
+    expect(at.raised.map((wake) => [wake.key, wake.listened])).toEqual([
+      ["slack:C0OPS:1762800000.000100", true],
+      ["slack:C0OPS:1762800002.000100", undefined],
+      ["slack:D0MIRA:1762800004.000100", undefined],
+    ]);
+    // Every event is acknowledged, and for the two let go nothing was read of the channel and
+    // nothing shown of the agent.
+    expect(at.sent).toHaveLength(5);
+    expect(order.filter((one) => one === "took")).toHaveLength(3);
+    expect(order.filter((one) => one.startsWith("read")).sort()).toEqual([
+      "read 1762800000.000100",
+      "read 1762800002.000100",
+      "read 1762800004.000100",
+    ]);
   });
 
   it("waits where the account keeps no token for it, and asks nothing of the messenger", async () => {
