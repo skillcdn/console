@@ -123,6 +123,8 @@ export {
   widgetSizesOf,
 } from "./plugin/manifest.js";
 export {
+  CONSOLE_REFUSALS,
+  type ConsoleRefusalCode,
   isPluginError,
   isPluginRefusal,
   ownRefusalCode,

@@ -195,6 +195,55 @@ export default {
       });
       return { text: "written" };
     }),
+    // What the board refuses a write with, as the plugin's own code reads it off the error it
+    // catches: a decision asked, a task left, a page written, and a task in a category nobody has.
+    writes: command(
+      "Asks a decision, leaves a task and writes a page, and says what each was refused with.",
+      {},
+      async (ctx) => {
+        const board = ctx.plugin.board.key;
+        const refusalOf = async (write) => {
+          try {
+            await write();
+            return null;
+          } catch (error) {
+            return { name: error.name, code: error.code, message: error.message };
+          }
+        };
+        const record = await ctx.records(requests).create({
+          personId: ctx.caller.kind === "person" ? ctx.caller.person.id : "",
+          from: "2026-12-30",
+          to: "2026-12-30",
+          state: "requested",
+          decisionId: null,
+        });
+        return {
+          text: "tried",
+          data: {
+            ask: await refusalOf(() =>
+              ctx.console.decisions.ask(board, {
+                question: "Leave on the 30th?",
+                options: [{ label: "Approve" }, { label: "Reject" }],
+                about: { collection: "requests", id: record.id },
+              }),
+            ),
+            task: await refusalOf(() =>
+              ctx.console.tasks.create(board, { title: "Count the days" }),
+            ),
+            // A body of its own each time: a page written again as it stands is no write.
+            page: await refusalOf(() =>
+              ctx.console.documents.write(board, "plugins/leave/days", {
+                title: "Days",
+                body: `Counted for the request ${record.id}.`,
+              }),
+            ),
+            category: await refusalOf(() =>
+              ctx.console.tasks.create(board, { title: "Sort the days", category: "no-such" }),
+            ),
+          },
+        };
+      },
+    ),
     lines: command("Writes a body of two lines.", {}, async (ctx) => {
       await ctx.console.tasks.create(ctx.plugin.board.key, {
         title: "Two lines",

@@ -20,6 +20,7 @@ import {
   TASK_STATES,
 } from "@skillcdn/console/api";
 import {
+  CONSOLE_REFUSALS,
   type CollectionDescription,
   isCalendarDay,
   MAX_MESSENGER_ACCOUNTS,
@@ -258,12 +259,20 @@ const decisionAnswerSchema = z
     "one of optionKey and option",
   );
 
-/** A query's refusal as the plugin gets it: the console's code and words, as an invalid argument. */
+/**
+ * A query's refusal as the plugin gets it. One the contract hands on by its own code
+ * (`CONSOLE_REFUSALS`: a project that is archived, ADR-0193) keeps it, as every edge answers it,
+ * since it says how the project stands and nothing of what the plugin asked for; any other is
+ * the console's code and words, as an invalid argument.
+ */
 function refusalOf(error: unknown): never {
   if (error instanceof PluginRefusal) {
     throw error;
   }
   if (error instanceof DomainError) {
+    if (Object.hasOwn(CONSOLE_REFUSALS, error.code)) {
+      throw new PluginRefusal(error.code, error.message);
+    }
     throw invalid(`${error.code}: ${error.message}`);
   }
   throw error;

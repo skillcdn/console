@@ -185,6 +185,49 @@ describe("createTestContext", () => {
     ).rejects.toMatchObject({ code: "plugin.forbidden" });
   });
 
+  it("refuses a write in a project the test says is archived, as a console refuses it (ADR-0193)", async () => {
+    const asked: string[] = [];
+    const ctx = createTestContext({
+      console: {
+        archived: ["leave"],
+        decisions: {
+          list: async () => [],
+          ask: async (project) => {
+            asked.push(project);
+            return { id: "d1" } as never;
+          },
+        },
+      },
+    });
+    const ask = {
+      question: "Leave on the 30th?",
+      options: [{ label: "Approve" }, { label: "Reject" }],
+      about: { collection: "requests", id: "r1" },
+    };
+    // The console's own code on a `PluginRefusal`, with the status every route answers it with,
+    // whether the test gave the call or left it out.
+    const refused = {
+      name: "PluginRefusal",
+      code: "project.archived",
+      status: 409,
+      message: "the project is archived, and nothing is written in it",
+    };
+    await expect(ctx.console.decisions.ask("leave", ask)).rejects.toMatchObject(refused);
+    await expect(ctx.console.tasks.create("leave", { title: "Late" })).rejects.toMatchObject(
+      refused,
+    );
+    await expect(ctx.console.tasks.update("leave", 1, {})).rejects.toMatchObject(refused);
+    await expect(ctx.console.tasks.comment("leave", 1, "Late")).rejects.toMatchObject(refused);
+    await expect(
+      ctx.console.documents.write("leave", "plugins/test/late", { title: "Late", body: "" }),
+    ).rejects.toMatchObject(refused);
+    expect(asked).toEqual([]);
+    // It is read as before, and a project in use is written in.
+    expect(await ctx.console.decisions.list("leave")).toEqual([]);
+    expect(await ctx.console.decisions.ask("web", ask)).toEqual({ id: "d1" });
+    expect(asked).toEqual(["web"]);
+  });
+
   it("refuses the console where nothing was given, and answers where it was", async () => {
     const ctx = createTestContext({
       console: {

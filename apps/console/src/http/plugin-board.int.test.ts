@@ -2012,6 +2012,50 @@ describe("a plugin on the board", () => {
     expect((await invoked("leave", member, ["lines"])).text).toBe("written");
   });
 
+  it("reads the refusal of an archived project by the console's own code, and what else the board refuses as an invalid argument (ADR-0193)", async () => {
+    type Refusal = { name: string; code: string; message: string } | null;
+    const tried = async () =>
+      (await invoked("leave", member, ["writes"])).data as Record<
+        "ask" | "task" | "page" | "category",
+        Refusal
+      >;
+    // In use, the board takes the writes. What it refuses of what the plugin asked for, a
+    // category nobody has, is the plugin's invalid argument, the board's code first in the words.
+    const taken = await tried();
+    expect(taken).toMatchObject({ ask: null, task: null, page: null });
+    expect(taken.category).toMatchObject({ name: "PluginRefusal", code: "plugin.invalid_args" });
+    expect(taken.category?.message).toMatch(/^task\.invalid_category: /);
+
+    // Archived, it takes none of them, and the plugin's code reads the refusal as the contract
+    // names it: a `PluginRefusal` whose code is the console's own, as anyone's write is refused.
+    const archived = await h.request(`${projectPath(BOARD)}/archive`, json({}, admin));
+    expect(archived.status, await archived.clone().text()).toBe(200);
+    const refused = await tried();
+    for (const write of ["ask", "task", "page"] as const) {
+      expect(refused[write], write).toEqual({
+        name: "PluginRefusal",
+        code: "project.archived",
+        message: "the project is archived, and nothing is written in it",
+      });
+    }
+    // Let through by the plugin, it is answered as every route answers a write there.
+    const through = await invoke("leave", member, [
+      "request",
+      "--from",
+      "2026-12-21",
+      "--to",
+      "2026-12-22",
+      "--approver",
+      "alice",
+    ]);
+    expect(through.status, await through.clone().text()).toBe(409);
+    expect(restErrorSchema.parse(await through.json()).error.code).toBe("project.archived");
+
+    const restored = await h.request(`${projectPath(BOARD)}/restore`, json({}, admin));
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    expect((await tried()).ask).toBeNull();
+  });
+
   it("is kept by an administrator while its board project is archived, and is given no archived board (ADR-0193)", async () => {
     const board = restProjectSchema.parse(
       await (await h.request(projectPath(BOARD), { headers: { cookie: admin } })).json(),

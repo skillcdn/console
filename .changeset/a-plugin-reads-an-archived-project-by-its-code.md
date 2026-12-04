@@ -1,0 +1,10 @@
+---
+"@skillcdn/console": patch
+---
+
+Breaking: a plugin's write in an archived project is refused under the console's own code, as the contract says ([ADR-0193](https://github.com/skillcdn/console/blob/main/docs/adr/0193-a-project-is-archived-never-deleted-read-as-before-and-written-in-by-nobody.md)). A call on `ctx.console` that makes or changes something there, `decisions.ask`, `decisions.answer`, `tasks.create`, `tasks.update`, `tasks.comment` or `documents.write`, throws a `PluginRefusal` whose `code` is `project.archived`. A console of 0.6.5 threw `plugin.invalid_args` there, with the code first in its message (`project.archived: the project is archived, and nothing is written in it`), so a plugin written to the contract did not know the refusal when it met it.
+
+- **A plugin that reads this refusal** reads `error.code === "project.archived"`. One that told it by `plugin.invalid_args` and the start of the message no longer finds it there: while it runs on a console of 0.6.5 too, it reads both, the code, or `plugin.invalid_args` with a message that begins `project.archived:`. A plugin that lets it through has nothing to change.
+- **Let through,** it is answered `409` `project.archived`, where it was `400` `plugin.invalid_args`, and the command says what brings the project back, as it does for any write there.
+- **Every other refusal of the board's is as it was.** What the board refuses of what a plugin asked for, a decider who may not decide, a category nobody has, a page that moved on, is `plugin.invalid_args`, the board's code first in its message (`decision.invalid_decider: ...`). `CONSOLE_REFUSALS`, exported from `@skillcdn/console/plugin` with the type `ConsoleRefusalCode`, names the codes that reach a call as they are, with the status each answers with: this one alone.
+- **In a plugin's own tests,** `createTestContext({ console: { archived: ["<key>"] } })` refuses every write in the projects named with that `PluginRefusal`, whether the test provided the call or not, so that the refusal a plugin is tried against is the console's and not one the test wrote.

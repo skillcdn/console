@@ -46,6 +46,13 @@ export interface TestConsoleOptions {
   readonly decisions?: Partial<PluginConsole["decisions"]>;
   readonly documents?: Partial<PluginConsole["documents"]>;
   readonly runs?: Partial<PluginConsole["runs"]>;
+  /**
+   * The keys of the projects that are archived. What the plugin makes or changes in one, a
+   * decision asked, a task left, changed or commented on, a page written, is refused with
+   * `project.archived` as a console refuses it, whether the test gave the call or not, so that
+   * the refusal a plugin is tried against is the console's and not one the test wrote.
+   */
+  readonly archived?: readonly string[];
 }
 
 /**
@@ -537,6 +544,35 @@ function refusingConsole(given: TestConsoleOptions | undefined): PluginConsole {
     Object.fromEntries(
       names.map((name) => [name, own?.[name] ?? refuse(group, name)]),
     ) as unknown as G;
+  // A write names its project first: one the test says is archived takes none (ADR-0193), and
+  // the refusal is the one a console hands on by its own code (`CONSOLE_REFUSALS`).
+  const archived = new Set(given?.archived ?? []);
+  const written =
+    <A extends [project: string, ...rest: never[]], R>(write: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      if (archived.has(args[0])) {
+        throw new PluginRefusal(
+          "project.archived",
+          "the project is archived, and nothing is written in it",
+        );
+      }
+      return write(...args);
+    };
+  const tasks = fill<PluginConsole["tasks"]>(
+    "tasks",
+    ["list", "get", "create", "update", "comment"],
+    given?.tasks,
+  );
+  const decisions = fill<PluginConsole["decisions"]>(
+    "decisions",
+    ["list", "get", "ask", "answer"],
+    given?.decisions,
+  );
+  const documents = fill<PluginConsole["documents"]>(
+    "documents",
+    ["list", "read", "write"],
+    given?.documents,
+  );
   return {
     workspace:
       given?.workspace ?? (async () => forbidden("console.workspace", "console.workspace")),
@@ -545,9 +581,14 @@ function refusingConsole(given: TestConsoleOptions | undefined): PluginConsole {
     notifications: fill("notifications", ["settings"], given?.notifications),
     teams: fill("teams", ["list", "get"], given?.teams),
     projects: fill("projects", ["list", "get", "members"], given?.projects),
-    tasks: fill("tasks", ["list", "get", "create", "update", "comment"], given?.tasks),
-    decisions: fill("decisions", ["list", "get", "ask", "answer"], given?.decisions),
-    documents: fill("documents", ["list", "read", "write"], given?.documents),
+    tasks: {
+      ...tasks,
+      create: written(tasks.create),
+      update: written(tasks.update),
+      comment: written(tasks.comment),
+    },
+    decisions: { ...decisions, ask: written(decisions.ask) },
+    documents: { ...documents, write: written(documents.write) },
     runs: fill("runs", ["list", "get"], given?.runs),
   };
 }
