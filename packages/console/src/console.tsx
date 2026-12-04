@@ -808,6 +808,46 @@ function PluginSettingsPage(props: {
 }
 
 /**
+ * The tasks put away, a row each: its number and title, how it stood and since when it is put
+ * away, and the way to bring it back. An archived project's are read, and none is brought back
+ * (ADR-0193): the console would refuse it.
+ */
+export function ArchivedTaskRows(props: {
+  readonly project: RestProject;
+  readonly items: readonly RestTask[];
+  readonly busy: boolean;
+  readonly onRestore: (task: RestTask) => void;
+}) {
+  const archive = useWords().archive;
+  const { project, items, busy, onRestore } = props;
+  const read = isArchived(project);
+  return (
+    <ul className="sc-task-rows" aria-label={archive.title}>
+      {items.map((task) => (
+        <li key={task.id} className="sc-task-row">
+          <a className="sc-task-row-title" href={taskHref(project.key, task.number)}>
+            <span className="sc-card-number">#{task.number}</span> {task.title}
+          </a>
+          <span className="sc-task-row-meta">
+            <StateBadge state={task.state} />
+            {task.archivedAt !== null && (
+              <span className="sc-muted">
+                {archive.since} <Time iso={task.archivedAt} />
+              </span>
+            )}
+            {!read && (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRestore(task)}>
+                {archive.restore}
+              </Button>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
  * The archive of the board (ADR-0029): the tasks put away, newest first, a page at a time from
  * the server, each brought back from here by whoever may work in the project.
  */
@@ -857,38 +897,17 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
         <EmptyState title={archive.empty.title} body={archive.empty.body} />
       ) : (
         <>
-          <ul className="sc-task-rows" aria-label={archive.title}>
-            {items.map((task) => (
-              <li key={task.id} className="sc-task-row">
-                <a className="sc-task-row-title" href={taskHref(key, task.number)}>
-                  <span className="sc-card-number">#{task.number}</span> {task.title}
-                </a>
-                <span className="sc-task-row-meta">
-                  <StateBadge state={task.state} />
-                  {task.archivedAt !== null && (
-                    <span className="sc-muted">
-                      {archive.since} <Time iso={task.archivedAt} />
-                    </span>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        await data.actions.restoreTask(task.id);
-                        setItems((current) =>
-                          current.filter((candidate) => candidate.id !== task.id),
-                        );
-                      })
-                    }
-                  >
-                    {archive.restore}
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ArchivedTaskRows
+            project={project}
+            items={items}
+            busy={busy}
+            onRestore={(task) =>
+              void act(async () => {
+                await data.actions.restoreTask(task.id);
+                setItems((current) => current.filter((candidate) => candidate.id !== task.id));
+              })
+            }
+          />
           {more && (
             <div className="sc-show-more">
               <Button variant="secondary" size="sm" onClick={onMore}>
@@ -1231,6 +1250,16 @@ function ProjectPage(props: {
         />
       </>
     );
+  }
+  // A form opened by its address on an archived project: the notice over the page says why
+  // there is none. That only an owner sets a goal would be untrue of its owner.
+  if (
+    archived &&
+    (route.name === "new-task" ||
+      route.name === "new-goal" ||
+      (route.name === "goal" && route.form === "edit"))
+  ) {
+    return null;
   }
   if (route.name === "new-task") {
     return (
@@ -1790,6 +1819,42 @@ function ArchivedProjectNotice(props: {
 }
 
 /**
+ * A project's page as it is shown: the page at the address, the console's own or one a console
+ * adds (`custom`, by the page's key), under the notice of an archived project (ADR-0193), which
+ * stands over every page of one, whoever made the page.
+ */
+export function ProjectPages(props: {
+  readonly route: Route;
+  readonly project: RestProject;
+  readonly data: ConsoleData;
+  readonly components: ConsoleComponents;
+  readonly navigation: Navigation;
+  readonly client: ConsoleClient;
+  readonly language: string;
+  readonly custom: (key: string) => ReactNode;
+}) {
+  const { route, project, data } = props;
+  return (
+    <>
+      <ArchivedProjectNotice project={project} data={data} />
+      {route.name === "custom" ? (
+        props.custom(route.page)
+      ) : (
+        <ProjectPage
+          route={route}
+          project={project}
+          data={data}
+          components={props.components}
+          navigation={props.navigation}
+          client={props.client}
+          language={props.language}
+        />
+      )}
+    </>
+  );
+}
+
+/**
  * A project's settings (ADR-0023): read by every member, so that everyone sees what the project
  * is and what its agents are asked; changed by an owner, on the forms at their own addresses.
  * An administrator archives the project here (ADR-0193); an archived one is restored from the
@@ -2316,6 +2381,45 @@ function SessionsPage(props: {
 }
 
 /**
+ * The archived projects the person may see (ADR-0193), on the workspace's settings: each a way
+ * to its pages, where an administrator restores it. Nothing where there is none; where they
+ * could not be read, that is said, so that a failure never reads as none.
+ */
+export function ArchivedProjects(props: {
+  readonly projects: readonly RestProject[];
+  /** What went wrong reading them, in the reader's words; nothing where they were read. */
+  readonly problem: string | undefined;
+}) {
+  const settings = useWords().projects.settings;
+  const { projects, problem } = props;
+  if (projects.length === 0 && problem === undefined) {
+    return null;
+  }
+  return (
+    <section className="sc-panel" aria-label={settings.archivedProjects}>
+      <h2 className="sc-section-title">{settings.archivedProjects}</h2>
+      {problem !== undefined && <Callout tone="danger">{problem}</Callout>}
+      {projects.length > 0 && (
+        <ul className="sc-link-list">
+          {projects.map((project) => (
+            <li key={project.id}>
+              <ProjectMark project={project} size="sm" />
+              <a href={projectSettingsHref(project.key)}>{project.name}</a>
+              <code className="sc-project-key">{project.key}</code>
+              {project.archivedAt !== undefined && project.archivedAt !== null && (
+                <span className="sc-muted">
+                  {settings.archived} <Time iso={project.archivedAt} precision="day" />
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
  * The workspace's settings (ADR-0023): its rules, the console's own until an administrator
  * writes the organization's; its categories, kept on their own page; and where its skills come
  * from, which whoever runs the console set. Read by everyone; the rules written by an administrator.
@@ -2348,6 +2452,8 @@ function WorkspaceSettingsPage(props: {
   // The archived projects the person may see (ADR-0193), each a way to its pages, where an
   // administrator restores it: nothing else on the pages lists one.
   const [archivedProjects, setArchivedProjects] = useState<readonly RestProject[]>([]);
+  // A read that failed is kept and said: left unsaid, it would read as no archived project.
+  const [archivedUnread, setArchivedUnread] = useState<{ readonly failure: unknown }>();
   useEffect(() => {
     const controller = new AbortController();
     data.actions
@@ -2355,9 +2461,14 @@ function WorkspaceSettingsPage(props: {
       .then((found) => {
         if (!controller.signal.aborted) {
           setArchivedProjects(found);
+          setArchivedUnread(undefined);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setArchivedUnread({ failure });
+        }
+      });
     return () => controller.abort();
   }, [data.actions]);
   // Who keeps the skills and how many notes wait (ADR-0178), as the console says them to
@@ -2615,26 +2726,18 @@ function WorkspaceSettingsPage(props: {
           )}
         </section>
       )}
-      {archivedProjects.length > 0 && (
-        <section className="sc-panel" aria-label={words.projects.settings.archivedProjects}>
-          <h2 className="sc-section-title">{words.projects.settings.archivedProjects}</h2>
-          <ul className="sc-link-list">
-            {archivedProjects.map((project) => (
-              <li key={project.id}>
-                <ProjectMark project={project} size="sm" />
-                <a href={projectSettingsHref(project.key)}>{project.name}</a>
-                <code className="sc-project-key">{project.key}</code>
-                {project.archivedAt !== undefined && project.archivedAt !== null && (
-                  <span className="sc-muted">
-                    {words.projects.settings.archived}{" "}
-                    <Time iso={project.archivedAt} precision="day" />
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <ArchivedProjects
+        projects={archivedProjects}
+        problem={
+          archivedUnread === undefined
+            ? undefined
+            : errorWords(
+                archivedUnread.failure,
+                words.projects.settings.archivedProjectsNotRead,
+                words,
+              )
+        }
+      />
       <section className="sc-panel" aria-label={words.settings.categories}>
         <h2 className="sc-section-title">{words.settings.categories}</h2>
         {data.categories.length > 0 && (
@@ -4432,22 +4535,18 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
             <Spinner label={words.common.loadingProject} />
           </div>
         );
-      } else if (route.name === "custom") {
-        page = customPageOf(route.page, "project");
       } else {
         page = (
-          <>
-            <ArchivedProjectNotice project={project} data={data} />
-            <ProjectPage
-              route={route}
-              project={project}
-              data={data}
-              components={components}
-              navigation={navigation}
-              client={client}
-              language={pack.tag}
-            />
-          </>
+          <ProjectPages
+            route={route}
+            project={project}
+            data={data}
+            components={components}
+            navigation={navigation}
+            client={client}
+            language={pack.tag}
+            custom={(key) => customPageOf(key, "project")}
+          />
         );
       }
       content = (

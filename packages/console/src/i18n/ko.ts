@@ -245,7 +245,7 @@ export const ko: Messages = {
     "plugin.timeout": "플러그인의 응답이 너무 늦습니다.",
     "plugin.too_many": "플러그인이 한도에 도달했습니다.",
     "plugin.unavailable": "지금은 플러그인을 쓸 수 없습니다.",
-    "project.archived": "보관된 프로젝트라 쓸 수 없습니다.",
+    "project.archived": "보관된 프로젝트라 관리자가 복원할 때까지 쓸 수 없습니다.",
     "project.invalid_address": "팩 주소가 아닙니다.",
     "project.invalid_icon": "프로젝트 이미지로 쓸 수 없는 파일입니다.",
     "project.key_taken": "같은 키의 프로젝트나 팀이 이미 있습니다.",
@@ -629,8 +629,10 @@ export const ko: Messages = {
       archive: "보관",
       restore: "복원",
       archived: "보관됨",
-      archivedNotice: "이 프로젝트는 보관됐습니다. 목록에서 빠지고, 쓸 수 없습니다.",
+      archivedNotice:
+        "이 프로젝트는 보관됐습니다. 목록에서 빠지고, 관리자가 복원할 때까지 쓸 수 없습니다.",
       archivedProjects: "보관된 프로젝트",
+      archivedProjectsNotRead: "보관된 프로젝트를 불러오지 못했습니다.",
     },
   },
 

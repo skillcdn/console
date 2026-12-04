@@ -1,14 +1,26 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ConsoleClient, ProjectClient, RestMe } from "./api.js";
+import type {
+  ConsoleClient,
+  ProjectClient,
+  RestGoal,
+  RestMe,
+  RestPerson,
+  RestProject,
+  RestTask,
+} from "./api.js";
 import {
+  ArchivedProjects,
+  ArchivedTaskRows,
   type CustomPage,
   createConsole,
   customPageLabel,
   DEFAULT_COMPONENTS,
   languageToKeep,
   onlyOnOwnPages,
+  ProjectPages,
 } from "./console.js";
+import type { ConsoleActions, ConsoleData } from "./data.js";
 import { ENGLISH, KOREAN } from "./i18n/index.js";
 import {
   agentHref,
@@ -25,6 +37,7 @@ import {
   matchRoute,
   movedFrom,
   myDecisionHref,
+  type Navigation,
   newDecisionHref,
   newGoalHref,
   newTaskHref,
@@ -769,5 +782,197 @@ describe("createConsole", () => {
     ]) {
       expect(onlyOnOwnPages(matchRoute(path)), path).toBe(false);
     }
+  });
+});
+
+describe("the pages of an archived project (ADR-0193)", () => {
+  const alice: RestPerson = {
+    id: "0199c4d8-0000-7000-8000-000000000001",
+    login: "alice",
+    name: "Alice Example",
+    avatar: null,
+    role: "member",
+    status: "active",
+    source: "listed",
+    deactivatedAt: null,
+  };
+  const project = (overrides: Partial<RestProject> = {}): RestProject => ({
+    id: "0199c4d8-0000-7000-8000-000000000050",
+    packToken: null,
+    key: "web",
+    name: "The web app",
+    description: "",
+    visibility: "private",
+    skillsAddress: null,
+    color: null,
+    symbol: null,
+    icon: null,
+    role: "owner",
+    openDecisions: 0,
+    openRuns: 0,
+    archivedAt: null,
+    createdAt: "2026-10-09T10:00:00.000Z",
+    updatedAt: "2026-10-09T10:00:00.000Z",
+    ...overrides,
+  });
+  const inUse = project();
+  const archived = project({ archivedAt: "2026-12-01T09:00:00.000Z" });
+  const goal: RestGoal = {
+    id: "0199c4d8-0000-7000-8000-000000000030",
+    title: "Ship v1",
+    body: "",
+    state: "active",
+    category: null,
+    startsOn: null,
+    dueOn: null,
+    createdBy: alice,
+    taskCounts: { idea: 0, ready: 0, in_progress: 0, in_review: 0, done: 0, dropped: 0 },
+    createdAt: "2026-10-09T10:00:00.000Z",
+    updatedAt: "2026-10-09T10:00:00.000Z",
+  };
+  const task: RestTask = {
+    id: "0199c4d8-0000-7000-8000-000000000010",
+    number: 7,
+    title: "Ship the release",
+    body: "",
+    state: "done",
+    priority: "normal",
+    owner: alice,
+    workers: [],
+    parentId: null,
+    category: null,
+    goalId: null,
+    startsOn: null,
+    dueOn: null,
+    startedAt: null,
+    doneAt: null,
+    archivedAt: "2026-11-01T09:00:00.000Z",
+    links: [],
+    openDecisions: 0,
+    openRuns: 0,
+    createdAt: "2026-10-09T10:00:00.000Z",
+    updatedAt: "2026-10-09T11:00:00.000Z",
+  };
+  /** What the pages hold of a project that is loaded: nothing on its board but one goal. */
+  const data: ConsoleData = {
+    me: undefined,
+    error: undefined,
+    loaded: true,
+    projects: [],
+    people: [],
+    listed: [],
+    teams: [],
+    agents: [],
+    organization: null,
+    categories: [],
+    plugins: [],
+    tokens: [],
+    project: undefined,
+    projectLoaded: true,
+    projectError: undefined,
+    live: false,
+    tasks: [],
+    decisions: [],
+    goals: [goal],
+    runs: [],
+    events: [],
+    members: [],
+    skills: undefined,
+    projectPlugins: [],
+    // No page of these tests acts: a form is drawn, or not, and nothing is sent.
+    actions: {} as ConsoleActions,
+    reload: () => undefined,
+  };
+  const navigation: Navigation = {
+    go: () => undefined,
+    replace: () => undefined,
+    back: () => undefined,
+  };
+  /** The route of an address, its query among it. */
+  const routeAt = (href: string) => {
+    const [pathname = "", query] = href.split("?");
+    return matchRoute(pathname, query === undefined ? "" : `?${query}`);
+  };
+  /** The page at an address, as the console shows it for a project. */
+  const pageAt = (href: string, of: RestProject): string =>
+    renderToStaticMarkup(
+      <ProjectPages
+        route={routeAt(href)}
+        project={of}
+        data={data}
+        components={DEFAULT_COMPONENTS}
+        navigation={navigation}
+        client={{} as ConsoleClient}
+        language="en"
+        custom={(key) => <p>the page {key}</p>}
+      />,
+    );
+  const notice = ENGLISH.messages.projects.settings.archivedNotice;
+  const onlyOwner = ENGLISH.messages.roadmap.onlyOwner.title;
+  const forms = [
+    newTaskHref("web"),
+    newGoalHref("web"),
+    goalHref("web", goal.id, { form: "edit" }),
+  ];
+
+  it("say that the project is archived over a page a console adds, as over the console's own", () => {
+    const own = pageAt(customPageHref("mine", "web"), archived);
+    expect(own).toContain(notice);
+    expect(own).toContain("<p>the page mine</p>");
+    expect(pageAt(projectHref("web", "feed"), archived)).toContain(notice);
+    // Nothing stands over a page of a project in use.
+    expect(pageAt(customPageHref("mine", "web"), inUse)).toBe("<p>the page mine</p>");
+  });
+
+  it("show no form at a form's address, and give an owner no reason that is untrue", () => {
+    expect(forms.map((href) => routeAt(href))).toMatchObject([
+      { name: "new-task" },
+      { name: "new-goal" },
+      { name: "goal", form: "edit" },
+    ]);
+    for (const path of forms) {
+      // The notice is the page: no form to write in, and no word that only an owner may.
+      for (const role of ["owner", "member"] as const) {
+        const seen = pageAt(path, { ...archived, role });
+        expect(seen, path).toContain(notice);
+        expect(seen, path).not.toContain("<form");
+        expect(seen, path).not.toContain(onlyOwner);
+      }
+      // A project in use shows what it showed: the form to its owner.
+      const open = pageAt(path, inUse);
+      expect(open, path).toContain("<form");
+      expect(open, path).not.toContain(notice);
+    }
+    // And to a member who is no owner, that an owner sets the roadmap, and a task's form.
+    expect(pageAt(newTaskHref("web"), { ...inUse, role: "member" })).toContain("<form");
+    for (const path of forms.slice(1)) {
+      const seen = pageAt(path, { ...inUse, role: "member" });
+      expect(seen, path).toContain(onlyOwner);
+      expect(seen, path).not.toContain("<form");
+    }
+  });
+
+  it("bring no task back from the board's archive, which is read still", () => {
+    const rows = (of: RestProject): string =>
+      renderToStaticMarkup(
+        <ArchivedTaskRows project={of} items={[task]} busy={false} onRestore={() => undefined} />,
+      );
+    expect(rows(inUse)).toContain(">Bring back</button>");
+    const read = rows(archived);
+    expect(read).toContain(`href="${taskHref("web", task.number)}"`);
+    expect(read).toContain("Ship the release");
+    expect(read).not.toContain("<button");
+  });
+});
+
+describe("the archived projects on the workspace's settings (ADR-0193)", () => {
+  it("are listed, and a read that failed is said and never shown as none", () => {
+    const failed = "The archived projects could not be read.";
+    // None, read as none: nothing of them on the page.
+    expect(renderToStaticMarkup(<ArchivedProjects projects={[]} problem={undefined} />)).toBe("");
+    const unread = renderToStaticMarkup(<ArchivedProjects projects={[]} problem={failed} />);
+    expect(unread).toContain("Archived projects");
+    expect(unread).toContain('role="alert"');
+    expect(unread).toContain(failed);
   });
 });

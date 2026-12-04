@@ -288,7 +288,8 @@ export const en = {
     "plugin.timeout": "The plugin took too long to answer.",
     "plugin.too_many": "The plugin has reached a limit.",
     "plugin.unavailable": "The plugin can't be reached right now.",
-    "project.archived": "This project is archived, so nothing can be written in it.",
+    "project.archived":
+      "This project is archived, so nothing can be written in it until an administrator restores it.",
     "project.invalid_address": "That is not the address of a pack.",
     "project.invalid_icon": "That file can't be used as the project's image.",
     "project.key_taken": "A project or a team with this key already exists.",
@@ -692,8 +693,10 @@ export const en = {
       archive: "Archive",
       restore: "Restore",
       archived: "Archived",
-      archivedNotice: "This project is archived: out of the lists, and not written to.",
+      archivedNotice:
+        "This project is archived: out of the lists, and not written to until an administrator restores it.",
       archivedProjects: "Archived projects",
+      archivedProjectsNotRead: "The archived projects could not be read.",
     },
   },
 
