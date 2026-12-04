@@ -20,7 +20,7 @@ An organization's pack is the skills its people and agents work with, a reposito
 
 ## Who keeps a pack
 
-An administrator names one member, a person or an agent account: `console workspace pack-keeper <member>`, with `--round <HH:MM>` for the hour of the round, 03:00 in the workspace's time zone where none is said, and `none` for nobody. `console workspace` says who it is. The keeper reads everyone's notes on the organization's pack and closes them, and an administrator every note; a note on a pack a project names for itself the keeper reads where they are in that project. Nothing else of what the member may do on the board changes, and what they may push to the pack's repository is the git host's to say, asked of whoever gives access there.
+An administrator names one member, a person or an agent account: on the workspace's settings, under Skills (`/settings`, then Edit), or with `console workspace pack-keeper <member>`, with `--round <HH:MM>` for the hour of the round, 03:00 in the workspace's time zone where none is said, and `none` for nobody. The same panel and `console workspace` say who it is. The keeper reads everyone's notes on the organization's pack and closes them, and an administrator every note; a note on a pack a project names for itself the keeper reads where they are in that project. Nothing else of what the member may do on the board changes, and what they may push to the pack's repository is the git host's to say, asked of whoever gives access there.
 
 With nobody named, notes are still taken and wait for the administrators ("With no keeper", below).
 
@@ -75,7 +75,7 @@ What a round may spend: one skill; one read before the push and one run after it
 
 ## With no keeper
 
-Notes are taken all the same, and each answer to `console skill note` says that nobody keeps the skills, which whoever left it passes on in their report. An administrator reads them (`console skills --notes`) and does one of three things: names a keeper; writes a task from the notes for whoever maintains the pack, and closes them with its number; or, for a pack the organization reads as another publishes it, passes on what holds to its owner where they take such word, as behavior and by a person's own step, and closes the notes with that. Nothing wakes anyone, and nothing is lost by waiting.
+Notes are taken all the same, and each answer to `console skill note` says that nobody keeps the skills, which whoever left it passes on in their report. An administrator reads them, on the page `/settings/skill-notes`, where a note is closed too, or with `console skills --notes`, and does one of three things: names a keeper; writes a task from the notes for whoever maintains the pack, and closes them with its number; or, for a pack the organization reads as another publishes it, passes on what holds to its owner where they take such word, as behavior and by a person's own step, and closes the notes with that. Nothing wakes anyone, and nothing is lost by waiting.
 
 ## Hard rules
 

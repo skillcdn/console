@@ -1148,6 +1148,7 @@ export const ko: Messages = {
       workspace: "워크스페이스",
       notifications: "알림",
       sessions: "로그인 세션",
+      skillNotes: "스킬 메모",
     },
     categories: "카테고리",
     manageCategories: "카테고리 관리",
@@ -1157,6 +1158,23 @@ export const ko: Messages = {
     noSkillsAddress: "주소 없음: 프로젝트마다 자기 주소를 두거나, 두지 않습니다.",
     skillsFromConfiguration:
       "콘솔을 운영하는 쪽이 설정으로 정합니다. 스킬을 읽어 오는 배포와 조직의 주소.",
+    skillsKeeper: {
+      aria: "스킬 관리자",
+      keeper: "스킬 관리자",
+      keeperHint:
+        "조직의 스킬에 남은 모든 메모를 읽고 닫는 구성원입니다. 사람이나 에이전트 계정을 지정할 수 있습니다. 지정하지 않으면 관리자가 메모를 읽습니다.",
+      nobody: "없음",
+      nobodyReads: "없음: 관리자가 메모를 읽습니다.",
+      unseen: "구성원 한 명",
+      round: "점검 시각",
+      roundHint:
+        "스킬 관리자가 에이전트 계정이면, 지난 점검 뒤에 새 메모가 남았을 때 워크스페이스 시간대의 이 시각에 깨웁니다. 비워 두면 점검하지 않습니다.",
+      noRound: "없음",
+      notes: "메모",
+      open: (count) => (count === 0 ? "열린 메모 없음" : `열린 메모 ${count}개`),
+      openOwn: (count) => (count === 0 ? "내 열린 메모 없음" : `내 열린 메모 ${count}개`),
+      save: "저장",
+    },
     skillsToken: "SkillCDN 토큰",
     skillsTokenIntro:
       "자기 주소도 자기 토큰도 없는 모든 프로젝트가 이 토큰으로 조직의 팩을 읽습니다. 공개 팩에는 필요 없습니다. SkillCDN에서 승인한 코드로 연결하거나, 거기서 직접 만든 토큰을 붙여 넣으세요. 콘솔은 토큰을 암호화해 보관하고 누구에게도 보여 주지 않습니다.",
@@ -1620,6 +1638,36 @@ export const ko: Messages = {
     none: {
       title: "이 주소에 스킬이 없습니다",
       body: "저장소는 제공되지만, SkillCDN이 그 안에서 스킬을 찾지 못했습니다.",
+    },
+    notes: {
+      title: "스킬 메모",
+      link: "스킬 메모",
+      loading: "메모를 불러오는 중",
+      couldNotLoad: "메모를 불러오지 못했습니다.",
+      keptBy: "스킬 관리자:",
+      keptUnseen: "구성원 한 명이 스킬을 관리합니다.",
+      keptByNobody: "스킬 관리자가 없습니다. 관리자가 메모를 읽습니다.",
+      change: "변경",
+      everyones: "모든 구성원의 메모입니다. 오래된 것부터 보여 줍니다.",
+      own: "내가 남긴 메모와 내 에이전트가 내 이름으로 남긴 메모입니다. 오래된 것부터 보여 줍니다. 모든 메모는 스킬 관리자가 읽습니다.",
+      closing:
+        "메모는 어떻게 되었는지 적어서 한 번만 닫습니다. 요청한 내용이 스킬에 반영되었거나 사람에게 제안으로 올라갔으면 완료, 더 할 일이 없으면 버림을 누르세요. 내 메모를 버리면 메모를 거둬들이는 것입니다.",
+      showClosed: "닫힌 메모도 보기",
+      empty: {
+        title: "열린 메모가 없습니다",
+        body: "작업하다가 스킬이 틀렸거나 부족했을 때, 또는 맞는 스킬이 없었을 때 에이전트가 메모를 남깁니다.",
+      },
+      noSkill: "맞는 스킬이 없던 작업",
+      someone: "구성원 한 명",
+      project: (key) => `${key} 프로젝트에서`,
+      state: { open: "열림", done: "완료", dropped: "버림" },
+      closedBy: (name) => `${name} 님이 닫음`,
+      closeAria: "메모 닫기",
+      outcome: "어떻게 되었는지",
+      outcomePlaceholder: "한두 문장으로",
+      done: "완료",
+      drop: "버림",
+      more: "메모 더 보기",
     },
   },
 

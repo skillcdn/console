@@ -45,6 +45,71 @@
   word-break: break-all;
 }
 
+/* The notes on the skills (ADR-0178): a sheet each, one under the other, with room to read
+   what a run showed and, on an open one, the way to close it. */
+.sc-skill-notes {
+  display: grid;
+  gap: var(--sc-space-3);
+  margin: var(--sc-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-skill-note {
+  display: grid;
+  gap: var(--sc-space-2);
+  min-width: 0;
+  padding: var(--sc-space-4) var(--sc-space-5);
+}
+
+/* What the note is on, with how it stands at the end of the line. */
+.sc-skill-note-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc-space-2) var(--sc-space-3);
+  min-width: 0;
+  margin: 0;
+}
+
+.sc-skill-note-head > code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sc-skill-note-from,
+.sc-skill-note-outcome {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A note is a few sentences with their line breaks, which it keeps. */
+.sc-skill-note-body {
+  min-width: 0;
+  max-width: var(--sc-width-prose);
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sc-skill-note .sc-form {
+  margin-top: var(--sc-space-2);
+}
+
+/* Over the notes: who keeps the skills, whose notes these are, and whether the closed ones show. */
+.sc-skill-notes-lead {
+  display: grid;
+  gap: var(--sc-space-2);
+}
+
+.sc-skill-notes-more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--sc-space-3);
+}
+
 /* The categories: a row each, with its name and its colour open to an administrator. */
 .sc-categories {
   display: grid;
@@ -148,7 +213,8 @@
 }
 
 @media (max-width: 40rem) {
-  .sc-skill {
+  .sc-skill,
+  .sc-skill-note {
     padding: var(--sc-space-4);
   }
 }

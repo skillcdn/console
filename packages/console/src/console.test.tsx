@@ -468,6 +468,15 @@ describe("matchRoute", () => {
     // The person's own sessions, a view of the settings (board #309).
     expect(matchRoute("/settings/sessions")).toEqual({ name: "sessions" });
     expect(matchRoute("/settings/sessions/more")).toEqual({ name: "not-found" });
+    // The notes on the skills, a view of the settings too, and the form that names who keeps
+    // the skills (ADR-0178, ADR-0195).
+    expect(matchRoute("/settings/skill-notes")).toEqual({ name: "skill-notes" });
+    expect(matchRoute("/settings/skill-notes/more")).toEqual({ name: "not-found" });
+    expect(matchRoute("/settings", "?skills")).toEqual({
+      name: "workspace-settings",
+      form: "skills",
+    });
+    expect(settingsHref("skills")).toBe("/settings?skills");
   });
 
   it("takes the addresses of the line before to the new ones", () => {

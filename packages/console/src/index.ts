@@ -291,7 +291,14 @@ export {
   type ShellProps,
 } from "./components/shell.js";
 export { SignIn, type SignInProps } from "./components/sign-in.js";
-export { SkillList, type SkillListProps } from "./components/skills.js";
+export {
+  SkillKeeperLine,
+  type SkillKeeperLineProps,
+  SkillList,
+  type SkillListProps,
+  SkillNoteList,
+  type SkillNoteListProps,
+} from "./components/skills.js";
 export {
   type GoalSearch,
   goalLabel,
@@ -356,6 +363,8 @@ export {
   type WorkspaceSettingsFormProps,
   WorkspaceSettingsView,
   type WorkspaceSettingsViewProps,
+  WorkspaceSkillsForm,
+  type WorkspaceSkillsFormProps,
   weekStartOf,
 } from "./components/workspace.js";
 export { ConnectPage, type ConnectPageProps } from "./connect-page.js";

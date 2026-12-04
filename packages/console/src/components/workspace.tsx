@@ -5,6 +5,7 @@ import {
   PEOPLE_VISIBILITIES,
   type PeopleVisibility,
   type RestMe,
+  type RestPerson,
   type RestWorkspace,
   type RestWorkspacePatch,
   SERVICE_ROLES,
@@ -23,7 +24,9 @@ import {
   serviceProviderOf,
 } from "../services.js";
 import { CONSOLE_LANGUAGES } from "../vocabulary.js";
-import { Button } from "./ui.js";
+import { Picker } from "./picker.js";
+import { peopleSearch } from "./searches.js";
+import { Button, PersonChip, PersonOption, personName } from "./ui.js";
 
 // The workspace's own settings (ADR-0035), as an administrator keeps them on the Settings page:
 // read by everyone, so that a member knows what the board shows them; changed on a form of
@@ -693,6 +696,97 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
         {props.onCancel !== undefined && (
           <Button variant="ghost" onClick={props.onCancel}>
             {all.common.cancel}
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+export interface WorkspaceSkillsFormProps {
+  /** Who keeps the skills now, as the page found them among the people; nothing for nobody. */
+  readonly keeper: RestPerson | undefined;
+  /** The hour of the keeper's round as it stands, `HH:MM`; `null` for no round. */
+  readonly roundAt: string | null;
+  /** The members to choose a keeper among: people and agent accounts alike, those who are in. */
+  readonly people: readonly RestPerson[];
+  readonly busy?: boolean | undefined;
+  /** Called with what changed; nothing is sent when nothing did. */
+  readonly onSubmit: (patch: RestWorkspacePatch) => void;
+  readonly onCancel?: (() => void) | undefined;
+}
+
+/**
+ * Where an administrator names who keeps the organization's skills (ADR-0178), and the hour of
+ * the round a keeper that is an agent account is woken for, as `console workspace pack-keeper`
+ * does: a member chosen among those who are in, a person or an agent account, or nobody; an
+ * hour, or none.
+ */
+export function WorkspaceSkillsForm(props: WorkspaceSkillsFormProps) {
+  const words = useWords();
+  const settings = words.settings.skillsKeeper;
+  const ids = { keeper: useId(), round: useId() };
+  const [keeper, setKeeper] = useState<RestPerson | undefined>(props.keeper);
+  const [round, setRound] = useState(props.roundAt ?? "");
+  const patch: RestWorkspacePatch = {
+    ...(keeper?.id === props.keeper?.id ? {} : { packKeeperId: keeper?.id ?? null }),
+    ...(round === (props.roundAt ?? "") ? {} : { packRoundAt: round === "" ? null : round }),
+  };
+  const changed = Object.keys(patch).length > 0;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (changed) {
+      props.onSubmit(patch);
+    }
+  };
+  return (
+    <form className="sc-form sc-settings-form" aria-label={settings.aria} onSubmit={submit}>
+      <div className="sc-settings-row">
+        <div>
+          <label className="sc-settings-label" htmlFor={ids.keeper}>
+            {settings.keeper}
+          </label>
+          <p className="sc-settings-hint">{settings.keeperHint}</p>
+        </div>
+        <div className="sc-settings-control">
+          <Picker
+            id={ids.keeper}
+            value={keeper}
+            search={peopleSearch(props.people.filter((person) => person.status === "active"))}
+            keyOf={(person) => person.id}
+            render={(person) => <PersonChip person={person} />}
+            renderOption={(person) => <PersonOption person={person} />}
+            label={settings.keeper}
+            placeholder={keeper === undefined ? settings.nobody : personName(keeper)}
+            disabled={props.busy === true}
+            onChange={(person) => setKeeper(person)}
+          />
+        </div>
+      </div>
+      <div className="sc-settings-row">
+        <div>
+          <label className="sc-settings-label" htmlFor={ids.round}>
+            {settings.round}
+          </label>
+          <p className="sc-settings-hint">{settings.roundHint}</p>
+        </div>
+        <div className="sc-settings-control">
+          <input
+            id={ids.round}
+            className="sc-input"
+            type="time"
+            value={round}
+            onChange={(event) => setRound(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="sc-form-actions">
+        <Button type="submit" variant="primary" disabled={props.busy === true || !changed}>
+          {settings.save}
+        </Button>
+        {props.onCancel !== undefined && (
+          <Button type="button" variant="ghost" onClick={props.onCancel}>
+            {words.common.cancel}
           </Button>
         )}
       </div>

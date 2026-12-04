@@ -1227,6 +1227,7 @@ export const en = {
       workspace: "Workspace",
       notifications: "Notifications",
       sessions: "Sessions",
+      skillNotes: "Skill notes",
     },
     categories: "Categories",
     manageCategories: "Manage the categories",
@@ -1236,6 +1237,23 @@ export const en = {
     noSkillsAddress: "No address: each project names its own, or has none.",
     skillsFromConfiguration:
       "Set by whoever runs the console, in its configuration: the deployment the skills are read through, and the organization's address.",
+    skillsKeeper: {
+      aria: "Who keeps the skills",
+      keeper: "Kept by",
+      keeperHint:
+        "The member who reads and closes everyone's notes on the organization's skills, a person or an agent account. With nobody named, the administrators read them.",
+      nobody: "Nobody",
+      nobodyReads: "Nobody: the administrators read the notes.",
+      unseen: "A member",
+      round: "Round",
+      roundHint:
+        "The hour, in the workspace's time zone, at which a keeper that is an agent account is woken where a note was left since its last round. Left empty, there is no round.",
+      noRound: "None",
+      notes: "Notes",
+      open: (count: number) => (count === 0 ? "None open" : `${count} open`),
+      openOwn: (count: number) => (count === 0 ? "None of yours open" : `${count} of yours open`),
+      save: "Save",
+    },
     skillsToken: "SkillCDN token",
     skillsTokenIntro:
       "Every project that names no address of its own, and holds no token of its own, reads the organization's pack with this token; a public pack needs none. Connect it with a code approved at SkillCDN, or paste a token made there by hand. The console keeps the token sealed and shows it to nobody.",
@@ -1707,6 +1725,36 @@ export const en = {
     none: {
       title: "No skills at this address",
       body: "The repository is served, and SkillCDN found no skill in it.",
+    },
+    notes: {
+      title: "Skill notes",
+      link: "Notes on the skills",
+      loading: "Loading the notes",
+      couldNotLoad: "The notes could not be read.",
+      keptBy: "The skills are kept by",
+      keptUnseen: "A member keeps the skills.",
+      keptByNobody: "Nobody keeps the skills: the administrators read the notes.",
+      change: "Change",
+      everyones: "Everyone's notes, the oldest first.",
+      own: "Your notes and those your agents left in your name, the oldest first. Whoever keeps the skills reads everyone's.",
+      closing:
+        "A note is closed once, with what became of it: Done where what it asked for is in the skills or before a person as a proposal, Drop where nothing follows. Dropping your own takes it back.",
+      showClosed: "Show the closed ones too",
+      empty: {
+        title: "No open notes",
+        body: "An agent leaves one where a run showed a skill wrong or lacking, or where no skill fit the job.",
+      },
+      noSkill: "A job no skill fit",
+      someone: "A member",
+      project: (key: string) => `from ${key}`,
+      state: { open: "Open", done: "Done", dropped: "Dropped" },
+      closedBy: (name: string) => `closed by ${name}`,
+      closeAria: "Close the note",
+      outcome: "What became of it",
+      outcomePlaceholder: "In a sentence or two",
+      done: "Done",
+      drop: "Drop",
+      more: "More notes",
     },
   },
 

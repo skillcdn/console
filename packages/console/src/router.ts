@@ -95,11 +95,13 @@ export type Route =
       readonly project: string;
       readonly form: "edit" | "rules" | "pack-token" | undefined;
     }
-  /** The workspace's settings: its own, its rules, its categories, its skills; or the form the rules, or the settings (ADR-0035), are written on. */
+  /** The workspace's settings: its own, its rules, its categories, its skills; or the form the rules, the settings (ADR-0035), or who keeps the skills (ADR-0178), are written on. */
   | {
       readonly name: "workspace-settings";
-      readonly form: "rules" | "workspace" | "services" | "pack-token" | undefined;
+      readonly form: "rules" | "workspace" | "services" | "pack-token" | "skills" | undefined;
     }
+  /** The notes on the skills (ADR-0178): the settings' view of what was left for whoever keeps the pack. */
+  | { readonly name: "skill-notes" }
   /** The browsers whoever is signed in is signed in on (board #309): the settings' view of their own. */
   | { readonly name: "sessions" }
   | { readonly name: "people" }
@@ -220,6 +222,8 @@ export const PATHS = {
   notificationSettings: "/settings/notifications",
   /** The browsers whoever is signed in is signed in on: the settings' view of their own (board #309). */
   sessions: "/settings/sessions",
+  /** The notes on the skills (ADR-0178), read and closed: the settings' view of them. */
+  skillNotes: "/settings/skill-notes",
   /** Where the pages a console adds of its own are: `/pages/<key>`, and `/projects/<key>/pages/<page>` on a project. */
   pages: "/pages",
   /** Where the plugins' pages are: `/plugins/<key>[/<page>[/<rest>]]`, and `/projects/<key>/plugins/<key>...` on a project (ADR-0054). */
@@ -405,6 +409,9 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (path === PATHS.notificationSettings) {
     return { name: "notification-settings" };
   }
+  if (path === PATHS.skillNotes) {
+    return { name: "skill-notes" };
+  }
   if (path === PATHS.pluginSettings) {
     return { name: "plugins-settings", plugin: undefined };
   }
@@ -425,7 +432,9 @@ export function matchRoute(pathname: string, search = ""): Route {
             ? "rules"
             : params.has("pack-token")
               ? "pack-token"
-              : undefined,
+              : params.has("skills")
+                ? "skills"
+                : undefined,
     };
   }
   if (path === PATHS.connect) {
@@ -652,8 +661,10 @@ export function projectSettingsHref(key: string, form?: "edit" | "rules" | "pack
   return form === undefined ? base : `${base}?${form}`;
 }
 
-/** Where the workspace's settings are, or the form its rules, or its own settings, are written on. */
-export function settingsHref(form?: "rules" | "workspace" | "services" | "pack-token"): string {
+/** Where the workspace's settings are, or the form its rules, its own settings, or who keeps its skills, are written on. */
+export function settingsHref(
+  form?: "rules" | "workspace" | "services" | "pack-token" | "skills",
+): string {
   return form === undefined ? PATHS.settings : `${PATHS.settings}?${form}`;
 }
 

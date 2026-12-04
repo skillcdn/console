@@ -11,6 +11,7 @@ import type {
   RestEvent,
   RestGoal,
   RestMember,
+  RestPackNote,
   RestPerson,
   RestPlugin,
   RestProject,
@@ -23,6 +24,7 @@ import type {
 import { addDays, deviceLanguage, firstDayOfWeek, today, weekOf } from "../dates.js";
 import { en, type Messages } from "../i18n/en.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
+import { MAX_PACK_NOTE_OUTCOME_LENGTH } from "../limits.js";
 import { setupGuideOf } from "../setup-guide.js";
 import { AGENT_STATE_REASONS } from "../vocabulary.js";
 import {
@@ -129,7 +131,7 @@ import { SessionList } from "./sessions.js";
 import { AgentInvitationPanel, AgentStartSteps, SetupGuideView } from "./setup.js";
 import { Shell } from "./shell.js";
 import { SignIn } from "./sign-in.js";
-import { SkillList } from "./skills.js";
+import { SkillKeeperLine, SkillList, SkillNoteList } from "./skills.js";
 import { TaskForm } from "./task-form.js";
 import { TaskList } from "./task-list.js";
 import { TaskView } from "./task-view.js";
@@ -156,6 +158,7 @@ import {
   WorkspaceServicesView,
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
+  WorkspaceSkillsForm,
 } from "./workspace.js";
 
 const alice: RestPerson = {
@@ -5902,6 +5905,148 @@ describe("skills", () => {
       />,
     );
     expect(missing).toContain("No pack is served from the console");
+  });
+});
+
+describe("the notes on the skills (ADR-0178)", () => {
+  const note = (overrides: Partial<RestPackNote> = {}): RestPackNote => ({
+    id: "0199c4d8-0000-7000-8000-000000000090",
+    pack: null,
+    path: "skills/working-the-board",
+    body: "The skill never says to report <b>first</b>.\nA run handed in with no report.",
+    state: "open",
+    by: bob,
+    agent: "Claude Code on a laptop",
+    project: "web",
+    at: "2026-11-30T09:00:00.000Z",
+    outcome: null,
+    closedBy: null,
+    closedAgent: null,
+    closedAt: null,
+    ...overrides,
+  });
+  const done = note({
+    id: "0199c4d8-0000-7000-8000-000000000091",
+    path: null,
+    agent: null,
+    project: null,
+    pack: "/gh/acme/skills",
+    state: "done",
+    outcome: "Proposed as a skill of its own.",
+    closedBy: alice,
+    closedAgent: "Codex on a server",
+    closedAt: "2026-12-01T09:00:00.000Z",
+  });
+
+  it("show what a note is on, who left it through which agent, and what it says as text", () => {
+    const html = renderToStaticMarkup(<SkillNoteList notes={[note(), done]} />);
+    expect(html).toContain('<code class="sc-name">skills/working-the-board</code>');
+    expect(html).toContain(">Open</span>");
+    expect(html).toContain("bob");
+    expect(html).toContain('title="Claude Code on a laptop">as Claude Code</span>');
+    expect(html).toContain("from web");
+    // What an agent wrote is text, with its line breaks, and never markup.
+    expect(html).toContain("report &lt;b&gt;first&lt;/b&gt;.\nA run handed in");
+    expect(html).not.toContain("<b>first</b>");
+    // A note on no skill says so; a closed one says what became of it and who said so.
+    expect(html).toContain("A job no skill fit");
+    expect(html).toContain("<code>/gh/acme/skills</code>");
+    expect(html).toContain(">Done</span>");
+    expect(html).toContain("Proposed as a skill of its own.");
+    expect(html).toContain("closed by Alice Example");
+    expect(html).toContain('title="Codex on a server">as Codex</span>');
+    // Read and no more: nothing closes a note where the page gives no way to.
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain("<button");
+  });
+
+  it("offer the way to close an open note, with what became of it, and none on a closed one (ADR-0184)", () => {
+    const html = renderToStaticMarkup(
+      <SkillNoteList notes={[note(), done]} onClose={() => undefined} />,
+    );
+    expect(html.split("<form").length - 1).toBe(1);
+    expect(html).toContain('aria-label="Close the note"');
+    expect(html).toContain("What became of it");
+    expect(html).toContain(`maxLength="${MAX_PACK_NOTE_OUTCOME_LENGTH}"`);
+    // Nothing was said yet of what became of it: neither end is offered.
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*type="button"[^>]*>Done<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*type="button"[^>]*>Drop<\/button>/);
+    // Neither is the form's own act: a press of Enter in the field closes nothing.
+    expect(html).not.toContain('type="submit"');
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <SkillNoteList
+          notes={[note(), note({ ...done, state: "dropped" })]}
+          onClose={() => undefined}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("어떻게 되었는지");
+    expect(korean).toContain(">완료</button>");
+    expect(korean).toContain(">버림</button>");
+    expect(korean).toContain(">열림</span>");
+    expect(korean).toContain(">버림</span>");
+    expect(korean).toContain("맞는 스킬이 없던 작업");
+    expect(korean).not.toContain("What became of it");
+  });
+
+  it("say who keeps the skills: the member, that one does, or that nobody does", () => {
+    const named = renderToStaticMarkup(<SkillKeeperLine kept={true} keeper={alice} />);
+    expect(named).toContain("The skills are kept by");
+    expect(named).toContain("Alice Example");
+    // A keeper the reader may not see is said to be, and not named (ADR-0035).
+    const unseen = renderToStaticMarkup(<SkillKeeperLine kept={true} keeper={null} />);
+    expect(unseen).toBe("A member keeps the skills.");
+    const nobody = renderToStaticMarkup(<SkillKeeperLine kept={false} keeper={null} />);
+    expect(nobody).toBe("Nobody keeps the skills: the administrators read the notes.");
+  });
+
+  it("take who keeps the skills and the hour of the round from an administrator (ADR-0184)", () => {
+    const html = renderToStaticMarkup(
+      <WorkspaceSkillsForm
+        keeper={undefined}
+        roundAt="03:00"
+        people={[alice, bob]}
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="Who keeps the skills"');
+    expect(html).toContain("sc-settings-row");
+    // Nobody keeps them yet: the field to find a member, a person or an agent account.
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('placeholder="Nobody"');
+    expect(html).toContain('type="time"');
+    expect(html).toContain('value="03:00"');
+    // Nothing changed yet: nothing to save.
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save<\/button>/);
+    expect(html).toContain("Cancel");
+    const kept = renderToStaticMarkup(
+      <WorkspaceSkillsForm
+        keeper={bob}
+        roundAt={null}
+        people={[alice, bob]}
+        onSubmit={() => undefined}
+      />,
+    );
+    // The keeper is shown as chosen, with the way to take them off; no round is an empty hour.
+    expect(kept).toContain("sc-picker-chosen");
+    expect(kept).toContain("bob");
+    expect(kept).toMatch(/<input[^>]*type="time"[^>]*value=""/);
+    expect(kept).not.toContain("Cancel");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <WorkspaceSkillsForm
+          keeper={undefined}
+          roundAt="03:00"
+          people={[alice, bob]}
+          onSubmit={() => undefined}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("스킬 관리자");
+    expect(korean).toContain("점검 시각");
+    expect(korean).not.toContain("Kept by");
   });
 });
 

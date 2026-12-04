@@ -30,6 +30,8 @@ import {
   type RestNotification,
   type RestNotificationSettings,
   type RestNotifications,
+  type RestPackNote,
+  type RestPackNotes,
   type RestPluginDetail,
   type RestProject,
   type RestProjectInput,
@@ -106,7 +108,12 @@ import {
   type ShellProps,
 } from "./components/shell.js";
 import { SignIn, type SignInProps } from "./components/sign-in.js";
-import { SkillList, type SkillListProps } from "./components/skills.js";
+import {
+  SkillKeeperLine,
+  SkillList,
+  type SkillListProps,
+  SkillNoteList,
+} from "./components/skills.js";
 import { TaskForm } from "./components/task-form.js";
 import { TaskList } from "./components/task-list.js";
 import { TaskView, type TaskViewProps } from "./components/task-view.js";
@@ -120,6 +127,7 @@ import {
   cx,
   EmptyState,
   LinkButton,
+  PersonChip,
   personName,
   Spinner,
   StateBadge,
@@ -132,6 +140,7 @@ import {
   WorkspaceServicesView,
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
+  WorkspaceSkillsForm,
   weekStartOf,
 } from "./components/workspace.js";
 import { ConnectPage } from "./connect-page.js";
@@ -1657,6 +1666,9 @@ function ProjectPage(props: {
       <>
         <div className="sc-page-head">
           <h1 className="sc-page-title">{words.nav.skills}</h1>
+          <div className="sc-page-actions">
+            <LinkButton href={PATHS.skillNotes}>{words.skills.notes.link}</LinkButton>
+          </div>
         </div>
         <components.SkillList skills={data.skills} />
       </>
@@ -2056,7 +2068,7 @@ function ProjectSettingsPage(props: {
  * which a console that holds a token does not offer, and so does not name.
  */
 function SettingsViews(props: {
-  readonly on: "workspace" | "notifications" | "sessions" | "categories";
+  readonly on: "workspace" | "notifications" | "sessions" | "categories" | "skill-notes";
   /** Whether the console keeps what a member is told of (ADR-0157), and so has that view. */
   readonly told: boolean;
 }) {
@@ -2094,7 +2106,139 @@ function SettingsViews(props: {
       >
         {settings.categories}
       </a>
+      <a
+        className={cx("sc-tab", props.on === "skill-notes" && "sc-tab-current")}
+        href={PATHS.skillNotes}
+        aria-current={props.on === "skill-notes" ? "page" : undefined}
+      >
+        {views.skillNotes}
+      </a>
     </nav>
+  );
+}
+
+/** How many notes on the skills the page reads at a time. */
+const NOTES_SHOWN = 20;
+
+/**
+ * The notes on the skills (ADR-0178), a view of the settings: what a run showed a skill to
+ * lack, as the console answers them to whoever opens the page, everyone's to whoever keeps the
+ * skills and to an administrator, their own to anyone else; with the way to close an open one,
+ * which the same people may. The open ones, the oldest first; the closed ones with them on
+ * asking.
+ */
+function SkillNotesPage(props: { readonly data: ConsoleData }) {
+  const words = useWords();
+  const said = words.skills.notes;
+  const { data } = props;
+  const { packNotes, closePackNote } = data.actions;
+  const administrator = data.me?.person?.role === "admin";
+  const [closed, setClosed] = useState(false);
+  const [found, setFound] = useState<RestPackNotes | undefined>(undefined);
+  const [notes, setNotes] = useState<readonly RestPackNote[]>([]);
+  const [more, setMore] = useState(false);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const { busy, error, act } = useAction();
+  const state = closed ? "all" : "open";
+  useEffect(() => {
+    const controller = new AbortController();
+    setProblem(undefined);
+    packNotes({ state, limit: NOTES_SHOWN }, controller.signal)
+      .then((answer) => {
+        if (!controller.signal.aborted) {
+          setFound(answer);
+          setNotes(answer.items);
+          setMore(answer.items.length === NOTES_SHOWN);
+        }
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setProblem(errorWords(failure, said.couldNotLoad, words));
+        }
+      });
+    return () => controller.abort();
+  }, [packNotes, state, said.couldNotLoad, words]);
+  const readMore = () =>
+    void act(async () => {
+      // A note closed here is still shown, and is no longer among the open ones the console counts from.
+      const offset = closed ? notes.length : notes.filter((note) => note.state === "open").length;
+      const page = await packNotes({ state, limit: NOTES_SHOWN, offset });
+      setNotes((current) => [...current, ...page.items]);
+      setMore(page.items.length === NOTES_SHOWN);
+    });
+  const shownProblem = problem ?? error;
+  return (
+    <>
+      <div className="sc-page-head">
+        <h1 className="sc-page-title">{words.settings.title}</h1>
+      </div>
+      {!holdsToken(data) && <SettingsViews on="skill-notes" told={keepsNotifications(data)} />}
+      {shownProblem !== undefined && <Callout tone="danger">{shownProblem}</Callout>}
+      {found === undefined ? (
+        shownProblem === undefined && (
+          <div className="sc-loading">
+            <Spinner label={said.loading} />
+          </div>
+        )
+      ) : (
+        <section className="sc-panel" aria-label={said.title}>
+          <div className="sc-section-head">
+            <h2 className="sc-section-title">
+              {said.title} <span className="sc-column-count">{found.open}</span>
+            </h2>
+            {administrator && (
+              <a
+                className="sc-button sc-button-secondary sc-button-sm"
+                href={settingsHref("skills")}
+              >
+                {said.change}
+              </a>
+            )}
+          </div>
+          <div className="sc-skill-notes-lead">
+            <p className="sc-settings-hint">
+              <SkillKeeperLine kept={found.kept} keeper={found.keeper} />
+            </p>
+            <p className="sc-settings-hint">{found.everyones ? said.everyones : said.own}</p>
+            <p className="sc-settings-hint">{said.closing}</p>
+            <label className="sc-check">
+              <input
+                type="checkbox"
+                checked={closed}
+                onChange={(event) => setClosed(event.target.checked)}
+              />
+              {said.showClosed}
+            </label>
+          </div>
+          {notes.length === 0 ? (
+            <EmptyState title={said.empty.title} body={said.empty.body} />
+          ) : (
+            <SkillNoteList
+              notes={notes}
+              busy={busy}
+              onClose={(id, input) =>
+                void act(async () => {
+                  const note = await closePackNote(id, input);
+                  setNotes((current) => current.map((one) => (one.id === id ? note : one)));
+                  setFound((current) =>
+                    current === undefined
+                      ? current
+                      : { ...current, open: Math.max(0, current.open - 1) },
+                  );
+                })
+              }
+            />
+          )}
+          {more && (
+            <div className="sc-skill-notes-more">
+              <Button variant="ghost" size="sm" disabled={busy} onClick={readMore}>
+                {said.more}
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
+    </>
   );
 }
 
@@ -2177,7 +2321,7 @@ function SessionsPage(props: {
  * from, which whoever runs the console set. Read by everyone; the rules written by an administrator.
  */
 function WorkspaceSettingsPage(props: {
-  readonly form: "rules" | "workspace" | "services" | "pack-token" | undefined;
+  readonly form: "rules" | "workspace" | "services" | "pack-token" | "skills" | undefined;
   readonly data: ConsoleData;
   readonly navigation: Navigation;
   readonly language: string;
@@ -2216,12 +2360,61 @@ function WorkspaceSettingsPage(props: {
       .catch(() => undefined);
     return () => controller.abort();
   }, [data.actions]);
+  // Who keeps the skills and how many notes wait (ADR-0178), as the console says them to
+  // whoever asks: a keeper the reader may not see is not named.
+  const [kept, setKept] = useState<RestPackNotes | undefined>(undefined);
+  const readNotes = data.actions.packNotes;
+  useEffect(() => {
+    const controller = new AbortController();
+    readNotes({ state: "open", limit: 1 }, controller.signal)
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setKept(found);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [readNotes]);
 
   const head = (
     <div className="sc-page-head">
       <h1 className="sc-page-title">{words.settings.title}</h1>
     </div>
   );
+  if (form === "skills") {
+    if (!administrator || workspace === undefined) {
+      return <NothingHere />;
+    }
+    const keeperId = workspace.skills.keeperId ?? null;
+    return (
+      <>
+        {head}
+        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        <section className="sc-panel sc-panel-form" aria-label={words.settings.skillsKeeper.aria}>
+          <h2 className="sc-section-title">{words.settings.skillsKeeper.aria}</h2>
+          <WorkspaceSkillsForm
+            // The people arrive after the page: the form begins again with who keeps the skills.
+            key={data.loaded ? "loaded" : "loading"}
+            keeper={
+              keeperId === null ? undefined : data.people.find((person) => person.id === keeperId)
+            }
+            roundAt={workspace.skills.roundAt ?? null}
+            people={data.people}
+            busy={busy}
+            onSubmit={(patch) =>
+              void act(async () => {
+                await data.actions.updateWorkspace(patch);
+                // The panel says who keeps the skills as the console answers it: asked again.
+                setKept(await readNotes({ state: "open", limit: 1 }));
+                navigation.replace(PATHS.settings);
+              })
+            }
+            onCancel={() => navigation.back(PATHS.settings)}
+          />
+        </section>
+      </>
+    );
+  }
   if (form === "rules") {
     if (!administrator) {
       return <NothingHere />;
@@ -2455,7 +2648,17 @@ function WorkspaceSettingsPage(props: {
       </section>
       {skills !== undefined && (
         <section className="sc-panel" aria-label={words.settings.skills}>
-          <h2 className="sc-section-title">{words.settings.skills}</h2>
+          <div className="sc-section-head">
+            <h2 className="sc-section-title">{words.settings.skills}</h2>
+            {administrator && (
+              <a
+                className="sc-button sc-button-secondary sc-button-sm"
+                href={settingsHref("skills")}
+              >
+                {words.common.edit}
+              </a>
+            )}
+          </div>
           <dl className="sc-facts sc-facts-plain">
             <div>
               <dt>{words.settings.skillsSource}</dt>
@@ -2504,6 +2707,38 @@ function WorkspaceSettingsPage(props: {
                   )}
                 </dd>
               </div>
+            )}
+            {kept !== undefined && (
+              <>
+                <div>
+                  <dt>{words.settings.skillsKeeper.keeper}</dt>
+                  <dd>
+                    {!kept.kept ? (
+                      words.settings.skillsKeeper.nobodyReads
+                    ) : kept.keeper === null ? (
+                      words.settings.skillsKeeper.unseen
+                    ) : (
+                      <PersonChip person={kept.keeper} />
+                    )}
+                  </dd>
+                </div>
+                {kept.kept && (
+                  <div>
+                    <dt>{words.settings.skillsKeeper.round}</dt>
+                    <dd>{kept.roundAt ?? words.settings.skillsKeeper.noRound}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>{words.settings.skillsKeeper.notes}</dt>
+                  <dd>
+                    <a href={PATHS.skillNotes}>
+                      {kept.everyones
+                        ? words.settings.skillsKeeper.open(kept.open)
+                        : words.settings.skillsKeeper.openOwn(kept.open)}
+                    </a>
+                  </dd>
+                </div>
+              </>
             )}
           </dl>
           <p className="sc-muted">{words.settings.skillsFromConfiguration}</p>
@@ -3433,6 +3668,9 @@ function WorkspacePage(props: {
   if (route.name === "notification-settings") {
     return <NotificationSettingsPage data={data} />;
   }
+  if (route.name === "skill-notes") {
+    return <SkillNotesPage data={data} />;
+  }
   if (route.name === "person-work") {
     return <PersonWorkPage id={route.id} data={data} components={components} week={route.week} />;
   }
@@ -4040,6 +4278,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
           current:
             route.name === "workspace-settings" ||
             route.name === "notification-settings" ||
+            route.name === "skill-notes" ||
             route.name === "sessions" ||
             route.name === "categories" ||
             route.name === "plugins-settings",

@@ -43,6 +43,9 @@ import {
   type RestOrganization,
   type RestPackConnect,
   type RestPackConnectStarted,
+  type RestPackNote,
+  type RestPackNoteCloseInput,
+  type RestPackNotes,
   type RestPerson,
   type RestPersonPatch,
   type RestPersonWork,
@@ -278,6 +281,17 @@ export interface ConsoleActions {
   endSession(id: string): Promise<void>;
   /** Ends every session of the person but this browser's. */
   endOtherSessions(): Promise<void>;
+  /**
+   * The notes on the pack the person reads (ADR-0178), a page of them: everyone's for whoever
+   * keeps the skills and for an administrator, their own for anyone else; with who keeps the
+   * skills and the hour of their round.
+   */
+  packNotes(
+    query: { readonly state: "open" | "all"; readonly limit: number; readonly offset?: number },
+    signal?: AbortSignal,
+  ): Promise<RestPackNotes>;
+  /** Closes a note with what became of it; the answer is the note as it stands then. */
+  closePackNote(id: string, input: RestPackNoteCloseInput): Promise<RestPackNote>;
   /** What asks to connect under a code (ADR-0011), for the person who approves it. */
   connectRequest(code: string, signal?: AbortSignal): Promise<RestConnectRequest>;
   approveConnection(code: string, input: RestTokenInput): Promise<RestConnectRequest>;
@@ -1062,6 +1076,8 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       sessions: (signal) => client.sessions(signal),
       endSession: (id) => client.endSession(id),
       endOtherSessions: () => client.endOtherSessions(),
+      packNotes: (query, signal) => client.packNotes(query, signal),
+      closePackNote: (id, input) => client.closePackNote(id, input),
       rules: (signal) => client.rules(signal),
       writeRules: (input) => client.writeRules(input),
       archiveRules: () => client.archiveRules(),
