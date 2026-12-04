@@ -111,6 +111,11 @@ export interface ConsoleActions {
   createProject(input: RestProjectInput, icon?: FileUpload): Promise<RestProject>;
   /** Changes the settings of the project the page is on; for an owner. */
   updateProject(patch: RestProjectPatch): Promise<RestProject>;
+  /** Archives the project the page is on, or restores it (ADR-0193); for an administrator. */
+  archiveProject(): Promise<RestProject>;
+  restoreProject(): Promise<RestProject>;
+  /** The archived projects the person may see, read when a page asks. */
+  archivedProjects(signal?: AbortSignal): Promise<readonly RestProject[]>;
   /** Sets the image for the mark of the project the page is on, or takes it away; for an owner. */
   setProjectIcon(input: FileUpload): Promise<RestProject>;
   removeProjectIcon(): Promise<RestProject>;
@@ -760,6 +765,19 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         await refreshWorkspace();
         return changed;
       },
+      async archiveProject() {
+        const changed = await scope().archive();
+        setProject(changed);
+        await refreshWorkspace();
+        return changed;
+      },
+      async restoreProject() {
+        const changed = await scope().restore();
+        setProject(changed);
+        await refreshWorkspace();
+        return changed;
+      },
+      archivedProjects: async (signal) => (await client.archivedProjects(signal)).items,
       async setProjectIcon(input) {
         const changed = await scope().setIcon(input);
         setProject(changed);

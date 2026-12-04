@@ -135,6 +135,7 @@ const COMMON_REFUSALS = [
   "auth.required: the token is not one the console knows, any more or at all; a person signs the command in again",
   "auth.deactivated, auth.not_admitted: the person this token acts as is out, deactivated or no longer let in; the console keeps the token, and it works again when they are back in",
   "request.invalid: what was sent is over a limit or malformed; the message names the field",
+  "project.archived: the project is archived: read as before, and written in by nobody until an administrator restores it (console project restore <key>)",
   "network: the console could not be reached at its address",
 ];
 
@@ -291,6 +292,17 @@ const PROJECT_WRITTEN: PageHelp = {
   ],
 };
 
+const PROJECT_ARCHIVED: PageHelp = {
+  usage: "project archive <key>  |  project restore <key>",
+  synopsis: "Archives a project nobody uses, or restores it, for an administrator.",
+  about:
+    "For an administrator (ADR-0193). archive clears a project away without deleting it: it is out of console projects, of everyone's work, briefings and notifications, and of what wakes an agent account; its tasks, decisions and documents are read as before by whoever could read them, by its key; nothing is written in it, by anyone; its key stays its own, and it still counts among the projects a workspace may hold. restore brings it back as it was left. One that stands so already is answered as it is. The archived projects: console projects --archived",
+  refusals: [
+    "project.not_found: no project has that key, or it is not yours to see",
+    "auth.forbidden: only an administrator archives a project or restores it; an owner of it does not",
+  ],
+};
+
 const PLUGIN_ADMIN: PageHelp = {
   usage:
     "plugin <key> enable --consent <capability>,... [--board new|<key>] [--projects all|<key>,...] [--set <key>=<value>]...  |  plugin <key> disable  |  plugin <key> capabilities [--consent <capability>,...|none]  |  plugin <key> settings [--set <key>=<value>]...  |  plugin <key> secret <name> [--key <key>] [--remove]  |  plugin <key> grant <role> --person <member>|--project <key>|--plugin <key>|--team <key>|--everyone  |  plugin <key> revoke <grant id>",
@@ -382,10 +394,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   projects: {
-    usage: "projects",
+    usage: "projects [--archived]",
     synopsis: "The projects you may work in, with what you are in each.",
     about:
-      "The projects you may work in: each with its key, its name, what you are in it, and what waits in it. Every command on the board works in one project.",
+      "The projects you may work in: each with its key, its name, what you are in it, and what waits in it. Every command on the board works in one project. --archived lists the archived ones you may see in their place (ADR-0193): each is read by its key as before, and worked in by nobody until an administrator restores it (console project restore <key>).",
   },
   use: {
     usage: "use <key> [--url <origin>] [--account <login>]",
@@ -806,13 +818,15 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   project: {
     usage: "project <key>",
     synopsis:
-      "One project in full; or a project made, changed, given its mark or its SkillCDN token.",
+      "One project in full; or a project made, changed, given its mark or its SkillCDN token, archived or restored.",
     about:
-      "One project in full: its name, what it is for, who may work in it, where its skills come from and its mark.",
+      "One project in full: its name, what it is for, who may work in it, where its skills come from and its mark; an archived one says so, and is read as before.",
     refusals: ["project.not_found: no project has that key, or it is not yours to see"],
     forms: {
       new: PROJECT_WRITTEN,
       edit: PROJECT_WRITTEN,
+      archive: PROJECT_ARCHIVED,
+      restore: PROJECT_ARCHIVED,
       icon: {
         usage: "project icon <key> <file>  |  project icon <key> --remove",
         synopsis: "Sets the image of a project's mark from a file, or takes it away.",

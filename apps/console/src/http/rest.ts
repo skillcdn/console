@@ -138,6 +138,7 @@ import { streamSSE } from "hono/streaming";
 import * as z from "zod";
 import type { Connections } from "../auth/connect.js";
 import {
+  archivesProjects,
   configuresWorkspace,
   namesManagerOf,
   personFindableBy,
@@ -255,6 +256,7 @@ import {
   type ProjectView,
   removeMember,
   setPackToken,
+  setProjectArchived,
   setProjectIcon,
   updateMember,
   updateProject,
@@ -307,6 +309,7 @@ import {
   type WorkspaceRecord,
   type WorkspaceSettings,
 } from "../db/queries/workspaces.js";
+import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { Plugins } from "../plugins/registry.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
@@ -498,6 +501,9 @@ const decisionsQuery = z.object({
   open: z.enum(["true", "false"]).optional(),
   task: z.string().regex(UUID).optional(),
   ...page,
+});
+const projectsQuery = z.object({
+  archived: z.enum(["true", "false"]).optional(),
 });
 const myDecisionsQuery = z.object({
   open: z.enum(["true", "false"]).optional(),
@@ -703,6 +709,15 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   };
   const ownerRequired = (c: Context<AppEnv>): Response =>
     c.json(errorBody("auth.forbidden", "Only an owner of the project may do this."), 403);
+  /** What a write in an archived project answers (ADR-0193), whoever makes it: its record is read, and nothing is written in it. */
+  const projectArchived = (c: Context<AppEnv>): Response =>
+    c.json(
+      errorBody(
+        "project.archived",
+        "The project is archived, and nothing is written in it until an administrator restores it.",
+      ),
+      409,
+    );
 
   /**
    * The project the path names, as the caller may see it, with what they are in it. A project
@@ -732,10 +747,21 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     };
   };
 
-  /** Reading the project: anyone who may see it. */
+  /** Reading the project: anyone who may see it, an archived one as one in use (ADR-0193). */
   const reading = async (c: Context<AppEnv>) => inProject(c, await askingCaller(c));
-  /** Changing something in it: anyone who may see it, from the console's own pages or with a token. */
-  const changing = async (c: Context<AppEnv>) => inProject(c, await changingCaller(c));
+  /**
+   * Changing something in it: anyone who may see it, from the console's own pages or with a
+   * token; nobody while it is archived (ADR-0193), which is said before anything is read of
+   * what was sent. The board refuses the same where it is told of a change (`recordEvent`), for
+   * what comes another way.
+   */
+  const changing = async (c: Context<AppEnv>): Promise<InProject | Response> => {
+    const found = await inProject(c, await changingCaller(c));
+    if (found instanceof Response) {
+      return found;
+    }
+    return found.project.archivedAt === undefined ? found : projectArchived(c);
+  };
   /**
    * Configuring it, and setting its roadmap: an owner, from the console's own pages or with a
    * token, since an owner's agent configures as its owner does (ADR-0021).
@@ -880,6 +906,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
             ? 400
             : 409;
       return c.json(errorBody(error.code, error.message), status);
+    }
+    if (error instanceof ProjectArchivedError) {
+      return projectArchived(c);
     }
     if (error instanceof ProjectError) {
       const status =
@@ -1649,13 +1678,26 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
+  // The projects the asker may see that are in use; with `archived=true`, the archived ones
+  // alone (ADR-0193), which whoever could see them still reads, by this list and by their key.
   app.get(REST_ROUTES.projects, async (c) => {
+    const query = projectsQuery.safeParse(c.req.query());
+    if (!query.success) {
+      return invalid(c, firstProblem(query));
+    }
     const person = await asking(c);
     if (person instanceof Response) {
       return person;
     }
     const body: RestProjects = {
-      items: (await listProjectsFor(database, person.workspaceId, person)).map(restProject),
+      items: (
+        await listProjectsFor(
+          database,
+          person.workspaceId,
+          person,
+          query.data.archived === "true" ? "archived" : "in_use",
+        )
+      ).map(restProject),
     };
     return c.json(body);
   });
@@ -2141,6 +2183,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     const reached = await findDecisionReachable(database, person.workspaceId, id, person);
     if (reached === undefined) {
       return noSuchDecision(c);
+    }
+    // A decision of an archived project is read where it is and answered by nobody (ADR-0193).
+    if (reached.archived) {
+      return projectArchived(c);
     }
     if (!reached.mayAnswer) {
       return c.json(
@@ -2689,6 +2735,47 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return failure(c, error);
     }
   });
+
+  // Archiving a project and restoring it (ADR-0193): an administrator's, themselves or through
+  // their agent (ADR-0021), and nobody else's, an owner's neither, since which projects a
+  // workspace has is an administrator's to shape (ADR-0045). The one change an archived project
+  // takes is its restoring, so neither goes through `changing`. One that stands so already is
+  // answered as it is.
+  for (const [action, archived] of [
+    ["archive", true],
+    ["restore", false],
+  ] as const) {
+    app.post(`${PROJECT}/${action}`, async (c) => {
+      const found = await inProject(c, await changingCaller(c));
+      if (found instanceof Response) {
+        return found;
+      }
+      if (!archivesProjects(found.person)) {
+        return administratorRequired(c);
+      }
+      try {
+        const project = await setProjectArchived(database, {
+          projectId: found.project.id,
+          actor: found.actor,
+          person: found.person,
+          archived,
+          now: clock.now(),
+        });
+        logger.info(
+          {
+            person: found.person.id,
+            project: project.id,
+            key: project.key,
+            requestId: c.get("requestId"),
+          },
+          archived ? "project archived" : "project restored",
+        );
+        return c.json(restProject(project));
+      } catch (error) {
+        return failure(c, error);
+      }
+    });
+  }
 
   // The project's own image for its mark: set and taken away by an owner; read by whoever may
   // see the project.

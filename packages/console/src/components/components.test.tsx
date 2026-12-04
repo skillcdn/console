@@ -933,6 +933,26 @@ describe("the feed", () => {
     expect(describeEvent(event({ kind: "document.archived", data: { path: "plan" } }))).toBe(
       "archived the page plan",
     );
+    // A project archived and restored (ADR-0193) is told as that, in each language, and as a
+    // field changed only by a reader's words that do not know the event says which.
+    const archiving = (archived: boolean) =>
+      event({
+        kind: "project.updated",
+        data: { key: "old", name: "Old work", fields: ["archived"], archived },
+      });
+    expect(describeEvent(archiving(true))).toBe("archived the project Old work");
+    expect(describeEvent(archiving(false))).toBe("restored the project Old work");
+    expect(describeEvent(archiving(true), KOREAN.messages)).toBe(
+      "프로젝트 Old work를 보관했습니다",
+    );
+    expect(describeEvent(archiving(false), KOREAN.messages)).toBe(
+      "프로젝트 Old work를 복원했습니다",
+    );
+    expect(
+      describeEvent(
+        event({ kind: "project.updated", data: { name: "Old work", fields: ["archived"] } }),
+      ),
+    ).toBe("changed whether it is archived of the project Old work");
     expect(
       describeEvent(
         event({

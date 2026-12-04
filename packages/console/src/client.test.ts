@@ -229,6 +229,30 @@ describe("createClient", () => {
     expect((await full.runs({ open: true })).items[0]?.reports).toEqual([]);
   });
 
+  it("archives a project and restores it, and lists the archived, none from a console older than them (ADR-0193)", async () => {
+    const archived = { ...PROJECT, archivedAt: "2026-12-01T09:00:00.000Z" };
+    const { send, calls } = fakeFetch({
+      "POST https://console.test/api/v1/projects/web/archive": { body: archived },
+      "POST https://console.test/api/v1/projects/web/restore": {
+        body: { ...PROJECT, archivedAt: null },
+      },
+      // The second is as a console older than the archive answers the question, which it
+      // ignores: a project that says nothing of being archived, and is none of the archived.
+      "GET https://console.test/api/v1/projects?archived=true": {
+        body: { items: [archived, { ...PROJECT, key: "ops" }, { ...PROJECT, archivedAt: null }] },
+      },
+      "GET https://console.test/api/v1/projects": { body: { items: [PROJECT] } },
+    });
+    const client = createClient({ baseUrl: "https://console.test", fetch: send });
+    expect((await client.project("web").archive()).archivedAt).toBe("2026-12-01T09:00:00.000Z");
+    expect(calls.at(-1)?.init?.method).toBe("POST");
+    expect(calls.at(-1)?.init?.body).toBeUndefined();
+    expect((await client.project("web").restore()).archivedAt).toBeNull();
+    expect((await client.archivedProjects()).items).toEqual([archived]);
+    // A project of a console older than the archive is read as it is: the field is left out.
+    expect((await client.projects()).items[0]?.archivedAt).toBeUndefined();
+  });
+
   it("gives its own token up", async () => {
     const { send, calls } = fakeFetch({
       "DELETE https://console.test/api/v1/me/token": { status: 204 },

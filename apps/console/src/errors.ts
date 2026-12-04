@@ -11,3 +11,14 @@ export class DomainError extends Error {
     this.code = code;
   }
 }
+
+/**
+ * A write in a project that is archived (ADR-0193). Thrown where the board is told of a change,
+ * so that it holds whichever way the write came: a route, a plugin, a job. Every edge answers it
+ * with its code.
+ */
+export class ProjectArchivedError extends DomainError {
+  constructor() {
+    super("project.archived", "the project is archived, and nothing is written in it");
+  }
+}

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { Database } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import type { WorkspaceRecord } from "../db/queries/workspaces.js";
+import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
@@ -231,6 +232,18 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
 
   app.notFound((c) => c.json(errorBody("not_found", "There is nothing at this path."), 404));
   app.onError((error, c) => {
+    // A write in an archived project (ADR-0193) is refused where the board is told of it, so it
+    // can come up from any route: every one answers it by its code, never as a failure of the
+    // server's.
+    if (error instanceof ProjectArchivedError) {
+      return c.json(
+        errorBody(
+          "project.archived",
+          "The project is archived, and nothing is written in it until an administrator restores it.",
+        ),
+        409,
+      );
+    }
     logger.error({ err: error, requestId: c.get("requestId") }, "unhandled request error");
     return c.json(errorBody("internal", "The request could not be served."), 500);
   });

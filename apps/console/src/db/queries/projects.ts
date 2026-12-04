@@ -6,8 +6,8 @@ import {
   type ProjectRole,
   type ProjectVisibility,
 } from "@skillcdn/console/api";
-import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { administers, memberOfProject, projectVisibleTo } from "../../auth/policy.js";
+import { and, asc, count, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { administers, memberOfProject, projectInUse, projectVisibleTo } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { decisions, people, projectMembers, projects, runs, teams, workspaces } from "../schema.js";
@@ -19,7 +19,7 @@ import { type PersonRecord, personColumns, toPerson } from "./people.js";
 // project's visibility, its members and the person's role in the workspace, with the conditions
 // of auth/policy.ts (ADR-0035), which every query here applies and none restates.
 
-export { mayWorkIn } from "../../auth/policy.js";
+export { mayWorkIn, projectInUse } from "../../auth/policy.js";
 
 /** A project's own image for its mark: the bytes are the blob store's, by their hash. */
 export interface ProjectIcon {
@@ -45,6 +45,8 @@ export interface ProjectRecord {
   readonly icon: ProjectIcon | undefined;
   /** The pack token the project reads a private pack with (ADR-0028), sealed, and when it was set; none for a public pack. */
   readonly packToken: { readonly sealed: string; readonly setAt: Date } | undefined;
+  /** When the project was archived (ADR-0193), or nothing while it is in use. */
+  readonly archivedAt: Date | undefined;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -133,6 +135,7 @@ const projectColumns = {
   iconContentType: projects.iconContentType,
   packToken: projects.packToken,
   packTokenSetAt: projects.packTokenSetAt,
+  archivedAt: projects.archivedAt,
   createdAt: projects.createdAt,
   updatedAt: projects.updatedAt,
 };
@@ -152,6 +155,7 @@ type ProjectRow = {
   readonly iconContentType: string | null;
   readonly packToken: string | null;
   readonly packTokenSetAt: Date | null;
+  readonly archivedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 };
@@ -190,6 +194,7 @@ const toProject = (row: ProjectRow): ProjectRecord => ({
     row.packToken !== null && row.packTokenSetAt !== null
       ? { sealed: row.packToken, setAt: row.packTokenSetAt }
       : undefined,
+  archivedAt: row.archivedAt ?? undefined,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
@@ -252,6 +257,8 @@ function toView(row: ViewRow, person: PersonRecord): ProjectView | undefined {
  * the person may not see it: both are the same answer, so that nothing is learned either way.
  * Whether they may see it is the policy's to say, in the query, as a listing has it say: the
  * role read off the row after it is what they are in a project they see, and decides nothing.
+ * An archived project is found as one in use is (ADR-0193): its record stays read by its key,
+ * and the answer says when it was archived.
  */
 export async function findProjectFor(
   database: Database,
@@ -329,14 +336,25 @@ export async function findProjectRefs(
   }));
 }
 
-/** The projects `person` may see, by name. */
+/**
+ * The projects `person` may see, by name: those in use, which is what every listing, plate and
+ * setting across projects is of; or, asked for them, the archived ones alone (ADR-0193), for
+ * whoever looks for one to read or to restore.
+ */
 export async function listProjectsFor(
   database: Database,
   workspaceId: string,
   person: PersonRecord,
+  which: "in_use" | "archived" = "in_use",
 ): Promise<ProjectView[]> {
   const rows = await selectViews(drizzleOf(database), person)
-    .where(and(eq(projects.workspaceId, workspaceId), visibleTo(person)))
+    .where(
+      and(
+        eq(projects.workspaceId, workspaceId),
+        visibleTo(person),
+        which === "archived" ? isNotNull(projects.archivedAt) : projectInUse(),
+      ),
+    )
     .orderBy(asc(sql`lower(${projects.name})`), asc(projects.key));
   return rows.flatMap((row) => {
     const view = toView(row, person);
@@ -490,6 +508,57 @@ export async function updateProject(
       kind: "project.updated",
       actor,
       data: { key: current.key, name: next.name, fields: changed },
+      now,
+    });
+    return readView(tx, projectId, person);
+  });
+}
+
+/**
+ * Archives a project, or restores it (ADR-0193), and tells the board, in the project's own feed:
+ * a `project.updated` whose field is `archived`, which says which of the two it was. Nothing of
+ * the project is changed but the moment: its tasks, its decisions, its documents, its members
+ * and its key stay as they are, the key its own and no other project's. One that stands so
+ * already is answered as it is and nothing is written.
+ */
+export async function setProjectArchived(
+  database: Database,
+  input: {
+    readonly projectId: string;
+    readonly actor: Actor;
+    readonly person: PersonRecord;
+    readonly archived: boolean;
+    readonly now: Date;
+  },
+): Promise<ProjectView> {
+  const { projectId, actor, person, archived, now } = input;
+  return drizzleOf(database).transaction(async (tx) => {
+    const [current] = await tx
+      .select({
+        workspaceId: projects.workspaceId,
+        key: projects.key,
+        name: projects.name,
+        archivedAt: projects.archivedAt,
+      })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .for("update");
+    if (current === undefined) {
+      throw new ProjectError("project.not_found");
+    }
+    if ((current.archivedAt !== null) === archived) {
+      return readView(tx, projectId, person);
+    }
+    await tx
+      .update(projects)
+      .set({ archivedAt: archived ? now : null, updatedAt: now })
+      .where(eq(projects.id, projectId));
+    await recordEvent(tx, {
+      workspaceId: current.workspaceId,
+      projectId,
+      kind: "project.updated",
+      actor,
+      data: { key: current.key, name: current.name, fields: ["archived"], archived },
       now,
     });
     return readView(tx, projectId, person);
@@ -898,9 +967,10 @@ export async function removeMember(
 }
 
 /**
- * Whether `ownerId` is listed as an owner of a project `personId` is in: what the sight of
- * another person's work asks of someone who is not an administrator. Who is in a project is the
- * policy's condition (auth/policy.ts).
+ * Whether `ownerId` is listed as an owner of a project in use that `personId` is in: what the
+ * sight of another person's work asks of someone who is not an administrator. Who is in a
+ * project is the policy's condition (auth/policy.ts); an archived project is nobody's to work
+ * in, and owning one opens nobody's work (ADR-0193).
  */
 export async function ownsProjectWith(
   database: Database,
@@ -919,12 +989,12 @@ export async function ownsProjectWith(
         eq(projectMembers.role, "owner"),
       ),
     )
-    .where(and(eq(projects.workspaceId, workspaceId), memberOfProject(personId)))
+    .where(and(eq(projects.workspaceId, workspaceId), projectInUse(), memberOfProject(personId)))
     .limit(1);
   return rows.length > 0;
 }
 
-/** Whether `personId` is listed as an owner of any project of the workspace: what lets them find anyone by login (ADR-0035). */
+/** Whether `personId` is listed as an owner of any project in use of the workspace: what lets them find anyone by login (ADR-0035), to list them in it, which nobody is in an archived one (ADR-0193). */
 export async function ownsAProject(
   database: Database,
   workspaceId: string,
@@ -941,7 +1011,7 @@ export async function ownsAProject(
         eq(projectMembers.role, "owner"),
       ),
     )
-    .where(eq(projects.workspaceId, workspaceId))
+    .where(and(eq(projects.workspaceId, workspaceId), projectInUse()))
     .limit(1);
   return rows.length > 0;
 }

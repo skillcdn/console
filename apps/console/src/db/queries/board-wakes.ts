@@ -9,7 +9,7 @@ import {
   wakeTextOf,
 } from "@skillcdn/console/api";
 import { and, desc, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
-import { decisionReachableBy } from "../../auth/policy.js";
+import { decisionReachableBy, projectInUse } from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   agentRunners,
@@ -545,15 +545,33 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   );
 }
 
+/** Whether the project an event happened in is in use still (ADR-0193); an event of no project is of none archived. */
+async function inProjectInUse(database: Database, event: EventRecord): Promise<boolean> {
+  if (event.projectId === undefined) {
+    return true;
+  }
+  const [project] = await drizzleOf(database)
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.id, event.projectId), projectInUse()))
+    .limit(1);
+  return project !== undefined;
+}
+
 /**
  * Whom an event of the feed is told to, each under the kind that says why. `today` is the day
- * in the workspace's time zone: a task due later than it is ready to begin for nobody.
+ * in the workspace's time zone: a task due later than it is ready to begin for nobody. What
+ * happened in a project that is archived by the time the feed is read is told to nobody
+ * (ADR-0193): no notification, and so no wake of an agent account.
  */
 export async function boardTellingsOf(
   database: Database,
   event: EventRecord,
   today: string,
 ): Promise<BoardTelling[]> {
+  if (!(await inProjectInUse(database, event))) {
+    return [];
+  }
   switch (event.kind) {
     case "task.created":
     case "task.moved":
@@ -690,6 +708,7 @@ export async function plateOf(
   }[];
   readonly decisions: number;
 }> {
+  // Both leave out what is in an archived project (ADR-0193): a briefing names work to do.
   const [open, waiting, keys] = await Promise.all([
     listTasksOf(database, workspaceId, account, account, BRIEFING_LIMIT),
     listWaitingDecisionsFor(database, workspaceId, account, BRIEFING_LIMIT),

@@ -286,6 +286,7 @@ export const en = {
     "plugin.timeout": "The plugin took too long to answer.",
     "plugin.too_many": "The plugin has reached a limit.",
     "plugin.unavailable": "The plugin can't be reached right now.",
+    "project.archived": "This project is archived, so nothing can be written in it.",
     "project.invalid_address": "That is not the address of a pack.",
     "project.invalid_icon": "That file can't be used as the project's image.",
     "project.key_taken": "A project or a team with this key already exists.",
@@ -686,6 +687,11 @@ export const en = {
       packTokenSet: "Set",
       packTokenEdit: "Change it",
       packTokenAdd: "Set one",
+      archive: "Archive",
+      restore: "Restore",
+      archived: "Archived",
+      archivedNotice: "This project is archived: out of the lists, and not written to.",
+      archivedProjects: "Archived projects",
     },
   },
 
@@ -1401,6 +1407,7 @@ export const en = {
       timeZone: "the time zone",
       language: "the default language",
       packToken: "the SkillCDN token",
+      archived: "whether it is archived",
     } as Readonly<Record<string, string>>,
     /** What changed of a member, for `person.updated`: where a word differs from a task's or a project's. */
     personField: {
@@ -1448,6 +1455,8 @@ export const en = {
       projectCreated: (project: string) => `made the project ${project}`,
       projectUpdated: (fields: string, project: string) =>
         `changed ${fields} of the project ${project}`,
+      projectArchived: (project: string) => `archived the project ${project}`,
+      projectRestored: (project: string) => `restored the project ${project}`,
       memberAdded: (login: string, project: string, role: string) =>
         `added ${login} to ${project} as ${role}`,
       memberChanged: (login: string, role: string, project: string) =>

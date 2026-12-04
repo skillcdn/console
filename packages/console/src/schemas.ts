@@ -1915,12 +1915,18 @@ export const restProjectSchema = z.object({
   openDecisions: count,
   /** How many agents are at work in it, or waiting. */
   openRuns: count,
+  /**
+   * When the project was archived (ADR-0193): out of the listings and written in by nobody, its
+   * record read as before; `null` while it is in use. Left out by a console older than it, where
+   * no project is archived.
+   */
+  archivedAt: z.optional(z.nullable(instant)),
   createdAt: instant,
   updatedAt: instant,
 });
 export type RestProject = z.infer<typeof restProjectSchema>;
 
-/** `GET /api/v1/projects`: the projects the asker may see, by name. */
+/** `GET /api/v1/projects`: the projects the asker may see that are in use, by name; with `archived=true`, those archived alone (ADR-0193). */
 export const restProjectsSchema = z.object({ items: z.array(restProjectSchema) });
 export type RestProjects = z.infer<typeof restProjectsSchema>;
 
@@ -2526,6 +2532,8 @@ export const restEventDataSchema = z.object({
   title: z.optional(z.string()),
   /** For `task.updated`, `project.updated`, `goal.updated`, `decision.updated` and `person.updated`: which fields changed. */
   fields: z.optional(z.array(z.string())),
+  /** For a `project.updated` whose `fields` are `archived` (ADR-0193): whether the project was archived, or restored. */
+  archived: z.optional(z.boolean()),
   /** For a `task.updated` that put anyone to work on the task: their ids. */
   workersAdded: z.optional(z.array(uuid)),
   /** For `decision.addressed` (ADR-0096): the logins of everyone the decision is for now, and the ids of those named anew. */

@@ -904,6 +904,8 @@ export const projects = pgTable(
     packTokenSetAt: instant(),
     /** The number the next task gets: tasks are numbered per project, for people to say. */
     nextTaskNumber: integer().notNull().default(1),
+    /** When the project was archived (ADR-0193): out of the listings and written in by nobody, its record and its key kept; null while it is in use. */
+    archivedAt: instant(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -519,6 +519,13 @@
       "when": 1796107165055,
       "tag": "0073_agent_administrators",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796367650729,
+      "tag": "0074_projects_archived",
+      "breakpoints": true
     }
   ]
 }

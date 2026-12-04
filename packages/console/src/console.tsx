@@ -1137,7 +1137,10 @@ function ProjectPage(props: {
   const key = project.key;
   const href = (task: { readonly number: number }) => taskHref(key, task.number);
   const toDoc = (path: string) => docHref(key, path);
-  const owner = project.role === "owner";
+  // What an owner changes and a new task are offered on a project in use alone: an archived one
+  // is read (ADR-0193), and whatever else is tried on its pages is answered in words.
+  const archived = isArchived(project);
+  const owner = project.role === "owner" && !archived;
 
   const onMove = (task: RestTask, state: TaskState) =>
     void act(() => data.actions.updateTask(task.id, { state }));
@@ -1175,9 +1178,11 @@ function ProjectPage(props: {
           </div>
           <div className="sc-page-actions">
             <LinkButton href={projectHref(key, "archive")}>{words.board.archive}</LinkButton>
-            <LinkButton href={newTaskHref(key)} variant="primary">
-              {words.board.writeTask}
-            </LinkButton>
+            {!archived && (
+              <LinkButton href={newTaskHref(key)} variant="primary">
+                {words.board.writeTask}
+              </LinkButton>
+            )}
           </div>
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
@@ -1206,7 +1211,11 @@ function ProjectPage(props: {
               <EmptyState
                 title={words.board.empty.title}
                 body={words.board.empty.body}
-                action={<LinkButton href={newTaskHref(key)}>{words.board.writeTask}</LinkButton>}
+                action={
+                  archived ? undefined : (
+                    <LinkButton href={newTaskHref(key)}>{words.board.writeTask}</LinkButton>
+                  )
+                }
               />
             ) : undefined
           }
@@ -1267,9 +1276,11 @@ function ProjectPage(props: {
       <>
         <div className="sc-page-head">
           <h1 className="sc-page-title">{calendar.title}</h1>
-          <LinkButton href={newTaskHref(key)} variant="primary">
-            {words.board.writeTask}
-          </LinkButton>
+          {!archived && (
+            <LinkButton href={newTaskHref(key)} variant="primary">
+              {words.board.writeTask}
+            </LinkButton>
+          )}
         </div>
         {data.tasks.length > 0 && (
           <BoardFilters
@@ -1727,9 +1738,50 @@ function ProjectPage(props: {
   return <NothingHere />;
 }
 
+/** Whether a project is archived (ADR-0193); a console of before answers no `archivedAt`. */
+function isArchived(project: RestProject): boolean {
+  return project.archivedAt !== undefined && project.archivedAt !== null;
+}
+
+/**
+ * Over every page of an archived project (ADR-0193): that it is archived, which is why nothing
+ * on the page can be changed, and, for an administrator, the way to restore it. Nothing over a
+ * project in use.
+ */
+function ArchivedProjectNotice(props: {
+  readonly project: RestProject;
+  readonly data: ConsoleData;
+}) {
+  const settings = useWords().projects.settings;
+  const { project, data } = props;
+  const { busy, error, act } = useAction();
+  if (!isArchived(project)) {
+    return null;
+  }
+  return (
+    <>
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      <Callout
+        tone="warning"
+        action={
+          data.me?.person?.role === "admin" ? (
+            <Button size="sm" disabled={busy} onClick={() => void act(data.actions.restoreProject)}>
+              {settings.restore}
+            </Button>
+          ) : undefined
+        }
+      >
+        {settings.archivedNotice}
+      </Callout>
+    </>
+  );
+}
+
 /**
  * A project's settings (ADR-0023): read by every member, so that everyone sees what the project
  * is and what its agents are asked; changed by an owner, on the forms at their own addresses.
+ * An administrator archives the project here (ADR-0193); an archived one is restored from the
+ * notice over its pages.
  */
 function ProjectSettingsPage(props: {
   readonly route: Extract<Route, { name: "settings" }>;
@@ -1742,7 +1794,9 @@ function ProjectSettingsPage(props: {
   const { busy, error, act } = useAction();
   const settings = words.projects.settings;
   const form = words.projects.form;
-  const owner = project.role === "owner";
+  const archived = isArchived(project);
+  // The forms are an owner's on a project in use; an archived one is read, and written by nobody.
+  const owner = project.role === "owner" && !archived;
   const key = project.key;
   const here = projectSettingsHref(key);
   const skills = data.me?.workspace.skills;
@@ -1763,9 +1817,17 @@ function ProjectSettingsPage(props: {
     return () => controller.abort();
   }, [data.actions, feedLength]);
 
+  const administrator = data.me?.person?.role === "admin";
   const head = (
     <div className="sc-page-head">
       <h1 className="sc-page-title">{settings.title}</h1>
+      {administrator && !archived && route.form === undefined && (
+        <div className="sc-page-actions">
+          <Button size="sm" disabled={busy} onClick={() => void act(data.actions.archiveProject)}>
+            {settings.archive}
+          </Button>
+        </div>
+      )}
     </div>
   );
   if (route.form === "edit") {
@@ -2139,6 +2201,21 @@ function WorkspaceSettingsPage(props: {
       .catch(() => undefined);
     return () => controller.abort();
   }, [data.actions]);
+  // The archived projects the person may see (ADR-0193), each a way to its pages, where an
+  // administrator restores it: nothing else on the pages lists one.
+  const [archivedProjects, setArchivedProjects] = useState<readonly RestProject[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    data.actions
+      .archivedProjects(controller.signal)
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setArchivedProjects(found);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [data.actions]);
 
   const head = (
     <div className="sc-page-head">
@@ -2343,6 +2420,26 @@ function WorkspaceSettingsPage(props: {
               href={(plugin) => pluginSettingsHref(plugin.key)}
             />
           )}
+        </section>
+      )}
+      {archivedProjects.length > 0 && (
+        <section className="sc-panel" aria-label={words.projects.settings.archivedProjects}>
+          <h2 className="sc-section-title">{words.projects.settings.archivedProjects}</h2>
+          <ul className="sc-link-list">
+            {archivedProjects.map((project) => (
+              <li key={project.id}>
+                <ProjectMark project={project} size="sm" />
+                <a href={projectSettingsHref(project.key)}>{project.name}</a>
+                <code className="sc-project-key">{project.key}</code>
+                {project.archivedAt !== undefined && project.archivedAt !== null && (
+                  <span className="sc-muted">
+                    {words.projects.settings.archived}{" "}
+                    <Time iso={project.archivedAt} precision="day" />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <section className="sc-panel" aria-label={words.settings.categories}>
@@ -4100,15 +4197,18 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         page = customPageOf(route.page, "project");
       } else {
         page = (
-          <ProjectPage
-            route={route}
-            project={project}
-            data={data}
-            components={components}
-            navigation={navigation}
-            client={client}
-            language={pack.tag}
-          />
+          <>
+            <ArchivedProjectNotice project={project} data={data} />
+            <ProjectPage
+              route={route}
+              project={project}
+              data={data}
+              components={components}
+              navigation={navigation}
+              client={client}
+              language={pack.tag}
+            />
+          </>
         );
       }
       content = (

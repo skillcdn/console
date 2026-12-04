@@ -124,6 +124,9 @@ const asker = (decision: RestDecision): string =>
 /** One project: its key, its name, what the person is in it, and what waits in it. */
 export function formatProjectLine(project: RestProject): string {
   const notes: string[] = [project.role];
+  if (project.archivedAt !== undefined && project.archivedAt !== null) {
+    notes.push(`archived ${moment(project.archivedAt)}`);
+  }
   if (project.openDecisions > 0) {
     notes.push(`${plural(project.openDecisions, "decision")} waiting`);
   }
@@ -138,6 +141,12 @@ export function formatProject(project: RestProject): string {
     `color: ${project.color ?? "none"}  symbol: ${project.symbol ?? "none"}  glyph: ${project.glyph ?? "none"}  image: ${project.icon === null ? "none" : project.icon.contentType}`,
     `pack token: ${project.packToken === null ? "none" : `set ${moment(project.packToken.setAt)}`}`,
   ];
+  // An archived project says so (ADR-0193), and how it is brought back.
+  if (project.archivedAt !== undefined && project.archivedAt !== null) {
+    lines.push(
+      `archived: ${moment(project.archivedAt)}; nothing is written in it until an administrator restores it: console project restore ${project.key}`,
+    );
+  }
   if (project.description.trim().length > 0) {
     lines.push("", project.description.trimEnd());
   }

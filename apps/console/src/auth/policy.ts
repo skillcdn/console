@@ -77,13 +77,41 @@ export function projectVisibleTo(person: PersonRecord): SQL {
 }
 
 /**
+ * On a `projects` row: whether the project is in use, which an archived one is not (ADR-0193).
+ * What is read across projects, a listing, a plate, a briefing, a telling, takes the projects
+ * in use alone; one project read by its key is read archived too, since its record stays and
+ * whoever could see it still does. Seeing a project and its being in use are two questions,
+ * and a query asks each by its own name.
+ */
+export function projectInUse(): SQL {
+  return sql`${projects.archivedAt} is null`;
+}
+
+/**
+ * On a row that names its project in `projectId`: whether that project is in use (ADR-0193),
+ * for a query that reads no `projects` row itself. A row of no project is of none archived.
+ */
+export function ofProjectInUse(projectId: AnyPgColumn): SQL {
+  return sql`not exists (select 1 from ${projects} where ${projects.id} = ${projectId} and ${projects.archivedAt} is not null)`;
+}
+
+/**
+ * Whether `person` archives a project and restores it (ADR-0193): an administrator, and nobody
+ * else. Which projects a workspace has is an administrator's to shape, as making one is
+ * (ADR-0045); an owner says what a project is, never whether it is among them.
+ */
+export function archivesProjects(person: PersonRecord): boolean {
+  return administers(person);
+}
+
+/**
  * Whether `person` may work in `projectId`, which is what a worker of a task in it must
  * satisfy: an active person of the workspace who is a member of the project, or an administrator.
- * Nobody out of the workspace (ADR-0022). Given a column, it is one of an alias of `people`,
- * since the condition reads `people` itself.
+ * Nobody out of the workspace (ADR-0022), and nobody in a project that is archived (ADR-0193).
+ * Given a column, it is one of an alias of `people`, since the condition reads `people` itself.
  */
 export function mayWorkIn(projectId: string, person: PersonRef): SQL {
-  return sql`exists (select 1 from ${people} where ${people.id} = ${person} and ${people.status} = 'active') and exists (select 1 from ${projects} where ${projects.id} = ${projectId} and (${memberOfProject(person)} or exists (select 1 from ${people} where ${people.id} = ${person} and ${people.role} = 'admin')))`;
+  return sql`exists (select 1 from ${people} where ${people.id} = ${person} and ${people.status} = 'active') and exists (select 1 from ${projects} where ${projects.id} = ${projectId} and ${projectInUse()} and (${memberOfProject(person)} or exists (select 1 from ${people} where ${people.id} = ${person} and ${people.role} = 'admin')))`;
 }
 
 /**
@@ -287,27 +315,30 @@ export function decisionReachableBy(person: PersonRecord): SQL {
  * (ADR-0068): addressed to them, or a plugin's addressed to someone they manage, up the reporting
  * line; a person's own decision only while they are a member of its project (ADR-0077). Their
  * administration adds nothing to it; what a plugin answers for a person is held to it (ADR-0072).
+ * A decision of an archived project is on nobody's plate (ADR-0193): it is read where it is,
+ * and waits for nobody until the project is restored.
  */
 export function decisionOnPlateOf(person: PersonRef): SQL {
-  return sql`((${decisionAddressedTo(person)} or (${raisedByAPlugin()} and ${aboveADecider(person)})) and ${stillReaches(person)})`;
+  return sql`((${decisionAddressedTo(person)} or (${raisedByAPlugin()} and ${aboveADecider(person)})) and ${stillReaches(person)} and ${ofProjectInUse(decisions.projectId)})`;
 }
 
 /**
  * On a `decisions` row: whether the decision is addressed to `person` and is among their own, on
  * their plate and in My decisions (ADR-0042, ADR-0068): a plugin's wherever it is; a person's own
- * while they may work in its project, a member of it or an administrator (ADR-0077).
+ * while they may work in its project, a member of it or an administrator (ADR-0077). None of an
+ * archived project is among them (ADR-0193), an administrator's neither.
  */
 export function decisionWaitsFor(person: PersonRecord): SQL {
   return administers(person)
-    ? decisionAddressedTo(person.id)
-    : sql`(${decisionAddressedTo(person.id)} and ${stillReaches(person.id)})`;
+    ? sql`(${decisionAddressedTo(person.id)} and ${ofProjectInUse(decisions.projectId)})`
+    : sql`(${decisionAddressedTo(person.id)} and ${stillReaches(person.id)} and ${ofProjectInUse(decisions.projectId)})`;
 }
 
-/** On a `decisions` row: whether `person` raised the decision and it is still theirs to read, as `decisionWaitsFor` has it. */
+/** On a `decisions` row: whether `person` raised the decision and it is still theirs to read among their own, as `decisionWaitsFor` has it. */
 export function decisionRaisedBy(person: PersonRecord): SQL {
   return administers(person)
-    ? sql`${decisions.raisedById} = ${person.id}::uuid`
-    : sql`(${decisions.raisedById} = ${person.id}::uuid and ${stillReaches(person.id)})`;
+    ? sql`(${decisions.raisedById} = ${person.id}::uuid and ${ofProjectInUse(decisions.projectId)})`
+    : sql`(${decisions.raisedById} = ${person.id}::uuid and ${stillReaches(person.id)} and ${ofProjectInUse(decisions.projectId)})`;
 }
 
 /**

@@ -1,8 +1,9 @@
 import type { EventKind, RestEventData } from "@skillcdn/console/api";
 import { and, asc, desc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import { pluginEventReadableBy } from "../../auth/policy.js";
+import { ProjectArchivedError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { events } from "../schema.js";
+import { events, projects } from "../schema.js";
 import { holdEventOrder, settledEnd } from "./event-order.js";
 import { actors, type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -68,11 +69,47 @@ export interface EventRecord {
 }
 
 /**
+ * Refuses a change in a project that is archived (ADR-0193), in the transaction that makes it,
+ * which then makes nothing. Every change of a project tells the board, so this is where the
+ * rule holds whichever way the change came: a route, a plugin, another process. Two things pass:
+ * the archiving and the restoring themselves, and what the console does of its own accord with
+ * nobody acting, a run it ends unheard or a task it puts away by its days, which keeps the
+ * record true of a project nobody can report in.
+ */
+async function refuseInArchived(
+  tx: Transaction,
+  event: {
+    readonly projectId?: string | undefined;
+    readonly kind: EventKind;
+    readonly actor: Actor | undefined;
+    readonly plugin?: string | undefined;
+    readonly data: RestEventData;
+  },
+): Promise<void> {
+  if (
+    event.projectId === undefined ||
+    (event.kind === "project.updated" && event.data.archived !== undefined) ||
+    (event.actor === undefined && event.plugin === undefined)
+  ) {
+    return;
+  }
+  const [project] = await tx
+    .select({ archivedAt: projects.archivedAt })
+    .from(projects)
+    .where(eq(projects.id, event.projectId))
+    .limit(1);
+  if (project !== undefined && project.archivedAt !== null) {
+    throw new ProjectArchivedError();
+  }
+}
+
+/**
  * Appends an event, inside the transaction that makes the change, so that nothing is recorded
  * that did not happen and nothing happens unrecorded; and nudges whoever listens, which the
  * database delivers when the transaction commits and not before. The one place an event of the
  * console is inserted: it holds the feed's order (ADR-0125) from before the event is numbered to
- * the end of the transaction, so that no reader by number passes over it.
+ * the end of the transaction, so that no reader by number passes over it. A change in a project
+ * that is archived is refused here, before the order is held (ADR-0193).
  */
 export async function recordEvent(
   tx: Transaction,
@@ -94,6 +131,7 @@ export async function recordEvent(
     readonly now: Date;
   },
 ): Promise<number> {
+  await refuseInArchived(tx, event);
   await holdEventOrder(tx, "console");
   const [row] = await tx
     .insert(events)

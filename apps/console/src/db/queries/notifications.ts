@@ -2,7 +2,13 @@ import type { ChosenNotifications, NotificationKind, TaskFollowState } from "@sk
 import type { PluginHookTold } from "@skillcdn/console/plugin";
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { decisionReachableBy, mayWorkIn, projectVisibleTo, supervises } from "../../auth/policy.js";
+import {
+  decisionReachableBy,
+  mayWorkIn,
+  ofProjectInUse,
+  projectVisibleTo,
+  supervises,
+} from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { decisions, notifications, people, projects, taskFollows } from "../schema.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
@@ -191,12 +197,16 @@ function stillSeenBy(person: PersonRecord) {
     else false end)`;
 }
 
-/** The notifications of one member that they may still read. */
+/**
+ * The notifications of one member that they may still read, those of an archived project left
+ * out (ADR-0193): they are of work nobody does now, and are theirs again once it is restored.
+ */
 const of = (person: PersonRecord) =>
   and(
     eq(notifications.personId, person.id),
     eq(notifications.workspaceId, person.workspaceId),
     stillSeenBy(person),
+    ofProjectInUse(notifications.projectId),
   );
 
 /**

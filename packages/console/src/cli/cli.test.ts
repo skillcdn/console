@@ -6162,6 +6162,80 @@ describe("configuring, as the person", () => {
     expect(calls).toHaveLength(sent);
   });
 
+  it("archives a project and restores it by its key, lists the archived, and says of one that it is read and not written in (ADR-0193)", async () => {
+    const ARCHIVED = { ...OPS, archivedAt: WHEN };
+    const { fetch, calls } = fakeConsole({
+      "POST /api/v1/projects/ops/archive": { body: ARCHIVED },
+      "POST /api/v1/projects/ops/restore": { body: { ...OPS, archivedAt: null } },
+      "GET /api/v1/projects/ops": { body: ARCHIVED },
+      // A console older than the archive ignores the question and answers every project,
+      // none of which says it is archived: those are no archived ones.
+      "GET /api/v1/projects?archived=true": { body: { items: [ARCHIVED, PROJECT] } },
+      "GET /api/v1/me": { body: ME },
+      "POST /api/v1/projects/ops/tasks": {
+        status: 409,
+        body: { error: { code: "project.archived", message: "The project is archived." } },
+      },
+    });
+    const put = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["project", "archive", "ops"], put.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)).toMatchObject({ key: "POST /api/v1/projects/ops/archive" });
+    expect(calls.at(-1)?.body).toBeUndefined();
+    expect(put.out()).toBe(
+      "Archived: Operations (ops). It is out of the listings and nothing is written in it; its record is read as before, by its key. To bring it back: console project restore ops\n",
+    );
+    const back = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["project", "restore", "ops"], back.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)).toMatchObject({ key: "POST /api/v1/projects/ops/restore" });
+    expect(back.out()).toBe(
+      "Restored: Operations (ops). It is in the listings and worked in again, as it was left.\n",
+    );
+    // One archived says so wherever it is read, with the line that brings it back.
+    const one = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["project", "ops"], one.io)).toBe(EXIT.ok);
+    expect(one.out()).toContain("\narchived: ");
+    expect(one.out()).toContain(
+      "nothing is written in it until an administrator restores it: console project restore ops",
+    );
+    const listed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["projects", "--archived"], listed.io)).toBe(EXIT.ok);
+    expect(listed.out()).toMatch(/^ops {2}Operations {2}\(owner; archived [^)]+\)\n$/);
+    const here = { ...SIGNED_IN, CONSOLE_PROJECT: "ops" };
+    const who = harness({ fetch, env: here });
+    expect(await runCli(["whoami"], who.io)).toBe(EXIT.ok);
+    expect(who.out()).toContain(
+      "project ops (Operations), named by CONSOLE_PROJECT, which is archived: it is read, and nothing is written in it until an administrator restores it (console project restore ops)",
+    );
+    const asJson = harness({ fetch, env: here });
+    expect(await runCli(["whoami", "--json"], asJson.io)).toBe(EXIT.ok);
+    expect(JSON.parse(asJson.out())).toMatchObject({ project: "ops", projectArchived: true });
+    const used = harness({ fetch, env: SIGNED_IN, directory: memoryDirectory().store });
+    expect(await runCli(["use", "ops"], used.io)).toBe(EXIT.ok);
+    expect(
+      used
+        .out()
+        .startsWith(
+          "The project is archived: it is read from here, and nothing is written in it until an administrator restores it: console project restore ops\n",
+        ),
+    ).toBe(true);
+    // A write there is refused, and the answer says what brings the project back.
+    const refused = harness({ fetch, env: here });
+    expect(await runCli(["task", "new", "A task"], refused.io)).not.toBe(EXIT.ok);
+    expect(refused.err()).toContain("project.archived: The project is archived.");
+    expect(refused.err()).toContain(
+      "An administrator brings it back first: console project restore <key>",
+    );
+    for (const args of [
+      ["project", "archive"],
+      ["project", "restore"],
+      ["project", "archive", "ops", "web"],
+    ]) {
+      const wrong = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, wrong.io), args.join(" ")).toBe(EXIT.usage);
+      expect(wrong.err(), args.join(" ")).toContain(`console project ${args[1]} <key>`);
+    }
+  });
+
   it("shows the workspace's settings, and changes who sees whom for an administrator", async () => {
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/me": {

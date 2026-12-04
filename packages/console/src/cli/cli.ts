@@ -1665,9 +1665,14 @@ const whoami: Command = async (args, io) => {
   const named = session.projectNamed();
   const key = named?.key;
   let projectName: string | undefined;
+  // An archived project is still the directory's (ADR-0193): read, and written in by nobody,
+  // which is said here, before the first command that would write.
+  let projectArchived = false;
   if (named !== undefined) {
     try {
-      projectName = (await session.client.project(named.key).get()).name;
+      const found = await session.client.project(named.key).get();
+      projectName = found.name;
+      projectArchived = found.archivedAt !== undefined && found.archivedAt !== null;
     } catch (error) {
       if (!(error instanceof ApiError && error.code === "project.not_found")) {
         throw error;
@@ -1680,7 +1685,7 @@ const whoami: Command = async (args, io) => {
       ? "; no project named here"
       : projectName === undefined
         ? `; project ${named.key}, named by ${sourceWords(named.source)}, which this console does not have or does not show you`
-        : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}`;
+        : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (console project restore ${named.key})` : ""}`;
   const command = parseVersion(io.version);
   const server = parseVersion(me.console?.version);
   const verdict =
@@ -1704,6 +1709,7 @@ const whoami: Command = async (args, io) => {
       console: me.console ?? null,
       project: key ?? null,
       projectName: projectName ?? null,
+      projectArchived,
       projectSource: named?.source ?? null,
       command: { version: io.version ?? null, install: io.install ?? null },
     },
@@ -1739,8 +1745,18 @@ const whoami: Command = async (args, io) => {
 };
 
 const projects: Command = async (args, io) => {
-  const { values } = parse(args, {}, false);
+  const { values } = parse(args, { archived: { type: "boolean" } }, false);
   const session = await open(io, values);
+  // The archived ones are a listing of their own (ADR-0193): read, and worked in by nobody.
+  if (on(values, "archived")) {
+    const archived = await session.client.archivedProjects();
+    answer(io, session, archived, () =>
+      archived.items.length === 0
+        ? "No archived projects you may see."
+        : archived.items.map(formatProjectLine).join("\n"),
+    );
+    return EXIT.ok;
+  }
   const found = await session.client.projects();
   // In none: an administrator makes one, and anyone else is listed in one by an administrator.
   // Asked only then, so that a listing costs no request more.
@@ -1778,6 +1794,12 @@ const use: Command = async (args, io) => {
   const bound = ` at ${session.url}${pinAccount ? ` as ${session.account}` : ""}`;
   answer(io, session, project, () =>
     [
+      // The directory may name an archived project (ADR-0193), whose record is read from here.
+      ...(project.archivedAt === undefined || project.archivedAt === null
+        ? []
+        : [
+            `The project is archived: it is read from here, and nothing is written in it until an administrator restores it: console project restore ${project.key}`,
+          ]),
       `Working in ${project.name} (${project.key})${bound} from this directory on: kept in ${kept}, which names the project and the console, never a token, and is meant to be committed in a private repository and left out of a public one. What its people ask of agents: console rules.`,
       // Nothing sends an agent to the console until the checkout says so; the sentence is the
       // skill's (references/the-sentence.md), printed here as `skillcdn use` prints its own.
@@ -8319,9 +8341,32 @@ const projectIcon: Command = async (args, io) => {
   return EXIT.ok;
 };
 
+/** Archives a project, or restores it (ADR-0193): an administrator's, by the project's key. */
+const archiveProject =
+  (archived: boolean): Command =>
+  async (args, io) => {
+    const { values, positionals } = parse(args, {});
+    const key = theOne(
+      positionals,
+      `Say which project: console project ${archived ? "archive" : "restore"} <key>`,
+    );
+    const session = await open(io, values);
+    const project = session.client.project(key);
+    const changed = archived ? await project.archive() : await project.restore();
+    answer(io, session, changed, () =>
+      archived
+        ? `Archived: ${changed.name} (${changed.key}). It is out of the listings and nothing is written in it; its record is read as before, by its key. To bring it back: console project restore ${changed.key}`
+        : `Restored: ${changed.name} (${changed.key}). It is in the listings and worked in again, as it was left.`,
+    );
+    return EXIT.ok;
+  };
+
 const project: Command = async (args, io) => {
   if (args[0] === "new") {
     return newProject(args.slice(1), io);
+  }
+  if (args[0] === "archive" || args[0] === "restore") {
+    return archiveProject(args[0] === "archive")(args.slice(1), io);
   }
   if (args[0] === "edit") {
     return editProject(args.slice(1), io);
@@ -8335,7 +8380,7 @@ const project: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
   const key = theOne(
     positionals,
-    "Say which project: console project <key>; or console project new, edit, icon or pack-token",
+    "Say which project: console project <key>; or console project new, edit, icon, pack-token, archive or restore",
   );
   const session = await open(io, values);
   const found = await session.client.project(key).get();
@@ -8732,6 +8777,8 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "The page has moved on since the version you started from. Read it again, and write from there.\n";
     case "document.archived":
       return "The page is archived. console doc restore <path> brings it back first.\n";
+    case "project.archived":
+      return "Its record is read as before. An administrator brings it back first: console project restore <key>\n";
     case "task.invalid_category":
       return "No category has that key. console categories lists them.\n";
     case "task.invalid_goal":

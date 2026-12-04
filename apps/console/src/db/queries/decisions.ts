@@ -876,6 +876,8 @@ export async function findDecisionReachable(
       >;
       /** Whether the person may answer it: anyone who may work in the project, or whom it reaches past the project. */
       readonly mayAnswer: boolean;
+      /** Whether its project is archived (ADR-0193): it is read, and answered by nobody. */
+      readonly archived: boolean;
     }
   | undefined
 > {
@@ -906,6 +908,7 @@ export async function findDecisionReachable(
       glyph: projects.glyph,
       iconSha256: projects.iconSha256,
       iconContentType: projects.iconContentType,
+      archivedAt: projects.archivedAt,
       member: sql<boolean>`${person.role === "admin" ? sql`true` : memberOfProject(person.id)}`,
       answerable: sql<boolean>`${decisionAnswerableBy(person)}`,
     })
@@ -927,7 +930,8 @@ export async function findDecisionReachable(
       glyph: reach.glyph ?? undefined,
       icon: projectIconOf(reach),
     },
-    mayAnswer: reach.member === true || reach.answerable === true,
+    mayAnswer: reach.archivedAt === null && (reach.member === true || reach.answerable === true),
+    archived: reach.archivedAt !== null,
   };
 }
 

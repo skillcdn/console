@@ -63,6 +63,7 @@ The API is the board as its members see it: the people, the projects, and in eac
 | 404 | `connect.not_found` | No agent asks to connect under this code or secret: it was never asked, it expired, the person said no, or the token was handed over already. |
 | 404 | `not_found` | Nothing at this path. |
 | 409 | `project.key_taken` | A project of the workspace has that key already. |
+| 409 | `project.archived` | The project is archived ([ADR-0193](../adr/0193-a-project-is-archived-never-deleted-read-as-before-and-written-in-by-nobody.md)): it is read as before, and nothing is written in it until an administrator restores it. Answered by every route that changes something of a project, whoever asks, and by an answer to a decision of it. |
 | 409 | `member.exists` | The person is listed in the project already. |
 | 409 | `member.open_project` | The project is open to the workspace, so everyone of it is a member already; only an owner is listed there ([ADR-0035](../adr/0035-who-may-see-whom-is-decided-by-one-policy-and-the-workspace-keeps-its-settings.md)). |
 | 409 | `category.key_taken`, `category.in_use`, `category.too_many` | A category of the workspace has that key already; tasks or goals are sorted into the category, so it stays until they are moved; the workspace has as many categories as one may (`MAX_CATEGORIES`). |
@@ -124,6 +125,8 @@ For an administrator, signed in or through their agent's token. `POST` takes `{ 
 ### `GET /api/v1/projects`
 
 `{ "items": [project, ...] }`: the projects the asker may see, by name. A project carries its `key` (what paths and the command say; lowercase letters, digits and hyphens; immutable), `name`, `description`, `visibility` (`workspace`: everyone of the workspace is a member; `private`: only those listed), `skillsAddress` (canonical, or `null` for the organization's), `packToken` (`{ setAt }` while the project holds a token for a private pack, never the token itself, or `null`, [ADR-0028](../adr/0028-the-console-reads-a-projects-pack-through-the-deployments-rest-api-with-a-pack-token-for-a-private-one.md)), its mark, `color` (one of `COLOR_NAMES`, or `null`) and `symbol` (up to `MAX_PROJECT_SYMBOL_LENGTH` characters with no whitespace, or `null`; where either is `null` the pages choose one from the key and the name, `projectColorOf` and `projectSymbolOf`, so that projects are told apart either way), `glyph` (the name of an icon of the console's pack, shown on the colour in the symbol's place, or `null`; left out by a console older than it, and a name the reader's pack lacks is read as none: `projectGlyphOf`; [ADR-0142](../adr/0142-the-console-has-one-icon-pack-drawn-on-one-grid-and-used-by-name.md)), `icon` (the project's own image for its mark, shown in place of the symbol and of the icon: its `sha256` and its `contentType`, one of `PROJECT_ICON_TYPES`; or `null`), `role` (what the asker is in it: `owner`, who configures it, or `member`, who works in it), `openDecisions` (the decisions waiting in it) and `openRuns` (the runs open in it: begun and not ended, which says nothing of whether an agent is still at them, [ADR-0020](../adr/0020-the-console-does-not-claim-an-agent-is-at-work-a-run-says-when-it-was-last-heard-from-and-a-new-run-takes-over.md)), `createdAt` and `updatedAt`. A workspace administrator sees every project, as its owner; a member sees those open to the workspace, as a member, and those they are listed in, as what they are listed.
+
+Those in use. With `?archived=true`, the archived ones the asker may see, alone ([ADR-0193](../adr/0193-a-project-is-archived-never-deleted-read-as-before-and-written-in-by-nobody.md)); anything but `true` or `false` there is `request.invalid`. A project carries `archivedAt`, when it was archived, or `null` while it is in use; answered from 0.6.5 and read as optional, so that a console older than the archive, which ignores the question and answers every project, names none archived.
 
 ### `POST /api/v1/projects`
 
@@ -252,6 +255,20 @@ Everything below is under `/api/v1/projects/<key>`, for whoever may see the proj
 ### `GET /api/v1/projects/<key>` and `PATCH /api/v1/projects/<key>`
 
 The project, as the asker sees it. A patch, for an owner, signed in or with a token, takes any of `name`, `description`, `visibility`, `skillsAddress` (`null` for the organization's), `color`, `symbol` and `glyph` (`null` for none), and writes a `project.updated` event naming the `fields`; what is already so writes nothing. The key does not change.
+
+### `POST /api/v1/projects/<key>/archive` and `POST /api/v1/projects/<key>/restore`
+
+Archive a project nobody uses, and restore it ([ADR-0193](../adr/0193-a-project-is-archived-never-deleted-read-as-before-and-written-in-by-nobody.md)): nothing is deleted. For an administrator, a person or an agent account, signed in or through their agent with their token; anyone else is refused with `auth.forbidden`, an owner of the project among them, since which projects a workspace has is an administrator's to shape ([ADR-0045](../adr/0045-a-project-is-made-by-an-administrator.md)). Each answers the project, with `archivedAt`, and writes a `project.updated` event in the project's own feed whose `fields` are `archived` and whose `archived` says which of the two it was; what stands so already is answered as it is and writes nothing.
+
+An archived project:
+
+- **is out of what is read across projects**: `GET /api/v1/projects`, which lists it under `archived=true` alone; `GET /api/v1/work` and `GET /api/v1/people/<id>/work`; `GET /api/v1/decisions` and the count of those waiting in `GET /api/v1/me`; `GET /api/v1/notifications`, whose list and count leave its notifications out until it is restored; the projects a member's notification settings name; a briefing of an agent account; and what a plugin lists as the projects.
+- **tells nobody of anything**: what happened in it makes no notification and wakes no agent account, what was written a moment before it was archived included.
+- **is read as before by whoever could see it**, by its key: the project itself, its tasks, decisions, documents, goals, runs, members, files, rules and feed, and a decision of it by its id. Archiving opens it to nobody.
+- **takes no change**: every route under `/api/v1/projects/<key>` that changes something answers `409` `project.archived`, for an owner and an administrator as for anyone, and so does `POST /api/v1/decisions/<id>/answer` for a decision of it. The board refuses the same where it is told of a change, so a write that comes another way, a plugin's among them, is refused too. The one change it takes is its restoring. What the console does of its own accord, with nobody acting, goes on: a run it does not hear from is ended ([ADR-0041](../adr/0041-a-run-not-heard-from-for-twelve-hours-is-ended-by-the-console.md)), and a task done or dropped is put away by its days ([ADR-0029](../adr/0029-a-task-done-or-dropped-is-put-away-out-of-the-board-and-open-by-its-number.md)).
+- **keeps its key**, which no other project and no team is given (`project.key_taken`, `team.key_taken`), and counts among the projects a workspace may hold.
+
+Restored, it is as it was left.
 
 ### `GET /api/v1/projects/<key>/glance`
 

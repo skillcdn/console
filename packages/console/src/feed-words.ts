@@ -129,6 +129,12 @@ function sentenceOf(event: RestEvent, words: Messages): string {
     case "project.created":
       return feed.event.projectCreated(project);
     case "project.updated":
+      // Archiving and restoring are told as what they are (ADR-0193), not as a field changed.
+      if (data.archived !== undefined) {
+        return data.archived
+          ? feed.event.projectArchived(project)
+          : feed.event.projectRestored(project);
+      }
       return feed.event.projectUpdated(fields, project);
     case "project.member_added":
       return feed.event.memberAdded(login, project, role(data.role));

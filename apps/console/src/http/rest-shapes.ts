@@ -218,6 +218,7 @@ export function restProject(project: ProjectView): RestProject {
     role: project.role,
     openDecisions: project.openDecisions,
     openRuns: project.openRuns,
+    archivedAt: project.archivedAt?.toISOString() ?? null,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };

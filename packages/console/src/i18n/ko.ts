@@ -243,6 +243,7 @@ export const ko: Messages = {
     "plugin.timeout": "플러그인의 응답이 너무 늦습니다.",
     "plugin.too_many": "플러그인이 한도에 도달했습니다.",
     "plugin.unavailable": "지금은 플러그인을 쓸 수 없습니다.",
+    "project.archived": "보관된 프로젝트라 쓸 수 없습니다.",
     "project.invalid_address": "팩 주소가 아닙니다.",
     "project.invalid_icon": "프로젝트 이미지로 쓸 수 없는 파일입니다.",
     "project.key_taken": "같은 키의 프로젝트나 팀이 이미 있습니다.",
@@ -623,6 +624,11 @@ export const ko: Messages = {
       packTokenSet: "설정됨",
       packTokenEdit: "바꾸기",
       packTokenAdd: "등록",
+      archive: "보관",
+      restore: "복원",
+      archived: "보관됨",
+      archivedNotice: "이 프로젝트는 보관됐습니다. 목록에서 빠지고, 쓸 수 없습니다.",
+      archivedProjects: "보관된 프로젝트",
     },
   },
 
@@ -1319,6 +1325,7 @@ export const ko: Messages = {
       timeZone: "타임존",
       language: "기본 언어",
       packToken: "SkillCDN 토큰",
+      archived: "보관 여부",
     },
     personField: {
       title: "직함",
@@ -1365,6 +1372,8 @@ export const ko: Messages = {
       teamMemberRemoved: (login, team) => `${asObject(login)} 팀 ${team}에서 뺐습니다`,
       projectCreated: (project) => `프로젝트 ${asObject(project)} 만들었습니다`,
       projectUpdated: (fields, project) => `프로젝트 ${project}의 ${asObject(fields)} 바꿨습니다`,
+      projectArchived: (project) => `프로젝트 ${asObject(project)} 보관했습니다`,
+      projectRestored: (project) => `프로젝트 ${asObject(project)} 복원했습니다`,
       memberAdded: (login, project, role) =>
         `${asObject(login)} ${project}에 ${asWay(role)} 추가했습니다`,
       memberChanged: (login, role, project) =>

@@ -1,10 +1,12 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import type { PersonRecord } from "../db/queries/people.js";
+import { decisions, notifications } from "../db/schema.js";
 import {
   type AccessSettings,
   aboveInLine,
   administers,
+  archivesProjects,
   asActedFor,
   configuresPlugins,
   configuresWorkspace,
@@ -19,11 +21,13 @@ import {
   mayWorkIn,
   memberOfProject,
   namesManagerOf,
+  ofProjectInUse,
   packNoteReadableBy,
   peopleNarrowedFor,
   personFindableBy,
   personVisibleTo,
   pluginEventReadableBy,
+  projectInUse,
   projectVisibleTo,
   readsListings,
   readsWorkspaceEvents,
@@ -201,6 +205,7 @@ describe("the policy", () => {
         }
       }
       expect(administers(agent)).toBe(administers(one));
+      expect(archivesProjects(agent)).toBe(archivesProjects(one));
       expect(configuresWorkspace(agent)).toBe(configuresWorkspace(one));
       expect(configuresPlugins(agent)).toBe(configuresPlugins(one));
       // Whom a plugin acts for is a member, an agent account that administers as a person who does.
@@ -373,9 +378,15 @@ describe("the policy", () => {
     const raised = render(decisionRaisedBy(member));
     expect(raised.sql).toContain(`"decisions"."raised_by_id" = $1::uuid`);
     expect(raised.sql).toContain(`"projects"."visibility" = 'workspace'`);
-    // An administrator may work in every project: theirs wherever it is.
-    expect(render(decisionWaitsFor(admin)).sql).toBe(render(decisionAddressedTo(admin.id)).sql);
-    expect(render(decisionRaisedBy(admin)).sql).toBe(`"decisions"."raised_by_id" = $1::uuid`);
+    // An administrator may work in every project: theirs wherever it is, in a project in use
+    // (ADR-0193), which is the one thing asked of theirs.
+    const inUse = render(ofProjectInUse(decisions.projectId)).sql;
+    expect(render(decisionWaitsFor(admin)).sql).toBe(
+      `(${render(decisionAddressedTo(admin.id)).sql} and ${inUse})`,
+    );
+    expect(render(decisionRaisedBy(admin)).sql).toBe(
+      `("decisions"."raised_by_id" = $1::uuid and ${inUse})`,
+    );
   });
 
   it("holds whom a plugin acts for to a member's standing, and what it answers for them to their plate (ADR-0072)", () => {
@@ -398,5 +409,47 @@ describe("the policy", () => {
     expect(rendered.sql).toContain(`"people"."role" = 'admin'`);
     expect(rendered.sql).toContain(render(memberOfProject("person-1")).sql.replace("$1", "$3"));
     expect(rendered.params).toEqual(["person-1", "project-1", "person-1", "person-1"]);
+    // And nobody in a project that is archived (ADR-0193), an administrator among them: the
+    // condition stands beside who they are, not under it.
+    expect(rendered.sql).toContain(
+      `"projects"."id" = $2 and "projects"."archived_at" is null and (`,
+    );
+  });
+
+  it("tells a project in use from an archived one, and has an administrator alone archive one (ADR-0193)", () => {
+    expect(render(projectInUse()).sql).toBe(`"projects"."archived_at" is null`);
+    // A row of another table is of a project in use where its project is not archived, and
+    // where it names no project at all.
+    expect(render(ofProjectInUse(notifications.projectId)).sql).toBe(
+      `not exists (select 1 from "projects" where "projects"."id" = "notifications"."project_id" and "projects"."archived_at" is not null)`,
+    );
+    // No decision of an archived project is on a plate, an administrator's neither.
+    for (const who of [admin, member]) {
+      for (const rule of [
+        decisionWaitsFor(who),
+        decisionRaisedBy(who),
+        decisionOnPlateOf(who.id),
+      ]) {
+        expect(render(rule).sql).toContain(`"projects"."archived_at" is not null`);
+      }
+    }
+    // Reading one where it is asks nothing of the kind: its record stays.
+    expect(render(decisionReachableBy(member)).sql).not.toContain("archived_at");
+    // Seeing a project says nothing of its being in use: an archived one is seen as before.
+    expect(render(projectVisibleTo(member)).sql).not.toContain("archived_at");
+    expect(render(projectVisibleTo(admin)).sql).toBe("true");
+    const table: [PersonRecord, boolean][] = [
+      [admin, true],
+      [member, false],
+      // By the role alone, a person's or an agent account's (ADR-0180).
+      [{ ...admin, kind: "agent", handle: "mira" }, true],
+      [{ ...member, kind: "agent", handle: "mira" }, false],
+      // An owner of the project is a member of the workspace here: what they are in a project
+      // gives them nothing of this.
+      [{ ...member, id: "id-owner" }, false],
+    ];
+    for (const [who, may] of table) {
+      expect(archivesProjects(who), `${who.kind} ${who.role}`).toBe(may);
+    }
   });
 });
