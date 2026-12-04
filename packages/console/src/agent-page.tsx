@@ -26,6 +26,7 @@ import {
   AgentSecretOfferForm,
   AgentSecretOfferList,
   AgentSessionList,
+  AgentSessionsMore,
   AgentStateBadge,
   AgentUsage,
   atWorkOf,
@@ -613,6 +614,8 @@ function AgentSessions(props: {
   const { client, handle, session } = props;
   const [older, setOlder] = useState<readonly RestAgentSession[]>([]);
   const [more, setMore] = useState<boolean | undefined>(undefined);
+  /** Whether the last read of the sessions before those shown failed. */
+  const [unread, setUnread] = useState(false);
   const read = useCallback(
     async (signal: AbortSignal) =>
       session === undefined
@@ -658,13 +661,15 @@ function AgentSessions(props: {
   const hasMore = more ?? found.value.list?.more ?? false;
   const earlier = () => {
     const before = all.at(-1)?.startedAt;
+    setUnread(false);
     void client
       .agentSessions(handle, { before })
       .then((page) => {
         setOlder((current) => [...current, ...page.items]);
         setMore(page.more);
       })
-      .catch(() => setMore(false));
+      // A read that failed is said and ends nothing: the sessions before are there to ask for again.
+      .catch(() => setUnread(true));
   };
   return (
     <>
@@ -673,11 +678,7 @@ function AgentSessions(props: {
       ) : (
         <div className="sc-panel sc-agent-session-panel">
           <AgentSessionList sessions={all} href={(one) => agentHref(handle, "sessions", one.id)} />
-          {hasMore && (
-            <Button variant="ghost" size="sm" onClick={earlier}>
-              {words.sessions.more}
-            </Button>
-          )}
+          <AgentSessionsMore more={hasMore} failed={unread} onMore={earlier} />
         </div>
       )}
     </>

@@ -37,6 +37,7 @@ import {
   AgentSecretOfferForm,
   AgentSecretOfferList,
   AgentSessionList,
+  AgentSessionsMore,
   AgentStateBadge,
   AgentUsage,
   afterRecorded,
@@ -4235,6 +4236,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(facts).toContain("8 of 10 delivered");
     expect(renderToStaticMarkup(<AgentRunnerFacts runner={null} />)).toContain(
       "No runner has been heard from.",
+    );
+  });
+
+  it("keeps the way to its earlier sessions where a read of them failed, and says so", () => {
+    const way =
+      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Earlier sessions</button>';
+    const more = renderToStaticMarkup(<AgentSessionsMore more onMore={() => undefined} />);
+    expect(more).toBe(way);
+    // A read that failed is said under the way, which stays: a failure is not the first session.
+    expect(renderToStaticMarkup(<AgentSessionsMore more failed onMore={() => undefined} />)).toBe(
+      `${way}<p class="sc-field-hint" role="alert">The earlier sessions could not be read.</p>`,
+    );
+    // Nothing where there is none before, and nothing failed.
+    expect(renderToStaticMarkup(<AgentSessionsMore more={false} onMore={() => undefined} />)).toBe(
+      "",
     );
   });
 

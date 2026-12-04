@@ -677,6 +677,13 @@ export const ko: Messages = {
       title: "그런 작업이 없습니다",
       body: "다른 프로젝트의 것이거나, 링크가 잘못됐습니다.",
     },
+    notRead: (parts) => `이 작업의 일부를 불러오지 못했습니다: ${parts.join(", ")}.`,
+    parts: {
+      follow: "알림 설정",
+      parent: "상위 작업",
+      comments: "논의",
+      history: "일어난 일",
+    },
     partOf: "상위 작업:",
     owner: "담당자",
     writtenThrough: "작성한 에이전트",
@@ -1265,6 +1272,7 @@ export const ko: Messages = {
   rules: {
     title: "규칙",
     loading: "규칙을 불러오는 중",
+    couldNotLoad: "규칙을 불러오지 못했습니다.",
     console: "콘솔의 규칙은 항상 적용됩니다. 콘솔 버전과 함께 바뀝니다.",
     added: "조직이 더하는 규칙",
     nothingAdded: "아직 조직이 더한 규칙이 없습니다.",
@@ -1455,6 +1463,7 @@ export const ko: Messages = {
   archive: {
     title: "보관함",
     loading: "보관함을 불러오는 중",
+    couldNotLoad: "보관된 작업을 불러오지 못했습니다.",
     empty: {
       title: "보관된 작업이 없습니다",
       body: "작업은 작업 페이지나 카드 메뉴에서, 목표를 닫을 때 함께, 또는 완료·폐기된 뒤 일정 기간이 지나면 콘솔이 보관합니다.",
@@ -2013,6 +2022,7 @@ export const ko: Messages = {
     agents: "에이전트",
     agentsOf: (name) => `${name}의 에이전트`,
     loadingAgents: "에이전트를 불러오는 중",
+    couldNotLoadAgents: "에이전트를 불러오지 못했습니다.",
     noAgent: "연결된 에이전트가 없습니다",
     onlyAdmin: {
       title: "다른 사람의 에이전트는 관리자만 볼 수 있습니다",
@@ -2347,6 +2357,7 @@ export const ko: Messages = {
         resumed: "이전 대화를 이어 감",
         events: (count: number) => `이벤트 ${count}개`,
         more: "이전 세션",
+        couldNotLoadMore: "이전 세션을 불러오지 못했습니다.",
         back: "모든 세션",
         ends: {
           stopped: "멈춤",

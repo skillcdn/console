@@ -19,9 +19,11 @@ import {
   languageToKeep,
   onlyOnOwnPages,
   ProjectPages,
+  ReadPart,
+  TaskPartsUnread,
 } from "./console.js";
 import type { ConsoleActions, ConsoleData } from "./data.js";
-import { ENGLISH, KOREAN } from "./i18n/index.js";
+import { ENGLISH, KOREAN, LanguageContext } from "./i18n/index.js";
 import {
   agentHref,
   agentsHref,
@@ -1014,6 +1016,54 @@ describe("the pages of an archived project (ADR-0193)", () => {
     expect(read).toContain(`href="${taskHref("web", task.number)}"`);
     expect(read).toContain("Ship the release");
     expect(read).not.toContain("<button");
+  });
+});
+
+describe("what a page reads by itself", () => {
+  const part = (value: string | undefined, problem: string | undefined): string =>
+    renderToStaticMarkup(
+      <ReadPart value={value} problem={problem} loading="Loading the rules">
+        {(read) => <p>{read}</p>}
+      </ReadPart>,
+    );
+  const failed = "The rules could not be read.";
+
+  it("is said to be read while it is, and shown once it was", () => {
+    const waiting = part(undefined, undefined);
+    expect(waiting).toContain('class="sc-spinner"');
+    expect(waiting).toContain("Loading the rules");
+    expect(part("the rules", undefined)).toBe("<p>the rules</p>");
+  });
+
+  it("is said not to be read where the read failed, never left as a wait without end", () => {
+    const unread = part(undefined, failed);
+    expect(unread).toContain('role="alert"');
+    expect(unread).toContain(failed);
+    expect(unread).not.toContain("sc-spinner");
+    // A later read that failed is said over what was read before, which stays.
+    const stale = part("the rules", failed);
+    expect(stale).toContain(failed);
+    expect(stale).toContain("<p>the rules</p>");
+  });
+
+  it("names the parts of a task's page that could not be read, in the order of the page", () => {
+    const unread = (parts: Parameters<typeof TaskPartsUnread>[0]["unread"]): string =>
+      renderToStaticMarkup(<TaskPartsUnread unread={parts} />);
+    // Every part read: nothing over the task.
+    expect(unread({})).toBe("");
+    expect(unread({ comments: false, history: false })).toBe("");
+    const some = unread({ history: true, comments: true, parent: false });
+    expect(some).toContain('role="alert"');
+    expect(some).toContain("Some of this task could not be read: the discussion, what happened.");
+    expect(unread({ follow: true, parent: true, comments: true, history: true })).toContain(
+      "Some of this task could not be read: its notifications, the task it is part of, the discussion, what happened.",
+    );
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <TaskPartsUnread unread={{ comments: true, history: true }} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("이 작업의 일부를 불러오지 못했습니다: 논의, 일어난 일.");
   });
 });
 

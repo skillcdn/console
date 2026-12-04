@@ -741,6 +741,15 @@ export const en = {
       title: "No such task",
       body: "It may belong to another project, or the link is wrong.",
     },
+    /** Over a task whose page read some of what it shows apart from the task, and could not: the parts, named. */
+    notRead: (parts: readonly string[]) =>
+      `Some of this task could not be read: ${parts.join(", ")}.`,
+    parts: {
+      follow: "its notifications",
+      parent: "the task it is part of",
+      comments: "the discussion",
+      history: "what happened",
+    },
     partOf: "Part of",
     owner: "Owner",
     writtenThrough: "Written through",
@@ -1347,6 +1356,7 @@ export const en = {
   rules: {
     title: "Rules",
     loading: "Loading the rules",
+    couldNotLoad: "The rules could not be read.",
     console: "The console's rules always hold here. They change with the console's version.",
     added: "What this organization adds",
     nothingAdded: "This organization adds nothing to them yet.",
@@ -1541,6 +1551,7 @@ export const en = {
   archive: {
     title: "Archived tasks",
     loading: "Loading the archive",
+    couldNotLoad: "The archived tasks could not be read.",
     empty: {
       title: "Nothing is put away",
       body: "A task is put away from its page or its card, with its goal once the goal is closed, or by the console a while after it was done or dropped.",
@@ -2112,6 +2123,7 @@ export const en = {
     agents: "Agents",
     agentsOf: (name: string) => `Agents of ${name}`,
     loadingAgents: "Loading the agents",
+    couldNotLoadAgents: "The agents could not be read.",
     noAgent: "No agent is connected",
     onlyAdmin: {
       title: "Only an administrator sees another person's agents",
@@ -2475,6 +2487,7 @@ export const en = {
         resumed: "goes on with the conversation before",
         events: (count: number) => (count === 1 ? "1 event" : `${count} events`),
         more: "Earlier sessions",
+        couldNotLoadMore: "The earlier sessions could not be read.",
         back: "All sessions",
         ends: {
           stopped: "stopped",

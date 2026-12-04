@@ -847,6 +847,37 @@ export function ArchivedTaskRows(props: {
   );
 }
 
+/** A read that failed, kept for the page to say: what was caught, whatever it is. */
+interface Unread {
+  readonly failure: unknown;
+}
+
+/**
+ * What a page shows of something it reads by itself, beside what the console's data holds: that
+ * it is being read, what was read, and, where the last read failed, that it could not be read,
+ * over what was read before. A failure left unsaid reads as a wait without end, or as nothing
+ * there.
+ */
+export function ReadPart<T>(props: {
+  /** What was read; nothing until the first read answered. */
+  readonly value: T | undefined;
+  /** What went wrong with the last read, in the reader's words; nothing where it answered. */
+  readonly problem: string | undefined;
+  /** What is said while nothing was read yet. */
+  readonly loading: string;
+  readonly children: (value: T) => ReactNode;
+}) {
+  const { value, problem } = props;
+  return (
+    <>
+      {problem !== undefined && <Callout tone="danger">{problem}</Callout>}
+      {value === undefined
+        ? problem === undefined && <Spinner label={props.loading} />
+        : props.children(value)}
+    </>
+  );
+}
+
 /**
  * The archive of the board (ADR-0029): the tasks put away, newest first, a page at a time from
  * the server, each brought back from here by whoever may work in the project.
@@ -859,6 +890,8 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
   const [items, setItems] = useState<readonly RestTask[]>([]);
   const [more, setMore] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // A read that failed, the first page's or one for more: said, and gone with the next that answers.
+  const [unread, setUnread] = useState<Unread>();
   const { archivedTasks } = data.actions;
   const feedLength = data.events.length;
   // The first page, read again whenever the project's feed grows: something was put away or brought back.
@@ -871,9 +904,14 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
           setItems(page.items);
           setMore(page.more);
           setLoaded(true);
+          setUnread(undefined);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setUnread({ failure });
+        }
+      });
     return () => controller.abort();
   }, [archivedTasks, feedLength]);
   const onMore = () =>
@@ -881,8 +919,10 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
       .then((page) => {
         setItems((current) => [...current, ...page.items]);
         setMore(page.more);
+        setUnread(undefined);
       })
-      .catch(() => undefined);
+      // The way to more stays: a read that failed is not the archive's end.
+      .catch((failure: unknown) => setUnread({ failure }));
   const archive = words.archive;
   return (
     <>
@@ -891,34 +931,62 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
         <LinkButton href={projectHref(key)}>{words.nav.board}</LinkButton>
       </div>
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
-      {!loaded ? (
-        <Spinner label={archive.loading} />
-      ) : items.length === 0 ? (
-        <EmptyState title={archive.empty.title} body={archive.empty.body} />
-      ) : (
-        <>
-          <ArchivedTaskRows
-            project={project}
-            items={items}
-            busy={busy}
-            onRestore={(task) =>
-              void act(async () => {
-                await data.actions.restoreTask(task.id);
-                setItems((current) => current.filter((candidate) => candidate.id !== task.id));
-              })
-            }
-          />
-          {more && (
-            <div className="sc-show-more">
-              <Button variant="secondary" size="sm" onClick={onMore}>
-                {archive.more}
-              </Button>
-            </div>
-          )}
-        </>
-      )}
+      <ReadPart
+        value={loaded ? items : undefined}
+        problem={
+          unread === undefined ? undefined : errorWords(unread.failure, archive.couldNotLoad, words)
+        }
+        loading={archive.loading}
+      >
+        {(read) =>
+          read.length === 0 ? (
+            <EmptyState title={archive.empty.title} body={archive.empty.body} />
+          ) : (
+            <>
+              <ArchivedTaskRows
+                project={project}
+                items={read}
+                busy={busy}
+                onRestore={(task) =>
+                  void act(async () => {
+                    await data.actions.restoreTask(task.id);
+                    setItems((current) => current.filter((candidate) => candidate.id !== task.id));
+                  })
+                }
+              />
+              {more && (
+                <div className="sc-show-more">
+                  <Button variant="secondary" size="sm" onClick={onMore}>
+                    {archive.more}
+                  </Button>
+                </div>
+              )}
+            </>
+          )
+        }
+      </ReadPart>
     </>
   );
+}
+
+/** The parts of a task's page that are read beside the task, in the order the page has them. */
+const TASK_PARTS = ["follow", "parent", "comments", "history"] as const;
+type TaskPart = (typeof TASK_PARTS)[number];
+
+/**
+ * Over a task's page, which of the parts read beside the task could not be read. Left unsaid, a
+ * discussion that was not read reads as one nobody wrote in, and what happened as nothing.
+ * Nothing where every part was read.
+ */
+export function TaskPartsUnread(props: {
+  /** The parts whose last read failed. */
+  readonly unread: Readonly<Partial<Record<TaskPart, boolean>>>;
+}) {
+  const words = useWords().task;
+  const named = TASK_PARTS.filter((part) => props.unread[part] === true).map(
+    (part) => words.parts[part],
+  );
+  return named.length === 0 ? null : <Callout tone="danger">{words.notRead(named)}</Callout>;
 }
 
 function TaskPage(props: {
@@ -971,14 +1039,27 @@ function TaskPage(props: {
     (fetched !== undefined && (fetched.id === route.id || fetched.number === route.number)
       ? fetched
       : undefined);
-  // What the reader is told of this task (ADR-0157): read with it, and not offered where the
-  // console keeps none, an older one.
+  // The parts read beside the task whose last read failed, each by what was asked for: the
+  // task's id, or the id of the task it is part of. A failure is said of what it was read for
+  // alone, and is gone with the next read of the part that answers.
+  const [unread, setUnread] = useState<Readonly<Partial<Record<TaskPart, string>>>>({});
+  const settle = useCallback(
+    (part: TaskPart, failedFor: string | undefined) =>
+      setUnread((current) =>
+        current[part] === failedFor ? current : { ...current, [part]: failedFor },
+      ),
+    [],
+  );
+  // What the reader is told of this task (ADR-0157): read with it, and neither asked for nor
+  // offered where the console keeps none, an older one, so that what such a console does not
+  // have is never said to have failed.
   const { taskFollow, followTask } = data.actions;
   const [follow, setFollow] = useState<RestTaskFollow | undefined>(undefined);
   const followed = task?.id;
+  const tells = keepsNotifications(data);
   useEffect(() => {
     setFollow(undefined);
-    if (followed === undefined) {
+    if (followed === undefined || !tells) {
       return;
     }
     const controller = new AbortController();
@@ -986,11 +1067,16 @@ function TaskPage(props: {
       .then((found) => {
         if (!controller.signal.aborted) {
           setFollow(found);
+          settle("follow", undefined);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          settle("follow", followed);
+        }
+      });
     return () => controller.abort();
-  }, [followed, taskFollow]);
+  }, [followed, tells, taskFollow, settle]);
   // The task this one is part of: among the board's, or asked for by itself when it was put away.
   const parentId = task?.parentId ?? null;
   const parentOnBoard =
@@ -1007,11 +1093,16 @@ function TaskPage(props: {
       .then((found) => {
         if (!controller.signal.aborted) {
           setParentFetched(found);
+          settle("parent", undefined);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          settle("parent", parentWanted);
+        }
+      });
     return () => controller.abort();
-  }, [parentWanted, fetchTask]);
+  }, [parentWanted, fetchTask, settle]);
   const parent = parentOnBoard ?? (parentFetched?.id === parentId ? parentFetched : undefined);
   const [history, setHistory] = useState<readonly RestEvent[] | undefined>(undefined);
   const [comments, setComments] = useState<readonly RestComment[] | undefined>(undefined);
@@ -1036,18 +1127,28 @@ function TaskPage(props: {
       .then((events) => {
         if (!controller.signal.aborted) {
           setHistory(events);
+          settle("history", undefined);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          settle("history", taskId);
+        }
+      });
     taskComments(taskId, controller.signal)
       .then((items) => {
         if (!controller.signal.aborted) {
           setComments(items);
+          settle("comments", undefined);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          settle("comments", taskId);
+        }
+      });
     return () => controller.abort();
-  }, [taskId, taskHistory, taskComments, feedLength]);
+  }, [taskId, taskHistory, taskComments, feedLength, settle]);
   if (task === undefined) {
     if (wanted !== undefined && missing !== wanted) {
       return <Spinner label={words.common.loading} />;
@@ -1062,92 +1163,105 @@ function TaskPage(props: {
   }
   const here = taskHref(key, task.number);
   return (
-    <components.TaskView
-      task={task}
-      people={data.people.filter(inWorkspace)}
-      tasks={data.tasks}
-      parent={parent}
-      findTasks={data.actions.findTasks}
-      findGoals={data.actions.findGoals}
-      decisions={data.decisions}
-      runs={data.runs}
-      comments={comments}
-      history={history}
-      categories={data.categories}
-      goals={data.goals}
-      taskHref={(candidate) => taskHref(key, candidate.number)}
-      decisionHref={(decisionId) => decisionHref(key, decisionId)}
-      goalHref={(goalId) => goalHref(key, goalId)}
-      fileHref={(fileId) => projectPath(key, "files", fileId)}
-      docHref={(path) => docHref(key, path)}
-      form={route.form}
-      // An archived project's task is read (ADR-0193): its forms are shown at no address, so
-      // nothing here leads to one.
-      formHref={isArchived(project) ? undefined : (form) => taskHref(key, task.number, form)}
-      onCancel={() => navigation.back(here)}
-      busy={busy}
-      error={error}
-      onChange={(target, patch) =>
-        void act(async () => {
-          await data.actions.updateTask(target.id, patch);
-          navigation.replace(here);
-        })
-      }
-      onMove={(target, state) => void act(() => data.actions.updateTask(target.id, { state }))}
-      onRaiseDecision={(input, files) =>
-        void act(async () => {
-          await data.actions.raiseDecision(input, uploadsOf(files));
-          navigation.replace(here);
-        })
-      }
-      onAnswer={(decision, input) =>
-        void act(() => data.actions.answerDecision(decision.id, input))
-      }
-      onUpdateDecision={(decision, patch) =>
-        void act(() => data.actions.updateDecision(decision.id, patch))
-      }
-      addressing={{
-        people: data.members.map((member) => member.person),
-        me: data.me?.person ?? undefined,
-        onAddress: (decision, deciders) =>
-          void act(() =>
-            data.actions.addressDecision(
-              decision.id,
-              deciders.map((person) => person.id),
+    <>
+      <TaskPartsUnread
+        unread={{
+          follow: unread.follow === task.id,
+          parent: parent === undefined && parentId !== null && unread.parent === parentId,
+          comments: unread.comments === task.id,
+          history: unread.history === task.id,
+        }}
+      />
+      <components.TaskView
+        task={task}
+        people={data.people.filter(inWorkspace)}
+        tasks={data.tasks}
+        parent={parent}
+        findTasks={data.actions.findTasks}
+        findGoals={data.actions.findGoals}
+        decisions={data.decisions}
+        runs={data.runs}
+        comments={comments}
+        history={history}
+        categories={data.categories}
+        goals={data.goals}
+        taskHref={(candidate) => taskHref(key, candidate.number)}
+        decisionHref={(decisionId) => decisionHref(key, decisionId)}
+        goalHref={(goalId) => goalHref(key, goalId)}
+        fileHref={(fileId) => projectPath(key, "files", fileId)}
+        docHref={(path) => docHref(key, path)}
+        form={route.form}
+        // An archived project's task is read (ADR-0193): its forms are shown at no address, so
+        // nothing here leads to one.
+        formHref={isArchived(project) ? undefined : (form) => taskHref(key, task.number, form)}
+        onCancel={() => navigation.back(here)}
+        busy={busy}
+        error={error}
+        onChange={(target, patch) =>
+          void act(async () => {
+            await data.actions.updateTask(target.id, patch);
+            navigation.replace(here);
+          })
+        }
+        onMove={(target, state) => void act(() => data.actions.updateTask(target.id, { state }))}
+        onRaiseDecision={(input, files) =>
+          void act(async () => {
+            await data.actions.raiseDecision(input, uploadsOf(files));
+            navigation.replace(here);
+          })
+        }
+        onAnswer={(decision, input) =>
+          void act(() => data.actions.answerDecision(decision.id, input))
+        }
+        onUpdateDecision={(decision, patch) =>
+          void act(() => data.actions.updateDecision(decision.id, patch))
+        }
+        addressing={{
+          people: data.members.map((member) => member.person),
+          me: data.me?.person ?? undefined,
+          onAddress: (decision, deciders) =>
+            void act(() =>
+              data.actions.addressDecision(
+                decision.id,
+                deciders.map((person) => person.id),
+              ),
             ),
-          ),
-      }}
-      onAbandonRun={(run) => void act(() => data.actions.abandonRun(run.id))}
-      follow={
-        follow === undefined
-          ? undefined
-          : {
-              on: follow.on,
-              busy,
-              onChange: (on) =>
-                void act(async () => {
-                  setFollow(await followTask(task.id, on));
-                }),
-            }
-      }
-      onArchive={(target) =>
-        void act(async () => {
-          await data.actions.archiveTask(target.id);
-          navigation.go(projectHref(key, "archive"));
-        })
-      }
-      onRestore={(target) =>
-        void act(async () => {
-          setFetched(await data.actions.restoreTask(target.id));
-        })
-      }
-      onComment={(draft) =>
-        void act(async () => {
-          await data.actions.comment(task.id, { body: draft.body, files: uploadsOf(draft.files) });
-          setComments(await taskComments(task.id));
-        })
-      }
-    />
+        }}
+        onAbandonRun={(run) => void act(() => data.actions.abandonRun(run.id))}
+        follow={
+          follow === undefined
+            ? undefined
+            : {
+                on: follow.on,
+                busy,
+                onChange: (on) =>
+                  void act(async () => {
+                    setFollow(await followTask(task.id, on));
+                  }),
+              }
+        }
+        onArchive={(target) =>
+          void act(async () => {
+            await data.actions.archiveTask(target.id);
+            navigation.go(projectHref(key, "archive"));
+          })
+        }
+        onRestore={(target) =>
+          void act(async () => {
+            setFetched(await data.actions.restoreTask(target.id));
+          })
+        }
+        onComment={(draft) =>
+          void act(async () => {
+            await data.actions.comment(task.id, {
+              body: draft.body,
+              files: uploadsOf(draft.files),
+            });
+            setComments(await taskComments(task.id));
+          })
+        }
+      />
+    </>
   );
 }
 
@@ -1904,6 +2018,9 @@ function ProjectSettingsPage(props: {
   const here = projectSettingsHref(key);
   const skills = data.me?.workspace.skills;
   const [rules, setRules] = useState<RestProjectRules | undefined>(undefined);
+  // A read of the rules that failed, said in their place: left unsaid, it reads as a wait
+  // without end over the project's rules and as no rules of the workspace under them.
+  const [rulesUnread, setRulesUnread] = useState<Unread>();
   const feedLength = data.events.length;
   // The rules, asked for again whenever the project's feed grows.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's length is the trigger
@@ -1914,11 +2031,20 @@ function ProjectSettingsPage(props: {
       .then((found) => {
         if (!controller.signal.aborted) {
           setRules(found);
+          setRulesUnread(undefined);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setRulesUnread({ failure });
+        }
+      });
     return () => controller.abort();
   }, [data.actions, feedLength]);
+  const rulesProblem =
+    rulesUnread === undefined
+      ? undefined
+      : errorWords(rulesUnread.failure, words.rules.couldNotLoad, words);
 
   const administrator = data.me?.person?.role === "admin";
   const head = (
@@ -1973,27 +2099,29 @@ function ProjectSettingsPage(props: {
         {head}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         <section className="sc-panel sc-panel-form" aria-label={words.rules.projectRules}>
-          {rules === undefined ? (
-            <Spinner label={words.rules.loading} />
-          ) : (
-            <RulesForm
-              rules={rules.project}
-              scope="project"
-              template={PROJECT_RULES_TEMPLATE}
-              busy={busy}
-              onSubmit={(input) =>
-                void act(async () => {
-                  await data.actions.writeDocument(RULES_PATH, {
-                    title: RULES_TITLE,
-                    body: input.body,
-                    ...(input.baseVersion === undefined ? {} : { baseVersion: input.baseVersion }),
-                  });
-                  navigation.replace(here);
-                })
-              }
-              onCancel={() => navigation.back(here)}
-            />
-          )}
+          <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
+            {(read) => (
+              <RulesForm
+                rules={read.project}
+                scope="project"
+                template={PROJECT_RULES_TEMPLATE}
+                busy={busy}
+                onSubmit={(input) =>
+                  void act(async () => {
+                    await data.actions.writeDocument(RULES_PATH, {
+                      title: RULES_TITLE,
+                      body: input.body,
+                      ...(input.baseVersion === undefined
+                        ? {}
+                        : { baseVersion: input.baseVersion }),
+                    });
+                    navigation.replace(here);
+                  })
+                }
+                onCancel={() => navigation.back(here)}
+              />
+            )}
+          </ReadPart>
         </section>
       </>
     );
@@ -2119,26 +2247,26 @@ function ProjectSettingsPage(props: {
       </section>
       <section className="sc-panel" aria-label={words.rules.projectRules}>
         <h2 className="sc-section-title">{words.rules.projectRules}</h2>
-        {rules === undefined ? (
-          <Spinner label={words.rules.loading} />
-        ) : (
-          <RulesView
-            rules={rules.project}
-            scope="project"
-            docHref={(path) => docHref(key, path)}
-            editHref={owner ? projectSettingsHref(key, "rules") : undefined}
-            onArchive={
-              owner
-                ? () =>
-                    void act(async () => {
-                      await data.actions.archiveDocument(RULES_PATH);
-                      setRules(await data.actions.projectRules());
-                    })
-                : undefined
-            }
-            busy={busy}
-          />
-        )}
+        <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
+          {(read) => (
+            <RulesView
+              rules={read.project}
+              scope="project"
+              docHref={(path) => docHref(key, path)}
+              editHref={owner ? projectSettingsHref(key, "rules") : undefined}
+              onArchive={
+                owner
+                  ? () =>
+                      void act(async () => {
+                        await data.actions.archiveDocument(RULES_PATH);
+                        setRules(await data.actions.projectRules());
+                      })
+                  : undefined
+              }
+              busy={busy}
+            />
+          )}
+        </ReadPart>
       </section>
       <section className="sc-panel" aria-label={words.rules.workspaceRules}>
         <div className="sc-section-head">
@@ -2147,7 +2275,12 @@ function ProjectSettingsPage(props: {
             {words.rules.onWorkspaceSettings}
           </a>
         </div>
-        {rules !== undefined && <RulesView rules={rules.workspace} scope="workspace" folded />}
+        {/* Read with the project's, in the one answer: the same failure is said of both. */}
+        {rules === undefined ? (
+          rulesProblem !== undefined && <Callout tone="danger">{rulesProblem}</Callout>
+        ) : (
+          <RulesView rules={rules.workspace} scope="workspace" folded />
+        )}
       </section>
     </>
   );
@@ -2467,6 +2600,9 @@ function WorkspaceSettingsPage(props: {
   const workspace = data.me?.workspace;
   const skills = workspace?.skills;
   const [rules, setRules] = useState<RestRules | undefined>(undefined);
+  // A read of the rules that failed, said in their place: left unsaid, it reads as a wait
+  // without end.
+  const [rulesUnread, setRulesUnread] = useState<Unread>();
   useEffect(() => {
     const controller = new AbortController();
     data.actions
@@ -2474,11 +2610,20 @@ function WorkspaceSettingsPage(props: {
       .then((found) => {
         if (!controller.signal.aborted) {
           setRules(found);
+          setRulesUnread(undefined);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setRulesUnread({ failure });
+        }
+      });
     return () => controller.abort();
   }, [data.actions]);
+  const rulesProblem =
+    rulesUnread === undefined
+      ? undefined
+      : errorWords(rulesUnread.failure, words.rules.couldNotLoad, words);
   // The archived projects the person may see (ADR-0193), each a way to its pages, where an
   // administrator restores it: nothing else on the pages lists one.
   const [archivedProjects, setArchivedProjects] = useState<readonly RestProject[]>([]);
@@ -2504,18 +2649,32 @@ function WorkspaceSettingsPage(props: {
   // Who keeps the skills and how many notes wait (ADR-0178), as the console says them to
   // whoever asks: a keeper the reader may not see is not named.
   const [kept, setKept] = useState<RestPackNotes | undefined>(undefined);
+  // A read of them that failed is said under the skills: left unsaid, the rows are not there,
+  // as on a console that keeps no notes.
+  const [keptUnread, setKeptUnread] = useState<Unread>();
   const readNotes = data.actions.packNotes;
+  // A console of before the notes answers no hour of a keeper's round, and none of the notes:
+  // it is asked for none, so that what it does not have is never said to have failed.
+  const keepsNotes = skills?.roundAt !== undefined;
   useEffect(() => {
+    if (!keepsNotes) {
+      return;
+    }
     const controller = new AbortController();
     readNotes({ state: "open", limit: 1 }, controller.signal)
       .then((found) => {
         if (!controller.signal.aborted) {
           setKept(found);
+          setKeptUnread(undefined);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setKeptUnread({ failure });
+        }
+      });
     return () => controller.abort();
-  }, [readNotes]);
+  }, [readNotes, keepsNotes]);
 
   const head = (
     <div className="sc-page-head">
@@ -2565,30 +2724,30 @@ function WorkspaceSettingsPage(props: {
         {head}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         <section className="sc-panel sc-panel-form" aria-label={words.rules.title}>
-          {rules === undefined ? (
-            <Spinner label={words.rules.loading} />
-          ) : (
-            <RulesForm
-              rules={rules}
-              scope="workspace"
-              template=""
-              busy={busy}
-              onSubmit={(input) =>
-                void act(async () => {
-                  setRules(
-                    await data.actions.writeRules({
-                      body: input.body,
-                      ...(input.baseVersion === undefined
-                        ? {}
-                        : { baseVersion: input.baseVersion }),
-                    }),
-                  );
-                  navigation.replace(PATHS.settings);
-                })
-              }
-              onCancel={() => navigation.back(PATHS.settings)}
-            />
-          )}
+          <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
+            {(read) => (
+              <RulesForm
+                rules={read}
+                scope="workspace"
+                template=""
+                busy={busy}
+                onSubmit={(input) =>
+                  void act(async () => {
+                    setRules(
+                      await data.actions.writeRules({
+                        body: input.body,
+                        ...(input.baseVersion === undefined
+                          ? {}
+                          : { baseVersion: input.baseVersion }),
+                      }),
+                    );
+                    navigation.replace(PATHS.settings);
+                  })
+                }
+                onCancel={() => navigation.back(PATHS.settings)}
+              />
+            )}
+          </ReadPart>
         </section>
       </>
     );
@@ -2723,24 +2882,24 @@ function WorkspaceSettingsPage(props: {
       )}
       <section className="sc-panel" aria-label={words.rules.title}>
         <h2 className="sc-section-title">{words.rules.title}</h2>
-        {rules === undefined ? (
-          <Spinner label={words.rules.loading} />
-        ) : (
-          <RulesView
-            rules={rules}
-            scope="workspace"
-            editHref={administrator ? settingsHref("rules") : undefined}
-            onArchive={
-              administrator
-                ? () =>
-                    void act(async () => {
-                      setRules(await data.actions.archiveRules());
-                    })
-                : undefined
-            }
-            busy={busy}
-          />
-        )}
+        <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
+          {(read) => (
+            <RulesView
+              rules={read}
+              scope="workspace"
+              editHref={administrator ? settingsHref("rules") : undefined}
+              onArchive={
+                administrator
+                  ? () =>
+                      void act(async () => {
+                        setRules(await data.actions.archiveRules());
+                      })
+                  : undefined
+              }
+              busy={busy}
+            />
+          )}
+        </ReadPart>
       </section>
       {administrator && (
         <section className="sc-panel" aria-label={words.plugins.settings.title}>
@@ -2792,6 +2951,11 @@ function WorkspaceSettingsPage(props: {
               </a>
             )}
           </div>
+          {keptUnread !== undefined && (
+            <Callout tone="danger">
+              {errorWords(keptUnread.failure, words.skills.notes.couldNotLoad, words)}
+            </Callout>
+          )}
           <dl className="sc-facts sc-facts-plain">
             <div>
               <dt>{words.settings.skillsSource}</dt>
@@ -2915,6 +3079,8 @@ function PersonAgentsPage(props: {
   const administrator = me?.role === "admin";
   const person = data.people.find((candidate) => candidate.id === id);
   const [tokens, setTokens] = useState<readonly RestToken[] | undefined>(undefined);
+  // A read that failed, said in the list's place: left unsaid, it reads as a wait without end.
+  const [unread, setUnread] = useState<Unread>();
   const [generation, setGeneration] = useState(0);
   const { busy, error, act } = useAction();
   const { personTokens } = data.actions;
@@ -2928,9 +3094,14 @@ function PersonAgentsPage(props: {
       .then((answer) => {
         if (!controller.signal.aborted) {
           setTokens(answer.items);
+          setUnread(undefined);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setUnread({ failure });
+        }
+      });
     return () => controller.abort();
   }, [id, administrator, personTokens, generation]);
   if (!administrator) {
@@ -2951,10 +3122,17 @@ function PersonAgentsPage(props: {
         <LinkButton href={PATHS.people}>{words.nav.people}</LinkButton>
       </div>
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {unread !== undefined && (
+        <Callout tone="danger">
+          {errorWords(unread.failure, words.people.couldNotLoadAgents, words)}
+        </Callout>
+      )}
       {tokens === undefined ? (
-        <div className="sc-loading">
-          <Spinner label={words.people.loadingAgents} />
-        </div>
+        unread === undefined && (
+          <div className="sc-loading">
+            <Spinner label={words.people.loadingAgents} />
+          </div>
+        )
       ) : (
         <components.TokenList
           tokens={tokens}

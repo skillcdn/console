@@ -2561,6 +2561,38 @@ export function AgentSessionList(props: AgentSessionListProps) {
   );
 }
 
+export interface AgentSessionsMoreProps {
+  /** Whether the account has sessions before those shown. */
+  readonly more: boolean;
+  /** Whether the last read of the sessions before those shown failed: said under the way to read them, which stays. */
+  readonly failed?: boolean | undefined;
+  /** Reads the sessions before those shown. */
+  readonly onMore: () => void;
+}
+
+/**
+ * Under an agent account's sessions, the way to the ones before them. A read of them that
+ * failed is said and takes the way away from nobody: a failure is not the account's first
+ * session.
+ */
+export function AgentSessionsMore(props: AgentSessionsMoreProps) {
+  const words = useWords().agents.page.sessions;
+  return (
+    <>
+      {props.more && (
+        <Button variant="ghost" size="sm" onClick={props.onMore}>
+          {words.more}
+        </Button>
+      )}
+      {props.failed === true && (
+        <p className="sc-field-hint" role="alert">
+          {words.couldNotLoadMore}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** What an agent's runner last said of itself: where it runs, with what, and where its record stands. */
 export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | null | undefined }) {
   const words = useWords().agents.page.settings.runner;
