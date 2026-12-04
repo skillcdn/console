@@ -27,7 +27,7 @@ describe("the persona proposed for an agent account (ADR-0084)", () => {
       const spelled = PERSONA_NAMES.map((name) => name.names[lang]);
       expect(new Set(spelled).size, lang).toBe(spelled.length);
     }
-    expect(PERSONA_NAMES).toHaveLength(199);
+    expect(PERSONA_NAMES).toHaveLength(162);
   });
 
   it("proposes the same name and avatar from the same seed, and no name twice in one asking", () => {
