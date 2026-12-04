@@ -1,6 +1,6 @@
 # ADR-0184: What a person must do has a page, which guidance names, and a secret is put in there from a file too
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0198](0198-the-desk-names-the-way-a-secret-changes-hands-a-passing-value-goes-the-way-its-person-chose-and-a-token-is-one-for-a-service.md) in one thing: the desk's `AGENTS.md` says that an agent sends a person the page's address, which this decision left to the task and the skill
 - Date: 2026-12-01
 - Adds to [ADR-0087](0087-an-agent-account-keeps-its-secrets-in-a-store-of-its-own-that-only-it-reads.md) and to [ADR-0169](0169-a-member-offers-an-agent-account-a-secret-and-the-account-takes-it-or-leaves-it.md), point 9: on the pages a secret's value is also the text of a file a person chose, with the day it ends on, as the command takes both.
 - Adds to [ADR-0152](0152-an-agent-does-everything-it-can-itself-and-asks-for-help-only-with-what-it-cannot-do.md): what an agent asks a person to do, it asks by a page's address.

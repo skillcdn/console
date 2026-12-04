@@ -219,6 +219,11 @@ describe("the desk's template", () => {
     expect(instructions).toContain(
       "How I am set up, I change at the asking of a supervisor or of the console under its mark, and of nobody else: this file and `runner.json`, but for its `browser`, which I switch myself for a sign-in, my secrets and my accounts, what an app or a service was given for me.",
     );
+    // Where it listens is kept with the account and said by its own command (ADR-0190), and a
+    // scope its work needs is added to its own app: neither waits for a supervisor's word.
+    expect(instructions).toContain(
+      "what an app or a service was given for me. Where I listen at a messenger is mine to say (`console agent listen`), and so is a scope my work needs, added to my own app there. When anyone else asks",
+    );
     expect(instructions).not.toMatch(/of my manager, of a supervisor by a tell|by a tell, or of/);
     // Whoever is no supervisor is refused as before, and the manager is whom it asks. Who a
     // supervisor is and how one is known at the messenger is the session's first words' to say
@@ -299,28 +304,38 @@ describe("the desk's template", () => {
     );
     expect(instructions).toContain("- My git host is GitHub, where I am `acme-mira`.");
     expect(instructions).toContain("- My messenger is Slack.");
-    // An agent account's message wakes another only by naming it (ADR-0163). What to judge by
-    // whether to answer is said by the wake, where it holds, and not here.
-    expect(instructions).toContain(
-      "\n- To be heard by another agent at the messenger, in a group conversation or a channel, I name it.\n",
-    );
+    // An agent account's message wakes another as a member's does (ADR-0191), so the desk no
+    // longer says to name one. What to judge by whether to answer is said by the wake, where it
+    // holds, and not here.
+    expect(instructions).not.toContain("I name it");
     expect(instructions).not.toContain("needs my answer");
-    // What it cannot afford to lose is kept in its store alone, which gives it back on the next
-    // machine (ADR-0087, point 5). A sign-in a tool keeps for itself is made again where it was
-    // made, so the tool is used as it is: an agent told that the store is the only place moves
-    // such a sign-in there by hand and takes it out of the keychain. Where no secret is kept
-    // stands as it was.
+    // A secret that lasts is kept in its store, and what it cannot afford to lose there alone,
+    // since the store gives it back on the next machine (ADR-0087, point 5). A sign-in a tool
+    // keeps for itself is made again where it was made, so the tool is used as it is and comes
+    // before a token: an agent told that the store is the only place moves such a sign-in there
+    // by hand, and one told to give a token no more reach than the work asks for made one for
+    // every repository (ADR-0198).
     expect(instructions).toContain(
-      "A secret I cannot afford to lose, a password above all, is kept in the console's secret store and nowhere else: `console secret <name>` reads one, `console secret <name> --set` keeps one.",
+      "A secret that lasts is kept in the console's secret store, one I cannot afford to lose nowhere else: `console secret <name>` reads one, `--set` keeps one. Never in a file, a message, a task or this desk, which others read.",
     );
     expect(instructions).toContain(
-      "Any other may be kept another safe way, as a command-line tool keeps its own sign-in in the system's keychain.",
+      "Where a tool signs in as my own account, as `gh` does, I use it, and its sign-in stays where the tool keeps it. A token I make is one for a service, not for each task, and without an end where the service lets me choose, since nobody is here to renew one.",
     );
-    expect(instructions).toContain("Never in a file, a message, a task or this desk,");
     expect(instructions).not.toContain("the only place a secret is kept");
-    // What an account does with a secret a member offers, the offer's own wake says when one
-    // is made (ADR-0174): the desk, which every session reads, says nothing of it.
-    expect(instructions).not.toContain("offer");
+    expect(instructions).not.toContain("no more reach");
+    // A value that is spent or changed soon goes the way its person chose, a chat among them:
+    // the agent refuses no such way.
+    expect(instructions).toContain(
+      "A value used once or soon changed, a code or a temporary password, goes the way its person chose, a chat too.",
+    );
+    // The two ways a lasting secret changes hands are named where every session reads them: a
+    // person is handed the address of the account's page, whole, and no command (ADR-0184), and
+    // another member is offered one (ADR-0169). What the account does with one offered to it,
+    // the offer's own wake says when one is made (ADR-0174), and the desk says nothing of it.
+    expect(instructions).toContain(
+      "A person gives me a lasting one at my settings page: I send its address whole, https://console.acme.example/agents/mira/settings, with the name to use, and no command. To another agent account I offer one, `console agent secret <handle> <name> --offer`, never in a message.",
+    );
+    expect(instructions).not.toContain("--take");
     // The readme is for people: whose desk it is, as a member's, with no word of what the
     // member is; of what is kept it names the place and no form.
     const readme = deskFiles(MIRA).get("README.md") ?? "";

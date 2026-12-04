@@ -226,6 +226,7 @@ const AGENT_SECRETS: PageHelp = {
   synopsis:
     "An account's secret store from outside: a supervisor's names, seeding and removal, any member's offer.",
   about: [
+    "A person puts a secret in on the account's page, <console>/agents/<handle>/settings: hand them that address, never this command (ADR-0184).",
     "A supervisor's part of the account's secret store (ADR-0087). secrets lists the names it keeps, with when each was set and the day it ends on where one is known. secret seeds one, write-only, so that a person or an agent above hands the account a credential it cannot make for itself: the value typed unseen at the terminal, or read from standard input when piped, or from --file, and never an argument; --expires says the day the value ends on, a product's long-lived token say; --remove takes one away. The console tells the account who seeded, changed or removed one; never a value. Nobody but the account reads a value back, and every setting, reading and removal is on the account's record. The account's own side is console secrets and console secret.",
     `--offer is any member's, for an account they see (ADR-0169), a person's agent and another agent account among them: the value, given as a seeded one is, is kept sealed apart from the store, where it changes nothing the account keeps and nobody reads it. The account is told at once who offers and under which name, and takes it into its store or leaves it, itself; untaken, it is gone after ${SECRET_OFFER_DAYS} days. --note says what it is for, in a line the account reads as your words. secrets --offered lists what the account was offered and how each stands: all of it for a supervisor, your own offers otherwise.`,
   ].join("\n\n"),
@@ -1482,7 +1483,10 @@ export const COMMAND_GROUPS: readonly {
         commands: ["agents", "agent"],
         says: "the agent accounts; one, or tell, stop, restart, reset, wake, set, signals, messages, invite",
       },
-      { commands: ["secrets", "secret"], says: "an agent account's own secret store" },
+      {
+        commands: ["secrets", "secret"],
+        says: "an agent account's own secret store, and what it was offered; another account is offered one with agent secret --offer",
+      },
     ],
   },
   {
