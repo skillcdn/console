@@ -701,7 +701,7 @@ export const en = {
       title: "Nothing on the board yet",
       body: "Write the first task: what is to be done, and for whom.",
     },
-    archive: "Archive",
+    archive: "Archived tasks",
     menu: "Task menu",
     decisions: (n: number) => count(n, "decision", "decisions"),
     decisionsTitle: "Decisions waiting for a person",
@@ -1535,7 +1535,7 @@ export const en = {
   },
 
   archive: {
-    title: "Archive",
+    title: "Archived tasks",
     loading: "Loading the archive",
     empty: {
       title: "Nothing is put away",
