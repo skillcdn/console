@@ -337,6 +337,14 @@ export interface CliIo {
   readonly installedVersion?: (() => Promise<string | undefined>) | undefined;
   /** The console's version as its last answer said it (ADR-0025); the command sets it for itself. */
   readonly consoleVersion?: (() => string | undefined) | undefined;
+  /**
+   * The changelog the package carries, as it stands on this machine, with where it is: what a
+   * runner started after an update reads for what the update asks of an agent account
+   * (ADR-0187); nothing where it cannot be read. Left out, a runner says nothing of an update.
+   */
+  readonly changelog?:
+    | (() => Promise<{ readonly text: string; readonly path: string } | undefined>)
+    | undefined;
   /** What the command last said of the versions; left out, it says it every time. */
   readonly notices?: NoticeStore | undefined;
   /** The oldest console this command works with (ADR-0038); left out, the package's own floor. */
@@ -5583,6 +5591,9 @@ const runner: Command = async (args, io) => {
       // is newer than this command, the agent is told once (ADR-0182). A runner whose own
       // version is not known has nothing to hold it against.
       consoleVersion: io.version === undefined ? undefined : io.consoleVersion,
+      // The package's own changelog, for what an update asks of the account (ADR-0187): a
+      // runner whose own version is not known has no stretch of versions to read it for.
+      changelog: io.version === undefined ? undefined : io.changelog,
       now: io.now,
       random: host.random,
       time: (iso) => clock.format(new Date(iso)),

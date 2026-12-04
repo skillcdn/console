@@ -20,7 +20,7 @@ The map of the documents: what each one is for and when it changes. The rules fo
 | [`../AGENTS.md`](../AGENTS.md) | The working agreement: the rules for changing the code, for agents and people. | Living. Short. |
 | `CLAUDE.md` at the root | Imports `AGENTS.md` for Claude Code, and holds nothing else; `.claude/rules/` points it at the rules of a workspace and of the pages when it opens a file there. | Fixed. |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md), [`../SECURITY.md`](../SECURITY.md) | How to contribute, and how to report a vulnerability. | Living. |
-| `packages/console/CHANGELOG.md` | What each release of the package changed, from the changesets, for whoever installs it. | Written by the release workflow, never by hand. |
+| `packages/console/CHANGELOG.md` | What each release of the package changed, from the changesets, for whoever installs it. The package carries it, and a runner reads from it what an update asks of an agent account, the items a changeset begins with `Agent accounts:` ([ADR-0187](adr/0187-what-an-update-asks-of-an-agent-account-is-marked-in-its-changeset-and-said-by-the-accounts-runner-after-the-update-from-the-changelog-the-package-carries.md)). | Written by the release workflow, never by hand. |
 
 ## Principles
 

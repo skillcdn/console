@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import * as z from "zod/mini";
 import { userAgentOf } from "../compat.js";
 import { isLfsPointer, MAX_LFS_POINTER_BYTES, RECORDS_DIR } from "../records.js";
+import { CHANGELOG_READ_AT_MOST } from "../runner/changelog.js";
 import { runCli } from "./cli.js";
 import { createFileStore, defaultConfigDir } from "./credentials.js";
 import { createDirectoryStore } from "./directory.js";
@@ -80,6 +81,24 @@ process.exitCode = await runCli(process.argv.slice(2), {
         .object({ version: z.string() })
         .safeParse(JSON.parse(await readFile(join(packageDir, "package.json"), "utf8")));
       return read.success ? read.data.version : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  // The changelog the package carries beside its manifest (ADR-0187): its beginning, where
+  // the newest versions stand, and no more bytes than hold what a runner reads of it.
+  changelog: async () => {
+    const path = join(packageDir, "CHANGELOG.md");
+    try {
+      const file = await open(path, "r");
+      try {
+        const { size } = await file.stat();
+        const head = Buffer.alloc(Math.min(size, 4 * CHANGELOG_READ_AT_MOST));
+        const { bytesRead } = await file.read(head, 0, head.length, 0);
+        return { text: head.subarray(0, bytesRead).toString("utf8"), path };
+      } finally {
+        await file.close();
+      }
     } catch {
       return undefined;
     }

@@ -28,6 +28,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const began: unknown = "began" in json ? json.began : undefined;
   const unknown: unknown = "unknown" in json ? json.unknown : undefined;
   const newer: unknown = "newer" in json ? json.newer : undefined;
+  const version: unknown = "version" in json ? json.version : undefined;
   if (typeof delivered !== "number" || !Number.isSafeInteger(delivered) || delivered < 0) {
     return undefined;
   }
@@ -86,6 +87,9 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // The console's version the agent was told a newer command exists for (ADR-0182): a version
     // as the package spells one, or nothing.
     ...(typeof newer === "string" && parseVersion(newer) !== undefined ? { newer } : {}),
+    // The version up to which the agent was told what an update asks of an account (ADR-0187):
+    // a version as the package spells one, or nothing, as a file of before has it.
+    ...(typeof version === "string" && parseVersion(version) !== undefined ? { version } : {}),
   };
 }
 

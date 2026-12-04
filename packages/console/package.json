@@ -83,7 +83,8 @@
     "template",
     "skills",
     "docs",
-    "SKILLCDN.md"
+    "SKILLCDN.md",
+    "CHANGELOG.md"
   ],
   "publishConfig": {
     "access": "public"

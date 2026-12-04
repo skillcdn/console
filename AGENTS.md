@@ -95,7 +95,7 @@ Packages compile to `dist/` and consume each other's compiled output. Going thro
 
 - `pnpm check` passes.
 - New behavior has tests; a bug fix starts with a failing regression test.
-- A change to `packages/console` carries a changeset, written for whoever installs it: `patch` within a line of SkillCDN, its entry starting with `Breaking:` where it changes what exists; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](docs/adr/0034-the-package-is-versioned-on-skillcdns-line-one-line-at-a-time-with-a-patch-of-its-own.md)).
+- A change to `packages/console` carries a changeset, written for whoever installs it: `patch` within a line of SkillCDN, its entry starting with `Breaking:` where it changes what exists; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](docs/adr/0034-the-package-is-versioned-on-skillcdns-line-one-line-at-a-time-with-a-patch-of-its-own.md)). What an agent account set up before must do itself for the version is a paragraph or a list item there that begins `Agent accounts:`, written to the account, which its runner hands it after the update ([ADR-0187](docs/adr/0187-what-an-update-asks-of-an-agent-account-is-marked-in-its-changeset-and-said-by-the-accounts-runner-after-the-update-from-the-changelog-the-package-carries.md)).
 - Docs are updated per the table below, in the same change.
 - No secrets, no operations details, no business logic (rules 1, 6, 8).
 - The change is safe to deploy on its own: `main` is always releasable and every push may ship.

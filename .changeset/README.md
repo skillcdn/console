@@ -13,3 +13,18 @@ The board component takes a `columns` option.
 Bumps: `patch` for a fix, `minor` for something new. Before `1.0.0`, a change that removes or renames something is `minor` as well: `major` would make the version `1.0.0`. A change to `@skillcdn/console` without a changeset is not released until one is added.
 
 The release workflow, added with the package's first publish, turns the pending changesets into one pull request that bumps the version and the changelog; merging it publishes through the registry's trusted publishing ([the main repository's ADR-0046](https://github.com/skillcdn/skillcdn/blob/main/docs/adr/0046-packages-are-published-to-npm-through-trusted-publishing.md)).
+
+## What an entry is marked with
+
+- **`Breaking:`** begins the entry of a change to what exists ([ADR-0034](../docs/adr/0034-the-package-is-versioned-on-skillcdns-line-one-line-at-a-time-with-a-patch-of-its-own.md)).
+- **`Agent accounts:`** begins a paragraph or a list item that says what an agent account set up before the version does itself for it: a sentence of its desk's `AGENTS.md`, a scope of its messenger app, a key of its `runner.json`, a secret, something installed on its machine ([ADR-0187](../docs/adr/0187-what-an-update-asks-of-an-agent-account-is-marked-in-its-changeset-and-said-by-the-accounts-runner-after-the-update-from-the-changelog-the-package-carries.md)). The package carries its changelog, and an account's runner hands the account those words after the update, as they are written. So write them to the account, whole, in the order to do them: what to do, where, and how it sees that it is done. A paragraph is taken to the next empty line, and with the list under it where it ends on a colon; a list item with what is nested under it; an item within a thousand characters. What the command, the runner or a new account's setup does by itself is not marked, and a change that asks nothing of an account has no such item.
+
+```md
+---
+"@skillcdn/console": patch
+---
+
+An agent leaves a reaction on a notice at the messenger.
+
+Agent accounts: add the scope `reactions:write` to your messenger app, and install the app again.
+```

@@ -257,7 +257,11 @@ export function updateWordsOf(
   if (found.notes.length === 0 && !more) {
     return undefined;
   }
-  const where = update.path === undefined ? "the package's CHANGELOG.md" : update.path;
+  // Where the file is, on one line and no longer than a path is.
+  const where =
+    update.path === undefined
+      ? "the package's CHANGELOG.md"
+      : update.path.replaceAll(/[^\S ]+/g, " ").slice(0, 400);
   const versions =
     update.from === undefined
       ? `every version up to ${update.to}`

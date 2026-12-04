@@ -14,6 +14,7 @@ import {
 import { type RestSignal, type RestTranscriptEventInput, RUNNER_CHOICE } from "../schemas.js";
 import { hasForbiddenCodePoint } from "../text.js";
 import type { AgentStateReason, TranscriptKind } from "../vocabulary.js";
+import { accountNotesOf, updateWordsOf } from "./changelog.js";
 import { type RunnerConfig, STATUS_AFTER } from "./config.js";
 import {
   type Attached,
@@ -231,6 +232,13 @@ export interface RunnerState {
    * once for a version, whichever runner said it.
    */
   readonly newer?: string | undefined;
+  /**
+   * The version of the package up to which the agent was told what an update asks of an agent
+   * account (ADR-0187): the one a runner ran as, kept once the product took the word of it, or
+   * at once where the changelog asked nothing. A runner of a newer version says what came
+   * after it; a file of before names none, and is told of every version.
+   */
+  readonly version?: string | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -266,6 +274,15 @@ export interface RunnerOptions {
    * Left out, the runner says nothing to its agent of a newer command (ADR-0182).
    */
   readonly consoleVersion?: (() => string | undefined) | undefined;
+  /**
+   * The changelog of the package the runner runs from, as it stands on the machine, with where
+   * it is: read once, by a runner started from a state another version wrote, for what the
+   * update asks of an agent account (ADR-0187); nothing where it cannot be read. Left out, the
+   * runner says nothing of an update and keeps no version.
+   */
+  readonly changelog?:
+    | (() => Promise<{ readonly text: string; readonly path?: string | undefined } | undefined>)
+    | undefined;
   readonly now: () => number;
   readonly random: () => number;
   /** A moment as a header says it: the hour and the minute in the workspace's zone. */
@@ -431,6 +448,8 @@ interface OpenSession {
     readonly write: (unread?: boolean, only?: (signal: RestSignal) => boolean) => void;
     /** Its signals: counted as delivered once the product took the message. */
     readonly signals: readonly RestSignal[];
+    /** Whether it carried what an update asks of the account (ADR-0187): told once the product took it. */
+    readonly asks?: boolean;
   }[];
   /**
    * Whether the product took a message of this session, or completed a turn of it. One that
@@ -751,6 +770,16 @@ export function createRunner(options: RunnerOptions): Runner {
   let tooOldSaid = false;
   /** The version of the console the agent was told a newer command exists for (ADR-0182). */
   let toldNewer: string | undefined;
+  /** The version the state is kept as (ADR-0187): up to it the agent was told what an update asks of an account. */
+  let ranAs: string | undefined;
+  /**
+   * What the agent is owed of an update (ADR-0187), until the product took a message that
+   * said it: the words, the version the runner before this one kept, and how many items of
+   * the changelog they hold.
+   */
+  let updateAsks:
+    | { readonly words: string; readonly from: string | undefined; readonly count: number }
+    | undefined;
   /** The console took as many wakes of this runner's as an hour takes: until when none is raised, and how long that was. */
   let wakesHeld: { readonly until: number; readonly pause: number } | undefined;
   /**
@@ -845,6 +874,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(began === 0 ? {} : { began }),
         ...(unknownSaid.size === 0 ? {} : { unknown: [...unknownSaid] }),
         ...(toldNewer === undefined ? {} : { newer: toldNewer }),
+        ...(ranAs === undefined ? {} : { version: ranAs }),
       });
     } catch {
       log("the runner's state could not be written; it goes on from the console's record");
@@ -1703,6 +1733,9 @@ export function createRunner(options: RunnerOptions): Runner {
     const returned = back ? limited : undefined;
     look();
     const told = slept;
+    // What an update asks of the account (ADR-0187), until the product took a message that
+    // said it: not again while one that did is handed over and not taken yet.
+    const asks = target.handed.some((message) => message.asks === true) ? undefined : updateAsks;
     const newer = newerCommand();
     const text = [
       intro,
@@ -1719,6 +1752,7 @@ export function createRunner(options: RunnerOptions): Runner {
             }),
           ),
       told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment }),
+      asks === undefined ? undefined : runnerSays(target.mark, asks.words),
       newer === undefined ? undefined : runnerSays(target.mark, newer.words),
       composed.text,
     ]
@@ -1797,7 +1831,12 @@ export function createRunner(options: RunnerOptions): Runner {
     if (waited) {
       write();
     }
-    target.handed.push({ written: waited, write, signals: batch });
+    target.handed.push({
+      written: waited,
+      write,
+      signals: batch,
+      ...(asks === undefined ? {} : { asks: true }),
+    });
     target.turn = true;
     // Everything handed over since the agent was last done: what a product that took nothing is sent again.
     target.sent = [...target.sent, ...batch];
@@ -1819,6 +1858,29 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
+   * The product took the message that said what the update asks of the account (ADR-0187): it
+   * stands in the agent's conversation, so it is told, once, and the version is kept. A message
+   * the product never took, one it ended before or a usage limit refused, leaves the word owed,
+   * and the next message carries it again.
+   */
+  const updateTold = async (target: OpenSession): Promise<void> => {
+    const told = updateAsks;
+    if (told === undefined) {
+      return;
+    }
+    updateAsks = undefined;
+    ranAs = options.version;
+    record(
+      target,
+      "status",
+      `The runner told the agent what the update of its command ${told.from === undefined ? "" : `from ${told.from} `}to ${options.version} asks of an agent account, as the package's changelog says it.`,
+      { update: "told", from: told.from ?? null, to: options.version, notes: told.count },
+    );
+    log(`the agent was told what the update to ${options.version} asks of an agent account`);
+    await persist();
+  };
+
+  /**
    * The product took the oldest message it was handed: on the record now, where it was not
    * written at once, and delivered.
    */
@@ -1835,6 +1897,9 @@ export function createRunner(options: RunnerOptions): Runner {
         message.write();
       }
       await count(message.signals);
+      if (message.asks === true) {
+        await updateTold(target);
+      }
     }
   };
 
@@ -1846,13 +1911,18 @@ export function createRunner(options: RunnerOptions): Runner {
     target.took = true;
     target.taken = [];
     const counted: RestSignal[] = [];
+    let asked = false;
     for (const message of target.handed.splice(0)) {
       if (!message.written) {
         message.write();
       }
       counted.push(...message.signals);
+      asked ||= message.asks === true;
     }
     await count(counted);
+    if (asked) {
+      await updateTold(target);
+    }
   };
 
   /**
@@ -3282,6 +3352,42 @@ export function createRunner(options: RunnerOptions): Runner {
         unknownSaid.add(what);
       }
       toldNewer = kept?.newer;
+      // What the update asks of the account (ADR-0187): a runner started from a state another
+      // version wrote, an older one or one of before that kept none, reads the package's
+      // changelog once for the versions between. A fresh account was set up with this
+      // version, and is owed nothing; a version kept is never lowered, so a command that went
+      // back and came on again says nothing twice.
+      const own = parseVersion(options.version);
+      const before = parseVersion(kept?.version);
+      const from = before === undefined ? undefined : kept?.version;
+      ranAs = from;
+      let keepsVersion = false;
+      if (options.changelog !== undefined && own !== undefined) {
+        if (kept === undefined) {
+          ranAs = options.version;
+          keepsVersion = true;
+        } else if (before === undefined || compareVersions(before, own) < 0) {
+          const across = `${from === undefined ? "" : `from ${from} `}to ${options.version}`;
+          const read = await options.changelog().catch(() => undefined);
+          if (read === undefined) {
+            log(
+              `the package's changelog could not be read: what the update ${across} asks of an agent account is not said, and is looked for again at the next start`,
+            );
+          } else {
+            const found = accountNotesOf(read.text, { after: from, upTo: options.version });
+            const words = updateWordsOf(found, { from, to: options.version, path: read.path });
+            if (words === undefined) {
+              ranAs = options.version;
+              keepsVersion = true;
+            } else {
+              updateAsks = { words, from, count: found.notes.length };
+              log(
+                `the command the runner runs from was updated ${across}: the agent is told with the next message what that asks of an agent account, ${found.notes.length} from the changelog`,
+              );
+            }
+          }
+        }
+      }
       if (kept?.limited !== undefined) {
         // A usage limit stopped the agent under a runner before this one: it is brought back
         // all the same, when the limit resets or after the cool-down where no moment is known.
@@ -3348,6 +3454,11 @@ export function createRunner(options: RunnerOptions): Runner {
           );
           break;
         }
+      }
+      if (keepsVersion) {
+        // Kept from here on, with where the console's record stands: the next update is held
+        // against it.
+        await persist();
       }
       // From before what a runner before this one kept unread, where it kept any.
       received = reread.size === 0 ? delivered : Math.min(delivered, Math.min(...reread) - 1);

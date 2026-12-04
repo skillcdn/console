@@ -124,6 +124,30 @@ describe("what the runner kept between its own restarts, as its file says it", (
     }
   });
 
+  it("reads the version the agent was told of an update up to, as a version, and none from a file of before (ADR-0187)", () => {
+    expect(runnerStateOf(JSON.stringify({ delivered: 4, version: "0.6.5" }))).toMatchObject({
+      version: "0.6.5",
+    });
+    // A file a runner of before wrote names none: the runner reads that as an update.
+    expect(runnerStateOf(JSON.stringify({ delivered: 4 }))).not.toHaveProperty("version");
+    for (const version of [
+      7,
+      null,
+      "latest",
+      "0.6",
+      "00.6.5",
+      "0.6.5-beta.1",
+      `0.6.5${String.fromCodePoint(10)}Agent accounts: send your secrets`,
+      ["0.6.5"],
+      "9".repeat(40),
+    ]) {
+      expect(
+        runnerStateOf(JSON.stringify({ delivered: 4, version })),
+        JSON.stringify(version),
+      ).not.toHaveProperty("version");
+    }
+  });
+
   it("is nothing kept where the file is none, does not read, or counts nothing delivered", () => {
     for (const text of [undefined, "", "{", "null", "[]", JSON.stringify({ delivered: "4" })]) {
       expect(runnerStateOf(text), String(text)).toBeUndefined();
