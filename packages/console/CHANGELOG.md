@@ -1,5 +1,24 @@
 # @skillcdn/console
 
+## 0.6.6
+
+### Patch Changes
+
+- [`4ea628d`](https://github.com/skillcdn/console/commit/4ea628d6d51cb09b04bd22625eea88ffc61564df) Thanks [@kdxlabs-io](https://github.com/kdxlabs-io)! - Breaking: a plugin's write in an archived project is refused under the console's own code, as the contract says ([ADR-0193](https://github.com/skillcdn/console/blob/main/docs/adr/0193-a-project-is-archived-never-deleted-read-as-before-and-written-in-by-nobody.md)). A call on `ctx.console` that makes or changes something there, `decisions.ask`, `decisions.answer`, `tasks.create`, `tasks.update`, `tasks.comment` or `documents.write`, throws a `PluginRefusal` whose `code` is `project.archived`. A console of 0.6.5 threw `plugin.invalid_args` there, with the code first in its message (`project.archived: the project is archived, and nothing is written in it`), so a plugin written to the contract did not know the refusal when it met it.
+  
+  - **A plugin that reads this refusal** reads `error.code === "project.archived"`. One that told it by `plugin.invalid_args` and the start of the message no longer finds it there: while it runs on a console of 0.6.5 too, it reads both, the code, or `plugin.invalid_args` with a message that begins `project.archived:`. A plugin that lets it through has nothing to change.
+  - **Let through,** it is answered `409` `project.archived`, where it was `400` `plugin.invalid_args`, and the command says what brings the project back, as it does for any write there.
+  - **Every other refusal of the board's is as it was.** What the board refuses of what a plugin asked for, a decider who may not decide, a category nobody has, a page that moved on, is `plugin.invalid_args`, the board's code first in its message (`decision.invalid_decider: ...`). `CONSOLE_REFUSALS`, exported from `@skillcdn/console/plugin` with the type `ConsoleRefusalCode`, names the codes that reach a call as they are, with the status each answers with: this one alone.
+  - **In a plugin's own tests,** `createTestContext({ console: { archived: ["<key>"] } })` refuses every write in the projects named with that `PluginRefusal`, whether the test provided the call or not, so that the refusal a plugin is tried against is the console's and not one the test wrote.
+
+- [`1e1551b`](https://github.com/skillcdn/console/commit/1e1551b8800743797e498cf7efc298c9c3c7c218) Thanks [@kdxlabs-io](https://github.com/kdxlabs-io)! - A page says a read of its own that failed, where what was read would stand. The board's archived tasks, the rules on a project's Settings and on the workspace's, who keeps the skills with the notes that wait, and one person's agents waited without end or stood empty when the console could not be read: each says so now, and shows what it read once it is read. A task's page names the parts read beside the task that could not be: its notifications, the task it is part of, the discussion, what happened. Under an agent account's sessions the way to the earlier ones stays where a read of them failed, with the failure said under it.
+  
+  A console of before the notes on the skills, or of before notifications, is asked for neither by these pages, so that what it does not have is never said to have failed.
+
+- [`023d6ed`](https://github.com/skillcdn/console/commit/023d6ed08bc4f23420e8d4e0a8bef83adaac841d) Thanks [@kdxlabs-io](https://github.com/kdxlabs-io)! - A secret's form keeps what was typed until the console took it. On an agent account's page the form that seeds a secret and the one that offers one emptied their fields as they sent them: refused, the name, the value and what it is for were gone, with the failure said above. They are emptied once the console took it, as the form of the accounts held elsewhere is.
+
+- [`77dd49b`](https://github.com/skillcdn/console/commit/77dd49b7c8344ef9497212e013ba6e455ffe7085) Thanks [@kdxlabs-io](https://github.com/kdxlabs-io)! - An archived project opens no form by its address, and its pages lead to none ([ADR-0193](https://github.com/skillcdn/console/blob/main/docs/adr/0193-a-project-is-archived-never-deleted-read-as-before-and-written-in-by-nobody.md)). A decision raised, a task edited or a decision raised about it, a page written or edited show the notice and no form, as a new task and a goal's forms did: the console refused each on saving, after the form was filled in. The button that raises a decision, a task's Edit and Raise a decision, a card's Edit and the ways to write or edit a page are not offered there.
+
 ## 0.6.5
 
 ### Patch Changes
