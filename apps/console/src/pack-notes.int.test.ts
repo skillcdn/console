@@ -4,6 +4,7 @@ import {
   MAX_PACK_NOTE_LENGTH,
   MAX_PACK_NOTES_OPEN_BY_ONE,
   MAX_PACK_NOTES_PER_HOUR,
+  projectPath,
   REST_ROUTES,
   type RestPackNote,
   restAgentSchema,
@@ -698,5 +699,30 @@ describe("what a keeper who is no administrator reads (ADR-0178, ADR-0035)", () 
     // Three on the 27th: notes were left since the last round, and the window stands until five.
     expect(await at("2026-11-26T18:00:00.000Z")).toEqual([]);
     expect(await at("2026-11-26T20:30:00.000Z")).toHaveLength(1);
+  });
+});
+
+describe("a note left from a project archived since (ADR-0193)", () => {
+  it("names the project still, to whoever may see it", async () => {
+    // Past the hour's bound of the notes one member leaves.
+    now = new Date(now.getTime() + 3 * 60 * 60_000);
+    await h.project(cookies.get("alice") ?? "", {
+      key: "shelved",
+      name: "Shelved",
+      visibility: "workspace",
+    });
+    const { note } = await leave("eli", {
+      body: "A step of the deploy skill names a flag that is gone.",
+      project: "shelved",
+    });
+    expect(note.project).toBe("shelved");
+    const archived = await send(fromPages("alice"), "POST", `${projectPath("shelved")}/archive`);
+    expect(archived.status).toBe(200);
+    // A note is of the workspace's skills, no part of the project's work: it is read as before,
+    // and says where it was left from.
+    for (const who of ["alice", "eli"]) {
+      const read = (await notesOf(who)).items.find((item) => item.id === note.id);
+      expect(read?.project).toBe("shelved");
+    }
   });
 });

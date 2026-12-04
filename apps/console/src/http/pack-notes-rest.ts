@@ -162,13 +162,19 @@ export function registerPackNotesRest(
       keeper: found?.visible === true ? restPerson(found.keeper) : null,
     };
   };
-  /** The projects the asker may see, by id: the ones a note names to them. */
-  const visibleTo = async (caller: AccessCaller): Promise<ReadonlySet<string>> =>
-    new Set(
-      (await listProjectsFor(database, caller.person.workspaceId, caller.person)).map(
-        (view) => view.id,
-      ),
-    );
+  /**
+   * The projects the asker may see, by id: the ones a note names to them. The archived are among
+   * them (ADR-0193): a note is of the workspace's skills and no part of its project's work, and
+   * the project it was left from is read by its key as before.
+   */
+  const visibleTo = async (caller: AccessCaller): Promise<ReadonlySet<string>> => {
+    const { workspaceId } = caller.person;
+    const [inUse, archived] = await Promise.all([
+      listProjectsFor(database, workspaceId, caller.person),
+      listProjectsFor(database, workspaceId, caller.person, "archived"),
+    ]);
+    return new Set([...inUse, ...archived].map((view) => view.id));
+  };
 
   // A note left (ADR-0178, point 1): by any member, themselves or through their agent. On the
   // pack of the project the command names, which is the organization's where the project names
