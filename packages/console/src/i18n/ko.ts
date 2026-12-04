@@ -2257,8 +2257,10 @@ export const ko: Messages = {
         unseen:
           "이 에이전트의 제품은 사진을 직접 받지 못합니다. 사진은 데스크의 파일로 전달되고, 에이전트에게 열어 보라고 알립니다.",
         controlWords: "에이전트에게 남길 말",
-        controlWordsPlaceholder: "이유를 적어 둘 수 있습니다",
+        controlWordsPlaceholder: "이유나 할 일을 적어 둘 수 있습니다",
         send: "전달",
+        wake: "깨우기",
+        wakeHint: "할 일이 있다고 알립니다. 위에 적은 말이 있으면 함께 전합니다.",
         stop: "멈춤",
         stopHint: "세션을 끝냅니다. 다시 시작하거나 새 대화를 시작할 때까지 멈춰 있습니다.",
         restart: "다시 시작",

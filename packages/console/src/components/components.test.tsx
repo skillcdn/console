@@ -4141,6 +4141,35 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     ).toContain('<p class="sc-field-hint" role="status">Sent as #4: stop.</p>');
   });
 
+  it("offers a supervisor the way to wake an agent, with the words the wake takes (ADR-0184)", () => {
+    const of = (state: "running" | "stopped" | "refused" | "unheard" | undefined) =>
+      renderToStaticMarkup(<AgentControls state={state} onSend={() => undefined} />);
+    // The first of the ways, as the others are pressed, with what it does said under them.
+    const running = of("running");
+    expect(running).toContain(
+      '<div class="sc-agent-controls-ways"><button type="button" class="sc-button sc-button-secondary sc-button-sm">Wake</button>',
+    );
+    expect(running).toContain(
+      "<b>Wake</b> Says there is something to do, with the words above where you wrote any.",
+    );
+    expect(running).toContain('placeholder="Why, or what there is to do"');
+    // An agent that could not go on, or was not heard from, is woken too.
+    for (const state of ["refused", "unheard", undefined] as const) {
+      expect(of(state)).toContain(">Wake</button>");
+    }
+    // A stopped agent reads nothing until it is started again: it is started, not woken.
+    const stopped = of("stopped");
+    expect(stopped).not.toContain(">Wake<");
+    expect(stopped).toContain(">Restart</button>");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <AgentControls state="running" onSend={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain(">깨우기</button>");
+    expect(korean).toContain("<b>깨우기</b> 할 일이 있다고 알립니다.");
+  });
+
   it("offers the model and the effort its product offers, and says what the open session runs with", () => {
     expect(renderToStaticMarkup(<AgentChoice runner={null} onSet={() => undefined} />)).toContain(
       "offered nothing to choose from yet",

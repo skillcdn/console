@@ -2383,8 +2383,10 @@ export const en = {
         unseen:
           "Its product takes no picture: the picture is handed over as a file in its desk, and the agent is told to open it.",
         controlWords: "Words for the agent",
-        controlWordsPlaceholder: "Why, where you have a word for it",
+        controlWordsPlaceholder: "Why, or what there is to do",
         send: "Tell",
+        wake: "Wake",
+        wakeHint: "Says there is something to do, with the words above where you wrote any.",
         stop: "Stop",
         stopHint:
           "Ends its session. It stays stopped until it is restarted or begins a new conversation.",

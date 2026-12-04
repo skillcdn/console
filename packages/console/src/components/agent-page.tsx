@@ -2316,32 +2316,37 @@ export function SignalComposer(props: SignalComposerProps) {
   );
 }
 
+/** What a supervisor sends from the controls: a wake, and what changes how the agent stands. */
+export type AgentControl = "wake" | "stop" | "restart" | "reset";
+
 export interface AgentControlsProps {
   /** How the agent stands, by which what is offered is chosen: a running agent is stopped, one that is not is started again. */
   readonly state: AgentState | undefined;
   readonly busy?: boolean | undefined;
   /**
-   * Sends a stop, a restart or a reset, with the words for the agent where any were written.
-   * What it answers says whether the signal was taken, as the box to speak in is answered:
-   * `false`, or a request that failed, leaves the words where they are.
+   * Sends a wake, a stop, a restart or a reset, with the words for the agent where any were
+   * written. What it answers says whether the signal was taken, as the box to speak in is
+   * answered: `false`, or a request that failed, leaves the words where they are.
    */
-  readonly onSend: (kind: "stop" | "restart" | "reset", text: string) => unknown;
+  readonly onSend: (kind: AgentControl, text: string) => unknown;
   /** What was sent last, as a line under the ways. */
   readonly note?: ReactNode;
 }
 
 /**
- * What changes how the agent stands, apart from what is said to it: a stop, which holds until
- * it is started again; a restart, which goes on with the same conversation; a reset, which
- * begins a new one and is asked twice. Each with words for the agent, where its supervisor has
- * any, and with what it does said under it.
+ * What a supervisor sends an agent apart from what is said to it: a wake, which says there is
+ * something to do, as `console agent wake <handle>` does, and is offered while no stop stands,
+ * since a stopped agent reads nothing until it is started again; and what changes how the
+ * agent stands: a stop, which holds until it is started again; a restart, which goes on with
+ * the same conversation; a reset, which begins a new one and is asked twice. Each with words
+ * for the agent, where its supervisor has any, and with what it does said under it.
  */
 export function AgentControls(props: AgentControlsProps) {
   const words = useWords().agents.page.tell;
   const [text, setText] = useState("");
   const [resetting, setResetting] = useState(false);
   const busy = props.busy === true;
-  const send = (kind: "stop" | "restart" | "reset") => {
+  const send = (kind: AgentControl) => {
     const answer = props.onSend(kind, text.trim());
     setResetting(false);
     // The words stay until the console took the signal, as what is told does.
@@ -2366,6 +2371,11 @@ export function AgentControls(props: AgentControlsProps) {
         />
       </label>
       <div className="sc-agent-controls-ways">
+        {!stopped && (
+          <Button size="sm" disabled={busy} onClick={() => send("wake")}>
+            {words.wake}
+          </Button>
+        )}
         {!running && (
           <Button size="sm" disabled={busy} onClick={() => send("restart")}>
             {words.restart}
@@ -2400,6 +2410,11 @@ export function AgentControls(props: AgentControlsProps) {
         <Callout tone="warning">{words.resetWarning}</Callout>
       ) : (
         <ul className="sc-agent-controls-says">
+          {!stopped && (
+            <li>
+              <b>{words.wake}</b> {words.wakeHint}
+            </li>
+          )}
           {!running && (
             <li>
               <b>{words.restart}</b> {words.restartHint}

@@ -17,6 +17,7 @@ import {
 } from "./api.js";
 import {
   AgentChoice,
+  type AgentControl,
   AgentControls,
   AgentElsewhereList,
   AgentRunnerFacts,
@@ -413,7 +414,7 @@ function AgentLive(props: {
   const signals = record.value?.items;
   const state = agent.state?.state;
   const delivered = agent.runner?.delivered ?? 0;
-  const send = (kind: "stop" | "restart" | "reset", text: string) =>
+  const send = (kind: AgentControl, text: string) =>
     act(async () => {
       const sent = await client.sendSignal(handle, {
         kind,
