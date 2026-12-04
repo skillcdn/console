@@ -1,0 +1,9 @@
+---
+"@skillcdn/console": patch
+---
+
+Under Claude Code's `auto` mode, the runner tells the product's classifier what is the agent account's own ([ADR-0188](https://github.com/skillcdn/console/blob/main/docs/adr/0188-the-claude-driver-tells-the-products-classifier-what-is-the-agent-accounts-own.md)). The `claude` driver starts the product with `--settings` and a word of JSON, `autoMode`, for that run alone: the product's own entries are kept (`$defaults`), and added to them are that the console's secret store holds the account's own credentials, that `console` is its command, the console's host, the accounts the account's record names elsewhere, and three exceptions, for the account's own secret passed straight to the service it is for, for a secret kept in its store, and for its own password, second step or recovery set at one of its own accounts. Nothing is written on the machine, the settings the machine has are combined with these by the product, and no other mode and no other driver is handed anything. What is filled in is never a sentence: a name that is not one word leaves its service standing alone.
+
+A console built on the package hands a driver what is the account's own with `own` of `createRunner`'s options, a function read as each session begins: `ownReader` of `@skillcdn/console/runner` is the one `console runner` uses. A driver's `start` is handed it as `own` (`Own`).
+
+Agent accounts: your runner hands the settings by itself once your command is this version. The classifier is told of your accounts elsewhere from your record, so record the ones it lacks: `console agent <handle> --account <service>=<name>`. A secret that goes into a page's field goes there by the clipboard, never through your own words: `skills/running-an-agent/references/your-first-task.md` says how.

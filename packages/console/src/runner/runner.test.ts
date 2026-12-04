@@ -464,6 +464,8 @@ function setup(
     config?: Partial<RunnerConfig>;
     /** The id of the account the runner is; a runner that knows of none where left out. */
     account?: string;
+    /** What reads what is the account's own; a runner that reads none where left out. */
+    own?: RunnerOptions["own"];
     driver?: Parameters<typeof fakeDriver>[0];
     state?: RunnerState;
     before?: (console: ReturnType<typeof fakeConsole>) => void;
@@ -523,6 +525,7 @@ function setup(
     driver: product.driver,
     config: { ...DEFAULT_RUNNER_CONFIG, ...over.config },
     account: over.account,
+    own: over.own,
     cwd: "/home/mira/desk",
     machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
     version: over.version ?? "0.5.0",
@@ -5695,5 +5698,43 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     // The lines a message has at its margin in brackets are the runner's and the signal's own.
     const headers = first.split("\n").filter((line) => line.startsWith("[console "));
     expect(headers.every((line) => !line.includes("k3f9a2"))).toBe(true);
+  });
+});
+
+describe("what a session's product is told is the account's own (ADR-0188)", () => {
+  it("reads it as each session begins and hands it to the driver, and begins without it where the read fails", async () => {
+    const answers: (() => Promise<{ console: string; accounts: Record<string, string> }>)[] = [
+      async () => ({ console: "console.example.com", accounts: { github: "quill-agent" } }),
+      async () => {
+        throw new Error("the console is away");
+      },
+    ];
+    let asked = 0;
+    const { console, product } = setup({
+      own: async () => {
+        asked += 1;
+        return answers[asked - 1]?.();
+      },
+    });
+    // Nothing is read while no session begins.
+    await until("the first heartbeat", () => console.beats.length >= 1);
+    expect(asked).toBe(0);
+    console.signal({ text: "Begin." });
+    const first = await sessionOf(product);
+    expect(first.options.own).toEqual({
+      console: "console.example.com",
+      accounts: { github: "quill-agent" },
+    });
+    expect(asked).toBe(1);
+    // The next session asks again; a read that fails is no reason not to begin.
+    first.emit(...STARTED, { type: "turn_completed" });
+    console.signal({ kind: "reset", text: "Start over from the board." });
+    const second = await sessionOf(product, 2);
+    expect(asked).toBe(2);
+    expect(second.options.own).toBeUndefined();
+    // A runner that is handed nothing to read with starts its sessions without.
+    const plain = setup();
+    plain.console.signal({ text: "Begin." });
+    expect((await sessionOf(plain.product)).options.own).toBeUndefined();
   });
 });

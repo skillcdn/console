@@ -68,6 +68,7 @@ import {
 } from "../runner/desk.js";
 import { quotedLines } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
+import { ownReader } from "../runner/own.js";
 import { createRunner, GIT_TOKEN_SECRET, type Runner, type RunnerEnd } from "../runner/runner.js";
 import type { ServiceCommand, WakeHost } from "../runner/types.js";
 import {
@@ -5625,6 +5626,13 @@ const runner: Command = async (args, io) => {
   const keptPath = (source: string): string =>
     workPath(`runner-kept-${source.replaceAll(/[^a-z0-9-]/g, "_")}.json`);
   const person = me.person;
+  // What the product's own check of an action is told is the account's (ADR-0188): this
+  // console, and the accounts the account's record names elsewhere, read as a session begins.
+  const own = ownReader(session.url, async () =>
+    typeof person.handle === "string"
+      ? (await session.client.agent(person.handle)).accounts
+      : undefined,
+  );
   /** A runner for the desk's runner.json as it is read now: begun again whenever the file changed (ADR-0144). */
   const runnerOf = (read: Extract<Awaited<ReturnType<typeof readConfig>>, { ok: true }>) => {
     const { driverOf } = read;
@@ -5640,6 +5648,7 @@ const runner: Command = async (args, io) => {
       }),
       config: read.config,
       account: person.id,
+      own,
       reconfigured: async () => {
         const now = await readConfig();
         return !now.ok ? { problem: now.problem } : now.text === read.text ? "same" : "changed";

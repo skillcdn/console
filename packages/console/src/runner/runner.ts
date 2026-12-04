@@ -40,6 +40,7 @@ import type {
   DriverEvent,
   DriverSession,
   Fact,
+  Own,
   Picture,
   Probe,
   WakeHost,
@@ -264,6 +265,12 @@ export interface RunnerOptions {
    * taken when the turn under way is over. Left out, every reset is a supervisor's.
    */
   readonly account?: string | undefined;
+  /**
+   * What is the account's own, read as a session begins (ADR-0188): the console it works at
+   * and the accounts it holds elsewhere, for a driver whose product checks each action by
+   * rules of its own. Nothing where it cannot be read; left out, a session is started without.
+   */
+  readonly own?: (() => Promise<Own | undefined>) | undefined;
   readonly machine: { readonly name: string; readonly os: string; readonly user: string };
   /** The version of the package the runner runs from. */
   readonly version: string;
@@ -1382,6 +1389,9 @@ export function createRunner(options: RunnerOptions): Runner {
   /** Begins a session: the product started, and the console told. Nothing where either could not be. */
   const begin = async (): Promise<OpenSession | undefined> => {
     await readSecrets();
+    // What the product's own check of an action is told is the account's, as it stands now
+    // (ADR-0188): a read that failed says nothing, and the session begins without it.
+    const own = options.own === undefined ? undefined : await options.own().catch(() => undefined);
     const resume = driver.can.resume ? conversation : undefined;
     let handed: { env: Record<string, string>; written: string[] };
     try {
@@ -1418,6 +1428,7 @@ export function createRunner(options: RunnerOptions): Runner {
       driver: driver.start({
         cwd: options.cwd,
         env: handed.env,
+        own,
         model: settings.model,
         effort: settings.effort,
         resume,

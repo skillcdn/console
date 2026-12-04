@@ -177,6 +177,12 @@ export interface StartOptions {
    */
   readonly browser?: string | undefined;
   /**
+   * What is the account's own, as the runner read it when the session began (ADR-0188): for a
+   * driver whose product checks each action by rules of its own and takes a word on where it
+   * works. A driver whose product takes none takes nothing of it.
+   */
+  readonly own?: Own | undefined;
+  /**
    * What cuts a text to what the transcript shows of it. A driver cuts whatever it shows a
    * part of through this, and never by itself first; left out, a text is cut as it is.
    */
@@ -187,6 +193,19 @@ export interface StartOptions {
    * that through this (`errorsShown`); left out, a text is cut as it is.
    */
   readonly cutEnd?: Cut | undefined;
+}
+
+/**
+ * What is an agent account's own, as a product's own check of an action is told it (ADR-0188):
+ * the console the account works at and the accounts it holds at other services (ADR-0089). Both
+ * are words somebody wrote, the account itself among them: a driver that says them on says each
+ * as one word, bounded, and never as a sentence of its own.
+ */
+export interface Own {
+  /** The host of the console's address, with its port where the address names one. */
+  readonly console?: string | undefined;
+  /** What the account is called at each service it holds an account at, by the service. */
+  readonly accounts?: Readonly<Record<string, string>> | undefined;
 }
 
 /**

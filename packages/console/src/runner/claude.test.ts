@@ -1,6 +1,7 @@
 import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { claudeArguments, createClaudeDriver } from "./claude.js";
+import { autoModeSettings } from "./claude-auto-mode.js";
 import { createSpawn } from "./process.js";
 import { cutShown, cutShownEnd, redactorOf, WITHHELD } from "./redact.js";
 import type { Child, DriverEvent, Spawn } from "./types.js";
@@ -194,6 +195,9 @@ describe("the claude driver", () => {
           "auto",
           "--permission-prompts",
           "none",
+          // What the product's classifier is told of the account's own, in the mode that has one (ADR-0188).
+          "--settings",
+          expect.any(String),
         ],
         cwd: "/home/mira/desk",
         env: { GIT_TOKEN: "not-a-real-token" },
@@ -206,7 +210,7 @@ describe("the claude driver", () => {
         model: "opus",
         effort: "high",
         resume: "0199c4d8-0000-7000-8000-0000000000c1",
-      }).slice(11),
+      }).slice(13),
     ).toEqual([
       "--model",
       "opus",
@@ -224,10 +228,10 @@ describe("the claude driver", () => {
         model: "opus[1m]",
         effort: "--dangerously-skip-permissions",
         resume: "--settings=/tmp/x.json",
-      }).slice(11),
+      }).slice(13),
     ).toEqual(["--model", "opus[1m]"]);
     expect(
-      claudeArguments({ cwd: "/d", env: {}, model: "a b", effort: "", resume: "c 1" }).slice(11),
+      claudeArguments({ cwd: "/d", env: {}, model: "a b", effort: "", resume: "c 1" }).slice(13),
     ).toEqual([]);
     // A message it says taken is one the product said back off its input: it stands in the
     // conversation whatever became of the turn (ADR-0166).
@@ -279,6 +283,72 @@ describe("the claude driver", () => {
     );
   });
 
+  it("hands the product what its classifier is told of the account's own, in the mode that has one and in no other (ADR-0188)", () => {
+    const bare = { cwd: "/d", env: {}, model: "opus", effort: null, resume: undefined };
+    const settingsOf = (args: readonly string[]): unknown => {
+      const at = args.indexOf("--settings");
+      return at < 0 ? undefined : JSON.parse(args[at + 1] ?? "null");
+    };
+    const own = {
+      console: "console.example.com",
+      accounts: { github: "quill-agent", slack: "quill" },
+    };
+    // The mode a desk that names none is started in, and the same mode named.
+    for (const permissions of [undefined, "auto"]) {
+      const args = claudeArguments({ ...bare, permissions, own });
+      expect(settingsOf(args)).toEqual(JSON.parse(autoModeSettings(own)));
+      // One word after the option, and an option after that: the settings as JSON, never a
+      // path, so that nothing is written on the machine for them.
+      const at = args.indexOf("--settings");
+      expect(args[at + 1]?.startsWith("{")).toBe(true);
+      expect(args[at + 2]).toBe("--model");
+      expect(args.filter((word) => word === "--settings")).toHaveLength(1);
+    }
+    expect(settingsOf(claudeArguments({ ...bare, own }))).toMatchObject({
+      autoMode: {
+        environment: expect.arrayContaining([
+          "$defaults",
+          "**Trusted internal domains**: console.example.com",
+          expect.stringContaining("github quill-agent, slack quill."),
+        ]),
+        allow: expect.arrayContaining(["$defaults"]),
+      },
+    });
+    // A runner that read nothing of the account hands what is the same for every account.
+    expect(settingsOf(claudeArguments(bare))).toEqual(JSON.parse(autoModeSettings(undefined)));
+    // No other mode has a classifier to tell: nothing is handed, whatever was read, and a
+    // mode that is none of the product's is the one that allows the least, with nothing too.
+    for (const permissions of [
+      "default",
+      "manual",
+      "acceptEdits",
+      "plan",
+      "dontAsk",
+      "bypassPermissions",
+      "Auto",
+    ]) {
+      expect(claudeArguments({ ...bare, permissions, own }), permissions).not.toContain(
+        "--settings",
+      );
+    }
+    // With the browser's server named too, each option keeps the one word that is its own.
+    const both = claudeArguments({ ...bare, own, browser: "headless" }, "darwin");
+    expect(both[both.indexOf("--settings") + 2]).toBe("--mcp-config");
+    expect(both[both.indexOf("--mcp-config") + 2]).toBe("--model");
+    // The driver hands the settings to the product it starts.
+    const fake = fakeChild();
+    const spawned: (readonly string[])[] = [];
+    const driver = createClaudeDriver({
+      cwd: "/d",
+      spawn: (_command, args) => {
+        spawned.push(args);
+        return fake.child;
+      },
+    });
+    driver.start({ ...bare, own });
+    expect(settingsOf(spawned[0] ?? [])).toEqual(JSON.parse(autoModeSettings(own)));
+  });
+
   it("starts the product with the program that drives a headless Chrome as a server of its own, where the desk names that browser (ADR-0151)", () => {
     const bare = { cwd: "/d", env: {}, model: "opus", effort: null, resume: undefined };
     const serversOf = (args: readonly string[]): unknown =>
@@ -314,8 +384,9 @@ describe("the claude driver", () => {
     // the server is followed by an option: it takes whatever stands after it up to the next.
     expect(headless).not.toContain("--chrome");
     expect(headless[headless.indexOf("--mcp-config") + 2]).toBe("--model");
-    // The mode is what it is without a browser: the server's tools are leave for nothing.
-    expect(headless.filter((word) => /allow/i.test(word))).toEqual([]);
+    // The mode is what it is without a browser: the server's tools are leave for nothing, and
+    // no option of the product's that allows a tool is among the words.
+    expect(headless.filter((word) => word.startsWith("--") && /allow/i.test(word))).toEqual([]);
     expect(headless[headless.indexOf("--permission-mode") + 1]).toBe("auto");
     // On Windows the program is a script, started through the system's own interpreter.
     expect(serversOf(claudeArguments({ ...bare, browser: "headless" }, "win32"))).toMatchObject({

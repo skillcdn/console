@@ -39,6 +39,7 @@ export {
   wakeTextOf,
 } from "./runner/message.js";
 export { ownRunnerModules } from "./runner/modules.js";
+export { ownReader } from "./runner/own.js";
 export { createSpawn } from "./runner/process.js";
 export {
   cutShown,
@@ -101,6 +102,7 @@ export type {
   DriverMessage,
   DriverSession,
   Fact,
+  Own,
   Picture,
   Probe,
   RaisedWake,

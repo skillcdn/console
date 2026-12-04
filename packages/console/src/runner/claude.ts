@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MAX_FILE_BYTES } from "../limits.js";
 import { TRANSCRIPT_PICTURE_TYPES } from "../vocabulary.js";
 import { HEADLESS_TOOL, headlessServers } from "./browser.js";
+import { autoModeSettings } from "./claude-auto-mode.js";
 import type { DriverHost } from "./registry.js";
 import {
   type Child,
@@ -517,6 +518,8 @@ const MANUAL_MODES: ReadonlySet<string> = new Set(["default", "manual"]);
  * and this constant goes.
  */
 const UNATTENDED_MODE = "auto";
+/** The mode in which the product's classifier reviews each action, and takes settings on what it reviews by. */
+const CLASSIFIED_MODE = "auto";
 /** The mode that allows the least: what would prompt is denied. */
 const LEAST_MODE = "dontAsk";
 
@@ -1067,6 +1070,7 @@ export function claudeArguments(options: StartOptions, platform?: string): reado
   const model = word(options.model);
   const effort = word(options.effort);
   const resume = word(options.resume);
+  const mode = claudeMode(options.permissions);
   return [
     "-p",
     "--input-format",
@@ -1080,9 +1084,13 @@ export function claudeArguments(options: StartOptions, platform?: string): reado
     // Nobody is at the terminal: the mode says what runs without asking, what would still ask
     // is denied, and the tool that asks a person is taken away.
     "--permission-mode",
-    claudeMode(options.permissions),
+    mode,
     "--permission-prompts",
     "none",
+    // In `auto` the product's classifier reviews each action by rules that know nothing of an
+    // agent account: it is told what is the account's own, for this run alone, with its own
+    // rules kept (ADR-0188). The other modes ask no classifier, and are handed nothing.
+    ...(mode === CLASSIFIED_MODE ? ["--settings", autoModeSettings(options.own)] : []),
     // The product's browser tool is off in a run nobody attends unless it is asked for when the
     // product starts: seen with 2.1.329, where its own setting for it did nothing in this mode.
     ...(options.browser === "chrome" ? ["--chrome"] : []),
