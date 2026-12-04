@@ -162,11 +162,11 @@ const DAY = "a day as 2026-10-24, today, tomorrow, or +7 for seven days from tod
 const COLORS = `one of ${COLOR_NAMES.join(", ")}`;
 const KEY = "lowercase letters, digits and hyphens";
 const TASK_FIELD_FLAGS =
-  "[--state <state>] [--priority <priority>] [--category <key>] [--goal <id>] [--starts <day>] [--due <day>] [--worker <login|me|none>]... [--parent <number|id>]";
+  "[--state <state>] [--priority <priority>] [--category <key>] [--goal <id>] [--starts <day>] [--due <day>] [--worker <member|me|none>]... [--parent <number|id>]";
 const TASK_FIELD_LIMITS = [
   `starts, due: ${DAY}; the due day is not before the start`,
   "category: the key of one of the workspace's categories (console categories); goal: the id of one of the project's goals (console goals)",
-  `worker: a login of the workspace, or me; given again, or with commas between, for several, up to ${MAX_WORKERS}, in place of the workers there were; none alone for nobody. parent: a task of the project, by its number or its id; console tasks --search "<words>" finds one by its title`,
+  `worker: a member of the workspace, or me; given again, or with commas between, for several, up to ${MAX_WORKERS}, in place of the workers there were; none alone for nobody. parent: a task of the project, by its number or its id; console tasks --search "<words>" finds one by its title`,
 ];
 const TASK_FIELD_REFUSALS = [
   "task.invalid_category: no category has that key",
@@ -256,7 +256,7 @@ const OFFERED_SECRET: PageHelp = {
 
 const PERSON_IN: PageHelp = {
   usage:
-    "person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <login>  |  person reactivate <login>",
+    "person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <member>  |  person reactivate <member>",
   synopsis: "Lets a login in, takes one away, or takes a person out and back in.",
   about:
     "For an administrator. add lets a login in: whoever signs in with that account at that host is a person from then on; the host is read off the login (an address is Google's, anything else GitHub's) unless --host says. remove takes a login away that nobody has signed in with yet. deactivate takes a person out: refused on every request at once, their agents with them, kept with everything they did, and listed nowhere; reactivate takes them back in. A person the organization let in comes and goes with it, and is neither.",
@@ -293,7 +293,7 @@ const PROJECT_WRITTEN: PageHelp = {
 
 const PLUGIN_ADMIN: PageHelp = {
   usage:
-    "plugin <key> enable --consent <capability>,... [--board new|<key>] [--projects all|<key>,...] [--set <key>=<value>]...  |  plugin <key> disable  |  plugin <key> capabilities [--consent <capability>,...|none]  |  plugin <key> settings [--set <key>=<value>]...  |  plugin <key> secret <name> [--key <key>] [--remove]  |  plugin <key> grant <role> --person <login>|--project <key>|--plugin <key>|--team <key>|--everyone  |  plugin <key> revoke <grant id>",
+    "plugin <key> enable --consent <capability>,... [--board new|<key>] [--projects all|<key>,...] [--set <key>=<value>]...  |  plugin <key> disable  |  plugin <key> capabilities [--consent <capability>,...|none]  |  plugin <key> settings [--set <key>=<value>]...  |  plugin <key> secret <name> [--key <key>] [--remove]  |  plugin <key> grant <role> --person <member>|--project <key>|--plugin <key>|--team <key>|--everyone  |  plugin <key> revoke <grant id>",
   synopsis: "An administrator's part of a plugin.",
   about: [
     "An administrator's part of a plugin.",
@@ -378,7 +378,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     about:
       "Who the token acts as, which console the command talks to from here and as which account, and which project this directory works in: its key and its name as the console has it, and what named it, .skillcdn-console.json with the directory that holds it, CONSOLE_PROJECT or --project (ADR-0112). Changes nothing on the board. A directory that names no project is said so, and the command ends well. Then what is read before the first task, console rules and the skill working-the-board with where it is on this machine, and that one command's flags are read with console help <command>; and the versions of the command and the console.",
     refusals: [
-      "project.not_found: the console the command talks to has no project of the key this directory names, or does not show it to you; said after who and where, with what named the key and the two things to do: where the project is there and you are not in it, one of its owners lists you (console member add <login> --project <key>); where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>. Every command that works in the directory's project says the same of it",
+      "project.not_found: the console the command talks to has no project of the key this directory names, or does not show it to you; said after who and where, with what named the key and the two things to do: where the project is there and you are not in it, one of its owners lists you (console member add <member> --project <key>); where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>. Every command that works in the directory's project says the same of it",
     ],
   },
   projects: {
@@ -396,11 +396,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     refusals: ["project.not_found: no project has the key, or it is not yours to see"],
   },
   work: {
-    usage: "work [--person <login>]",
+    usage: "work [--person <member>]",
     synopsis:
       "What is on your plate across your projects: your open tasks, and the decisions waiting for you.",
     about:
-      "What is on your plate across the projects you may see: the open tasks you work on, the sooner due first, each with its project; and the decisions waiting for your answer (ADR-0042), each with who asked it and when, which is since when it waits. Needs no project. --person <login> shows another person's plate, for an administrator or for an owner of a project they are in: the open tasks they work on within the projects you may see, without the decisions.",
+      "What is on your plate across the projects you may see: the open tasks you work on, the sooner due first, each with its project; and the decisions waiting for your answer (ADR-0042), each with who asked it and when, which is since when it waits. Needs no project. --person <member> shows another person's plate, for an administrator or for an owner of a project they are in: the open tasks they work on within the projects you may see, without the decisions.",
   },
   notifications: {
     usage:
@@ -533,7 +533,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: "manager",
     synopsis: "Whom you report to, or the administrators where nobody.",
     about:
-      "Whom you report to in the reporting line of the directory (ADR-0084), a person or an agent account, for a person as for an agent account: whom to turn to first where you do not know whom to ask, and who is answerable for an agent account. Where you report to nobody, or your manager is out, the administrators are named, who stand in: the others, where you are one. A manager is no rule of the board: a decision is addressed to whomever can decide it (console ask --to <login>), and to nobody in particular where anyone of the project may.",
+      "Whom you report to in the reporting line of the directory (ADR-0084), a person or an agent account, for a person as for an agent account: whom to turn to first where you do not know whom to ask, and who is answerable for an agent account. Where you report to nobody, or your manager is out, the administrators are named, who stand in: the others, where you are one. A manager is no rule of the board: a decision is addressed to whomever can decide it (console ask --to <member>), and to nobody in particular where anyone of the project may.",
   },
   agents: {
     usage: "agents",
@@ -547,7 +547,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "One agent account and how it stands; or one made, told, stopped, started, woken, invited or set up.",
     about: [
-      "One agent account by its handle, with or without the @: how it stands, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
+      "One agent account by its handle, with or without the @, or by its login: how it stands, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
       "--avatar <file> writes its avatar as a PNG of 1024 pixels a side, to the path or into a directory under the handle's name, for the profile of its account elsewhere, where the agent puts it.\n--account <service>=<name>, once for each, records the accounts it holds elsewhere (ADR-0089), github=acme-mira say, never a secret, so that whoever takes the account out reads what to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): at the start, 09:00 where none is said, the console sends it the day's briefing, and on the week's first day the week's; at the end, where it has one, a wrap, to write the day down and push its desk; none takes an hour away.",
     ].join("\n\n"),
     limits: [
@@ -561,7 +561,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     forms: {
       new: {
         usage:
-          'agent new <handle> [--login <login>] [--name "<name>"] [--title "<title>"] [--manager <login|me>] [--host gh|google] [--seed <seed>] [--convert]',
+          'agent new <handle> [--login <login>] [--name "<name>"] [--title "<title>"] [--manager <member|me>] [--host gh|google] [--seed <seed>] [--convert]',
         synopsis: "Makes an agent account, for an administrator.",
         about: [
           "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider with an account of its own. The member's row is written at once, so that work is assigned to it before anyone signed in with it. It is made in no project (ADR-0181): a private one lists it with console member add, and its setup waits on its record as the console's first message to it. The pages make one from proposals instead: Agents, Add an agent account.",
@@ -707,11 +707,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   team: {
     usage:
-      'team new <key> "<name>"  |  team rename <key> "<new name>"  |  team remove <key>  |  team add <key> <login>  |  team drop <key> <login>',
+      'team new <key> "<name>"  |  team rename <key> "<new name>"  |  team remove <key>  |  team add <key> <member>  |  team drop <key> <member>',
     synopsis:
       "Makes, renames or removes a team, or puts a person in one or takes them out; for an administrator.",
     about:
-      "For an administrator: a team is a key, a name and its members, any number per person. The key is what a grant, a plugin and this command call the team by (ADR-0074): lowercase letters, digits and hyphens, one among the teams' and the projects' keys, and it never changes; the name, one per workspace, is what people read. new makes one; rename gives it another name, the key staying; remove takes it away, with its memberships and the plugin roles granted to it; add and drop put a person in and take them out, by login. The board records each as the workspace's own event, and a plugin with people:read:all hears of them.",
+      "For an administrator: a team is a key, a name and its members, any number per person. The key is what a grant, a plugin and this command call the team by (ADR-0074): lowercase letters, digits and hyphens, one among the teams' and the projects' keys, and it never changes; the name, one per workspace, is what people read. new makes one; rename gives it another name, the key staying; remove takes it away, with its memberships and the plugin roles granted to it; add and drop put a member in and take them out. The board records each as the workspace's own event, and a plugin with people:read:all hears of them.",
     refusals: [
       "auth.forbidden: only an administrator keeps the teams",
       "request.invalid: the key is not lowercase letters, digits and hyphens, or the name is empty or too long",
@@ -746,10 +746,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       "pack-keeper": {
         usage:
-          "workspace pack-keeper <login|none> [--round <HH:MM|none>]  |  workspace pack-keeper --round <HH:MM|none>",
+          "workspace pack-keeper <member|none> [--round <HH:MM|none>]  |  workspace pack-keeper --round <HH:MM|none>",
         synopsis: "Who keeps the organization's skills, and the hour of their round.",
         about: [
-          "Names the member who keeps the organization's skills (ADR-0178), for an administrator: a person or an agent account, by login or handle; none for nobody. The notes members leave on the skills (console skill note) wait for the keeper, who reads everyone's and closes them (console skills --notes). With nobody named they wait for the administrators, and nothing wakes anyone.",
+          "Names the member who keeps the organization's skills (ADR-0178), for an administrator: a person or an agent account; none for nobody. The notes members leave on the skills (console skill note) wait for the keeper, who reads everyone's and closes them (console skills --notes). With nobody named they wait for the administrators, and nothing wakes anyone.",
           `--round is the hour of the keeper's round, in the workspace's time zone, ${DEFAULT_PACK_ROUND} where none was said: a keeper that is an agent account is woken then, once a night at most, between that hour and the start of its day, only where a note was left since the last round, and not while a window of its product's allowance stands at four fifths or more. none keeps no round: the keeper works the notes when told to. A person who keeps the skills is woken by nothing.`,
           "Naming a keeper changes what the member may read and close, and nothing else: what a keeper changes in the pack alone and what waits for a person is the skill keeping-the-pack, and the pack's own agreement where it says more.",
         ].join("\n\n"),
@@ -780,7 +780,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   person: {
     usage:
-      'person role <login> <admin|member>  |  person manager <login> <manager login|none>  |  person email <login> <address|none>  |  person title <login> "<title>"|none',
+      'person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none',
     synopsis:
       "What a person is in the workspace, whom they report to, their work email and title; or a login let in or taken out. For an administrator.",
     about: [
@@ -852,11 +852,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   member: {
     usage:
-      "member add <login> [--role owner|member] [--project <key>[,<key>...]]  |  member role <login> <owner|member>  |  member remove <login>",
+      "member add <member> [--role owner|member] [--project <key>[,<key>...]]  |  member role <member> <owner|member>  |  member remove <member>",
     synopsis:
       "Lists a person in the project, changes what they are in it, or takes them off; for an owner.",
     about:
-      "Lists a person of the workspace in the project, as a member unless --role says owner; changes what they are in it; or takes them off the list. For an owner of the project. In a project open to the workspace everyone is a member already: only an owner is listed (member add --role owner, or member role <login> owner), and an owner made a member again stays the member everyone is. With --project naming several keys with commas, member add lists the person in each of them in turn, one line per project; one listed already is said so, and the rest go on.",
+      "Lists a person of the workspace in the project, as a member unless --role says owner; changes what they are in it; or takes them off the list. For an owner of the project. In a project open to the workspace everyone is a member already: only an owner is listed (member add --role owner, or member role <member> owner), and an owner made a member again stays the member everyone is. With --project naming several keys with commas, member add lists the person in each of them in turn, one line per project; one listed already is said so, and the rest go on.",
     refusals: [
       "auth.forbidden: only an owner of the project lists its members",
       "member.invalid_person: the person is not of the workspace",
@@ -1099,7 +1099,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   ask: {
     usage:
-      'ask "<question>" --option "<label>" --option "<label>" [...] [--body <markdown>|--file <path>] [--attach <path>]... [--to <login|me>]... [--wait <seconds>] [--run <id>]',
+      'ask "<question>" --option "<label>" --option "<label>" [...] [--body <markdown>|--file <path>] [--attach <path>]... [--to <member|me>]... [--wait <seconds>] [--run <id>]',
     synopsis:
       "Raises a decision a person must make, with options, and waits a while for the answer.",
     about: [
@@ -1111,7 +1111,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     limits: [
       `question: one line, up to ${MAX_QUESTION_LENGTH} characters; options: ${MIN_OPTIONS} to ${MAX_OPTIONS}, each one line up to ${MAX_OPTION_LABEL_LENGTH}; body: ${MARKDOWN}`,
       `attach: up to ${MAX_FILES_PER_DECISION} files, not empty, together up to ${MAX_FILE_BYTES} bytes, each called by its name without the path`,
-      `to: a login of the project, or me; up to ${MAX_DECIDERS} of them`,
+      `to: a member of the project, or me; up to ${MAX_DECIDERS} of them`,
       `at most ${MAX_DECISIONS_PER_PROJECT} decisions in one project`,
     ],
     refusals: [
@@ -1139,14 +1139,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   decision: {
     usage:
-      "decision <id> [--wait <seconds>]  |  decision <id> --outcome <markdown>|--file <path>  |  decision <id> --to <login|me>...",
+      "decision <id> [--wait <seconds>]  |  decision <id> --outcome <markdown>|--file <path>  |  decision <id> --to <member|me>...",
     synopsis:
       "One decision in full; --wait waits for its answer, --outcome writes what followed, --to says whom it is for now.",
     about:
       "One decision, with who asked it and when, the address of its page (page: ..., what a person told of it is given to open: in the project, else the decision's own), its context, its options, its answer (one of the options, or the person's own words as one more, marked own) and what followed, each with its moment. With --wait, holds on for the answer that long, and exits with 3 if it is still to come; signed in as the agent account that raised it, a wait that runs out says that the answer wakes the account, as ask does. With --outcome, writes down what followed the decision, so that it reads as a record; the record names who wrote it, you beside them, and when (ADR-0056). --outcome and --to work in a directory that names no project too, a desk: the decision's own project is found as the read finds the decision (ADR-0068). With --to, a decision that waits is addressed anew (ADR-0096): the people named, --to given once for each, take the place of those it was for, so to add someone, name those it is for again with them; each must be able to work in the project, each finds it among their decisions from then on, and the first answer ends it. Anyone who may work in the project may, as anyone may answer; a question that reached the wrong person is passed on this way and never raised twice. The run that waits for the answer waits on.",
     limits: [
       `outcome: ${MARKDOWN}`,
-      `to: a login of the project, or me; up to ${MAX_DECIDERS} of them`,
+      `to: a member of the project, or me; up to ${MAX_DECIDERS} of them`,
     ],
     refusals: [
       "decision.not_found: no decision has that id",
@@ -1497,6 +1497,10 @@ A listing (tasks, decisions, runs) is a page at a time: --limit <n> and --offset
 line says when there is more. A Markdown body given as - is read from standard input.
 Commands on a run (report, hand-in, ask, finish, fail) act on your one open run in the project;
 with several open, --run <id> says which.
+A member, a person or an agent account, is named (<member>) by login, by @handle, an agent
+account's, or by the handle alone where no login is spelled so: a word that is one member's
+login and another's handle is the login's. An agent command takes its account by handle, with
+or without the @, else by login. A name nobody you may see has is answered with those near it.
 
 Exit codes: 0 done; 1 the console refused, or could not be reached (the reason is on stderr);
 2 the command was not understood; 3 a decision, or a connection, still waits for a person; 4 the
@@ -1632,7 +1636,7 @@ export function formTyped(name: string, rest: readonly string[]): string | undef
 }
 
 /** How many single-letter edits turn one word into another, up to `most`; more is `most + 1`. */
-function editsBetween(one: string, other: string, most: number): number {
+export function editsBetween(one: string, other: string, most: number): number {
   if (Math.abs(one.length - other.length) > most) {
     return most + 1;
   }

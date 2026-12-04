@@ -84,7 +84,7 @@ export function onboardingOf(input: OnboardingInput): {
   const asking = [
     "Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who.",
     `A decision is asked on a task, in a project you are in (\`console projects\` lists them): write one for your setup there and take it in one command, \`console task new "${title}" --project <key> --take\`, and ask on its run.`,
-    'Ask it in a line, and say the exact values, what to hand back and how, in its body; offer "Done" and "Not now": `console ask "<question>" --body "<the values, what to hand back>" --option "Done" --option "Not now"`, with `--to <login>` for whom it is asked of and `--project <key>`.',
+    'Ask it in a line, and say the exact values, what to hand back and how, in its body; offer "Done" and "Not now": `console ask "<question>" --body "<the values, what to hand back>" --option "Done" --option "Not now"`, with `--to <member>` for whom it is asked of and `--project <key>`.',
     "The run stays open while a decision waits: the answer wakes you, and you go on with that run (`--run <id>`).",
     "Where you are in no project yet, say what you need in your answer to this message, which your supervisors read on your page, and ask it as a decision once you are in one.",
     `A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console's own and then \`${agentHref(handle, "settings")}\`, with the name to put it in under.`,

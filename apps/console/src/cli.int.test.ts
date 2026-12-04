@@ -893,6 +893,132 @@ describe("the command line", () => {
     expect(restErrorSchema.parse(await tokens.json()).error.code).toBe("auth.session_required");
   });
 
+  it("names a member by login, by @handle or by a handle alone, and an agent account by its login too, among whom the asker may see", async () => {
+    // A console of its own, with a database of its own: who sees whom is narrowed here, and
+    // the agent account made here is in no other test's listing.
+    const database = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
+    try {
+      const own = createHarness(database, {
+        providers: [createFixtureProvider()],
+        admins: ["alice"],
+      });
+      const tokenOf = async (person: string): Promise<string> => {
+        const made = await own.request(REST_ROUTES.tokens, {
+          method: "POST",
+          headers: { cookie: await own.signIn(person), ...JSON_HEADERS },
+          body: JSON.stringify({ name: `The agent of ${person}` }),
+        });
+        return restTokenCreatedSchema.parse(await made.json()).secret;
+      };
+      const as =
+        (token: string) =>
+        (...args: string[]) =>
+          console_(args, token, { harness: own, project: undefined });
+      const admin = as(await tokenOf("alice"));
+      const member = as(await tokenOf("bob"));
+      await tokenOf("carol");
+      // An agent account, @mira, which signs in as acme-mira; and two private projects.
+      const made = await admin("agent", "new", "mira", "--login", "acme-mira");
+      expect(made.code, made.err).toBe(EXIT.ok);
+      for (const key of ["ops", "dir"]) {
+        const project = await admin("project", "new", key, `The ${key}`, "--visibility", "private");
+        expect(project.code, project.err).toBe(EXIT.ok);
+      }
+
+      // A person, by their login, whatever its case; a person has no handle, and their login
+      // is what is offered for one written with the @.
+      for (const who of ["bob", "Bob"]) {
+        const titled = await admin("person", "title", who, `Engineer, said of ${who}`);
+        expect(titled.code, titled.err).toBe(EXIT.ok);
+        expect(titled.out).toContain(`Engineer, said of ${who}`);
+      }
+      const at = await admin("person", "title", "@bob", "Nobody's");
+      expect(at.code).toBe(EXIT.usage);
+      expect(at.err).toContain(
+        "Nobody of the workspace is called @bob by login, by @handle or by a handle alone, or they are not yours to see: console people lists whom you see.\nNear it: bob\n",
+      );
+
+      // The agent account, by all three, in the places that name a member.
+      for (const who of ["acme-mira", "@mira", "mira"]) {
+        const titled = await admin("person", "title", who, `Release engineer, said of ${who}`);
+        expect(titled.code, `${who}: ${titled.err}`).toBe(EXIT.ok);
+        expect(titled.out).toContain(`@mira  Mira, Release engineer, said of ${who}`);
+        const plate = await admin("work", "--person", who);
+        expect(plate.code, `${who}: ${plate.err}`).toBe(EXIT.ok);
+        const listed = await admin("member", "add", who, "--project", "ops");
+        expect(listed.code, `${who}: ${listed.err}`).toBe(EXIT.ok);
+        const unlisted = await admin("member", "remove", who, "--project", "ops");
+        expect(unlisted.code, `${who}: ${unlisted.err}`).toBe(EXIT.ok);
+        const kept = await admin("workspace", "pack-keeper", who);
+        expect(kept.code, `${who}: ${kept.err}`).toBe(EXIT.ok);
+        expect(kept.out).toContain("skills kept by: @mira");
+      }
+
+      // And in an agent command: by its handle, with the @ or without, or by its login.
+      for (const who of ["mira", "@mira", "acme-mira", "Acme-Mira"]) {
+        const read = await admin("agent", who);
+        expect(read.code, `${who}: ${read.err}`).toBe(EXIT.ok);
+        expect(read.out).toContain("@mira  Mira, Release engineer");
+        const told = await admin("agent", "tell", who, `Said to ${who}.`);
+        expect(told.code, `${who}: ${told.err}`).toBe(EXIT.ok);
+        expect(told.out).toContain("Sent to @mira:");
+        const secrets = await admin("agent", "secrets", who);
+        expect(secrets.code, `${who}: ${secrets.err}`).toBe(EXIT.ok);
+        expect(secrets.out).toContain("@mira keeps no secret yet.");
+      }
+      const none = await admin("agent", "mirra");
+      expect(none.code).toBe(EXIT.failed);
+      expect(none.err).toBe(
+        "agent.not_found: no agent account is called mirra by handle, with or without the @, or by login, or it is not yours to see: console agents lists those you see.\nNear it: @mira\n",
+      );
+      // An administrator sees everyone: a start of a name is answered with who was near.
+      const near = await admin("work", "--person", "caro");
+      expect(near.code).toBe(EXIT.usage);
+      expect(near.err).toContain("\nNear it: carol\n");
+
+      // Who sees whom is narrowed (ADR-0035): Bob shares a project with neither Carol nor the
+      // account, and sees himself and the administrators.
+      const narrowed = await admin("workspace", "edit", "--people-visibility", "shared-projects");
+      expect(narrowed.code, narrowed.err).toBe(EXIT.ok);
+      // A member he may not see is a name nobody has, by any form, in the same words; and no
+      // start of their name is answered with it.
+      for (const who of ["carol", "acme-mira", "@mira", "mira"]) {
+        const hidden = await member("work", "--person", who);
+        expect(hidden.code, who).toBe(EXIT.usage);
+        expect(hidden.err, who).toContain(`Nobody of the workspace is called ${who} by login`);
+        expect(hidden.err, who).not.toContain("Near it");
+      }
+      const start = await member("work", "--person", "caro");
+      expect(start.err).toContain("Nobody of the workspace is called caro by login");
+      expect(start.err).not.toContain("carol");
+      // An administrator he does see, by the login as the host spells it.
+      const seen = await member("work", "--person", "alic");
+      expect(seen.err).toContain("\nNear it: Alice\n");
+      // An agent command lists him no account he may not see, by handle or by login.
+      for (const who of ["mira", "@mira", "acme-mira", "mir"]) {
+        const hidden = await member("agent", who);
+        expect(hidden.code, who).toBe(EXIT.failed);
+        expect(hidden.err, who).toContain(`agent.not_found: no agent account is called ${who} by`);
+        expect(hidden.err, who).not.toContain("Near it");
+      }
+      // An owner lists in their project someone the page does not show them, by an exact name,
+      // as before; a name that is only near is still answered with nobody.
+      const owner = await admin("member", "add", "bob", "--role", "owner", "--project", "dir");
+      expect(owner.code, owner.err).toBe(EXIT.ok);
+      for (const who of ["carol", "@mira", "mira"]) {
+        const listed = await member("member", "add", who, "--project", "dir");
+        expect(listed.code, `${who}: ${listed.err}`).toBe(EXIT.ok);
+        const unlisted = await member("member", "remove", who, "--project", "dir");
+        expect(unlisted.code, `${who}: ${unlisted.err}`).toBe(EXIT.ok);
+      }
+      const guessed = await member("member", "add", "caro", "--project", "dir");
+      expect(guessed.code).toBe(EXIT.usage);
+      expect(guessed.err).not.toContain("carol");
+    } finally {
+      await database.drop();
+    }
+  });
+
   it("takes the tables and the code of a private pack as data, read by the console with the pack token the project holds (ADR-0100)", async () => {
     const COMMIT = "0123456789abcdef0123456789abcdef01234567";
     const json = (body: unknown, status = 200) =>

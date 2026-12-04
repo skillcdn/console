@@ -407,12 +407,12 @@ function keeperLine(workspace: RestWorkspace, keeper: KeeperCalled | undefined):
   }
   if (keeperId === null) {
     return [
-      "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <login> names a keeper)",
+      "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <member> names a keeper)",
     ];
   }
   if (keeper?.away === true) {
     return [
-      `skills kept by: ${keeper.called}, who is out  (the notes on the skills wait for the administrators until they are back: console skills --notes; console workspace pack-keeper <login> names another)`,
+      `skills kept by: ${keeper.called}, who is out  (the notes on the skills wait for the administrators until they are back: console skills --notes; console workspace pack-keeper <member> names another)`,
     ];
   }
   const round =

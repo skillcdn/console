@@ -227,6 +227,7 @@ import {
   type SetupBrowser,
   standsInTheWay,
 } from "./machine-check.js";
+import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import type { ConsolePack, PackOwner } from "./pack.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
@@ -922,7 +923,7 @@ function dayOf(io: CliIo, value: string | undefined, clearable = false): string 
 const orNone = (value: string | undefined): string | null | undefined =>
   value === "none" ? null : value;
 
-/** The id of the person a flag names: `me`, or a login of the workspace. */
+/** The id of the member a flag names: `me`, or one of the workspace as `personOf` reads the word. */
 async function personIdOf(
   session: Session,
   value: string | undefined,
@@ -944,18 +945,65 @@ async function personIdOf(
 }
 
 /**
- * The person a login names, among the workspace's, found by their exact login as people sign in
- * (ADR-0035): whom the console shows the person, and, for an owner of a project, anyone of the
- * workspace, so that someone the People page does not show can still be listed.
+ * The member a word names, among the workspace's, wherever a command takes one: by their exact
+ * login as people sign in, by `@handle`, or by a handle alone where no login is spelled so, a
+ * login first as a bare word always was. Whom the console finds for the asker is the policy's
+ * (ADR-0035): whom it shows them, and, for an owner of a project, anyone of the workspace, so
+ * that someone the People page does not show can still be listed. A name they may not see is
+ * answered as a name nobody has, and the names offered beside it are of their own listing alone.
  */
-async function personOf(session: Session, login: string): Promise<RestPerson> {
-  const found = await session.client.findPerson(login);
-  if (found === undefined) {
-    throw misuse(
-      `Nobody of the workspace is called ${login}, or they are not yours to see. console people lists whom you see, by login.`,
+async function personOf(session: Session, word: string): Promise<RestPerson> {
+  const { name, handleOnly, handleLike } = nameGiven(word);
+  const found =
+    (handleOnly || name.length === 0 ? undefined : await session.client.findPerson(name)) ??
+    (handleLike ? await session.client.findPerson(`@${name}`) : undefined);
+  if (found !== undefined) {
+    return found;
+  }
+  // A help and no more: where the listing cannot be read, the refusal is said without it.
+  const seen = await session.client.people().catch(() => undefined);
+  throw misuse(
+    `Nobody of the workspace is called ${word} by login, by @handle or by a handle alone, or they are not yours to see: console people lists whom you see.${nearLine(nearNames(word, seen?.items ?? []))}`,
+  );
+}
+
+/**
+ * The handle of the agent account a word names in an agent command: by its handle, with or
+ * without the `@`, as these commands always took one, else by the login it signs in with. It is
+ * read among the accounts the console lists for the asker, which are the ones it answers of by
+ * handle, so that an account they may not see is one nobody has, and the names offered beside
+ * the refusal are of that listing alone. `me` is the account's own word and is left as it is.
+ */
+async function accountOf(session: Session, word: string): Promise<string> {
+  const { name, handleOnly } = nameGiven(word);
+  if (name === "me") {
+    return name;
+  }
+  const called = name.toLowerCase();
+  const { items } = await session.client.agents();
+  const byHandle = items.find((item) => item.person.handle === called);
+  const byLogin =
+    byHandle !== undefined || handleOnly
+      ? []
+      : items.filter((item) => item.person.login.toLowerCase() === called);
+  const [one, another] = byHandle === undefined ? byLogin : [byHandle];
+  if (another !== undefined) {
+    // Two rows that carry one login are two accounts: which was meant is not guessed.
+    throw failed(
+      `Several agent accounts sign in as ${name}: ${byLogin.map((item) => `@${item.person.handle}`).join(", ")}. Say which by its handle.`,
     );
   }
-  return found;
+  if (typeof one?.person.handle === "string") {
+    return one.person.handle;
+  }
+  throw failed(
+    `agent.not_found: no agent account is called ${word} by handle, with or without the @, or by login, or it is not yours to see: console agents lists those you see.${nearLine(
+      nearNames(
+        word,
+        items.map((item) => item.person),
+      ),
+    )}`,
+  );
 }
 
 /** Who sees whom, as the command takes it: with a hyphen or an underscore. */
@@ -3582,7 +3630,7 @@ async function pluginGrant(
     team: { type: "string" },
     everyone: { type: "boolean" },
   });
-  const usage = `console plugin ${client.key} grant <role> --person <login> | --project <key> | --plugin <key> | --team <key> | --everyone`;
+  const usage = `console plugin ${client.key} grant <role> --person <member> | --project <key> | --plugin <key> | --team <key> | --everyone`;
   const role = theOne(positionals, `Say which role: ${usage}`);
   const login = text(values, "person");
   const other = text(values, "plugin");
@@ -3601,11 +3649,7 @@ async function pluginGrant(
   }
   let input: RestPluginGrantInput;
   if (login !== undefined) {
-    const person = await session.client.findPerson(login);
-    if (person === undefined) {
-      throw failed(`No person has the login ${login} among those you may see.`);
-    }
-    input = { role, person: person.id };
+    input = { role, person: (await personOf(session, login)).id };
   } else if (projectKey !== undefined) {
     input = { role, project: projectKey };
   } else if (other !== undefined) {
@@ -3783,7 +3827,7 @@ async function workerIdsOf(
     .filter((name) => name.length > 0);
   if (names.includes("none")) {
     if (names.length > 1) {
-      throw misuse("Say --worker none alone, for nobody; or the logins of the workers.");
+      throw misuse("Say --worker none alone, for nobody; or the workers, a member each.");
     }
     return [];
   }
@@ -4548,7 +4592,7 @@ const ask: Command = async (args, io) => {
   );
   const tos = texts(values, "to");
   if (tos.includes("none")) {
-    throw misuse("Say whom the decision is for: --to <login|me>, given again for several.");
+    throw misuse("Say whom the decision is for: --to <member|me>, given again for several.");
   }
   if (tos.length > MAX_DECIDERS) {
     throw misuse(`Name up to ${MAX_DECIDERS} people with --to.`);
@@ -4767,12 +4811,12 @@ const decision: Command = async (args, io) => {
   });
   const id = theOne(
     positionals,
-    "Say which decision: console decision <id> [--wait <seconds>] [--outcome <markdown>|--file <path>] [--to <login|me>]...",
+    "Say which decision: console decision <id> [--wait <seconds>] [--outcome <markdown>|--file <path>] [--to <member|me>]...",
   );
   const seconds = secondsOf(text(values, "wait"), 0);
   const tos = texts(values, "to");
   if (tos.includes("none")) {
-    throw misuse("Say whom the decision is for: --to <login|me>, given again for several.");
+    throw misuse("Say whom the decision is for: --to <member|me>, given again for several.");
   }
   if (tos.length > MAX_DECIDERS) {
     throw misuse(`Name up to ${MAX_DECIDERS} people with --to.`);
@@ -6038,10 +6082,9 @@ const secret: Command = async (args, io) => {
 // write-only, which only the account reads back; one removed. Never a value.
 const agentSecrets = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, { offered: { type: "boolean" } });
-  const handle = handleOf(
-    theOne(positionals, "Say whose: console agent secrets <handle> [--offered]"),
-  );
+  const given = theOne(positionals, "Say whose: console agent secrets <handle> [--offered]");
   const session = await open(io, values);
+  const handle = await accountOf(session, given);
   if (on(values, "offered")) {
     // What the account was offered (ADR-0169): its record whole for a supervisor, and for any
     // other member what they offered it themselves.
@@ -6087,7 +6130,6 @@ const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> 
     positionals,
     'Say whose and which: console agent secret <handle> <name> [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
   );
-  const handle = handleOf(given);
   const offering = on(values, "offer");
   const said = text(values, "note")?.trim();
   if (offering && on(values, "remove")) {
@@ -6097,6 +6139,7 @@ const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> 
     throw misuse("--note says what an offered secret is for, and goes with --offer.");
   }
   const session = await open(io, values);
+  const handle = await accountOf(session, given);
   if (offering) {
     // Any member's (ADR-0169): the value waits, sealed, for the account to take or leave, and
     // nothing of what the account keeps changes.
@@ -6412,8 +6455,8 @@ const agentSignal = async (
   if (needs && said.length === 0) {
     throw misuse(usage);
   }
-  const handle = handleOf(given);
   const session = await open(io, values);
+  const handle = await accountOf(session, given);
   const sent = await supervising(session, handle, () =>
     session.client.sendSignal(handle, {
       kind,
@@ -6436,13 +6479,14 @@ const agentSet = async (args: readonly string[], io: CliIo): Promise<number> => 
   if (namesItself(positionals[0])) {
     throw misuse(NOBODY_SUPERVISES_THEMSELVES);
   }
-  const handle = handleOf(theOne(positionals, usage));
+  const given = theOne(positionals, usage);
   const model = orNone(text(values, "model"));
   const effort = orNone(text(values, "effort"));
   if (model === undefined && effort === undefined) {
     throw misuse(usage);
   }
   const session = await open(io, values);
+  const handle = await accountOf(session, given);
   const sent = await supervising(session, handle, () =>
     session.client.sendSignal(handle, {
       kind: "set",
@@ -6463,11 +6507,9 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
     limit: { type: "string" },
     before: { type: "string" },
   });
-  const handle = handleOf(
-    theOne(
-      positionals,
-      "Say whose: console agent signals <handle|me> [--limit <n>] [--before <number>]",
-    ),
+  const given = theOne(
+    positionals,
+    "Say whose: console agent signals <handle|me> [--limit <n>] [--before <number>]",
   );
   const limit = text(values, "limit");
   const before = text(values, "before");
@@ -6485,6 +6527,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
     throw misuse(`Not a signal's number: ${before}`);
   }
   const session = await open(io, values);
+  const handle = await accountOf(session, given);
   const found = await session.client.signals(handle, {
     ...(limit === undefined ? {} : { limit: Number(limit) }),
     ...(before === undefined ? {} : { before: Number(before) }),
@@ -6609,8 +6652,9 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
   if (namesItself(positionals[0])) {
     throw misuse(NOBODY_SUPERVISES_THEMSELVES);
   }
-  const handle = handleOf(
-    theOne(positionals, "Say whose: console agent invite <handle> [--out <path>] | --revoke"),
+  const given = theOne(
+    positionals,
+    "Say whose: console agent invite <handle> [--out <path>] | --revoke",
   );
   const out = text(values, "out");
   if (on(values, "revoke") && out !== undefined) {
@@ -6619,6 +6663,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
     );
   }
   const session = await open(io, values);
+  const handle = await accountOf(session, given);
   if (on(values, "revoke")) {
     await supervising(session, handle, () => session.client.revokeAgentInvitation(handle));
     answer(
@@ -6688,7 +6733,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
   answer(io, session, { handle, invitation: made.invitation, file: written }, () =>
     [
       `An invitation for @${handle}, ${until}. Its line is written to ${written} and is not shown here: it carries the code, which is shown nowhere else.`,
-      `Hand the file on unread to whoever prepares the machine: as the body of a decision for them (console ask "<question>" --option "<one>" --option "<another>" --file ${path} --to <login>), attached to a comment on a task (console comment <number> "<a line for them>" --attach ${path}), or as a file at the messenger. Never as a comment's own words (--file there): the command prints them back. A decision read with the command afterwards shows the line. Remove the file once it is handed on: one left in a desk outside work/ is committed and pushed with it.`,
+      `Hand the file on unread to whoever prepares the machine: as the body of a decision for them (console ask "<question>" --option "<one>" --option "<another>" --file ${path} --to <member>), attached to a comment on a task (console comment <number> "<a line for them>" --attach ${path}), or as a file at the messenger. Never as a comment's own words (--file there): the command prints them back. A decision read with the command afterwards shows the line. Remove the file once it is handed on: one left in a desk outside work/ is committed and pushed with it.`,
     ].join("\n"),
   );
   return EXIT.ok;
@@ -7603,7 +7648,7 @@ const agent: Command = async (args, io) => {
     "day-start": { type: "string" },
     "day-end": { type: "string" },
   });
-  const handle = handleOf(theOne(positionals, AGENT_USAGE));
+  const given = theOne(positionals, AGENT_USAGE);
   const session = await open(io, values);
   const held = texts(values, "account");
   // The hours of its day (ADR-0085): an hour as 09:00, or none for the usual start and no end.
@@ -7637,7 +7682,8 @@ const agent: Command = async (args, io) => {
       }
       accounts[service] = name === "none" ? null : name;
     }
-    const kept = await session.client.updateAgent(handle, {
+    // The account is looked for once the flags are understood: a mistake in them asks nothing.
+    const kept = await session.client.updateAgent(await accountOf(session, given), {
       ...(held.length === 0 ? {} : { accounts }),
       ...(dayStart === undefined ? {} : { dayStart }),
       ...(dayEnd === undefined ? {} : { dayEnd }),
@@ -7645,6 +7691,7 @@ const agent: Command = async (args, io) => {
     answer(io, session, kept, () => formatAgent(kept, io.now()));
     return EXIT.ok;
   }
+  const handle = await accountOf(session, given);
   const found = await session.client.agent(handle);
   const file = text(values, "avatar");
   if (file === undefined) {
@@ -7682,7 +7729,7 @@ const teams: Command = async (args, io) => {
 };
 
 const TEAM_USAGE =
-  'Say what to do: console team new <key> "<name>"  |  team rename <key> "<new name>"  |  team remove <key>  |  team add <key> <login>  |  team drop <key> <login>';
+  'Say what to do: console team new <key> "<name>"  |  team rename <key> "<new name>"  |  team remove <key>  |  team add <key> <member>  |  team drop <key> <member>';
 
 // A team is called by its key (ADR-0074), which never changes; its name is what people read.
 const team: Command = async (args, io) => {
@@ -7721,7 +7768,7 @@ const team: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [key, login] = theTwo(
       positionals,
-      `Say which team and whom: console team ${what} <key> <login>`,
+      `Say which team and whom: console team ${what} <key> <member>`,
     );
     const session = await open(io, values);
     const person = await personOf(session, login);
@@ -7777,7 +7824,7 @@ function serviceOf(word: string): {
   return { role: role as ServiceRole, service };
 }
 const PACK_KEEPER_USAGE =
-  "console workspace pack-keeper <login|none> [--round <HH:MM|none>]  |  console workspace pack-keeper --round <HH:MM|none>";
+  "console workspace pack-keeper <member|none> [--round <HH:MM|none>]  |  console workspace pack-keeper --round <HH:MM|none>";
 const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove  |  ${PACK_KEEPER_USAGE}`;
 
 /**
@@ -7950,7 +7997,7 @@ const workspace: Command = async (args, io) => {
 };
 
 const PERSON_USAGE =
-  'Say what to do: console person role <login> <admin|member>  |  person manager <login> <manager login|none>  |  person email <login> <address|none>  |  person title <login> "<title>"|none  |  person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <login>  |  person reactivate <login>';
+  'Say what to do: console person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none  |  person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <member>  |  person reactivate <member>';
 
 const person: Command = async (args, io) => {
   const what = args[0];
@@ -7958,7 +8005,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, role] = theTwo(
       positionals,
-      "Say whom and what: console person role <login> <admin|member>",
+      "Say whom and what: console person role <member> <admin|member>",
     );
     const wanted = personRoleOf(role);
     const session = await open(io, values);
@@ -7971,7 +8018,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, address] = theTwo(
       positionals,
-      "Say whom and their address: console person email <login> <address|none>",
+      "Say whom and their address: console person email <member> <address|none>",
     );
     const session = await open(io, values);
     const found = await personOf(session, login);
@@ -7985,7 +8032,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, title] = theTwo(
       positionals,
-      'Say whom and what they do: console person title <login> "<title>"|none',
+      'Say whom and what they do: console person title <member> "<title>"|none',
     );
     const session = await open(io, values);
     const found = await personOf(session, login);
@@ -7999,7 +8046,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, manager] = theTwo(
       positionals,
-      "Say whom and whom they report to: console person manager <login> <manager login|none>",
+      "Say whom and whom they report to: console person manager <member> <manager|none>",
     );
     const session = await open(io, values);
     const found = await personOf(session, login);
@@ -8028,7 +8075,7 @@ const person: Command = async (args, io) => {
     const found = listed.find((listing) => listing.login.toLowerCase() === login.toLowerCase());
     if (found === undefined) {
       throw misuse(
-        `Nobody called ${login} is let in and not signed in yet. console people lists them; a person who signed in is taken out with console person deactivate <login>.`,
+        `Nobody called ${login} is let in and not signed in yet. console people lists them; a person who signed in is taken out with console person deactivate <member>.`,
       );
     }
     await session.client.removeListing(found.id);
@@ -8037,7 +8084,7 @@ const person: Command = async (args, io) => {
   }
   if (what === "deactivate" || what === "reactivate") {
     const { values, positionals } = parse(args.slice(1), {});
-    const login = theOne(positionals, `Say whom: console person ${what} <login>`);
+    const login = theOne(positionals, `Say whom: console person ${what} <member>`);
     const session = await open(io, values);
     const found = await personOf(session, login);
     const changed = await session.client.updatePerson(found.id, {
@@ -8327,7 +8374,7 @@ const member: Command = async (args, io) => {
     const { values, positionals } = parse(rest, { role: { type: "string" } });
     const login = theOne(
       positionals,
-      "Say whom: console member add <login> [--role owner|member] [--project <key>[,<key>...]]",
+      "Say whom: console member add <member> [--role owner|member] [--project <key>[,<key>...]]",
     );
     const role = text(values, "role");
     const session = await open(io, values);
@@ -8369,7 +8416,7 @@ const member: Command = async (args, io) => {
     const { values, positionals } = parse(rest, {});
     const [login, role] = theTwo(
       positionals,
-      "Say whom and what: console member role <login> <owner|member>",
+      "Say whom and what: console member role <member> <owner|member>",
     );
     const wanted = projectRoleOf(role);
     const session = await open(io, values);
@@ -8382,7 +8429,7 @@ const member: Command = async (args, io) => {
   }
   if (verb === "remove") {
     const { values, positionals } = parse(rest, {});
-    const login = theOne(positionals, "Say whom: console member remove <login>");
+    const login = theOne(positionals, "Say whom: console member remove <member>");
     const session = await open(io, values);
     const project = await session.project();
     const found = await personOf(session, login);
@@ -8396,7 +8443,7 @@ const member: Command = async (args, io) => {
     return EXIT.ok;
   }
   throw misuse(
-    "Say what to do: console member add <login> [--role owner|member] [--project <key>[,<key>...]], console member role <login> <owner|member>, or console member remove <login>",
+    "Say what to do: console member add <member> [--role owner|member] [--project <key>[,<key>...]], console member role <member> <owner|member>, or console member remove <member>",
   );
 };
 
@@ -8720,11 +8767,11 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "project.invalid_icon":
       return "The image must be a PNG, a JPEG, a GIF or a WebP, known by its bytes.\n";
     case "member.exists":
-      return "The person is listed already. console member role <login> <owner|member> changes what they are.\n";
+      return "The person is listed already. console member role <member> <owner|member> changes what they are.\n";
     case "member.not_found":
       return "The person is not listed in the project. console members lists those who are.\n";
     case "member.open_project":
-      return "The project is open to the workspace, so everyone of it is a member already. console member add <login> --role owner lists an owner; console member role <login> member takes one back to member.\n";
+      return "The project is open to the workspace, so everyone of it is a member already. console member add <member> --role owner lists an owner; console member role <member> member takes one back to member.\n";
     case "category.key_taken":
       return "A category has that key already. console categories lists them.\n";
     case "category.not_found":

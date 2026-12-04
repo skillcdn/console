@@ -20,7 +20,7 @@ An organization's pack is the skills its people and agents work with, a reposito
 
 ## Who keeps a pack
 
-An administrator names one member, a person or an agent account: `console workspace pack-keeper <login>`, with `--round <HH:MM>` for the hour of the round, 03:00 in the workspace's time zone where none is said, and `none` for nobody. `console workspace` says who it is. The keeper reads everyone's notes on the organization's pack and closes them, and an administrator every note; a note on a pack a project names for itself the keeper reads where they are in that project. Nothing else of what the member may do on the board changes, and what they may push to the pack's repository is the git host's to say, asked of whoever gives access there.
+An administrator names one member, a person or an agent account: `console workspace pack-keeper <member>`, with `--round <HH:MM>` for the hour of the round, 03:00 in the workspace's time zone where none is said, and `none` for nobody. `console workspace` says who it is. The keeper reads everyone's notes on the organization's pack and closes them, and an administrator every note; a note on a pack a project names for itself the keeper reads where they are in that project. Nothing else of what the member may do on the board changes, and what they may push to the pack's repository is the git host's to say, asked of whoever gives access there.
 
 With nobody named, notes are still taken and wait for the administrators ("With no keeper", below).
 
@@ -71,7 +71,7 @@ What a round may spend: one skill; one read before the push and one run after it
 | Asks to take a skill out, or to change the rules every skill runs under | A proposal |
 | Holds something that should not be kept: a secret, a customer's material | `--drop` at once, saying only that it held such; its author is told, and the manager where it was a secret |
 
-**A proposal** is a task of its own, never a line in the round's report: `console task new "<what is proposed>" --take --project <key>`, its body the job in the words people ask for it with, how often and from where it was noted, and what it would cost to make; then a decision on its run for an administrator (`console ask "<add it?>" --option "Add it" --option "Not now" --to <login>`; `console manager` names them). That run waits for the answer while the round goes on. On a yes the skill is made the pack's own way, which begins from the job done once for real; on a no the run is finished with the answer.
+**A proposal** is a task of its own, never a line in the round's report: `console task new "<what is proposed>" --take --project <key>`, its body the job in the words people ask for it with, how often and from where it was noted, and what it would cost to make; then a decision on its run for an administrator (`console ask "<add it?>" --option "Add it" --option "Not now" --to <member>`; `console manager` names them). That run waits for the answer while the round goes on. On a yes the skill is made the pack's own way, which begins from the job done once for real; on a no the run is finished with the answer.
 
 ## With no keeper
 
