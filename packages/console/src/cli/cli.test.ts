@@ -5346,7 +5346,7 @@ describe("configuring, as the person", () => {
     const heard = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen", "slack:C0OPS"], heard.io)).toBe(EXIT.ok);
     expect(heard.out()).toBe(
-      "Every new message of slack:C0OPS wakes you from now on, named or not. Your runner takes it with its next heartbeat, within half a minute.\nNo more: console agent listen slack:C0OPS --off\n",
+      "Every new message of slack:C0OPS wakes you from now on, named or not; a reply in a thread there does where you follow the thread. Your runner takes it with its next heartbeat, within half a minute.\nNo more: console agent listen slack:C0OPS --off\n",
     );
     expect(calls.at(-1)).toMatchObject({
       key: LISTENS,

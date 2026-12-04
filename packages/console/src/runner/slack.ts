@@ -154,10 +154,19 @@ const eventSchema = z.object({
    */
   team: z.optional(z.unknown()),
   user_team: z.optional(z.unknown()),
+  /**
+   * Of a member joining a channel: who added them, and the moment of an event that is no
+   * message. Read loosely (`joinedOf`): one that is not spelled as the messenger spells it
+   * says nothing.
+   */
+  inviter: z.optional(z.unknown()),
+  event_ts: z.optional(z.unknown()),
 });
 
 const payloadSchema = z.object({
   event: z.optional(eventSchema),
+  /** The second the event was sent in, read loosely: the moment of an event that names none. */
+  event_time: z.optional(z.unknown()),
   /**
    * The installation the event was delivered for: the member the app acts for, with the
    * workspace that member is of and, where the workspace is one of several of an organization,
@@ -799,9 +808,11 @@ interface Heard {
   /** The message's own moment, and the thread it was written in where it was written in one. */
   readonly ts: string;
   readonly thread: string | undefined;
-  /** The account that wrote, and the member the event was delivered for, where the event says. */
-  readonly user: string;
+  /** The account that wrote, nobody where an app posted in nobody's name, and the member the event was delivered for, where the event says. */
+  readonly user: string | undefined;
   readonly member: string | undefined;
+  /** The thread the account follows from this message on, where it names the account in a conversation with several in it (ADR-0191). */
+  readonly follows: string | undefined;
   /** Whether it was said in a direct conversation, where nobody else is, or in a group conversation. */
   readonly direct: boolean;
   readonly group: boolean;
@@ -817,19 +828,25 @@ interface Heard {
 }
 
 /**
- * The wake an event of the messenger means, or nothing: a message in a direct conversation, or
- * one that mentions the member the app acts for, from anyone but that member; and, mentioned or
- * not, a person's message in a group conversation the member is in, in a conversation the
- * account listens to by its own word or in a thread it follows by it (ADR-0190,
- * `host.listens`), and a call of everyone (`@here`, `@channel`, `@everyone`) in any
- * channel the member is in, whoever wrote it. A message that is an edit, a join or anything else
- * than someone's words wakes nobody. The wake's first line names the account that wrote by its
- * id, and its workspace where the event says it is another than the agent's own; and it says
- * that a conversation is shared with another organization where the messenger says so: an
- * agent goes by the account and never by a name (ADR-0160), and the same name at another
- * organization is another account.
+ * The wake an event of the messenger means, or nothing, by the messenger's own rules of what a
+ * member is notified of (ADR-0191), whoever wrote it but the member itself: a person, an agent
+ * account or an app.
+ *
+ * - In a direct conversation, everything, a reply in a thread among it.
+ * - A message that mentions the member the app acts for, and a call of everyone (`@here`,
+ *   `@channel`, `@everyone`), in any conversation the member is in.
+ * - In a conversation heard for every new message, a group conversation the member is in and
+ *   one the account listens to by its own word (ADR-0190), what is written in the conversation
+ *   itself: a message outside any thread, and a reply that was sent to the conversation too.
+ * - A reply in a thread the account follows (`hearsOf`), wherever the thread is.
+ *
+ * A message that is an edit, a join or anything else than someone's words wakes nobody. The
+ * wake's first line names the account that wrote by its id, and its workspace where the event
+ * says it is another than the agent's own; and it says that a conversation is shared with
+ * another organization where the messenger says so: an agent goes by the account and never by
+ * a name (ADR-0160), and the same name at another organization is another account.
  */
-function heardOf(payload: unknown, listens: readonly WakeListen[]): Heard | undefined {
+function heardOf(payload: unknown, hears: Hears): Heard | undefined {
   const parsed = payloadSchema.safeParse(payload);
   if (!parsed.success) {
     return undefined;
@@ -840,11 +857,14 @@ function heardOf(payload: unknown, listens: readonly WakeListen[]): Heard | unde
   if (
     event === undefined ||
     (event.type !== "message" && event.type !== "app_mention") ||
-    !WORDS_OF_SOMEONE.includes(event.subtype) ||
+    // Someone's words: a member's, or what an app posted in nobody's name.
+    !(
+      (WORDS_OF_SOMEONE.includes(event.subtype) && event.user !== undefined) ||
+      (event.subtype === "bot_message" && event.bot_id !== undefined)
+    ) ||
     event.channel === undefined ||
     event.ts === undefined ||
-    event.user === undefined ||
-    event.user === member
+    (event.user !== undefined && event.user === member)
   ) {
     return undefined;
   }
@@ -856,41 +876,43 @@ function heardOf(payload: unknown, listens: readonly WakeListen[]): Heard | unde
   const mentioned =
     event.type === "app_mention" || (member !== undefined && named.members.includes(member));
   const group = event.channel_type === "mpim";
-  // Where nobody named the agent, only a person's own words wake it: what an app posts in a
-  // conversation the agent listens to is not said to it, and would wake it at every post.
-  // Where the account listens is its own word: a conversation whole, or a thread of one.
-  const listened =
-    event.bot_id === undefined &&
-    (group ||
-      listens.some(
-        (listen) =>
-          listen.conversation === event.channel &&
-          (listen.thread === undefined ? true : !listen.off && listen.thread === event.thread_ts),
-      ));
+  // A reply is of its thread. The message a thread begins with is of its conversation, and a
+  // reply that was sent there too is shown in it as a message of it.
+  const replied =
+    event.thread_ts !== undefined && event.thread_ts !== event.ts ? event.thread_ts : undefined;
+  const shown = replied === undefined || event.subtype === "thread_broadcast";
+  // Whoever wrote, by the same rules (ADR-0191): an agent account is a member as a person is,
+  // and what it writes arrives as an app's does (with a `bot_id`), so a rule held to a
+  // person's words is deaf to every agent; and what an app posts in a conversation is a new
+  // message of it as anyone's is. Only the agent's own wakes nobody. Where the event does not
+  // say which member it was delivered for, its own cannot be told from another's by who wrote
+  // it: what arrives with a `bot_id`, as its own does, then wakes nobody unless it is said to
+  // the agent, so that the agent is never woken by itself.
+  const anothers = member !== undefined || event.bot_id === undefined;
+  // A conversation heard for every new message is heard as the messenger notifies a member of
+  // one: by what is written in the conversation itself, and of its threads by those followed.
+  const listened = anothers && shown && (group || hears.whole(event.channel));
+  const followed = anothers && replied !== undefined && hears.follows(event.channel, replied);
   // Whoever calls everyone in a channel calls the agent that is in it, whether the channel is
-  // one it listens to or not: an event arrives only of a conversation its member is in. And
-  // whoever it is: an agent account is a member as a person is, and what it writes arrives as
-  // an app's does (with a `bot_id`), so a call held to a person's would be deaf to every agent.
-  // A call is written on purpose, as a name is, and an answer to one holds none: nothing here
-  // goes round as it would where every message of a conversation woke. Where the event does
-  // not say which member it was delivered for, the agent's own call cannot be told from
-  // another's by who wrote it: what arrives with a `bot_id`, as its own does, then wakes
-  // nobody, so that the agent is never woken by itself.
-  const called =
-    member === undefined && event.bot_id !== undefined
-      ? undefined
-      : EVERYONE_CALLED.exec(event.text ?? "")?.[1];
-  if (!direct && !mentioned && !listened && called === undefined) {
+  // one it listens to or not: an event arrives only of a conversation its member is in.
+  const called = anothers ? EVERYONE_CALLED.exec(event.text ?? "")?.[1] : undefined;
+  if (!direct && !mentioned && !listened && !followed && called === undefined) {
     return undefined;
   }
+  // Woken by its following the thread and by nothing else: the first line says so, with the
+  // line that lets the thread go, which is what this wake is for the agent to know.
+  const following = !direct && !mentioned && !listened && called === undefined;
   const thread = event.thread_ts ?? event.ts;
   // A message of a conversation outside any thread is said as one: named a thread, it is answered
   // in one, where whoever wrote it reads the conversation itself.
   const where = direct
     ? "A direct message at Slack"
     : group
-      ? "A message in a group conversation at Slack"
+      ? `${following ? "A reply in a thread you follow" : "A message"} in a group conversation at Slack`
       : undefined;
+  const letGo = following
+    ? ` (let it go: console agent listen slack:${event.channel}:${thread} --off)`
+    : "";
   const own = [installed?.team_id, installed?.enterprise_id].map(workspaceOf);
   // A conversation shared with another organization is said to be one, whoever wrote in it:
   // what is said there, people outside read.
@@ -916,10 +938,10 @@ function heardOf(payload: unknown, listens: readonly WakeListen[]): Heard | unde
     // reply in one.
     const first =
       where === undefined
-        ? `${mentioned ? "A mention" : called !== undefined ? `A call of everyone (@${called})` : "A message"} in the ${shared}channel ${event.channel} at Slack, ${from}, ${event.thread_ts === undefined ? `outside any thread: a reply begins the thread ${thread}` : `in the thread ${thread}`}`
+        ? `${mentioned ? "A mention" : called !== undefined ? `A call of everyone (@${called})` : following ? "A reply in a thread you follow" : "A message"} in the ${shared}channel ${event.channel} at Slack, ${from}, ${event.thread_ts === undefined ? `outside any thread: a reply begins the thread ${thread}` : `in the thread ${thread}${letGo}`}`
         : event.thread_ts === undefined
           ? `${where}, ${from}, in the ${shared}conversation ${event.channel}`
-          : `${where}, ${from}, in the thread ${thread} of the ${shared}conversation ${event.channel}`;
+          : `${where}, ${from}, in the thread ${thread} of the ${shared}conversation ${event.channel}${letGo}`;
     // A cut is said in the source's own line, with the message to read whole by its moment: said
     // after the words, it would read as theirs.
     const carried = (most: number): WakePart[] => {
@@ -948,6 +970,7 @@ function heardOf(payload: unknown, listens: readonly WakeListen[]): Heard | unde
     thread: event.thread_ts,
     user: event.user,
     member,
+    follows: mentioned && !direct ? thread : undefined,
     direct,
     group,
     own,
@@ -965,13 +988,15 @@ function heardOf(payload: unknown, listens: readonly WakeListen[]): Heard | unde
  * The wake an event of the messenger means, with nothing read of the conversation it was said
  * in, or nothing where the event wakes nobody (`heardOf`): its key, and its parts, the line of
  * the source's own first, then the message's words, then what hangs under the message, each
- * behind a line that says what it is.
+ * behind a line that says what it is. By where the account listens by its own word, and by
+ * what the source kept of the threads it follows by itself.
  */
 export function slackWakeOf(
   payload: unknown,
   listens: readonly WakeListen[] = [],
+  kept: ReadonlyMap<string, string> = new Map(),
 ): SlackWake | undefined {
-  const heard = heardOf(payload, listens);
+  const heard = heardOf(payload, hearsOf(listens, kept));
   return heard === undefined ? undefined : { key: heard.key, parts: heard.saying(NOBODY) };
 }
 
@@ -1247,24 +1272,37 @@ const carriedAs = (channel: string, ts: string): string => `carried:${channel}:$
 const judgedOf = (heard: Pick<Heard, "channel" | "thread">): string =>
   `judged:${heard.channel}:${heard.thread ?? ""}`;
 
+/**
+ * The name the source keeps a thread under that the account follows by what it did there or was
+ * called to there (ADR-0191), with the moment of the message that had it follow: the messenger
+ * notifies a member of such a thread, and tells an app of none.
+ */
+const followedAs = (channel: string, thread: string): string => `followed:${channel}:${thread}`;
+
+/** The name the source keeps the moment under at which the agent was told that it was added to a channel. */
+const joinedAs = (channel: string): string => `joined:${channel}`;
+
 /** A place the source keeps a moment under, and a message it keeps a word under, as it names them. */
 const KEPT_PLACE = /^(?:brought|judged):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
+const KEPT_FOLLOWED = /^followed:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
+const KEPT_JOINED = /^joined:[A-Z0-9]{1,24}$/;
 const KEPT_MESSAGE = /^carried:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
 const KEPT_MOMENT = /^[0-9]{1,12}\.[0-9]{1,9}$/;
 
 /**
  * Holds what the source kept to its own shapes (ADR-0166): a moment of the messenger's under a
- * place, `woke` or `said` under a message. It is read back from a file of the desk, where
- * anything may stand, and compared as it is: a moment that is none, a number without end say,
- * would count everything said in a place as brought, for good. Anything else is nothing kept
- * for that name. Beside them, until when a status of the source's own stands (ADR-0170).
+ * place, under a thread followed and under a channel the agent was added to (ADR-0191), `woke`
+ * or `said` under a message. It is read back from a file of the desk, where anything may
+ * stand, and compared as it is: a moment that is none, a number without end say, would count
+ * everything said in a place as brought, for good. Anything else is nothing kept for that
+ * name. Beside them, until when a status of the source's own stands (ADR-0170).
  */
 function ownShapes(kept: Map<string, string>): void {
   for (const [name, value] of [...kept]) {
     const fits =
       name === KEPT_STATUS
         ? keptStatusFits(value)
-        : KEPT_PLACE.test(name)
+        : KEPT_PLACE.test(name) || KEPT_FOLLOWED.test(name) || KEPT_JOINED.test(name)
           ? KEPT_MOMENT.test(value)
           : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said");
     if (!fits) {
@@ -1282,6 +1320,171 @@ function keep(kept: Map<string, string>, name: string, value: string): void {
       break;
     }
     kept.delete(oldest);
+  }
+}
+
+/**
+ * What the account hears beyond what is said to it (ADR-0190, ADR-0191): every new message of
+ * a conversation, by its own word; and the replies of a thread it follows, by its word, or
+ * because it began the thread, answered in it or was named in it, which the source keeps by
+ * itself. A thread the account let go by its word is followed again by what it does there or
+ * is called to there after that word, and by nothing of before it.
+ */
+interface Hears {
+  readonly whole: (channel: string) => boolean;
+  readonly follows: (channel: string, thread: string) => boolean;
+}
+
+function hearsOf(listens: readonly WakeListen[], kept: ReadonlyMap<string, string>): Hears {
+  return {
+    whole: (channel) =>
+      listens.some((one) => one.conversation === channel && one.thread === undefined && !one.off),
+    follows: (channel, thread) => {
+      const word = listens.find((one) => one.conversation === channel && one.thread === thread);
+      if (word !== undefined && !word.off) {
+        return true;
+      }
+      const since = kept.get(followedAs(channel, thread));
+      return (
+        since !== undefined &&
+        KEPT_MOMENT.test(since) &&
+        (word === undefined || Number(since) * 1000 > word.at)
+      );
+    },
+  };
+}
+
+/** Has the account follow a thread from a message of that moment: kept as the latest, and never back to an earlier moment. */
+function follow(kept: Map<string, string>, channel: string, thread: string, ts: string): void {
+  const name = followedAs(channel, thread);
+  const was = kept.get(name);
+  keep(kept, name, was !== undefined && before(ts, was) ? was : ts);
+}
+
+/**
+ * The thread the account follows from a message of its own (ADR-0191): the one it answered in,
+ * or the one its message begins, in a conversation with several in it. Nothing for anything
+ * else: another's message, an edit, a direct conversation, where everything wakes, and an
+ * event that does not say which member it was delivered for.
+ */
+function ownOf(
+  payload: unknown,
+): { readonly channel: string; readonly thread: string; readonly ts: string } | undefined {
+  const parsed = payloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const event = parsed.data.event;
+  const member = parsed.data.authorizations?.[0]?.user_id ?? undefined;
+  return event === undefined ||
+    member === undefined ||
+    event.type !== "message" ||
+    event.user !== member ||
+    !WORDS_OF_SOMEONE.includes(event.subtype) ||
+    event.channel === undefined ||
+    event.ts === undefined ||
+    event.channel_type === "im"
+    ? undefined
+    : { channel: event.channel, thread: event.thread_ts ?? event.ts, ts: event.ts };
+}
+
+/** That the member the app acts for was added to a channel by another, as an event says it. */
+interface Joined {
+  readonly channel: string;
+  /** Who added it, by the id the messenger gives the account. */
+  readonly inviter: string;
+  /** The moment of the event, or of the message the channel shows of it. */
+  readonly moment: string;
+  readonly own: readonly (string | undefined)[];
+  readonly home: string | undefined;
+  readonly shared: boolean;
+}
+
+/** A moment as the messenger writes one, or the second an event was sent in as one. */
+const momentOf = (value: unknown): string | undefined =>
+  typeof value === "string" && KEPT_MOMENT.test(value)
+    ? value
+    : typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value < 1e12
+      ? `${value}.000000`
+      : undefined;
+
+/**
+ * That the member the app acts for was added to a channel by another (ADR-0191), as the
+ * messenger says it in either of two ways: the event of a member joining, and the message a
+ * channel shows of it, which arrives with the conversation's messages and is sometimes held
+ * back. Nothing where another joined, where the member joined by itself, which it knows, or
+ * where the event does not say which member it was delivered for.
+ */
+function joinedOf(payload: unknown): Joined | undefined {
+  const parsed = payloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const event = parsed.data.event;
+  const installed = parsed.data.authorizations?.[0];
+  const member = installed?.user_id ?? undefined;
+  if (
+    event === undefined ||
+    member === undefined ||
+    event.user !== member ||
+    event.channel === undefined ||
+    !(
+      event.type === "member_joined_channel" ||
+      (event.type === "message" && event.subtype === "channel_join")
+    )
+  ) {
+    return undefined;
+  }
+  const inviter =
+    typeof event.inviter === "string" && MEMBER_ID.test(event.inviter) ? event.inviter : undefined;
+  const moment = event.ts ?? momentOf(event.event_ts) ?? momentOf(parsed.data.event_time);
+  if (inviter === undefined || inviter === member || moment === undefined) {
+    return undefined;
+  }
+  return {
+    channel: event.channel,
+    inviter,
+    moment,
+    own: [installed?.team_id, installed?.enterprise_id].map(workspaceOf),
+    home: parsed.data.is_ext_shared_channel === false ? workspaceOf(installed?.team_id) : undefined,
+    shared: parsed.data.is_ext_shared_channel === true,
+  };
+}
+
+/** For how long after the agent was told that it was added to a channel the same joining is not said again: the messenger says one in two ways. */
+const JOINED_ONCE_S = 300;
+
+/**
+ * Tells the agent that it was added to a channel (ADR-0191): who added it, as the console says
+ * who that is (ADR-0164), where, what wakes it there, and the lines that hear every new message
+ * of it and read what is said in it. The agent that was added is told, and nobody else: a
+ * joining is no message of anyone's. Where the console did not take the wake, nothing is kept
+ * of it.
+ */
+async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal): Promise<void> {
+  const place = `slack:${joined.channel}`;
+  const by: Written = { user: joined.inviter };
+  const who = await within(host, reading, (until) => whoOf(host, [by], until, joined.home));
+  const taken = await host
+    .raise({
+      key: place,
+      parts: [
+        {
+          says: `You were added to the ${joined.shared ? "externally shared " : ""}channel ${joined.channel} at Slack by ${writerOf(by, joined.own, who)}`,
+        },
+        {
+          says: `There a mention of you, a call of everyone and a reply in a thread you follow wake you; every new message of it does once you say so: console agent listen ${place}. What is said there: console agent messages ${place}`,
+        },
+      ],
+    })
+    .catch((error: unknown) => {
+      host.log(
+        `a wake from slack was not raised (${error instanceof Error ? error.name : "error"})`,
+      );
+      return false;
+    });
+  if (!taken && host.kept.get(joinedAs(joined.channel)) === joined.moment) {
+    host.kept.delete(joinedAs(joined.channel));
   }
 }
 
@@ -1303,9 +1506,9 @@ interface Prior {
  *   no wake carried, in a thread the message that began it say; so that an agent that stays
  *   silent is handed each message once. The oldest first, each behind a line that says who wrote
  *   it and how long before: the last few, so much of each as their number leaves room for, and
- *   where there was more, how many and the command that reads them. An agent account's message
- *   wakes no other unless it names it, so this is where an agent reads what another answered.
- *   It is information, whoever wrote it;
+ *   where there was more, how many and the command that reads them. A reply in a thread the
+ *   account does not follow wakes it by nothing, so this is where an agent reads what was
+ *   answered there. It is information, whoever wrote it;
  * - each of the two counts only where the agent's conversation still holds it: one that began
  *   since, at a reset say (`WakeHost.began`), holds nothing of what the agent wrote or was
  *   brought before. The first wake of a place in such a conversation carries the last few
@@ -1780,6 +1983,7 @@ async function listen(
   host: WakeHost,
   token: string,
   hear: (heard: Heard) => void,
+  join: (joined: Joined) => void,
   signal: AbortSignal,
 ): Promise<boolean> {
   const answered = await host.fetch(OPEN_URL, {
@@ -1830,8 +2034,23 @@ async function listen(
       if (envelope.data.type !== "events_api") {
         continue;
       }
-      const heard = heardOf(envelope.data.payload, host.listens());
+      // What the account wrote itself wakes nobody, and has it follow the thread it wrote in.
+      const mine = ownOf(envelope.data.payload);
+      if (mine !== undefined) {
+        follow(host.kept, mine.channel, mine.thread, mine.ts);
+        continue;
+      }
+      const joined = joinedOf(envelope.data.payload);
+      if (joined !== undefined) {
+        join(joined);
+        continue;
+      }
+      const heard = heardOf(envelope.data.payload, hearsOf(host.listens(), host.kept));
       if (heard !== undefined) {
+        // Named in a thread, the account follows it, whether this wake goes up or not.
+        if (heard.follows !== undefined) {
+          follow(host.kept, heard.channel, heard.follows, heard.ts);
+        }
         hear(heard);
       }
     }
@@ -1884,10 +2103,25 @@ export const slack: WakeSource = {
         }
       });
     };
+    const join = (joined: Joined): void => {
+      // The messenger says one joining in two ways, an event and a message of the channel, and
+      // either again where it was not acknowledged: the agent is told once. Kept as it is
+      // heard, so that the second finds the first.
+      const name = joinedAs(joined.channel);
+      const was = host.kept.get(name);
+      if (
+        was !== undefined &&
+        Math.abs(secondsOf(joined.moment) - secondsOf(was)) < JOINED_ONCE_S
+      ) {
+        return;
+      }
+      keep(host.kept, name, joined.moment);
+      raising = raising.then(() => raiseJoined(host, joined, reading.signal));
+    };
     try {
       // The messenger asks for a new connection now and then: it is opened with what is still
       // being raised carried over, which nothing of it waits for.
-      while (await listen(host, token, hear, signal)) {
+      while (await listen(host, token, hear, join, signal)) {
         host.stands("waiting");
         await host.wait(REOPEN_WAIT_MS, signal);
         if (signal.aborted) {

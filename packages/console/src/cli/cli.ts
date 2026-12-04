@@ -6720,9 +6720,9 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     place.thread === undefined
       ? off
         ? `Every new message of ${key} wakes you no more: what wakes you there is what wakes you in any conversation. ${taken}`
-        : `Every new message of ${key} wakes you from now on, named or not. ${taken}\nNo more: console agent listen ${key} --off`
+        : `Every new message of ${key} wakes you from now on, named or not; a reply in a thread there does where you follow the thread. ${taken}\nNo more: console agent listen ${key} --off`
       : off
-        ? `The thread ${key} is let go: a reply there wakes you no more by your following it. ${taken}`
+        ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}`
         : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,
   );
   return EXIT.ok;

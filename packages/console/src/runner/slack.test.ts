@@ -68,8 +68,8 @@ const textOf = (parts: readonly WakePart[]): string =>
 const heardWhole = (channels: readonly string[] = []): WakeListen[] =>
   channels.map((conversation) => ({ conversation, off: false, at: 0 }));
 /** The wake an event means, its parts as one text. */
-const wakeOf = (event: unknown, channels?: readonly string[]) => {
-  const wake = slackWakeOf(event, heardWhole(channels));
+const wakeOf = (event: unknown, channels?: readonly string[], kept?: Map<string, string>) => {
+  const wake = slackWakeOf(event, heardWhole(channels), kept);
   return wake === undefined ? undefined : { key: wake.key, text: textOf(wake.parts) };
 };
 
@@ -189,7 +189,7 @@ describe("what an event of the messenger wakes the agent for", () => {
     });
   });
 
-  it("is a person's message in a group conversation the agent is in, named or not", () => {
+  it("is a message in a group conversation the agent is in, named or not, whoever wrote it (ADR-0191)", () => {
     const group = (over: Record<string, unknown> = {}) =>
       message({ channel: "G0TEAM", channel_type: "mpim", text: "Who takes the release?", ...over });
     expect(wakeOf(payload(group()))).toEqual({
@@ -197,59 +197,116 @@ describe("what an event of the messenger wakes the agent for", () => {
       // Said as a message of the conversation, as a direct message is, and answered there.
       text: "A message in a group conversation at Slack, from the member U0TOM, in the conversation G0TEAM:\nWho takes the release?",
     });
-    expect(wakeOf(payload(group({ thread_ts: "1762799000.000001" })))).toEqual({
+    // A reply in a thread there wakes the agent where it follows the thread, and by nothing
+    // else: the conversation is heard as the messenger notifies a member of one.
+    const reply = group({ ts: "1762800500.000200", thread_ts: "1762799000.000001" });
+    expect(wakeOf(payload(reply))).toBeUndefined();
+    expect(
+      wakeOf(
+        payload(reply),
+        [],
+        new Map([["followed:G0TEAM:1762799000.000001", "1762799500.000100"]]),
+      ),
+    ).toEqual({
       key: "slack:G0TEAM:1762799000.000001",
-      text: "A message in a group conversation at Slack, from the member U0TOM, in the thread 1762799000.000001 of the conversation G0TEAM:\nWho takes the release?",
+      text: "A reply in a thread you follow in a group conversation at Slack, from the member U0TOM, in the thread 1762799000.000001 of the conversation G0TEAM (let it go: console agent listen slack:G0TEAM:1762799000.000001 --off):\nWho takes the release?",
     });
-    // It needs no member to tell a mention by, and no channel named in `runner.json`.
+    // The message a thread began with is of the conversation, and so is a reply sent to it too.
+    expect(wakeOf(payload(group({ thread_ts: "1762800000.000100" })))?.text).toBe(
+      "A message in a group conversation at Slack, from the member U0TOM, in the thread 1762800000.000100 of the conversation G0TEAM:\nWho takes the release?",
+    );
+    expect(wakeOf(payload({ ...reply, subtype: "thread_broadcast" }))?.key).toBe(
+      "slack:G0TEAM:1762799000.000001",
+    );
+    // It needs no member to tell a mention by, and no word of the account's.
     expect(wakeOf(payload(group(), null))).toBeDefined();
-    // What the agent said there itself, an edit and what an app posted wake nobody.
+    // What the agent said there itself and an edit wake nobody.
     expect(wakeOf(payload(group({ user: MEMBER })))).toBeUndefined();
+    expect(wakeOf(payload(group({ user: MEMBER, bot_id: "B0MIRA" })))).toBeUndefined();
     expect(wakeOf(payload(group({ subtype: "message_changed" })))).toBeUndefined();
-    expect(wakeOf(payload(group({ bot_id: "B0DEPLOY" })))).toBeUndefined();
-    expect(wakeOf(payload(group({ subtype: "bot_message" })))).toBeUndefined();
+    // What another agent account wrote, which arrives as an app's does, and what an app posted
+    // in nobody's name wake as a person's message does.
+    expect(wakeOf(payload(group({ user: "U0ERATO", bot_id: "B0ERATO" })))?.text).toBe(
+      "A message in a group conversation at Slack, from the member U0ERATO through an app, in the conversation G0TEAM:\nWho takes the release?",
+    );
+    expect(
+      wakeOf(payload(group({ user: undefined, subtype: "bot_message", bot_id: "B0DEPLOY" })))?.text,
+    ).toMatch(/^A message in a group conversation at Slack, from an app \(B0DEPLOY\), /);
+    // A post that names no app is nobody's words. And where the event does not say which
+    // member it was delivered for, the agent's own cannot be told from another's: what arrives
+    // as an app's then wakes nobody.
+    expect(wakeOf(payload(group({ user: undefined, subtype: "bot_message" })))).toBeUndefined();
+    expect(wakeOf(payload(group({ bot_id: "B0DEPLOY" }), null))).toBeUndefined();
   });
 
-  it("is a person's message in a channel runner.json names, named or not, and in no other", () => {
+  it("is a message written in a channel the account listens to, named or not, whoever wrote it, and in no other (ADR-0191)", () => {
     const talk = (over: Record<string, unknown> = {}) =>
       message({ text: "Shipping at noon.", ...over });
     expect(wakeOf(payload(talk()), ["C0OPS"])).toEqual({
       key: "slack:C0OPS:1762800000.000100",
       text: "A message in the channel C0OPS at Slack, from the member U0TOM, outside any thread: a reply begins the thread 1762800000.000100:\nShipping at noon.",
     });
-    // A private channel is named the same way, and a reply is of its thread.
+    // A private channel is named the same way.
+    expect(
+      wakeOf(payload(talk({ channel: "G0PLAN", channel_type: "group" })), ["C0OPS", "G0PLAN"])?.key,
+    ).toBe("slack:G0PLAN:1762800000.000100");
+    // A reply in a thread there wakes the agent where it follows the thread, and by nothing
+    // else; and so it does in a channel the account does not listen to.
+    const reply = talk({ ts: "1762800500.000200", thread_ts: "1762800000.000100" });
+    const followed = new Map([["followed:C0OPS:1762800000.000100", "1762800000.000100"]]);
+    expect(wakeOf(payload(reply), ["C0OPS"])).toBeUndefined();
+    for (const channels of [["C0OPS"], []]) {
+      expect(wakeOf(payload(reply), channels, followed)).toEqual({
+        key: "slack:C0OPS:1762800000.000100",
+        text: "A reply in a thread you follow in the channel C0OPS at Slack, from the member U0TOM, in the thread 1762800000.000100 (let it go: console agent listen slack:C0OPS:1762800000.000100 --off):\nShipping at noon.",
+      });
+    }
+    // A reply that was sent to the channel too is a message of it, and is said as one.
+    expect(wakeOf(payload({ ...reply, subtype: "thread_broadcast" }), ["C0OPS"])?.text).toBe(
+      "A message in the channel C0OPS at Slack, from the member U0TOM, in the thread 1762800000.000100:\nShipping at noon.",
+    );
+    expect(wakeOf(payload({ ...reply, subtype: "thread_broadcast" }), [])).toBeUndefined();
+    // A mention there is still said as one, and so is one in a thread the agent follows.
+    expect(wakeOf(payload(message()), ["C0OPS"])?.text.startsWith("A mention in")).toBe(true);
     expect(
       wakeOf(
-        payload(
-          talk({
-            channel: "G0PLAN",
-            channel_type: "group",
-            ts: "1762800500.000200",
-            thread_ts: "1762800000.000100",
-          }),
-        ),
-        ["C0OPS", "G0PLAN"],
-      )?.key,
-    ).toBe("slack:G0PLAN:1762800000.000100");
-    // A mention there is still said as one.
-    expect(wakeOf(payload(message()), ["C0OPS"])?.text.startsWith("A mention in")).toBe(true);
+        payload(message({ ts: "1762800500.000200", thread_ts: "1762800000.000100" })),
+        [],
+        followed,
+      )?.text,
+    ).toBe(
+      `A mention in the channel C0OPS at Slack, from the member U0TOM, in the thread 1762800000.000100:\n<@${MEMBER}> can you look at the release?`,
+    );
     // Any other channel wakes the agent as before: only where it is named.
     expect(wakeOf(payload(talk()), ["C0ELSE"])).toBeUndefined();
     expect(wakeOf(payload(talk()), [])).toBeUndefined();
     expect(wakeOf(payload(talk()))).toBeUndefined();
     expect(wakeOf(payload(message()), ["C0ELSE"])).toBeDefined();
-    // What the agent said there itself, an edit, a join and what an app posted wake nobody, so
-    // that a channel an app reports to does not wake the agent at every post.
+    // What the agent said there itself, an edit, a join and what is nobody's words wake nobody.
     for (const quiet of [
       talk({ user: MEMBER }),
+      talk({ user: MEMBER, bot_id: "B0MIRA" }),
       talk({ subtype: "message_changed" }),
       talk({ subtype: "channel_join" }),
       talk({ subtype: "bot_message" }),
-      talk({ bot_id: "B0DEPLOY" }),
       talk({ bot_id: 42 }),
     ]) {
       expect(wakeOf(payload(quiet), ["C0OPS"]), JSON.stringify(quiet)).toBeUndefined();
     }
+    // What another agent account wrote there, and what an app posted, is a new message of the
+    // channel as a person's is: the account chose to hear every one.
+    expect(wakeOf(payload(talk({ user: "U0ERATO", bot_id: "B0ERATO" })), ["C0OPS"])?.text).toBe(
+      "A message in the channel C0OPS at Slack, from the member U0ERATO through an app, outside any thread: a reply begins the thread 1762800000.000100:\nShipping at noon.",
+    );
+    expect(
+      wakeOf(payload(talk({ user: undefined, subtype: "bot_message", bot_id: "B0DEPLOY" })), [
+        "C0OPS",
+      ])?.text,
+    ).toMatch(
+      /^A message in the channel C0OPS at Slack, from an app \(B0DEPLOY\), outside any thread/,
+    );
+    // Unless the event does not say which member it was delivered for.
+    expect(wakeOf(payload(talk({ bot_id: "B0DEPLOY" }), null), ["C0OPS"])).toBeUndefined();
   });
 
   it("is nothing the agent was not spoken to in, and nothing it said itself", () => {
@@ -1264,7 +1321,8 @@ describe("the slack wake source", () => {
     await run(at.host);
     expect(asked).toHaveLength(3);
     expect(at.raised.map((wake) => wake.key)).toEqual([`slack:C0ELSE:${FOLLOWED}`]);
-    // A message outside the thread, and an app's post in it, wake nobody by the following.
+    // A message outside the thread wakes nobody by the following; an app's post in the thread
+    // wakes as anyone's reply does (ADR-0191).
     const following = [{ conversation: "C0ELSE", thread: FOLLOWED, off: false, at: 1 }];
     expect(
       slackWakeOf(payload(message({ channel: "C0ELSE", text: "Lunch?" })), following),
@@ -1277,12 +1335,213 @@ describe("the slack wake source", () => {
             text: "Build 14 passed.",
             ts: "1762800240.000100",
             thread_ts: FOLLOWED,
+            user: undefined,
+            subtype: "bot_message",
             bot_id: "B0BUILD",
           }),
         ),
         following,
-      ),
-    ).toBeUndefined();
+      )?.parts[0],
+    ).toEqual({
+      says: `A reply in a thread you follow in the channel C0ELSE at Slack, from an app (B0BUILD), in the thread ${FOLLOWED} (let it go: console agent listen slack:C0ELSE:${FOLLOWED} --off)`,
+    });
+  });
+
+  it("follows a thread by itself where the account began it, answered in it or was named in it (ADR-0191)", async () => {
+    const BEGUN = "1762800000.000100";
+    const NAMED = "1762801000.000100";
+    const ANSWERED = "1762802000.000100";
+    const said = (over: Record<string, unknown>, member: string | null = MEMBER) =>
+      payload(message({ channel: "C0ELSE", text: "And the notes?", ...over }), member);
+    const mine = { user: MEMBER, bot_id: "B0MIRA" };
+    const kept = new Map<string, string>();
+    const events = [
+      // Its own message outside any thread begins one: a reply to it wakes the agent.
+      said({ ...mine, text: "The notes are up.", ts: BEGUN }),
+      said({ ts: "1762800060.000100", thread_ts: BEGUN }),
+      // Named in a thread, it follows it: the next reply there names nobody, and wakes it.
+      said({ text: `<@${MEMBER}> see this`, ts: "1762801060.000100", thread_ts: NAMED }),
+      said({ ts: "1762801120.000100", thread_ts: NAMED }),
+      // A thread it has no part in wakes it by nothing, until it answers there: then whoever
+      // replies does, another agent account as a person.
+      said({ ts: "1762802060.000100", thread_ts: ANSWERED }),
+      said({ ...mine, text: "On it.", ts: "1762802120.000100", thread_ts: ANSWERED }),
+      said({ user: "U0ERATO", bot_id: "B0ERATO", ts: "1762802180.000100", thread_ts: ANSWERED }),
+      // What is written in the channel itself is no reply, and wakes nobody there.
+      said({ ts: "1762803000.000100" }),
+      // Nothing is kept of a direct conversation, where everything wakes, nor of a message whose
+      // event does not say which member it was delivered for: it cannot be told to be its own.
+      payload(direct({ ...mine, ts: "1762803100.000100" })),
+      said({ ...mine, ts: "1762803200.000100" }, null),
+      // An edit of its own message is no message of its own.
+      said({ ...mine, subtype: "message_changed", ts: "1762803300.000100" }),
+    ];
+    const at = fakeHost({
+      token: "xapp-not-a-real-token",
+      kept,
+      arrives: events.map((one, index) => ({
+        type: "events_api",
+        envelope_id: `e-${index}`,
+        payload: one,
+      })),
+    });
+    await run(at.host);
+    expect(at.sent).toHaveLength(events.length);
+    expect(at.raised.map((wake) => wake.key)).toEqual([
+      `slack:C0ELSE:${BEGUN}`,
+      `slack:C0ELSE:${NAMED}`,
+      `slack:C0ELSE:${NAMED}`,
+      `slack:C0ELSE:${ANSWERED}`,
+    ]);
+    // The line says why it woke, with the line that lets the thread go; a mention is said as one.
+    const first = (wake: RaisedWake | undefined) =>
+      wake !== undefined && "parts" in wake ? wake.parts[0] : undefined;
+    expect(first(at.raised[0])).toEqual({
+      says: `A reply in a thread you follow in the channel C0ELSE at Slack, from the member U0TOM, in the thread ${BEGUN} (let it go: console agent listen slack:C0ELSE:${BEGUN} --off)`,
+    });
+    expect(first(at.raised[1])).toEqual({
+      says: `A mention in the channel C0ELSE at Slack, from the member U0TOM, in the thread ${NAMED}`,
+    });
+    // Kept by the thread, with the moment of the message that had the account follow it, and
+    // nothing of what was said.
+    expect([...kept].filter(([name]) => name.startsWith("followed:"))).toEqual([
+      [`followed:C0ELSE:${BEGUN}`, BEGUN],
+      [`followed:C0ELSE:${NAMED}`, "1762801060.000100"],
+      [`followed:C0ELSE:${ANSWERED}`, "1762802120.000100"],
+    ]);
+    // Let go by the account's word (ADR-0190), a thread is followed no more by what was before
+    // that word, and again by what the account does there or is called to there after it.
+    const letGo = [{ conversation: "C0ELSE", thread: BEGUN, off: true, at: 1_762_800_100_000 }];
+    const reply = said({ ts: "1762800200.000100", thread_ts: BEGUN });
+    expect(slackWakeOf(reply, [], kept)).toBeDefined();
+    expect(slackWakeOf(reply, letGo, kept)).toBeUndefined();
+    expect(
+      slackWakeOf(reply, letGo, new Map([[`followed:C0ELSE:${BEGUN}`, "1762800150.000100"]])),
+    ).toBeDefined();
+    // What is kept is compared as a moment of the messenger's, or not at all.
+    for (const none of ["Infinity", "1e99", "", "soon", "1762800000"]) {
+      expect(
+        slackWakeOf(reply, [], new Map([[`followed:C0ELSE:${BEGUN}`, none]])),
+        none,
+      ).toBeUndefined();
+    }
+  });
+
+  it("tells the agent that it was added to a channel, by whom and what wakes it there, once, and tells nobody else (ADR-0191)", async () => {
+    /** A member joining a channel, as the messenger's event says it. */
+    const joined = (over: Record<string, unknown> = {}) => ({
+      ...payload({
+        type: "member_joined_channel",
+        user: MEMBER,
+        channel: "C0NEW",
+        channel_type: "C",
+        team: "T0ACME",
+        inviter: TOM,
+        event_ts: "1762800300.000100",
+        ...over,
+      }),
+      is_ext_shared_channel: false,
+    });
+    /** The message a channel shows of a joining, which arrives with the channel's messages. */
+    const shown = (over: Record<string, unknown> = {}) =>
+      payload(
+        message({
+          subtype: "channel_join",
+          channel: "C0NEW",
+          user: MEMBER,
+          inviter: TOM,
+          text: `<@${MEMBER}> has joined the channel`,
+          ts: "1762800300.000200",
+          ...over,
+        }),
+      );
+    const events = [
+      joined(),
+      // The same joining said the other way, and said again: the agent is told once.
+      shown(),
+      joined(),
+      // Another member's joining is not the agent's. And what the agent did itself it knows:
+      // joined by itself, or added by nobody an id names.
+      joined({ user: "U0NOOR" }),
+      joined({ channel: "C0SELF", inviter: undefined }),
+      joined({ channel: "C0SELF", inviter: "" }),
+      joined({ channel: "C0SELF", inviter: MEMBER }),
+      joined({ channel: "C0SELF", inviter: `<@${TOM}>` }),
+      joined({ channel: "C0SELF", inviter: 42 }),
+      joined({ channel: "C0SELF", inviter: { id: TOM } }),
+      // Where the messenger sends the message alone, that tells it.
+      shown({ channel: "G0PLAN", channel_type: "group", ts: "1762800400.000100" }),
+      // Without a moment of its own, the event's is the second it was sent in.
+      joined({ channel: "C0LATE", event_ts: undefined }),
+      joined({ channel: "C0ODD", event_ts: "soon" }),
+      // Where the event does not say which member it was delivered for, nobody is told.
+      { ...joined({ channel: "C0WHO" }), authorizations: [] },
+      // A channel shared with another organization is said to be one.
+      { ...joined({ channel: "C0EXT" }), is_ext_shared_channel: true },
+      // Added again later, it is told again.
+      joined({ event_ts: "1762809999.000100" }),
+    ];
+    const kept = new Map<string, string>();
+    const at = fakeHost({
+      token: "xapp-not-a-real-token",
+      kept,
+      writers: (accounts) =>
+        accounts.map((one) => ({
+          ...one,
+          told: true,
+          member: { login: "tom", kind: "person", supervisor: true, line: "manager" },
+        })),
+      arrives: events.map((one, index) => ({
+        type: "events_api",
+        envelope_id: `e-${index}`,
+        payload: one,
+      })),
+    });
+    await run(at.host);
+    expect(at.sent).toHaveLength(events.length);
+    const told = (channel: string, by: string, shared = "") => ({
+      key: `slack:${channel}`,
+      parts: [
+        { says: `You were added to the ${shared}channel ${channel} at Slack by ${by}` },
+        {
+          says: `There a mention of you, a call of everyone and a reply in a thread you follow wake you; every new message of it does once you say so: console agent listen slack:${channel}. What is said there: console agent messages slack:${channel}`,
+        },
+      ],
+    });
+    const manager = "the member U0TOM (@tom in the console, a supervisor of yours: your manager)";
+    expect(at.raised).toEqual([
+      told("C0NEW", manager),
+      // Of whoever added it the console is asked only where the event says whose workspace
+      // the account is of: elsewhere the line names the account, and no more.
+      told("G0PLAN", "the member U0TOM"),
+      told("C0LATE", manager),
+      told("C0ODD", manager),
+      told("C0EXT", "the member U0TOM", "externally shared "),
+      told("C0NEW", manager),
+    ]);
+    expect(at.askedOf).toEqual(
+      Array.from({ length: 4 }, () => [{ workspace: "T0ACME", account: TOM }]),
+    );
+    // Kept by the channel, with the moment of the joining it told of.
+    expect(Object.fromEntries(kept)).toEqual({
+      "joined:C0NEW": "1762809999.000100",
+      "joined:G0PLAN": "1762800400.000100",
+      "joined:C0LATE": "1762800000.000000",
+      "joined:C0ODD": "1762800000.000000",
+      "joined:C0EXT": "1762800300.000100",
+    });
+    // A joining wakes nobody as a message does: said without the source, it is no wake.
+    expect(slackWakeOf(joined())).toBeUndefined();
+    expect(slackWakeOf(shown())).toBeUndefined();
+    // Where the console did not take the wake, nothing is kept of it.
+    const refused = fakeHost({
+      token: "xapp-not-a-real-token",
+      takes: () => false,
+      arrives: [{ type: "events_api", envelope_id: "e-1", payload: joined() }],
+    });
+    await run(refused.host);
+    expect(refused.raised).toHaveLength(1);
+    expect([...refused.host.kept]).toEqual([]);
   });
 
   it("names a place as its wakes' keys do, for the account's own word of where it listens (ADR-0190)", () => {
@@ -1838,6 +2097,8 @@ describe("the slack wake source", () => {
         const at = fakeHost({
           token: "xapp-x",
           member: TOKEN,
+          // A reply in a thread of a group conversation wakes where the account follows it.
+          kept: new Map([["followed:G0TEAM:1762800500.000100", "1762800500.000100"]]),
           arrives: arrives(first, reply),
           read: (url) =>
             url.href.startsWith(REPLIES)
@@ -2239,6 +2500,7 @@ describe("the slack wake source", () => {
       const slow = fakeHost({
         token: "xapp-x",
         member: TOKEN,
+        kept: new Map([["followed:G0TEAM:1762800000.000100", "1762800000.000100"]]),
         arrives: arrives(inGroup({ thread_ts: "1762800000.000100" })),
         read: () => {
           pages += 1;
@@ -2820,7 +3082,14 @@ describe("the slack wake source", () => {
         ["brought:lowercase:", "1762800000.000100"],
         ["__proto__", "woke"],
         ["anything else", "1762800000.000100"],
+        ["followed:C0OPS:", "1762800000.000100"],
+        ["followed:C0ELSE:1762800000.000100", "Infinity"],
+        ["followed:C0OPS:1762800000.000100:more", "1762800000.000100"],
+        ["joined:C0OLD", "yesterday"],
+        ["joined:", "1762800000.000100"],
         // And what it did keep, which stays.
+        ["followed:C0OPS:1762800000.000100", "1762800060.000100"],
+        ["joined:C0NEW", "1762800300.000100"],
         ["brought:D0MIRA:", "1762800000.000100"],
         ["judged:C0OPS:1762799000.000900", "1762800000.000100"],
         ["carried:D0MIRA:1762800000.000100", "said"],
@@ -2857,6 +3126,8 @@ describe("the slack wake source", () => {
       // What was none of its shapes is gone, what was its own stays, and what this wake
       // brought is kept in its shapes.
       expect(Object.fromEntries(kept)).toEqual({
+        "followed:C0OPS:1762800000.000100": "1762800060.000100",
+        "joined:C0NEW": "1762800300.000100",
         "brought:D0MIRA:": "1762800000.000100",
         "judged:C0OPS:1762799000.000900": "1762800000.000100",
         "carried:D0MIRA:1762800000.000100": "said",

@@ -654,7 +654,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis: "The account's own: where it listens at a messenger, said or taken off.",
         about: [
           "The account's own (ADR-0190), on the command signed in as the account: where it listens at a messenger, which is the agent's to say, asking nobody. A place is named as a wake's header names it after messenger:, by the ids the messenger gives it, never by a name.",
-          "listen slack:C0123ABCD: every new message of that conversation wakes the agent from now on, named or not.\nlisten slack:C0123ABCD:1762800000.000100: it follows that thread, and a reply there wakes it.\n--off takes either off. Alone, it lists where the account listens now, a line each, with since when.",
+          "listen slack:C0123ABCD: every new message of that conversation wakes the agent from now on, named or not; a reply in a thread there, where it follows the thread.\nlisten slack:C0123ABCD:1762800000.000100: it follows that thread, and a reply there wakes it. A thread it began, answered in or was named in it follows already.\n--off takes either off, a thread until the agent writes or is named there again. Alone, it lists where the account listens now, a line each, with since when.",
           "Kept with the account at the console: its supervisors read it with console agent <handle>, and its runner takes a change with its next heartbeat, on whichever machine it runs. What wakes the agent with no word of its own, a direct message and its name among it, is the wake source's.",
         ].join("\n\n"),
         limits: [
