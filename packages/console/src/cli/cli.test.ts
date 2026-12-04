@@ -6580,8 +6580,24 @@ describe("configuring, as the person", () => {
     const refused = harness({ fetch, env: here });
     expect(await runCli(["task", "new", "A task"], refused.io)).not.toBe(EXIT.ok);
     expect(refused.err()).toContain("project.archived: The project is archived.");
+    // With the project's own key, read off the address that was refused: the line is one to run.
     expect(refused.err()).toContain(
-      "An administrator brings it back first: console project restore <key>",
+      "An administrator brings it back first: console project restore ops\n",
+    );
+    expect(refused.err()).not.toContain("<key>");
+    // Refused at an address that names no project, the line lists the archived by their keys.
+    const elsewhere = fakeConsole({
+      "POST /api/v1/pack-notes": {
+        status: 409,
+        body: { error: { code: "project.archived", message: "The project is archived." } },
+      },
+    });
+    const noted = harness({ fetch: elsewhere.fetch, env: SIGNED_IN });
+    expect(await runCli(["skill", "note", "--none", "A job no skill fit."], noted.io)).not.toBe(
+      EXIT.ok,
+    );
+    expect(noted.err()).toContain(
+      "An administrator brings it back first, by its key, which this lists: console projects --archived\n",
     );
     for (const args of [
       ["project", "archive"],

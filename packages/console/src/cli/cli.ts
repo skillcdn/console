@@ -39,6 +39,7 @@ import {
   MAX_PACK_NOTE_LENGTH,
   MAX_PACK_NOTE_OUTCOME_LENGTH,
   MAX_PACK_NOTES_PAGE_LIMIT,
+  MAX_PROJECT_KEY_LENGTH,
   MAX_QUESTION_LENGTH,
   MAX_RUNNER_LINE_LENGTH,
   MAX_SIGNALS_PAGE_LIMIT,
@@ -9055,7 +9056,19 @@ function clientOf(io: CliIo, url: string, token?: string): ConsoleClient {
 interface ConsoleSeen {
   version?: string | undefined;
   range?: string | undefined;
+  /** The key of the project the address of the last refused request named, where it named one and it reads as a key. */
+  refusedIn?: string | undefined;
 }
+
+/** The key of the project an address of the REST API names, held to a key's shape: it goes into a line someone runs. */
+const projectNamedBy = (address: string): string | undefined => {
+  const key = address.split(/[?#]/)[0]?.split("/api/v1/projects/")[1]?.split("/")[0];
+  return key !== undefined &&
+    key.length <= MAX_PROJECT_KEY_LENGTH &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(key)
+    ? key
+    : undefined;
+};
 
 /** The command that puts the console's version where this command is installed. */
 function updateWords(io: CliIo, version: string | undefined): string {
@@ -9161,7 +9174,11 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "document.archived":
       return "The page is archived. console doc restore <path> brings it back first.\n";
     case "project.archived":
-      return "Its record is read as before. An administrator brings it back first: console project restore <key>\n";
+      // The line is one to run: with the key of the project the refused address named, and
+      // with the listing that names it where the address named none.
+      return seen.refusedIn === undefined
+        ? "Its record is read as before. An administrator brings it back first, by its key, which this lists: console projects --archived\n"
+        : `Its record is read as before. An administrator brings it back first: console project restore ${seen.refusedIn}\n`;
     case "task.invalid_category":
       return "No category has that key. console categories lists them.\n";
     case "task.invalid_goal":
@@ -9242,6 +9259,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       const response = await io.fetch(input, init);
       seen.version = response.headers.get(VERSION_HEADER) ?? seen.version;
       seen.range = response.headers.get(CLIENT_RANGE_HEADER) ?? seen.range;
+      if (!response.ok) {
+        seen.refusedIn = projectNamedBy(input);
+      }
       // A console older than this command works with is refused here (ADR-0038); `serve`
       // carries the pages' own requests, which are not the command's to judge.
       // A refusal of the console's own is passed on as it is.
