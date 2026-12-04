@@ -489,6 +489,8 @@ function setup(
     reconfigured?: () => Promise<"same" | "changed" | { readonly problem: string }>;
     /** The most bytes that wait to be sent before the oldest are let go. */
     outboxBytes?: number;
+    /** How many wakes raised by listening alone the runner raises within an hour; as many as the package says where left out. */
+    listenedWakesPerHour?: number;
     /** The clock the runner reads; the machine's own where left out. */
     now?: () => number;
     /** The language of the workspace, where the runner is told one. */
@@ -520,7 +522,12 @@ function setup(
       handedGit.set(args[0] ?? "", handed);
       return over.git === undefined ? 0 : over.git(args);
     },
-    ...(over.outboxBytes === undefined ? {} : { bounds: { outboxBytes: over.outboxBytes } }),
+    bounds: {
+      ...(over.outboxBytes === undefined ? {} : { outboxBytes: over.outboxBytes }),
+      ...(over.listenedWakesPerHour === undefined
+        ? {}
+        : { listenedWakesPerHour: over.listenedWakesPerHour }),
+    },
     client: console.client,
     driver: product.driver,
     config: { ...DEFAULT_RUNNER_CONFIG, ...over.config },
@@ -3982,6 +3989,152 @@ describe("the runner", () => {
     };
     await expect(raise("C1/6")).rejects.toThrow("could not be reached");
     console.client.raiseWake = failing;
+  });
+
+  describe("the hour's room for what is said to the agent (ADR-0201)", () => {
+    /** A wake source that hands the test its host, and listens until the runner ends it. */
+    const sourceOf = (hosts: WakeHost[]): WakeSource => ({
+      name: "slack",
+      run: async (host, signal) => {
+        hosts.push(host);
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      },
+    });
+    const hostOf = async (hosts: WakeHost[]): Promise<WakeHost> => {
+      await until("the source to listen", () => hosts.length === 1);
+      const [host] = hosts;
+      if (host === undefined) {
+        throw new Error("no host");
+      }
+      return host;
+    };
+    const SAID = "by listening to a conversation whole";
+
+    it("raises so many wakes by listening alone within an hour, lets go of one more before the console is asked, and raises what is said to the agent as before", async () => {
+      let ahead = 0;
+      const hosts: WakeHost[] = [];
+      const { console, log } = setup({
+        listenedWakesPerHour: 2,
+        now: () => Date.now() + ahead,
+        // The clock is moved by the test: no timer of the runner's looks at it meanwhile.
+        heartbeatMs: 60_000,
+        sources: [sourceOf(hosts)],
+      });
+      const host = await hostOf(hosts);
+      const posted = (key: string) => host.raise({ key, text: "Posted.", listened: true });
+      expect(host.room?.({ listened: true })).toBe(true);
+      expect(await posted("C1/1")).toBe(true);
+      ahead = 30 * 60_000;
+      expect(await posted("C1/2")).toBe(true);
+      // As many as an hour takes of them: a source that asks first reads nothing for one more,
+      // and one raised all the same is let go with the console asked nothing.
+      expect(host.room?.({ listened: true })).toBe(false);
+      expect(await posted("C1/3")).toBe(false);
+      expect(await posted("C1/4")).toBe(false);
+      expect(console.says.asked.wakes).toBe(2);
+      // What is said to the agent has its room still, however it is raised.
+      expect(host.room?.({})).toBe(true);
+      expect(host.room?.({ listened: false })).toBe(true);
+      expect(await host.raise({ key: "D1/1", text: "Are you there?" })).toBe(true);
+      expect(await host.raise({ key: "C1/5", parts: [{ says: "A mention" }] })).toBe(true);
+      expect(console.raised.map((one) => one.key)).toEqual(["C1/1", "C1/2", "D1/1", "C1/5"]);
+      // Said once, with no word of what was posted.
+      expect(log.filter((line) => line.includes(SAID))).toEqual([
+        "the wake sources raised as many wakes by listening to a conversation whole as an hour takes of them (2); more of them are let go, and what is said to the agent is raised as before",
+      ]);
+      // The hour is counted back from each wake: once the first is an hour old there is room
+      // for one, and for no more until the second is.
+      ahead = 60 * 60_000 + 1;
+      expect(await posted("C1/6")).toBe(true);
+      expect(await posted("C1/7")).toBe(false);
+      expect(log.filter((line) => line.includes(SAID))).toHaveLength(1);
+      // Let go of again after an hour in which none was, it is said again.
+      ahead = 3 * 60 * 60_000;
+      expect(await posted("C1/8")).toBe(true);
+      expect(await posted("C1/9")).toBe(true);
+      expect(await posted("C1/10")).toBe(false);
+      expect(log.filter((line) => line.includes(SAID))).toHaveLength(2);
+      expect(console.raised.map((one) => one.key)).toEqual([
+        "C1/1",
+        "C1/2",
+        "D1/1",
+        "C1/5",
+        "C1/6",
+        "C1/8",
+        "C1/9",
+      ]);
+    });
+
+    it("counts no wake the console did not take", async () => {
+      const hosts: WakeHost[] = [];
+      const { console } = setup({ listenedWakesPerHour: 1, sources: [sourceOf(hosts)] });
+      const host = await hostOf(hosts);
+      const posted = (key: string) => host.raise({ key, text: "Posted.", listened: true });
+      // Refused as more than the hour takes of every kind (ADR-0132): nothing is raised for a
+      // while, what is said to the agent among it, as before.
+      console.says.full.wakes = true;
+      expect(await posted("C1/1")).toBe(false);
+      expect(host.room?.({})).toBe(false);
+      expect(host.room?.({ listened: true })).toBe(false);
+      console.says.full.wakes = false;
+      await sleep(170);
+      // Nor one that did not reach the console.
+      const taking = console.client.raiseWake;
+      console.client.raiseWake = async () => {
+        throw new ApiError(0, "network", "The server could not be reached.");
+      };
+      await expect(posted("C1/2")).rejects.toThrow("could not be reached");
+      console.client.raiseWake = taking;
+      // Neither was counted: the hour's one is still to raise.
+      expect(host.room?.({ listened: true })).toBe(true);
+      expect(await posted("C1/3")).toBe(true);
+      expect(await posted("C1/4")).toBe(false);
+      expect(console.raised.map((one) => one.key)).toEqual(["C1/3"]);
+    });
+
+    it("counts on from what a runner before it kept, and keeps its own count with its state", async () => {
+      const hosts: WakeHost[] = [];
+      const now = Date.now();
+      const { console, product, saved } = setup({
+        listenedWakesPerHour: 3,
+        // Two of the hour past, written in no order, and one from before it, which counts no more.
+        state: {
+          delivered: 0,
+          conversation: undefined,
+          listened: [now - 5 * 60_000, now - 2 * 60 * 60_000, now - 20 * 60_000],
+        },
+        sources: [sourceOf(hosts)],
+      });
+      const host = await hostOf(hosts);
+      const posted = (key: string) => host.raise({ key, text: "Posted.", listened: true });
+      expect(await posted("C1/1")).toBe(true);
+      expect(await posted("C1/2")).toBe(false);
+      expect(console.says.asked.wakes).toBe(1);
+      // Kept with the rest of what the runner keeps, once the wake was handed over: the moments
+      // of the hour past, and nothing of what was posted.
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      session.emit(...STARTED, { type: "turn_completed" });
+      await until("the state", () => saved.at(-1)?.delivered === 1);
+      const kept = saved.at(-1)?.listened ?? [];
+      expect(kept).toHaveLength(3);
+      expect(kept.slice(0, 2)).toEqual([now - 20 * 60_000, now - 5 * 60_000]);
+      expect(kept[2]).toBeGreaterThanOrEqual(now);
+    });
+
+    it("keeps no count where nothing was raised by listening alone", async () => {
+      const hosts: WakeHost[] = [];
+      const { product, saved } = setup({ sources: [sourceOf(hosts)] });
+      const host = await hostOf(hosts);
+      expect(await host.raise({ key: "D1/1", text: "Are you there?" })).toBe(true);
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      session.emit(...STARTED, { type: "turn_completed" });
+      await until("the state", () => saved.at(-1)?.delivered === 1);
+      expect(saved.every((state) => !("listened" in state))).toBe(true);
+    });
   });
 
   it("asks for its stream again when it ends, from the last signal it received", async () => {

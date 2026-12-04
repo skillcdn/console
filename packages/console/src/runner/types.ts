@@ -339,12 +339,25 @@ export interface WakeSocket {
 export type { WakePart } from "../wake-text.js";
 
 /**
- * A wake as a wake source raises one: `parts` where the source says something itself, who wrote
- * and where say, beside what was written; `text` where all of it is someone else's words.
+ * What a source says of why a wake is raised, for the hour's bound (ADR-0201): `listened` where
+ * it is raised by the account's listening to a conversation whole (ADR-0190) and by nothing
+ * else, a message there that is said to nobody by name. Left out of what is said to the agent:
+ * a direct message, a mention, a call of everyone, a reply in a thread it follows.
  */
-export type RaisedWake =
-  | { readonly key: string; readonly parts: readonly WakePart[] }
-  | { readonly key: string; readonly text: string };
+export interface WakeKind {
+  readonly listened?: boolean | undefined;
+}
+
+/**
+ * A wake as a wake source raises one: `parts` where the source says something itself, who wrote
+ * and where say, beside what was written; `text` where all of it is someone else's words. And
+ * why it is raised, where the hour's bound counts it apart (`WakeKind`).
+ */
+export type RaisedWake = WakeKind &
+  (
+    | { readonly key: string; readonly parts: readonly WakePart[] }
+    | { readonly key: string; readonly text: string }
+  );
 
 /**
  * What a source read of where one of its wakes was raised, for the account's own command
@@ -434,6 +447,13 @@ export interface WakeHost {
    * let go, and reaches nobody.
    */
   raise(wake: RaisedWake): Promise<boolean>;
+  /**
+   * Whether the hour has room for a wake of this kind, as far as the runner counts (ADR-0201):
+   * asked before anything is read for a wake or shown of the agent, so that one that would be
+   * let go costs the messenger nothing. A wake raised all the same is let go as it is raised.
+   * Left out by a host that lets go of nothing before a wake is raised.
+   */
+  room?(wake: WakeKind): boolean;
   /**
    * Says that the source took a message it will raise a wake for (ADR-0170), before it reads
    * anything for that wake: the agent is shown as thinking it over from here, and not from when

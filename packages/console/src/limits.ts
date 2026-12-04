@@ -125,6 +125,13 @@ export const MAX_TRANSCRIPT_FILES_PER_MINUTE = 60;
 export const MAX_TRANSCRIPT_EVENTS_PER_HOUR = 60_000;
 export const MAX_AGENT_SESSIONS_PER_HOUR = 60;
 export const MAX_RUNNER_WAKES_PER_HOUR = 600;
+/**
+ * Of the wakes a runner raises itself within an hour, how many are raised by the account's
+ * listening to a conversation whole and by nothing else (ADR-0201): counted by the runner,
+ * which lets go of one more before it is raised, so that the rest of the hour's bound is always
+ * there for what is said to the agent.
+ */
+export const MAX_LISTENED_WAKES_PER_HOUR = 400;
 /** How many wakes an agent account raises for itself within an hour, those kept for later among them when they are raised (ADR-0145). */
 export const MAX_OWN_WAKES_PER_HOUR = 30;
 /** How many times an agent account begins a new conversation for itself within an hour (ADR-0154). */

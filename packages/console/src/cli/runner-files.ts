@@ -1,4 +1,5 @@
 import { parseVersion } from "../compat.js";
+import { MAX_LISTENED_WAKES_PER_HOUR } from "../limits.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
 
 // The runner's own files under the desk's `work/`, as `console runner` reads them back and
@@ -29,6 +30,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const unknown: unknown = "unknown" in json ? json.unknown : undefined;
   const newer: unknown = "newer" in json ? json.newer : undefined;
   const version: unknown = "version" in json ? json.version : undefined;
+  const listened: unknown = "listened" in json ? json.listened : undefined;
   if (typeof delivered !== "number" || !Number.isSafeInteger(delivered) || delivered < 0) {
     return undefined;
   }
@@ -90,6 +92,15 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // The version up to which the agent was told what an update asks of an account (ADR-0187):
     // a version as the package spells one, or nothing, as a file of before has it.
     ...(typeof version === "string" && parseVersion(version) !== undefined ? { version } : {}),
+    // When each wake raised by listening alone went up (ADR-0201): moments, no more than an
+    // hour takes of them, the latest kept where a file holds more.
+    ...(Array.isArray(listened)
+      ? {
+          listened: listened
+            .filter((at): at is number => momentOf(at) !== undefined)
+            .slice(-MAX_LISTENED_WAKES_PER_HOUR),
+        }
+      : {}),
   };
 }
 
