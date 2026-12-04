@@ -116,6 +116,7 @@ export type {
   WakeHost,
   WakePart,
   WakeRead,
+  WakeSaid,
   WakeSocket,
   WakeSource,
   WakeWriter,

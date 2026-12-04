@@ -69,7 +69,7 @@ import {
 import { quotedLines } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
 import { createRunner, GIT_TOKEN_SECRET, type Runner, type RunnerEnd } from "../runner/runner.js";
-import type { ServiceCommand } from "../runner/types.js";
+import type { ServiceCommand, WakeHost } from "../runner/types.js";
 import {
   hostOfLogin,
   isPackNotePath,
@@ -121,6 +121,7 @@ import {
   type TaskState,
   WEEK_STARTS,
 } from "../vocabulary.js";
+import type { WakePart } from "../wake-text.js";
 import { loadWebRoot, type WebRoot, WebRootError } from "../web.js";
 import {
   type CredentialStore,
@@ -6609,38 +6610,12 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   }
   const after = text(values, "after");
   const session = await open(io, values);
-  const read = await source.read(
-    {
-      // A secret the account does not keep is none, and the source says what it lacks.
-      secret: async (name) => {
-        try {
-          return (await session.client.secret(name)).value;
-        } catch (error) {
-          if (error instanceof ApiError && error.code === "secret.not_found") {
-            return undefined;
-          }
-          throw error;
-        }
-      },
-      fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
-      // Who wrote each message, as the console says it (ADR-0164): where it says nothing, a
-      // console older than the question say, the lines are as the messenger alone has them.
-      writers: async (accounts, signal) =>
-        (
-          await session.client.writers(
-            { messenger: named[1] ?? "", accounts: [...accounts] },
-            signal,
-          )
-        ).items,
-    },
-    named[2],
-    {
-      ...(limit === undefined ? {} : { limit: Number(limit) }),
-      ...(after === undefined ? {} : { after }),
-      now: io.now(),
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
+  const read = await source.read(messengerHost(session, io, named[1] ?? ""), named[2], {
+    ...(limit === undefined ? {} : { limit: Number(limit) }),
+    ...(after === undefined ? {} : { after }),
+    now: io.now(),
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!read.ok) {
     throw failed(
       read.why === "no_token"
@@ -6652,12 +6627,112 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
             : `Nothing was read: the messenger did not answer the ${named[1]} wake source with the conversation (${read.why}).`,
     );
   }
-  answer(io, session, { key, parts: read.parts }, () =>
-    read.parts
-      .map((part) => ("says" in part ? part.says : quotedLines(part.words).join("\n")))
-      .join("\n"),
-  );
+  answer(io, session, { key, parts: read.parts }, () => partLines(read.parts));
   return EXIT.ok;
+};
+
+/**
+ * What a wake source is handed for the account's own commands at a messenger: a secret of the
+ * account's own store, which nobody else reads, the network, and who wrote a message, as the
+ * console says it (ADR-0164); where it says nothing, a console older than the question say, the
+ * lines are as the messenger alone has them.
+ */
+const messengerHost = (
+  session: Session,
+  io: CliIo,
+  messenger: string,
+): Pick<WakeHost, "secret" | "fetch" | "writers"> => ({
+  // A secret the account does not keep is none, and the source says what it lacks.
+  secret: async (name) => {
+    try {
+      return (await session.client.secret(name)).value;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "secret.not_found") {
+        return undefined;
+      }
+      throw error;
+    }
+  },
+  fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
+  writers: async (accounts, signal) =>
+    (await session.client.writers({ messenger, accounts: [...accounts] }, signal)).items,
+});
+
+/** A wake's parts as a command prints them: what a source's line says as it is, and what someone wrote behind `>`, a line each. */
+const partLines = (parts: readonly WakePart[]): string =>
+  parts.map((part) => ("says" in part ? part.says : quotedLines(part.words).join("\n"))).join("\n");
+
+const AGENT_SAY_USAGE =
+  "Say where, as a wake's header names it after messenger, with your words on standard input: console agent say <source>:<conversation>[:<thread>] [--seen <moment>]";
+
+// Sends the account's words where a wake from the messenger was raised, as the account itself
+// (ADR-0192): by the wake source the key begins with, with a secret of the account's own store.
+// Told the last message the agent read there (--seen), the source checks at the moment of
+// sending: where anyone else wrote there since, nothing is sent, and what was written is
+// printed, with the whole line that sends after it; the command then ends with 1, so that
+// nothing that follows it takes the words for sent. The words are read from standard input and
+// never from an argument, where a shell would read them first.
+const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => {
+  const { values, positionals } = parse(args, { seen: { type: "string" } });
+  const key = theOne(positionals, AGENT_SAY_USAGE);
+  const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
+  const source =
+    named?.[1] === undefined ? undefined : ownRunnerModules({ user: "" }).wakeSources.get(named[1]);
+  if (named?.[1] === undefined || named[2] === undefined || source?.say === undefined) {
+    throw misuse(
+      `No wake source of this command sends ${key.includes(":") ? `where ${key.slice(0, key.indexOf(":"))} names` : "there"}. ${AGENT_SAY_USAGE}`,
+    );
+  }
+  const seen = text(values, "seen");
+  const words = await io.readStdin();
+  if (words.trim() === "") {
+    throw misuse(`Nothing to send: there are no words on standard input. ${AGENT_SAY_USAGE}`);
+  }
+  const session = await open(io, values);
+  const said = await source.say(messengerHost(session, io, named[1]), named[2], {
+    words,
+    ...(seen === undefined ? {} : { seen }),
+    now: io.now(),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (said.sent) {
+    answer(
+      io,
+      session,
+      {
+        key,
+        sent: true,
+        message: said.message,
+        ...(said.crossed === undefined ? {} : { crossed: said.crossed }),
+      },
+      () =>
+        `Sent to ${key}, as the message ${said.message}.${said.crossed === undefined ? "" : `\n${partLines(said.crossed)}`}`,
+    );
+    return EXIT.ok;
+  }
+  if ("since" in said) {
+    answer(
+      io,
+      session,
+      { key, sent: false, since: said.since, seen: said.seen },
+      () =>
+        `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\nconsole agent say ${key} --seen ${said.seen}`,
+    );
+    return EXIT.failed;
+  }
+  throw failed(
+    said.why === "no_token"
+      ? `Nothing was sent: this account keeps no secret the ${named[1]} wake source sends with (no_token). The skill running-an-agent says which to keep.`
+      : said.why === "not_a_conversation"
+        ? `Nothing was sent: ${named[2]} names no conversation as a wake of the ${named[1]} wake source does (not_a_conversation). ${AGENT_SAY_USAGE}`
+        : said.why === "not_a_moment"
+          ? `Nothing was sent: ${seen} is the moment of no message, as a wake of the ${named[1]} wake source says one (not_a_moment).`
+          : said.why === "no_words"
+            ? `Nothing was sent: there are no words on standard input (no_words). ${AGENT_SAY_USAGE}`
+            : said.why === "too_long"
+              ? `Nothing was sent: the words are more than one message of the ${named[1]} wake source carries (too_long). Send them in parts, or as a file.`
+              : `Nothing was sent: the messenger answered the ${named[1]} wake source with ${said.why}.`,
+  );
 };
 
 const AGENT_LISTEN_USAGE =
@@ -7720,6 +7795,9 @@ const agent: Command = async (args, io) => {
   }
   if (args[0] === "messages") {
     return agentMessages(args.slice(1), io);
+  }
+  if (args[0] === "say") {
+    return agentSay(args.slice(1), io);
   }
   if (args[0] === "listen") {
     return agentListen(args.slice(1), io);

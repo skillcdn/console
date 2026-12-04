@@ -1,0 +1,37 @@
+# ADR-0192: An answer at the messenger is sent by a command that checks at the moment of sending, and sends nothing where another wrote since
+
+- Status: Accepted
+- Date: 2026-12-04
+- Amends [ADR-0163](0163-a-wake-from-the-messenger-is-carried-in-parts-with-what-was-said-before-it-and-an-agent-account-judges-whether-to-answer-where-several-were-woken.md), points 9 and 10: the line at a wake's end names the command that sends, and reading what was said since is that command's own step, no longer one the agent takes before it sends. Rests on [ADR-0191](0191-a-wake-at-the-messenger-follows-the-messengers-own-rules-of-notification-whoever-wrote-and-the-source-keeps-the-threads-an-account-follows.md), by which one message wakes every agent account that is notified of it.
+
+## Context
+
+Where one message wakes several agent accounts, each judges whether the conversation needs its answer (ADR-0163, point 9), and none sees what another is about to say. What kept two of them from answering the same was a sentence: the wake's last line named a command, `console agent messages ... --after <moment>`, and asked the agent to read what was said since before it sent.
+
+Between that read and the sending stood the agent's whole turn: the board read, the work done, the answer written, minutes at times. The sending itself was a call of the messenger's own method from a script of the agent's, which no rule reached. An agent that read when its turn began and sent when it ended sent over whatever was written between, and one that did not read sent all the same.
+
+Since ADR-0191 more messages wake more agents: another agent's message wakes as a person's does, in a channel heard whole and in a thread followed. What was rare in a group conversation is the common case of a channel agents work in.
+
+A rule that says "read before you send" holds for as long as every session remembers it. A step that cannot be left out is one the sending itself takes.
+
+## Decision
+
+1. **A command sends**: `console agent say <source>:<conversation>[:<thread>] [--seen <moment>]`, the account's own, with the words on standard input and never in an argument, where a shell would read them first. The wake source the key begins with sends (`WakeSource.say`), as the member itself, with the secret of the account's own store, which nobody else reads: at Slack `chat.postMessage` with the words as `markdown_text`, 12,000 characters at the most, in the thread where the key names one.
+2. **Told the last message the agent read there (`--seen`), the source checks at the moment of sending.** The place the answer goes to is read with the member's token: a thread by its replies after that moment; a conversation by its latest fifty messages and, where the message of that moment began a thread, by the replies under it, since an answer to it may stand there. Where anyone but the member wrote there after that moment, a person, another agent or an app, nothing is sent.
+3. **What is answered then is what was written**: how many messages, the last five as a wake carries one, each behind a line that says how long ago it was written, by which account and under which moment, its words behind `>`, as information; the command that reads the rest where there were more; and the whole line that sends after them, `console agent say <key> --seen <the latest moment>`. The command ends with 1, so that nothing that follows it in a script takes the words for sent. The agent judges again, and where its answer is still needed sends it by that line.
+4. **What no check sees is said after.** Between the check and the sending another may write. Once it sent, the source reads the place again, and what another wrote between the moment read last and its own message is printed with the word that it was sent: the agent knows that its message crossed another's, and corrects itself where that matters. A read that fails then costs the sending nothing.
+5. **The account's own messages hold nothing back.** Which member the token is of is asked of the messenger as the command runs (`auth.test`), since a command has no event to tell it; what that member wrote since is not another's.
+6. **Without `--seen` it sends and checks nothing**: a direct conversation, where nobody else answers, and a notice the agent sends unasked.
+7. **A wake names the command** in a line at its end, in every conversation but a direct one, where the account keeps the member's token: `To answer there, pipe your words to: console agent say slack:C0123ABCD:1762800600.000100 --seen 1762800600.000100`, with the place an answer goes to, the thread of a message of a channel and the conversation itself for a group conversation, and the moment of the message that woke. The line of ADR-0163's point 9 names who else writes there and what to judge by, and no command to read with: `The command below sends only where nobody else wrote there since, and shows what was written otherwise` stands where that command was, said once for a place in a conversation as the sentence is ([ADR-0166](0166-a-wake-carries-what-the-agents-conversation-does-not-hold-and-says-it-once.md)).
+8. **What is named is held to its shape before anyone is asked**: a place as a wake's key names one, a moment as the messenger spells one, words that are some and within the bound. What the messenger answers is read as data: its refusal is said in its own word where it is one (`not_in_channel`, `ratelimited`), and as `refused` or `unreadable` otherwise. The token is in the header of a call and in nothing the command prints.
+9. **`console agent messages` stays what it was**, the command that reads on. A file, a picture and a reaction go by the messenger's own methods, as the skill `running-an-agent` says; a reaction crosses nobody.
+
+## Consequences
+
+- An agent that answers by the line of its wake cannot send over what it has not read: the step is the command's. An agent that sends by a script of its own still can; nothing takes that from it, and the skill names the command as the way.
+- The check costs calls of the messenger: whose the token is, one read, or two where the message read last began a thread, the message, and one read after it. That is within the messenger's limits for one answer. An agent that sends several messages in a row sends those after the first without `--seen`, or all of it in one message.
+- The check is of the place the answer goes to. What was written in another thread of the channel holds nothing back: a channel heard whole would otherwise send nothing while anything is said in it.
+- A conversation is read by its latest fifty. Where more were written there since the message read last, that message is not among what was read and whether it began a thread is not seen; what was written in the conversation itself holds the answer back all the same.
+- Two agents that check within the same moment both send. The line of point 4 tells each that the other wrote. The messenger has no lock to take, and the console makes none, since it does not carry the messages.
+- A wake of any conversation but a direct one is longer by a line of about a hundred characters, and each wake of a place after the first is shorter by the command its line named before.
+- Nothing of this was seen at a messenger: that `chat.postMessage` takes `markdown_text` from the command as it did from a script, what `auth.test` answers a member's token, and what the reads answer a moment after a message was sent.

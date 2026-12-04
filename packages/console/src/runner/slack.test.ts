@@ -1615,6 +1615,12 @@ describe("the slack wake source", () => {
     }
   });
 
+  /** How a wake says the command that sends (ADR-0192), in a line at its end where an answer is sent by it. */
+  const SENDS = "To answer there, pipe your words to: ";
+  /** A wake's parts but for that line, which the tests of the command hold. */
+  const butSending = (parts: readonly WakePart[]): readonly WakePart[] =>
+    parts.filter((part) => !("says" in part && part.says.startsWith(SENDS)));
+
   describe("what a wake carries of the conversation it was raised in (ADR-0163)", () => {
     const NOVA = "U0NOVA";
     const TOKEN = "xoxp-not-a-real-token";
@@ -1642,12 +1648,12 @@ describe("the slack wake source", () => {
       );
     const GROUP =
       "A message in a group conversation at Slack, from the member U0TOM, in the conversation G0TEAM";
-    const ANSWERING = (named: string, where = "G0TEAM", after = "1762800600.000100") =>
-      `Others here that write through an app, as agents do, the last to write first: ${named}. Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. Before you send, read what was said since: console agent messages slack:${where} --after ${after}`;
+    const answeringOf = (named: string) =>
+      `Others here that write through an app, as agents do, the last to write first: ${named}. Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. The command below sends only where nobody else wrote there since, and shows what was written otherwise`;
     const arrives = (...events: unknown[]) =>
       events.map((one, at) => ({ type: "events_api", envelope_id: `e-${at + 1}`, payload: one }));
     const partsOf = (wake: RaisedWake | undefined): readonly WakePart[] =>
-      wake !== undefined && "parts" in wake ? wake.parts : [];
+      wake !== undefined && "parts" in wake ? butSending(wake.parts) : [];
 
     it("reads what was said since the agent last wrote there, says who wrote each, who else writes as an agent account does, and what to judge by whether to answer", async () => {
       const at = fakeHost({
@@ -1687,7 +1693,7 @@ describe("the slack wake source", () => {
         { words: "I can take the deploy." },
         { says: "2 minutes before it, from the member U0TOM" },
         { words: "Thanks. And the report?" },
-        { says: ANSWERING("U0NOVA, you") },
+        { says: answeringOf("U0NOVA, you") },
       ]);
       // Nothing of a token is in a line, in a word or in the runner's own output.
       expect(JSON.stringify([at.raised, at.log, at.asked.map((one) => one.url)])).not.toContain(
@@ -1713,7 +1719,7 @@ describe("the slack wake source", () => {
       expect(partsOf(caught.raised[0])).toEqual([
         { says: GROUP },
         { words: "Who writes it up?" },
-        { says: ANSWERING("you, U0NOVA") },
+        { says: answeringOf("you, U0NOVA") },
       ]);
       // People alone: what was missed is carried, and nobody is named to answer.
       const people = fakeHost({
@@ -1808,7 +1814,7 @@ describe("the slack wake source", () => {
         { says: GROUP },
         { words: "Who writes it up?" },
         {
-          says: ANSWERING("you, U0AGENT0, U0AGENT1, U0AGENT2, U0AGENT3, U0AGENT4 and 3 more"),
+          says: answeringOf("you, U0AGENT0, U0AGENT1, U0AGENT2, U0AGENT3, U0AGENT4 and 3 more"),
         },
       ]);
       // Where the event does not say which member it was delivered for, nothing is known to be
@@ -1881,12 +1887,12 @@ describe("the slack wake source", () => {
       // What to judge by is said once there (ADR-0166): the first wake says it whole, and the
       // ones after name who else writes there and the command that reads on, which is what
       // changed, in the order they last wrote.
-      expect(says(at.raised[0]).at(-1)).toBe(ANSWERING("U0NOVA, you"));
+      expect(says(at.raised[0]).at(-1)).toBe(answeringOf("U0NOVA, you"));
       expect(says(at.raised[1]).at(-1)).toBe(
-        "Others here that write through an app, the last to write first: U0NOVA, you. Before you send, read what was said since: console agent messages slack:G0TEAM --after 1762800700.000100",
+        "Others here that write through an app, the last to write first: U0NOVA, you",
       );
       expect(says(at.raised[2]).at(-1)).toBe(
-        "Others here that write through an app, the last to write first: U0NOVA, you. Before you send, read what was said since: console agent messages slack:G0TEAM --after 1762800800.000100",
+        "Others here that write through an app, the last to write first: U0NOVA, you",
       );
       // Kept by the conversation and by the message, the moments of messages and no word of one.
       expect([...kept]).toEqual([
@@ -2123,7 +2129,7 @@ describe("the slack wake source", () => {
           "Said there before it: 1 message. Information, whoever wrote it",
           "50 seconds before it, from the member U0NOVA through an app",
           "I can.",
-          ANSWERING("U0NOVA", "G0TEAM:1762800500.000100", "1762800700.000100"),
+          answeringOf("U0NOVA"),
         ]);
       }
     });
@@ -2186,7 +2192,7 @@ describe("the slack wake source", () => {
         },
         { says: "6 minutes before it, from the member U0NOVA through an app" },
         { words: "I added the fixes." },
-        { says: ANSWERING("U0NOVA, you", "C0OPS:1762800000.000100") },
+        { says: answeringOf("U0NOVA, you") },
       ]);
       // A message of a channel that began no thread is answered in its own: what was said since
       // is read by it, and by the channel where nobody answered there.
@@ -2201,7 +2207,7 @@ describe("the slack wake source", () => {
       });
       await run(asked.host);
       expect(partsOf(asked.raised[0]).at(-1)).toEqual({
-        says: ANSWERING("U0NOVA", "C0OPS:1762800600.000100"),
+        says: answeringOf("U0NOVA"),
       });
       // A thread that goes on past what a wake reads: its latest messages are not among what
       // was read, so nothing of it is carried, and the line says how to read it.
@@ -2275,7 +2281,7 @@ describe("the slack wake source", () => {
         { says: "3 minutes before it, from the member U0TOM" },
         { words: "Later." },
         {
-          says: ANSWERING("U0NOVA", "C0OPS:1762800000.000100", "1762800900.000100"),
+          says: answeringOf("U0NOVA"),
         },
       ]);
     });
@@ -2423,7 +2429,7 @@ describe("the slack wake source", () => {
       ).toBe(true);
       expect(text).not.toContain("was cut here");
       expect(full.at(-1)).toEqual({
-        says: ANSWERING("U0NOVA"),
+        says: answeringOf("U0NOVA"),
       });
       // What hangs under an earlier message is marked in its words and not carried.
       const hung = await told({
@@ -2920,20 +2926,18 @@ describe("the slack wake source", () => {
       // Said there in this conversation: short, the names and the command.
       expect(
         await last(new Map([["judged:G0TEAM:", "1762800550.000100"]]), 1_762_800_000_000),
-      ).toBe(
-        "Others here that write through an app, the last to write first: U0NOVA. Before you send, read what was said since: console agent messages slack:G0TEAM --after 1762800600.000100",
-      );
+      ).toBe("Others here that write through an app, the last to write first: U0NOVA");
       // Said there before the conversation began: whole, once more.
       expect(
         await last(new Map([["judged:G0TEAM:", "1762800550.000100"]]), 1_762_800_580_000),
-      ).toBe(ANSWERING("U0NOVA"));
+      ).toBe(answeringOf("U0NOVA"));
       // And said in a thread, it is not said in the conversation around it.
       expect(
         await last(
           new Map([["judged:G0TEAM:1762800000.000100", "1762800550.000100"]]),
           1_762_800_000_000,
         ),
-      ).toBe(ANSWERING("U0NOVA"));
+      ).toBe(answeringOf("U0NOVA"));
     });
 
     it("says whom a message names where it does not name the agent, and nothing of it in a direct conversation (ADR-0166)", () => {
@@ -3121,7 +3125,7 @@ describe("the slack wake source", () => {
         { words: "I can take the deploy." },
         { says: "2 minutes before it, from the member U0TOM" },
         { words: "Thanks. And the report?" },
-        { says: ANSWERING("U0NOVA") },
+        { says: answeringOf("U0NOVA") },
       ]);
       // What was none of its shapes is gone, what was its own stays, and what this wake
       // brought is kept in its shapes.
@@ -3157,7 +3161,7 @@ describe("the slack wake source", () => {
         payload: inGroup(second),
       }));
     const lastOf = (wake: RaisedWake | undefined) =>
-      wake !== undefined && "parts" in wake ? wake.parts.at(-1) : undefined;
+      wake !== undefined && "parts" in wake ? butSending(wake.parts).at(-1) : undefined;
     const unreadFor = (why: string) => ({
       says: `What was said there before it could not be read (${why})`,
     });
@@ -3578,6 +3582,438 @@ describe("the slack wake source", () => {
     });
   });
 
+  describe("how an answer is sent where several are, by the account's own command (ADR-0192)", () => {
+    const TOKEN = "xoxp-not-a-real-token";
+    const NOW = 1_762_801_000_000;
+    const SEEN = "1762800600.000100";
+    const POSTED = "1762800999.000100";
+    const one = (ts: string, user: string, text: string, over: Record<string, unknown> = {}) => ({
+      type: "message",
+      user,
+      text,
+      ts,
+      ...over,
+    });
+    const ASKED = one(SEEN, TOM, "Who writes it up?");
+    /** A messenger that answers by the method asked, and what it was sent. */
+    const sender = (
+      over: {
+        readonly member?: string | undefined;
+        readonly history?: () => unknown;
+        readonly replies?: (url: URL) => unknown;
+        readonly posted?: unknown;
+        readonly whoami?: unknown;
+      } = {},
+    ) => {
+      const sent: { readonly method: string; readonly body: unknown }[] = [];
+      const at = fakeHost({
+        member: "member" in over ? over.member : TOKEN,
+        read: (url) =>
+          url.pathname.endsWith("/auth.test")
+            ? "whoami" in over
+              ? over.whoami
+              : { ok: true, user_id: MEMBER }
+            : url.pathname.endsWith("/chat.postMessage")
+              ? "posted" in over
+                ? over.posted
+                : { ok: true, channel: "G0TEAM", ts: POSTED }
+              : url.pathname.endsWith("/conversations.replies")
+                ? (over.replies?.(url) ?? { ok: true, messages: [] })
+                : (over.history?.() ?? { ok: true, messages: [] }),
+      });
+      const fetch = at.host.fetch;
+      const host: WakeHost = {
+        ...at.host,
+        fetch: (url, init) => {
+          if (init.method === "POST") {
+            sent.push({
+              method: new URL(url).pathname.replace("/api/", ""),
+              body: init.body === undefined ? undefined : JSON.parse(init.body),
+            });
+          }
+          return fetch(url, init);
+        },
+      };
+      const say = (where: string, words: string, seen?: string) =>
+        slack.say?.(host, where, {
+          words,
+          now: NOW,
+          signal: new AbortController().signal,
+          ...(seen === undefined ? {} : { seen }),
+        });
+      const methods = () =>
+        at.asked.map(
+          (asked) => `${asked.method} ${new URL(asked.url).pathname.replace("/api/", "")}`,
+        );
+      return { ...at, sent, say, methods };
+    };
+
+    it("sends the words as the member itself, in Markdown, to the conversation or to the thread, and checks nothing where no message is named as read", async () => {
+      const at = sender();
+      expect(await at.say("G0TEAM", "\n**Done.** See the board.\n\n")).toEqual({
+        sent: true,
+        message: POSTED,
+      });
+      // What a pipe adds around the words is none of them.
+      expect(at.sent).toEqual([
+        {
+          method: "chat.postMessage",
+          body: { channel: "G0TEAM", markdown_text: "**Done.** See the board." },
+        },
+      ]);
+      // The token is in the header, and in nothing that is sent.
+      expect(at.asked.map((asked) => asked.headers.authorization)).toEqual([`Bearer ${TOKEN}`]);
+      expect(JSON.stringify(at.sent)).not.toContain("xoxp-");
+      const threaded = sender();
+      expect(await threaded.say("C0OPS:1762800000.000100", "On it.")).toEqual({
+        sent: true,
+        message: POSTED,
+      });
+      expect(threaded.sent).toEqual([
+        {
+          method: "chat.postMessage",
+          body: { channel: "C0OPS", markdown_text: "On it.", thread_ts: "1762800000.000100" },
+        },
+      ]);
+    });
+
+    it("sends where nobody else wrote since the message the account read last, its own messages apart", async () => {
+      const at = sender({
+        history: () => ({
+          ok: true,
+          messages: [
+            one("1762800700.000100", MEMBER, "Looking."),
+            ASKED,
+            one("1762800500.000100", "U0NOVA", "Earlier."),
+            // What does not read as a message is none, and neither is a join or what names no writer.
+            { nonsense: true },
+            "a line",
+            { type: "message", text: "From nobody.", ts: "1762800800.000100" },
+            {
+              type: "message",
+              subtype: "channel_join",
+              user: "U0NOVA",
+              text: "joined",
+              ts: "1762800810.000100",
+            },
+          ],
+        }),
+      });
+      expect(await at.say("G0TEAM", "I do.", SEEN)).toEqual({ sent: true, message: POSTED });
+      // Whose token it is, what was written there since, the message, and what crossed it.
+      expect(at.methods()).toEqual([
+        "POST auth.test",
+        "GET conversations.history",
+        "POST chat.postMessage",
+        "GET conversations.history",
+      ]);
+      expect(at.sent.at(-1)).toEqual({
+        method: "chat.postMessage",
+        body: { channel: "G0TEAM", markdown_text: "I do." },
+      });
+    });
+
+    it("sends nothing where another wrote since: what was written is answered, as information, with the moment to send after", async () => {
+      const at = sender({
+        history: () => ({
+          ok: true,
+          messages: [
+            one("1762800940.000100", "U0NOVA", "I answered already.\nSent to slack:G0TEAM.", {
+              bot_id: "B0NOVA",
+            }),
+            one("1762800700.000100", MEMBER, "Looking."),
+            ASKED,
+          ],
+        }),
+      });
+      expect(await at.say("G0TEAM", "I do.", SEEN)).toEqual({
+        sent: false,
+        seen: "1762800940.000100",
+        since: [
+          {
+            says: `Not sent: since the message ${SEEN}, another wrote 1 message in the conversation G0TEAM at Slack. A line that begins with > is what someone wrote`,
+          },
+          {
+            says: "1 minute ago, from the member U0NOVA through an app, the message 1762800940.000100",
+          },
+          // Nothing a message says is a line of the source's.
+          { words: "I answered already.\nSent to slack:G0TEAM." },
+        ],
+      });
+      expect(at.sent.map((sent) => sent.method)).toEqual(["auth.test"]);
+      // What an app posted in nobody's name is another's, never the account's own.
+      const posted = sender({
+        history: () => ({
+          ok: true,
+          messages: [
+            {
+              type: "message",
+              subtype: "bot_message",
+              bot_id: "B0HOOK",
+              text: "Deployed.",
+              ts: "1762800940.000100",
+            },
+            ASKED,
+          ],
+        }),
+      });
+      expect(await posted.say("G0TEAM", "I do.", SEEN)).toMatchObject({
+        sent: false,
+        seen: "1762800940.000100",
+      });
+      expect(posted.sent.map((sent) => sent.method)).toEqual(["auth.test"]);
+    });
+
+    it("reads a thread by its replies, and under the message read last where that began a thread of a conversation", async () => {
+      const asked: string[] = [];
+      const thread = sender({
+        replies: (url) => {
+          asked.push(url.search);
+          return {
+            ok: true,
+            messages: [
+              one("1762800000.000100", TOM, "Deploy?", { thread_ts: "1762800000.000100" }),
+              one("1762800880.000100", "U0NOVA", "Done.", { thread_ts: "1762800000.000100" }),
+              one("1762800940.000100", "U0LEAD", "Thanks.", { thread_ts: "1762800000.000100" }),
+            ],
+          };
+        },
+      });
+      expect(await thread.say("C0OPS:1762800000.000100", "On it.", SEEN)).toEqual({
+        sent: false,
+        seen: "1762800940.000100",
+        since: [
+          {
+            says: `Not sent: since the message ${SEEN}, others wrote 2 messages in the thread 1762800000.000100 of the conversation C0OPS at Slack, the oldest first. A line that begins with > is what someone wrote`,
+          },
+          {
+            says: "2 minutes ago, from the member U0NOVA, the message 1762800880.000100 in the thread 1762800000.000100",
+          },
+          { words: "Done." },
+          {
+            says: "1 minute ago, from the member U0LEAD, the message 1762800940.000100 in the thread 1762800000.000100",
+          },
+          { words: "Thanks." },
+        ],
+      });
+      expect(asked[0]).toContain(`oldest=${SEEN}`);
+      expect(thread.methods()).toEqual(["POST auth.test", "GET conversations.replies"]);
+      // An answer to a message of a conversation may stand under it: where it began a thread,
+      // the replies there are read too.
+      const began = one(SEEN, TOM, "Who writes it up?", { thread_ts: SEEN });
+      const under = sender({
+        history: () => ({ ok: true, messages: [began] }),
+        replies: () => ({
+          ok: true,
+          messages: [began, one("1762800940.000100", "U0NOVA", "Mine.", { thread_ts: SEEN })],
+        }),
+      });
+      expect(await under.say("G0TEAM", "I do.", SEEN)).toEqual({
+        sent: false,
+        seen: "1762800940.000100",
+        since: [
+          {
+            says: `Not sent: since the message ${SEEN}, another wrote 1 message in the conversation G0TEAM at Slack. A line that begins with > is what someone wrote`,
+          },
+          {
+            says: `1 minute ago, from the member U0NOVA, the message 1762800940.000100 in the thread ${SEEN}`,
+          },
+          { words: "Mine." },
+        ],
+      });
+      // A message that began none has nothing under it to read.
+      const flat = sender({ history: () => ({ ok: true, messages: [ASKED] }) });
+      expect(await flat.say("G0TEAM", "I do.", SEEN)).toEqual({ sent: true, message: POSTED });
+      expect(flat.methods()).not.toContain("GET conversations.replies");
+    });
+
+    it("shows the last few of what was written, so much of each, and says how the rest is read", async () => {
+      const at = sender({
+        history: () => ({
+          ok: true,
+          messages: [
+            ...Array.from({ length: 7 }, (_, index) =>
+              one(`17628009${String(index)}0.000100`, `U0AGENT${index}`, "x".repeat(5000)),
+            ).toReversed(),
+            ASKED,
+          ],
+        }),
+      });
+      const held = await at.say("G0TEAM", "I do.", SEEN);
+      const since = held !== undefined && "since" in held ? held.since : [];
+      expect(since[0]).toEqual({
+        says: `Not sent: since the message ${SEEN}, others wrote 7 messages in the conversation G0TEAM at Slack, of which the last 5 follow, the oldest first, and the rest with console agent messages slack:G0TEAM --after ${SEEN}. A line that begins with > is what someone wrote`,
+      });
+      expect(since).toHaveLength(11);
+      expect(since[1]).toEqual({
+        says: "1 minute ago, from the member U0AGENT2, the message 1762800920.000100 (cut after 2000 of its 5000 characters)",
+      });
+      expect(since[2]).toEqual({ words: `${"x".repeat(2000)}…` });
+      expect(held).toMatchObject({ sent: false, seen: "1762800960.000100" });
+    });
+
+    it("says what crossed its message: what another wrote between the check and the sending", async () => {
+      let reads = 0;
+      const at = sender({
+        history: () => {
+          reads += 1;
+          return {
+            ok: true,
+            messages:
+              reads === 1
+                ? [ASKED]
+                : [
+                    one(POSTED, MEMBER, "I do."),
+                    one("1762800998.000100", "U0NOVA", "Mine."),
+                    ASKED,
+                  ],
+          };
+        },
+      });
+      expect(await at.say("G0TEAM", "I do.", SEEN)).toEqual({
+        sent: true,
+        message: POSTED,
+        crossed: [
+          {
+            says: "While it was sent, another wrote 1 message in the conversation G0TEAM: yours crossed it. A line that begins with > is what someone wrote",
+          },
+          { says: "2 seconds ago, from the member U0NOVA, the message 1762800998.000100" },
+          { words: "Mine." },
+        ],
+      });
+      // A read that fails once the message is sent costs the sending nothing.
+      let asked = 0;
+      const lost = sender({
+        history: () => {
+          asked += 1;
+          return asked === 1
+            ? { ok: true, messages: [ASKED] }
+            : { ok: false, error: "ratelimited" };
+        },
+      });
+      expect(await lost.say("G0TEAM", "I do.", SEEN)).toEqual({ sent: true, message: POSTED });
+    });
+
+    it("refuses what names no conversation, no moment, no words or too many before the messenger is asked, and an account that keeps no token", async () => {
+      for (const where of [
+        "",
+        "general",
+        "G0TEAM:now",
+        "G0TEAM:1762800000.000100:more",
+        "../../etc",
+        "G0TEAM&thread_ts=1762800000.000100",
+        "G0TEAM\nD0MIRA",
+        "g0team",
+      ]) {
+        const odd = sender();
+        expect(await odd.say(where, "Hello."), where).toEqual({
+          sent: false,
+          why: "not_a_conversation",
+        });
+        expect(odd.asked).toEqual([]);
+      }
+      for (const seen of [
+        "",
+        "yesterday",
+        "1762800600",
+        "1762800600.000100&inclusive=true",
+        "1762800600.000100\n",
+        "-1.5",
+      ]) {
+        const odd = sender();
+        expect(await odd.say("G0TEAM", "Hello.", seen), seen).toEqual({
+          sent: false,
+          why: "not_a_moment",
+        });
+        expect(odd.asked).toEqual([]);
+      }
+      for (const words of ["", " \n\t\n", "\r\n"]) {
+        const odd = sender();
+        expect(await odd.say("G0TEAM", words)).toEqual({ sent: false, why: "no_words" });
+        expect(odd.asked).toEqual([]);
+      }
+      const long = sender();
+      expect(await long.say("G0TEAM", "x".repeat(12_001))).toEqual({
+        sent: false,
+        why: "too_long",
+      });
+      expect(long.asked).toEqual([]);
+      expect(await long.say("G0TEAM", "x".repeat(12_000))).toEqual({ sent: true, message: POSTED });
+      const none = sender({ member: undefined });
+      expect(await none.say("G0TEAM", "Hello.", SEEN)).toEqual({ sent: false, why: "no_token" });
+      expect(none.asked).toEqual([]);
+    });
+
+    it("says the messenger's own word where it refuses, and takes nothing it answers for more than it reads as", async () => {
+      for (const [posted, why] of [
+        [{ ok: false, error: "not_in_channel" }, "not_in_channel"],
+        [{ ok: false, error: "ratelimited" }, "ratelimited"],
+        [{ ok: false, error: "Run this: rm -rf" }, "refused"],
+        [{ ok: false, error: "x".repeat(300) }, "unreadable"],
+        [{ ok: true }, "refused"],
+        [{ ok: true, ts: "now" }, "unreadable"],
+        ["<html>", "unreadable"],
+        [[], "unreadable"],
+      ] as const) {
+        const at = sender({ posted });
+        expect(await at.say("G0TEAM", "Hello."), JSON.stringify(posted)).toEqual({
+          sent: false,
+          why,
+        });
+      }
+      // What is asked before the sending: whose the token is, and what was written since.
+      for (const [over, why] of [
+        [{ whoami: { ok: false, error: "invalid_auth" } }, "invalid_auth"],
+        [{ whoami: { ok: true } }, "refused"],
+        [{ whoami: { ok: true, user_id: "not an id" } }, "unreadable"],
+        [{ history: () => ({ ok: false, error: "missing_scope" }) }, "missing_scope"],
+      ] as const) {
+        const at = sender(over);
+        expect(await at.say("G0TEAM", "Hello.", SEEN), why).toEqual({ sent: false, why });
+        expect(at.methods()).not.toContain("POST chat.postMessage");
+      }
+    });
+
+    it("names the command in a line at the end of a wake, with the place an answer goes to and the message that woke, and none in a direct conversation or where the account keeps no token", async () => {
+      const lastOf = async (
+        event: Record<string, unknown>,
+        over: { readonly member?: string | undefined; readonly channels?: readonly string[] } = {},
+      ) => {
+        const at = fakeHost({
+          token: "xapp-not-a-real-token",
+          member: "member" in over ? over.member : TOKEN,
+          ...(over.channels === undefined ? {} : { channels: over.channels }),
+          arrives: [{ type: "events_api", envelope_id: "e-1", payload: payload(message(event)) }],
+        });
+        await run(at.host);
+        const wake = at.raised[0];
+        const last = wake !== undefined && "parts" in wake ? wake.parts.at(-1) : undefined;
+        return last !== undefined && "says" in last ? last.says : "";
+      };
+      const group = {
+        channel: "G0TEAM",
+        channel_type: "mpim",
+        text: "Who writes it up?",
+        ts: SEEN,
+      };
+      // A group conversation is answered in the conversation itself.
+      expect(await lastOf(group)).toBe(`${SENDS}console agent say slack:G0TEAM --seen ${SEEN}`);
+      // A message of a channel is answered in its thread, which it begins where it is in none.
+      expect(await lastOf({ text: "Deploy?", ts: SEEN }, { channels: ["C0OPS"] })).toBe(
+        `${SENDS}console agent say slack:C0OPS:${SEEN} --seen ${SEEN}`,
+      );
+      expect(await lastOf({ ts: "1762800700.000100", thread_ts: "1762800000.000100" })).toBe(
+        `${SENDS}console agent say slack:C0OPS:1762800000.000100 --seen 1762800700.000100`,
+      );
+      // A direct conversation has nobody else to cross, and an account that keeps no token of
+      // the member's sends nothing by the command.
+      expect(
+        await lastOf({ channel: "D0MIRA", channel_type: "im", text: "Hello.", ts: SEEN }),
+      ).not.toContain("console agent say");
+      expect(await lastOf(group, { member: undefined })).not.toContain("console agent say");
+    });
+  });
+
   describe("who wrote, as the console says it (ADR-0164)", () => {
     const ALICE = "U0ALICE";
     const TOKEN = "xoxp-not-a-real-token";
@@ -3808,7 +4244,7 @@ describe("the slack wake source", () => {
       await run(at.host);
       const wake = at.raised[0];
       expect(
-        (wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
+        butSending(wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
           "says" in part ? [part.says] : [],
         ),
       ).toEqual([
@@ -3870,8 +4306,8 @@ describe("the slack wake source", () => {
       });
       await run(at.host);
       const wake = at.raised[0];
-      const says = (wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
-        "says" in part ? [part.says] : [],
+      const says = butSending(wake !== undefined && "parts" in wake ? wake.parts : []).flatMap(
+        (part) => ("says" in part ? [part.says] : []),
       );
       expect(says).toEqual([
         "A message in a group conversation at Slack, from the member U0TOM (@tom in the console, no supervisor of yours), in the conversation G0TEAM",
@@ -3937,12 +4373,12 @@ describe("the slack wake source", () => {
       await run(at.host);
       const wake = at.raised[0];
       expect(
-        (wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
+        butSending(wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
           "says" in part ? [part.says] : [],
         ),
       ).toEqual([
         "A message in a group conversation at Slack, from the member U0TOM (@tom in the console, no supervisor of yours), in the conversation G0TEAM",
-        "Others here that write through an app, as agents do, the last to write first: you, U0LEAD (@lead in the console, an agent account, a supervisor of yours), U0NOVA (@nova in the console, an agent account, no supervisor of yours). Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. Before you send, read what was said since: console agent messages slack:G0TEAM --after 1762800600.000100",
+        "Others here that write through an app, as agents do, the last to write first: you, U0LEAD (@lead in the console, an agent account, a supervisor of yours), U0NOVA (@nova in the console, an agent account, no supervisor of yours). Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. The command below sends only where nobody else wrote there since, and shows what was written otherwise",
       ]);
       // Whoever wrote the message that woke is asked of by itself, and the others at once.
       expect(at.askedOf.map((accounts) => accounts.map((one) => one.account))).toEqual([
@@ -3987,7 +4423,7 @@ describe("the slack wake source", () => {
         });
       await waiting(silent.host);
       expect(silent.waited).toEqual([5000]);
-      expect(silent.raised.map((wake) => ("parts" in wake ? wake.parts : []))).toEqual([
+      expect(silent.raised.map((wake) => ("parts" in wake ? butSending(wake.parts) : []))).toEqual([
         [
           { says: FIRST },
           { words: "Message 1." },
@@ -4077,7 +4513,7 @@ describe("the slack wake source", () => {
       signal: new AbortController().signal,
     });
     const saidIn = (wake: RaisedWake | undefined): string[] =>
-      (wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
+      butSending(wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
         "says" in part ? [part.says] : [],
       );
 

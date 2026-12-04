@@ -15,6 +15,7 @@ import type {
   WakeListen,
   WakePart,
   WakeRead,
+  WakeSaid,
   WakeSource,
   WakeWriter,
 } from "./types.js";
@@ -1535,6 +1536,14 @@ async function beforeOf(
   if (token === undefined) {
     return { parts: [], read: false, carried: [] };
   }
+  // How the agent sends where several are (ADR-0192), the last line of every wake but one of a
+  // direct conversation: the command that checks at the moment of sending, with the place an
+  // answer goes to and the moment of the message that woke, which is the last the agent read
+  // there. A message of a channel is answered in its thread, where one that began none is the
+  // channel's.
+  const sending: readonly WakePart[] = heard.direct
+    ? []
+    : [{ says: `To answer there, pipe your words to: ${sayWith(heard)}` }];
   // What was written or brought before the agent's conversation began, that conversation holds
   // no more: a moment of the messenger's is held only from then on.
   const began = host.began?.() ?? 0;
@@ -1561,7 +1570,10 @@ async function beforeOf(
   const command = readWith(heard.channel, heard.thread);
   if (!read.ok) {
     return {
-      parts: [{ says: `What was said there before it could not be read (${read.why})` }],
+      parts: [
+        { says: `What was said there before it could not be read (${read.why})` },
+        ...sending,
+      ],
       read: false,
       carried: [],
     };
@@ -1574,6 +1586,7 @@ async function beforeOf(
         {
           says: `The thread is longer than a wake reads, so what was said there before it is not carried: ${command}`,
         },
+        ...sending,
       ],
       read: true,
       carried: [],
@@ -1658,24 +1671,19 @@ async function beforeOf(
     .join(", ");
   // What to judge by is said once for a place in a conversation of the agent's (ADR-0166):
   // where a wake said it there since that conversation began, the line names who else writes
-  // there and the command, which are what changes from one wake to the next.
+  // there, which is what changes from one wake to the next. The line that sends follows it.
   const judged = host.kept.get(judgedOf(heard));
   const brief = judged !== undefined && held(judged);
-  const answering: WakePart[] =
-    shown.length === 0
+  const answering: WakePart[] = [
+    ...(shown.length === 0
       ? []
       : [
           {
-            says: `Others here that write through an app, ${brief ? "" : "as agents do, "}the last to write first: ${named}${writers.length > MAX_OTHERS + 1 ? ` and ${writers.length - MAX_OTHERS - 1} more` : ""}. ${brief ? "" : "Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. "}Before you send, read what was said since: ${
-              // A message of a channel is answered in its thread, where one that began none is read as the channel.
-              readWith(
-                heard.channel,
-                heard.thread ?? (heard.group ? undefined : heard.ts),
-                heard.ts,
-              )
-            }`,
+            says: `Others here that write through an app, ${brief ? "" : "as agents do, "}the last to write first: ${named}${writers.length > MAX_OTHERS + 1 ? ` and ${writers.length - MAX_OTHERS - 1} more` : ""}${brief ? "" : ". Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. The command below sends only where nobody else wrote there since, and shows what was written otherwise"}`,
           },
-        ];
+        ]),
+    ...sending,
+  ];
   const saidInFull = shown.length > 0 && !brief;
   if (since.length === 0) {
     return { parts: answering, read: true, carried: [], judged: saidInFull };
@@ -1850,6 +1858,12 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
     keep(host.kept, place, was !== undefined && before(heard.ts, was) ? was : heard.ts);
   }
 }
+
+/** The command that sends an answer to what a wake carried (ADR-0192): to the thread of a message of a channel, to a group conversation itself where the message began no thread, with the moment of the message that woke. */
+const sayWith = (heard: Pick<Heard, "channel" | "thread" | "ts" | "group">): string => {
+  const thread = heard.thread ?? (heard.group ? undefined : heard.ts);
+  return `console agent say slack:${heard.channel}${thread === undefined ? "" : `:${thread}`} --seen ${heard.ts}`;
+};
 
 /** Where a read is asked for, as a wake's key names it after the source's name: the conversation, and the thread in it. */
 const NAMED = /^([A-Z0-9]{1,24})(?::([0-9]{1,12}\.[0-9]{1,9}))?$/;
@@ -2061,6 +2075,264 @@ async function listen(
   }
 }
 
+/** How a message is sent, and how the member a token is of is asked. */
+const POST_URL = "https://slack.com/api/chat.postMessage";
+const WHOAMI_URL = "https://slack.com/api/auth.test";
+/** The most a message sent carries, as the messenger takes Markdown. */
+const MAX_SAY = 12_000;
+/** How many of the messages written since a command that sends shows, the latest. */
+const MAX_SINCE = 5;
+
+/** What the messenger answers a message sent, and the question whose token it is. */
+const postedSchema = z.object({
+  ok: z.boolean(),
+  error: z.optional(z.string().check(z.maxLength(200))),
+  ts: z.optional(stamp),
+});
+const whoamiSchema = z.object({
+  ok: z.boolean(),
+  error: z.optional(z.string().check(z.maxLength(200))),
+  user_id: z.optional(id),
+});
+
+/**
+ * Calls a method of the messenger's that writes or asks with the member's own token, what is
+ * sent in the body, where no token ever is: the answer as it reads, or why there is none.
+ */
+async function callOf(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  url: string,
+  body: Readonly<Record<string, string>>,
+  until: AbortSignal,
+): Promise<{ readonly ok: true; readonly answer: unknown } | { readonly ok: false; why: string }> {
+  try {
+    const answered = await unlessEnded(
+      until,
+      host
+        .fetch(url, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json; charset=utf-8",
+          },
+          body: JSON.stringify(body),
+          signal: until,
+        })
+        .then((one) => one.json()),
+    );
+    return answered === ENDED ? { ok: false, why: endedBy(until) } : { ok: true, answer: answered };
+  } catch {
+    return { ok: false, why: until.aborted ? endedBy(until) : "failed" };
+  }
+}
+
+/**
+ * What others wrote in a place after a moment, and before another where one is given (ADR-0192):
+ * in a thread, its replies; in a conversation, what was written in the conversation itself,
+ * its latest fifty read, and the replies under the message of that moment where it began a
+ * thread, which is where an answer to it may stand too. Others are everyone but the member
+ * the token is of. With them, the moment of the latest message read there, whoever wrote it.
+ */
+async function sinceOf(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  place: { readonly channel: string; readonly thread: string | undefined },
+  after: string,
+  own: string,
+  until: AbortSignal,
+  upTo?: string,
+): Promise<
+  | { readonly ok: true; readonly others: readonly HeardMessage[]; readonly latest: string }
+  | { readonly ok: false; readonly why: string }
+> {
+  const read =
+    place.thread === undefined
+      ? await conversationOf(host, token, place.channel, { limit: READ_MESSAGES }, until)
+      : await threadOf(host, token, place.channel, place.thread, { after }, until);
+  if (!read.ok) {
+    return read;
+  }
+  const messages = [...read.messages];
+  // The message last read began a thread: what was answered under it is read too.
+  const under =
+    place.thread === undefined &&
+    read.messages.some((message) => message.ts === after && message.thread_ts === after)
+      ? await threadOf(host, token, place.channel, after, { after }, until)
+      : undefined;
+  if (under !== undefined) {
+    if (!under.ok) {
+      return under;
+    }
+    messages.push(...under.messages.filter((message) => message.ts !== after));
+  }
+  const written = inOrder(messages).filter(
+    (message) => before(after, message.ts) && (upTo === undefined || before(message.ts, upTo)),
+  );
+  return {
+    ok: true,
+    others: written.filter((message) => message.user !== own),
+    latest: written.at(-1)?.ts ?? after,
+  };
+}
+
+/** Where a place is, as a line of the source's says it. */
+const placeSaid = (place: { readonly channel: string; readonly thread: string | undefined }) =>
+  place.thread === undefined
+    ? `in the conversation ${place.channel}`
+    : `in the thread ${place.thread} of the conversation ${place.channel}`;
+
+/**
+ * Messages as the account's own command shows them, the oldest first: the last few, each behind
+ * a line that says how long ago it was written, by whom and under which moment, its words as a
+ * wake carries them, and the command that reads the rest where there were more.
+ */
+async function shownOf(
+  host: Pick<WakeHost, "writers">,
+  messages: readonly HeardMessage[],
+  leads: (shown: number) => string,
+  now: number,
+  until: AbortSignal,
+): Promise<WakePart[]> {
+  const latest = messages.slice(-MAX_SINCE);
+  const who = await whoOf(host, latest, until);
+  const seconds = Math.floor(now / 1000);
+  return [
+    { says: leads(latest.length) },
+    ...latest.flatMap((message) => {
+      const carried = carriedOf(saidOf(message), MAX_BEFORE_MOST);
+      return [
+        {
+          says: `${stretchOf(Math.max(0, seconds - secondsOf(message.ts)))} ago, from ${writerOf(message, [], who)}, the message ${message.ts}${
+            message.thread_ts !== undefined && message.thread_ts !== message.ts
+              ? ` in the thread ${message.thread_ts}`
+              : ""
+          }${
+            carried.length > MAX_BEFORE_MOST
+              ? ` (cut after ${MAX_BEFORE_MOST} of its ${carried.length} characters)`
+              : ""
+          }`,
+        },
+        ...partsOf(carried),
+      ];
+    }),
+  ];
+}
+
+/**
+ * Sends the account's words to a conversation or to a thread of one, as the member itself, for
+ * the account's own command (ADR-0192), and checks at the moment of sending where it is told
+ * the last message the account read there (`seen`): where anyone else wrote there since,
+ * nothing is sent, and what was written is answered, with the moment to send again after. What
+ * was written between that check and the sending is said with the answer that it was sent.
+ * Without `seen` it sends, and checks nothing: a direct conversation, and a notice. The words
+ * go as Markdown, as they are written everywhere, and are bounded; a place and a moment are
+ * what a wake's key and its lines name, and anything else is refused before the messenger is
+ * asked.
+ */
+async function sayOf(
+  host: Pick<WakeHost, "secret" | "fetch" | "writers">,
+  where: string,
+  options: Parameters<NonNullable<WakeSource["say"]>>[2],
+): Promise<WakeSaid> {
+  const named = NAMED.exec(where);
+  const channel = named?.[1];
+  if (channel === undefined) {
+    return { sent: false, why: "not_a_conversation" };
+  }
+  const place = { channel, thread: named?.[2] };
+  const seen = options.seen;
+  if (seen !== undefined && !stamp.safeParse(seen).success) {
+    return { sent: false, why: "not_a_moment" };
+  }
+  // What a pipe adds around the words is none of them.
+  const words = options.words.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+  if (words === "") {
+    return { sent: false, why: "no_words" };
+  }
+  if (words.length > MAX_SAY) {
+    return { sent: false, why: "too_long" };
+  }
+  const token = await host.secret(SLACK_USER_TOKEN);
+  if (token === undefined) {
+    return { sent: false, why: "no_token" };
+  }
+  const until = options.signal;
+  let own: string | undefined;
+  if (seen !== undefined) {
+    // Whose token it is, so that the account's own messages are not taken for another's.
+    const asked = await callOf(host, token, WHOAMI_URL, {}, until);
+    if (!asked.ok) {
+      return { sent: false, why: asked.why };
+    }
+    const me = whoamiSchema.safeParse(asked.answer);
+    if (!me.success || !me.data.ok || me.data.user_id === undefined) {
+      return { sent: false, why: me.success ? whyOf(me.data.error) : "unreadable" };
+    }
+    own = me.data.user_id;
+    const since = await sinceOf(host, token, place, seen, own, until);
+    if (!since.ok) {
+      return { sent: false, why: since.why };
+    }
+    if (since.others.length > 0) {
+      const count = since.others.length;
+      return {
+        sent: false,
+        seen: since.latest,
+        since: await shownOf(
+          host,
+          since.others,
+          (shown) =>
+            `Not sent: since the message ${seen}, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)} at Slack${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with ${readWith(channel, place.thread, seen)}` : ""}. A line that begins with > is what someone wrote`,
+          options.now,
+          until,
+        ),
+      };
+    }
+  }
+  const posted = await callOf(
+    host,
+    token,
+    POST_URL,
+    {
+      channel,
+      markdown_text: words,
+      ...(place.thread === undefined ? {} : { thread_ts: place.thread }),
+    },
+    until,
+  );
+  if (!posted.ok) {
+    return { sent: false, why: posted.why };
+  }
+  const answer = postedSchema.safeParse(posted.answer);
+  if (!answer.success || !answer.data.ok || answer.data.ts === undefined) {
+    return { sent: false, why: answer.success ? whyOf(answer.data.error) : "unreadable" };
+  }
+  const message = answer.data.ts;
+  if (seen === undefined || own === undefined) {
+    return { sent: true, message };
+  }
+  // What was written between the check and the sending, which no check sees: said after, so
+  // that the agent knows its message crossed another. A read that fails costs the sending nothing.
+  const crossed = await sinceOf(host, token, place, seen, own, until, message);
+  if (!crossed.ok || crossed.others.length === 0) {
+    return { sent: true, message };
+  }
+  const count = crossed.others.length;
+  return {
+    sent: true,
+    message,
+    crossed: await shownOf(
+      host,
+      crossed.others,
+      (shown) =>
+        `While it was sent, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)}${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}: yours crossed ${count === 1 ? "it" : "them"}. A line that begins with > is what someone wrote`,
+      options.now,
+      until,
+    ),
+  };
+}
+
 export const slack: WakeSource = {
   name: "slack",
   async run(host: WakeHost, signal: AbortSignal): Promise<void> {
@@ -2137,5 +2409,6 @@ export const slack: WakeSource = {
   },
   place: placeOf,
   read: (host, where, options) => readOf(host, where, options),
+  say: (host, where, options) => sayOf(host, where, options),
   show: (host, status, options) => showSlackStatus(host, SLACK_USER_TOKEN, status, options),
 };

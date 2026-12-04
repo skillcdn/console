@@ -338,6 +338,23 @@ export type WakeRead =
   | { readonly ok: true; readonly parts: readonly WakePart[] }
   | { readonly ok: false; readonly why: string };
 
+/**
+ * What a source answers the account's own command that sends (`console agent say`, ADR-0192):
+ * that the words were sent, under which moment, and what others wrote there between the check
+ * and the sending, where they did; that nothing was sent because others wrote there since the
+ * message the account read last, with what they wrote, as parts to print, and the moment to
+ * send again after; or why nothing was sent, in a short name: `no_token`, `not_a_conversation`,
+ * `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word.
+ */
+export type WakeSaid =
+  | {
+      readonly sent: true;
+      readonly message: string;
+      readonly crossed?: readonly WakePart[] | undefined;
+    }
+  | { readonly sent: false; readonly since: readonly WakePart[]; readonly seen: string }
+  | { readonly sent: false; readonly why: string };
+
 /** An account at a source's messenger, as a message names whoever wrote it: by the messenger's ids for the workspace and the account. */
 export interface WakeAccount {
   readonly workspace: string;
@@ -528,6 +545,26 @@ export interface WakeSource {
       readonly signal: AbortSignal;
     },
   ): Promise<WakeRead>;
+  /**
+   * Sends the account's words where a wake of the source's was raised, as the account itself
+   * (ADR-0192), named as the wake's key names the place after the source's own name: for the
+   * account's own command. Told the last message the account read there (`seen`), it checks
+   * at the moment of sending, and sends nothing where anyone else wrote there since. Left out by
+   * a source that sends nothing.
+   */
+  say?(
+    host: Pick<WakeHost, "secret" | "fetch" | "writers">,
+    where: string,
+    options: {
+      /** The words to send, in Markdown as it is written everywhere. */
+      readonly words: string;
+      /** The moment of the last message the account read there, as the messenger spells one; left out, nothing is checked. */
+      readonly seen?: string | undefined;
+      /** The moment it is asked at, in milliseconds since the epoch: how long ago a message was written is said by it. */
+      readonly now: number;
+      readonly signal: AbortSignal;
+    },
+  ): Promise<WakeSaid>;
   /**
    * Shows how the agent stands, where the source's messenger has a place for it (ADR-0170): the
    * runner decides which, and the source how. Said when it changes, and again every half

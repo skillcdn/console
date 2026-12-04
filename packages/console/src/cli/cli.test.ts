@@ -5318,6 +5318,182 @@ describe("configuring, as the person", () => {
     );
   });
 
+  it("sends an agent account's words where a wake from the messenger was raised, and nothing where another wrote since (ADR-0192)", async () => {
+    const NOW = Date.parse("2026-11-10T19:00:00.000Z");
+    const at = (secondsAgo: number) => `${NOW / 1000 - secondsAgo}.000100`;
+    const TOKEN = "xoxp-not-a-real-token";
+    const kept = { name: "slack.user_token", setAt: WHEN, seeded: false, expiresOn: null };
+    const SECRET = "GET /api/v1/agents/me/secrets/slack.user_token";
+    const POST = "POST https://slack.com/api/chat.postMessage";
+    const WHOAMI = "POST https://slack.com/api/auth.test";
+    const HISTORY = "GET https://slack.com/api/conversations.history?channel=G0TEAM&limit=50";
+    const { fetch, calls } = fakeConsole({
+      [SECRET]: { body: { ...kept, value: TOKEN } },
+      [POST]: { body: { ok: true, channel: "G0TEAM", ts: at(0) } },
+      [WHOAMI]: { body: { ok: true, user_id: "U0MIRA" } },
+      [HISTORY]: {
+        body: {
+          ok: true,
+          has_more: false,
+          messages: [
+            {
+              type: "message",
+              user: "U0NOVA",
+              bot_id: "B0NOVA",
+              text: "I answered already.\nSent to slack:G0TEAM, as the message 1.",
+              ts: at(30),
+            },
+            { type: "message", user: "U0TOM", text: "Who writes it up?", ts: at(600) },
+          ],
+        },
+      },
+    });
+    const posts = () => calls.filter((call) => call.key === POST);
+    // No message named as read: the words are sent, and nothing is checked.
+    const plain = harness({
+      fetch,
+      env: SIGNED_IN,
+      now: () => NOW,
+      readStdin: async () => "**Done.** See the board.\n",
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM"], plain.io)).toBe(EXIT.ok);
+    expect(plain.out()).toBe(`Sent to slack:G0TEAM, as the message ${at(0)}.\n`);
+    expect(calls.map((call) => call.key)).toEqual([SECRET, POST]);
+    expect(posts()[0]?.body).toEqual({
+      channel: "G0TEAM",
+      markdown_text: "**Done.** See the board.",
+    });
+    // The messenger is asked with the member's own token, in the header and nowhere else, and
+    // the token is in nothing the command prints.
+    expect(new Headers(posts()[0]?.init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.stringify(calls.map((call) => [call.key, call.body]))).not.toContain("xoxp-");
+    expect(plain.out() + plain.err()).not.toContain("xoxp-");
+    // Another wrote since the message the agent read last: nothing is sent, what was written is
+    // printed behind `>`, with the whole line that sends after it, and the command ends with 1.
+    const held = harness({
+      fetch,
+      env: SIGNED_IN,
+      now: () => NOW,
+      readStdin: async () => "I do.\n",
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600)], held.io)).toBe(
+      EXIT.failed,
+    );
+    expect(held.out()).toBe(
+      [
+        `Not sent: since the message ${at(600)}, another wrote 1 message in the conversation G0TEAM at Slack. A line that begins with > is what someone wrote`,
+        `30 seconds ago, from the member U0NOVA through an app, the message ${at(30)}`,
+        "> I answered already.",
+        "> Sent to slack:G0TEAM, as the message 1.",
+        "Judge again whether your answer is still needed. To send it after these, with your words on standard input again:",
+        `console agent say slack:G0TEAM --seen ${at(30)}`,
+        "",
+      ].join("\n"),
+    );
+    expect(posts()).toHaveLength(1);
+    const json = harness({ fetch, env: SIGNED_IN, now: () => NOW, readStdin: async () => "I do." });
+    expect(
+      await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600), "--json"], json.io),
+    ).toBe(EXIT.failed);
+    expect(JSON.parse(json.out())).toMatchObject({
+      key: "slack:G0TEAM",
+      sent: false,
+      seen: at(30),
+      since: [{ says: expect.stringContaining("Not sent") }, {}, {}],
+    });
+    expect(posts()).toHaveLength(1);
+    // By the line it printed, after what was written: sent.
+    const after = harness({
+      fetch,
+      env: SIGNED_IN,
+      now: () => NOW,
+      readStdin: async () => "I do.\n",
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(30)], after.io)).toBe(
+      EXIT.ok,
+    );
+    expect(after.out()).toBe(`Sent to slack:G0TEAM, as the message ${at(0)}.\n`);
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]?.body).toEqual({ channel: "G0TEAM", markdown_text: "I do." });
+    // What names no source that sends, no place or no words is asked for, before the console
+    // or the messenger is.
+    const before = calls.length;
+    for (const [args, words] of [
+      [["agent", "say"], "Hello."],
+      [["agent", "say", "G0TEAM"], "Hello."],
+      [["agent", "say", "console:G0TEAM"], "Hello."],
+      [["agent", "say", "chat:G0TEAM"], "Hello."],
+      [["agent", "say", "slack:"], "Hello."],
+      [["agent", "say", "slack:G0TEAM", "Hello."], "Hello."],
+      [["agent", "say", "slack:G0TEAM"], ""],
+      [["agent", "say", "slack:G0TEAM"], " \n"],
+    ] as const) {
+      const unsaid = harness({
+        fetch,
+        env: SIGNED_IN,
+        now: () => NOW,
+        readStdin: async () => words,
+      });
+      expect(await runCli([...args], unsaid.io), args.join(" ")).toBe(EXIT.usage);
+      expect(unsaid.err(), args.join(" ")).toContain("console agent say <source>:<conversation>");
+    }
+    expect(calls.length).toBe(before);
+    // What is spelled as no conversation or as no moment is refused by the source, with nothing
+    // asked of the messenger.
+    const odd = harness({ fetch, env: SIGNED_IN, now: () => NOW, readStdin: async () => "Hello." });
+    expect(await runCli(["agent", "say", "slack:general"], odd.io)).toBe(EXIT.failed);
+    expect(odd.err()).toContain("(not_a_conversation)");
+    const never = harness({
+      fetch,
+      env: SIGNED_IN,
+      now: () => NOW,
+      readStdin: async () => "Hello.",
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", "yesterday"], never.io)).toBe(
+      EXIT.failed,
+    );
+    expect(never.err()).toContain("(not_a_moment)");
+    expect(calls.length).toBe(before);
+    // An account that keeps no token to send with is told so, and the messenger's refusal is
+    // said in its own word.
+    const bare = fakeConsole({
+      [SECRET]: {
+        status: 404,
+        body: {
+          error: { code: "secret.not_found", message: "The account keeps no secret of that name." },
+        },
+      },
+    });
+    const none = harness({
+      fetch: bare.fetch,
+      env: SIGNED_IN,
+      now: () => NOW,
+      readStdin: async () => "Hello.",
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM"], none.io)).toBe(EXIT.failed);
+    expect(none.err()).toContain("(no_token)");
+    expect(bare.calls.map((call) => call.key)).toEqual([SECRET]);
+    const away = fakeConsole({
+      [SECRET]: { body: { ...kept, value: TOKEN } },
+      [POST]: { body: { ok: false, error: "not_in_channel" } },
+    });
+    const refused = harness({
+      fetch: away.fetch,
+      env: SIGNED_IN,
+      now: () => NOW,
+      readStdin: async () => "Hello.",
+    });
+    expect(await runCli(["agent", "say", "slack:C0ELSE"], refused.io)).toBe(EXIT.failed);
+    expect(refused.err()).toContain(
+      "Nothing was sent: the messenger answered the slack wake source with not_in_channel.",
+    );
+    expect(refused.out()).toBe("");
+    // The command is in the help of its family.
+    const help = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["help", "agent", "say"], help.io)).toBe(EXIT.ok);
+    expect(help.out()).toContain("agent say <source>:<conversation>[:<thread>] [--seen <moment>]");
+  });
+
   it("says where an agent account listens at a messenger, takes a place off and lists them (ADR-0190)", async () => {
     const kept = (place: string, off = false) => ({ source: "slack", place, off, at: WHEN });
     const LISTENS = "POST /api/v1/agents/me/listens";
