@@ -30,6 +30,7 @@ import {
   AgentControls,
   AgentElsewhereList,
   AgentRunnerFacts,
+  AgentSecretAccessList,
   AgentSecretList,
   AgentSecretOfferForm,
   AgentSecretOfferList,
@@ -4216,6 +4217,54 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         "None is recorded yet.",
       );
     }
+    // Read alone, the list takes none: no form, and nothing to take one off with.
+    expect(seen).not.toContain("<form");
+    expect(seen).not.toContain("<button");
+  });
+
+  it("takes an account held elsewhere from a supervisor, and takes one off (ADR-0184)", () => {
+    const nothing = () => undefined;
+    const kept = renderToStaticMarkup(
+      <AgentElsewhereList
+        accounts={{ github: "acme-mira", slack: "U0123" }}
+        onRecord={nothing}
+        onRemove={nothing}
+      />,
+    );
+    // Each one with the way to take it off, the name still the fact's value.
+    expect(kept).toContain(
+      '<dt>github</dt><dd><span class="sc-agent-elsewhere-name">acme-mira</span><button type="button" class="sc-button sc-button-ghost sc-button-sm">Remove</button></dd>',
+    );
+    expect(kept.match(/>Remove</g)).toHaveLength(2);
+    // The service and the name there in one row, and nothing to add until both are said.
+    expect(kept).toContain(
+      '<form class="sc-agent-elsewhere-form" aria-label="Add an account elsewhere">',
+    );
+    expect(kept).toContain('aria-label="Service" placeholder="Service"');
+    expect(kept).toContain('aria-label="Name there" placeholder="Name there"');
+    expect(kept).toContain('maxLength="200"');
+    expect(kept).toContain(
+      '<button disabled="" type="submit" class="sc-button sc-button-secondary">Add</button>',
+    );
+    expect(kept).toContain("as it or a supervisor recorded them");
+    // With none yet, the form stands under the line that says so.
+    const none = renderToStaticMarkup(
+      <AgentElsewhereList accounts={{}} onRecord={nothing} onRemove={nothing} />,
+    );
+    expect(none).toContain("None is recorded yet.");
+    expect(none).toContain("sc-agent-elsewhere-form");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <AgentElsewhereList
+          accounts={{ github: "acme-mira" }}
+          onRecord={nothing}
+          onRemove={nothing}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain('aria-label="서비스"');
+    expect(korean).toContain(">삭제</button>");
+    expect(korean).toContain(">추가</button>");
   });
 
   it("lists its secrets by name, with the way to seed one, and never a value", () => {
@@ -4241,6 +4290,81 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain(
       '<button disabled="" type="submit" class="sc-button sc-button-secondary">Seed</button>',
     );
+  });
+
+  it("lists the record of its secret store: what was done to which secret, by whom, never a value (ADR-0087)", () => {
+    const account = { ...alice, id: "0199c4d8-0000-7000-8000-0000000000c1", name: "Mira" };
+    const lines = [
+      {
+        id: 3,
+        name: "git.token",
+        action: "read" as const,
+        by: account,
+        agent: null,
+        seeded: false,
+        at: WHEN,
+      },
+      {
+        id: 2,
+        name: "git.token",
+        action: "set" as const,
+        by: alice,
+        agent: "claude-code on mac-mini",
+        seeded: true,
+        at: WHEN,
+      },
+      {
+        id: 1,
+        name: "<b>old</b>",
+        action: "removed" as const,
+        by: null,
+        agent: null,
+        seeded: true,
+        at: WHEN,
+      },
+    ];
+    const seen = renderToStaticMarkup(<AgentSecretAccessList accesses={lines} />);
+    expect(seen).toContain(
+      '<ul class="sc-divided sc-agent-secret-list" aria-label="Secret record">',
+    );
+    expect(seen.match(/<li class="sc-small sc-agent-secret">/g)).toHaveLength(3);
+    // The account's own reading is the everyday; a value put in stands out, by whoever did it
+    // and the agent they did it through.
+    expect(seen).toContain(
+      '<span class="sc-badge sc-badge-neutral sc-badge-kind-state">read</span>',
+    );
+    expect(seen).toContain(
+      '<span class="sc-badge sc-badge-accent sc-badge-kind-state">put in</span>',
+    );
+    expect(seen).toContain(
+      '<span class="sc-feed-agent" title="claude-code on mac-mini">as claude-code</span>',
+    );
+    // Whoever is no longer there is said so, and a name is text, never markup.
+    expect(seen).toContain("Someone who is gone");
+    expect(seen).toContain("<code>&lt;b&gt;old&lt;/b&gt;</code>");
+    expect(seen).toContain(
+      '<span class="sc-badge sc-badge-warning sc-badge-kind-state">removed</span>',
+    );
+    expect(seen).toContain("never a value");
+    // The lines before these are read on asking, where the record has any.
+    expect(seen).not.toContain("<button");
+    const more = renderToStaticMarkup(
+      <AgentSecretAccessList accesses={lines} more onMore={() => undefined} />,
+    );
+    expect(more).toContain(
+      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Earlier</button>',
+    );
+    expect(renderToStaticMarkup(<AgentSecretAccessList accesses={[]} />)).toContain(
+      "Nothing was done to its secrets yet.",
+    );
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <AgentSecretAccessList accesses={lines} more onMore={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain(">넣음</span>");
+    expect(korean).toContain(">읽음</span>");
+    expect(korean).toContain(">이전 기록</button>");
   });
 
   it("takes a secret's value from a file a person chose, and says the day it ends on (ADR-0184)", () => {

@@ -7,6 +7,7 @@ import {
   type RestAgent,
   type RestAgentInvitationMade,
   type RestAgentSecret,
+  type RestAgentSecretAccess,
   type RestAgentSession,
   type RestProvider,
   type RestSession,
@@ -19,6 +20,7 @@ import {
   AgentControls,
   AgentElsewhereList,
   AgentRunnerFacts,
+  AgentSecretAccessList,
   AgentSecretList,
   AgentSecretOfferForm,
   AgentSecretOfferList,
@@ -681,6 +683,77 @@ function AgentSessions(props: {
   );
 }
 
+/** How many lines of an account's record of its secret store the page reads at a time. */
+const ACCESSES_SHOWN = 10;
+
+/**
+ * The account's record of its secret store (ADR-0087), under its secrets: the last lines, read
+ * when the page opens and again when a secret was put in or removed here, and the ones before
+ * them on asking. The console answers the record to the account's supervisors, who are the
+ * ones this view is shown to.
+ */
+function AgentSecretRecord(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  /** Counts what was done to the store on this page: the record is read again with each. */
+  readonly turn: number;
+}) {
+  const words = useWords().agents.page.settings.record;
+  const { client, handle, turn } = props;
+  const [earlier, setEarlier] = useState<{
+    readonly items: readonly RestAgentSecretAccess[];
+    readonly more: boolean;
+  }>();
+  const [reading, setReading] = useState(false);
+  const read = useCallback(
+    (signal: AbortSignal) => client.agentSecretAccesses(handle, { limit: ACCESSES_SHOWN }, signal),
+    [client, handle],
+  );
+  const found = useRead(read);
+  const again = found.again;
+  // What was read back before stands for a record that has since grown: it is read anew.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `turn` is the trigger
+  useEffect(() => {
+    if (turn > 0) {
+      setEarlier(undefined);
+      again();
+    }
+  }, [turn]);
+  const lines = [...(found.value?.items ?? []), ...(earlier?.items ?? [])];
+  const more = earlier?.more ?? found.value?.more ?? false;
+  const readEarlier = () => {
+    const before = lines.at(-1)?.id;
+    if (before === undefined || reading) {
+      return;
+    }
+    setReading(true);
+    void client
+      .agentSecretAccesses(handle, { before, limit: ACCESSES_SHOWN })
+      .then((page) =>
+        setEarlier((current) => ({
+          items: [...(current?.items ?? []), ...page.items],
+          more: page.more,
+        })),
+      )
+      .catch(() => setEarlier((current) => ({ items: current?.items ?? [], more: false })))
+      .finally(() => setReading(false));
+  };
+  return (
+    <section className="sc-panel" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      {found.value === undefined ? (
+        found.failed === undefined ? (
+          <Spinner label={words.loading} />
+        ) : (
+          <p className="sc-field-hint">{words.couldNotLoad}</p>
+        )
+      ) : (
+        <AgentSecretAccessList accesses={lines} more={more} busy={reading} onMore={readEarlier} />
+      )}
+    </section>
+  );
+}
+
 /** How many offers that no longer wait a member is shown of their own, beside those that wait. */
 const OFFERS_SHOWN_AFTER = 3;
 
@@ -764,6 +837,8 @@ function AgentSettings(props: {
     [client, handle],
   );
   const secrets = useRead(readSecrets);
+  /** Counts what this page did to the store, for the record under it to be read again. */
+  const [stored, setStored] = useState(0);
   const readOffers = useCallback(
     (signal: AbortSignal) => client.agentSecretOffers(handle, signal),
     [client, handle],
@@ -877,7 +952,22 @@ function AgentSettings(props: {
         </section>
         <section className="sc-panel" aria-label={page.settings.elsewhere.title}>
           <h2 className="sc-section-title">{page.settings.elsewhere.title}</h2>
-          <AgentElsewhereList accounts={agent.accounts} />
+          <AgentElsewhereList
+            accounts={agent.accounts}
+            busy={busy}
+            onRecord={(service, called) =>
+              void act(async () => {
+                await client.updateAgent(handle, { accounts: { [service]: called } });
+                onChanged();
+              })
+            }
+            onRemove={(service) =>
+              void act(async () => {
+                await client.updateAgent(handle, { accounts: { [service]: null } });
+                onChanged();
+              })
+            }
+          />
         </section>
         <section className="sc-panel" aria-label={page.settings.signIns.title}>
           <h2 className="sc-section-title">{page.settings.signIns.title}</h2>
@@ -959,16 +1049,19 @@ function AgentSettings(props: {
                   ...(expiresOn === undefined ? {} : { expiresOn }),
                 });
                 secrets.again();
+                setStored((count) => count + 1);
               })
             }
             onRemove={(secret) =>
               void act(async () => {
                 await client.removeAgentSecret(handle, secret);
                 secrets.again();
+                setStored((count) => count + 1);
               })
             }
           />
         </section>
+        <AgentSecretRecord client={client} handle={handle} turn={stored} />
         {offered.length > 0 && (
           <section className="sc-panel" aria-label={page.offers.title}>
             <h2 className="sc-section-title">{page.offers.title}</h2>

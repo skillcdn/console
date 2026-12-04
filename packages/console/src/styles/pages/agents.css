@@ -1176,6 +1176,7 @@
 }
 
 .sc-agent-secret-form,
+.sc-agent-elsewhere-form,
 .sc-agent-persona {
   display: flex;
   flex-wrap: wrap;
@@ -1222,13 +1223,24 @@
   gap: var(--sc-space-2);
 }
 
-/* A secret seeded in one row: its name, its value and the way to seed it. */
-.sc-agent-secret-form {
+/* A secret seeded in one row: its name, its value and the way to seed it. An account held
+   elsewhere is recorded in such a row: the service, the name there and the way to add it. */
+.sc-agent-secret-form,
+.sc-agent-elsewhere-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
 }
 
-.sc-agent-secret-form .sc-input {
+/* What the account is called at a service takes the room of its line, the way to take it off
+   at the end; a long name breaks, never the line. */
+.sc-agent-elsewhere-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sc-agent-secret-form .sc-input,
+.sc-agent-elsewhere-form .sc-input {
   width: 100%;
 }
 

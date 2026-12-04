@@ -12,10 +12,12 @@ import {
 import { reasonMoment } from "../agent-state.js";
 import {
   type AgentState,
+  agentLabel,
   type FileUpload,
   isSecretName,
   MAX_AGENT_SECRET_BYTES,
   MAX_AGENT_SECRET_NAME_LENGTH,
+  MAX_ELSEWHERE_NAME_LENGTH,
   MAX_FILE_BYTES,
   MAX_SECRET_FILE_BYTES,
   MAX_SECRET_OFFER_NOTE_LENGTH,
@@ -24,12 +26,14 @@ import {
   type RestAgent,
   type RestAgentRunner,
   type RestAgentSecret,
+  type RestAgentSecretAccess,
   type RestAgentSecretOffer,
   type RestAgentSession,
   type RestAgentUsageWindow,
   type RestPerson,
   type RestSignal,
   type RestTranscriptEvent,
+  restAgentPatchSchema,
   SECRET_OFFER_DAYS,
   type SecretFileRefusal,
   secretOfFile,
@@ -2601,28 +2605,94 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
   );
 }
 
+export interface AgentElsewhereListProps {
+  readonly accounts: Readonly<Record<string, string>> | undefined;
+  readonly busy?: boolean | undefined;
+  /**
+   * Records what the account is called at a service, as `console agent <handle> --account
+   * <service>=<name>` does: a second at the same service takes the first one's place. Left out,
+   * the list is read and takes none.
+   */
+  readonly onRecord?: ((service: string, name: string) => void) | undefined;
+  /** Takes the account at a service off the list. Left out, nothing is taken off. */
+  readonly onRemove?: ((service: string) => void) | undefined;
+}
+
 /**
  * The accounts an agent account holds elsewhere (ADR-0089): what it is called at each service,
- * as it or a supervisor recorded them, and no secret. What to close when the account is taken out.
+ * as it or a supervisor recorded them, and no secret. What to close when the account is taken
+ * out. Where the page gives the ways, a supervisor records one here and takes one off, through
+ * the route the command uses (ADR-0184).
  */
-export function AgentElsewhereList(props: {
-  readonly accounts: Readonly<Record<string, string>> | undefined;
-}) {
+export function AgentElsewhereList(props: AgentElsewhereListProps) {
   const words = useWords().agents.page.settings.elsewhere;
   const held = Object.entries(props.accounts ?? {});
+  const [service, setService] = useState("");
+  const [name, setName] = useState("");
+  const busy = props.busy === true;
+  const { onRecord, onRemove } = props;
+  // Held to what the console takes of one, by the schema its route reads the change with.
+  const ready = restAgentPatchSchema.safeParse({
+    accounts: { [service.trim()]: name.trim() },
+  }).success;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (onRecord === undefined || busy || !ready) {
+      return;
+    }
+    onRecord(service.trim(), name.trim());
+    setService("");
+    setName("");
+  };
   return (
     <div>
       {held.length === 0 ? (
         <p className="sc-field-hint">{words.empty}</p>
       ) : (
         <dl className="sc-person-facts sc-agent-runner-facts" aria-label={words.title}>
-          {held.map(([service, name]) => (
-            <div key={service} className="sc-person-fact">
-              <dt>{service}</dt>
-              <dd>{name}</dd>
+          {held.map(([at, called]) => (
+            <div key={at} className="sc-person-fact">
+              <dt>{at}</dt>
+              {onRemove === undefined ? (
+                <dd>{called}</dd>
+              ) : (
+                <dd>
+                  <span className="sc-agent-elsewhere-name">{called}</span>
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => onRemove(at)}>
+                    {words.remove}
+                  </Button>
+                </dd>
+              )}
             </div>
           ))}
         </dl>
+      )}
+      {onRecord !== undefined && (
+        <form className="sc-agent-elsewhere-form" aria-label={words.addAria} onSubmit={submit}>
+          <input
+            className="sc-input"
+            aria-label={words.service}
+            placeholder={words.service}
+            value={service}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={service.trim() !== "" && name.trim() !== "" && !ready}
+            onChange={(event) => setService(event.target.value.toLowerCase())}
+          />
+          <input
+            className="sc-input"
+            aria-label={words.name}
+            placeholder={words.name}
+            value={name}
+            maxLength={MAX_ELSEWHERE_NAME_LENGTH}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Button type="submit" disabled={busy || !ready}>
+            {words.add}
+          </Button>
+        </form>
       )}
       <p className="sc-field-hint">{words.intro}</p>
     </div>
@@ -3100,6 +3170,70 @@ export function AgentSecretList(props: AgentSecretListProps) {
         />
       </form>
       <SecretFileProblemLine problem={secret.problem} />
+      <p className="sc-field-hint">{words.intro}</p>
+    </div>
+  );
+}
+
+/** What was done to a secret, in the tone a badge says it in: a value put in stands out, a reading is the everyday. */
+const ACCESS_TONES = {
+  set: "accent",
+  read: "neutral",
+  removed: "warning",
+} as const;
+
+export interface AgentSecretAccessListProps {
+  /** The lines read so far, the newest first. */
+  readonly accesses: readonly RestAgentSecretAccess[];
+  /** Whether the record has lines before these. */
+  readonly more?: boolean | undefined;
+  readonly busy?: boolean | undefined;
+  /** Reads the lines before these; left out, the list offers no way to. */
+  readonly onMore?: (() => void) | undefined;
+}
+
+/**
+ * The account's record of its secret store (ADR-0087), a row each, the newest first: which
+ * secret, what was done to it, a value put in, read or removed, who did it and through which
+ * agent, and when. As the console answers it to the account's supervisors, and never a value.
+ */
+export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
+  const all = useWords();
+  const words = all.agents.page.settings.record;
+  return (
+    <div>
+      {props.accesses.length === 0 ? (
+        <p className="sc-field-hint">{words.empty}</p>
+      ) : (
+        <ul className="sc-divided sc-agent-secret-list" aria-label={words.title}>
+          {props.accesses.map((line) => (
+            <li key={line.id} className="sc-small sc-agent-secret">
+              <code>{line.name}</code>
+              <span className="sc-muted">
+                {line.by === null ? words.someone : personName(line.by)}
+                {line.agent !== null && (
+                  <>
+                    {" "}
+                    <span className="sc-feed-agent" title={line.agent}>
+                      {all.feed.as(agentLabel(line.agent))}
+                    </span>
+                  </>
+                )}
+                {" · "}
+                <Time iso={line.at} />
+              </span>
+              <Badge tone={ACCESS_TONES[line.action]} kind="state">
+                {words.action[line.action]}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      {props.more === true && props.onMore !== undefined && (
+        <Button variant="ghost" size="sm" disabled={props.busy === true} onClick={props.onMore}>
+          {words.more}
+        </Button>
+      )}
       <p className="sc-field-hint">{words.intro}</p>
     </div>
   );

@@ -2486,6 +2486,17 @@ export const en = {
           seed: "Seed",
           remove: "Remove",
         },
+        record: {
+          title: "Secret record",
+          intro:
+            "Who put in, read or removed which secret, and through which agent, the newest first; never a value.",
+          empty: "Nothing was done to its secrets yet.",
+          loading: "Reading the record",
+          couldNotLoad: "The record could not be read.",
+          someone: "Someone who is gone",
+          action: { set: "put in", read: "read", removed: "removed" },
+          more: "Earlier",
+        },
         hours: {
           title: "Its day",
           start: "Starts",
@@ -2498,7 +2509,12 @@ export const en = {
           title: "Accounts elsewhere",
           empty: "None is recorded yet.",
           intro:
-            "What the agent is called at each service where it holds an account, as it recorded them; never a secret. What to close when the account is taken out.",
+            "What the agent is called at each service where it holds an account, as it or a supervisor recorded them; never a secret. What to close when the account is taken out.",
+          addAria: "Add an account elsewhere",
+          service: "Service",
+          name: "Name there",
+          add: "Add",
+          remove: "Remove",
         },
         persona: {
           title: "Persona",
