@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { type Browser, chromium, type Page, type Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,9 +9,9 @@ import {
 } from "../testing/browser-console.js";
 
 // What a page does once the console answered, which a drawing of its markup cannot show: a read
-// that failed is said where what was read would stand. The package's tests draw each of these
-// states; that a page gets into them is seen here, with the console's answer to one request put
-// in its place by the browser.
+// that failed is said where what was read would stand, and a form the console refused keeps what
+// was typed in it. The package's tests draw each of these states; that a page gets into them is
+// seen here, with the console's answer to one request put in its place by the browser.
 
 let console_: BrowserConsole;
 let browser: Browser;
@@ -176,5 +177,83 @@ describe("a read of a page's own that failed", () => {
     expect(await mainOf(page)).not.toContain("could not be read");
 
     await page.context().close();
+  });
+});
+
+describe("a form the console refused", () => {
+  /** The console's refusal of a secret, as it answers one too many. */
+  const REFUSED = {
+    status: 409,
+    contentType: "application/json",
+    body: JSON.stringify({
+      error: { code: "secret.too_many", message: "The account keeps as many secrets as one may." },
+    }),
+  };
+  const refusal = "The account keeps as many secrets as one may.";
+
+  it("keeps the secret that was typed, a supervisor's and a member's offer, until it is taken", async () => {
+    // A value of the moment: nothing shaped like a credential stands in the source.
+    const value = randomBytes(12).toString("hex");
+    const admin = await signedIn(BROWSER_ADMIN);
+    await sent(admin, "POST", "/api/v1/agents", {
+      host: "gh",
+      login: "dana",
+      handle: "mira",
+      name: "Mira",
+      title: "Release engineer",
+    });
+
+    // A supervisor seeds a secret among what is kept of the account.
+    await admin.goto(`${console_.origin}/agents/mira/settings`);
+    const seed = admin.locator('form[aria-label="Seed a secret"]');
+    await seed.waitFor();
+    await seed.locator('input[aria-label="Name"]').fill("mail-password");
+    await seed.locator('input[aria-label="Value"]').fill(value);
+    let back = await answering(
+      admin,
+      (method, url) => method === "PUT" && url.pathname.startsWith("/api/v1/agents/mira/secrets/"),
+      REFUSED,
+    );
+    await seed.locator('button[type="submit"]').click();
+    await admin.waitForSelector(`text=${refusal}`);
+    // Refused, the name and the value are there to be sent again.
+    expect(await seed.locator('input[aria-label="Name"]').inputValue()).toBe("mail-password");
+    expect(await seed.locator('input[aria-label="Value"]').inputValue()).toBe(value);
+    await back();
+    await seed.locator('button[type="submit"]').click();
+    // Taken, the secret is listed by its name and the fields are emptied.
+    await admin.waitForSelector(".sc-agent-secret-list code:text-is('mail-password')");
+    await expect.poll(() => seed.locator('input[aria-label="Name"]').inputValue()).toBe("");
+    expect(await seed.locator('input[aria-label="Value"]').inputValue()).toBe("");
+    await admin.context().close();
+
+    // A member who supervises it not offers one, at the same address.
+    const member = await signedIn("bob");
+    await member.goto(`${console_.origin}/agents/mira/settings`);
+    const offer = member.locator('form[aria-label="Offer a secret"]');
+    await offer.waitFor();
+    const fields = offer.locator("input.sc-input");
+    await fields.nth(0).fill("deploy-key");
+    await offer.locator('input[type="password"]').fill(value);
+    await offer.locator("label:has-text('What it is for') input").fill("The release's key");
+    back = await answering(
+      member,
+      (method, url) => method === "POST" && url.pathname === "/api/v1/agents/mira/secret-offers",
+      REFUSED,
+    );
+    await offer.locator('button[type="submit"]').click();
+    await member.waitForSelector(`text=${refusal}`);
+    expect(await fields.nth(0).inputValue()).toBe("deploy-key");
+    expect(await offer.locator('input[type="password"]').inputValue()).toBe(value);
+    expect(await offer.locator("label:has-text('What it is for') input").inputValue()).toBe(
+      "The release's key",
+    );
+    await back();
+    await offer.locator('button[type="submit"]').click();
+    await member.waitForSelector(".sc-agent-secret-list code:text-is('deploy-key')");
+    await expect.poll(() => fields.nth(0).inputValue()).toBe("");
+    expect(await offer.locator('input[type="password"]').inputValue()).toBe("");
+    expect(await offer.locator("label:has-text('What it is for') input").inputValue()).toBe("");
+    await member.context().close();
   });
 });

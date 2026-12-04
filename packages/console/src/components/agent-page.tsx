@@ -3042,14 +3042,19 @@ export interface AgentSecretOfferFormProps {
   /** What the account is called, for the line that says what becomes of an offer. */
   readonly account: string;
   readonly busy?: boolean | undefined;
-  /** Offers a secret: the account takes it or leaves it, and nobody reads the value back. */
+  /**
+   * Offers a secret: the account takes it or leaves it, and nobody reads the value back. Where
+   * it answers whether the console took the offer, itself or as a promise, `false` or a failure
+   * keeps what was typed in the form, the value among it, to be sent again, and the form is
+   * emptied only once it was taken; where it answers nothing, it is emptied as it is sent.
+   */
   readonly onOffer: (offer: {
     readonly name: string;
     readonly value: string;
     readonly note: string | undefined;
     /** The day the value ends on, where one was said. */
     readonly expiresOn: string | undefined;
-  }) => void;
+  }) => unknown;
 }
 
 /**
@@ -3070,16 +3075,24 @@ export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
     if (!ready || busy) {
       return;
     }
-    props.onOffer({
-      name: name.trim(),
+    const sent = { name: name.trim(), note: note.trim() };
+    const answer = props.onOffer({
+      name: sent.name,
       value: secret.value,
-      note: note.trim().length === 0 ? undefined : note.trim(),
+      note: sent.note.length === 0 ? undefined : sent.note,
       expiresOn: expiresOn === null || expiresOn === "" ? undefined : expiresOn,
     });
-    setName("");
-    secret.clear();
-    setExpiresOn(null);
-    setNote("");
+    // What was typed stays until the console took it, as an account held elsewhere does: a
+    // refusal leaves the form as it was, the value among it, which nobody types twice gladly,
+    // with what went wrong said by the page.
+    void takenBy(answer).then((taken) => {
+      setName((current) => afterRecorded(current, sent.name, taken));
+      setNote((current) => afterRecorded(current, sent.note, taken));
+      if (taken) {
+        secret.clear();
+        setExpiresOn(null);
+      }
+    });
   };
   // A field is its label's while it is typed into; a chosen file has a button of its own, which
   // a label would press.
@@ -3144,9 +3157,11 @@ export interface AgentSecretListProps {
   readonly busy?: boolean | undefined;
   /**
    * Seeds a secret, write-only: only the account reads the value back. With the day the value
-   * ends on, where one was said.
+   * ends on, where one was said. Where it answers whether the console took it, itself or as a
+   * promise, `false` or a failure keeps the name and the value in the fields, to be sent again,
+   * and they are emptied only once it was taken; where it answers nothing, as it is sent.
    */
-  readonly onSeed: (name: string, value: string, expiresOn?: string) => void;
+  readonly onSeed: (name: string, value: string, expiresOn?: string) => unknown;
   readonly onRemove: (name: string) => void;
 }
 
@@ -3167,14 +3182,20 @@ export function AgentSecretList(props: AgentSecretListProps) {
     if (!ready || busy) {
       return;
     }
-    if (expiresOn === null || expiresOn === "") {
-      props.onSeed(name.trim(), secret.value);
-    } else {
-      props.onSeed(name.trim(), secret.value, expiresOn);
-    }
-    setName("");
-    secret.clear();
-    setExpiresOn(null);
+    const sent = name.trim();
+    const answer =
+      expiresOn === null || expiresOn === ""
+        ? props.onSeed(sent, secret.value)
+        : props.onSeed(sent, secret.value, expiresOn);
+    // What was typed stays until the console took it: a refusal leaves the name and the value
+    // in the fields, with what went wrong said by the page.
+    void takenBy(answer).then((taken) => {
+      setName((current) => afterRecorded(current, sent, taken));
+      if (taken) {
+        secret.clear();
+        setExpiresOn(null);
+      }
+    });
   };
   return (
     <div>

@@ -813,8 +813,9 @@ function AgentOffers(props: {
         <AgentSecretOfferForm
           account={personName(agent.person)}
           busy={busy}
+          // Answered with whether the console took it: the form keeps what was typed where not.
           onOffer={(offer) =>
-            void act(async () => {
+            act(async () => {
               await client.offerAgentSecret(handle, {
                 name: offer.name,
                 value: offer.value,
@@ -1056,8 +1057,9 @@ function AgentSettings(props: {
           <AgentSecretList
             secrets={kept}
             busy={busy}
+            // Answered with whether the console took it: the fields keep what was typed where not.
             onSeed={(secret, value, expiresOn) =>
-              void act(async () => {
+              act(async () => {
                 await client.seedAgentSecret(handle, secret, {
                   value,
                   ...(expiresOn === undefined ? {} : { expiresOn }),
