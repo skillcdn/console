@@ -1385,6 +1385,47 @@ describe("the runner", () => {
     await until("the state", () => console.beats.at(-1)?.state === "running");
   });
 
+  it("keeps a usage limit of no known end where a turn the runner began none of ends, and ends it where the turn of its own try does", async () => {
+    const { console, product, saved } = setup();
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const stopped = Date.now();
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "event", kind: "assistant", text: "On it." },
+      { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
+    );
+    await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
+    // A turn the product began by itself ends, which the runner handed nothing for: it says
+    // nothing of the allowance, and no answer of the agent's came with it.
+    session.emit({ type: "turn_started" }, { type: "turn_completed" });
+    await until("the turn's end", () =>
+      console.events().some(([, , said]) => said === "The turn completed."),
+    );
+    await sleep(60);
+    expect(console.beats.at(-1)).toMatchObject({
+      state: "failed",
+      reason: "usage_limit",
+      until: null,
+    });
+    expect(console.beats.some((beat) => beat.reason === "completed")).toBe(false);
+    expect(saved.at(-1)?.limited).toBeDefined();
+    // The runner tries by itself after the cool-down all the same, 200 milliseconds here.
+    await until("the runner to try", () => session.sent.length === 2);
+    expect(Date.now() - stopped).toBeGreaterThanOrEqual(170);
+    expect(session.sent[1]?.text).toContain(
+      "The product did not say when the limit resets, so the runner tries now",
+    );
+    // The turn that try began completes, though the agent said nothing in it: the product took
+    // a request again, and the limit is over.
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    await until("the state", () => console.beats.at(-1)?.state === "running");
+    expect(console.beats.at(-1)).toMatchObject({ state: "running", reason: "completed" });
+    expect(saved.at(-1)?.limited).toBeUndefined();
+  });
+
   it("tries a supervisor's word alone under a usage limit, keeps the rest undelivered, and starts at once for a restart", async () => {
     const { console, product, saved } = setup();
     console.signal({ text: "Begin." });
@@ -4673,6 +4714,69 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     session.emit({ type: "turn_completed" });
     await until("the limit's end to be shown", () => at.states().at(-1) === "idle");
     expect(at.states()).toEqual(["idle", "limited", "idle"]);
+  });
+
+  it("keeps a usage limit, and shows it, where a turn the runner began none of ends before the moment the product named", async () => {
+    // What an account met on a machine: the limit stopped it mid-turn with a sub-agent at work
+    // in its background, a turn ended three minutes later, and the account stood as running,
+    // shown as at work, an hour and a half before the product took a request again.
+    const at = chat();
+    const time = clock();
+    const { console, product, saved } = setup({
+      sources: [at.source],
+      now: time.now,
+      reportMs: 40,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const resets = time.now() + 91 * 60_000;
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "event", kind: "assistant", text: "On it." },
+      { type: "background", agents: 1 },
+      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
+    );
+    await until("the limit to be shown", () => at.states().at(-1) === "limited");
+    // Three minutes on the sub-agent is done, and the product begins a turn of its own for
+    // what it left: refused in words the driver reads no limit in, the turn ends. The runner
+    // handed nothing for it.
+    time.pass(3 * 60_000);
+    session.emit(
+      { type: "turn_started" },
+      { type: "event", kind: "error", text: "The turn ended with an error." },
+      { type: "turn_completed" },
+    );
+    await until("the turn's end", () =>
+      console.events().some(([, , said]) => said === "The turn completed."),
+    );
+    await sleep(120);
+    expect(console.beats.at(-1)).toMatchObject({
+      state: "failed",
+      reason: "usage_limit",
+      until: new Date(resets).toISOString(),
+    });
+    expect(console.beats.some((beat) => beat.reason === "completed")).toBe(false);
+    // Kept in the state file too, so that a runner started meanwhile waits the limit out.
+    expect(saved.at(-1)?.limited).toMatchObject({ until: resets });
+    expect(at.shown.at(-1)).toEqual({ state: "limited", until: resets });
+    // What arrives meanwhile is kept, and well past what a turn is given the agent is shown
+    // as stopped by its limit, never as at work, though a sub-agent is still counted.
+    await at.raise();
+    time.pass(26 * 60_000);
+    await sleep(120);
+    expect(at.states()).toEqual(["idle", "limited"]);
+    expect(session.sent).toHaveLength(1);
+    // At the moment the runner brings the agent back by itself, with what was kept.
+    time.pass(63 * 60_000);
+    await until("the agent to be brought back", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain("Your product's usage limit stopped you at");
+    expect(session.sent[1]?.text).toContain("chat:ops:17");
+    session.emit({ type: "taken" }, { type: "event", kind: "assistant", text: "Back." });
+    await until("the state", () => console.beats.at(-1)?.state === "running");
+    expect(console.beats.at(-1)).toMatchObject({ state: "running", reason: "resumed" });
+    expect(saved.at(-1)?.limited).toBeUndefined();
   });
 
   it("shows nothing once the session fails for another reason, or is stopped", async () => {

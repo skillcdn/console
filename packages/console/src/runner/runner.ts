@@ -2459,10 +2459,19 @@ export function createRunner(options: RunnerOptions): Runner {
         }
         target.sent = [];
         target.returning = false;
+        // A turn the runner began none of since a usage limit stopped the agent says nothing
+        // of the allowance: the turn the limit cut, or one the product began by itself for
+        // what a sub-agent left in the background, which the limit refuses in turn. The limit
+        // stands, with what is kept for the agent's return and the moment the runner waits
+        // for, until the runner's own try: the account is not said to be running, nor shown
+        // as at work, while its product takes no request.
+        if (limited !== undefined && !limited.handed) {
+          return;
+        }
         // The agent is done with all it was handed: nothing of it is owed a second saying.
         above.clear();
         if (limited !== undefined) {
-          // A turn completed: whatever stopped the agent is over.
+          // The turn the runner's own try began completed: whatever stopped the agent is over.
           limited = undefined;
           await persist();
         }
