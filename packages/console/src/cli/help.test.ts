@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { RESERVED_HANDLES } from "../schemas.js";
 import {
   COMMAND_ALIASES,
   COMMAND_GROUPS,
@@ -125,6 +126,14 @@ describe("the help of the command (ADR-0167)", () => {
       const page = "page" in found ? found.page : "";
       expect(page, words.join(" ")).toContain("a take in this session");
       expect(page, words.join(" ")).not.toContain("a later take");
+    }
+  });
+
+  it("reads no word after agent as a form that an account may be called", () => {
+    // `console agent say` is the form, never the account called say: a handle that is a form's
+    // word could be made and never be named in the command.
+    for (const form of Object.keys(COMMAND_HELP.agent?.forms ?? {})) {
+      expect(RESERVED_HANDLES, form).toContain(form);
     }
   });
 });
