@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { launchdDaemon, launchdDaemonLabel } from "./launchd-daemon.js";
 import { ownRunnerModules } from "./modules.js";
@@ -25,6 +26,14 @@ const INPUT: ServiceInput = {
 };
 const COPY = "/Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist";
 const UNIT = "/Library/LaunchDaemons/ai.skillcdn.console.runner.mira.plist";
+
+/** What the line has a shell of root's run: the copy read once, checked, and only then installed. */
+const SCRIPT =
+  'f=$(mktemp /tmp/skillcdn-console.XXXXXXXX) && cat "$1" > "$f" && echo "$2  $f" | shasum -a 256 -c - >/dev/null && install -o root -g wheel -m 644 "$f" "$3"; s=$?; rm -f "$f"; [ "$s" = 0 ] || echo "Nothing was installed: run the setup again, and the line it says then." >&2; exit "$s"';
+const sumOf = (unit: string | undefined) =>
+  createHash("sha256")
+    .update(unit ?? "", "utf8")
+    .digest("hex");
 
 const planOf = (input: ServiceInput) => {
   const plan = launchdDaemon.plan(input);
@@ -67,28 +76,49 @@ describe("the launchd-daemon service (ADR-0189)", () => {
     expect(plan.failing).toContain("an administrator");
   });
 
-  it("says the one line an administrator runs: the launch agent out, the unit installed as the system takes it, and loaded", () => {
-    expect(planOf(INPUT).administrator?.line).toBe(
+  it("says the one line an administrator runs: the unit installed as the setup wrote it and no other, the launch agent out, and loaded", () => {
+    const plan = planOf(INPUT);
+    const line = plan.administrator?.line ?? "";
+    expect(line).toBe(
       [
-        "sudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null",
-        "sudo rm -f /Users/mira/Library/LaunchAgents/ai.skillcdn.console.runner.plist",
-        "sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null",
-        `sudo install -o root -g wheel -m 644 ${COPY} ${UNIT} && sudo launchctl bootstrap system ${UNIT}`,
-      ].join("; "),
+        `sudo sh -c '${SCRIPT}' sh ${COPY} ${sumOf(plan.files[0]?.text)} ${UNIT}`,
+        [
+          "{ sudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null",
+          "sudo rm -f /Users/mira/Library/LaunchAgents/ai.skillcdn.console.runner.plist",
+          "sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null",
+          `sudo launchctl bootstrap system ${UNIT}; }`,
+        ].join("; "),
+      ].join(" && "),
     );
+    // The copy is the account's to write, and what runs as the account could write another
+    // unit there before an administrator runs the line, one that names no account and runs as
+    // root: nothing is installed from the copy as it stands. It is read into a file of root's
+    // own, checked against the sum of the unit this setup wrote, and that file is installed.
+    expect(line).not.toContain(`-m 644 ${COPY}`);
+    expect(line).toContain('install -o root -g wheel -m 644 "$f" "$3"');
+    // A copy that does not check ends the line before anything is taken out or loaded.
+    expect(line.indexOf("shasum -a 256 -c")).toBeLessThan(line.indexOf("launchctl bootout"));
+    expect(line).toContain(`${UNIT} && { sudo launchctl bootout`);
+    // The sum is of this unit: another desk is another unit, and another sum.
+    const other = planOf({ ...INPUT, desk: "/Users/mira/another" });
+    expect(other.administrator?.line).toContain(` ${sumOf(other.files[0]?.text)} `);
+    expect(sumOf(other.files[0]?.text)).not.toBe(sumOf(plan.files[0]?.text));
     // One line, whatever a home holds: a word a shell would read as more than one is quoted.
-    const spaced = planOf({ ...INPUT, home: "/Volumes/Agents Disk/it's mira" }).administrator;
-    expect(spaced?.line).not.toContain("\n");
-    expect(spaced?.line).toContain(
+    const spaced = planOf({ ...INPUT, home: "/Volumes/Agents Disk/it's mira" });
+    expect(spaced.administrator?.line).not.toContain("\n");
+    expect(spaced.administrator?.line).toContain(
       "sudo rm -f '/Volumes/Agents Disk/it'\\''s mira/Library/LaunchAgents/ai.skillcdn.console.runner.plist'",
     );
-    expect(spaced?.line).toContain(
-      `sudo install -o root -g wheel -m 644 '/Volumes/Agents Disk/it'\\''s mira/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist' ${UNIT} && sudo launchctl bootstrap system ${UNIT}`,
+    expect(spaced.administrator?.line).toContain(
+      `sh '/Volumes/Agents Disk/it'\\''s mira/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist' ${sumOf(spaced.files[0]?.text)} ${UNIT} && {`,
     );
     const hostile = planOf({ ...INPUT, home: "/Users/mira; rm -rf / #$(id)`id`" }).administrator;
     // Everything of the home stands inside one pair of quotes, where a shell reads nothing.
     expect(hostile?.line).toContain(
       "sudo rm -f '/Users/mira; rm -rf / #$(id)`id`/Library/LaunchAgents/ai.skillcdn.console.runner.plist'; sudo launchctl bootout system/",
+    );
+    expect(hostile?.line).toContain(
+      "sh '/Users/mira; rm -rf / #$(id)`id`/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist' ",
     );
   });
 

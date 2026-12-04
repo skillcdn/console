@@ -7299,9 +7299,10 @@ async function settleDeskGit(
  * files written and, for a first setup, its commands run; answers how it stands once it is
  * settled. A refresh runs none of them and never unloads a service, since it may be running
  * under it: what it wrote again is read when the service is next loaded. The service is the
- * one named (ADR-0189); else, on a refresh, the one the account is kept by, which a service
- * written only where it is named is where its files are there; else the platform's own, the
- * first by name of those a setup writes without being told. What a service leaves to an
+ * one named (ADR-0189); else the one the account is kept by, which a service written only
+ * where it is named is where the machine reads its unit, in a setup as in a refresh, and on a
+ * refresh where its files are there too, an account on its way to it; else the platform's own,
+ * the first by name of those a setup writes without being told. What a service leaves to an
  * administrator of the machine is said as one line and never run.
  */
 async function settleService(
@@ -7327,14 +7328,22 @@ async function settleService(
           path: machine.searchPath,
         };
   let service = account.named ?? here.find((one) => one.named !== true);
-  if (account.named === undefined && how === "write" && input !== undefined) {
+  if (account.named === undefined && input !== undefined) {
     for (const one of here.filter((each) => each.named === true)) {
       const planned = one.plan(input);
       if ("problem" in planned || planned.files.length === 0) {
         continue;
       }
-      const there = await Promise.all(planned.files.map((file) => machine.exists(file.path)));
-      if (there.every((each) => each)) {
+      // What the machine reads says it whatever became of the account's own copy: the platform's
+      // own service written beside it would start a second runner for the account.
+      const read =
+        planned.administrator !== undefined && (await machine.exists(planned.administrator.unit));
+      const written =
+        how === "write" &&
+        (await Promise.all(planned.files.map((file) => machine.exists(file.path)))).every(
+          (each) => each,
+        );
+      if (read || written) {
         service = one;
         break;
       }

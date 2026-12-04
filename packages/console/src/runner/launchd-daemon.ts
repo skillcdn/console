@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { LAUNCHD_LABEL, launchdUnit } from "./launchd.js";
 import type { Service } from "./types.js";
 
@@ -20,6 +21,17 @@ export const launchdDaemonLabel = (user: string): string => `${LAUNCHD_LABEL}.${
 /** A word of the line as a POSIX shell takes it whole: in single quotes where it holds more than a plain word. */
 const word = (text: string): string =>
   /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * What installs the unit, run by a shell of root's with the copy, its sum and the unit as its
+ * words. The copy is a file of the account's own, so whatever runs as the account could have
+ * written another unit there since the setup said the line, one that names no account and so
+ * runs as root, or a link to a file only root reads. So nothing is installed from it as it
+ * stands: it is read once into a file of root's own, that file is checked against the sum of
+ * the unit the setup wrote, which the line carries, and the checked file alone is installed.
+ */
+const INSTALL =
+  'f=$(mktemp /tmp/skillcdn-console.XXXXXXXX) && cat "$1" > "$f" && echo "$2  $f" | shasum -a 256 -c - >/dev/null && install -o root -g wheel -m 644 "$f" "$3"; s=$?; rm -f "$f"; [ "$s" = 0 ] || echo "Nothing was installed: run the setup again, and the line it says then." >&2; exit "$s"';
 
 /** Whether a path holds what no line carries: a line break, or another character nobody sees. */
 const unsayable = (path: string): boolean =>
@@ -59,18 +71,23 @@ export const launchdDaemon: Service = {
     const log = `${input.home}/Library/Logs/${LAUNCHD_LABEL}.log`;
     const text = launchdUnit(input, log, { label, user: input.user });
     const agent = `${input.home}/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`;
+    const sum = createHash("sha256").update(text, "utf8").digest("hex");
     const line = [
-      // The launch agent of the account's own login, where the account was set up with one: it
-      // is taken out and its unit removed first, so that no login starts a second runner. Each
-      // fails where there is nothing to take out, which is nothing to say.
-      `sudo launchctl bootout gui/${input.uid}/${LAUNCHD_LABEL} 2>/dev/null`,
-      `sudo rm -f ${word(agent)}`,
-      // A unit is read when it is loaded and never again: the daemon loaded before goes first.
-      `sudo launchctl bootout system/${label} 2>/dev/null`,
       // The system loads a daemon only from a file that is the administrator's and that nobody
-      // else writes.
-      `sudo install -o root -g wheel -m 644 ${word(copy)} ${word(unit)} && sudo launchctl bootstrap system ${word(unit)}`,
-    ].join("; ");
+      // else writes: the unit this setup wrote, and nothing the copy came to hold since. First
+      // of all, so that a copy that does not check leaves the machine as it was.
+      `sudo sh -c ${word(INSTALL)} sh ${word(copy)} ${sum} ${word(unit)}`,
+      [
+        // The launch agent of the account's own login, where the account was set up with one:
+        // it is taken out and its unit removed, so that no login starts a second runner. Each
+        // fails where there is nothing to take out, which is nothing to say.
+        `{ sudo launchctl bootout gui/${input.uid}/${LAUNCHD_LABEL} 2>/dev/null`,
+        `sudo rm -f ${word(agent)}`,
+        // A unit is read when it is loaded and never again: the daemon loaded before goes out.
+        `sudo launchctl bootout system/${label} 2>/dev/null`,
+        `sudo launchctl bootstrap system ${word(unit)}; }`,
+      ].join("; "),
+    ].join(" && ");
     return {
       files: [{ path: copy, text, mode: 0o644 }],
       // Nothing the account runs itself: what loads a daemon is the administrator's line.

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8621,7 +8621,18 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
   describe("a service that is named, for a Mac nobody is logged in at (ADR-0189)", () => {
     const COPY = "/Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist";
     const DAEMON = "/Library/LaunchDaemons/ai.skillcdn.console.runner.mira.plist";
-    const THEIRS = `An administrator of this machine runs this line once, in a shell of their own and never from the agent's own session, which it would end:\nsudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null; sudo rm -f ${UNIT}; sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null; sudo install -o root -g wheel -m 644 ${COPY} ${DAEMON} && sudo launchctl bootstrap system ${DAEMON}\n`;
+    /** What the line has a shell of root's run: the copy read once, checked, and only then installed. */
+    const SCRIPT =
+      'f=$(mktemp /tmp/skillcdn-console.XXXXXXXX) && cat "$1" > "$f" && echo "$2  $f" | shasum -a 256 -c - >/dev/null && install -o root -g wheel -m 644 "$f" "$3"; s=$?; rm -f "$f"; [ "$s" = 0 ] || echo "Nothing was installed: run the setup again, and the line it says then." >&2; exit "$s"';
+    /** What a setup says to an administrator, for the unit the account's copy holds. */
+    const theirs = (unit: string | undefined): string =>
+      `An administrator of this machine runs this line once, in a shell of their own and never from the agent's own session, which it would end:\nsudo sh -c '${SCRIPT}' sh ${COPY} ${createHash(
+        "sha256",
+      )
+        .update(unit ?? "", "utf8")
+        .digest(
+          "hex",
+        )} ${DAEMON} && { sudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null; sudo rm -f ${UNIT}; sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null; sudo launchctl bootstrap system ${DAEMON}; }\n`;
     const WITHOUT =
       "Started so, the runner is in no login of mira: it has no screen, so no browser with a window opens, and no keychain a login unlocks, so a sign-in kept there is not found.";
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
@@ -8649,7 +8660,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       // Nothing is run: the line is said, and never tried.
       expect(at.runs).toEqual([]);
       expect(out).toContain(
-        `The launchd-daemon service is written (${COPY}) and not loaded yet: that takes an administrator, once. ${THEIRS}From then on the runner starts with the machine, as the OS account mira and with nobody logged in, and is started again when it ends. Its own lines are in /Users/mira/Library/Logs/ai.skillcdn.console.runner.log.\n`,
+        `The launchd-daemon service is written (${COPY}) and not loaded yet: that takes an administrator, once. ${theirs(at.files.get(COPY))}From then on the runner starts with the machine, as the OS account mira and with nobody logged in, and is started again when it ends. Its own lines are in /Users/mira/Library/Logs/ai.skillcdn.console.runner.log.\n`,
       );
       // A new desk names the secret its product is signed in with, where no login unlocks a
       // keychain, and the setup says who makes it and where it is put in.
@@ -8783,7 +8794,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(moving.runs).toEqual([]);
       expect(moving.files.get(UNIT)).toBe(first.files.get(UNIT));
       expect(moved.out()).toContain(
-        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}${WITHOUT}\n`,
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${theirs(moving.files.get(COPY))}${WITHOUT}\n`,
       );
       // The desk was written for a login and is the agent's: the words say what would name the
       // secret there, and nothing is written into it.
@@ -8804,7 +8815,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(await runCli(["agent", "setup", "--refresh"], again.io)).toBe(EXIT.ok);
       expect(waiting.written).toEqual([]);
       expect(again.out()).toContain(
-        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}`,
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${theirs(moving.files.get(COPY))}`,
       );
       expect(again.out()).not.toContain("The launchd service");
 
@@ -8841,11 +8852,59 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       const told = harness({ fetch: consoleOf().fetch, env, machine: behind.machine });
       expect(await runCli(["agent", "setup", "--refresh"], told.io)).toBe(EXIT.ok);
       expect(told.out()).toContain(
-        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}`,
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${theirs(moving.files.get(COPY))}`,
       );
       // Nothing where only an administrator writes is ever written by the command.
       expect(behind.written).toEqual([]);
       expect(behind.files.get(DAEMON)).toBe("<plist>an older one</plist>\n");
+    });
+
+    it("goes on with the daemon the machine reads, in a setup that names no service and in a refresh whose copy is gone, and writes no launch agent beside it", async () => {
+      // An account set up with the daemon: what its copy holds is what the machine came to read.
+      const first = fakeMachine();
+      await runCli(
+        [...LINE, "--service", "launchd-daemon"],
+        harness({
+          fetch: consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).fetch,
+          machine: first.machine,
+          store: memoryStore().store,
+          hostname: "mac-mini",
+        }).io,
+      );
+      const unit = first.files.get(COPY) ?? "";
+      expect(unit).toContain("<key>UserName</key>");
+
+      // The line of the invitation again, on a machine that reads the daemon's unit: the launch
+      // agent of a login beside it would start a second runner for the account.
+      const there = fakeMachine({ files: { [DAEMON]: unit } });
+      const setup = harness({
+        fetch: consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).fetch,
+        machine: there.machine,
+        store: memoryStore().store,
+        hostname: "mac-mini",
+      });
+      expect(await runCli(LINE, setup.io)).toBe(EXIT.ok);
+      expect(there.files.has(UNIT)).toBe(false);
+      expect(there.files.get(COPY)).toBe(unit);
+      expect(there.runs).toEqual([]);
+      expect(setup.out()).toContain(
+        `The launchd-daemon service is written (${COPY}) and installed as it is written (${DAEMON}): the runner starts with the machine, as the OS account mira and with nobody logged in`,
+      );
+      expect(setup.out()).not.toContain("The launchd service");
+      expect(setup.out()).not.toContain("sudo");
+
+      // A refresh after the account's copy was taken away: the machine's file says which
+      // service keeps the account, and the copy is written again, not a launch agent.
+      const { [COPY]: _copy, ...rest } = Object.fromEntries(first.files);
+      const gone = fakeMachine({ cwd: "/Users/mira/desk", files: { ...rest, [DAEMON]: unit } });
+      const refreshed = harness({ fetch: consoleOf().fetch, env, machine: gone.machine });
+      expect(await runCli(["agent", "setup", "--refresh"], refreshed.io)).toBe(EXIT.ok);
+      expect(refreshed.out()).toContain(
+        `The launchd-daemon service is written again (${COPY}), and what the machine reads (${DAEMON}) holds the same: nothing is left to do.\n`,
+      );
+      expect(gone.files.get(COPY)).toBe(unit);
+      expect(gone.files.has(UNIT)).toBe(false);
+      expect(gone.runs).toEqual([]);
     });
   });
 });

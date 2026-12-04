@@ -1,6 +1,6 @@
 # ADR-0189: On a Mac a service that is named starts the runner with the machine, and an administrator loads it with one line
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0199](0199-the-administrators-line-installs-the-unit-the-setup-wrote-checked-and-a-setup-goes-on-with-the-daemon-the-machine-reads.md) in two things: the line of point 4 installs a copy it checked against the unit the setup wrote, the install first, and a setup knows an account kept by the daemon by the file the machine reads (point 6)
 - Date: 2026-12-04
 - Adds to [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), whose service modules get a second one for macOS, and to [ADR-0140](0140-a-machine-is-given-its-least-and-the-agent-does-the-rest-itself.md), whose setup says what of a machine leaves an agent unheard. It keeps [ADR-0087](0087-an-agent-account-keeps-its-secrets-in-a-store-of-its-own-that-only-it-reads.md): what signs a product in is a secret of the account's store, handed to a session as `runner.json` names it.
 
