@@ -16,13 +16,18 @@ describe("the persona proposed for an agent account (ADR-0084)", () => {
       expect(name.names.en, name.handle).toMatch(/^[A-Z][a-z]+$/);
       expect(name.names.ko, name.handle).toMatch(HANGUL);
       // A name is short enough to call an account by: the handle is the English name as it is
-      // written, of seven letters at most, and the Korean spelling two or three syllables.
+      // written, of nine letters at most, and the Korean spelling two to four syllables.
       expect(name.names.en?.toLowerCase(), name.handle).toBe(name.handle);
-      expect(name.handle.length, name.handle).toBeLessThanOrEqual(7);
+      expect(name.handle.length, name.handle).toBeLessThanOrEqual(9);
       expect([...(name.names.ko ?? "")].length, name.handle).toBeGreaterThanOrEqual(2);
-      expect([...(name.names.ko ?? "")].length, name.handle).toBeLessThanOrEqual(3);
+      expect([...(name.names.ko ?? "")].length, name.handle).toBeLessThanOrEqual(4);
     }
-    expect(PERSONA_NAMES).toHaveLength(55);
+    // No two names are spelled alike in a language: an account is told from another by its name.
+    for (const lang of ["en", "ko"]) {
+      const spelled = PERSONA_NAMES.map((name) => name.names[lang]);
+      expect(new Set(spelled).size, lang).toBe(spelled.length);
+    }
+    expect(PERSONA_NAMES).toHaveLength(199);
   });
 
   it("proposes the same name and avatar from the same seed, and no name twice in one asking", () => {
