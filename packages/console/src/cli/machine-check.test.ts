@@ -225,6 +225,48 @@ describe("the look at a machine before a setup", () => {
       },
     }).machine;
 
+  it("asks for no login under a service that starts the runner with the machine, and says the disk that waits to be unlocked (ADR-0189)", async () => {
+    // Nobody is logged in by itself, another account is, the system restarts for its updates:
+    // none of it stands in the way of a runner the machine starts.
+    for (const autoLogin of [undefined, "noor", "mira"]) {
+      expect(
+        await standsInTheWay(
+          mac({
+            sleep: 0,
+            autorestart: 1,
+            fileVault: false,
+            updates: "1",
+            ...(autoLogin === undefined ? {} : { autoLogin }),
+          }),
+          true,
+        ),
+      ).toEqual([]);
+    }
+    // What does is a disk that stays locked until someone unlocks it, whoever that is, and the
+    // updates that restart such a machine by themselves.
+    const locked = await standsInTheWay(
+      mac({ sleep: 0, autorestart: 1, fileVault: true, autoLogin: "mira", updates: "1" }),
+      true,
+    );
+    expect(locked).toHaveLength(2);
+    expect(locked[0]).toContain(
+      "the disk stays locked after a restart until someone unlocks it at the machine",
+    );
+    expect(locked[0]).toContain("whoever unlocks it need not be mira");
+    expect(locked[0]).not.toContain("automatically");
+    expect(locked[1]).toContain("macOS installs its updates by itself");
+    // Sleep and a power failure stand in the way as under any service.
+    const asleep = await standsInTheWay(mac({ sleep: 10, autorestart: 0, fileVault: false }), true);
+    expect(asleep.map((line) => line.split(":")[0])).toEqual(["Sleep", "A power failure"]);
+    // Whether the disk is encrypted is not guessed, and nothing is said of a restart then.
+    expect(
+      await standsInTheWay(
+        machineOf("darwin", { ran: () => ({ code: 1, out: "", err: "" }) }).machine,
+        true,
+      ),
+    ).toEqual([]);
+  });
+
   it("says nothing of a Mac that comes back by itself, and nothing where there is nothing to read", async () => {
     expect(
       await standsInTheWay(

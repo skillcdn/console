@@ -1,0 +1,85 @@
+import { LAUNCHD_LABEL, launchdUnit } from "./launchd.js";
+import type { Service } from "./types.js";
+
+// The service that keeps a runner running on a Mac nobody is logged in at (ADR-0189): a launch
+// daemon, a unit of the machine's own, which the system starts with the machine and runs as the
+// agent's OS account (`UserName`), never as whoever installed it. A daemon is put there by an
+// administrator, once, and a setup has no administrator's rights: so the module plans the unit
+// as a file in the account's home, which the account writes itself, and the one line that
+// installs it and loads it, which whoever sets the machine up says and does not run. Written
+// from the system's own documentation, launchd.plist(5) and launchctl(1), beside `launchd`,
+// the launch agent of the account's own login, which stays what a setup writes where no service
+// is named.
+
+/** A name of an OS account that a label, a path and a line for a shell carry as it is. */
+const USER = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/;
+
+/** What the daemon is called: the machine keeps one list for every account, so it is called by whose it is. */
+export const launchdDaemonLabel = (user: string): string => `${LAUNCHD_LABEL}.${user}`;
+
+/** A word of the line as a POSIX shell takes it whole: in single quotes where it holds more than a plain word. */
+const word = (text: string): string =>
+  /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
+
+/** Whether a path holds what no line carries: a line break, or another character nobody sees. */
+const unsayable = (path: string): boolean =>
+  [...path].some((letter) => {
+    const code = letter.codePointAt(0) ?? 0;
+    return code < 0x20 || code === 0x7f;
+  });
+
+export const launchdDaemon: Service = {
+  name: "launchd-daemon",
+  platforms: ["darwin"],
+  // It takes an administrator of the machine, so nobody is given it without asking.
+  named: true,
+  withoutLogin: true,
+  plan(input) {
+    if (input.uid === undefined) {
+      return { problem: "the system does not say the number of this OS account" };
+    }
+    if (input.user === undefined || !USER.test(input.user)) {
+      return {
+        problem:
+          "a daemon is called by its OS account, and the name of this one is not letters, digits, periods, hyphens and underscores, sixty-four at the most",
+      };
+    }
+    if (input.program.length === 0) {
+      return { problem: "nothing says how the runner is started" };
+    }
+    if (unsayable(input.home)) {
+      return { problem: "the home of this OS account is no path a line for a shell carries" };
+    }
+    const label = launchdDaemonLabel(input.user);
+    // The unit as the account writes it, in the folder the command keeps its own files in, and
+    // as the system reads it, where only an administrator writes.
+    const copy = `${input.home}/.config/skillcdn-console/${label}.plist`;
+    const unit = `/Library/LaunchDaemons/${label}.plist`;
+    // The runner's lines are where they are under the launch agent: one runner for an account.
+    const log = `${input.home}/Library/Logs/${LAUNCHD_LABEL}.log`;
+    const text = launchdUnit(input, log, { label, user: input.user });
+    const agent = `${input.home}/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`;
+    const line = [
+      // The launch agent of the account's own login, where the account was set up with one: it
+      // is taken out and its unit removed first, so that no login starts a second runner. Each
+      // fails where there is nothing to take out, which is nothing to say.
+      `sudo launchctl bootout gui/${input.uid}/${LAUNCHD_LABEL} 2>/dev/null`,
+      `sudo rm -f ${word(agent)}`,
+      // A unit is read when it is loaded and never again: the daemon loaded before goes first.
+      `sudo launchctl bootout system/${label} 2>/dev/null`,
+      // The system loads a daemon only from a file that is the administrator's and that nobody
+      // else writes.
+      `sudo install -o root -g wheel -m 644 ${word(copy)} ${word(unit)} && sudo launchctl bootstrap system ${word(unit)}`,
+    ].join("; ");
+    return {
+      files: [{ path: copy, text, mode: 0o644 }],
+      // Nothing the account runs itself: what loads a daemon is the administrator's line.
+      commands: [],
+      administrator: { unit, text, line },
+      log,
+      failing:
+        "A launch daemon is loaded by an administrator of the machine: the line the setup says, run in a shell of their own.",
+      reload: "once an administrator of the machine has run the line that installs it.",
+    };
+  },
+};

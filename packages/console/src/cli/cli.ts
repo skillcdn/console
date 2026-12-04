@@ -58,7 +58,12 @@ import { checkRecords, RECORDS_DIR, RECORDS_INDEX_FILE, type RecordsFiles } from
 import { agentHref, decisionHref, docHref, myDecisionHref, taskHref } from "../router.js";
 import { fillRules, RULES_PATH, RULES_TITLE } from "../rules.js";
 import { HEADLESS_TOOL } from "../runner/browser.js";
-import { DEFAULT_RUNNER_CONFIG, parseRunnerConfig, type RunnerBrowser } from "../runner/config.js";
+import {
+  DEFAULT_RUNNER_CONFIG,
+  parseRunnerConfig,
+  type RunnerBrowser,
+  type RunnerConfig,
+} from "../runner/config.js";
 import {
   DESK_FOLDER,
   deskFiles,
@@ -70,7 +75,7 @@ import { quotedLines } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
 import { ownReader } from "../runner/own.js";
 import { createRunner, GIT_TOKEN_SECRET, type Runner, type RunnerEnd } from "../runner/runner.js";
-import type { ServiceCommand, WakeHost } from "../runner/types.js";
+import type { Service, ServiceCommand, ServiceInput, WakeHost } from "../runner/types.js";
 import {
   hostOfLogin,
   isPackNotePath,
@@ -6933,6 +6938,7 @@ const SETUP_FLAGS: OptionSpec = {
   refresh: { type: "boolean" },
   "new-desk": { type: "boolean" },
   "no-service": { type: "boolean" },
+  service: { type: "string" },
   driver: { type: "string" },
   browser: { type: "string" },
   "no-browser": { type: "boolean" },
@@ -6954,10 +6960,125 @@ const BROWSER_FOUND: Readonly<Record<SetupBrowser, string>> = {
   none: "",
 };
 
+/**
+ * How a product is signed in where its runner is in no login of its OS account (ADR-0189), by
+ * driver: where the product keeps a sign-in that such a runner does not find, the variable it
+ * reads one of its own from, the secret of the account's store a new desk hands it as, and what
+ * makes it. Only what is known of a product is here: one without an entry is signed in as its
+ * own documentation says.
+ */
+const SIGN_IN_WITHOUT_LOGIN: Readonly<
+  Record<
+    string,
+    {
+      readonly product: string;
+      readonly variable: string;
+      readonly secret: string;
+      readonly made: string;
+    }
+  >
+> = {
+  claude: {
+    product: "Claude Code",
+    variable: "CLAUDE_CODE_OAUTH_TOKEN",
+    secret: "claude.token",
+    made: "claude setup-token",
+  },
+};
+
+/** The services this command has for a machine's platform, in the order of their names. */
+function servicesOf(machine: SetupMachine): readonly Service[] {
+  const modules = ownRunnerModules({ user: machine.user });
+  return modules.services.names().flatMap((name) => {
+    const one = modules.services.get(name);
+    return one?.platforms.includes(machine.platform) === true ? [one] : [];
+  });
+}
+
+/**
+ * The service `--service <name>` names (ADR-0189): one this command has for this machine.
+ * Anything else is a mistake, said with the ones it has, before anything is set up.
+ */
+function serviceNamed(values: Values, machine: SetupMachine): Service | undefined {
+  const named = text(values, "service");
+  if (named === undefined) {
+    return undefined;
+  }
+  if (on(values, "no-service")) {
+    throw misuse("Say one of --service <name> and --no-service.");
+  }
+  const here = servicesOf(machine);
+  const service = here.find((one) => one.name === named);
+  if (service === undefined) {
+    throw misuse(
+      `Not a service this command has for ${machine.platform}: ${named}. ${here.length === 0 ? "It has none there" : `It has: ${here.map((one) => one.name).join(", ")}`}.`,
+    );
+  }
+  return service;
+}
+
+/**
+ * What a setup says under a service that keeps the runner in no login of its OS account
+ * (ADR-0189): what such a runner is without, and how the product is signed in all the same,
+ * by the secret the desk's `runner.json` hands it or by the words that would.
+ */
+async function withoutLoginWords(
+  machine: SetupMachine,
+  desk: string,
+  url: string,
+  handle: string,
+): Promise<readonly string[]> {
+  const written = await machine.read(machine.path(desk, "runner.json"));
+  const parsed = written === undefined ? undefined : parseRunnerConfig(written);
+  const config = parsed?.ok === true ? parsed.config : DEFAULT_RUNNER_CONFIG;
+  const known = SIGN_IN_WITHOUT_LOGIN[config.driver];
+  const without = `Started so, the runner is in no login of ${machine.user}: it has no screen, so no browser with a window opens, and no keychain a login unlocks, so a sign-in kept there is not found.`;
+  if (known === undefined) {
+    return [
+      `${without} Where the agent's product keeps its sign-in there, sign it in as its own documentation says for a machine nobody is logged in at: what the desk's runner.json names under secrets.env is handed to it from the account's store.`,
+    ];
+  }
+  const mapped = config.secrets.env[known.variable];
+  const page = `${url}${agentHref(handle, "settings")}`;
+  return [
+    without,
+    `${known.product} keeps a subscription's sign-in there, and reads a token of its own from ${known.variable}: ${
+      mapped === undefined
+        ? `name a secret of the account for it in the desk's runner.json, "secrets": { "env": { "${known.variable}": "${known.secret}" } }`
+        : `the desk's runner.json hands it the account's secret ${mapped}`
+    }. A person makes the token in a terminal of this OS account, signed in as the agent's subscription (${known.made}), and puts what it prints in as that secret on the account's settings page: ${page}. Until it is kept, the product is not signed in under this service.`,
+  ];
+}
+
+/** How a service stands once a setup settled it. */
+interface Settled {
+  /** Where the runner's own lines are. */
+  readonly log: string;
+  /** Whether the runner starts only once an administrator ran the line the setup said. */
+  readonly waits: boolean;
+  /** Whether the runner is in no login of its OS account, started with the machine. */
+  readonly withoutLogin: boolean;
+}
+
 /** A runner's config with no browser named, for a desk whose product is started with none. */
 function withoutBrowser<T extends { readonly browser?: unknown }>(config: T): Omit<T, "browser"> {
   const { browser: _none, ...rest } = config;
   return rest;
+}
+
+/**
+ * What a new desk's `runner.json` says of secrets under a service that keeps the runner in no
+ * login (ADR-0189): the product's own token, handed from the account's store, where the way is
+ * known for the driver. Nothing otherwise, and the desk says what it does by itself.
+ */
+function signInSecrets(
+  withoutLogin: boolean,
+  driver: string,
+): { readonly secrets?: RunnerConfig["secrets"] } {
+  const known = withoutLogin ? SIGN_IN_WITHOUT_LOGIN[driver] : undefined;
+  return known === undefined
+    ? {}
+    : { secrets: { env: { [known.variable]: known.secret }, files: {} } };
 }
 
 /** The end of what a program said, for a refusal to carry: one line, bounded. */
@@ -7057,6 +7178,8 @@ async function settleDesk(
   values: Values,
   /** What a look at the machine found, for a setup that looked: the driver and the browser a new desk names. */
   look?: Pick<MachineLook, "driver" | "browser"> | undefined,
+  /** Whether the service keeps the runner in no login (ADR-0189): a new desk then names the secret its product is signed in with. */
+  withoutLogin = false,
 ): Promise<string> {
   const desk = await deskOf(machine, values);
   const handle = person.handle ?? "";
@@ -7106,6 +7229,7 @@ async function settleDesk(
             // A browser is named where the product is started with one: under a driver that
             // takes nothing of the name, a desk that named one would read as having it.
             ...(look.browser === undefined ? {} : { browser: look.browser }),
+            ...signInSecrets(withoutLogin, look.driver ?? DEFAULT_RUNNER_CONFIG.driver),
           },
   })) {
     const file = machine.path(desk, path);
@@ -7172,9 +7296,13 @@ async function settleDeskGit(
 
 /**
  * The service that keeps the runner running (ADR-0085), by the module of this platform: its
- * files written and, for a first setup, its commands run; answers where the runner's own lines
- * are once it is loaded. A refresh runs none of them and never unloads a service, since it may
- * be running under it: what it wrote again is read when the service is next loaded.
+ * files written and, for a first setup, its commands run; answers how it stands once it is
+ * settled. A refresh runs none of them and never unloads a service, since it may be running
+ * under it: what it wrote again is read when the service is next loaded. The service is the
+ * one named (ADR-0189); else, on a refresh, the one the account is kept by, which a service
+ * written only where it is named is where its files are there; else the platform's own, the
+ * first by name of those a setup writes without being told. What a service leaves to an
+ * administrator of the machine is said as one line and never run.
  */
 async function settleService(
   io: CliIo,
@@ -7183,27 +7311,42 @@ async function settleService(
   url: string,
   login: string,
   how: "load" | "write",
-): Promise<string | undefined> {
+  account: { readonly handle: string; readonly named?: Service | undefined },
+): Promise<Settled | undefined> {
   const byHand = runnerByHand(desk, url, login, machine.platform);
-  const modules = ownRunnerModules({ user: machine.user });
-  const service = modules.services
-    .names()
-    .map((name) => modules.services.get(name))
-    .find((one) => one?.platforms.includes(machine.platform) === true);
-  if (service === undefined || machine.self === undefined) {
+  const here = servicesOf(machine);
+  const input: ServiceInput | undefined =
+    machine.self === undefined
+      ? undefined
+      : {
+          desk,
+          home: machine.home,
+          uid: machine.uid,
+          user: machine.user,
+          program: [...machine.self, "runner", "--url", url, "--account", login],
+          path: machine.searchPath,
+        };
+  let service = account.named ?? here.find((one) => one.named !== true);
+  if (account.named === undefined && how === "write" && input !== undefined) {
+    for (const one of here.filter((each) => each.named === true)) {
+      const planned = one.plan(input);
+      if ("problem" in planned || planned.files.length === 0) {
+        continue;
+      }
+      const there = await Promise.all(planned.files.map((file) => machine.exists(file.path)));
+      if (there.every((each) => each)) {
+        service = one;
+        break;
+      }
+    }
+  }
+  if (service === undefined || input === undefined) {
     io.stdout(
       `${service === undefined ? `No service keeps a runner running on ${machine.platform} yet` : "This command does not know how it was started, so it writes no service"}. Start the runner yourself and keep it running: ${byHand}\n`,
     );
     return undefined;
   }
-  const plan = service.plan({
-    desk,
-    home: machine.home,
-    uid: machine.uid,
-    user: machine.user,
-    program: [...machine.self, "runner", "--url", url, "--account", login],
-    path: machine.searchPath,
-  });
+  const plan = service.plan(input);
   if ("problem" in plan) {
     throw failed(
       `The ${service.name} service is not written: ${plan.problem}. Start the runner yourself and keep it running: ${byHand}`,
@@ -7217,6 +7360,19 @@ async function settleService(
     }
   }
   const where = plan.files.map((file) => file.path).join(", ");
+  // What only an administrator writes: in place once the system's file holds what was planned.
+  const asks = plan.administrator;
+  const installed = asks === undefined || (await machine.read(asks.unit)) === asks.text;
+  const theirs =
+    asks === undefined
+      ? ""
+      : `An administrator of this machine runs this line once, in a shell of their own and never from the agent's own session, which it would end:\n${asks.line}\n`;
+  const withoutLogin = service.withoutLogin === true;
+  const without = withoutLogin
+    ? (await withoutLoginWords(machine, desk, url, account.handle))
+        .map((line) => `${line}\n`)
+        .join("")
+    : "";
   const said = (step: ServiceCommand): string => `${step.command} ${step.args.join(" ")}`;
   // A command of the service's, tried as often as it says, a second apart.
   const run = async (step: ServiceCommand): Promise<Ran> => {
@@ -7228,8 +7384,16 @@ async function settleService(
     return ran;
   };
   if (how === "write") {
-    if (!changed) {
+    if (!changed && installed) {
       io.stdout(`The ${service.name} service is as it was (${where}).\n`);
+      return undefined;
+    }
+    if (asks !== undefined) {
+      io.stdout(
+        installed
+          ? `The ${service.name} service is written again (${where}), and what the machine reads (${asks.unit}) holds the same: nothing is left to do.\n`
+          : `The ${service.name} service is written (${where}), and what the machine reads (${asks.unit}) is not that yet. ${theirs}${without}`,
+      );
       return undefined;
     }
     // What has the system read the file anew ends nothing that runs: a refresh runs that much.
@@ -7259,10 +7423,20 @@ async function settleService(
       left.push(step.otherwise);
     }
   }
+  const starts = withoutLogin
+    ? `the machine, as the OS account ${machine.user} and with nobody logged in`
+    : `the OS account ${machine.user}`;
+  const rest = `${left.map((line) => `${line}\n`).join("")}${without}`;
+  if (asks !== undefined && !installed) {
+    io.stdout(
+      `The ${service.name} service is written (${where}) and not loaded yet: that takes an administrator, once. ${theirs}From then on the runner starts with ${starts}, and is started again when it ends. Its own lines are in ${plan.log}.\n${rest}`,
+    );
+    return { log: plan.log, waits: true, withoutLogin };
+  }
   io.stdout(
-    `The ${service.name} service is written (${where}) and loaded: the runner starts with the OS account ${machine.user}, and is started again when it ends. Its own lines are in ${plan.log}.\n${left.map((line) => `${line}\n`).join("")}`,
+    `The ${service.name} service is written (${where}) and ${asks === undefined ? "loaded" : `installed as it is written (${asks.unit})`}: the runner starts with ${starts}, and is started again when it ends. Its own lines are in ${plan.log}.\n${rest}`,
   );
-  return plan.log;
+  return { log: plan.log, waits: false, withoutLogin };
 }
 
 /**
@@ -7351,7 +7525,7 @@ async function awaitRunner(
   client: ConsoleClient,
   handle: string,
   heardBefore: string | null,
-  log: string,
+  settled: Settled,
 ): Promise<boolean> {
   for (let tries = 0; tries < RUNNER_HEARD_TRIES; tries += 1) {
     await io.sleep(RUNNER_HEARD_PAUSE_MS);
@@ -7366,7 +7540,9 @@ async function awaitRunner(
     }
   }
   io.stdout(
-    `The runner is not heard from yet. Its own lines are in ${log}: read them, since they say what it lacks; the account's page says when it is heard from.\n`,
+    settled.waits
+      ? "The runner is not heard from yet: it starts once the line above was run, and the account's page says when it is heard from.\n"
+      : `The runner is not heard from yet. Its own lines are in ${settled.log}: read them, since they say what it lacks; the account's page says when it is heard from.\n`,
   );
   return false;
 }
@@ -7385,11 +7561,13 @@ async function handOver(
   client: ConsoleClient,
   url: string,
   handle: string,
-  /** Where the runner's own lines are. */
-  log: string,
+  settled: Settled,
+  /** Whether the runner was heard from: it is not yet where it waits for an administrator's line. */
+  heard: boolean,
 ): Promise<void> {
+  const log = settled.log;
   let began = false;
-  for (let tries = 0; tries < FIRST_SESSION_TRIES && !began; tries += 1) {
+  for (let tries = 0; heard && tries < FIRST_SESSION_TRIES && !began; tries += 1) {
     const found = await client.agent(handle).catch(() => undefined);
     began = (found?.runner?.session ?? null) !== null;
     if (!began) {
@@ -7400,11 +7578,13 @@ async function handOver(
   // has the one that console wrote, and keeps it (ADR-0181).
   const plate = await client.work().catch(() => undefined);
   const first = plate?.tasks.find((one) => one.task.title === onboardingTitle(handle));
-  const inTheWay = await standsInTheWay(machine);
+  const inTheWay = await standsInTheWay(machine, settled.withoutLogin);
   const lines = [
     began
       ? `@${handle}'s session has begun: the agent is at work.`
-      : `No session has begun yet: one begins when something wakes @${handle}.`,
+      : heard
+        ? `No session has begun yet: one begins when something wakes @${handle}.`
+        : `No session has begun yet: the runner starts once the line above was run, and a session begins when something wakes @${handle}.`,
     `Watch it: ${url}${agentHref(handle)}`,
     ...(first === undefined
       ? []
@@ -7413,7 +7593,8 @@ async function handOver(
         ]),
     `That is the machine prepared: stop here. What comes next, its sign-ins, its tokens, its desk's repository, its profile and its messenger, is @${handle}'s own, done in its own session: do none of it for it.`,
     `What you change on this machine afterwards, say to it: console agent wake me "<what changed>"`,
-    awakeWords(machine.platform, await heldAwake(machine), log),
+    // What holds the machine awake is the runner's own helper: nothing to ask before it runs.
+    awakeWords(machine.platform, heard ? await heldAwake(machine) : undefined, log),
     ...(inTheWay.length === 0
       ? []
       : [
@@ -7432,6 +7613,7 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
   if (machine === undefined) {
     throw failed("A machine cannot be set up from here.");
   }
+  const named = serviceNamed(values, machine);
   const session = await open(io, values);
   const me = await session.client.me();
   const person = me.person;
@@ -7451,7 +7633,7 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
     values,
   );
   if (!on(values, "no-service")) {
-    await settleService(io, machine, desk, session.url, person.login, "write");
+    await settleService(io, machine, desk, session.url, person.login, "write", { handle, named });
   }
   const services = deskServicesOf(me.workspace, handle);
   io.stdout(
@@ -7527,6 +7709,7 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
       `Not a driver this command has: ${driver}. It has: ${ownRunnerModules({ user: machine.user }).drivers.names().join(", ")}.`,
     );
   }
+  const service = serviceNamed(values, machine);
   // The agent's browser (ADR-0151): a Chrome with no window where nobody says another.
   const named = text(values, "browser");
   const browser = SETUP_BROWSERS.find((one) => one === named);
@@ -7556,16 +7739,34 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
     throw failed("The console does not know this sign-in any more. Run the line again.");
   }
   const heardBefore = (await client.agent(handle).catch(() => undefined))?.state?.heardAt ?? null;
-  const desk = await settleDesk(io, machine, client, me.person, me.workspace, url, values, look);
+  const desk = await settleDesk(
+    io,
+    machine,
+    client,
+    me.person,
+    me.workspace,
+    url,
+    values,
+    look,
+    service?.withoutLogin === true,
+  );
   if (on(values, "no-service")) {
     io.stdout(
       `No service is written, as asked. Start the runner yourself and keep it running: ${runnerByHand(desk, url, me.person.login, machine.platform)}\n`,
     );
     return EXIT.ok;
   }
-  const log = await settleService(io, machine, desk, url, me.person.login, "load");
-  if (log !== undefined && (await awaitRunner(io, client, handle, heardBefore, log))) {
-    await handOver(io, machine, client, url, handle, log);
+  const settled = await settleService(io, machine, desk, url, me.person.login, "load", {
+    handle,
+    named: service,
+  });
+  if (settled !== undefined) {
+    const heard = await awaitRunner(io, client, handle, heardBefore, settled);
+    // A runner that waits for an administrator's line is not heard from yet, and the machine's
+    // part ends here all the same.
+    if (heard || settled.waits) {
+      await handOver(io, machine, client, url, handle, settled, heard);
+    }
   }
   return EXIT.ok;
 };

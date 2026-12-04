@@ -77,9 +77,14 @@ function scriptIn(definition: string): string {
 }
 
 describe("the task-scheduler service", () => {
-  it("is the package's service for Windows, beside the two others", () => {
+  it("is the package's service for Windows, beside the others", () => {
     const modules = ownRunnerModules({ user: "mira" });
-    expect(modules.services.names()).toEqual(["launchd", "systemd-user", "task-scheduler"]);
+    expect(modules.services.names()).toEqual([
+      "launchd",
+      "launchd-daemon",
+      "systemd-user",
+      "task-scheduler",
+    ]);
     expect(modules.services.get("task-scheduler")?.platforms).toEqual(["win32"]);
     // A task is the machine's, in one list for every account: it is called by whose it is.
     expect(TASK_NAME).toBe("SkillCDN Console Runner");

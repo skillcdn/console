@@ -27,11 +27,14 @@ describe("the launchd service", () => {
   it("is the package's service for macOS, and for no other platform", () => {
     const modules = ownRunnerModules({ user: "mira" });
     expect(modules.services.names()).toContain("launchd");
+    // The one a setup writes there where none is named: the other is written only by its name.
     expect(
       modules.services
         .names()
-        .filter((name) => modules.services.get(name)?.platforms.includes("darwin") === true),
+        .filter((name) => modules.services.get(name)?.platforms.includes("darwin") === true)
+        .filter((name) => modules.services.get(name)?.named !== true),
     ).toEqual(["launchd"]);
+    expect(launchd.withoutLogin).toBeUndefined();
     expect(modules.services.get("launchd")?.platforms).toEqual(["darwin"]);
     expect(LAUNCHD_LABEL).toBe("ai.skillcdn.console.runner");
   });

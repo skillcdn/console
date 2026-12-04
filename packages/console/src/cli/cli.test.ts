@@ -8617,6 +8617,237 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(await runCli(["agent", "setup", "--refresh"], person.io)).toBe(EXIT.failed);
     expect(person.err()).toContain("A machine is refreshed by the agent account's own command");
   });
+
+  describe("a service that is named, for a Mac nobody is logged in at (ADR-0189)", () => {
+    const COPY = "/Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist";
+    const DAEMON = "/Library/LaunchDaemons/ai.skillcdn.console.runner.mira.plist";
+    const THEIRS = `An administrator of this machine runs this line once, in a shell of their own and never from the agent's own session, which it would end:\nsudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null; sudo rm -f ${UNIT}; sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null; sudo install -o root -g wheel -m 644 ${COPY} ${DAEMON} && sudo launchctl bootstrap system ${DAEMON}\n`;
+    const WITHOUT =
+      "Started so, the runner is in no login of mira: it has no screen, so no browser with a window opens, and no keychain a login unlocks, so a sign-in kept there is not found.";
+    const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+
+    it("writes the unit in the account's home, runs nothing of an administrator's, says the one line and hands over", async () => {
+      // Nobody ran the line yet: the runner is not heard from.
+      const { fetch } = consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } });
+      const at = fakeMachine();
+      const run = harness({
+        fetch,
+        machine: at.machine,
+        store: memoryStore().store,
+        hostname: "mac-mini",
+      });
+      expect(await runCli([...LINE, "--service", "launchd-daemon"], run.io)).toBe(EXIT.ok);
+      const out = run.out();
+      // The unit is a file of the account's own, run as the account; no launch agent is written
+      // beside it, and nothing where only an administrator writes.
+      expect(at.files.get(COPY)).toContain("  <key>UserName</key>\n  <string>mira</string>");
+      expect(at.files.get(COPY)).toContain(
+        "<key>WorkingDirectory</key>\n  <string>/Users/mira/desk</string>",
+      );
+      expect(at.files.has(UNIT)).toBe(false);
+      expect(at.files.has(DAEMON)).toBe(false);
+      // Nothing is run: the line is said, and never tried.
+      expect(at.runs).toEqual([]);
+      expect(out).toContain(
+        `The launchd-daemon service is written (${COPY}) and not loaded yet: that takes an administrator, once. ${THEIRS}From then on the runner starts with the machine, as the OS account mira and with nobody logged in, and is started again when it ends. Its own lines are in /Users/mira/Library/Logs/ai.skillcdn.console.runner.log.\n`,
+      );
+      // A new desk names the secret its product is signed in with, where no login unlocks a
+      // keychain, and the setup says who makes it and where it is put in.
+      expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
+        driver: "claude",
+        secrets: { env: { CLAUDE_CODE_OAUTH_TOKEN: "claude.token" }, files: {} },
+      });
+      expect(out).toContain(
+        `${WITHOUT}\nClaude Code keeps a subscription's sign-in there, and reads a token of its own from CLAUDE_CODE_OAUTH_TOKEN: the desk's runner.json hands it the account's secret claude.token. A person makes the token in a terminal of this OS account, signed in as the agent's subscription (claude setup-token), and puts what it prints in as that secret on the account's settings page: ${ORIGIN}/agents/mira/settings. Until it is kept, the product is not signed in under this service.\n`,
+      );
+      // The machine's part ends there all the same: what a setup ends with is said, and of
+      // sleep what is known before a runner runs.
+      expect(out).toContain(
+        "The runner is not heard from yet: it starts once the line above was run, and the account's page says when it is heard from.\n",
+      );
+      expect(out).toContain(
+        "No session has begun yet: the runner starts once the line above was run, and a session begins when something wakes @mira.",
+      );
+      expect(out).toContain("That is the machine prepared: stop here.");
+      expect(out).toContain(
+        "The runner asks the system to keep the machine from sleeping while it runs",
+      );
+      expect(at.looked).not.toContain("pmset -g assertions");
+      // No login is asked for after a restart: the setting of one is not read.
+      expect(at.looked.filter((asked) => asked.includes("autoLoginUser"))).toEqual([]);
+      expect(run.err()).toBe("");
+
+      // Without the name, the same machine is given the launch agent of the account's login, and
+      // its desk names no secret.
+      const plain = fakeMachine();
+      await runCli(
+        LINE,
+        harness({ fetch: consoleOf().fetch, machine: plain.machine, store: memoryStore().store })
+          .io,
+      );
+      expect(plain.files.has(UNIT)).toBe(true);
+      expect(plain.files.has(COPY)).toBe(false);
+      expect(JSON.parse(plain.files.get("/Users/mira/desk/runner.json") ?? "{}").secrets).toEqual({
+        env: {},
+        files: {},
+      });
+    });
+
+    it("says of a product whose way is not known only that its own documentation has one", async () => {
+      const at = fakeMachine();
+      const run = harness({
+        fetch: consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).fetch,
+        machine: at.machine,
+        store: memoryStore().store,
+      });
+      expect(
+        await runCli([...LINE, "--service", "launchd-daemon", "--driver", "codex"], run.io),
+      ).toBe(EXIT.ok);
+      expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
+        driver: "codex",
+        secrets: { env: {}, files: {} },
+      });
+      expect(run.out()).toContain(
+        `${WITHOUT} Where the agent's product keeps its sign-in there, sign it in as its own documentation says for a machine nobody is logged in at: what the desk's runner.json names under secrets.env is handed to it from the account's store.\n`,
+      );
+      expect(run.out()).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    });
+
+    it("answers a name that is no service of this machine's, or one beside --no-service, with a sentence, before anyone is asked to sign in", async () => {
+      for (const [platform, args, words] of [
+        [
+          "darwin",
+          ["--service", "systemd-user"],
+          "Not a service this command has for darwin: systemd-user. It has: launchd, launchd-daemon.",
+        ],
+        [
+          "linux",
+          ["--service", "launchd-daemon"],
+          "Not a service this command has for linux: launchd-daemon. It has: systemd-user.",
+        ],
+        [
+          "freebsd",
+          ["--service", "launchd"],
+          "Not a service this command has for freebsd: launchd. It has none there.",
+        ],
+        [
+          "darwin",
+          ["--service", "launchd-daemon", "--no-service"],
+          "Say one of --service <name> and --no-service.",
+        ],
+      ] as const) {
+        const { fetch, calls } = consoleOf();
+        const at = fakeMachine({ platform });
+        const run = harness({ fetch, machine: at.machine, store: memoryStore().store });
+        expect(await runCli([...LINE, ...args], run.io), words).toBe(EXIT.usage);
+        expect(run.err()).toContain(words);
+        expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/connect");
+        expect(at.written).toEqual([]);
+        expect(at.runs).toEqual([]);
+      }
+      // The service of a login is named as any other, and is what a setup writes without.
+      const named = fakeMachine();
+      const run = harness({
+        fetch: consoleOf().fetch,
+        machine: named.machine,
+        store: memoryStore().store,
+      });
+      expect(await runCli([...LINE, "--service", "launchd"], run.io)).toBe(EXIT.ok);
+      expect(run.out()).toContain(`The launchd service is written (${UNIT}) and loaded`);
+      expect(named.files.has(COPY)).toBe(false);
+    });
+
+    it("moves an account with --refresh, goes on with the service it is kept by, and says the line until the machine reads what was written", async () => {
+      // An account set up with the launch agent of its login.
+      const first = fakeMachine();
+      await runCli(
+        LINE,
+        harness({
+          fetch: consoleOf().fetch,
+          machine: first.machine,
+          store: memoryStore(KEPT).store,
+        }).io,
+      );
+      // Moved by its own command, perhaps under the runner the launch agent keeps: the daemon's
+      // unit is written beside, nothing is run and nothing unloaded, and the line that an
+      // administrator runs is the one that takes the launch agent out.
+      const moving = fakeMachine({
+        cwd: "/Users/mira/desk",
+        files: Object.fromEntries(first.files),
+      });
+      const moved = harness({ fetch: consoleOf().fetch, env, machine: moving.machine });
+      expect(
+        await runCli(["agent", "setup", "--refresh", "--service", "launchd-daemon"], moved.io),
+      ).toBe(EXIT.ok);
+      expect(moving.written.map((file) => file.path)).toEqual([COPY]);
+      expect(moving.runs).toEqual([]);
+      expect(moving.files.get(UNIT)).toBe(first.files.get(UNIT));
+      expect(moved.out()).toContain(
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}${WITHOUT}\n`,
+      );
+      // The desk was written for a login and is the agent's: the words say what would name the
+      // secret there, and nothing is written into it.
+      expect(moved.out()).toContain(
+        `reads a token of its own from CLAUDE_CODE_OAUTH_TOKEN: name a secret of the account for it in the desk's runner.json, "secrets": { "env": { "CLAUDE_CODE_OAUTH_TOKEN": "claude.token" } }. A person makes the token`,
+      );
+      expect(moving.files.get("/Users/mira/desk/runner.json")).toBe(
+        first.files.get("/Users/mira/desk/runner.json"),
+      );
+
+      // A refresh that names none goes on with the daemon, whose file is there: it writes no
+      // launch agent again, and says the line while the machine does not read what was written.
+      const waiting = fakeMachine({
+        cwd: "/Users/mira/desk",
+        files: Object.fromEntries(moving.files),
+      });
+      const again = harness({ fetch: consoleOf().fetch, env, machine: waiting.machine });
+      expect(await runCli(["agent", "setup", "--refresh"], again.io)).toBe(EXIT.ok);
+      expect(waiting.written).toEqual([]);
+      expect(again.out()).toContain(
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}`,
+      );
+      expect(again.out()).not.toContain("The launchd service");
+
+      // Once an administrator ran the line, the launch agent's unit is gone and the machine's
+      // file holds what the account wrote: a refresh finds nothing to do, and writes no launch
+      // agent back for a login to start a second runner with.
+      const { [UNIT]: _agent, ...kept } = Object.fromEntries(moving.files);
+      const installed = { ...kept, [DAEMON]: moving.files.get(COPY) ?? "" };
+      const settled = fakeMachine({ cwd: "/Users/mira/desk", files: installed });
+      const quiet = harness({ fetch: consoleOf().fetch, env, machine: settled.machine });
+      expect(await runCli(["agent", "setup", "--refresh"], quiet.io)).toBe(EXIT.ok);
+      expect(quiet.out()).toContain(`The launchd-daemon service is as it was (${COPY}).`);
+      expect(quiet.out()).not.toContain("sudo");
+      expect(settled.written).toEqual([]);
+      expect(settled.runs).toEqual([]);
+      expect(settled.files.has(UNIT)).toBe(false);
+
+      // A copy that says something else is written again; the machine's file is what counts for
+      // the line, which is said again only where that file is behind.
+      const copied = fakeMachine({
+        cwd: "/Users/mira/desk",
+        files: { ...installed, [COPY]: "<plist>an older one</plist>\n" },
+      });
+      const rewritten = harness({ fetch: consoleOf().fetch, env, machine: copied.machine });
+      expect(await runCli(["agent", "setup", "--refresh"], rewritten.io)).toBe(EXIT.ok);
+      expect(rewritten.out()).toContain(
+        `The launchd-daemon service is written again (${COPY}), and what the machine reads (${DAEMON}) holds the same: nothing is left to do.\n`,
+      );
+      expect(copied.files.get(COPY)).toBe(moving.files.get(COPY));
+      const behind = fakeMachine({
+        cwd: "/Users/mira/desk",
+        files: { ...installed, [DAEMON]: "<plist>an older one</plist>\n" },
+      });
+      const told = harness({ fetch: consoleOf().fetch, env, machine: behind.machine });
+      expect(await runCli(["agent", "setup", "--refresh"], told.io)).toBe(EXIT.ok);
+      expect(told.out()).toContain(
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}`,
+      );
+      // Nothing where only an administrator writes is ever written by the command.
+      expect(behind.written).toEqual([]);
+      expect(behind.files.get(DAEMON)).toBe("<plist>an older one</plist>\n");
+    });
+  });
 });
 
 describe("a person's desk on the command line (ADR-0115)", () => {

@@ -641,7 +641,10 @@ export interface ServiceCommand {
   readonly tries?: number | undefined;
 }
 
-/** What a service writes and runs to keep a runner running. Nothing of it needs an administrator's rights. */
+/**
+ * What a service writes and runs to keep a runner running. Nothing of `files` and `commands`
+ * needs an administrator's rights; what does is said apart, as `administrator`.
+ */
 export interface ServicePlan {
   /** Whole files, each with the mode it is written in. */
   readonly files: readonly {
@@ -666,6 +669,16 @@ export interface ServicePlan {
   readonly failing: string;
   /** When files written again are read, where the commands are not run: the end of a sentence. */
   readonly reload: string;
+  /**
+   * What is left to an administrator of the machine, where the service takes one (ADR-0189):
+   * the unit as the system reads it, which the account reads and only an administrator writes;
+   * the text it holds once that is done, which one of `files` holds too; and the one whole
+   * line, for a shell of the administrator's own, that puts it there and loads it. Whoever sets
+   * the machine up runs none of it and says the line, until the unit holds that text.
+   */
+  readonly administrator?:
+    | { readonly unit: string; readonly text: string; readonly line: string }
+    | undefined;
 }
 
 /**
@@ -680,6 +693,17 @@ export interface Service {
   readonly name: string;
   /** The platforms it keeps a runner running on, as the runtime names them (`darwin`). */
   readonly platforms: readonly string[];
+  /**
+   * Whether a setup writes it only where it is named (ADR-0189): one that takes an
+   * administrator of the machine, say. Of the others, the first of a platform by name is what a
+   * setup writes where none is named.
+   */
+  readonly named?: boolean | undefined;
+  /**
+   * Whether the runner it keeps is in no login of its OS account: started with the machine,
+   * with nobody logged in, and so with no screen and no keychain a login unlocks.
+   */
+  readonly withoutLogin?: boolean | undefined;
   /** What to write and to run; or why it cannot, in a few words. */
   plan(input: ServiceInput): ServicePlan | { readonly problem: string };
 }

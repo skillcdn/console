@@ -316,8 +316,14 @@ const setting = async (
  * that the OS account is not logged in after. Each is read as any account may read it; one
  * that does not answer is not spoken of, and nothing is changed. Elsewhere there is nothing to
  * read: a Linux account's service starts with the machine, and `awakeWords` says Windows' part.
+ * Under a service that starts the runner with the machine, in no login (`withoutLogin`,
+ * ADR-0189), nobody has to be logged in after a restart, and a restart stands in the way only
+ * where the disk is locked until someone unlocks it.
  */
-export async function standsInTheWay(machine: SetupMachine): Promise<readonly string[]> {
+export async function standsInTheWay(
+  machine: SetupMachine,
+  withoutLogin = false,
+): Promise<readonly string[]> {
   if (machine.platform !== "darwin") {
     return [];
   }
@@ -342,16 +348,25 @@ export async function standsInTheWay(machine: SetupMachine): Promise<readonly st
   const vault = await setting(machine, "fdesetup", ["status"]);
   const encrypted = vault === undefined ? undefined : /FileVault is On/i.test(vault);
   // The key is not there where nobody set a login, and reading it then fails: that is an answer.
-  const auto =
-    (await setting(machine, "defaults", [
-      "read",
-      "/Library/Preferences/com.apple.loginwindow",
-      "autoLoginUser",
-    ])) ?? "";
+  const auto = withoutLogin
+    ? ""
+    : ((await setting(machine, "defaults", [
+        "read",
+        "/Library/Preferences/com.apple.loginwindow",
+        "autoLoginUser",
+      ])) ?? "");
   // What a program printed is said back only where it reads as an account's name.
   const other = /^[\w.-]{1,64}$/.test(auto) ? auto : "another account";
-  const back = encrypted === false && auto === machine.user;
-  if (encrypted === true) {
+  // A daemon is back with the machine, whoever is logged in, unless the disk waits to be
+  // unlocked; a launch agent once its own account is logged in by itself.
+  const back = withoutLogin ? encrypted !== true : encrypted === false && auto === machine.user;
+  if (withoutLogin) {
+    if (encrypted === true) {
+      lines.push(
+        `A restart: FileVault is on, and with it the disk stays locked after a restart until someone unlocks it at the machine, so the runner waits until then; whoever unlocks it need not be ${machine.user}. To come back by itself the machine gives FileVault up (sudo fdesetup disable). The cost: the disk is no longer locked with a password, so whoever takes the machine reads all of it, the agent's sign-ins among it. Keep FileVault where that weighs more, and name who unlocks the machine after a restart.`,
+      );
+    }
+  } else if (encrypted === true) {
     lines.push(
       `A restart: FileVault is on, and with it macOS logs no account in by itself, so after every restart the runner waits until someone logs in as ${machine.user} at the machine. To come back by itself the machine gives FileVault up (sudo fdesetup disable) and logs ${machine.user} in automatically (System Settings, Users & Groups; an administrator). The cost: the disk is no longer locked with a password, so whoever takes the machine reads all of it, the agent's sign-ins among it. Keep FileVault where that weighs more, and name who logs in after a restart.`,
     );

@@ -23,6 +23,7 @@ export {
   personDeskFiles,
 } from "./runner/desk.js";
 export { LAUNCHD_LABEL, launchd, launchdUnit } from "./runner/launchd.js";
+export { launchdDaemon, launchdDaemonLabel } from "./runner/launchd-daemon.js";
 export {
   type Attached,
   attachedLine,

@@ -16,30 +16,50 @@ const escaped = (text: string): string =>
 const string = (text: string, indent: string): string =>
   `${indent}<string>${escaped(text)}</string>`;
 
-/** The unit: the runner started in the desk when the account logs in, and again whenever it ends. */
-export function launchdUnit(input: ServiceInput, log: string): string {
+/**
+ * The unit: the runner started in the desk when the account logs in, and again whenever it
+ * ends. With `daemon`, the same as a unit of the machine's own (ADR-0189), under the label
+ * given: started with the machine and run as the OS account named, and told that account's
+ * home and name, which a login says to what it starts and nothing says to a daemon.
+ */
+export function launchdUnit(
+  input: ServiceInput,
+  log: string,
+  daemon?: { readonly label: string; readonly user: string } | undefined,
+): string {
+  // A unit starts with the system's few folders to look in: the product, and what the agent
+  // runs, are found where they were when the machine was set up.
+  const environment: (readonly [string, string])[] = [];
+  if (input.path !== undefined) {
+    environment.push(["PATH", input.path]);
+  }
+  if (daemon !== undefined) {
+    environment.push(["HOME", input.home], ["USER", daemon.user], ["LOGNAME", daemon.user]);
+  }
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
     '<plist version="1.0">',
     "<dict>",
     "  <key>Label</key>",
-    string(LAUNCHD_LABEL, "  "),
+    string(daemon?.label ?? LAUNCHD_LABEL, "  "),
+    // Never the administrator who installed it: the account the runner is.
+    ...(daemon === undefined ? [] : ["  <key>UserName</key>", string(daemon.user, "  ")]),
     "  <key>ProgramArguments</key>",
     "  <array>",
     ...input.program.map((word) => string(word, "    ")),
     "  </array>",
     "  <key>WorkingDirectory</key>",
     string(input.desk, "  "),
-    // A unit starts with the system's few folders to look in: the product, and what the agent
-    // runs, are found where they were when the machine was set up.
-    ...(input.path === undefined
+    ...(environment.length === 0
       ? []
       : [
           "  <key>EnvironmentVariables</key>",
           "  <dict>",
-          "    <key>PATH</key>",
-          string(input.path, "    "),
+          ...environment.flatMap(([name, value]) => [
+            `    <key>${name}</key>`,
+            string(value, "    "),
+          ]),
           "  </dict>",
         ]),
     "  <key>RunAtLoad</key>",
