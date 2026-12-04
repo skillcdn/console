@@ -1696,7 +1696,7 @@ function ProjectPage(props: {
         <div className="sc-page-head">
           <h1 className="sc-page-title">{words.nav.skills}</h1>
           <div className="sc-page-actions">
-            <LinkButton href={PATHS.skillNotes}>{words.skills.notes.link}</LinkButton>
+            <LinkButton href={PATHS.skillNotes}>{words.skills.notes.title}</LinkButton>
           </div>
         </div>
         <components.SkillList skills={data.skills} />
@@ -2137,7 +2137,8 @@ function SettingsViews(props: {
   /** Whether the console keeps what a member is told of (ADR-0157), and so has that view. */
   readonly told: boolean;
 }) {
-  const settings = useWords().settings;
+  const words = useWords();
+  const settings = words.settings;
   const views = settings.views;
   return (
     <nav className="sc-subtabs sc-settings-views" aria-label={views.aria}>
@@ -2176,7 +2177,8 @@ function SettingsViews(props: {
         href={PATHS.skillNotes}
         aria-current={props.on === "skill-notes" ? "page" : undefined}
       >
-        {views.skillNotes}
+        {/* The view's one name, which its page and the way to it from the skills say too. */}
+        {words.skills.notes.title}
       </a>
     </nav>
   );
@@ -2256,7 +2258,7 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
                 className="sc-button sc-button-secondary sc-button-sm"
                 href={settingsHref("skills")}
               >
-                {said.change}
+                {words.common.edit}
               </a>
             )}
           </div>
@@ -2265,7 +2267,7 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
               <SkillKeeperLine kept={found.kept} keeper={found.keeper} />
             </p>
             <p className="sc-settings-hint">{found.everyones ? said.everyones : said.own}</p>
-            <p className="sc-settings-hint">{said.closing}</p>
+            <p className="sc-settings-hint">{found.everyones ? said.closing : said.closingOwn}</p>
             <label className="sc-check">
               <input
                 type="checkbox"
@@ -2281,6 +2283,8 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
             <SkillNoteList
               notes={notes}
               busy={busy}
+              // Whoever the console answers everyone's notes keeps the skills, or administers.
+              keeps={found.everyones}
               onClose={(id, input) =>
                 void act(async () => {
                   const note = await closePackNote(id, input);

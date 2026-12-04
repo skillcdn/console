@@ -5962,7 +5962,7 @@ describe("the notes on the skills (ADR-0178)", () => {
 
   it("offer the way to close an open note, with what became of it, and none on a closed one (ADR-0184)", () => {
     const html = renderToStaticMarkup(
-      <SkillNoteList notes={[note(), done]} onClose={() => undefined} />,
+      <SkillNoteList notes={[note(), done]} keeps onClose={() => undefined} />,
     );
     expect(html.split("<form").length - 1).toBe(1);
     expect(html).toContain('aria-label="Close the note"');
@@ -5977,17 +5977,50 @@ describe("the notes on the skills (ADR-0178)", () => {
       <LanguageContext.Provider value={KOREAN}>
         <SkillNoteList
           notes={[note(), note({ ...done, state: "dropped" })]}
+          keeps
           onClose={() => undefined}
         />
       </LanguageContext.Provider>,
     );
     expect(korean).toContain("어떻게 되었는지");
     expect(korean).toContain(">완료</button>");
-    expect(korean).toContain(">버림</button>");
+    // Dropped is one word in the pack, a task's and a note's alike.
+    expect(korean).toContain(`>${KOREAN.messages.vocabulary.state.dropped}</button>`);
     expect(korean).toContain(">열림</span>");
-    expect(korean).toContain(">버림</span>");
+    expect(korean).toContain(`>${KOREAN.messages.vocabulary.state.dropped}</span>`);
     expect(korean).toContain("맞는 스킬이 없던 작업");
     expect(korean).not.toContain("What became of it");
+  });
+
+  it("offer whoever does not keep the skills one way to end a note of theirs, which takes it back", () => {
+    // The console closes an author's own note as dropped whatever end they name: Done is not
+    // theirs to say, and is offered only to whoever keeps the skills.
+    const own = renderToStaticMarkup(
+      <SkillNoteList notes={[note(), done]} keeps={false} onClose={() => undefined} />,
+    );
+    expect(own.split("<form").length - 1).toBe(1);
+    expect(own.split("<button").length - 1).toBe(1);
+    expect(own).toMatch(/<button[^>]*disabled=""[^>]*type="button"[^>]*>Take back<\/button>/);
+    expect(own).not.toContain(">Done</button>");
+    expect(own).not.toContain(">Drop</button>");
+    expect(own).not.toContain('type="submit"');
+    // Whether the reader keeps them is the page's to say: left unsaid, they are taken not to.
+    expect(
+      renderToStaticMarkup(<SkillNoteList notes={[note(), done]} onClose={() => undefined} />),
+    ).toBe(own);
+    const kept = renderToStaticMarkup(
+      <SkillNoteList notes={[note(), done]} keeps onClose={() => undefined} />,
+    );
+    expect(kept).toContain(">Done</button>");
+    expect(kept).toContain(">Drop</button>");
+    expect(kept).not.toContain("Take back");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <SkillNoteList notes={[note()]} keeps={false} onClose={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain(">철회</button>");
+    expect(korean).not.toContain(">완료</button>");
   });
 
   it("say who keeps the skills: the member, that one does, or that nobody does", () => {
@@ -6044,7 +6077,9 @@ describe("the notes on the skills (ADR-0178)", () => {
         />
       </LanguageContext.Provider>,
     );
-    expect(korean).toContain("스킬 관리자");
+    // Whoever keeps the skills is named apart from an administrator, who reads where nobody keeps.
+    expect(korean).toContain("스킬 담당자");
+    expect(korean).not.toContain("스킬 관리자");
     expect(korean).toContain("점검 시각");
     expect(korean).not.toContain("Kept by");
   });

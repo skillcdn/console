@@ -153,11 +153,14 @@ export function SkillKeeperLine(props: SkillKeeperLineProps) {
 
 /**
  * The way an open note is closed, on the note: what became of it, in a sentence or two, and
- * the two ends a note has. Neither is the form's own act, so that a press of Enter in the field
- * closes nothing.
+ * the ends it has for whoever reads it. Whoever keeps the skills says which of the two it is,
+ * done or dropped; anyone else takes their own note back, which the console keeps as dropped
+ * whatever end is named, so that one is all they are offered. None is the form's own act, so
+ * that a press of Enter in the field closes nothing.
  */
 function SkillNoteClose(props: {
   readonly busy: boolean;
+  readonly keeps: boolean;
   readonly onClose: (input: RestPackNoteCloseInput) => void;
 }) {
   const words = useWords().skills.notes;
@@ -186,21 +189,33 @@ function SkillNoteClose(props: {
           />
         </label>
         <div className="sc-form-actions">
-          <Button
-            size="sm"
-            disabled={props.busy || said.length === 0}
-            onClick={() => close("done")}
-          >
-            {words.done}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={props.busy || said.length === 0}
-            onClick={() => close("dropped")}
-          >
-            {words.drop}
-          </Button>
+          {props.keeps ? (
+            <>
+              <Button
+                size="sm"
+                disabled={props.busy || said.length === 0}
+                onClick={() => close("done")}
+              >
+                {words.done}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={props.busy || said.length === 0}
+                onClick={() => close("dropped")}
+              >
+                {words.drop}
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              disabled={props.busy || said.length === 0}
+              onClick={() => close("dropped")}
+            >
+              {words.takeBack}
+            </Button>
+          )}
         </div>
       </div>
     </form>
@@ -211,6 +226,14 @@ export interface SkillNoteListProps {
   /** The notes the console answered the reader, in its order: the oldest first. */
   readonly notes: readonly RestPackNote[];
   readonly busy?: boolean | undefined;
+  /**
+   * Whether the reader keeps the skills, an administrator among those who do: what the console
+   * says of them with the notes (`everyones` of a `RestPackNotes` asked for whole). Whoever
+   * does closes a note as done or as dropped. Anyone else reads their own and takes one back,
+   * which is the one end the console gives a note of theirs; left out, the reader is taken not
+   * to keep them.
+   */
+  readonly keeps?: boolean | undefined;
   /**
    * Closes an open note with what became of it, as `console skill note <id> --done` and
    * `--drop` do. Left out, the notes are read and none is closed.
@@ -284,6 +307,7 @@ export function SkillNoteList(props: SkillNoteListProps) {
           {note.state === "open" && onClose !== undefined && (
             <SkillNoteClose
               busy={props.busy === true}
+              keeps={props.keeps === true}
               onClose={(input) => onClose(note.id, input)}
             />
           )}
