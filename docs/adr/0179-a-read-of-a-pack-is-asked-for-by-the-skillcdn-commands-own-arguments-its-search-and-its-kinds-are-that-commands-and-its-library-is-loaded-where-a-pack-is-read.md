@@ -1,6 +1,6 @@
 # ADR-0179: A read of a pack is asked for by the skillcdn command's own arguments, its search and its kinds are that command's, and its library is loaded where a pack is read
 
-- Status: Accepted
+- Status: Accepted; whose sentence stands in place of a line (point 8) and what loads the library to spell one (point 9) are amended by [ADR-0186](0186-a-line-printed-to-run-is-spelled-from-the-skillcdn-commands-entry-point-for-the-line-and-what-stands-in-its-place-is-that-commands-sentence.md): a line is spelled from the skillcdn command's entry point for the line, and no command loads the reads of a pack for a word
 - Date: 2026-12-01
 - Supersedes [ADR-0118](0118-the-consoles-reads-of-a-pack-keep-to-the-skillcdn-commands-read-by-read.md), point 4, in two things: the folder of a search is no longer taken after the words, and no line of the console's own stands beside what a search found.
 - Amends [ADR-0124](0124-the-commands-reads-of-a-pack-are-the-skillcdn-commands-own.md), point 5: the shape of a command stays the console's, and what follows the flag that names a read is the `skillcdn` command's; and point 6: one module of the command imports the library, and it is loaded where a pack is read.

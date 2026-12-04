@@ -7,7 +7,6 @@ import {
   type Pack,
   PackError,
   type RowsPage,
-  shellLine,
 } from "@skillcdn/cli";
 import { isReadmePath, type ToolWords } from "@skillcdn/core";
 import { parseAddress, parseRepoPath } from "@skillcdn/core/address";
@@ -21,6 +20,7 @@ import type {
 import type { PackClient } from "../client.js";
 import type { RestSkills } from "../schemas.js";
 import type { SkillsStatus } from "../vocabulary.js";
+import { commandLine, lineWithout } from "./line.js";
 
 // The pack of the project, as the command prints it (ADR-0028, ADR-0031, ADR-0124): the console
 // answers what the pack's REST API answered, in the shapes of @skillcdn/core, and the command
@@ -50,24 +50,6 @@ export {
   READ_FILE_MAX_LIMIT,
   utf8Length,
 } from "@skillcdn/core";
-
-/**
- * Words as one line printed for a person or an agent to run, after `command`, the command's own
- * words: each spelled by the skillcdn command's own rule (`shellLine` of @skillcdn/cli), so that
- * bash, zsh and PowerShell all take it whole as it is. Nothing where one of them has no such
- * spelling: what to run is then said in a sentence, and no line is printed.
- */
-export function commandLine(command: string, words: readonly string[]): string | undefined {
-  const spelled = shellLine(words);
-  if (spelled === undefined) {
-    return undefined;
-  }
-  return spelled.length === 0 ? command : `${command} ${spelled}`;
-}
-
-/** Why a line is not printed for a person or an agent to run, said in its place. */
-export const NO_LINE_TO_RUN =
-  "No line is printed to run: a word of it has no one spelling that bash, zsh and PowerShell all take whole.";
 
 /** How the results name the four reads of a pack read with `skills` and `skill`, so that an agent is told the command and not a tool. */
 export const packWords = (skills: string, skill: string): ToolWords => ({
@@ -298,8 +280,7 @@ function withDataCommands(read: Ready<RestBrowse>, command: string): Ready<RestB
     return read;
   }
   const line = (flag: string): string =>
-    commandLine(command, [flag, outline.path]) ??
-    `${command} ${flag} with this file's path, quoted for your shell. ${NO_LINE_TO_RUN}`;
+    commandLine(command, [flag, outline.path]) ?? lineWithout(`${command} ${flag}`, "this file,");
   return {
     ...read,
     outline: {

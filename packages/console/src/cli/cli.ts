@@ -218,6 +218,7 @@ import {
   usage,
 } from "./help.js";
 import { describeInstall, type Install, updateCommandFor } from "./install.js";
+import { commandLine, lineWithout, readOnWithoutLine } from "./line.js";
 import {
   awakeWords,
   heldAwake,
@@ -1880,17 +1881,11 @@ type PackReads = typeof import("./pack.js");
 const packReads = (): Promise<PackReads> => import("./pack.js");
 
 /**
- * The reads of a pack where only a word is to be spelled, after an act that is done: nothing
- * where the library does not load, so that what was done is said all the same and the words
- * are named in a sentence, never a line, as where a word has no spelling every shell takes.
+ * What its reader gives the command that reads a file of the pack, where the line that would say
+ * so has no spelling every shell takes: the file, and where the pack is read where that was said.
  */
-async function packReadsAfter(): Promise<PackReads | undefined> {
-  try {
-    return await packReads();
-  } catch {
-    return undefined;
-  }
-}
+const fileGiven = (again: readonly string[]): string =>
+  again.length === 0 ? "this file," : "this file and where this pack is read, each";
 
 /** The flags `whereGiven` names, said in words: `--project and --url`. */
 const flagNamesOf = (given: readonly string[]): string =>
@@ -2122,14 +2117,6 @@ const SKILL_OPTIONS: OptionSpec = {
 const PLUGIN_SKILLS_LINE =
   "The plugins of this console have skills of their own: console plugins lists the plugins, console plugin <key> skills the skills of one.";
 
-/**
- * What stands in place of the line that reads on from a cursor where a word of it has no
- * spelling every shell takes: the cursor, and what to give it to. Its reader ran the command,
- * so it has the other words.
- */
-const readOnWithoutLine = (reads: PackReads, cursor: string): string =>
-  `the command you ran, with --cursor ${reads.commandLine("", [cursor])?.trim() ?? JSON.stringify(cursor)} in place of any it had, each word quoted for your shell. ${reads.NO_LINE_TO_RUN}`;
-
 /** A folder or a file of a pack as it was typed, without the slashes it may end with: `design/` is `design`, and `/` the root. */
 const folderOf = (typed: string | undefined): string | undefined => typed?.replace(/\/+$/, "");
 
@@ -2296,8 +2283,8 @@ async function readSkills(
   // A file of the pack is named by the line that reads it, whole, asked as this read was
   // (SkillCDN 0.6.4): the page a pack says to start from, an overview, the manifest.
   const readFile = (path: string): string =>
-    reads.commandLine(skillCommand, ["--file", path, ...again]) ??
-    `${skillCommand} --file with this file's path, quoted for your shell. ${reads.NO_LINE_TO_RUN}`;
+    commandLine(skillCommand, ["--file", path, ...again]) ??
+    lineWithout(`${skillCommand} --file`, fileGiven(again));
   if (kinds) {
     // The kinds of work the pack has skills for (ADR-0176), as the skillcdn command reads them
     // (ADR-0179): its lines, its bound and its closing sentence, in the words of this pack's
@@ -2305,7 +2292,7 @@ async function readSkills(
     // --json is the kinds as that command prints them as data. The search and the load it
     // names are asked where this read was: without --project a desk reads the organization's
     // pack, which may be another than the one these kinds are of.
-    const where = again.length === 0 ? "" : reads.commandLine("", again);
+    const where = again.length === 0 ? "" : commandLine("", again);
     const told = await readThrough(
       reads,
       io,
@@ -2355,8 +2342,7 @@ async function readSkills(
         beside: cursor === undefined ? [around.head, ...own, "", "", ""] : [],
         readFile,
         nextPart: (next) =>
-          reads.commandLine(extras.command, ["--cursor", next, ...again]) ??
-          `${extras.command} with --cursor ${reads.commandLine("", [next])?.trim() ?? JSON.stringify(next)}, each word quoted for your shell. ${reads.NO_LINE_TO_RUN}`,
+          commandLine(extras.command, ["--cursor", next, ...again]) ?? readOnWithoutLine(next),
       },
     );
     say(listing, () => {
@@ -2384,21 +2370,21 @@ async function readSkills(
   const nextPage =
     (asked: readonly string[]) =>
     (next: string): string =>
-      reads.commandLine(extras.command, [
+      commandLine(extras.command, [
         ...asked,
         ...(limit === undefined ? [] : ["--limit", limit]),
         ...(full ? ["--full"] : []),
         "--cursor",
         next,
         ...again,
-      ]) ?? readOnWithoutLine(reads, next);
+      ]) ?? readOnWithoutLine(next);
   if (words !== undefined) {
     // One page of what the words find, as the skillcdn command prints it (ADR-0179): each
     // result with what choosing needs and how it matches, and, where a skill was found, the
     // next step once, the command that loads it, asked as this search was. A page that ends
     // before the results do ends with the command that reads the next: the words as one word
     // of the line, which every version of the command reads as the query, the folder as --path.
-    const where = reads.commandLine("", again);
+    const where = commandLine("", again);
     const found = await readThrough(
       reads,
       io,
@@ -2411,7 +2397,7 @@ async function readSkills(
         readFile,
         loadFound:
           where === undefined
-            ? `${skillCommand} with its path and where this pack is read, each quoted for your shell. ${reads.NO_LINE_TO_RUN}`
+            ? lineWithout(skillCommand, "its path and where this pack is read, each")
             : `${skillCommand} <its path>${where}`,
         nextPart: nextPage([
           "--search",
@@ -2691,8 +2677,8 @@ async function readSkill(
   // A file of the pack is named by the line that reads it, whole, asked as this read was
   // (SkillCDN 0.6.4): the source a skill names, and what a folder read as a file holds.
   const readFile = (path: string): string =>
-    reads.commandLine(command, ["--file", path, ...again]) ??
-    `${command} --file with this file's path, quoted for your shell. ${reads.NO_LINE_TO_RUN}`;
+    commandLine(command, ["--file", path, ...again]) ??
+    lineWithout(`${command} --file`, fileGiven(again));
   if (file !== undefined) {
     // A page of the file, as the skillcdn command reads one: from --offset, as long as a host
     // shows whole where --limit says nothing, and where the next begins when the file goes on.
@@ -2725,7 +2711,7 @@ async function readSkill(
   // the skill and nobody else. A plugin's pack is its package's, and takes no note here.
   const noting =
     command === "console skill" && !session.json
-      ? noteLineFor(reads, skillFolderOf(wanted.path), again)
+      ? noteLineFor(skillFolderOf(wanted.path), again)
       : undefined;
   const loaded = await readThrough(
     reads,
@@ -2741,14 +2727,18 @@ async function readSkill(
       // Spelled so that every shell runs it as it is; where a word has no such spelling, the
       // command that was run is run again, with the cursor, and the line says why.
       nextPart: (next) =>
-        reads.commandLine(command, [given, "--cursor", next, ...again]) ??
-        readOnWithoutLine(reads, next),
+        commandLine(command, [given, "--cursor", next, ...again]) ?? readOnWithoutLine(next),
       // The skill's own folder, where it does not list every file of it, as the command that
       // lists a folder of this pack (SkillCDN 0.6.3): the dot for the root, since the command
       // without a folder is the listing.
       browseFolder: (path) =>
-        reads.commandLine(`${command}s`, [path.length === 0 ? "." : path, ...again]) ??
-        `${command}s with this skill's folder, quoted for your shell. ${reads.NO_LINE_TO_RUN}`,
+        commandLine(`${command}s`, [path.length === 0 ? "." : path, ...again]) ??
+        lineWithout(
+          `${command}s`,
+          again.length === 0
+            ? "this skill's folder,"
+            : "this skill's folder and where this pack is read, each",
+        ),
     },
   );
   // After the last part alone: a part that is not the last ends with the command for the next.
@@ -2768,9 +2758,9 @@ const skillFolderOf = (path: string): string => path.replace(/(?:^|\/)SKILL\.md$
  * that says so to whoever keeps the pack, asked as this load was. The words are a placeholder,
  * so the line is printed whole only where the folder has a spelling every shell takes.
  */
-function noteLineFor(reads: PackReads, folder: string, again: readonly string[]): string {
-  const line = reads.commandLine("console skill note", [folder]);
-  const where = reads.commandLine("", again)?.trim() ?? "";
+function noteLineFor(folder: string, again: readonly string[]): string {
+  const line = commandLine("console skill note", [folder]);
+  const where = commandLine("", again)?.trim() ?? "";
   return `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: ${line ?? "console skill note <this skill's folder>"} "<what the run showed>"${where.length === 0 ? "" : ` ${where}`}`;
 }
 
@@ -4311,12 +4301,12 @@ interface Taking {
  * words a skill is found by, and every take would pay for the read. The reads are of the
  * project the take named: where the pack is read is said as it was given, since without it a
  * desk reads the organization's pack, which may be another. Those words are spelled by the
- * skillcdn command's own rule, whose library a take loads only where it has a word to spell
- * (ADR-0179).
+ * skillcdn command's own rule, from its entry point for the line alone, so that a take loads
+ * nothing of the library that reads a pack (ADR-0186).
  */
-async function skillStep(values: Values): Promise<string> {
+function skillStep(values: Values): string {
   const given = whereGiven(values);
-  const where = given.length === 0 ? "" : (await packReadsAfter())?.commandLine("", given);
+  const where = commandLine("", given);
   if (where === undefined) {
     return `First, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found; each asked with ${flagNamesOf(given)} as this take was, quoted for your shell. Of another kind, or where none fits, go on.`;
   }
@@ -4386,7 +4376,7 @@ async function taking(
     held === undefined ? [] : [held === mark ? formatRulesLeftOut(mark) : formatRulesChanged(held)];
   const ruled = held === mark ? [] : [formatRules(rules, language), ""];
   const page = await taskPage(session, taken.number);
-  const first = await skillStep(values);
+  const first = skillStep(values);
   return {
     value: { run, task: taken, comments: comments.items, rules: { ...rules, mark } },
     words: () =>
@@ -6673,9 +6663,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
   }
   // The path as every shell takes it whole, by the skillcdn command's own rule; where it has
   // no such spelling, it is named in words.
-  const path =
-    (await packReadsAfter())?.commandLine("", [written])?.trim() ??
-    "<the file's path, quoted for your shell>";
+  const path = commandLine("", [written])?.trim() ?? "<the file's path, quoted for your shell>";
   answer(io, session, { handle, invitation: made.invitation, file: written }, () =>
     [
       `An invitation for @${handle}, ${until}. Its line is written to ${written} and is not shown here: it carries the code, which is shown nowhere else.`,

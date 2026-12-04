@@ -10,8 +10,9 @@ import { type CredentialStore, type Credentials, CredentialsError } from "./cred
 import type { DirectorySettings, DirectoryStore } from "./directory.js";
 import { COMMAND_ALIASES, COMMAND_HELP, HELP_BOUNDS } from "./help.js";
 import type { Install } from "./install.js";
+import { lineWithout, readOnWithoutLine } from "./line.js";
 import type { NoticeStore, VersionNotice } from "./notices.js";
-import { CONSOLE_WORDS, NO_LINE_TO_RUN } from "./pack.js";
+import { CONSOLE_WORDS } from "./pack.js";
 import type { RunnerHost } from "./runner-host.js";
 import type { Listen, ServeHandler } from "./serve.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
@@ -10824,8 +10825,12 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     );
     // A folder spelled for both shells, and words in place of a line where no spelling serves both.
     expect(await folderLine("skill", "it's here")).toBe('console skills "it\'s here"');
+    // The words are the skillcdn command's own, so that both commands say the same (ADR-0186).
     expect(await folderLine("skill", "it's $here")).toBe(
-      `console skills with this skill's folder, quoted for your shell. ${NO_LINE_TO_RUN}`,
+      lineWithout("console skills", "this skill's folder,"),
+    );
+    expect(lineWithout("console skills", "this skill's folder,")).toBe(
+      "console skills with this skill's folder, quoted for your shell (no line is printed to run: a word of it has no one spelling that bash, zsh and PowerShell all take whole)",
     );
   });
 
@@ -10863,8 +10868,9 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // A single quote with `$`: no one spelling keeps it whole in both, so no line is printed,
     // and the next part is still said, with why.
     const none = await partOf("skills/it's $(x)/SKILL.md");
+    expect(none).toBe(readOnWithoutLine("three"));
     expect(none).toBe(
-      `the command you ran, with --cursor three in place of any it had, each word quoted for your shell. ${NO_LINE_TO_RUN}`,
+      "the command you ran, with --cursor three in place of any it had, each word quoted for your shell. No line is printed to run: a word of it has no one spelling that bash, zsh and PowerShell all take whole.",
     );
   });
 
@@ -13013,13 +13019,13 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
   });
 });
 
-describe("the command where the library of a pack's reads does not load (ADR-0179)", () => {
+describe("the command where the library of a pack's reads does not load (ADR-0179, ADR-0186)", () => {
   afterEach(() => {
     vi.doUnmock("./pack.js");
     vi.resetModules();
   });
 
-  it("says what it did all the same, and names in a sentence what a line would have spelled", async () => {
+  it("spells its lines all the same, since a take and an invitation read no pack", async () => {
     vi.resetModules();
     vi.doMock("./pack.js", () => {
       throw new Error("The library is not there.");
@@ -13045,16 +13051,27 @@ describe("the command where the library of a pack's reads does not load (ADR-017
         },
       },
     });
-    // The take began its run: it says so, and the job's skill with where the pack is read in
-    // words, since no line of it can be spelled.
+    // The take began its run: it says so, and the job's skill by two lines to run, with where
+    // the pack is read as it was given. The words are spelled by the line's own entry point of
+    // the skillcdn command, which a take loads where it begins, and the reads of a pack are not
+    // asked for: they are mocked away here, and the line is whole.
     const took = harness({ fetch, env: SIGNED_IN });
     expect(await withoutTheLibrary(["take", "7", "--project", "web"], took.io)).toBe(EXIT.ok);
     expect(took.out()).toContain(`Run ${RUN.id} began on #7 Fix the parser`);
     expect(took.out()).toContain(
-      "\nFirst, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found; each asked with --project as this take was, quoted for your shell. Of another kind, or where none fits, go on.\n",
+      "\nFirst, the job's skill: console skill <path> --project web for the one the task names; else console skills --kinds --project web says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
     );
     expect(took.err()).toBe("");
-    // The invitation is made and its line written: said, with the file named in words.
+    // Where a word of it has no spelling every shell takes, the two commands are named in a
+    // sentence and no line is printed.
+    const unspelled = harness({ fetch, env: SIGNED_IN });
+    expect(await withoutTheLibrary(["take", "7", "--account", "it's $me"], unspelled.io)).toBe(
+      EXIT.ok,
+    );
+    expect(unspelled.out()).toContain(
+      "\nFirst, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found; each asked with --account as this take was, quoted for your shell. Of another kind, or where none fits, go on.\n",
+    );
+    // The invitation is made and its line written: said, with the file as a word of a line.
     const invited = harness({
       fetch,
       env: SIGNED_IN,
@@ -13065,7 +13082,18 @@ describe("the command where the library of a pack's reads does not load (ADR-017
       await withoutTheLibrary(["agent", "invite", "mira", "--out", "line.md"], invited.io),
     ).toBe(EXIT.ok);
     expect(invited.out()).toContain("Its line is written to /home/bob/line.md");
-    expect(invited.out()).toContain("--file <the file's path, quoted for your shell> --to <login>");
+    expect(invited.out()).toContain("--file /home/bob/line.md --to <login>");
     expect(invited.err()).toBe("");
+    // A path with no spelling every shell takes is named in words.
+    const odd = harness({
+      fetch,
+      env: SIGNED_IN,
+      terminal: false,
+      writeBytes: async () => "/home/bob/it's $HOME/line.md",
+    });
+    expect(await withoutTheLibrary(["agent", "invite", "mira", "--out", "line.md"], odd.io)).toBe(
+      EXIT.ok,
+    );
+    expect(odd.out()).toContain("--file <the file's path, quoted for your shell> --to <login>");
   });
 });

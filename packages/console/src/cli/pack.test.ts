@@ -1,19 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PackError, readPack, shellLine } from "@skillcdn/cli";
+import { PackError, readPack } from "@skillcdn/cli";
 import { describe, expect, it } from "vitest";
 import type { PackClient } from "../client.js";
 import type { RestSkills } from "../schemas.js";
-import {
-  CONSOLE_WORDS,
-  commandLine,
-  consolePack,
-  NO_LINE_TO_RUN,
-  PackRefusal,
-  packWords,
-  refusalWords,
-} from "./pack.js";
+import { lineWithout } from "./line.js";
+import { CONSOLE_WORDS, consolePack, PackRefusal, packWords, refusalWords } from "./pack.js";
 
 // The pack the command makes of the console's answers (ADR-0124), by itself: what it hands the
 // reads of the skillcdn command, and what it throws for the command to say.
@@ -262,10 +255,8 @@ describe("the pack made of the console's answers (ADR-0124)", () => {
       code: `console skills --code "docs/it's (draft).md"`,
     });
     const none = await commandsFor("docs/it's $(x).md");
-    expect(none?.rows).toBe(
-      `console skills --rows with this file's path, quoted for your shell. ${NO_LINE_TO_RUN}`,
-    );
-    expect(none?.code).toMatch(/^console skills --code with this file's path, quoted/);
+    expect(none?.rows).toBe(lineWithout("console skills --rows", "this file,"));
+    expect(none?.code).toMatch(/^console skills --code with this file, quoted for your shell/);
     expect(JSON.stringify(none)).not.toContain("$(x)");
   });
 
@@ -420,30 +411,23 @@ describe("the command's library of reads", () => {
     const schemas = sources().find(({ path }) => path === "schemas.ts")?.text ?? "";
     expect(schemas).toContain('from "@skillcdn/core/rest"');
   });
-});
 
-describe("a line printed to run", () => {
-  it("is spelled by the skillcdn command's own rule, after the command's own words", () => {
-    // Plain words as they are; what a shell would read into in single quotes; a single quote in
-    // double quotes; and nothing where no one spelling is taken whole by every shell.
-    expect(commandLine("console skills", ["docs", "--cursor", "two"])).toBe(
-      "console skills docs --cursor two",
+  it("spells a line from the entry point for the line alone, which every command may load (ADR-0186)", () => {
+    // A take given --project, an invitation written to a file and `console-plugin init` spell
+    // a word and read no pack: the line's own entry point of the skillcdn command loads the
+    // address scheme and nothing else, so cli/line.ts takes the line from there and the command
+    // imports that module where it begins, never the module that reads a pack for a word.
+    const line = sources().find(({ path }) => path === "cli/line.ts")?.text ?? "";
+    expect([...line.matchAll(/from\s+"([^"]+)"/g)].map(([, module]) => module)).toEqual([
+      "@skillcdn/cli/line",
+    ]);
+    const command = sources().find(({ path }) => path === "cli/cli.ts")?.text ?? "";
+    expect(command).toMatch(/\nimport \{[^}]*\bcommandLine\b[^}]*\} from "\.\/line\.js";/);
+    // Nothing of the command loads the reads of a pack to spell a word: they are loaded in one
+    // place, by the commands that read one.
+    const loads = sources().flatMap(({ path, text }) =>
+      [...text.matchAll(/(?<!typeof\s+)import\("\.\/pack\.js"\)/g)].map(() => path),
     );
-    expect(commandLine("console skills", ["--search", "card news"])).toBe(
-      "console skills --search 'card news'",
-    );
-    expect(commandLine("console skill", ["skills/it's/SKILL.md"])).toBe(
-      'console skill "skills/it\'s/SKILL.md"',
-    );
-    expect(commandLine("console skill", ["@docs/x", "~/y", "a,b", "50%"])).toBe(
-      "console skill '@docs/x' '~/y' 'a,b' '50%'",
-    );
-    expect(commandLine("console skill", ["it's $(x)"])).toBeUndefined();
-    expect(commandLine("console skill", ['say "hi"'])).toBeUndefined();
-    // The words of where a pack is read, alone: what follows a command, or nothing.
-    expect(commandLine("", ["--project", "web"])).toBe(" --project web");
-    expect(commandLine("", [])).toBe("");
-    // The library's own line is what is spelled, word for word.
-    expect(commandLine("x", ["a b", "c"])).toBe(`x ${shellLine(["a b", "c"])}`);
+    expect(loads).toEqual(["cli/cli.ts"]);
   });
 });
