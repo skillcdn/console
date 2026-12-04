@@ -1427,6 +1427,40 @@ describe("the slack wake source", () => {
     }
   });
 
+  it("keeps a thread it follows while it is heard in it, whatever else it keeps since (ADR-0191)", async () => {
+    // The names kept are the latest so many, and a thread followed was kept as of the day the
+    // account wrote there: a thread still answered was let go for the wakes raised since, the
+    // one raised by following it among them, and its next reply woke nobody.
+    const THREAD = "1762800000.000100";
+    const kept = new Map<string, string>([
+      [`followed:C0ELSE:${THREAD}`, THREAD],
+      ...Array.from(
+        { length: 1999 },
+        (_, index) => [`carried:C0OLD:${index}.1`, "woke"] as [string, string],
+      ),
+    ]);
+    const reply = (ts: string) =>
+      payload(message({ channel: "C0ELSE", text: "And the notes?", ts, thread_ts: THREAD }));
+    const at = fakeHost({
+      token: "xapp-not-a-real-token",
+      kept,
+      arrives: [reply("1762800060.000100"), reply("1762800120.000100")].map((one, index) => ({
+        type: "events_api",
+        envelope_id: `e-${index}`,
+        payload: one,
+      })),
+    });
+    await run(at.host);
+    expect(at.raised.map((wake) => wake.key)).toEqual([
+      `slack:C0ELSE:${THREAD}`,
+      `slack:C0ELSE:${THREAD}`,
+    ]);
+    // With the moment it was followed from, which the account's word to let it go is held to.
+    expect(kept.get(`followed:C0ELSE:${THREAD}`)).toBe(THREAD);
+    expect(kept.size).toBeLessThanOrEqual(2000);
+    expect(slackWakeOf(reply("1762800180.000100"), [], kept)).toBeDefined();
+  });
+
   it("tells the agent that it was added to a channel, by whom and what wakes it there, once, and tells nobody else (ADR-0191)", async () => {
     /** A member joining a channel, as the messenger's event says it. */
     const joined = (over: Record<string, unknown> = {}) => ({

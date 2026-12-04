@@ -1367,6 +1367,19 @@ function follow(kept: Map<string, string>, channel: string, thread: string, ts: 
 }
 
 /**
+ * Keeps a thread the account follows among the latest names when something is heard in it, with
+ * the moment it was followed from as it is: the names kept are the latest so many, of every
+ * message a wake carried among them, and a thread still answered would be let go for them.
+ */
+function heardIn(kept: Map<string, string>, channel: string, thread: string): void {
+  const name = followedAs(channel, thread);
+  const was = kept.get(name);
+  if (was !== undefined) {
+    keep(kept, name, was);
+  }
+}
+
+/**
  * The thread the account follows from a message of its own (ADR-0191): the one it answered in,
  * or the one its message begins, in a conversation with several in it. Nothing for anything
  * else: another's message, an edit, a direct conversation, where everything wakes, and an
@@ -2068,6 +2081,9 @@ async function listen(
         // Named in a thread, the account follows it, whether this wake goes up or not.
         if (heard.follows !== undefined) {
           follow(host.kept, heard.channel, heard.follows, heard.ts);
+        } else if (heard.thread !== undefined) {
+          // A reply in a thread followed keeps the thread, before the wake's own names are kept.
+          heardIn(host.kept, heard.channel, heard.thread);
         }
         hear(heard);
       }
