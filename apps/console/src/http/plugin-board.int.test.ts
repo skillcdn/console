@@ -2011,4 +2011,34 @@ describe("a plugin on the board", () => {
     }
     expect((await invoked("leave", member, ["lines"])).text).toBe("written");
   });
+
+  it("is kept by an administrator while its board project is archived, and is given no archived board (ADR-0193)", async () => {
+    const board = restProjectSchema.parse(
+      await (await h.request(projectPath(BOARD), { headers: { cookie: admin } })).json(),
+    );
+    const archived = await h.request(`${projectPath(BOARD)}/archive`, json({}, admin));
+    expect(archived.status, await archived.clone().text()).toBe(200);
+    // No plugin is given the archived project as its board.
+    const given = await h.request(
+      pluginPath("audit", "enable"),
+      json(
+        {
+          consent: ["board:read", "board:tasks", "events:plugins", "plugins:leave", "people:act"],
+          board: { project: BOARD },
+          projects: [BOARD],
+        },
+        admin,
+      ),
+    );
+    expect(given.status).toBe(409);
+    expect(restErrorSchema.parse(await given.json()).error.code).toBe("project.archived");
+    // What the scheduler and the dispatcher say of a job or a hook that failed is kept, so the
+    // one goes on to the next job and the other past the event.
+    await plugins.recordFailure("leave", board.id, "the job sweep failed");
+    // And an administrator turns the plugins off: the one that requires the other first.
+    for (const key of ["audit", "leave"]) {
+      const off = await h.request(pluginPath(key, "disable"), json({}, admin));
+      expect(off.status, await off.clone().text()).toBe(200);
+    }
+  });
 });

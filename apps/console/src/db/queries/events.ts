@@ -71,10 +71,19 @@ export interface EventRecord {
 /**
  * Refuses a change in a project that is archived (ADR-0193), in the transaction that makes it,
  * which then makes nothing. Every change of a project tells the board, so this is where the
- * rule holds whichever way the change came: a route, a plugin, another process. Two things pass:
- * the archiving and the restoring themselves, and what the console does of its own accord with
+ * rule holds whichever way the change came: a route, a plugin, another process. Three things
+ * pass: the archiving and the restoring themselves; what the console does of its own accord with
  * nobody acting, a run it ends unheard or a task it puts away by its days, which keeps the
- * record true of a project nobody can report in.
+ * record true of a project nobody can report in; and what is said of a plugin (`plugin.*`),
+ * which is a record of the workspace's install kept in the project that is the plugin's board
+ * and no change of that project: refused, a new image could not bring the plugin's records on,
+ * a failing job or hook could not be said to fail, and an administrator could not turn the
+ * plugin off. What a plugin does on the board is a change, and is refused as anyone's is.
+ *
+ * The project's row is read with a lock that the archiving's own cannot be held beside, so a
+ * change under way while a project is archived waits for the archiving and is then refused, and
+ * an archiving waits for the changes that came before it: without the lock the change read the
+ * project as in use and was written into an archived one.
  */
 async function refuseInArchived(
   tx: Transaction,
@@ -89,7 +98,8 @@ async function refuseInArchived(
   if (
     event.projectId === undefined ||
     (event.kind === "project.updated" && event.data.archived !== undefined) ||
-    (event.actor === undefined && event.plugin === undefined)
+    (event.actor === undefined && event.plugin === undefined) ||
+    event.kind.startsWith("plugin.")
   ) {
     return;
   }
@@ -97,7 +107,8 @@ async function refuseInArchived(
     .select({ archivedAt: projects.archivedAt })
     .from(projects)
     .where(eq(projects.id, event.projectId))
-    .limit(1);
+    .limit(1)
+    .for("key share");
   if (project !== undefined && project.archivedAt !== null) {
     throw new ProjectArchivedError();
   }

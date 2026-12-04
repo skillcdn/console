@@ -19,16 +19,22 @@ import {
   restTokenCreatedSchema,
   restWorkSchema,
 } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { plateOf } from "./db/queries/board-wakes.js";
 import { recordEvent } from "./db/queries/events.js";
 import { findPerson } from "./db/queries/people.js";
+import {
+  disableInstall,
+  enableInstall,
+  recordPluginFailure,
+  upgradeInstall,
+} from "./db/queries/plugins.js";
 import { endUnheardRuns } from "./db/queries/runs.js";
 import { createTask } from "./db/queries/tasks.js";
-import { tasks, workspaces } from "./db/schema.js";
+import { projects, tasks, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { ProjectArchivedError } from "./errors.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
@@ -515,5 +521,128 @@ describe("what an archived project tells (ADR-0193)", () => {
     const closed = restRunSchema.parse(await (await get(bob, `${OLD}/runs/${run.id}`)).json());
     expect(closed.status).toBe("abandoned");
     expect((await restore(alice)).status).toBe(200);
+  });
+});
+
+describe("what an archived project still takes, and what it does not in the moment it is archived (ADR-0193)", () => {
+  const kindsOf = async (key: string) =>
+    restEventsSchema
+      .parse(await (await get(alice, `${projectPath(key)}/events?after=0`)).json())
+      .items.map((event) => event.kind);
+
+  it("keeps what is said of a plugin whose board it holds: the plugin is upgraded, said to fail and disabled as before", async () => {
+    const database = testDatabase.database;
+    const aliceId = (await meOf(alice)).person?.id ?? "";
+    const shelf = await h.project(alice, { key: "shelf", name: "Shelf" });
+    expect((await archive(alice, "shelf")).status).toBe(200);
+    // An install is the workspace's, and its record is kept in the project that is the plugin's
+    // board: what is said of the plugin there is no change of the project. Refused, a new image
+    // could not bring the plugin's records on, a failing job could not be said to fail, and an
+    // administrator could not turn the plugin off.
+    await enableInstall(database, {
+      workspaceId,
+      key: "leave",
+      packageName: "console-plugin-leave",
+      version: "1.0.0",
+      dataVersion: 1,
+      consent: [],
+      boardProjectId: shelf.id,
+      projects: "all",
+      settings: {},
+      name: "Leave",
+      actor: { id: aliceId },
+      now,
+    });
+    await upgradeInstall(database, {
+      workspaceId,
+      key: "leave",
+      version: "1.1.0",
+      dataVersion: 2,
+      now,
+    });
+    await recordPluginFailure(database, {
+      workspaceId,
+      key: "leave",
+      projectId: shelf.id,
+      problem: "the job sweep failed",
+      now,
+    });
+    const disabled = await disableInstall(database, {
+      workspaceId,
+      key: "leave",
+      actor: { id: aliceId },
+      now,
+    });
+    expect(disabled.state).toBe("disabled");
+    expect((await kindsOf("shelf")).filter((kind) => kind.startsWith("plugin."))).toEqual([
+      "plugin.enabled",
+      "plugin.upgraded",
+      "plugin.failed",
+      "plugin.disabled",
+    ]);
+    // What the plugin does on the board is a change of the project, and refused as before.
+    await expect(
+      createTask(database, {
+        scope: { workspaceId, projectId: shelf.id },
+        actor: { id: aliceId, plugin: "leave" },
+        task: { title: "The plugin's" },
+        now,
+      }),
+    ).rejects.toBeInstanceOf(ProjectArchivedError);
+  });
+
+  it("takes no change that was under way when it was archived", async () => {
+    const database = testDatabase.database;
+    const racing = await h.project(alice, { key: "racing", name: "Racing" });
+    const RACING = projectPath("racing");
+    const task = restTaskSchema.parse(
+      await (await send(alice, "POST", `${RACING}/tasks`, { title: "Before" })).json(),
+    );
+    // The archiving holds the project's row and has not ended, as it does between its lock and
+    // its commit.
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    let held = () => {};
+    const holding = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const archiving = drizzleOf(database).transaction(async (tx) => {
+      await tx
+        .select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.id, racing.id))
+        .for("update");
+      await tx.update(projects).set({ archivedAt: now }).where(eq(projects.id, racing.id));
+      held();
+      await ended;
+    });
+    await holding;
+    // A change of what is there already: it writes no row that names the project before it
+    // tells the board, so nothing but the telling itself can make it wait for the archiving.
+    const change = send(alice, "PATCH", `${RACING}/tasks/${task.id}`, { title: "Meanwhile" });
+    await expect
+      .poll(
+        async () =>
+          (
+            await drizzleOf(database).execute<{ waiting: number }>(
+              sql`select count(*)::int as waiting from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+            )
+          ).rows[0]?.waiting,
+        { timeout: 10_000 },
+      )
+      .toBe(1);
+    end();
+    await archiving;
+    const refused = await change;
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toBe("project.archived");
+    const kept = restTaskSchema.parse(
+      await (await get(alice, `${RACING}/tasks/${task.id}`)).json(),
+    );
+    expect(kept.title).toBe("Before");
+    expect(await kindsOf("racing")).not.toContain("task.updated");
   });
 });

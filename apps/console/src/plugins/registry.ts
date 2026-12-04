@@ -127,6 +127,7 @@ import {
 import { listRuns } from "../db/queries/runs.js";
 import { findTeam } from "../db/queries/teams.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
+import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { PluginBoard } from "./board.js";
@@ -1363,6 +1364,11 @@ export class Plugins {
           "plugin.invalid_args",
           `the project ${input.board.project} was not found`,
         );
+      }
+      // A plugin is given no board it could not write on (ADR-0193): the refusal is the one a
+      // write there has, whose words say what brings the project back.
+      if (project.archivedAt !== undefined) {
+        throw new ProjectArchivedError();
       }
       boardProjectId = project.id;
     }
