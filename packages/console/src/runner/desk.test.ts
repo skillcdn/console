@@ -319,7 +319,7 @@ describe("the desk's template", () => {
       "A secret that lasts is kept in the console's secret store, one I cannot afford to lose nowhere else: `console secret <name>` reads one, `--set` keeps one. Never in a file, a message, a task or this desk, which others read.",
     );
     expect(instructions).toContain(
-      "Where a tool signs in as my own account, as `gh` does, I use it, and its sign-in stays where the tool keeps it. A token I make is one for a service, not for each task, and without an end where the service lets me choose, since nobody is here to renew one.",
+      "Where a tool signs in as me, as `gh` does, I use it, and its sign-in stays where the tool keeps it. A token I make is one for a service, not for each task, and without an end where the service lets me choose, since nobody is here to renew one.",
     );
     expect(instructions).not.toContain("the only place a secret is kept");
     expect(instructions).not.toContain("no more reach");
