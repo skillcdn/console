@@ -2113,6 +2113,9 @@ const SKILL_OPTIONS: OptionSpec = {
   cursor: { type: "string" },
 };
 
+/** The search of a kind's folder as the kinds' closing sentence says it, after the command that reads the pack (ADR-0197). */
+const SEARCH_OF_A_KIND = `--search "<words>" --path <the kind's folder> --limit 5`;
+
 /** The line `console skills` ends with: where the plugins' own skills are. */
 const PLUGIN_SKILLS_LINE =
   "The plugins of this console have skills of their own: console plugins lists the plugins, console plugin <key> skills the skills of one.";
@@ -2293,6 +2296,10 @@ async function readSkills(
     // names are asked where this read was: without --project a desk reads the organization's
     // pack, which may be another than the one these kinds are of.
     const where = again.length === 0 ? "" : commandLine("", again);
+    // The search the kinds end with is said as the line to type (ADR-0197): the words, the
+    // kind's folder as --path and a few results. Named as a flag alone, the search left its
+    // reader to find how a folder is given, and a folder typed after the words is one of them.
+    const search = `${extras.command} ${SEARCH_OF_A_KIND}`;
     const told = await readThrough(
       reads,
       io,
@@ -2305,10 +2312,13 @@ async function readSkills(
           where === undefined
             ? {
                 ...toolWords,
-                search: `${extras.command} --search, asked with ${flagNamesOf(again)} as this read was and quoted for your shell,`,
+                search: `${search}, asked with ${flagNamesOf(again)} as this read was and quoted for your shell,`,
                 load: `${skillCommand}, asked so too,`,
               }
-            : reads.packWords(`${extras.command}${where}`, `${skillCommand}${where}`),
+            : {
+                ...reads.packWords(`${extras.command}${where}`, `${skillCommand}${where}`),
+                search: `${search}${where}`,
+              },
       },
     );
     say(session.json ? JSON.parse(told.text) : undefined, () => told.text);

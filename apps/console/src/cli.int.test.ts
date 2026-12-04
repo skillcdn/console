@@ -1235,10 +1235,10 @@ describe("the command line", () => {
     };
     // A file is named by the line that reads it (SkillCDN 0.6.4), which each command makes of
     // its own words; a skill a search found is loaded by the default line, in these words.
-    const command = async (read: PackRead): Promise<string> =>
+    const command = async (read: PackRead, said: ToolWords = words): Promise<string> =>
       (
         await readPack(direct, read, {
-          words,
+          words: said,
           readFile: (path) => shellLine(["console", "skill", "--file", path]) ?? "",
         })
       ).text;
@@ -1313,11 +1313,22 @@ describe("the command line", () => {
           ["skills", "--search", "nothing-of-the-kind"],
           { read: "find", words: "nothing-of-the-kind" },
         ],
-        [["skills", "--kinds"], { read: "kinds" }],
       ];
       for (const [line, read] of typed) {
         expect(await through(line), line.join(" ")).toBe(`${await command(read)}\n`);
       }
+      // The kinds are that command's too, lines, bound and sentence. What the console says in
+      // them is how its search is called, which is the line to type (ADR-0197): the words, the
+      // kind's folder as --path, and a few results.
+      expect(await through(["skills", "--kinds"])).toBe(
+        `${await command(
+          { read: "kinds" },
+          {
+            ...words,
+            search: `console skills --search "<words>" --path <the kind's folder> --limit 5`,
+          },
+        )}\n`,
+      );
       // A search of two words is a search of both: the second was once read as a folder, and
       // one word searched in a folder nobody named found nothing.
       const both = await through(["skills", "--search", "review", "guide"]);
