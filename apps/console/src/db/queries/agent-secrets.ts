@@ -163,6 +163,38 @@ export async function setSecret(
   });
 }
 
+/**
+ * What a supervisor's seeding does (ADR-0087): `setSecret` as seeded, and whether the account
+ * kept a secret of that name already, read under the lock the write holds. The account is told
+ * of a secret put in and of a value changed in words of their own (ADR-0196), and two seedings
+ * at once are told one after the other, the second as a change.
+ */
+export async function seedSecret(
+  database: Database,
+  secrets: Secrets,
+  input: {
+    readonly accountId: string;
+    readonly name: string;
+    readonly value: string;
+    /** The day the value ends on, or null for none. */
+    readonly expiresOn: string | null;
+    readonly actor: Actor;
+    readonly limit: number;
+    readonly now: Date;
+  },
+): Promise<{ readonly secret: SecretRecord; readonly replaced: boolean }> {
+  return drizzleOf(database).transaction(async (tx) => {
+    await lockStore(tx, input.accountId);
+    const [there] = await tx
+      .select({ name: agentSecrets.name })
+      .from(agentSecrets)
+      .where(and(eq(agentSecrets.personId, input.accountId), eq(agentSecrets.name, input.name)))
+      .limit(1);
+    const secret = await keepSecret(tx, secrets, { ...input, seeded: true });
+    return { secret, replaced: there !== undefined };
+  });
+}
+
 /** The account's row, so that two secrets set at once cannot both be the last one allowed. */
 export async function lockStore(tx: Transaction, accountId: string): Promise<void> {
   await tx.select({ id: people.id }).from(people).where(eq(people.id, accountId)).for("update");

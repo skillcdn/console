@@ -443,6 +443,28 @@ function known(person: PersonRecord): string {
 }
 
 /**
+ * What the wake of a secret a supervisor seeded says (ADR-0196): who put it in, said as a
+ * supervisor of the account's, since nobody else seeds; under which name; whether it is one put
+ * in or the value of one the account kept that changed; the day the value ends on where one was
+ * said; and the command that reads it. Never the value. It is the like of an offer's wake: said
+ * here, when the store changes, and in no session's first words or desk (ADR-0174). Every word
+ * of it is the console's, a name and a login being held to their shapes, so it has no parts.
+ */
+export function secretSeedWake(secret: SecretRecord, by: PersonRecord, replaced: boolean): string {
+  const who = `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
+  const ends = secret.expiresOn === undefined ? "" : `; its value ends on ${secret.expiresOn}`;
+  return replaced
+    ? `${who} changed the value of your secret ${secret.name}${ends}. Read it again where you use it: console secret ${secret.name}`
+    : `${who} put a secret in your store, under the name ${secret.name}${ends}. Read it where you need it: console secret ${secret.name}`;
+}
+
+/** What the wake of a secret a supervisor took out says (ADR-0196): who, and the name. It asks nothing. */
+export function secretRemovedWake(name: string, by: PersonRecord): string {
+  const who = `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
+  return `${who} took your secret ${name} out of your store. console secret ${name} answers none from now on.`;
+}
+
+/**
  * What the wake of an offer says (ADR-0169): who offers, under which name, that it is the
  * account's to take or to leave and what it takes one for, and the commands that take it and
  * leave it. It is said here, when an offer is made, and in no session's first words or desk

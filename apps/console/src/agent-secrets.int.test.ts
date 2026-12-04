@@ -16,10 +16,10 @@ import {
   restMeSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { agentSecrets } from "./db/schema.js";
+import { agentSecrets, agentSignals } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
@@ -377,5 +377,117 @@ describe("an agent account's secret store (ADR-0087)", () => {
     expect(
       (await send({ cookie: bob }, "PUT", theirs("env.elsewhere"), { value: env })).status,
     ).toBe(403);
+  });
+
+  it("tells the account of a secret a supervisor put in, changed or took out, by a wake of the console's own: who, the name and the day, never the value (ADR-0196)", async () => {
+    const signalsOf = (accountId: string) =>
+      drizzleOf(testDatabase.database)
+        .select({
+          source: agentSignals.source,
+          kind: agentSignals.kind,
+          key: agentSignals.key,
+          text: agentSignals.text,
+          byId: agentSignals.byId,
+        })
+        .from(agentSignals)
+        .where(eq(agentSignals.personId, accountId))
+        .orderBy(asc(agentSignals.number));
+    const told = async () => (await signalsOf(miraId)).length;
+    const last = async () => (await signalsOf(miraId)).at(-1);
+    const first = ["first", "value", "nobody", "is", "told"].join("-");
+    const second = ["second", "value", "nobody", "is", "told"].join("-");
+
+    // Its manager puts one in, with the day the value ends on: one wake, of the console's own.
+    const before = await told();
+    const put = await send(fromPages(bob), "PUT", theirs("api.key"), {
+      value: first,
+      expiresOn: "2027-03-31",
+    });
+    expect(put.status).toBe(200);
+    expect(await told()).toBe(before + 1);
+    expect(await last()).toEqual({
+      source: "console",
+      kind: "wake",
+      key: "secret-seed:api.key",
+      byId: null,
+      text: "@bob, a supervisor of yours, put a secret in your store, under the name api.key; its value ends on 2027-03-31. Read it where you need it: console secret api.key",
+    });
+
+    // The value of one that is there is changed, through an agent of the administrator's own:
+    // told as a change, by the person, and with no day where none was said.
+    const made = await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" });
+    const alicesAgent = restTokenCreatedSchema.parse(await made.json()).secret;
+    const changed = await send(bearer(alicesAgent), "PUT", theirs("api.key"), { value: second });
+    expect(changed.status).toBe(200);
+    expect(await told()).toBe(before + 2);
+    expect(await last()).toMatchObject({
+      source: "console",
+      kind: "wake",
+      key: "secret-seed:api.key",
+      byId: null,
+      text: "@Alice, a supervisor of yours, changed the value of your secret api.key. Read it again where you use it: console secret api.key",
+    });
+    // What the account reads is the value last set; what it was told names neither.
+    expect(
+      restAgentSecretValueSchema.parse(await (await get(bearer(command), own("api.key"))).json())
+        .value,
+    ).toBe(second);
+
+    // An agent account that administers seeds as an administrator does (ADR-0180), and is named
+    // as the account it is. Its own store is no supervisor's, its own neither.
+    const juno = await h.signIn("acme-juno");
+    const junoId =
+      restMeSchema.parse(await (await get({ cookie: juno }, REST_ROUTES.me)).json()).person?.id ??
+      "";
+    expect(
+      (await send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${junoId}`, { role: "admin" }))
+        .status,
+    ).toBe(200);
+    try {
+      const byJuno = await send(fromPages(juno), "PUT", theirs("api.other"), { value: first });
+      expect(byJuno.status).toBe(200);
+      expect((await last())?.text).toBe(
+        "The agent account @juno, a supervisor of yours, put a secret in your store, under the name api.other. Read it where you need it: console secret api.other",
+      );
+      const junoTold = (await signalsOf(junoId)).length;
+      const itself = await send(fromPages(juno), "PUT", agentPath("juno", "secrets", "x"), {
+        value: first,
+      });
+      expect(itself.status).toBe(403);
+      expect((await signalsOf(junoId)).length).toBe(junoTold);
+    } finally {
+      await send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${junoId}`, { role: "member" });
+    }
+
+    // Whoever supervises the account not is refused and tells it nothing; what the account sets
+    // and removes itself is told to nobody.
+    const quiet = await told();
+    const gus = await h.signIn("gus");
+    expect((await send(fromPages(gus), "PUT", theirs("api.key"), { value: first })).status).toBe(
+      403,
+    );
+    expect((await send(fromPages(gus), "DELETE", theirs("api.key"))).status).toBe(403);
+    expect((await send(bearer(command), "PUT", own("its.own"), { value: first })).status).toBe(200);
+    expect((await send(bearer(command), "DELETE", own("its.own"))).status).toBe(204);
+    expect(await told()).toBe(quiet);
+
+    // One taken out by a supervisor is told, once; one that was not there tells nobody.
+    expect((await send(fromPages(bob), "DELETE", theirs("api.key"))).status).toBe(204);
+    expect(await told()).toBe(quiet + 1);
+    expect(await last()).toEqual({
+      source: "console",
+      kind: "wake",
+      key: "secret-removed:api.key",
+      byId: null,
+      text: "@bob, a supervisor of yours, took your secret api.key out of your store. console secret api.key answers none from now on.",
+    });
+    expect((await send(fromPages(bob), "DELETE", theirs("api.key"))).status).toBe(404);
+    expect(await told()).toBe(quiet + 1);
+
+    // Nothing the account was ever sent holds a value.
+    const everything = JSON.stringify(await signalsOf(miraId));
+    for (const value of [first, second, "first-password", "not-a-real-key"]) {
+      expect(everything).not.toContain(value);
+    }
   });
 });

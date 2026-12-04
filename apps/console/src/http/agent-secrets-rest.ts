@@ -42,6 +42,8 @@ import {
   readsWakesInParts,
   type SecretOfferRecord,
   secretOfferWake,
+  secretRemovedWake,
+  secretSeedWake,
   takeSecretOffer,
 } from "../db/queries/agent-secret-offers.js";
 import {
@@ -51,6 +53,7 @@ import {
   removeSecret,
   SecretError,
   type SecretRecord,
+  seedSecret,
   setSecret,
 } from "../db/queries/agent-secrets.js";
 import { findAgent } from "../db/queries/agents.js";
@@ -278,6 +281,36 @@ export function registerAgentSecretsRest(
       return noSuchAgent(c);
     }
     return { caller, agent: found.person, supervised: found.supervised, secrets };
+  };
+
+  /**
+   * Tells an account of what a supervisor did to its store (ADR-0196): a wake of the console's
+   * own, at once, as an offer's is. The store is changed whether the wake is sent or not, and
+   * the account's listing and its record have the change either way.
+   */
+  const tellOfStore = async (
+    c: Context<AppEnv>,
+    agent: PersonRecord,
+    told: { readonly key: string; readonly text: string; readonly secret: string },
+    now: Date,
+  ): Promise<void> => {
+    try {
+      await sendSignal(database, {
+        account: agent,
+        kind: "wake",
+        by: undefined,
+        source: "console",
+        key: told.key,
+        text: told.text,
+        set: undefined,
+        now,
+      });
+    } catch (error) {
+      logger.error(
+        { err: error, agent: agent.id, secret: told.secret, requestId: c.get("requestId") },
+        "the wake of a secret a supervisor changed was not sent",
+      );
+    }
   };
 
   const noSuchOffer = (c: Context<AppEnv>): Response =>
@@ -624,30 +657,42 @@ export function registerAgentSecretsRest(
     if (input instanceof Response) {
       return input;
     }
+    const now = clock.now();
+    let seeded: { readonly secret: SecretRecord; readonly replaced: boolean };
     try {
-      const secret = await setSecret(database, found.secrets, {
+      seeded = await seedSecret(database, found.secrets, {
         accountId: found.agent.id,
         name,
         value: input.value,
         expiresOn: input.expiresOn,
         actor: actorOf(found.caller),
-        seeded: true,
         limit: MAX_AGENT_SECRETS,
-        now: clock.now(),
+        now,
       });
-      logger.info(
-        {
-          person: found.caller.person.id,
-          agent: found.agent.id,
-          secret: name,
-          requestId: c.get("requestId"),
-        },
-        "a secret was seeded by a supervisor",
-      );
-      return c.json(restSecret(secret));
     } catch (error) {
       return failure(c, error);
     }
+    logger.info(
+      {
+        person: found.caller.person.id,
+        agent: found.agent.id,
+        secret: name,
+        requestId: c.get("requestId"),
+      },
+      "a secret was seeded by a supervisor",
+    );
+    // The account is told at once (ADR-0196): who, the name and the day, never the value.
+    await tellOfStore(
+      c,
+      found.agent,
+      {
+        key: `secret-seed:${name}`,
+        text: secretSeedWake(seeded.secret, found.caller.person, seeded.replaced),
+        secret: name,
+      },
+      now,
+    );
+    return c.json(restSecret(seeded.secret));
   });
 
   app.delete(`${THEIRS}/:name`, async (c) => {
@@ -659,18 +704,31 @@ export function registerAgentSecretsRest(
     if (name === undefined) {
       return noSuchSecret(c);
     }
+    const now = clock.now();
     try {
       await removeSecret(database, {
         accountId: found.agent.id,
         name,
         actor: actorOf(found.caller),
         seeded: true,
-        now: clock.now(),
+        now,
       });
-      return c.body(null, 204);
     } catch (error) {
       return failure(c, error);
     }
+    // A secret taken out is told too (ADR-0196), so that the account that finds none where it
+    // kept one knows whose decision it was. One that was not there tells nobody.
+    await tellOfStore(
+      c,
+      found.agent,
+      {
+        key: `secret-removed:${name}`,
+        text: secretRemovedWake(name, found.caller.person),
+        secret: name,
+      },
+      now,
+    );
+    return c.body(null, 204);
   });
 
   app.get(`${REST_ROUTES.agents}/:handle/secret-accesses`, async (c) => {
