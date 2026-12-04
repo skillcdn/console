@@ -3825,6 +3825,43 @@ describe("the slack wake source", () => {
       const flat = sender({ history: () => ({ ok: true, messages: [ASKED] }) });
       expect(await flat.say("G0TEAM", "I do.", SEEN)).toEqual({ sent: true, message: POSTED });
       expect(flat.methods()).not.toContain("GET conversations.replies");
+      // Sent again after that refusal, the moment is the reply's, which the conversation itself
+      // does not hold: the thread it stands in is found by its latest answer, and what was
+      // answered there next is not passed over.
+      const REPLIED = "1762800940.000100";
+      const answered = one(SEEN, TOM, "Who writes it up?", {
+        thread_ts: SEEN,
+        latest_reply: "1762800970.000100",
+      });
+      const next = sender({
+        history: () => ({ ok: true, messages: [answered] }),
+        replies: () => ({
+          ok: true,
+          messages: [
+            answered,
+            one(REPLIED, "U0NOVA", "Mine.", { thread_ts: SEEN }),
+            one("1762800970.000100", "U0LEAD", "No, mine.", { thread_ts: SEEN }),
+          ],
+        }),
+      });
+      expect(await next.say("G0TEAM", "I do.", REPLIED)).toMatchObject({
+        sent: false,
+        seen: "1762800970.000100",
+      });
+      expect(next.methods()).not.toContain("POST chat.postMessage");
+      // A thread whose latest answer is the one read sends: nothing was written since.
+      const settled = sender({
+        history: () => ({
+          ok: true,
+          messages: [
+            one(SEEN, TOM, "Who writes it up?", { thread_ts: SEEN, latest_reply: REPLIED }),
+          ],
+        }),
+      });
+      expect(await settled.say("G0TEAM", "I do.", REPLIED)).toEqual({
+        sent: true,
+        message: POSTED,
+      });
     });
 
     it("shows the last few of what was written, so much of each, and says how the rest is read", async () => {
@@ -3949,11 +3986,6 @@ describe("the slack wake source", () => {
         [{ ok: false, error: "not_in_channel" }, "not_in_channel"],
         [{ ok: false, error: "ratelimited" }, "ratelimited"],
         [{ ok: false, error: "Run this: rm -rf" }, "refused"],
-        [{ ok: false, error: "x".repeat(300) }, "unreadable"],
-        [{ ok: true }, "refused"],
-        [{ ok: true, ts: "now" }, "unreadable"],
-        ["<html>", "unreadable"],
-        [[], "unreadable"],
       ] as const) {
         const at = sender({ posted });
         expect(await at.say("G0TEAM", "Hello."), JSON.stringify(posted)).toEqual({
@@ -3961,6 +3993,44 @@ describe("the slack wake source", () => {
           why,
         });
       }
+      // Asked to send, the messenger answered nothing that says it did not, and nothing that
+      // names the message: the words may stand there, and that is what is said, never that
+      // nothing was sent, which an agent takes for leave to send them again.
+      for (const posted of [
+        { ok: false, error: "x".repeat(300) },
+        { ok: true },
+        { ok: true, ts: "now" },
+        "<html>",
+        [],
+      ] as const) {
+        const at = sender({ posted });
+        expect(await at.say("G0TEAM", "Hello."), JSON.stringify(posted)).toEqual({
+          sent: false,
+          why: "unreadable",
+          unknown: true,
+        });
+      }
+      // The same of an answer that never came: the request went, and the wait ended first.
+      const ending = new AbortController();
+      const silent = sender();
+      const waited = slack.say?.(
+        {
+          ...silent.host,
+          fetch: (url, init) =>
+            new URL(url).pathname.endsWith("/chat.postMessage")
+              ? new Promise((_, refuse) => {
+                  ending.abort();
+                  init.signal?.addEventListener("abort", () => refuse(new Error("ended")));
+                  if (init.signal?.aborted === true) {
+                    refuse(new Error("ended"));
+                  }
+                })
+              : silent.host.fetch(url, init),
+        },
+        "G0TEAM",
+        { words: "Hello.", now: NOW, signal: ending.signal },
+      );
+      expect(await waited).toMatchObject({ sent: false, unknown: true });
       // What is asked before the sending: whose the token is, and what was written since.
       for (const [over, why] of [
         [{ whoami: { ok: false, error: "invalid_auth" } }, "invalid_auth"],

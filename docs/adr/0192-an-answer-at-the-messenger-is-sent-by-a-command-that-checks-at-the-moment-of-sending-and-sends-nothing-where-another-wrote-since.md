@@ -1,6 +1,6 @@
 # ADR-0192: An answer at the messenger is sent by a command that checks at the moment of sending, and sends nothing where another wrote since
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0200](0200-a-sending-the-messenger-did-not-answer-is-said-as-not-known-and-a-check-reads-the-threads-answered-since.md) in two things: a sending the messenger gave no answer to is said as not known, never as not sent, and a check of a conversation reads the replies under its threads answered since (point 2)
 - Date: 2026-12-04
 - Amends [ADR-0163](0163-a-wake-from-the-messenger-is-carried-in-parts-with-what-was-said-before-it-and-an-agent-account-judges-whether-to-answer-where-several-were-woken.md), points 9 and 10: the line at a wake's end names the command that sends, and reading what was said since is that command's own step, no longer one the agent takes before it sends. Rests on [ADR-0191](0191-a-wake-at-the-messenger-follows-the-messengers-own-rules-of-notification-whoever-wrote-and-the-source-keeps-the-threads-an-account-follows.md), by which one message wakes every agent account that is notified of it.
 

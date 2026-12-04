@@ -363,7 +363,9 @@ export type WakeRead =
  * and the sending, where they did; that nothing was sent because others wrote there since the
  * message the account read last, with what they wrote, as parts to print, and the moment to
  * send again after; or why nothing was sent, in a short name: `no_token`, `not_a_conversation`,
- * `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word.
+ * `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word. `unknown`
+ * says that the messenger was asked to send and gave no answer that can be read: the words may
+ * stand there all the same, and whoever sends again without looking sends them twice.
  */
 export type WakeSaid =
   | {
@@ -372,7 +374,7 @@ export type WakeSaid =
       readonly crossed?: readonly WakePart[] | undefined;
     }
   | { readonly sent: false; readonly since: readonly WakePart[]; readonly seen: string }
-  | { readonly sent: false; readonly why: string };
+  | { readonly sent: false; readonly why: string; readonly unknown?: true | undefined };
 
 /** An account at a source's messenger, as a message names whoever wrote it: by the messenger's ids for the workspace and the account. */
 export interface WakeAccount {

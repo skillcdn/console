@@ -6734,6 +6734,12 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     );
     return EXIT.failed;
   }
+  if (said.unknown === true) {
+    // Asked to send, the messenger gave no answer to read: sending again unseen sends twice.
+    throw failed(
+      `It is not known whether it was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and your words may stand there. Read what stands there before you send again:\nconsole agent messages ${key}${seen === undefined ? "" : ` --after ${seen}`}`,
+    );
+  }
   throw failed(
     said.why === "no_token"
       ? `Nothing was sent: this account keeps no secret the ${named[1]} wake source sends with (no_token). The skill running-an-agent says which to keep.`

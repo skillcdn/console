@@ -89,6 +89,8 @@ const MAX_BEFORE_ANEW = 5;
 const MAX_NAMED = 5;
 /** How many messages a wake reads of a conversation, and of a thread: a page of so many, so many pages. */
 const READ_MESSAGES = 50;
+/** How many threads of a conversation, answered since a moment, are read before an answer is sent there: the latest. */
+const READ_ANSWERED = 3;
 const READ_THREAD_PAGE = 200;
 const READ_THREAD_PAGES = 5;
 /** How long all that one wake reads is waited for, however many requests it takes, before the wake goes without. */
@@ -206,6 +208,8 @@ const heardSchema = z.object({
   files: z.optional(z.unknown()),
   ts: stamp,
   thread_ts: z.optional(stamp),
+  /** On a message that began a thread, as a conversation's own messages are read: the moment of the latest answer under it. */
+  latest_reply: z.optional(stamp),
   team: z.optional(z.unknown()),
   user_team: z.optional(z.unknown()),
 });
@@ -2130,9 +2134,13 @@ async function callOf(
 /**
  * What others wrote in a place after a moment, and before another where one is given (ADR-0192):
  * in a thread, its replies; in a conversation, what was written in the conversation itself,
- * its latest fifty read, and the replies under the message of that moment where it began a
- * thread, which is where an answer to it may stand too. Others are everyone but the member
- * the token is of. With them, the moment of the latest message read there, whoever wrote it.
+ * its latest fifty read, and the replies under those of them that were answered since: the
+ * message of that moment where it began a thread, which is where an answer to it may stand
+ * too, and the ones whose latest answer is after the moment, the latest few. The moment to
+ * send again after may be a reply's, which the conversation itself does not hold, so a check
+ * that read the message of the moment alone would pass over what was answered next. Others are
+ * everyone but the member the token is of. With them, the moment of the latest message read
+ * there, whoever wrote it.
  */
 async function sinceOf(
   host: Pick<WakeHost, "fetch">,
@@ -2154,17 +2162,24 @@ async function sinceOf(
     return read;
   }
   const messages = [...read.messages];
-  // The message last read began a thread: what was answered under it is read too.
-  const under =
-    place.thread === undefined &&
-    read.messages.some((message) => message.ts === after && message.thread_ts === after)
-      ? await threadOf(host, token, place.channel, after, { after }, until)
-      : undefined;
-  if (under !== undefined) {
+  // The threads of the conversation answered since: what was written under them is read too.
+  const answered =
+    place.thread === undefined
+      ? read.messages
+          .filter(
+            (message) =>
+              message.thread_ts === message.ts &&
+              (message.ts === after ||
+                (message.latest_reply !== undefined && before(after, message.latest_reply))),
+          )
+          .slice(-READ_ANSWERED)
+      : [];
+  for (const began of answered) {
+    const under = await threadOf(host, token, place.channel, began.ts, { after }, until);
     if (!under.ok) {
       return under;
     }
-    messages.push(...under.messages.filter((message) => message.ts !== after));
+    messages.push(...under.messages.filter((message) => message.ts !== began.ts));
   }
   const written = inOrder(messages).filter(
     (message) => before(after, message.ts) && (upTo === undefined || before(message.ts, upTo)),
@@ -2301,12 +2316,20 @@ async function sayOf(
     },
     until,
   );
+  // The messenger was asked to send. Where it says that it did not, nothing was sent; where no
+  // answer came, or none that names the message, the words may stand there all the same.
   if (!posted.ok) {
-    return { sent: false, why: posted.why };
+    return { sent: false, why: posted.why, unknown: true };
   }
   const answer = postedSchema.safeParse(posted.answer);
-  if (!answer.success || !answer.data.ok || answer.data.ts === undefined) {
-    return { sent: false, why: answer.success ? whyOf(answer.data.error) : "unreadable" };
+  if (!answer.success) {
+    return { sent: false, why: "unreadable", unknown: true };
+  }
+  if (!answer.data.ok) {
+    return { sent: false, why: whyOf(answer.data.error) };
+  }
+  if (answer.data.ts === undefined) {
+    return { sent: false, why: "unreadable", unknown: true };
   }
   const message = answer.data.ts;
   if (seen === undefined || own === undefined) {

@@ -5488,6 +5488,27 @@ describe("configuring, as the person", () => {
       "Nothing was sent: the messenger answered the slack wake source with not_in_channel.",
     );
     expect(refused.out()).toBe("");
+    // Asked to send, the messenger answered nothing that can be read: the words may stand
+    // there, so the command never says that nothing was sent, and names the read that says.
+    const mute = fakeConsole({
+      [SECRET]: { body: { ...kept, value: TOKEN } },
+      [WHOAMI]: { body: { ok: true, user_id: "U0MIRA" } },
+      [HISTORY]: { body: { ok: true, has_more: false, messages: [] } },
+      [POST]: { body: "<html>a gateway's page</html>" },
+    });
+    const unsure = harness({
+      fetch: mute.fetch,
+      env: SIGNED_IN,
+      now: () => NOW,
+      readStdin: async () => "Hello.",
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600)], unsure.io)).toBe(
+      EXIT.failed,
+    );
+    expect(unsure.err()).toContain(
+      `It is not known whether it was sent: the messenger gave the slack wake source no answer to read (unreadable), and your words may stand there. Read what stands there before you send again:\nconsole agent messages slack:G0TEAM --after ${at(600)}`,
+    );
+    expect(unsure.err()).not.toContain("Nothing was sent");
     // The command is in the help of its family.
     const help = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["help", "agent", "say"], help.io)).toBe(EXIT.ok);
