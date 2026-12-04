@@ -466,6 +466,8 @@ interface OpenSession {
     readonly signals: readonly RestSignal[];
     /** Whether it carried what an update asks of the account (ADR-0187): told once the product took it. */
     readonly asks?: boolean;
+    /** Whether it carried word that a usage limit stopped the agent (ADR-0150): the turn after the product took it is the try's own. */
+    readonly returns?: boolean;
   }[];
   /**
    * Whether the product took a message of this session, or completed a turn of it. One that
@@ -747,13 +749,20 @@ export function createRunner(options: RunnerOptions): Runner {
   let waits: { tries: number; until: number } | undefined;
   /**
    * The product's usage limit stopped the agent (ADR-0150): since when, until when where the
-   * product said, and whether the agent was handed word of it since the product last refused.
-   * `tried` is the supervisor's signals that were tried ahead of the reset and refused, by
-   * number: each is tried so once, and waits with the rest from then on. It stands until the
-   * agent answers again.
+   * product said, and whether the agent was handed word of it since the product last refused,
+   * and whether the product said that it took the message with that word: a turn that
+   * completes before it did is none the try began. `tried` is the supervisor's signals that
+   * were tried ahead of the reset and refused, by number: each is tried so once, and waits
+   * with the rest from then on. It stands until the agent answers again.
    */
   let limited:
-    | { since: number; until: number | undefined; handed: boolean; readonly tried: Set<number> }
+    | {
+        since: number;
+        until: number | undefined;
+        handed: boolean;
+        taken: boolean;
+        readonly tried: Set<number>;
+      }
     | undefined;
   /** What the agent was told of each window of its product's allowance: the mark it had reached, and when that window resets. */
   let usageTold = new Map<string, ToldOfUsage>();
@@ -1802,6 +1811,7 @@ export function createRunner(options: RunnerOptions): Runner {
     if (returned !== undefined) {
       // Handed over, and not yet read: the agent stands as stopped until it answers.
       returned.handed = true;
+      returned.taken = false;
       target.returning = true;
       record(
         target,
@@ -1856,6 +1866,7 @@ export function createRunner(options: RunnerOptions): Runner {
       write,
       signals: batch,
       ...(asks === undefined ? {} : { asks: true }),
+      ...(returned === undefined ? {} : { returns: true }),
     });
     target.turn = true;
     // Everything handed over since the agent was last done: what a product that took nothing is sent again.
@@ -1920,6 +1931,9 @@ export function createRunner(options: RunnerOptions): Runner {
       if (message.asks === true) {
         await updateTold(target);
       }
+      if (message.returns === true && limited !== undefined) {
+        limited.taken = true;
+      }
     }
   };
 
@@ -1932,16 +1946,23 @@ export function createRunner(options: RunnerOptions): Runner {
     target.taken = [];
     const counted: RestSignal[] = [];
     let asked = false;
+    let returns = false;
     for (const message of target.handed.splice(0)) {
       if (!message.written) {
         message.write();
       }
       counted.push(...message.signals);
       asked ||= message.asks === true;
+      returns ||= message.returns === true;
     }
     await count(counted);
     if (asked) {
       await updateTold(target);
+    }
+    // Taken with the rest, for the turn after this one: whoever asks whether this turn was
+    // the try's own asks before.
+    if (returns && limited !== undefined) {
+      limited.taken = true;
     }
   };
 
@@ -2327,6 +2348,7 @@ export function createRunner(options: RunnerOptions): Runner {
       since: before?.since ?? now,
       until: known,
       handed: false,
+      taken: false,
       // What a supervisor said and the limit kept from being read was tried, and refused with
       // the limit itself: it waits for the reset as what was tried ahead of it does.
       tried: new Set([
@@ -2538,6 +2560,10 @@ export function createRunner(options: RunnerOptions): Runner {
         return;
       }
       case "turn_completed": {
+        // Whether the turn is one the runner's try after a usage limit began: the product said
+        // that it took the message with the word that the agent is back. Read before what the
+        // product did not say it took is taken with the rest.
+        const tried = limited === undefined || (limited.handed && limited.taken);
         // The agent is done with everything it was sent: what a product did not say it took is taken.
         await settle(target);
         // The record says where a turn ends, so that whoever reads it live knows the agent is done.
@@ -2554,8 +2580,10 @@ export function createRunner(options: RunnerOptions): Runner {
         // what a sub-agent left in the background, which the limit refuses in turn. The limit
         // stands, with what is kept for the agent's return and the moment the runner waits
         // for, until the runner's own try: the account is not said to be running, nor shown
-        // as at work, while its product takes no request.
-        if (limited !== undefined && !limited.handed) {
+        // as at work, while its product takes no request. A turn that ends after the try was
+        // handed over and before the product said that it took it is such a turn too: one
+        // under way when a supervisor's word was tried ahead of the reset, say.
+        if (!tried) {
           return;
         }
         // The agent is done with all it was handed: nothing of it is owed a second saying.
@@ -2685,6 +2713,7 @@ export function createRunner(options: RunnerOptions): Runner {
         // after the cool-down where that moment is past, longer each time it ends so.
         if (limited?.handed === true) {
           limited.handed = false;
+          limited.taken = false;
           if (waits === undefined || options.now() >= waits.until) {
             waits = cooled(waits);
           }
@@ -3531,7 +3560,13 @@ export function createRunner(options: RunnerOptions): Runner {
           kept.limited.until !== undefined && kept.limited.until - now <= MAX_LIMIT_MS
             ? kept.limited.until
             : undefined;
-        limited = { since: kept.limited.since, until: known, handed: false, tried: new Set() };
+        limited = {
+          since: kept.limited.since,
+          until: known,
+          handed: false,
+          taken: false,
+          tried: new Set(),
+        };
         waits = {
           tries: 1,
           until: known === undefined ? now + timing.coolDownMs : known + timing.resetMarginMs,

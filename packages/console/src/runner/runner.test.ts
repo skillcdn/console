@@ -1471,6 +1471,43 @@ describe("the runner", () => {
     expect(saved.at(-1)?.limited).toBeUndefined();
   });
 
+  it("keeps a usage limit where a turn ends that the product began before it took a supervisor's word tried ahead of the reset", async () => {
+    const { console, product, saved } = setup();
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const resets = Date.now() + 2000;
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "event", kind: "assistant", text: "On it." },
+      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
+    );
+    await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
+    // A supervisor's word is tried at once, with the word that the limit stopped the agent.
+    console.signal({ text: "Are you there?" });
+    await until("the supervisor's word", () => session.sent.length === 2);
+    // A turn the product began by itself ends before the product came to that message: it
+    // says nothing of the allowance, as before the try, and the limit stands. Taken for the
+    // try's own turn, it had the account shown as at work and everything kept handed to a
+    // product that refuses.
+    session.emit({ type: "turn_started" }, { type: "turn_completed" });
+    await until(
+      "the turn's end",
+      () => console.events().filter(([, , said]) => said === "The turn completed.").length === 1,
+    );
+    await sleep(60);
+    expect(console.beats.at(-1)).toMatchObject({ state: "failed", reason: "usage_limit" });
+    expect(console.beats.some((beat) => beat.reason === "completed")).toBe(false);
+    expect(saved.at(-1)?.limited).toBeDefined();
+    expect(session.sent).toHaveLength(2);
+    // The product takes the message, and the turn it began completes: the limit is over.
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    await until("the state", () => console.beats.at(-1)?.state === "running");
+    expect(console.beats.at(-1)).toMatchObject({ state: "running", reason: "completed" });
+    expect(saved.at(-1)?.limited).toBeUndefined();
+  });
+
   it("tries a supervisor's word alone under a usage limit, keeps the rest undelivered, and starts at once for a restart", async () => {
     const { console, product, saved } = setup();
     console.signal({ text: "Begin." });
