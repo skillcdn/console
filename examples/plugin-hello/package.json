@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@skillcdn/console": "workspace:*",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
