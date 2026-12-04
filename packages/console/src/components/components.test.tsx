@@ -39,6 +39,7 @@ import {
   AgentSessionList,
   AgentStateBadge,
   AgentUsage,
+  afterRecorded,
   afterTold,
   atWorkOf,
   ChatPane,
@@ -4299,6 +4300,23 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(korean).toContain(">추가</button>");
   });
 
+  it("keeps what was typed of an account held elsewhere until the console took it", async () => {
+    // Whoever records says whether the console took it, as whoever tells does: a refusal, one
+    // account too many say, or a request that failed leaves both fields as they were typed.
+    for (const refused of [Promise.resolve(false), Promise.reject(new Error("refused"))]) {
+      const taken = await takenBy(refused);
+      expect(afterRecorded("github", "github", taken)).toBe("github");
+      expect(afterRecorded("acme-mira", "acme-mira", taken)).toBe("acme-mira");
+    }
+    // Taken, a field holds nothing of what was sent, whatever stood round it.
+    expect(afterRecorded(" acme-mira ", "acme-mira", await takenBy(Promise.resolve(true)))).toBe(
+      "",
+    );
+    expect(afterRecorded("github", "github", await takenBy(undefined))).toBe("");
+    // What was typed while the console was asked is another account's, and stays.
+    expect(afterRecorded("gitlab", "github", true)).toBe("gitlab");
+  });
+
   it("lists its secrets by name, with the way to seed one, and never a value", () => {
     const seen = renderToStaticMarkup(
       <AgentSecretList
@@ -4385,6 +4403,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(more).toContain(
       '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Earlier</button>',
+    );
+    expect(more).not.toContain("could not be read");
+    // A read of the lines before that failed is said, and the way to read them stays: a
+    // failure is not the end of the record.
+    const unread = renderToStaticMarkup(
+      <AgentSecretAccessList accesses={lines} more failed onMore={() => undefined} />,
+    );
+    expect(unread).toContain(
+      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Earlier</button><p class="sc-field-hint" role="alert">The record could not be read.</p>',
     );
     expect(renderToStaticMarkup(<AgentSecretAccessList accesses={[]} />)).toContain(
       "Nothing was done to its secrets yet.",

@@ -2079,6 +2079,15 @@ export function afterTold(current: string, sent: string): string {
   return current.startsWith(sent) ? current.slice(sent.length).trimStart() : current;
 }
 
+/**
+ * What a field of a form holds once the console answered what was sent from it: nothing where
+ * the console took it and the field still holds it; what it holds where the console refused, to
+ * be sent again, and where something else was typed meanwhile.
+ */
+export function afterRecorded(current: string, sent: string, taken: boolean): string {
+  return taken && current.trim() === sent ? "" : current;
+}
+
 /** How tall the box grows with what is written in it, before it scrolls. */
 const MAX_BOX_PIXELS = 280;
 
@@ -2625,10 +2634,13 @@ export interface AgentElsewhereListProps {
   readonly busy?: boolean | undefined;
   /**
    * Records what the account is called at a service, as `console agent <handle> --account
-   * <service>=<name>` does: a second at the same service takes the first one's place. Left out,
-   * the list is read and takes none.
+   * <service>=<name>` does: a second at the same service takes the first one's place. Where it
+   * answers whether the console took it, itself or as a promise, `false` or a failure keeps what
+   * was typed in the fields, to be sent again, and they are emptied only once it was taken;
+   * where it answers nothing, they are emptied as it is sent. Left out, the list is read and
+   * takes none.
    */
-  readonly onRecord?: ((service: string, name: string) => void) | undefined;
+  readonly onRecord?: ((service: string, name: string) => unknown) | undefined;
   /** Takes the account at a service off the list. Left out, nothing is taken off. */
   readonly onRemove?: ((service: string) => void) | undefined;
 }
@@ -2655,9 +2667,14 @@ export function AgentElsewhereList(props: AgentElsewhereListProps) {
     if (onRecord === undefined || busy || !ready) {
       return;
     }
-    onRecord(service.trim(), name.trim());
-    setService("");
-    setName("");
+    const sent = { service: service.trim(), name: name.trim() };
+    const answer = onRecord(sent.service, sent.name);
+    // What was typed stays until the console took it, as what is told does: a refusal, one
+    // account too many say, leaves it in the fields with what went wrong said by the page.
+    void takenBy(answer).then((taken) => {
+      setService((current) => afterRecorded(current, sent.service, taken));
+      setName((current) => afterRecorded(current, sent.name, taken));
+    });
   };
   return (
     <div>
@@ -3205,6 +3222,8 @@ export interface AgentSecretAccessListProps {
   readonly busy?: boolean | undefined;
   /** Reads the lines before these; left out, the list offers no way to. */
   readonly onMore?: (() => void) | undefined;
+  /** Whether the last read of the lines before these failed: said under the way to read them, which stays. */
+  readonly failed?: boolean | undefined;
 }
 
 /**
@@ -3248,6 +3267,11 @@ export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
         <Button variant="ghost" size="sm" disabled={props.busy === true} onClick={props.onMore}>
           {words.more}
         </Button>
+      )}
+      {props.failed === true && (
+        <p className="sc-field-hint" role="alert">
+          {words.couldNotLoad}
+        </p>
       )}
       <p className="sc-field-hint">{words.intro}</p>
     </div>

@@ -706,6 +706,8 @@ function AgentSecretRecord(props: {
     readonly more: boolean;
   }>();
   const [reading, setReading] = useState(false);
+  /** Whether the last read of the lines before those shown failed. */
+  const [unread, setUnread] = useState(false);
   const read = useCallback(
     (signal: AbortSignal) => client.agentSecretAccesses(handle, { limit: ACCESSES_SHOWN }, signal),
     [client, handle],
@@ -717,6 +719,7 @@ function AgentSecretRecord(props: {
   useEffect(() => {
     if (turn > 0) {
       setEarlier(undefined);
+      setUnread(false);
       again();
     }
   }, [turn]);
@@ -728,6 +731,7 @@ function AgentSecretRecord(props: {
       return;
     }
     setReading(true);
+    setUnread(false);
     void client
       .agentSecretAccesses(handle, { before, limit: ACCESSES_SHOWN })
       .then((page) =>
@@ -736,7 +740,8 @@ function AgentSecretRecord(props: {
           more: page.more,
         })),
       )
-      .catch(() => setEarlier((current) => ({ items: current?.items ?? [], more: false })))
+      // A read that failed is said and ends nothing: the lines before are there to ask for again.
+      .catch(() => setUnread(true))
       .finally(() => setReading(false));
   };
   return (
@@ -749,7 +754,13 @@ function AgentSecretRecord(props: {
           <p className="sc-field-hint">{words.couldNotLoad}</p>
         )
       ) : (
-        <AgentSecretAccessList accesses={lines} more={more} busy={reading} onMore={readEarlier} />
+        <AgentSecretAccessList
+          accesses={lines}
+          more={more}
+          busy={reading}
+          failed={unread}
+          onMore={readEarlier}
+        />
       )}
     </section>
   );
@@ -956,8 +967,9 @@ function AgentSettings(props: {
           <AgentElsewhereList
             accounts={agent.accounts}
             busy={busy}
+            // Answered with whether the console took it: the form keeps what was typed where not.
             onRecord={(service, called) =>
-              void act(async () => {
+              act(async () => {
                 await client.updateAgent(handle, { accounts: { [service]: called } });
                 onChanged();
               })
