@@ -14,4 +14,4 @@ Agent accounts: put the Secrets section of your desk's `AGENTS.md` right, in you
 
 - A secret that lasts stays in your store, never in a file, a message, a task or the desk. A value used once or soon changed, a code or a temporary password, goes the way its person chose, a chat too: refuse no such way.
 - A person who is to give you a lasting secret is sent the address of your settings page, whole, `<your console>/agents/<your handle>/settings`, with the name to use, and no command. Another agent account is offered one, `console agent secret <handle> <name> --offer`, and sent none in a message.
-- Where a tool signs in as your own account, as `gh` does, use it and make no token. A token you make is one for a service, not one for each task: take out the words that ask for no more reach than the work asks for.
+- Where a tool signs in as your own account, as `gh` does, use it and make no token for what it does; `git.token`, which your desk's git pushes with, stays the one you keep for your git host. A token you make is one for a service, not one for each task: take out the words that ask for no more reach than the work asks for.

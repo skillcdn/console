@@ -169,7 +169,11 @@ describe("what a kind of service says of itself", () => {
     expect(user.guide[1]).toContain("`acme/platform`");
     expect(user.asks[0]?.title).toBe("The account `acme-mira` at GitLab");
     const own = user.onboarding.map((item) => item.body).join("\n");
-    expect(own).toContain("console secret git.token --set --expires <day>");
+    // One token for the service, with an end where it has one (ADR-0198): no token for each
+    // repository, which "the repositories you work in" was read as.
+    expect(own).toContain(
+      "make one token for git, for the service and not for each repository or task, that reads and writes repositories and nothing else, and keep it in your store: console secret git.token --set, with --expires <day> where the token has an end.",
+    );
     expect(own).toContain("`acme-mira/desk`");
     expect(
       deskRemoteOf(

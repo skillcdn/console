@@ -131,7 +131,7 @@ const github: ServiceProvider = {
       : [
           {
             title: "Sign in at the git host and keep what you sign in with",
-            body: `Sign in at GitHub as ${called(account, "your account")}${service.organization === undefined ? "" : `, accept the invitation to \`${service.organization}\``}, make a token for git that reaches the repositories you work in and nothing else, and keep it in your store with the day it ends: console secret git.token --set --expires <day>.`,
+            body: `Sign in at GitHub as ${called(account, "your account")}${service.organization === undefined ? "" : `, accept the invitation to \`${service.organization}\``}, make one token for git, for the service and not for each repository or task, that reads and writes repositories and nothing else, and keep it in your store: console secret git.token --set, with --expires <day> where the token has an end.`,
           },
           {
             title: "Make your desk there and push it",
@@ -198,7 +198,7 @@ const gitlab: ServiceProvider = {
     return [
       {
         title: "Sign in at the git host and keep what you sign in with",
-        body: `Sign in at ${gitlabHost(service)} as ${called(account, "your account")}${service.group === undefined ? "" : `, accept the invitation to \`${service.group}\``}, make a token for git that reads and writes the repositories you work in and nothing else, and keep it in your store with the day it ends: console secret git.token --set --expires <day>.`,
+        body: `Sign in at ${gitlabHost(service)} as ${called(account, "your account")}${service.group === undefined ? "" : `, accept the invitation to \`${service.group}\``}, make one token for git, for the service and not for each repository or task, that reads and writes repositories and nothing else, and keep it in your store: console secret git.token --set, with --expires <day> where the token has an end.`,
       },
       {
         title: "Make your desk there and push it",
@@ -275,7 +275,7 @@ const slack: ServiceProvider = {
     },
     {
       title: "Read at the messenger, send there as yourself, and be woken by it",
-      body: `Add the messenger's own MCP server to your product, to read there. Make an app of your own from the manifest your skill carries, which wakes you and is what you send with: keep its app-level token in your store as slack.app_token and your member's own as slack.user_token, and add "slack" to "wake" in runner.json. The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected. Send with your member's token as the skill says, a message as markdown_text, and never through the MCP server, which puts a line that names your product under what it sends.`,
+      body: `Add the messenger's own MCP server to your product, to read there. Make an app of your own from the manifest your skill carries, which wakes you and is what you send with: keep its app-level token in your store as slack.app_token and your member's own as slack.user_token, and add "slack" to "wake" in runner.json. The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected. Send a message with console agent say, your words on its standard input, and a file, a picture or a reaction with your member's token as the skill says; never through the MCP server, which puts a line that names your product under what it sends.`,
     },
   ],
   asks: ({ service, names, address }) => [

@@ -97,7 +97,7 @@ describe("the onboarding of an agent account", () => {
       "keep its app-level token in your store as slack.app_token and your member's own as slack.user_token",
     );
     expect(own).toContain(
-      "Send with your member's token as the skill says, a message as markdown_text, and never through the MCP server, which puts a line that names your product under what it sends.",
+      "Send a message with console agent say, your words on its standard input, and a file, a picture or a reaction with your member's token as the skill says; never through the MCP server, which puts a line that names your product under what it sends.",
     );
     expect(own).toContain(
       "- **Put your picture on your profiles.** `console agent mira --avatar avatar.png` writes it as a file.",

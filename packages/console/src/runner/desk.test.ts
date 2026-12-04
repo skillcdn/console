@@ -316,7 +316,7 @@ describe("the desk's template", () => {
     // by hand, and one told to give a token no more reach than the work asks for made one for
     // every repository (ADR-0198).
     expect(instructions).toContain(
-      "A secret that lasts is kept in the console's secret store, one I cannot afford to lose nowhere else: `console secret <name>` reads one, `--set` keeps one. Never in a file, a message, a task or this desk, which others read.",
+      "A secret that lasts is kept in the console's secret store, and one I cannot afford to lose is kept nowhere else: `console secret <name>` reads one, `--set` keeps one. Never in a file, a message, a task or this desk, which others read.",
     );
     expect(instructions).toContain(
       "Where a tool signs in as me, as `gh` does, I use it, and its sign-in stays where the tool keeps it. A token I make is one for a service, not for each task, and without an end where the service lets me choose, since nobody is here to renew one.",
