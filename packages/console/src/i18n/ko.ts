@@ -1159,7 +1159,7 @@ export const ko: Messages = {
     skillsFromConfiguration:
       "콘솔을 운영하는 쪽이 설정으로 정합니다. 스킬을 읽어 오는 배포와 조직의 주소.",
     skillsKeeper: {
-      aria: "스킬 관리자",
+      aria: "스킬 관리",
       keeper: "스킬 관리자",
       keeperHint:
         "조직의 스킬에 남은 모든 메모를 읽고 닫는 구성원입니다. 사람이나 에이전트 계정을 지정할 수 있습니다. 지정하지 않으면 관리자가 메모를 읽습니다.",
