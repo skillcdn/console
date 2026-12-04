@@ -63,6 +63,9 @@ export function DocsPage(props: DocsPageProps) {
   const { busy, error, act } = useAction();
   const { actions } = data;
   const key = project.key;
+  // An archived project's pages are read (ADR-0193): nothing here leads to a form, which the
+  // console would refuse what was written in.
+  const written = project.archivedAt === undefined || project.archivedAt === null;
   const feedLength = data.events.length;
   const wanted = view.kind === "read" ? view.version : undefined;
   const query = view.kind === "search" ? view.q : undefined;
@@ -187,7 +190,7 @@ export function DocsPage(props: DocsPageProps) {
     <>
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.title}</h1>
-        {view.kind !== "new" && (
+        {written && view.kind !== "new" && (
           <a className="sc-button sc-button-primary" href={docHref(key, folder, { kind: "new" })}>
             {words.newPage}
           </a>
@@ -297,7 +300,7 @@ export function DocsPage(props: DocsPageProps) {
           taskHref={toTask}
           decisionHref={toDecision}
           busy={busy}
-          editHref={archived ? undefined : docHref(key, path, { kind: "edit" })}
+          editHref={archived || !written ? undefined : docHref(key, path, { kind: "edit" })}
           versionHref={(number) =>
             number === undefined ? here : docHref(key, path, { kind: "read", version: number })
           }
@@ -331,11 +334,11 @@ export function DocsPage(props: DocsPageProps) {
 
   const something =
     listing !== undefined && (listing.folders.length > 0 || listing.items.length > 0);
-  const write = (
+  const write = written ? (
     <a className="sc-button sc-button-secondary" href={docHref(key, path, { kind: "new" })}>
       {path === "" ? words.newPage : words.writeIt}
     </a>
-  );
+  ) : undefined;
   return (
     <>
       {head}

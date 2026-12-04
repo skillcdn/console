@@ -853,7 +853,16 @@ describe("the pages of an archived project (ADR-0193)", () => {
     createdAt: "2026-10-09T10:00:00.000Z",
     updatedAt: "2026-10-09T11:00:00.000Z",
   };
-  /** What the pages hold of a project that is loaded: nothing on its board but one goal. */
+  /** A task on the board, whose page and forms have addresses. */
+  const open: RestTask = {
+    ...task,
+    id: "0199c4d8-0000-7000-8000-000000000011",
+    number: 8,
+    title: "Write the notes",
+    state: "ready",
+    archivedAt: null,
+  };
+  /** What the pages hold of a project that is loaded: one task on its board, and one goal. */
   const data: ConsoleData = {
     me: undefined,
     error: undefined,
@@ -871,7 +880,7 @@ describe("the pages of an archived project (ADR-0193)", () => {
     projectLoaded: true,
     projectError: undefined,
     live: false,
-    tasks: [],
+    tasks: [open],
     decisions: [],
     goals: [goal],
     runs: [],
@@ -909,11 +918,22 @@ describe("the pages of an archived project (ADR-0193)", () => {
     );
   const notice = ENGLISH.messages.projects.settings.archivedNotice;
   const onlyOwner = ENGLISH.messages.roadmap.onlyOwner.title;
-  const forms = [
+  /** The forms of whoever works in the project: a task, a decision, a page. */
+  const anyones = [
     newTaskHref("web"),
-    newGoalHref("web"),
-    goalHref("web", goal.id, { form: "edit" }),
+    newDecisionHref("web"),
+    taskHref("web", open.number, "edit"),
+    taskHref("web", open.number, "ask"),
+    docHref("web", "guides", { kind: "new" }),
   ];
+  /** The forms of the roadmap, which are an owner's. */
+  const owners = [newGoalHref("web"), goalHref("web", goal.id, { form: "edit" })];
+  const forms = [...anyones, ...owners];
+  /** A page's form, drawn once the page was read: a first drawing holds none of it anywhere. */
+  const editPage = docHref("web", "guides/onboarding", { kind: "edit" });
+  /** What names each form, where a page has other forms too: the search over the pages. */
+  const formOf = (path: string): string =>
+    path === anyones[4] ? `aria-label="${ENGLISH.messages.docs.newPageAria}"` : "<form";
 
   it("say that the project is archived over a page a console adds, as over the console's own", () => {
     const own = pageAt(customPageHref("mine", "web"), archived);
@@ -925,12 +945,17 @@ describe("the pages of an archived project (ADR-0193)", () => {
   });
 
   it("show no form at a form's address, and give an owner no reason that is untrue", () => {
-    expect(forms.map((href) => routeAt(href))).toMatchObject([
+    expect([...forms, editPage].map((href) => routeAt(href))).toMatchObject([
       { name: "new-task" },
+      { name: "new-decision" },
+      { name: "task", form: "edit" },
+      { name: "task", form: "ask" },
+      { name: "docs", view: { kind: "new" } },
       { name: "new-goal" },
       { name: "goal", form: "edit" },
+      { name: "docs", view: { kind: "edit" } },
     ]);
-    for (const path of forms) {
+    for (const path of [...forms, editPage]) {
       // The notice is the page: no form to write in, and no word that only an owner may.
       for (const role of ["owner", "member"] as const) {
         const seen = pageAt(path, { ...archived, role });
@@ -938,18 +963,45 @@ describe("the pages of an archived project (ADR-0193)", () => {
         expect(seen, path).not.toContain("<form");
         expect(seen, path).not.toContain(onlyOwner);
       }
-      // A project in use shows what it showed: the form to its owner.
-      const open = pageAt(path, inUse);
-      expect(open, path).toContain("<form");
-      expect(open, path).not.toContain(notice);
+      expect(pageAt(path, inUse), path).not.toContain(notice);
     }
-    // And to a member who is no owner, that an owner sets the roadmap, and a task's form.
-    expect(pageAt(newTaskHref("web"), { ...inUse, role: "member" })).toContain("<form");
-    for (const path of forms.slice(1)) {
+    for (const path of forms) {
+      // A project in use shows what it showed: the form to its owner.
+      expect(pageAt(path, inUse), path).toContain(formOf(path));
+    }
+    // And to a member who is no owner, the forms of whoever works there, and that an owner
+    // sets the roadmap.
+    for (const path of anyones) {
+      expect(pageAt(path, { ...inUse, role: "member" }), path).toContain(formOf(path));
+    }
+    for (const path of owners) {
       const seen = pageAt(path, { ...inUse, role: "member" });
       expect(seen, path).toContain(onlyOwner);
       expect(seen, path).not.toContain("<form");
     }
+  });
+
+  it("lead to no form that is not shown: a task's, a decision's, a page's", () => {
+    // Each page, and the ways it has to a form in a project in use.
+    const ways: readonly (readonly [string, readonly string[]])[] = [
+      [decisionsHref("web"), [newDecisionHref("web")]],
+      [
+        taskHref("web", open.number),
+        [taskHref("web", open.number, "edit"), taskHref("web", open.number, "ask")],
+      ],
+      [docHref("web", "guides"), [docHref("web", "guides", { kind: "new" })]],
+    ];
+    for (const [path, to] of ways) {
+      const used = pageAt(path, inUse);
+      const read = pageAt(path, archived);
+      for (const form of to) {
+        expect(used, form).toContain(`href="${form}"`);
+        expect(read, form).not.toContain(`href="${form}"`);
+      }
+      expect(read, path).toContain(notice);
+    }
+    // The task is read still, under the notice.
+    expect(pageAt(taskHref("web", open.number), archived)).toContain("Write the notes");
   });
 
   it("bring no task back from the board's archive, which is read still", () => {

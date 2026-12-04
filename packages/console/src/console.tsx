@@ -1081,7 +1081,9 @@ function TaskPage(props: {
       fileHref={(fileId) => projectPath(key, "files", fileId)}
       docHref={(path) => docHref(key, path)}
       form={route.form}
-      formHref={(form) => taskHref(key, task.number, form)}
+      // An archived project's task is read (ADR-0193): its forms are shown at no address, so
+      // nothing here leads to one.
+      formHref={isArchived(project) ? undefined : (form) => taskHref(key, task.number, form)}
       onCancel={() => navigation.back(here)}
       busy={busy}
       error={error}
@@ -1169,6 +1171,11 @@ function ProjectPage(props: {
   // is read (ADR-0193), and whatever else is tried on its pages is answered in words.
   const archived = isArchived(project);
   const owner = project.role === "owner" && !archived;
+  // The way from a card to its task's form, which an archived project shows at no address.
+  const editHref = archived ? undefined : (task: RestTask) => taskHref(key, task.number, "edit");
+  const onEdit = archived
+    ? undefined
+    : (task: RestTask) => navigation.go(taskHref(key, task.number, "edit"));
 
   const onMove = (task: RestTask, state: TaskState) =>
     void act(() => data.actions.updateTask(task.id, { state }));
@@ -1231,8 +1238,8 @@ function ProjectPage(props: {
           taskHref={href}
           onOpen={(task) => navigation.go(href(task))}
           onMove={onMove}
-          editHref={(task) => taskHref(key, task.number, "edit")}
-          onEdit={(task) => navigation.go(taskHref(key, task.number, "edit"))}
+          editHref={editHref}
+          onEdit={onEdit}
           onArchive={(task) => void act(() => data.actions.archiveTask(task.id))}
           empty={
             data.tasks.length === 0 ? (
@@ -1252,13 +1259,9 @@ function ProjectPage(props: {
     );
   }
   // A form opened by its address on an archived project: the notice over the page says why
-  // there is none. That only an owner sets a goal would be untrue of its owner.
-  if (
-    archived &&
-    (route.name === "new-task" ||
-      route.name === "new-goal" ||
-      (route.name === "goal" && route.form === "edit"))
-  ) {
+  // there is none. That only an owner sets a goal would be untrue of its owner, and a form that
+  // is drawn is written in before the console refuses what it holds.
+  if (archived && writesAt(route)) {
     return null;
   }
   if (route.name === "new-task") {
@@ -1536,8 +1539,8 @@ function ProjectPage(props: {
               onOpen={(task) => navigation.go(href(task))}
               onMove={onMove}
               today={now}
-              editHref={(task) => taskHref(key, task.number, "edit")}
-              onEdit={(task) => navigation.go(taskHref(key, task.number, "edit"))}
+              editHref={editHref}
+              onEdit={onEdit}
               onArchive={(task) => void act(() => data.actions.archiveTask(task.id))}
               empty={
                 towards.length === 0 ? <p className="sc-muted">{roadmap.noTasks}</p> : undefined
@@ -1577,9 +1580,11 @@ function ProjectPage(props: {
       <>
         <div className="sc-page-head">
           <h1 className="sc-page-title">{words.decisions.title}</h1>
-          <LinkButton href={newDecisionHref(key)} variant="primary">
-            {words.decisions.raise}
-          </LinkButton>
+          {!archived && (
+            <LinkButton href={newDecisionHref(key)} variant="primary">
+              {words.decisions.raise}
+            </LinkButton>
+          )}
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         <components.DecisionList
@@ -1782,6 +1787,27 @@ function ProjectPage(props: {
 /** Whether a project is archived (ADR-0193); a console of before answers no `archivedAt`. */
 function isArchived(project: RestProject): boolean {
   return project.archivedAt !== undefined && project.archivedAt !== null;
+}
+
+/**
+ * Whether an address of a project is one of a form that writes in it: a task, a decision, a goal
+ * or a page, written or changed. An archived project shows none of them (ADR-0193). What an
+ * owner alone changes, the project's settings and its rules, is refused by its own page.
+ */
+function writesAt(route: Route): boolean {
+  switch (route.name) {
+    case "new-task":
+    case "new-goal":
+    case "new-decision":
+      return true;
+    case "task":
+    case "goal":
+      return route.form !== undefined;
+    case "docs":
+      return route.view.kind === "new" || route.view.kind === "edit";
+    default:
+      return false;
+  }
 }
 
 /**
