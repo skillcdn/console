@@ -62,6 +62,8 @@ import {
   type RestGoalInput,
   type RestGoalPatch,
   type RestGoals,
+  type RestListens,
+  type RestListensInput,
   type RestListing,
   type RestListingInput,
   type RestManager,
@@ -197,6 +199,7 @@ import {
   restEventsSchema,
   restGoalSchema,
   restGoalsSchema,
+  restListensSchema,
   restListingSchema,
   restManagerSchema,
   restMemberSchema,
@@ -909,6 +912,10 @@ export interface ConsoleClient {
   ownWakes(handle: string, signal?: AbortSignal): Promise<RestOwnWakes>;
   /** Takes a wake kept for later away, by what it is called; the account's own. */
   cancelOwnWake(key: string): Promise<void>;
+  /** Where an agent account listens at a messenger by its own word (ADR-0190); for its supervisors, and as `me` for the account and its runner. */
+  listens(handle: string, signal?: AbortSignal): Promise<RestListens>;
+  /** An agent account says where it listens from now on, by its own command; answers the places as they are then. */
+  listen(input: RestListensInput, signal?: AbortSignal): Promise<RestListens>;
   /**
    * An agent account begins a new conversation for itself (ADR-0154), by its own command: a
    * `reset` of its record, sent by the account, which its runner takes when the turn under way
@@ -1941,6 +1948,16 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         restOwnWakesSchema,
       );
     },
+    listens: (handle, signal) =>
+      request(
+        "GET",
+        `${base}${agentPath(handle, "listens")}`,
+        undefined,
+        restListensSchema,
+        signal,
+      ),
+    listen: (input, signal) =>
+      request("POST", `${base}${agentPath("me", "listens")}`, input, restListensSchema, signal),
     sendOwnReset: (input) =>
       request("POST", `${base}${agentPath("me", "reset")}`, input, restSignalSchema),
     async *signalStream(after, signal) {

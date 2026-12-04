@@ -4337,6 +4337,37 @@ describe("configuring, as the person", () => {
     expect(one.out()).toBe(
       "@mira  Mira, Release engineer  (signs in as mira@acme.example, reports to bob, not signed in yet)\nstate: no runner has been heard from yet\nYou supervise it: an administrator, or above it in the reporting line.\n",
     );
+    // Where it listens at a messenger by its own word (ADR-0190) is read with it, by its
+    // supervisors and by the account: a line each, as its own command names a place.
+    const listening = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira": { body: mira },
+      "GET /api/v1/agents/mira/listens": {
+        body: {
+          items: [
+            { source: "slack", place: "C0OPS", off: false, at: WHEN },
+            { source: "slack", place: "C0OPS:1762800000.000100", off: false, at: WHEN },
+          ],
+          revision: 2,
+        },
+      },
+    });
+    const heard = harness({ fetch: listening.fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "mira"], heard.io)).toBe(EXIT.ok);
+    expect(heard.out()).toBe(
+      [
+        "@mira  Mira, Release engineer  (signs in as mira@acme.example, reports to bob, not signed in yet)",
+        "state: no runner has been heard from yet",
+        "listens at a messenger, by its own word:",
+        `  slack:C0OPS  every new message, since ${WHEN}`,
+        `  slack:C0OPS:1762800000.000100  the thread followed, since ${WHEN}`,
+        "You supervise it: an administrator, or above it in the reporting line.",
+        "",
+      ].join("\n"),
+    );
+    const asJson = harness({ fetch: listening.fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "mira", "--json"], asJson.io)).toBe(EXIT.ok);
+    expect(JSON.parse(asJson.out()).listens).toHaveLength(2);
     // The picture is drawn here, from the parts: a PNG of 1024 pixels a side.
     const written: { path: string; name: string; bytes: Uint8Array }[] = [];
     const drawn = harness({
@@ -5285,6 +5316,136 @@ describe("configuring, as the person", () => {
     expect(help.out()).toContain(
       "agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]",
     );
+  });
+
+  it("says where an agent account listens at a messenger, takes a place off and lists them (ADR-0190)", async () => {
+    const kept = (place: string, off = false) => ({ source: "slack", place, off, at: WHEN });
+    const LISTENS = "POST /api/v1/agents/me/listens";
+    const { fetch, calls } = fakeConsole({
+      [LISTENS]: [
+        { body: { items: [kept("C0OPS")], revision: 1 } },
+        { body: { items: [kept("C0OPS"), kept("C0OPS:1762800000.000100")], revision: 2 } },
+        { body: { items: [kept("C0OPS"), kept("C0OPS:1762800000.000100", true)], revision: 3 } },
+        { body: { items: [kept("C0OPS:1762800000.000100", true)], revision: 4 } },
+        {
+          status: 409,
+          body: {
+            error: {
+              code: "agent.too_many_listens",
+              message:
+                "An account hears every new message of at most 50 conversations. Take one off first.",
+            },
+          },
+        },
+      ],
+      "GET /api/v1/agents/me/listens": {
+        body: { items: [kept("C0OPS"), kept("C0OPS:1762800000.000100", true)], revision: 3 },
+      },
+    });
+    // A conversation, heard for every new message from now on: the line that takes it off is whole.
+    const heard = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "listen", "slack:C0OPS"], heard.io)).toBe(EXIT.ok);
+    expect(heard.out()).toBe(
+      "Every new message of slack:C0OPS wakes you from now on, named or not. Your runner takes it with its next heartbeat, within half a minute.\nNo more: console agent listen slack:C0OPS --off\n",
+    );
+    expect(calls.at(-1)).toMatchObject({
+      key: LISTENS,
+      body: { listens: [{ source: "slack", place: "C0OPS" }] },
+    });
+    // A thread of it, followed, and let go.
+    const followed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "listen", "slack:C0OPS:1762800000.000100"], followed.io)).toBe(
+      EXIT.ok,
+    );
+    expect(followed.out()).toContain(
+      "You follow the thread slack:C0OPS:1762800000.000100: a reply there wakes you.",
+    );
+    expect(followed.out()).toContain(
+      "Let it go: console agent listen slack:C0OPS:1762800000.000100 --off",
+    );
+    expect(calls.at(-1)?.body).toEqual({
+      listens: [{ source: "slack", place: "C0OPS:1762800000.000100" }],
+    });
+    const gone = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(["agent", "listen", "slack:C0OPS:1762800000.000100", "--off"], gone.io),
+    ).toBe(EXIT.ok);
+    expect(gone.out()).toContain("The thread slack:C0OPS:1762800000.000100 is let go");
+    expect(calls.at(-1)?.body).toEqual({
+      listens: [{ source: "slack", place: "C0OPS:1762800000.000100", off: true }],
+    });
+    // The conversation, heard no more; as JSON, what the console keeps from then on.
+    const off = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "listen", "slack:C0OPS", "--off", "--json"], off.io)).toBe(
+      EXIT.ok,
+    );
+    expect(JSON.parse(off.out())).toEqual({
+      items: [kept("C0OPS:1762800000.000100", true)],
+      revision: 4,
+    });
+    expect(calls.at(-1)?.body).toEqual({
+      listens: [{ source: "slack", place: "C0OPS", off: true }],
+    });
+    // One more than an account hears is the console's to refuse, in its words.
+    const full = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "listen", "slack:C0MORE"], full.io)).toBe(EXIT.failed);
+    expect(full.err()).toContain("agent.too_many_listens");
+    // Alone, where it listens now: a line each, named as the command takes it.
+    const listed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "listen"], listed.io)).toBe(EXIT.ok);
+    expect(listed.out()).toBe(
+      [
+        `slack:C0OPS  every new message, since ${WHEN}`,
+        `slack:C0OPS:1762800000.000100  the thread let go, since ${WHEN}`,
+        "",
+      ].join("\n"),
+    );
+    // What names no source that listens by a word, or no place as that source spells one, is
+    // said before the console is asked: a name is listened to by nobody.
+    const before = calls.length;
+    for (const args of [
+      ["agent", "listen", "--off"],
+      ["agent", "listen", "C0OPS"],
+      ["agent", "listen", "console:C0OPS"],
+      ["agent", "listen", "chat:C0OPS"],
+      ["agent", "listen", "slack:"],
+      ["agent", "listen", "slack:#ops"],
+      ["agent", "listen", "slack:ops"],
+      ["agent", "listen", "slack:C0OPS:yesterday"],
+      ["agent", "listen", "slack:C0OPS:1762800000.000100:2"],
+      ["agent", "listen", "slack:C0OPS", "slack:C0ELSE"],
+    ]) {
+      const unsaid = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, unsaid.io), args.join(" ")).toBe(EXIT.usage);
+      expect(unsaid.err(), args.join(" ")).toContain("console agent listen");
+    }
+    expect(calls.length).toBe(before);
+    const named = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "listen", "slack:ops"], named.io)).toBe(EXIT.usage);
+    expect(named.err()).toContain("never by its name");
+    // A console of before keeps no such record, and the command says what stands until then.
+    const old = fakeConsole({});
+    for (const args of [
+      ["agent", "listen"],
+      ["agent", "listen", "slack:C0OPS"],
+    ]) {
+      const older = harness({ fetch: old.fetch, env: SIGNED_IN });
+      expect(await runCli(args, older.io), args.join(" ")).toBe(EXIT.failed);
+      expect(older.err()).toContain("it is older than the command");
+      expect(older.err()).toContain("runner.json");
+    }
+    // Nowhere yet: said, with the line that says one.
+    const empty = fakeConsole({
+      "GET /api/v1/agents/me/listens": { body: { items: [], revision: 0 } },
+    });
+    const nowhere = harness({ fetch: empty.fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "listen"], nowhere.io)).toBe(EXIT.ok);
+    expect(nowhere.out()).toContain("You listen nowhere by your own word");
+    expect(nowhere.out()).toContain("console agent listen <source>:<conversation>");
+    // The command is in the help of its family, within its bound.
+    const help = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["help", "agent", "listen"], help.io)).toBe(EXIT.ok);
+    expect(help.out()).toContain("agent listen [<source>:<conversation>[:<thread>]] [--off]");
   });
 
   it("raises a wake for an agent account's own, now or for later, and takes one away (ADR-0145)", async () => {

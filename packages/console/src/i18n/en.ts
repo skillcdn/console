@@ -224,6 +224,8 @@ export const en = {
     "person.manager_required":
       "An agent account always has a manager. Name another; the manager is never taken away.",
     "agent.too_many_accounts": "The account records as many accounts held elsewhere as one may.",
+    "agent.too_many_listens":
+      "The account hears every new message of as many conversations as it may. It takes one off first.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
     "secret.not_found": "The account keeps no secret of that name.",

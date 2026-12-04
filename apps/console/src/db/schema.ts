@@ -470,6 +470,12 @@ export const agentRunners = pgTable(
      */
     dayStart: text(),
     dayEnd: text(),
+    /**
+     * How many times the account said anew where it listens at a messenger (ADR-0190,
+     * `agent_listens`): answered with the heartbeat, so that its runner reads the places again
+     * only when they changed.
+     */
+    listens: integer().notNull().default(0),
     /** The day its last briefing of a day's start was sent on, and its last wrap. */
     briefedOn: date({ mode: "string" }),
     wrappedOn: date({ mode: "string" }),
@@ -599,6 +605,32 @@ export const agentAccounts = pgTable(
     setAt: instant().notNull(),
   },
   (table) => [primaryKey({ columns: [table.personId, table.service] })],
+);
+
+/**
+ * Where an agent account listens at a messenger by its own word (ADR-0190): a conversation it
+ * hears every new message of, or a thread of one it follows or let go, by the name of the wake
+ * source and the place as that source's keys spell it, `<conversation>` or
+ * `<conversation>:<thread>`. Said by the account, read by its runner and its supervisors. A
+ * conversation taken off is kept no more; a thread let go is kept as such (`off`), since the
+ * account's runner follows a thread by itself too.
+ */
+export const agentListens = pgTable(
+  "agent_listens",
+  {
+    personId: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    /** The wake source, as `runner.json` names one: `slack`. */
+    source: text().notNull(),
+    place: text().notNull(),
+    /** Whether the word lets a thread go; never of a conversation. */
+    off: boolean().notNull().default(false),
+    /** The agent the account said it through, when with a token. */
+    agent: text(),
+    setAt: instant().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.personId, table.source, table.place] })],
 );
 
 /**

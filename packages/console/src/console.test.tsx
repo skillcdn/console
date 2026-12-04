@@ -619,6 +619,8 @@ describe("createConsole", () => {
     sendOwnReset: never,
     ownWakes: never,
     cancelOwnWake: never,
+    listens: never,
+    listen: never,
     signalStream: () => ({
       [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }),
     }),

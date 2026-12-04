@@ -363,15 +363,32 @@ export interface WakeWriter extends WakeAccount {
   } | null;
 }
 
+/**
+ * A place the account listens at by its own word (ADR-0190), as the console keeps it for a wake
+ * source and that source spells its places: a conversation it hears every new message of, or a
+ * thread of one it follows or let go.
+ */
+export interface WakeListen {
+  readonly conversation: string;
+  /** The thread the word is of; left out, the word is of the conversation whole. */
+  readonly thread?: string | undefined;
+  /** Whether the word lets the thread go. A conversation taken off is kept no more, so never of one. */
+  readonly off: boolean;
+  /** When it was said, in milliseconds since the epoch; `0` where nothing says. */
+  readonly at: number;
+}
+
 /** What a wake source is given of the runner and of the machine. */
 export interface WakeHost {
   /** A secret of the account's store, by name; nothing where it keeps none. */
   secret(name: string): Promise<string | undefined>;
   /**
-   * The channels `runner.json` names as ones the agent listens to, by the ids of the messenger
-   * they are of: what a person says in one wakes the agent, named or not.
+   * Where the account listens by its own word (ADR-0190), the places of this source alone: what
+   * is said in a conversation among them wakes the agent, named or not, and so does a reply in
+   * a thread it follows. Asked at every event, since the account says it anew while the source
+   * runs, with `console agent listen`.
    */
-  readonly channels: readonly string[];
+  listens(): readonly WakeListen[];
   /**
    * Raises a wake: the console records it, and it reaches the agent in order, the source's own
    * lines under the session's mark and everything else as someone else's words. Answers
@@ -484,6 +501,15 @@ export interface WakeSource {
    * source that ended is started again by the runner, after a while. `console` has none.
    */
   run?(host: WakeHost, signal: AbortSignal): Promise<void>;
+  /**
+   * The place the words after the source's name in a key name (ADR-0190), as the source's wakes
+   * spell a conversation and a thread of one, or nothing for what names none: asked by the
+   * account's own command before the console is told where the account listens, and by the
+   * runner of what the console keeps. Left out by a source that listens nowhere by a word.
+   */
+  place?(
+    where: string,
+  ): { readonly conversation: string; readonly thread?: string | undefined } | undefined;
   /**
    * Reads the latest of what was said where a wake of the source's was raised, named as the
    * wake's key names it after the source's own name: for the account's own command, where a wake

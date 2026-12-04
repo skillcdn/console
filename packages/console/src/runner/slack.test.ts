@@ -15,6 +15,7 @@ import type {
   RaisedWake,
   WakeAccount,
   WakeHost,
+  WakeListen,
   WakePart,
   WakeSocket,
   WakeWriter,
@@ -63,9 +64,12 @@ const UNDER = "Under it, what the messenger shows with the message, a table or a
  */
 const textOf = (parts: readonly WakePart[]): string =>
   parts.map((part) => ("says" in part ? `${part.says}:` : part.words)).join("\n");
+/** The conversations an account hears every new message of by its own word, as the runner hands them to the source. */
+const heardWhole = (channels: readonly string[] = []): WakeListen[] =>
+  channels.map((conversation) => ({ conversation, off: false, at: 0 }));
 /** The wake an event means, its parts as one text. */
 const wakeOf = (event: unknown, channels?: readonly string[]) => {
-  const wake = slackWakeOf(event, channels);
+  const wake = slackWakeOf(event, heardWhole(channels));
   return wake === undefined ? undefined : { key: wake.key, text: textOf(wake.parts) };
 };
 
@@ -1026,6 +1030,8 @@ describe("the slack wake source", () => {
       /** What arrives on the connections after the first: where nothing is left, one ends at once. */
       readonly next?: readonly (readonly unknown[])[];
       readonly channels?: readonly string[];
+      /** Where the account listens by its own word, where the test says more than conversations: asked at every event. */
+      readonly listens?: (() => readonly WakeListen[]) | undefined;
       /** The member's own token, where the account keeps it, and what a read of a conversation is answered. */
       readonly member?: string | undefined;
       readonly read?: ((url: URL) => unknown) | undefined;
@@ -1090,7 +1096,7 @@ describe("the slack wake source", () => {
     const host: WakeHost = {
       secret: async (name) =>
         name === SLACK_APP_TOKEN ? over.token : name === SLACK_USER_TOKEN ? over.member : undefined,
-      channels: over.channels ?? [],
+      listens: over.listens ?? (() => heardWhole(over.channels)),
       raise: async (wake) => {
         raised.push({ ...wake });
         moved += 1;
@@ -1226,7 +1232,84 @@ describe("the slack wake source", () => {
     expect(JSON.stringify(at.log)).not.toContain("xapp-");
   });
 
-  it("raises what a person says in a channel the desk names, and nothing of the talk elsewhere", async () => {
+  it("raises a reply in a thread the account follows by its own word, and none once it let the thread go (ADR-0190)", async () => {
+    const reply = (ts: string, thread: string) =>
+      payload(message({ channel: "C0ELSE", text: "And the notes?", ts, thread_ts: thread }));
+    const FOLLOWED = "1762800000.000100";
+    // Asked at every event: the account says where it listens while the source runs.
+    let listens: WakeListen[] = [{ conversation: "C0ELSE", thread: FOLLOWED, off: false, at: 1 }];
+    const asked: number[] = [];
+    const at = fakeHost({
+      token: "xapp-not-a-real-token",
+      listens: () => {
+        asked.push(listens.length);
+        const now = listens;
+        // Let go after the second event was heard.
+        if (asked.length === 2) {
+          listens = [{ conversation: "C0ELSE", thread: FOLLOWED, off: true, at: 2 }];
+        }
+        return now;
+      },
+      arrives: [
+        { type: "events_api", envelope_id: "e-1", payload: reply("1762800060.000100", FOLLOWED) },
+        // Another thread of the same channel is none of it, and neither is the channel itself.
+        {
+          type: "events_api",
+          envelope_id: "e-2",
+          payload: reply("1762800120.000100", "1762700000.000100"),
+        },
+        { type: "events_api", envelope_id: "e-3", payload: reply("1762800180.000100", FOLLOWED) },
+      ],
+    });
+    await run(at.host);
+    expect(asked).toHaveLength(3);
+    expect(at.raised.map((wake) => wake.key)).toEqual([`slack:C0ELSE:${FOLLOWED}`]);
+    // A message outside the thread, and an app's post in it, wake nobody by the following.
+    const following = [{ conversation: "C0ELSE", thread: FOLLOWED, off: false, at: 1 }];
+    expect(
+      slackWakeOf(payload(message({ channel: "C0ELSE", text: "Lunch?" })), following),
+    ).toBeUndefined();
+    expect(
+      slackWakeOf(
+        payload(
+          message({
+            channel: "C0ELSE",
+            text: "Build 14 passed.",
+            ts: "1762800240.000100",
+            thread_ts: FOLLOWED,
+            bot_id: "B0BUILD",
+          }),
+        ),
+        following,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("names a place as its wakes' keys do, for the account's own word of where it listens (ADR-0190)", () => {
+    expect(slack.place?.("C0OPS")).toEqual({ conversation: "C0OPS" });
+    expect(slack.place?.("C0OPS:1762800000.000100")).toEqual({
+      conversation: "C0OPS",
+      thread: "1762800000.000100",
+    });
+    // A name is listened to by nobody, and neither is anything a key would not spell.
+    for (const none of [
+      "",
+      "#ops",
+      "ops",
+      "c0ops",
+      "C0OPS:",
+      "C0OPS:yesterday",
+      "C0OPS:1762800000.000100:1",
+      "C0OPS\nC0ELSE",
+      " C0OPS",
+      `C${"0".repeat(40)}`,
+      "C0OPS:1762800000.000100\n",
+    ]) {
+      expect(slack.place?.(none), JSON.stringify(none)).toBeUndefined();
+    }
+  });
+
+  it("raises what a person says in a channel the account listens to, and nothing of the talk elsewhere", async () => {
     const talk = (channel: string) => payload(message({ channel, text: "Shipping at noon." }));
     const at = fakeHost({
       token: "xapp-not-a-real-token",
@@ -2593,7 +2676,7 @@ describe("the slack wake source", () => {
 
     it("says whom a message names where it does not name the agent, and nothing of it in a direct conversation (ADR-0166)", () => {
       const first = (event: unknown, channels: readonly string[] = []) => {
-        const part = slackWakeOf(event, channels)?.parts[0];
+        const part = slackWakeOf(event, heardWhole(channels))?.parts[0];
         return part !== undefined && "says" in part ? part.says : undefined;
       };
       // In a group conversation every message wakes: one that names another, and not the
@@ -2659,7 +2742,7 @@ describe("the slack wake source", () => {
 
     it("says nobody is not you where the agent is named in any form the messenger writes a name in, or a group of members is called (ADR-0166)", () => {
       const first = (event: unknown, channels: readonly string[] = []) => {
-        const part = slackWakeOf(event, channels)?.parts[0];
+        const part = slackWakeOf(event, heardWhole(channels))?.parts[0];
         return part !== undefined && "says" in part ? part.says : undefined;
       };
       // The agent's own name with what the messenger shows for it after a bar is its name all

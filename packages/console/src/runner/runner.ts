@@ -1,6 +1,7 @@
 import { ApiError, type ConsoleClient } from "../client.js";
 import { compareVersions, judgeClient, parseVersion } from "../compat.js";
 import {
+  MAX_AGENT_LISTENED,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
   MAX_TRANSCRIPT_ATTACHMENTS,
@@ -11,7 +12,12 @@ import {
   MAX_TRANSCRIPT_FACTS,
   MAX_TRANSCRIPT_TEXT_BYTES,
 } from "../limits.js";
-import { type RestSignal, type RestTranscriptEventInput, RUNNER_CHOICE } from "../schemas.js";
+import {
+  type RestListens,
+  type RestSignal,
+  type RestTranscriptEventInput,
+  RUNNER_CHOICE,
+} from "../schemas.js";
 import { hasForbiddenCodePoint } from "../text.js";
 import type { AgentStateReason, TranscriptKind } from "../vocabulary.js";
 import { accountNotesOf, updateWordsOf } from "./changelog.js";
@@ -37,6 +43,7 @@ import type {
   Picture,
   Probe,
   WakeHost,
+  WakeListen,
   WakeSource,
 } from "./types.js";
 import {
@@ -182,8 +189,10 @@ export type RunnerClient = Pick<
   | "readSignalFile"
   | "raiseWake"
 > &
-  // Who wrote at a messenger (ADR-0164): asked where the client has it, by a wake source.
-  Partial<Pick<ConsoleClient, "writers">>;
+  // Who wrote at a messenger (ADR-0164): asked where the client has it, by a wake source. And
+  // where the account listens by its own word (ADR-0190), read and, once, moved from a
+  // `runner.json` of before, where the client has them.
+  Partial<Pick<ConsoleClient, "writers" | "listens" | "listen">>;
 
 /** What the runner keeps between its own restarts. No secret is in it. */
 export interface RunnerState {
@@ -2991,6 +3000,7 @@ export function createRunner(options: RunnerOptions): Runner {
         usage: usageSaid(usageSeen, options.now()),
       });
       settings = answer.settings;
+      listensCounted(answer.listens);
       tooOldSaid = false;
       sayOver("heartbeat", "the console takes the heartbeat again");
       // A stop that stands at the console and that this runner did not see: it was sent before
@@ -3153,6 +3163,120 @@ export function createRunner(options: RunnerOptions): Runner {
     });
 
   /**
+   * Where the account listens by its own word (ADR-0190), as the console keeps it, with how
+   * many times it was said anew: read when the runner starts, and again when a heartbeat's
+   * answer counts another saying. Nothing until it was read, and at a console of before, which
+   * keeps none: the channels `runner.json` names are listened to then, as they were.
+   */
+  let listens: RestListens | undefined;
+  let listensRead: Promise<void> | undefined;
+  /** What each source was last handed of them, by its name, with the reading it was made of. */
+  const listensBy = new Map<
+    string,
+    { readonly of: RestListens | undefined; readonly places: readonly WakeListen[] }
+  >();
+  const readListens = (): Promise<void> => {
+    if (client.listens === undefined) {
+      return Promise.resolve();
+    }
+    listensRead ??= client
+      .listens("me", abort.signal)
+      .then(
+        (read) => {
+          const said = listens !== undefined && read.revision !== listens.revision;
+          listens = read;
+          if (said) {
+            log(
+              `where the account listens was said anew (console agent listen): ${read.items.length} ${read.items.length === 1 ? "place" : "places"}`,
+            );
+          }
+        },
+        (error: unknown) => {
+          if (!stopped) {
+            log(`where the account listens could not be read (${codeOf(error)})`);
+          }
+        },
+      )
+      .finally(() => {
+        listensRead = undefined;
+      });
+    return listensRead;
+  };
+  /** A heartbeat's answer counts how many times the account said where it listens: read again where the number is another. */
+  const listensCounted = (revision: number | undefined): void => {
+    if (revision !== undefined && revision !== listens?.revision) {
+      void readListens();
+    }
+  };
+  /**
+   * What a `runner.json` of before names as the channels the agent listens to is moved to the
+   * account's own record, once: the console takes it only where the account never said where
+   * it listens, so that a desk on another machine, or a runner whose state is gone, puts
+   * nothing back that the account took off since. The key is read no more after.
+   */
+  const moveChannels = async (): Promise<void> => {
+    const named = options.config.channels ?? [];
+    if (
+      named.length === 0 ||
+      listens === undefined ||
+      listens.revision !== 0 ||
+      client.listen === undefined
+    ) {
+      return;
+    }
+    const moved = (options.wakes?.sources ?? []).flatMap((source) =>
+      named.flatMap((channel) => {
+        const place = source.place?.(channel);
+        return place === undefined || place.thread !== undefined
+          ? []
+          : [{ source: source.name, place: channel }];
+      }),
+    );
+    if (moved.length === 0) {
+      return;
+    }
+    try {
+      listens = await client.listen(
+        { listens: moved.slice(0, MAX_AGENT_LISTENED), moved: true },
+        abort.signal,
+      );
+      log(
+        `the channels runner.json names are the account's own record at the console from now on (${moved.length}), and the key is read no more: where the account listens is said with console agent listen`,
+      );
+    } catch (error) {
+      log(
+        `the channels runner.json names could not be moved to the account's record (${codeOf(error)}): the runner tries again when it starts next`,
+      );
+      // Listened to as they were until then.
+      listens = undefined;
+    }
+  };
+  /** The places of one source among them, as that source spells its places. */
+  const listensOf = (source: WakeSource): readonly WakeListen[] => {
+    const handed = listensBy.get(source.name);
+    if (handed !== undefined && handed.of === listens) {
+      return handed.places;
+    }
+    const places: readonly WakeListen[] =
+      listens === undefined
+        ? (options.config.channels ?? []).flatMap((channel) => {
+            const place = source.place?.(channel);
+            return place === undefined || place.thread !== undefined
+              ? []
+              : [{ conversation: place.conversation, off: false, at: 0 }];
+          })
+        : listens.items.flatMap((item) => {
+            const place = item.source === source.name ? source.place?.(item.place) : undefined;
+            const at = Date.parse(item.at);
+            return place === undefined
+              ? []
+              : [{ ...place, off: item.off, at: Number.isNaN(at) ? 0 : at }];
+          });
+    listensBy.set(source.name, { of: listens, places });
+    return places;
+  };
+
+  /**
    * Keeps a wake source listening for as long as the runner runs: started again when it ends,
    * soon where it held for a while, and after longer and longer where it keeps ending at once.
    * What it raises goes to the console, and comes back in order on the runner's own stream.
@@ -3177,7 +3301,7 @@ export function createRunner(options: RunnerOptions): Runner {
     keeps.set(source.name, kept);
     const host: WakeHost = {
       secret: async (name) => secretValues.get(name),
-      channels: options.config.channels ?? [],
+      listens: () => listensOf(source),
       raise: async (raised) => {
         // The console takes so many wakes a runner raises itself within an hour (ADR-0132):
         // past that, what the sources raise is let go for a while, longer each time, and said
@@ -3438,6 +3562,12 @@ export function createRunner(options: RunnerOptions): Runner {
             running: { model: null, effort: null },
           });
           settings = first.settings;
+          // Where the account listens is read before a source listens, and what a runner.json
+          // of before names moved to the account's record, once (ADR-0190).
+          if (first.listens !== undefined) {
+            await readListens();
+            await moveChannels();
+          }
           delivered = Math.max(delivered, first.delivered);
           if (first.state === "stopped") {
             held = true;

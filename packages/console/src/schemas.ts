@@ -19,6 +19,7 @@ import { isIconName } from "./icons/index.js";
 import {
   MAX_AGENT_ELSEWHERE,
   MAX_AGENT_LENGTH,
+  MAX_AGENT_LISTENED,
   MAX_AGENT_SECRET_BYTES,
   MAX_AGENT_SECRET_NAME_LENGTH,
   MAX_BODY_LENGTH,
@@ -1022,6 +1023,62 @@ export type RestWriters = z.infer<typeof restWritersSchema>;
 export const restOwnWakesSchema = z.object({ items: z.array(restOwnWakeSchema) });
 export type RestOwnWakes = z.infer<typeof restOwnWakesSchema>;
 
+/** A wake source by its name, as `runner.json` names one and a wake's key begins with it. */
+const listenSource = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
+/**
+ * A place an agent account listens at (ADR-0190), as a wake's key names one after its source: a
+ * conversation, or a thread of one after a colon, each spelled as a messenger spells an id or a
+ * moment. What a part means is the wake source's own, which holds it to its shape before the
+ * console is asked; the console keeps it as a name and reads nothing in it.
+ */
+const listenPlace = z
+  .string()
+  .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/));
+
+/**
+ * What `POST /api/v1/agents/me/listens` is sent, by an agent account for itself (ADR-0190):
+ * where it listens at a messenger from now on. A conversation is heard for every new message,
+ * and with `off` no more; a thread of one is followed, and with `off` let go, which is kept
+ * as said, since the account's runner follows a thread by itself too.
+ */
+export const restListensInputSchema = z.object({
+  listens: z
+    .array(
+      z.object({
+        source: listenSource,
+        place: listenPlace,
+        off: z.optional(z.boolean()),
+      }),
+    )
+    .check(z.minLength(1), z.maxLength(MAX_AGENT_LISTENED)),
+  /**
+   * Said by a runner that moves what a `runner.json` of before names: taken only where the
+   * account never said where it listens, so that what it took off since is not put back.
+   */
+  moved: z.optional(z.boolean()),
+});
+export type RestListensInput = z.infer<typeof restListensInputSchema>;
+
+/** A place an agent account listens at by its own word, as it is kept: the source, the place, whether the word lets a thread go, and when it was said. */
+export const restListenSchema = z.object({
+  source: z.string(),
+  place: z.string(),
+  off: z.boolean(),
+  at: instant,
+});
+export type RestListen = z.infer<typeof restListenSchema>;
+
+/**
+ * `GET /api/v1/agents/<handle>/listens`, and what saying one answers: where the account
+ * listens by its own word, by source and place, and how many times that was said anew, which
+ * the heartbeat answers too, so that a runner reads this again only when it changed.
+ */
+export const restListensSchema = z.object({
+  items: z.array(restListenSchema),
+  revision: z.int().check(z.gte(0)),
+});
+export type RestListens = z.infer<typeof restListensSchema>;
+
 /**
  * What `POST /api/v1/agents/me/reset` is sent (ADR-0154): an agent account begins a new
  * conversation for itself, when the turn it asks in is over. Its words say why, which its
@@ -1041,6 +1098,11 @@ export const restRunnerHeartbeatSchema = z.object({
   delivered: z.int().check(z.gte(0)),
   settings: restAgentChoiceSchema,
   state: z.enum(AGENT_STATES),
+  /**
+   * How many times the account said anew where it listens (ADR-0190): a runner reads the
+   * places again when the number is another than it last read. Left out by a console of before.
+   */
+  listens: z.optional(z.int().check(z.gte(0))),
 });
 export type RestRunnerHeartbeat = z.infer<typeof restRunnerHeartbeatSchema>;
 

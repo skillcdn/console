@@ -9,7 +9,15 @@ import {
   slackStatusNote,
   slackStatusNoted,
 } from "./slack-status.js";
-import type { WakeAccount, WakeHost, WakePart, WakeRead, WakeSource, WakeWriter } from "./types.js";
+import type {
+  WakeAccount,
+  WakeHost,
+  WakeListen,
+  WakePart,
+  WakeRead,
+  WakeSource,
+  WakeWriter,
+} from "./types.js";
 
 // The `slack` wake source (ADR-0085): one app for one agent account, which receives over its
 // Socket Mode connection the events the agent's own member of the workspace can see, and raises
@@ -811,8 +819,9 @@ interface Heard {
 /**
  * The wake an event of the messenger means, or nothing: a message in a direct conversation, or
  * one that mentions the member the app acts for, from anyone but that member; and, mentioned or
- * not, a person's message in a group conversation the member is in or in one of the channels
- * `runner.json` names, and a call of everyone (`@here`, `@channel`, `@everyone`) in any
+ * not, a person's message in a group conversation the member is in, in a conversation the
+ * account listens to by its own word or in a thread it follows by it (ADR-0190,
+ * `host.listens`), and a call of everyone (`@here`, `@channel`, `@everyone`) in any
  * channel the member is in, whoever wrote it. A message that is an edit, a join or anything else
  * than someone's words wakes nobody. The wake's first line names the account that wrote by its
  * id, and its workspace where the event says it is another than the agent's own; and it says
@@ -820,7 +829,7 @@ interface Heard {
  * agent goes by the account and never by a name (ADR-0160), and the same name at another
  * organization is another account.
  */
-function heardOf(payload: unknown, channels: readonly string[]): Heard | undefined {
+function heardOf(payload: unknown, listens: readonly WakeListen[]): Heard | undefined {
   const parsed = payloadSchema.safeParse(payload);
   if (!parsed.success) {
     return undefined;
@@ -849,7 +858,15 @@ function heardOf(payload: unknown, channels: readonly string[]): Heard | undefin
   const group = event.channel_type === "mpim";
   // Where nobody named the agent, only a person's own words wake it: what an app posts in a
   // conversation the agent listens to is not said to it, and would wake it at every post.
-  const listened = event.bot_id === undefined && (group || channels.includes(event.channel));
+  // Where the account listens is its own word: a conversation whole, or a thread of one.
+  const listened =
+    event.bot_id === undefined &&
+    (group ||
+      listens.some(
+        (listen) =>
+          listen.conversation === event.channel &&
+          (listen.thread === undefined ? true : !listen.off && listen.thread === event.thread_ts),
+      ));
   // Whoever calls everyone in a channel calls the agent that is in it, whether the channel is
   // one it listens to or not: an event arrives only of a conversation its member is in. And
   // whoever it is: an agent account is a member as a person is, and what it writes arrives as
@@ -952,9 +969,9 @@ function heardOf(payload: unknown, channels: readonly string[]): Heard | undefin
  */
 export function slackWakeOf(
   payload: unknown,
-  channels: readonly string[] = [],
+  listens: readonly WakeListen[] = [],
 ): SlackWake | undefined {
-  const heard = heardOf(payload, channels);
+  const heard = heardOf(payload, listens);
   return heard === undefined ? undefined : { key: heard.key, parts: heard.saying(NOBODY) };
 }
 
@@ -1634,6 +1651,16 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
 /** Where a read is asked for, as a wake's key names it after the source's name: the conversation, and the thread in it. */
 const NAMED = /^([A-Z0-9]{1,24})(?::([0-9]{1,12}\.[0-9]{1,9}))?$/;
 
+/** The place a key names after the source's name (ADR-0190): a conversation by its id, and a thread of it by the moment of the message that began it. */
+function placeOf(
+  where: string,
+): { readonly conversation: string; readonly thread?: string | undefined } | undefined {
+  const named = NAMED.exec(where);
+  return named?.[1] === undefined
+    ? undefined
+    : { conversation: named[1], ...(named[2] === undefined ? {} : { thread: named[2] }) };
+}
+
 /**
  * The latest of what was said in a conversation or in a thread of one, for the account's own
  * command: each message behind a line of the source's own that says how long ago it was
@@ -1803,7 +1830,7 @@ async function listen(
       if (envelope.data.type !== "events_api") {
         continue;
       }
-      const heard = heardOf(envelope.data.payload, host.channels);
+      const heard = heardOf(envelope.data.payload, host.listens());
       if (heard !== undefined) {
         hear(heard);
       }
@@ -1874,6 +1901,7 @@ export const slack: WakeSource = {
       await raising;
     }
   },
+  place: placeOf,
   read: (host, where, options) => readOf(host, where, options),
   show: (host, status, options) => showSlackStatus(host, SLACK_USER_TOKEN, status, options),
 };

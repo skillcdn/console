@@ -4,6 +4,8 @@
 // bounded, and stored as data.
 
 import {
+  MAX_AGENT_FOLLOWED,
+  MAX_AGENT_LISTENED,
   MAX_FILE_BYTES,
   MAX_OWN_WAKE_DAYS,
   MAX_OWN_WAKES,
@@ -11,6 +13,7 @@ import {
   MAX_SIGNALS_PAGE_LIMIT,
   OWN_WAKE_KEY,
   REST_ROUTES,
+  type RestListens,
   type RestOwnWake,
   type RestOwnWakeRaised,
   type RestOwnWakes,
@@ -19,6 +22,7 @@ import {
   type RestSignals,
   type RestWriters,
   restFileInputSchema,
+  restListensInputSchema,
   restOwnResetInputSchema,
   restOwnWakeInputSchema,
   restRunnerHeartbeatInputSchema,
@@ -32,6 +36,12 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import type { Database } from "../db/client.js";
+import {
+  ListenError,
+  type ListensRecord,
+  listensOf,
+  sayListens,
+} from "../db/queries/agent-listens.js";
 import {
   findRunner,
   findSignalFile,
@@ -138,6 +148,17 @@ const restOwnWake = (wake: OwnWakeRecord): RestOwnWake => ({
   createdAt: wake.createdAt.toISOString(),
 });
 
+/** Where an account listens by its own word, as the API answers it. */
+const restListens = (kept: ListensRecord): RestListens => ({
+  items: kept.items.map((listen) => ({
+    source: listen.source,
+    place: listen.place,
+    off: listen.off,
+    at: listen.at.toISOString(),
+  })),
+  revision: kept.revision,
+});
+
 const DAY_MS = 24 * 60 * 60_000;
 
 /** Who a signal is sent by: the member, and the agent they act as when with a token. */
@@ -210,7 +231,7 @@ export function registerAgentRunnerRest(
     };
   };
 
-  const { running, own, supervising } = createAgentGuards(database, access);
+  const { running, own, supervising, reading } = createAgentGuards(database, access);
 
   // The heartbeat: how the agent stands, what its runner is, and where the record stands.
   app.put(`${OWN}/runner`, tooLarge, async (c) => {
@@ -239,8 +260,65 @@ export function registerAgentRunnerRest(
       delivered: runner.delivered,
       settings: { model: runner.model ?? null, effort: runner.effort ?? null },
       state: runner.state ?? parsed.data.state,
+      listens: runner.listens,
     };
     return c.json(body);
+  });
+
+  // Where an agent account listens at a messenger is its own to say (ADR-0190), signed in as
+  // itself, on its command or in its browser, never with a token it made: a conversation it
+  // hears every new message of, a thread it follows or lets go. Kept with the account, so that
+  // its supervisors read it and whichever machine its runner is on takes it; the runner's
+  // heartbeat is answered how many times it was said, and the runner reads it when that changed.
+  app.post(`${OWN}/listens`, tooLarge, async (c) => {
+    if (!access.presentsToken(c) && !access.fromOwnPages(c)) {
+      return foreignOrigin(c);
+    }
+    const caller = await own(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return invalid(c, "The request body is not readable JSON.");
+    }
+    const parsed = restListensInputSchema.safeParse(json);
+    if (!parsed.success) {
+      return invalid(c, problemOf(parsed.error.issues));
+    }
+    try {
+      const kept = await sayListens(database, {
+        account: caller.person,
+        listens: parsed.data.listens,
+        moved: parsed.data.moved === true,
+        agent: actorOf(caller).agent,
+        conversations: MAX_AGENT_LISTENED,
+        threads: MAX_AGENT_FOLLOWED,
+        now: clock.now(),
+      });
+      return c.json(restListens(kept));
+    } catch (error) {
+      if (error instanceof ListenError) {
+        return c.json(
+          errorBody(
+            "agent.too_many_listens",
+            `An account hears every new message of at most ${MAX_AGENT_LISTENED} conversations. Take one off first.`,
+          ),
+          409,
+        );
+      }
+      throw error;
+    }
+  });
+
+  // Read by the account, as `me` or by its handle, its runner among it, and by its supervisors.
+  app.get(`${REST_ROUTES.agents}/:handle/listens`, async (c) => {
+    const found = await reading(c);
+    return found instanceof Response
+      ? found
+      : c.json(restListens(await listensOf(database, found.agent.id)));
   });
 
   // The runner's stream of signals, from the number after `after` on, in order.

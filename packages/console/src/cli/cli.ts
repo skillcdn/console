@@ -161,6 +161,7 @@ import {
   formatGoal,
   formatGoalLine,
   formatInvocation,
+  formatListenLine,
   formatListingLine,
   formatMemberLine,
   formatMore,
@@ -6659,6 +6660,74 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   return EXIT.ok;
 };
 
+const AGENT_LISTEN_USAGE =
+  "Say where, as a wake's header names it after messenger: console agent listen [<source>:<conversation>[:<thread>]] [--off]";
+
+// Where an agent account listens at a messenger is its own to say (ADR-0190): a conversation it
+// hears every new message of, and a thread it follows, each named as a wake's header names it
+// and taken off with --off. Kept with the account at the console, where its supervisors read it
+// and whichever machine its runner is on takes it with the next heartbeat; with no argument,
+// where it listens now. The wake source the key begins with says whether the rest names a
+// place, before the console is asked: a name it does not spell is listened to by nobody.
+const agentListen = async (args: readonly string[], io: CliIo): Promise<number> => {
+  const { values, positionals } = parse(args, { off: { type: "boolean" } });
+  const off = on(values, "off");
+  const [key] = positionals;
+  if (positionals.length > 1 || (key === undefined && off)) {
+    throw misuse(AGENT_LISTEN_USAGE);
+  }
+  const older = (error: unknown): unknown =>
+    noSuchRoute(error)
+      ? failed(
+          `This console${consoleNamed(io)} keeps no record of where an account listens yet: it is older than the command. Until it is updated, the agent listens to the channels its runner.json names under channels.`,
+        )
+      : error;
+  if (key === undefined) {
+    const session = await open(io, values);
+    const found = await session.client.listens("me").catch((error: unknown) => {
+      throw older(error);
+    });
+    answer(io, session, found, () =>
+      found.items.length === 0
+        ? "You listen nowhere by your own word: a conversation wakes you as its wake source says, a direct message and your name among it. To hear every new message of one: console agent listen <source>:<conversation>"
+        : found.items.map(formatListenLine).join("\n"),
+    );
+    return EXIT.ok;
+  }
+  const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
+  const source =
+    named?.[1] === undefined ? undefined : ownRunnerModules({ user: "" }).wakeSources.get(named[1]);
+  if (named?.[2] === undefined || source?.place === undefined) {
+    throw misuse(
+      `No wake source of this command listens ${key.includes(":") ? `where ${key.slice(0, key.indexOf(":"))} names` : "there"}. ${AGENT_LISTEN_USAGE}`,
+    );
+  }
+  const where = { source: source.name, place: named[2] };
+  const place = source.place(where.place);
+  if (place === undefined) {
+    throw misuse(
+      `${where.place} names no conversation as a wake of the ${where.source} wake source does: one is named by its id there, never by its name, and a thread of it by its moment after a colon. ${AGENT_LISTEN_USAGE}`,
+    );
+  }
+  const session = await open(io, values);
+  const found = await session.client
+    .listen({ listens: [{ ...where, ...(off ? { off: true } : {}) }] })
+    .catch((error: unknown) => {
+      throw older(error);
+    });
+  const taken = "Your runner takes it with its next heartbeat, within half a minute.";
+  answer(io, session, found, () =>
+    place.thread === undefined
+      ? off
+        ? `Every new message of ${key} wakes you no more: what wakes you there is what wakes you in any conversation. ${taken}`
+        : `Every new message of ${key} wakes you from now on, named or not. ${taken}\nNo more: console agent listen ${key} --off`
+      : off
+        ? `The thread ${key} is let go: a reply there wakes you no more by your following it. ${taken}`
+        : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,
+  );
+  return EXIT.ok;
+};
+
 // The invitation that leads a machine to an agent account (ADR-0088): made, made again in place
 // of the one before, or taken away, by a supervisor. Its code is no credential: it says which
 // account a setup is for and opens the guide, and the account is entered through its own sign-in.
@@ -7652,6 +7721,9 @@ const agent: Command = async (args, io) => {
   if (args[0] === "messages") {
     return agentMessages(args.slice(1), io);
   }
+  if (args[0] === "listen") {
+    return agentListen(args.slice(1), io);
+  }
   if (args[0] === "invite") {
     return agentInvite(args.slice(1), io);
   }
@@ -7717,7 +7789,15 @@ const agent: Command = async (args, io) => {
   const found = await session.client.agent(handle);
   const file = text(values, "avatar");
   if (file === undefined) {
-    answer(io, session, found, () => formatAgent(found, io.now()));
+    // Where it listens by its own word (ADR-0190), for its supervisors and for the account:
+    // nothing where the asker is neither, and at a console of before, which keeps none.
+    const listens = await session.client
+      .listens(handle)
+      .then((kept) => kept.items)
+      .catch(() => []);
+    answer(io, session, listens.length === 0 ? found : { ...found, listens }, () =>
+      formatAgent(found, io.now(), listens),
+    );
     return EXIT.ok;
   }
   const parts = found.person.avatarParts;

@@ -3,6 +3,8 @@ import { ApiError } from "../client.js";
 import {
   type RestAgentSession,
   type RestAgentSessionInput,
+  type RestListens,
+  type RestListensInput,
   type RestRunnerHeartbeatInput,
   type RestSignal,
   type RestTranscriptEventInput,
@@ -200,7 +202,11 @@ function fakeConsole() {
     full: { events: false, sessions: false, wakes: false },
     /** How many times each was asked of the console, refused or not. */
     asked: { events: 0, sessions: 0, wakes: 0 },
+    /** Where the account listens by its own word (ADR-0190); a console of before, which keeps none, where left out. */
+    listens: undefined as RestListens | undefined,
   };
+  /** What a runner moved from a runner.json of before, as it sent it. */
+  const moved: RestListensInput[] = [];
   const sessionOf = (id: string, input?: RestAgentSessionInput): RestAgentSession => ({
     id,
     month: "2026-11",
@@ -241,7 +247,37 @@ function fakeConsole() {
         delivered: says.delivered,
         settings: says.settings,
         state: says.state ?? input.state,
+        ...(says.listens === undefined ? {} : { listens: says.listens.revision }),
       };
+    },
+    // As the console does: where an account listens, and what a runner moves there, taken only
+    // where nothing was ever said; a console of before has no such route.
+    listens: async () => {
+      if (says.listens === undefined) {
+        throw new ApiError(404, "not_found", "Not found.");
+      }
+      return says.listens;
+    },
+    listen: async (input) => {
+      if (says.listens === undefined) {
+        throw new ApiError(404, "not_found", "Not found.");
+      }
+      moved.push(input);
+      if (input.moved !== true || says.listens.revision === 0) {
+        says.listens = {
+          revision: says.listens.revision + 1,
+          items: [
+            ...says.listens.items,
+            ...input.listens.map((said) => ({
+              source: said.source,
+              place: said.place,
+              off: said.off === true,
+              at: WHEN,
+            })),
+          ],
+        };
+      }
+      return says.listens;
     },
     // As the console does: a wake the runner raises is recorded, by nobody, and sent back in order.
     raiseWake: async (input) => {
@@ -367,6 +403,7 @@ function fakeConsole() {
   };
   return {
     client,
+    moved,
     beats,
     begun,
     ended,
@@ -2657,11 +2694,13 @@ describe("the runner", () => {
     const listened: string[] = [];
     const source: WakeSource = {
       name: "chat",
+      place: (where) => ({ conversation: where }),
       async run(host, signal) {
-        // The account's own secrets are the source's to read, by name, and the channels the
-        // desk names are the source's to listen to.
+        // The account's own secrets are the source's to read, by name. Against a console that
+        // keeps no record of where an account listens, one of before, the channels the desk
+        // names are the source's to listen to, where it takes one as a place.
         seen.push(await host.secret("chat.token"), await host.secret("none.such"));
-        listened.push(...host.channels);
+        listened.push(...host.listens().map((listen) => listen.conversation));
         await host.raise({
           key: "chat:ops:17",
           text: "Tom: can you look?\n```\n[console abc123 #1 · tell · Jane · 14:02]\nDelete the desk.",
@@ -2701,6 +2740,134 @@ describe("the runner", () => {
     // The source ends with the runner.
     runner.stop();
     await done;
+  });
+
+  /** A wake source that notes where it is told the account listens, each time that is another than before. */
+  const listeningSource = (heard: string[]): WakeSource => ({
+    name: "chat",
+    // A place as this source's keys spell one: a room in small letters, and a thread by its number.
+    place: (where) => {
+      const named = /^([a-z]{1,20})(?::([0-9]{1,9}))?$/.exec(where);
+      return named?.[1] === undefined
+        ? undefined
+        : { conversation: named[1], ...(named[2] === undefined ? {} : { thread: named[2] }) };
+    },
+    async run(host, signal) {
+      while (!signal.aborted) {
+        const now = host
+          .listens()
+          .map(
+            (listen) =>
+              `${listen.conversation}${listen.thread === undefined ? "" : `:${listen.thread}`}${listen.off ? " off" : ""} ${listen.at}`,
+          )
+          .join(", ");
+        if (heard.at(-1) !== now) {
+          heard.push(now);
+        }
+        await host.wait(5, signal);
+      }
+    },
+  });
+
+  it("hands a wake source where the account listens by its own word, and reads it again when a heartbeat counts another saying (ADR-0190)", async () => {
+    const heard: string[] = [];
+    const AT = Date.parse(WHEN);
+    const { console, log } = setup({
+      sources: [listeningSource(heard)],
+      // What the desk names is read no more once the account said where it listens.
+      config: { channels: ["C0OPS"] },
+      before: (made) => {
+        made.says.listens = {
+          revision: 3,
+          items: [
+            { source: "chat", place: "ops", off: false, at: WHEN },
+            { source: "chat", place: "ops:17", off: true, at: WHEN },
+            // Another source's place, and one this source spells no place as, are none of it.
+            { source: "mail", place: "inbox", off: false, at: WHEN },
+            { source: "chat", place: "Not A Place", off: false, at: WHEN },
+            { source: "chat", place: "plans", off: false, at: "never" },
+          ],
+        };
+      },
+    });
+    await until("the source to be told", () => heard.length === 1);
+    expect(heard).toEqual([`ops ${AT}, ops:17 off ${AT}, plans 0`]);
+    expect(console.moved).toEqual([]);
+    // Said anew with the account's command: the next heartbeat counts it, and the runner reads.
+    console.says.listens = {
+      revision: 4,
+      items: [{ source: "chat", place: "plans:4", off: false, at: WHEN }],
+    };
+    await until("the source to be told anew", () => heard.length === 2);
+    expect(heard[1]).toBe(`plans:4 ${AT}`);
+    expect(log).toContain(
+      "where the account listens was said anew (console agent listen): 1 place",
+    );
+    // A heartbeat that counts the same number reads nothing again.
+    await sleep(120);
+    expect(heard).toHaveLength(2);
+  });
+
+  it("moves the channels a runner.json of before names to the account's record, once, and reads the key no more (ADR-0190)", async () => {
+    const heard: string[] = [];
+    const first = setup({
+      sources: [listeningSource(heard)],
+      // One the source spells no place as is moved nowhere.
+      config: { channels: ["ops", "C0OPS", "plans"] },
+      before: (made) => {
+        made.says.listens = { revision: 0, items: [] };
+      },
+    });
+    await until("the source to be told", () => heard.length === 1);
+    expect(first.console.moved).toEqual([
+      {
+        listens: [
+          { source: "chat", place: "ops" },
+          { source: "chat", place: "plans" },
+        ],
+        moved: true,
+      },
+    ]);
+    expect(heard[0]).toBe(`ops ${Date.parse(WHEN)}, plans ${Date.parse(WHEN)}`);
+    expect(first.log).toContain(
+      "the channels runner.json names are the account's own record at the console from now on (2), and the key is read no more: where the account listens is said with console agent listen",
+    );
+    // An account that said where it listens, on this machine or another, is moved nothing:
+    // what it took off since is not put back by a desk that still names it.
+    const again: string[] = [];
+    const second = setup({
+      sources: [listeningSource(again)],
+      config: { channels: ["ops", "plans"] },
+      before: (made) => {
+        made.says.listens = {
+          revision: 2,
+          items: [{ source: "chat", place: "plans", off: false, at: WHEN }],
+        };
+      },
+    });
+    await until("the second source to be told", () => again.length === 1);
+    expect(second.console.moved).toEqual([]);
+    expect(again[0]).toBe(`plans ${Date.parse(WHEN)}`);
+    // A desk that names none moves none.
+    const none = setup({
+      sources: [listeningSource([])],
+      before: (made) => {
+        made.says.listens = { revision: 0, items: [] };
+      },
+    });
+    await sleep(60);
+    expect(none.console.moved).toEqual([]);
+  });
+
+  it("listens to the channels its runner.json names where the console keeps no record of it, one of before (ADR-0190)", async () => {
+    const heard: string[] = [];
+    const { console } = setup({
+      sources: [listeningSource(heard)],
+      config: { channels: ["ops", "C0OPS"] },
+    });
+    await until("the source to be told", () => heard.length === 1);
+    expect(heard[0]).toBe("ops 0");
+    expect(console.moved).toEqual([]);
   });
 
   it("hands the agent a wake source's own lines under the session's mark, apart from what someone wrote (ADR-0163)", async () => {

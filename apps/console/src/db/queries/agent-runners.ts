@@ -82,6 +82,8 @@ export interface RunnerRecord {
     | undefined;
   /** What its product last said of what its subscription allows, a window each (ADR-0156); none where no runner has said any. */
   readonly usage: readonly UsageKept[] | undefined;
+  /** How many times the account said anew where it listens (ADR-0190). */
+  readonly listens: number;
   /** What was chosen for it to run with; none each for the product's own. */
   readonly model: string | undefined;
   readonly effort: string | undefined;
@@ -156,6 +158,7 @@ const toRunner = (row: RunnerRow): RunnerRecord => ({
   running: row.running ?? undefined,
   sources: row.sources ?? undefined,
   usage: row.usage ?? undefined,
+  listens: row.listens,
   model: row.model ?? undefined,
   effort: row.effort ?? undefined,
   dayStart: row.dayStart ?? undefined,
@@ -228,7 +231,11 @@ const toSignal = (row: SignalRow, attachments: readonly SignalFileRecord[] = [])
 });
 
 /** The account's row, made when there was none, and held for the change that follows. */
-async function lockedRunner(tx: Transaction, personId: string, now: Date): Promise<RunnerRow> {
+export async function lockedRunner(
+  tx: Transaction,
+  personId: string,
+  now: Date,
+): Promise<RunnerRow> {
   await tx.insert(agentRunners).values({ personId, updatedAt: now }).onConflictDoNothing();
   const [row] = await tx
     .select()

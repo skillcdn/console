@@ -90,6 +90,13 @@ export const MAX_OWN_WAKES = 20;
 export const MAX_OWN_WAKE_DAYS = 31;
 /** What a wake to come is called where the account names none. */
 export const OWN_WAKE_KEY = "wake";
+/**
+ * Where an agent account listens by its own word (ADR-0190): how many conversations it hears
+ * every new message of, and how many threads its word of is kept, the oldest let go of where
+ * one more is said.
+ */
+export const MAX_AGENT_LISTENED = 50;
+export const MAX_AGENT_FOLLOWED = 100;
 /** How many signals one page of an account's record carries when none is asked for, and the most it may. */
 /** How many files a supervisor sends with one tell, pictures among them, together within `MAX_FILE_BYTES`. */
 export const MAX_SIGNAL_ATTACHMENTS = 8;

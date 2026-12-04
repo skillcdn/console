@@ -25,7 +25,7 @@ const secretName = z.string().check(z.refine(isSecretName, "is the name of a sec
 /**
  * A channel of a messenger, by the id the messenger gives it, capital letters and digits as
  * `C0123ABCD`: never its name, which changes, and which would be listened to by nobody while
- * the file read as right.
+ * the file read as right. Of the key `channels`, which a desk of before 0.6.5 holds.
  */
 const channel = z
   .string()
@@ -137,9 +137,11 @@ export const runnerConfigSchema = z.object({
    */
   browser: z._default(z.enum(RUNNER_BROWSERS), "headless"),
   /**
-   * The channels of a messenger the agent listens to, by their ids there: what a person says in
-   * one wakes the agent through that messenger's wake source, named or not. Left out, a channel
-   * wakes the agent only where it is named.
+   * What a desk written before 0.6.5 names as the channels the agent listens to. Where it
+   * listens is the account's own word at the console since (ADR-0190, `console agent listen`):
+   * a runner moves what stands here to that record once, where the account never said any, and
+   * reads the key no more. It is still read as it was, so that a file that holds it is not
+   * refused; against a console of before, it is what the agent listens to, as it was.
    */
   channels: z.optional(z.array(channel).check(z.maxLength(MAX_ENTRIES))),
   /**

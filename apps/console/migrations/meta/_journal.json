@@ -526,6 +526,13 @@
       "when": 1796367650729,
       "tag": "0074_projects_archived",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796371971765,
+      "tag": "0075_agent_listens",
+      "breakpoints": true
     }
   ]
 }

@@ -85,18 +85,20 @@ Add the source to `wake` in the desk's `runner.json`, and commit it:
 
 The runner takes the change by itself once the agent's turn is over, with the same conversation ([ADR-0144](/docs/adr/0144-a-runner-takes-its-runner-json-as-it-changes-and-says-how-its-wake-sources-stand.md)): nothing is restarted. `console agent <handle>` then says the source is connected, as the runner's lines do (`the slack wake source is connected`), and a direct message, a mention of the agent or what a person says in a group conversation it is in arrives as a wake from the messenger, with the thread as its key.
 
-A channel the agent is to follow without being named each time, one it works in say, is named in `channels`, by the id the messenger gives it (in the channel's details, or the last part of its link), never by its name, which the runner refuses:
+A channel the agent is to hear without being named each time, one it works in say, is the agent's own to say ([ADR-0190](/docs/adr/0190-where-an-agent-account-listens-at-a-messenger-is-its-own-to-say-by-a-command-and-is-kept-with-the-account.md)), by the id the messenger gives the channel (in the channel's details, or the last part of its link), never by its name, which the command refuses:
 
-```json
-{ "wake": ["console", "slack"], "channels": ["C0123ABCD"] }
+```sh
+console agent listen slack:C0123ABCD          # every new message there wakes the agent from now on
+console agent listen slack:C0123ABCD --off    # no more
+console agent listen                          # where it listens now
 ```
 
-The agent adds one when it, or one of its supervisors, chose the channel, and takes it out again when the talk there is not for it: every message a person writes there starts a turn.
+With a thread after the channel (`slack:C0123ABCD:1762800000.000100`, as a wake's header names one), the agent follows that thread alone. The agent says it by itself, asking nobody, when it or one of its supervisors chose the channel, and takes it off again when the talk there is not for it: every message a person writes there starts a turn. It is kept with the account at the console, where its supervisors read it (`console agent <handle>`), and the runner takes a change within half a minute, on whichever machine it runs. A desk written before 0.6.5 named such channels under `channels` in `runner.json`: the runner moves them to the account's record when it starts, once, and reads the key no more, so the agent may take it out of the file.
 
 ## What wakes the agent, and what does not
 
 - A message in a direct conversation with the agent, and a message anywhere the agent is that mentions it, from anyone but the agent itself.
-- What a person says in a group conversation the agent is in, and in a channel `channels` names, whether it names the agent or not.
+- What a person says in a group conversation the agent is in, in a channel the agent listens to and in a thread it follows (`console agent listen`), whether it names the agent or not.
 - A call of everyone, `@here`, `@channel` or `@everyone`, in any channel the agent is in, whoever wrote it, a person, another agent or an app: the wake's first line says it was one.
 - Not what is said in any other channel without naming it, not what an app posted in a group conversation or a channel without naming it, not an edit, a join, a deletion or a reaction, and nothing the agent said. To be heard by another agent in a group conversation or a channel, name it, or call everyone there.
 

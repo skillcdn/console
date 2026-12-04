@@ -19,6 +19,7 @@ import type {
   RestEvent,
   RestEvents,
   RestGoal,
+  RestListen,
   RestListing,
   RestMember,
   RestNotification,
@@ -211,7 +212,12 @@ const OWN_CHOICE = "the product's own";
  * One agent account in full: its line, how it stands, what its runner last said of itself and
  * what was chosen for it, where the asker is answered that, and whether they supervise it.
  */
-export function formatAgent(agent: RestAgent, now: number): string {
+export function formatAgent(
+  agent: RestAgent,
+  now: number,
+  /** Where it listens at a messenger by its own word (ADR-0190), where the asker reads that. */
+  listens: readonly RestListen[] = [],
+): string {
   const runner = agent.runner ?? null;
   return [
     formatAgentLine(agent),
@@ -255,6 +261,12 @@ export function formatAgent(agent: RestAgent, now: number): string {
             .map(([service, name]) => `${service} ${name}`)
             .join(", ")}`,
         ]),
+    ...(listens.length === 0
+      ? []
+      : [
+          "listens at a messenger, by its own word:",
+          ...listens.map((kept) => `  ${formatListenLine(kept)}`),
+        ]),
     agent.supervised
       ? "You supervise it: an administrator, or above it in the reporting line."
       : "You do not supervise it.",
@@ -296,6 +308,17 @@ export function formatWakeSource(source: NonNullable<RestAgentRunner["sources"]>
 }
 
 /** A wake an agent account keeps for later (ADR-0145): what it is called, when it is raised, and the first words of what it says. */
+/**
+ * Where an agent account listens by its own word (ADR-0190), a line each as the command names
+ * one: every new message of a conversation, a thread followed, a thread let go.
+ */
+export function formatListenLine(listen: RestListen): string {
+  const thread = listen.place.includes(":");
+  return `${listen.source}:${listen.place}  ${
+    thread ? (listen.off ? "the thread let go" : "the thread followed") : "every new message"
+  }, since ${moment(listen.at)}`;
+}
+
 export function formatOwnWakeLine(wake: RestOwnWake): string {
   const words = wake.text.replaceAll(/\s+/g, " ").trim();
   const said =
