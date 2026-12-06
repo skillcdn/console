@@ -618,9 +618,10 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           continue;
         }
         if (isObject(line) && line.method === undefined) {
-          const own = typeof line.id === "string" ? waiting.get(line.id) : undefined;
-          if (own !== undefined) {
-            own.answer(line);
+          // An answer to a call of the relay's own is the relay's alone, the one that came
+          // after its wait ended among them: it may carry a value the relay was reading.
+          if (typeof line.id === "string" && line.id.startsWith(`${mine}-`)) {
+            waiting.get(line.id)?.answer(line);
             continue;
           }
           if (listing.delete(keyOf(line.id)) && isObject(line.result)) {

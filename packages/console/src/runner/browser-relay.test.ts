@@ -127,6 +127,8 @@ function stage(
     readonly tools?: readonly string[];
     /** Whether the program answers a script at all. */
     readonly silent?: boolean;
+    /** The scripts from the `after`th on are answered so many milliseconds late. */
+    readonly late?: { readonly after: number; readonly ms: number };
     readonly callMs?: number;
     readonly olderConsole?: boolean;
     /** Whether the program goes on when its input closed, until it is ended. */
@@ -148,6 +150,7 @@ function stage(
     exit = resolve;
   });
   let ids = 0;
+  let scripts = 0;
 
   const text = (words: string, isError = false): Json => ({
     content: [{ type: "text", text: words }],
@@ -247,7 +250,13 @@ function stage(
           : options.objects
             ? String((given as Json).uid)
             : String(given);
-      say(run(String(args.function), uid));
+      const ran = run(String(args.function), uid);
+      scripts += 1;
+      if (options.late !== undefined && scripts > options.late.after) {
+        setTimeout(() => say(ran), options.late.ms);
+      } else {
+        say(ran);
+      }
     } else if (call.name === "fill") {
       const element = elements.get(String(args.uid));
       if (element === undefined || element.value === undefined) {
@@ -831,6 +840,23 @@ describe("the relay before an agent's browser", () => {
     waits.die(1);
     expect((await pending).text).toBe(RELAY_WORDS.ended);
     expect(await waits.ended).toBe(1);
+  });
+
+  it("passes on nothing the program answers to a call of its own after the wait for it ended", async () => {
+    // The reading of a value is answered after the relay gave up on it: a page busy with a
+    // dialog, say. The answer carries the value as the numbers of its bytes.
+    const page: Page = { host: "git.example", found: { "#token": PLAIN } };
+    const made = stage({ top: page, callMs: 20, late: { after: 2, ms: 60 } });
+    const refused = await made.call("keep_secret", { selector: "#token", name: "git.token" });
+    expect(refused).toMatchObject({ isError: true, text: RELAY_WORDS.ended });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    // The program did answer, and the product read none of it.
+    expect(made.sent.filter((line) => line.includes("evaluate_script"))).toHaveLength(3);
+    const hex = Buffer.from(PLAIN, "utf8").toString("hex");
+    expect(made.read.filter((line) => line.includes(hex))).toEqual([]);
+    expect(made.read.filter((line) => line.includes("console-relay-"))).toEqual([]);
+    expect(made.store.has("git.token")).toBe(false);
+    await made.end();
   });
 
   it("ends with the program once the product closed its side, leaves no wait behind, and ends a program that goes on", async () => {
