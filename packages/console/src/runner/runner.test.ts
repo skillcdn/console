@@ -5580,17 +5580,55 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     expect(session.sent[0]?.text).toContain("#1 · wake · board: task:7 · 14:02]");
   });
 
-  it("hands one over as any other while a turn is under way, where the product takes a message within a turn", async () => {
+  it("hands one over within a turn while a tool call of the agent's own is under way, and holds one that comes as the turn's last answer is written, which begins no turn after", async () => {
     const { console, product } = setup();
+    const call = (id: string): Extract<DriverEvent, { type: "event" }> => ({
+      type: "event",
+      kind: "tool_call",
+      text: "make",
+      data: { tool: "Bash", id },
+    });
+    const result = (id: string): Extract<DriverEvent, { type: "event" }> => ({
+      type: "event",
+      kind: "tool_result",
+      text: "made",
+      data: { id, error: false },
+    });
     console.signal({ text: "Begin the review." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    session.emit(...STARTED, { type: "taken" });
+    session.emit(...STARTED, { type: "taken" }, call("t1"));
+    // Read when the call is done, in the same turn.
     console.signal(news(MOVED));
     await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]).toMatchObject({ priority: "next" });
     expect(session.sent[1]?.text).toContain(MOVED);
-    session.emit({ type: "taken" }, { type: "turn_completed" });
-    await until("both to be delivered", () => console.says.delivered === 2);
+    session.emit(result("t1"), { type: "taken" });
+    // No call under way, the agent thinking over what came back: held, and handed over with
+    // the next call of the same turn. A sub-agent's call is none of the agent's own.
+    console.signal(news("Task 8 was moved to done.", "task:8"));
+    session.emit({ ...call("s1"), data: { tool: "Read", id: "s1", parent: "t9" } });
+    await sleep(150);
+    expect(session.sent).toHaveLength(2);
+    session.emit(call("t2"));
+    await until("the third message", () => session.sent.length === 3);
+    expect(session.sent[2]?.text).toContain("Task 8 was moved to done.");
+    session.emit(result("t2"), { type: "taken" });
+    // The turn's last answer is being written: handed over now, it would begin a turn of its
+    // own once this one ends.
+    console.signal(news("Task 9 was archived.", "task:9"));
+    await sleep(150);
+    session.emit(
+      { type: "event", kind: "assistant", text: "Reviewed." },
+      { type: "turn_completed" },
+    );
+    await sleep(150);
+    expect(session.sent).toHaveLength(3);
+    expect(console.says.delivered).toBe(3);
+    console.signal({ text: "And the next one." });
+    await until("the fourth message", () => session.sent.length === 4);
+    expect(session.sent[3]?.text).toContain("Task 9 was archived.");
+    expect(session.sent[3]?.text).toContain("And the next one.");
   });
 
   it("holds one through the turn of a product that takes a message only when the turn is over, and begins no turn for it after", async () => {

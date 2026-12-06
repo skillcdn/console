@@ -469,6 +469,12 @@ interface OpenSession {
   first: boolean;
   /** Whether a turn is under way: something was sent and the product has not said it is done. */
   turn: boolean;
+  /**
+   * The tool calls of the agent's own under way, by the product's id for each: no sub-agent's,
+   * and none once the agent says or thinks something, which it does only with its calls done.
+   * What waits joins a turn only while one is (ADR-0214).
+   */
+  readonly calls: Set<string>;
   /** The signals of the turn under way. */
   sent: readonly RestSignal[];
   /**
@@ -1403,6 +1409,31 @@ export function createRunner(options: RunnerOptions): Runner {
     updatedTo !== undefined &&
     !(session !== undefined && session.background > 0 && within(session, FOR_UPDATE));
 
+  /**
+   * Notes a tool call of the agent's own begun or done (ADR-0214). One begun in a turn under
+   * way hands over what is held for the agent, which the product then reads when the call is
+   * done, in the same turn: a message that reaches it with no call under way, as the turn's last
+   * answer is written, would begin a turn of its own once this one ends.
+   */
+  const calling = (target: OpenSession, event: Extract<DriverEvent, { type: "event" }>): void => {
+    const id = typeof event.data?.id === "string" ? event.data.id : undefined;
+    if (event.kind === "tool_call" && id !== undefined) {
+      target.calls.add(id);
+      if (
+        target === session &&
+        target.turn &&
+        driver.can.steer &&
+        pending.some((signal) => signalWaits(signal))
+      ) {
+        scheduleDeliver(options.now());
+      }
+    } else if (event.kind === "tool_result" && id !== undefined) {
+      target.calls.delete(id);
+    } else if (event.kind === "assistant" || event.kind === "thinking") {
+      target.calls.clear();
+    }
+  };
+
   /** Reads what the product does: the blocks are numbered and kept as they arrive, its own words go to the queue. */
   const pump = async (target: OpenSession): Promise<void> => {
     try {
@@ -1417,6 +1448,9 @@ export function createRunner(options: RunnerOptions): Runner {
               push({ t: "answered", session: target });
             }
           }
+          if (event.data?.parent === undefined) {
+            calling(target, event);
+          }
           record(target, event.kind, event.text, event.data, event.pictures);
         } else if (event.type === "background") {
           target.background = event.agents;
@@ -1425,6 +1459,7 @@ export function createRunner(options: RunnerOptions): Runner {
           target.own = true;
         } else if (event.type === "cannot_go_on") {
           target.own = false;
+          target.calls.clear();
           // Counted here, in the order the product wrote: the queue is behind what is read.
           push({ t: "driver", session: target, event, unread: target.unread });
         } else {
@@ -1433,6 +1468,7 @@ export function createRunner(options: RunnerOptions): Runner {
           } else if (event.type === "turn_completed") {
             target.unread = 0;
             target.own = false;
+            target.calls.clear();
             // A report that came while the turn was under way is read in the next.
             if (target.reportBy > 0) {
               target.reportBy = options.now() + timing.reportMs;
@@ -1527,6 +1563,7 @@ export function createRunner(options: RunnerOptions): Runner {
       startedAt: options.now(),
       first: true,
       turn: false,
+      calls: new Set(),
       sent: [],
       handed: [],
       took: false,
@@ -1762,8 +1799,11 @@ export function createRunner(options: RunnerOptions): Runner {
     // What waits begins no turn (ADR-0214): it is held until something that wakes goes with
     // it, a word of the runner's own among that, or a supervisor's act has the agent read what
     // it was sent. A turn under way takes it as any signal, where the product takes a message
-    // within a turn: handed to one that takes it when the turn is over, it would begin the next.
-    const joins = pending.length > 0 && session?.turn === true && driver.can.steer;
+    // within a turn and a tool call of the agent's is under way, which the product reads it
+    // after: handed to one that takes it when the turn is over, or as the turn's last answer is
+    // written, it would begin the next.
+    const joins =
+      pending.length > 0 && session?.turn === true && driver.can.steer && session.calls.size > 0;
     const carries = pending.length > 0 && carry;
     if (
       !pending.some((signal) => !signalWaits(signal)) &&
