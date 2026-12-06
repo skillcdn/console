@@ -45,6 +45,12 @@ const OLDEST = [0, 139, 0] as const;
 /** How long a session that is stopped is given to end by itself, then after it was asked to. */
 const STOP_GRACE_MS = 5000;
 const KILL_GRACE_MS = 2000;
+/**
+ * How long the product is given to answer what it is asked of itself, its version and its
+ * models: the runner asks between two turns too, in its one queue, which a product that hangs
+ * would stall.
+ */
+const PROBE_TIMEOUT_MS = 30_000;
 /** How long the product is given to open a conversation. */
 const START_TIMEOUT_MS = 120_000;
 /** How much of a tool's input a tool call shows. */
@@ -1160,19 +1166,32 @@ const TRIED: readonly string[] = ["0.171.0-alpha.13.2"];
 export function createCodexDriver(host: DriverHost): Driver {
   const command = host.command ?? "codex";
   const uuid = host.uuid ?? randomUUID;
-  /** What the product prints for a command that asks it something, or nothing where it could not be asked. */
+  /**
+   * What the product prints for a command that asks it something, or nothing where it could not
+   * be asked or did not answer in time, which ends it.
+   */
   const asked = async (args: readonly string[]): Promise<string | undefined> => {
     try {
       const child = host.spawn(command, args, { cwd: host.cwd, env: {} });
       child.end();
-      let text = "";
-      for await (const line of child.lines) {
-        if (text.length <= MAX_CATALOG_LENGTH) {
-          text = text.length === 0 ? line : `${text}\n${line}`;
+      const read = (async (): Promise<{ text: string | undefined }> => {
+        let text = "";
+        for await (const line of child.lines) {
+          if (text.length <= MAX_CATALOG_LENGTH) {
+            text = text.length === 0 ? line : `${text}\n${line}`;
+          }
         }
+        const exit = await child.exited;
+        return {
+          text: exit.error === undefined && text.length <= MAX_CATALOG_LENGTH ? text : undefined,
+        };
+      })().catch(() => ({ text: undefined }));
+      const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
+      if (said === "timeout") {
+        child.kill("SIGKILL");
+        return undefined;
       }
-      const exit = await child.exited;
-      return exit.error === undefined && text.length <= MAX_CATALOG_LENGTH ? text : undefined;
+      return said.text;
     } catch {
       return undefined;
     }

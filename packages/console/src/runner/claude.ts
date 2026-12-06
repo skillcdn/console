@@ -35,6 +35,11 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 /** How long a process asked to end is given before it is made to, and then before it is killed. */
 const STOP_GRACE_MS = 5000;
 const KILL_GRACE_MS = 2000;
+/**
+ * How long the product is given to say its version: the runner asks between two turns too, in
+ * its one queue, which a product that hangs would stall.
+ */
+const PROBE_TIMEOUT_MS = 30_000;
 /** How much of a tool's input a tool call shows when the tool is not one whose input reads as a line. */
 const MAX_INPUT_LENGTH = 4000;
 
@@ -1141,13 +1146,21 @@ export function createClaudeDriver(host: DriverHost): Driver {
       try {
         const child = host.spawn(command, ["--version"], { cwd: host.cwd, env: {} });
         child.end();
-        let first: string | undefined;
-        for await (const line of child.lines) {
-          first ??= line;
+        const read = (async (): Promise<{ first: string | undefined }> => {
+          let first: string | undefined;
+          for await (const line of child.lines) {
+            first ??= line;
+          }
+          await child.exited;
+          return { first };
+        })().catch(() => ({ first: undefined }));
+        const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
+        if (said === "timeout") {
+          child.kill("SIGKILL");
         }
-        await child.exited;
         // One line: the version, then what the product is called.
-        version = /^\s*(\d+\.\d+\.\d+[^\s]*)/.exec(first ?? "")?.[1];
+        version =
+          said === "timeout" ? undefined : /^\s*(\d+\.\d+\.\d+[^\s]*)/.exec(said.first ?? "")?.[1];
       } catch {
         version = undefined;
       }

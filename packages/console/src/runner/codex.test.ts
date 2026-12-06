@@ -1425,6 +1425,27 @@ describe("the codex driver", () => {
     expect(await odd.probe()).toEqual({ version: "1.2.3", models: [], efforts: [] });
   });
 
+  it("asks the product within a bound of time, and ends one that does not answer within it", async () => {
+    // The runner asks between two turns, in its one queue: a product that hangs would stall
+    // its heartbeat and every signal. The version is said; the list of models never ends.
+    const fakes: ReturnType<typeof fakeChild>[] = [];
+    const driver = createCodexDriver({
+      spawn: (_command, args, options) => {
+        const fake = fakeChild(args, options);
+        fakes.push(fake);
+        if (args[0] === "--version") {
+          fake.says("codex-cli 0.172.0");
+          fake.exits(0);
+        }
+        return fake.child;
+      },
+      cwd: "/home/mira/desk",
+      timing: { probeMs: 50 },
+    });
+    expect(await driver.probe()).toEqual({ version: "0.172.0", models: [], efforts: [] });
+    expect(fakes.map((fake) => fake.killed)).toEqual([[], ["SIGKILL"]]);
+  });
+
   it("says a usage limit as that, by the product's word for it or by its words, with the reset the product last said", async () => {
     // The product's own word for it, as its protocol has it; its words are invented, in the
     // shape of an error it writes. Neither was seen said: that takes using an allowance up.

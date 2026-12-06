@@ -2057,6 +2057,19 @@ describe("the claude driver", () => {
     });
     expect((await gone.probe()).version).toBeUndefined();
   });
+
+  it("asks it within a bound of time, and ends a product that does not answer within it", async () => {
+    // The runner asks between two turns, in its one queue: a product that hangs would stall
+    // its heartbeat and every signal.
+    const fake = fakeChild();
+    const driver = createClaudeDriver({
+      spawn: () => fake.child,
+      cwd: "/home/mira/desk",
+      timing: { probeMs: 50 },
+    });
+    expect((await driver.probe()).version).toBeUndefined();
+    expect(fake.killed).toEqual(["SIGKILL"]);
+  });
 });
 
 describe("a child process on this machine", () => {
