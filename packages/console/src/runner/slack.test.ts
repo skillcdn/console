@@ -1694,10 +1694,12 @@ describe("the slack wake source", () => {
     // The hour has room for one that is heard by listening alone, and for whatever is said to
     // the agent.
     const asked: (boolean | undefined)[] = [];
+    const places: (string | undefined)[] = [];
     const host: WakeHost = {
       ...at.host,
       room: (wake) => {
         asked.push(wake.listened);
+        places.push(wake.place);
         return wake.listened !== true || asked.filter((one) => one === true).length <= 1;
       },
       heard: () => {
@@ -1713,6 +1715,10 @@ describe("the slack wake source", () => {
       ["slack:C0OPS:1762800002.000100", undefined],
       ["slack:D0MIRA:1762800004.000100", undefined],
     ]);
+    // One heard by listening alone is said with the channel it was written in, as a key spells
+    // one after the source's name: what the runner counts a wake it lets go by (ADR-0203).
+    expect(places).toEqual(["C0OPS", "C0OPS", undefined, "C0OPS", undefined]);
+    expect(at.raised.map((wake) => wake.place)).toEqual(["C0OPS", undefined, undefined]);
     // Every event is acknowledged, and for the two let go nothing was read of the channel and
     // nothing shown of the agent.
     expect(at.sent).toHaveLength(5);

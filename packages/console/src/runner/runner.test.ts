@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiError } from "../client.js";
+import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import {
   type RestAgentSession,
   type RestAgentSessionInput,
@@ -4134,6 +4135,168 @@ describe("the runner", () => {
       session.emit(...STARTED, { type: "turn_completed" });
       await until("the state", () => saved.at(-1)?.delivered === 1);
       expect(saved.every((state) => !("listened" in state))).toBe(true);
+    });
+
+    describe("what the agent is told of the wakes let go (ADR-0203)", () => {
+      /** A source that spells a conversation in capitals and digits, reads one for the account's command and takes one off. */
+      const placed = (hosts: WakeHost[], name = "slack"): WakeSource => ({
+        ...sourceOf(hosts),
+        name,
+        place: (where) => (/^[A-Z0-9]{1,12}$/.test(where) ? { conversation: where } : undefined),
+        read: async () => ({ ok: true, parts: [] }),
+      });
+      const posted = (host: WakeHost, place: string, key: string) =>
+        host.raise({ key, text: "Posted.", listened: true, place });
+      const WHY =
+        "Of what is written where you listen to every message, an hour brings you 1 and the rest is let go";
+
+      it("says with the source's next wake how many messages of which conversation were let go, with the commands that read one and take it off, once an hour", async () => {
+        let ahead = 0;
+        const hosts: WakeHost[] = [];
+        const { console } = setup({
+          listenedWakesPerHour: 1,
+          now: () => Date.now() + ahead,
+          heartbeatMs: 60_000,
+          sources: [placed(hosts)],
+        });
+        const host = await hostOf(hosts);
+        expect(await posted(host, "C1", "C1/1")).toBe(true);
+        // Nothing was let go yet, and the wake says nothing of it.
+        expect(console.raised.at(-1)?.text).toBe("> Posted.");
+        // Let go where the source asked first, and where it raised all the same: each is counted once.
+        expect(host.room?.({ listened: true, place: "C1" })).toBe(false);
+        expect(await posted(host, "C1", "C1/3")).toBe(false);
+        expect(host.room?.({ listened: true, place: "C2" })).toBe(false);
+        // What is said to the agent is none of them, asked of or raised.
+        expect(host.room?.({ place: "D1" })).toBe(true);
+        expect(
+          await host.raise({
+            key: "D1/1",
+            parts: [{ says: "A direct message" }, { words: "Are you there?" }],
+            place: "D1",
+          }),
+        ).toBe(true);
+        expect(console.raised.at(-1)?.text?.split("\n")).toEqual([
+          "# A direct message",
+          "> Are you there?",
+          `# Within the hour past 3 messages did not wake you: 2 of slack:C1 and 1 of slack:C2. ${WHY}`,
+          "# What was written in one of them: console agent messages slack:C1",
+          "# To hear only what is said to you in one of them: console agent listen slack:C1 --off",
+        ]);
+        // Said once: the next wake says nothing of them again, nor of one let go since, within the hour.
+        expect(host.room?.({ listened: true, place: "C1" })).toBe(false);
+        expect(await host.raise({ key: "D1/2", text: "And now?" })).toBe(true);
+        expect(console.raised.at(-1)?.text).toBe("> And now?");
+        // An hour on, the next says what was let go since, and how far back that goes.
+        ahead = 61 * 60_000;
+        expect(await posted(host, "C2", "C2/9")).toBe(true);
+        expect(console.raised.at(-1)?.text?.split("\n")).toEqual([
+          "> Posted.",
+          `# Within the 2 hours past 1 message of slack:C1 did not wake you. ${WHY}`,
+          "# What was written there: console agent messages slack:C1",
+          "# To hear only what is said to you there: console agent listen slack:C1 --off",
+        ]);
+        // And nothing where nothing was let go since.
+        ahead = 3 * 60 * 60_000;
+        expect(await host.raise({ key: "D1/3", text: "Still there?" })).toBe(true);
+        expect(console.raised.at(-1)?.text).toBe("> Still there?");
+      });
+
+      it("keeps what it let go for the next wake where one has no room for the lines, and where the console did not take the one that said them", async () => {
+        const hosts: WakeHost[] = [];
+        const { console } = setup({ listenedWakesPerHour: 1, sources: [placed(hosts)] });
+        const host = await hostOf(hosts);
+        expect(await posted(host, "C1", "C1/1")).toBe(true);
+        expect(await posted(host, "C1", "C1/2")).toBe(false);
+        // A wake that comes to as much as a signal carries goes as it is: nothing of it is cut for the lines.
+        const long = "x".repeat(MAX_SIGNAL_LENGTH - 2);
+        expect(await host.raise({ key: "D1/1", text: long })).toBe(true);
+        expect(console.raised.at(-1)?.text).toBe(`> ${long}`);
+        // One the console did not take said them to nobody.
+        const taking = console.client.raiseWake;
+        console.client.raiseWake = async () => {
+          throw new ApiError(0, "network", "The server could not be reached.");
+        };
+        await expect(host.raise({ key: "D1/2", text: "Hello?" })).rejects.toThrow(
+          "could not be reached",
+        );
+        console.client.raiseWake = taking;
+        expect(await host.raise({ key: "D1/3", text: "Hello?" })).toBe(true);
+        expect(console.raised.at(-1)?.text?.split("\n")).toEqual([
+          "> Hello?",
+          `# Within the hour past 1 message of slack:C1 did not wake you. ${WHY}`,
+          "# What was written there: console agent messages slack:C1",
+          "# To hear only what is said to you there: console agent listen slack:C1 --off",
+        ]);
+      });
+
+      it("says what was let go of every kind of wake while the console takes none, of the conversations heard whole alone", async () => {
+        const hosts: WakeHost[] = [];
+        const { console } = setup({ listenedWakesPerHour: 5, sources: [placed(hosts)] });
+        const host = await hostOf(hosts);
+        // The console takes no more of the runner's within the hour (ADR-0132): everything is
+        // let go for a while, and of that what was heard by listening alone is counted.
+        console.says.full.wakes = true;
+        expect(await host.raise({ key: "D1/1", text: "Hello?" })).toBe(false);
+        expect(host.room?.({ listened: true, place: "C1" })).toBe(false);
+        expect(host.room?.({ place: "D1" })).toBe(false);
+        console.says.full.wakes = false;
+        await sleep(170);
+        expect(await host.raise({ key: "D1/2", text: "Hello?" })).toBe(true);
+        expect(console.raised.at(-1)?.text?.split("\n")).toEqual([
+          "> Hello?",
+          "# Within the hour past 1 message of slack:C1 did not wake you. Of what is written where you listen to every message, an hour brings you 5 and the rest is let go",
+          "# What was written there: console agent messages slack:C1",
+          "# To hear only what is said to you there: console agent listen slack:C1 --off",
+        ]);
+      });
+
+      it("counts what names no conversation of the source's as elsewhere, and so many conversations apart", async () => {
+        const hosts: WakeHost[] = [];
+        const { console } = setup({ listenedWakesPerHour: 1, sources: [placed(hosts)] });
+        const host = await hostOf(hosts);
+        expect(await posted(host, "C0", "C0/1")).toBe(true);
+        // No place said, and one the source does not spell so: counted, and named nowhere.
+        expect(host.room?.({ listened: true })).toBe(false);
+        expect(host.room?.({ listened: true, place: "console agent reset me" })).toBe(false);
+        // Twenty conversations are counted apart; one more is counted with the rest, however
+        // much is written there.
+        for (let index = 0; index < 20; index += 1) {
+          expect(host.room?.({ listened: true, place: `C${index}` })).toBe(false);
+        }
+        expect(host.room?.({ listened: true, place: "C1" })).toBe(false);
+        for (let times = 0; times < 3; times += 1) {
+          expect(host.room?.({ listened: true, place: "C99" })).toBe(false);
+        }
+        expect(await host.raise({ key: "D1/1", text: "Hello?" })).toBe(true);
+        expect(console.raised.at(-1)?.text?.split("\n")).toEqual([
+          "> Hello?",
+          `# Within the hour past 26 messages did not wake you: 2 of slack:C1, 1 of slack:C0, 1 of slack:C2 and 22 elsewhere. ${WHY}`,
+          "# What was written in one of them: console agent messages slack:C1",
+          "# To hear only what is said to you in one of them: console agent listen slack:C1 --off",
+        ]);
+      });
+
+      it("says them with a wake of the source that let them go, and names no command of a source that has none", async () => {
+        const slacks: WakeHost[] = [];
+        const chats: WakeHost[] = [];
+        const { console } = setup({
+          listenedWakesPerHour: 1,
+          sources: [placed(slacks), { ...sourceOf(chats), name: "chat" }],
+        });
+        const slack = await hostOf(slacks);
+        const chat = await hostOf(chats);
+        // The share is of every source together, and what was let go is each source's own.
+        expect(await posted(slack, "C1", "C1/1")).toBe(true);
+        expect(await posted(chat, "R1", "R1/1")).toBe(false);
+        expect(await slack.raise({ key: "D1/1", text: "Hello?" })).toBe(true);
+        expect(console.raised.at(-1)?.text).toBe("> Hello?");
+        expect(await chat.raise({ key: "R2/1", text: "Hello?" })).toBe(true);
+        expect(console.raised.at(-1)?.text?.split("\n")).toEqual([
+          "> Hello?",
+          `# Within the hour past 1 message did not wake you. ${WHY}`,
+        ]);
+      });
     });
   });
 

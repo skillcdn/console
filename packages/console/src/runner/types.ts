@@ -343,9 +343,16 @@ export type { WakePart } from "../wake-text.js";
  * it is raised by the account's listening to a conversation whole (ADR-0190) and by nothing
  * else, a message there that is said to nobody by name. Left out of what is said to the agent:
  * a direct message, a mention, a call of everyone, a reply in a thread it follows.
+ *
+ * `place` is the conversation a wake raised by listening alone was written in, as the source
+ * spells one after its own name in a key (`WakeSource.place`): what the runner counts a wake
+ * it lets go by, so that the agent is told how many of which conversation did not wake it
+ * (ADR-0203). An id, never a word of a message; one the source does not spell so is counted and
+ * named nowhere.
  */
 export interface WakeKind {
   readonly listened?: boolean | undefined;
+  readonly place?: string | undefined;
 }
 
 /**
@@ -444,14 +451,17 @@ export interface WakeHost {
    * Raises a wake: the console records it, and it reaches the agent in order, the source's own
    * lines under the session's mark and everything else as someone else's words. Answers
    * whether the console took it: a wake raised past what the console takes within an hour is
-   * let go, and reaches nobody.
+   * let go, and reaches nobody. Where the runner let go of wakes of this source since it last
+   * said so, the wake carries a few lines more, the runner's, after the source's own (ADR-0203).
    */
   raise(wake: RaisedWake): Promise<boolean>;
   /**
    * Whether the hour has room for a wake of this kind, as far as the runner counts (ADR-0201):
    * asked before anything is read for a wake or shown of the agent, so that one that would be
    * let go costs the messenger nothing. A wake raised all the same is let go as it is raised.
-   * Left out by a host that lets go of nothing before a wake is raised.
+   * One it has no room for is counted by the conversation the source names (`place`), and the
+   * source's next wake says how many were let go (ADR-0203): asked once for a message, and not
+   * raised after a no. Left out by a host that lets go of nothing before a wake is raised.
    */
   room?(wake: WakeKind): boolean;
   /**

@@ -1870,7 +1870,9 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
     .raise({
       key: heard.key,
       parts: noted ? withNote : carried,
-      ...(heard.listened ? { listened: true } : {}),
+      // With the conversation it was written in, which the runner counts one it lets go by
+      // (ADR-0203).
+      ...(heard.listened ? { listened: true, place: heard.channel } : {}),
     })
     .catch((error: unknown) => {
       host.log(
@@ -2421,7 +2423,12 @@ export const slack: WakeSource = {
     const hear = (heard: Heard): void => {
       // Let go where the hour has no room for it (ADR-0201), before anything is read for it or
       // shown of the agent: past its share, a channel heard whole costs the messenger nothing.
-      if (host.room?.({ listened: heard.listened }) === false) {
+      // Said with the conversation it was written in, which the runner counts it by (ADR-0203).
+      if (
+        host.room?.(
+          heard.listened ? { listened: true, place: heard.channel } : { listened: false },
+        ) === false
+      ) {
         return;
       }
       waiting += 1;

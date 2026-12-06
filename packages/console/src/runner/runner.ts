@@ -5,6 +5,7 @@ import {
   MAX_LISTENED_WAKES_PER_HOUR,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
+  MAX_SIGNAL_LENGTH,
   MAX_TRANSCRIPT_ATTACHMENTS,
   MAX_TRANSCRIPT_BATCH,
   MAX_TRANSCRIPT_BATCH_BYTES,
@@ -29,6 +30,7 @@ import {
   deskName,
   GROUP_WINDOW_MS,
   introOf,
+  letGoParts,
   makeMark,
   type Slept,
   sleptOf,
@@ -47,6 +49,7 @@ import type {
   WakeHost,
   WakeKind,
   WakeListen,
+  WakePart,
   WakeSource,
 } from "./types.js";
 import {
@@ -117,6 +120,8 @@ export const HOLD_MS = 60_000;
 export const MAX_HOLD_MS = 15 * 60_000;
 /** The hour the wakes raised by listening alone are counted over (ADR-0201), as the console counts every wake of a runner's. */
 const LISTENED_OVER_MS = 60 * 60_000;
+/** How many conversations of one source the runner counts apart what it let go of (ADR-0203); what is let go of one more is counted with the rest. */
+const MAX_LET_GO_PLACES = 20;
 /** The longest the runner waits before it starts a wake source again that keeps ending at once. */
 export const MAX_SOURCE_PAUSE_MS = 5 * 60_000;
 /** How long a wake source holds before the runner takes it to have worked. */
@@ -831,6 +836,23 @@ export function createRunner(options: RunnerOptions): Runner {
   /** When the runner last let go of a wake raised by listening alone, as more than their share of the hour. */
   let listenedGone: number | undefined;
   /**
+   * What the runner let go of, of the wakes each source raises by listening alone (ADR-0203), by
+   * the source's name, since the agent was last told: how many of each conversation, as the
+   * source spells one, and how many of none it names; when the first of them was let go; when
+   * the agent was last told; and whether a wake that says so is on its way to the console. Kept
+   * while the runner runs and no longer: a number and an id each, and never a word of a message.
+   */
+  const letGoBy = new Map<
+    string,
+    {
+      readonly places: Map<string, number>;
+      elsewhere: number;
+      since: number | undefined;
+      said: number | undefined;
+      saying: boolean;
+    }
+  >();
+  /**
    * The package the runner runs from, where it is another version than the runner's: the one
    * last seen, and the one seen twice running, which the runner ends for.
    */
@@ -940,6 +962,76 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     listenedGone = now;
     return false;
+  };
+
+  /**
+   * Counts a wake the runner let go of that a source raised by listening alone (ADR-0203), by
+   * the conversation the source says it was written in: one the source itself spells as a
+   * conversation (`WakeSource.place`), of so many apart, and with the rest otherwise. What is
+   * said to the agent is not counted: nothing here knows where it would be read.
+   */
+  const countLetGo = (source: WakeSource, wake: WakeKind): void => {
+    if (wake.listened !== true) {
+      return;
+    }
+    const gone = letGoBy.get(source.name) ?? {
+      places: new Map<string, number>(),
+      elsewhere: 0,
+      since: undefined,
+      said: undefined,
+      saying: false,
+    };
+    letGoBy.set(source.name, gone);
+    gone.since ??= options.now();
+    const spelled = wake.place === undefined ? undefined : source.place?.(wake.place)?.conversation;
+    const place = spelled !== undefined && spelled === wake.place ? spelled : undefined;
+    if (place !== undefined && (gone.places.has(place) || gone.places.size < MAX_LET_GO_PLACES)) {
+      gone.places.set(place, (gone.places.get(place) ?? 0) + 1);
+    } else {
+      gone.elsewhere += 1;
+    }
+  };
+
+  /**
+   * What a source's next wake says of the wakes the runner let go of (ADR-0203), or nothing:
+   * where none was let go since the agent was told, where it was told within the hour past, a
+   * flood being said once an hour and not with every wake, and while a wake that says so is on
+   * its way. With what it counted, which is taken off the count once the console took the wake.
+   */
+  const letGoOf = (
+    source: WakeSource,
+  ):
+    | {
+        readonly parts: readonly WakePart[];
+        readonly places: ReadonlyMap<string, number>;
+        readonly elsewhere: number;
+      }
+    | undefined => {
+    const gone = letGoBy.get(source.name);
+    const now = options.now();
+    if (
+      gone === undefined ||
+      gone.since === undefined ||
+      gone.saying ||
+      (gone.said !== undefined && now >= gone.said && now - gone.said < LISTENED_OVER_MS)
+    ) {
+      return undefined;
+    }
+    const places = new Map(gone.places);
+    return {
+      parts: letGoParts({
+        source: source.name,
+        // The most first, and of as many the one counted first.
+        places: [...places].sort((one, other) => other[1] - one[1]),
+        elsewhere: gone.elsewhere,
+        over: Math.max(0, now - gone.since),
+        share: bounds.listenedWakesPerHour,
+        reads: source.read !== undefined,
+        listens: source.place !== undefined,
+      }),
+      places,
+      elsewhere: gone.elsewhere,
+    };
   };
 
   const persist = async (): Promise<void> => {
@@ -3402,19 +3494,45 @@ export function createRunner(options: RunnerOptions): Runner {
     const host: WakeHost = {
       secret: async (name) => secretValues.get(name),
       listens: () => listensOf(source),
-      room: roomFor,
+      // One the hour has no room for is counted for the agent (ADR-0203): the source raises
+      // none it asked of first and was refused.
+      room: (wake) => {
+        const has = roomFor(wake);
+        if (!has) {
+          countLetGo(source, wake);
+        }
+        return has;
+      },
       raise: async (raised) => {
         // The console takes so many wakes a runner raises itself within an hour (ADR-0132):
         // past that, what the sources raise is let go for a while, longer each time, and said
         // once, so that a source that repeats itself costs the console nothing more. Of those,
         // the runner raises so many by listening alone (ADR-0201), and lets go of one more.
         if (!roomFor(raised)) {
+          countLetGo(source, raised);
           return false;
         }
         // Written in parts whatever the source handed over (ADR-0163): its own lines apart from
         // what someone else wrote, and a text with no line of the source's as words whole, so
         // that no word of a message reads as a line of the source's when the signal returns.
-        const text = wakeTextOf("parts" in raised ? raised.parts : [{ words: raised.text }]);
+        const parts = "parts" in raised ? raised.parts : [{ words: raised.text }];
+        // What the runner let go of since it last said so goes with the wake (ADR-0203), after
+        // what the source said, where the wake has room for it whole: nothing of a wake is cut
+        // for it, and the next one carries it otherwise.
+        const gone = letGoOf(source);
+        const withGone =
+          gone === undefined
+            ? undefined
+            : wakeTextOf([...parts, ...gone.parts], Number.MAX_SAFE_INTEGER);
+        const told =
+          gone !== undefined && withGone !== undefined && withGone.length <= MAX_SIGNAL_LENGTH
+            ? gone
+            : undefined;
+        const text = told === undefined || withGone === undefined ? wakeTextOf(parts) : withGone;
+        const telling = told === undefined ? undefined : letGoBy.get(source.name);
+        if (telling !== undefined) {
+          telling.saying = true;
+        }
         // On its way to the agent from here, which the source shows (ADR-0170): until the
         // stream brings it back, or the console did not take it.
         const underWay: { readonly at: number; number: number | undefined } = {
@@ -3442,6 +3560,10 @@ export function createRunner(options: RunnerOptions): Runner {
               listenedAt.splice(counted, 1);
             }
           }
+          // Said to nobody: what was let go stays counted, for the next wake.
+          if (telling !== undefined) {
+            telling.saying = false;
+          }
           push({ t: "shown" });
           if (codeOf(error) !== "signal.too_many") {
             throw error;
@@ -3457,6 +3579,23 @@ export function createRunner(options: RunnerOptions): Runner {
         if (wakesHeld !== undefined) {
           wakesHeld = undefined;
           sayOver("wakes", "the console takes the wakes of this runner's wake sources again");
+        }
+        if (telling !== undefined && told !== undefined) {
+          // Told: what the wake said is counted no more, and what was let go while it went up
+          // is counted from now, for a wake an hour on.
+          for (const [place, count] of told.places) {
+            const left = (telling.places.get(place) ?? 0) - count;
+            if (left > 0) {
+              telling.places.set(place, left);
+            } else {
+              telling.places.delete(place);
+            }
+          }
+          telling.elsewhere = Math.max(0, telling.elsewhere - told.elsewhere);
+          telling.saying = false;
+          telling.said = options.now();
+          telling.since =
+            telling.places.size === 0 && telling.elsewhere === 0 ? undefined : telling.said;
         }
         return true;
       },

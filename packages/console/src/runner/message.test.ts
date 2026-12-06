@@ -8,6 +8,7 @@ import {
   fenced,
   headerOf,
   introOf,
+  letGoParts,
   MAX_GROUP_LENGTH,
   MAX_GROUP_SIGNALS,
   makeMark,
@@ -744,5 +745,79 @@ describe("what an agent is told of the time its runner did not run in", () => {
     expect(lengthOf(HOUR)).toBe("1 hour");
     expect(lengthOf(HOUR + 60_000)).toBe("1 hour 1 minute");
     expect(lengthOf(1000)).toBe("1 minute");
+  });
+});
+
+describe("what a wake says of the wakes its runner let go (ADR-0203)", () => {
+  const HOUR = 60 * 60_000;
+  const gone = (over: Partial<Parameters<typeof letGoParts>[0]> = {}) =>
+    letGoParts({
+      source: "slack",
+      places: [["C0OPS", 37]],
+      elsewhere: 0,
+      over: 20 * 60_000,
+      share: 400,
+      reads: true,
+      listens: true,
+      ...over,
+    }).map((part) => ("says" in part ? part.says : `words: ${part.words}`));
+
+  it("says how many messages of which conversation did not wake the agent, why, and the commands that read it and take it off", () => {
+    expect(gone()).toEqual([
+      "Within the hour past 37 messages of slack:C0OPS did not wake you. Of what is written where you listen to every message, an hour brings you 400 and the rest is let go",
+      "What was written there: console agent messages slack:C0OPS",
+      "To hear only what is said to you there: console agent listen slack:C0OPS --off",
+    ]);
+    expect(gone({ places: [["C0OPS", 1]] })[0]).toMatch(
+      /^Within the hour past 1 message of slack:C0OPS did not wake you\./,
+    );
+  });
+
+  it("names the three conversations with the most, sums the rest, and names the commands for the first", () => {
+    expect(
+      gone({
+        places: [
+          ["C0OPS", 37],
+          ["C0DEV", 12],
+          ["C0WEB", 4],
+          ["C0ONE", 2],
+          ["C0TWO", 1],
+        ],
+        elsewhere: 5,
+      }),
+    ).toEqual([
+      "Within the hour past 61 messages did not wake you: 37 of slack:C0OPS, 12 of slack:C0DEV, 4 of slack:C0WEB and 8 elsewhere. Of what is written where you listen to every message, an hour brings you 400 and the rest is let go",
+      "What was written in one of them: console agent messages slack:C0OPS",
+      "To hear only what is said to you in one of them: console agent listen slack:C0OPS --off",
+    ]);
+    expect(
+      gone({
+        places: [
+          ["C0OPS", 2],
+          ["C0DEV", 1],
+        ],
+      })[0],
+    ).toMatch(
+      /^Within the hour past 3 messages did not wake you: 2 of slack:C0OPS and 1 of slack:C0DEV\./,
+    );
+  });
+
+  it("names no command a source has none for, and none where no conversation is named", () => {
+    expect(gone({ reads: false })).toHaveLength(2);
+    expect(gone({ reads: false })[1]).toContain("console agent listen slack:C0OPS --off");
+    expect(gone({ listens: false })).toHaveLength(2);
+    expect(gone({ listens: false })[1]).toContain("console agent messages slack:C0OPS");
+    expect(gone({ places: [], elsewhere: 3 })).toEqual([
+      "Within the hour past 3 messages did not wake you. Of what is written where you listen to every message, an hour brings you 400 and the rest is let go",
+    ]);
+  });
+
+  it("says how far back they go, in whole hours past the first", () => {
+    const spanOf = (over: number): string | undefined =>
+      /^Within (the [a-z0-9 ]+ past) /.exec(gone({ over })[0] ?? "")?.[1];
+    expect(spanOf(0)).toBe("the hour past");
+    expect(spanOf(HOUR)).toBe("the hour past");
+    expect(spanOf(HOUR + 1)).toBe("the 2 hours past");
+    expect(spanOf(9 * HOUR + 60_000)).toBe("the 10 hours past");
   });
 });

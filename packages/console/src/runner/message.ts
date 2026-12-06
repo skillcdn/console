@@ -422,3 +422,71 @@ export function sleptOf(
     `The runner did not run ${when}: this machine was asleep, most likely, and nothing reached you meanwhile. Say so to whom you report to, from when to when.`,
   ].join("\n");
 }
+
+/** How many conversations a wake names of those the runner let go of wakes of; the rest is summed. */
+const MAX_LET_GO_NAMED = 3;
+
+/**
+ * What a runner let go of, of the wakes one source raises by listening alone, since the agent
+ * was last told of it (ADR-0203).
+ */
+export interface LetGo {
+  /** The source's name, as a key begins. */
+  readonly source: string;
+  /** How many of each conversation, as the source spells one after its name in a key, the most first. */
+  readonly places: readonly (readonly [place: string, count: number])[];
+  /** How many more, of no conversation that is named. */
+  readonly elsewhere: number;
+  /** How long ago the first of them was let go, in milliseconds. */
+  readonly over: number;
+  /** How many wakes the runner raises by listening alone within an hour. */
+  readonly share: number;
+  /** Whether the account's own command reads a conversation of the source's, and whether it takes one off. */
+  readonly reads: boolean;
+  readonly listens: boolean;
+}
+
+/**
+ * What a wake says of the wakes its runner let go (ADR-0203), as lines of the wake's own after
+ * what the source said: how many messages of which conversation did not wake the agent and
+ * since when, why, and the two commands that are the agent's to choose between, the one that
+ * reads what was written there and the one that takes the conversation off. The three
+ * conversations with the most are named and the rest summed; the commands name the first.
+ */
+export function letGoParts(gone: LetGo): WakePart[] {
+  const named = gone.places.slice(0, MAX_LET_GO_NAMED);
+  const rest =
+    gone.elsewhere + gone.places.slice(MAX_LET_GO_NAMED).reduce((sum, [, count]) => sum + count, 0);
+  const total = named.reduce((sum, [, count]) => sum + count, 0) + rest;
+  const hours = Math.ceil(gone.over / 3_600_000);
+  const span = hours <= 1 ? "the hour past" : `the ${hours} hours past`;
+  const messages = `${total} message${total === 1 ? "" : "s"}`;
+  const [first] = named;
+  const alone = named.length === 1 && rest === 0;
+  const each = [
+    ...named.map(([place, count]) => `${count} of ${gone.source}:${place}`),
+    ...(rest === 0 ? [] : [`${rest} elsewhere`]),
+  ];
+  const which =
+    first === undefined
+      ? ""
+      : alone
+        ? ` of ${gone.source}:${first[0]}`
+        : `: ${each.slice(0, -1).join(", ")} and ${each.at(-1)}`;
+  const where = alone ? "there" : "in one of them";
+  return [
+    {
+      says: `Within ${span} ${alone ? `${messages}${which} did not wake you` : `${messages} did not wake you${which}`}. Of what is written where you listen to every message, an hour brings you ${gone.share} and the rest is let go`,
+    },
+    ...(first === undefined || !gone.reads
+      ? []
+      : [{ says: `What was written ${where}: console agent messages ${gone.source}:${first[0]}` }]),
+    ...(first === undefined || !gone.listens
+      ? []
+      : [
+          {
+            says: `To hear only what is said to you ${where}: console agent listen ${gone.source}:${first[0]} --off`,
+          },
+        ]),
+  ];
+}
