@@ -43,6 +43,7 @@ let eli: string;
 let mira: string;
 let noor: string;
 let bobId: string;
+let eliId: string;
 let miraId: string;
 let noorId: string;
 const now = new Date("2026-11-10T09:00:00.000Z");
@@ -141,6 +142,7 @@ beforeAll(async () => {
   const idOf = async (cookie: string) =>
     restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json()).person?.id ?? "";
   bobId = await idOf(bob);
+  eliId = await idOf(eli);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   await h.project(alice, { key: "lab", name: "Lab", visibility: "private" });
   const made = async (login: string, handle: string) =>
@@ -660,6 +662,23 @@ describe("what the board tells of a review (ADR-0215)", () => {
     ]);
     await send(bob, "PUT", SETTINGS, { reset: true });
     await send(eli, "PUT", SETTINGS, { reset: true });
+  });
+
+  it("tells a person who chose nothing of a task up for their verdict, and of one of theirs that came back", async () => {
+    // Bob judges it and Eli works on it; neither chose anything of what they are told.
+    const asked = await task(alice, {
+      title: "Ask a person",
+      reviewerId: bobId,
+      workerIds: [eliId],
+    });
+    await change(alice, asked.id, { state: "in_review" });
+    expect(await toldOf(bob, asked.number)).toEqual([["review", "task.moved"]]);
+    // Its going up asks nothing of whoever worked on it.
+    expect(await toldOf(eli, asked.number)).toEqual([]);
+    await verdict(bob, asked.id, { verdict: "back", words: "The figures are last year's." });
+    expect(await toldOf(eli, asked.number)).toEqual([["review", "task.moved"]]);
+    // Nobody is told of what they did themselves.
+    expect(await toldOf(bob, asked.number)).toEqual([["review", "task.moved"]]);
   });
 });
 

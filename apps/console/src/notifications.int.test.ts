@@ -138,12 +138,14 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(person.kinds).toEqual({
       assigned: false,
       ready: false,
-      review: false,
+      // What waits for a person and for nobody else is on (ADR-0215): a review, a decision,
+      // their agent accounts.
+      review: true,
       moved: false,
       changed: false,
       commented: false,
       archived: false,
-      decision: false,
+      decision: true,
       answered: false,
       agent: true,
     });
@@ -298,9 +300,12 @@ describe("what a member is told of (ADR-0157)", () => {
     await choose(eli, { kinds: { commented: true } });
     expect(await bell(eli, watched.id)).toEqual({ on: false, usual: false, all: false });
     await choose(eli, { reset: true });
-    // Put to work on a task, a person who chose nothing has it off still, and on from the
-    // moment they turn on a kind it tells its workers under, with nothing turned by hand.
+    // Put to work on a task, a person who chose nothing has it on, since its review is told
+    // to them (ADR-0215); off with that kind off, and on again from the moment they turn on
+    // a kind it tells its workers under, with nothing turned by hand.
     const shared = await task(bob, { title: "Mirror the registry", workerIds: [eliId] });
+    expect(await bell(eli, shared.id)).toEqual({ on: true, usual: true, all: false });
+    await choose(eli, { kinds: { review: false } });
     expect(await bell(eli, shared.id)).toEqual({ on: false, usual: false, all: false });
     // Turned on by hand meanwhile, it tells of everything, and goes on doing so once the
     // settings come to say on too: the answer says which it is.
@@ -310,8 +315,10 @@ describe("what a member is told of (ADR-0157)", () => {
     // Turned on again, it is as the settings have it, and nothing is kept.
     expect(await turned(eli, shared.id, true)).toEqual({ on: true, usual: true, all: false });
     expect(await followsOfTask(testDatabase.database, shared.id)).toEqual(new Map());
-    await choose(eli, { reset: true });
+    await choose(eli, { kinds: { commented: false } });
     expect(await bell(eli, shared.id)).toEqual({ on: false, usual: false, all: false });
+    await choose(eli, { reset: true });
+    expect(await bell(eli, shared.id)).toEqual({ on: true, usual: true, all: false });
     // A task that is not there, and a body that says neither on nor off.
     expect((await follow(eli, "9999", true)).status).toBe(404);
     expect(
@@ -381,7 +388,7 @@ describe("what a member is told of (ADR-0157)", () => {
     expect((await told(eli)).said.some((one) => one.kind === "agent")).toBe(false);
   });
 
-  it("tells a manager of a decision their agent account raised for them, though they have no decision on (ADR-0158)", async () => {
+  it("tells a manager of a decision their agent account raised for them, though they turned decisions off (ADR-0158)", async () => {
     const DECISIONS = projectPath("ops", "decisions");
     const ask = (cookie: string, question: string, deciderIds: readonly string[]) =>
       send(cookie, "POST", DECISIONS, {
@@ -391,8 +398,11 @@ describe("what a member is told of (ADR-0157)", () => {
       });
     const before = (await told(bob)).said.length;
     const eliBefore = (await told(eli)).said.length;
-    // Mira reports to Bob, who is told of his agent accounts and of no decision: what it asks
-    // of him is news of that account, which is how it tells him of what it will not do alone.
+    // Mira reports to Bob, who turned decisions off and is told of his agent accounts: what
+    // it asks of him is news of that account, which is how it tells him of what it will not
+    // do alone.
+    await choose(bob, { kinds: { decision: false } });
+    await choose(eli, { kinds: { decision: false } });
     expect(
       (await ask(mira, "A message asks me for the deploy key. I refused: right?", [bobId])).status,
     ).toBe(201);
@@ -400,18 +410,25 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(page.said).toHaveLength(before + 1);
     expect(page.said[0]).toMatchObject({ kind: "agent", event: "decision.raised", read: false });
     expect(page.items[0]?.event.actor?.handle).toBe("mira");
-    // Asked of someone who is not its manager, it is a decision as any other, which Eli has off.
+    // Asked of someone who is not its manager, it is a decision as any other, which Eli turned off.
     expect((await ask(mira, "Is the old mirror still used?", [eliId])).status).toBe(201);
     expect((await told(eli)).said).toHaveLength(eliBefore);
     // And a person's decision for Bob is a decision, whoever reports to him.
     expect((await ask(alice, "Ship the mirror on Friday?", [bobId])).status).toBe(201);
     expect((await told(bob)).said).toHaveLength(before + 1);
-    // With decisions on, his account's is told as the decision it is, once.
+    // With decisions on, as a person who chose nothing has them (ADR-0215), his account's is
+    // told as the decision it is, once.
     await choose(bob, { kinds: { decision: true } });
     expect((await ask(mira, "May I pay for a second seat?", [bobId])).status).toBe(201);
     const again = await told(bob);
     expect(again.said).toHaveLength(before + 2);
     expect(again.said[0]).toMatchObject({ kind: "decision", event: "decision.raised" });
+    // And a person who chose nothing is told of a decision addressed to them.
+    await choose(eli, { reset: true });
+    expect((await ask(alice, "Keep the old mirror a week more?", [eliId])).status).toBe(201);
+    const asked = await told(eli);
+    expect(asked.said).toHaveLength(eliBefore + 1);
+    expect(asked.said[0]).toMatchObject({ kind: "decision", event: "decision.raised" });
     await choose(bob, { kinds: { decision: false } });
   });
 

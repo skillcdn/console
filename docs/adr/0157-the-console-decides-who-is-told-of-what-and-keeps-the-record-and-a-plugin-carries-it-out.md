@@ -1,6 +1,6 @@
 # ADR-0157: The console decides who is told of what and keeps the record, and a plugin carries it out
 
-- Status: Accepted; what a review tells, a comment that is a verdict's words, what an agent account is told of where it chose nothing and whom a task is on for to begin with (points 1 to 3) are amended by [ADR-0215](0215-a-task-names-who-judges-it-the-board-tells-that-member-when-it-is-up-for-review-and-a-verdict-is-one-act.md): the kind `review` and a task's reviewer
+- Status: Accepted; what a review tells, a comment that is a verdict's words, what a member is told of where they chose nothing and whom a task is on for to begin with (points 1 to 3) are amended by [ADR-0215](0215-a-task-names-who-judges-it-the-board-tells-that-member-when-it-is-up-for-review-and-a-verdict-is-one-act.md): the kind `review`, a task's reviewer, and a person told of a review and of a decision
 - Date: 2026-11-25
 - Supersedes in part [ADR-0071](0071-the-console-sends-no-notification-of-its-own-a-plugin-carries-them-out-of-the-board-and-back.md), under which the console sent no notification of its own and a plugin both chose whom to tell and told them: choosing whom is the console's now, and carrying it out of the console stays a plugin's. Amends point 10 of [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md): the board's wakes are what an agent account's notifications are sent as, and what an account is woken for is the account's to choose.
 

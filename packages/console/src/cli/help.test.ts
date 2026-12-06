@@ -114,6 +114,9 @@ describe("the help of the command (ADR-0167)", () => {
     expect("page" in notify ? notify.page : "").toContain(
       "an agent account of ready, review, commented, decision, answered and agent",
     );
+    expect("page" in notify ? notify.page : "").toContain(
+      "A person who chose nothing is told of review, decision and agent",
+    );
   });
 
   it("reads a word of before as what took its place", () => {

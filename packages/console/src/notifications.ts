@@ -59,16 +59,17 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
   >;
 
 /**
- * What a member is told of where they chose nothing. A person is told of the agent accounts
- * that report to them, which is what cannot wait, and of nothing else until they turn it on:
- * what happens to their own work is on the board when they look, and a notification they did
- * not ask for is noise. An agent account is told of what asks something of it, a task to
+ * What a member is told of where they chose nothing. A person is told of what waits for them
+ * and for nobody else: the agent accounts that report to them, a decision addressed to them,
+ * and a task up for their verdict or back from one (ADR-0215), since work stands still until
+ * they answer. Of nothing else until they turn it on: what else happens to their own work is
+ * on the board when they look, and a notification they did not ask for is noise. An agent account is told of what asks something of it, a task to
  * begin, a task up for its verdict or back from one, a comment, a decision that waits for it,
  * an answer to one it raised: nobody attends an agent account, so that what it is not told of
  * it does not learn of.
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
-  person: kinds(["agent"]),
+  person: kinds(["review", "decision", "agent"]),
   agent: kinds(["ready", "review", "commented", "decision", "answered", "agent"]),
 };
 

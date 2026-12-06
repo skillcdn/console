@@ -72,10 +72,20 @@ describe("whether a task tells a member anything where they chose nothing of it"
     expect(usual({ ...off, projectsOff: ["another"] }, { owner: true })).toBe(true);
   });
 
-  it("is, for members who chose nothing, off for a person and on for an agent account at work on it", () => {
+  it("is, for members who chose nothing, on for whoever a review is told to, a person as an agent account", () => {
     const person = notificationSettingsOf("person", undefined);
     const account = notificationSettingsOf("agent", undefined);
-    expect(usual(person, { owner: true, worker: true })).toBe(false);
+    // A person is told of what waits for them and for nobody else (ADR-0215): a review, a
+    // decision, their agent accounts. So a task that is theirs tells them of its review, and
+    // of nothing else that happens on it.
+    expect(Object.entries(person.kinds).filter(([, on]) => on)).toEqual([
+      ["review", true],
+      ["decision", true],
+      ["agent", true],
+    ]);
+    expect(usual(person, { owner: true, worker: true })).toBe(true);
+    expect(usual(person, { reviewer: true })).toBe(true);
+    expect(usual(person, {})).toBe(false);
     expect(usual(account, { worker: true })).toBe(true);
     expect(usual(account, { owner: true })).toBe(true);
     // An account a task names its reviewer is told when it is up for its verdict.
