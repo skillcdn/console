@@ -687,19 +687,20 @@ function scheduleLines(task: RestTask): string[] {
  * whose it is; and who judges it, where a reviewer is named (ADR-0215): where none is, its
  * owner does, and the line says nothing more.
  */
-const standingLine = (task: RestTask): string =>
-  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : logins(task.workers)}${task.reviewer == null ? "" : `  reviewer: ${calledOf(task.reviewer)}`}`;
+const standingLine = (task: RestTask, workers = logins): string =>
+  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : workers(task.workers)}${task.reviewer == null ? "" : `  reviewer: ${calledOf(task.reviewer)}`}`;
 
 /**
  * The head of a task, as `console task <n>` begins: its number and title, where it stands, its
  * id and what it is part of, the address of its page and its plan, and nothing of its body, its
  * comments or its runs. What a command that wrote on a task answers with (ADR-0218): the caller
- * holds what it typed, and reads here what the task is now.
+ * holds what it typed, and reads here what the task is now. `workers` says them, every one
+ * where nothing else is said.
  */
-export function formatTaskHead(task: RestTask, page?: string): string {
+export function formatTaskHead(task: RestTask, page?: string, workers = logins): string {
   return [
     `#${task.number} ${task.title}`,
-    standingLine(task),
+    standingLine(task, workers),
     `id: ${task.id}${task.parentId === null ? "" : `  part of: ${task.parentId}`}`,
     ...(page === undefined ? [] : [pageLine(page)]),
     ...scheduleLines(task),
@@ -1133,10 +1134,10 @@ export const deciderLogins = (decision: RestDecision): string =>
   decidersOf(decision).map(calledOf).join(", ");
 
 /** Whom a decision is for, where that is not the one who asked alone (ADR-0042, ADR-0057). */
-const addressed = (decision: RestDecision): string =>
+const addressed = (decision: RestDecision, people = logins): string =>
   decidersOf(decision).every((person) => person.id === decision.raisedBy.id)
     ? ""
-    : `, for ${deciderLogins(decision)}`;
+    : `, for ${people(decidersOf(decision))}`;
 
 /**
  * One decision in a line, with when it was asked: a decision that waits holds a run, and whoever
@@ -1157,12 +1158,26 @@ export const TASK_BRIEF_AT_MOST = 2_400;
 const BRIEF_DECISIONS_AT_MOST = 3;
 const BRIEF_QUESTION_AT_MOST = 120;
 const BRIEF_SUMMARY_AT_MOST = 200;
+/** The most people a line of a task's brief names, the workers or whom a decision is for: the rest are counted. */
+const BRIEF_PEOPLE_AT_MOST = 3;
+
+/** The first `most` characters of a text, never half of a character that takes two. */
+function firstOf(text: string, most: number): string {
+  const last = text.charCodeAt(most - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? most - 1 : most);
+}
 
 /** Words on one line, no longer than so many characters: what is past them is an ellipsis. */
 function cut(words: string, atMost: number): string {
   const flat = words.replaceAll(/\s+/g, " ").trim();
-  return flat.length > atMost ? `${flat.slice(0, atMost - 1)}…` : flat;
+  return flat.length > atMost ? `${firstOf(flat, atMost - 1)}…` : flat;
 }
+
+/** The first few people of a line of a brief, by name, and how many more there are. */
+const someOf = (people: readonly RestPerson[]): string =>
+  people.length <= BRIEF_PEOPLE_AT_MOST
+    ? logins(people)
+    : `${logins(people.slice(0, BRIEF_PEOPLE_AT_MOST))} and ${people.length - BRIEF_PEOPLE_AT_MOST} more`;
 
 /** What a task's brief is made of, beside the task: what waits on it, its latest run, its discussion. */
 export interface TaskBrief {
@@ -1181,16 +1196,18 @@ export interface TaskBrief {
  * A task in brief (ADR-0218), for a reader whose question is where it stands: its head, the
  * decisions that wait on it, its latest run with how it stands or ended, how many comments it
  * has and when the last was written, and the command that reads it whole. Never the body, a
- * comment's words or a report; a question and a summary are a line each, cut.
+ * comment's words or a report; a question and a summary are a line each, cut, and a line of
+ * people names the first few. Whatever is still past the bound, people's names as long as a
+ * login may be, is cut there and counted, and the line that reads the task whole is kept.
  */
 export function formatTaskBrief(task: RestTask, brief: TaskBrief): string {
-  const lines = [formatTaskHead(task, brief.page)];
+  const lines = [formatTaskHead(task, brief.page, someOf)];
   const waiting = Math.max(task.openDecisions, brief.waiting.length);
   lines.push(waiting === 0 ? "decisions waiting: none" : `decisions waiting: ${waiting}`);
   const named = brief.waiting.slice(0, BRIEF_DECISIONS_AT_MOST);
   for (const decision of named) {
     lines.push(
-      `  ${decision.id}  ${cut(decision.question, BRIEF_QUESTION_AT_MOST)}  (asked by ${asker(decision)}${addressed(decision)}, at ${moment(decision.createdAt)})`,
+      `  ${decision.id}  ${cut(decision.question, BRIEF_QUESTION_AT_MOST)}  (asked by ${asker(decision)}${addressed(decision, someOf)}, at ${moment(decision.createdAt)})`,
     );
   }
   if (waiting > named.length) {
@@ -1213,8 +1230,14 @@ export function formatTaskBrief(task: RestTask, brief: TaskBrief): string {
       ? "comments: none"
       : `comments: ${brief.comments.length}, the last by ${calledOf(last.author)} at ${moment(last.createdAt)}`,
   );
-  lines.push(`Whole, with its body, its discussion and every run: ${brief.whole}`);
-  return lines.join("\n");
+  const whole = `Whole, with its body, its discussion and every run: ${brief.whole}`;
+  const said = lines.join("\n");
+  if (said.length + 1 + whole.length <= TASK_BRIEF_AT_MOST) {
+    return `${said}\n${whole}`;
+  }
+  // The note's count is five digits at the most, which the room kept for it allows.
+  const kept = firstOf(said, Math.max(0, TASK_BRIEF_AT_MOST - whole.length - 70));
+  return `${kept}\n... cut here: ${said.length - kept.length} characters more, in the task read whole\n${whole}`;
 }
 
 /** The options, one a line; the person's own answer, when they wrote one, is the last and says so. */

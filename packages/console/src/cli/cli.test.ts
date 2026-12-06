@@ -6,11 +6,15 @@ import { runInNewContext } from "node:vm";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MAX_AGENT_LENGTH,
   MAX_BODY_LENGTH,
+  MAX_DECIDERS,
+  MAX_LOGIN_LENGTH,
   MAX_OPTION_LABEL_LENGTH,
   MAX_QUESTION_LENGTH,
   MAX_SUMMARY_LENGTH,
   MAX_TITLE_LENGTH,
+  MAX_WORKERS,
 } from "../limits.js";
 import { type CliIo, COMMAND_WORDS, EXIT, keepRunning, ownWakeMoment, runCli } from "./cli.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
@@ -13768,6 +13772,118 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(heavy.out()).toContain("\n  ... 9 more\n");
     expect(heavy.out()).toContain("\ncomments: 200, the last by bob at ");
     expect(heavy.out().split("\n").length).toBeLessThanOrEqual(16);
+    // Whoever is on it, as many as may be: every worker a task takes, every decider each of the
+    // decisions named is for, the owner, the reviewer, whoever ran it and whoever wrote last,
+    // each called by a login as long as one may be, and a line to read it whole that carries
+    // an account as long. The first few people of a line are named and the rest counted; what
+    // is still past the bound is cut and counted, and the line that reads it whole is kept.
+    const called = (at: number) => ({
+      ...PERSON,
+      id: `0199c4d8-0000-7000-8000-0000000005${String(at).padStart(2, "0")}`,
+      login: `${String(at).padStart(2, "0")}${"x".repeat(MAX_LOGIN_LENGTH - 2)}`,
+    });
+    const crowd = Array.from({ length: MAX_WORKERS }, (_, at) => called(at));
+    const crowded = (login: (at: number) => ReturnType<typeof called>, agent: string) =>
+      fakeConsole({
+        [`GET ${IN}/tasks/7`]: {
+          body: {
+            ...TASK,
+            title: long(MAX_TITLE_LENGTH).trim(),
+            owner: login(90),
+            reviewer: login(91),
+            workers: crowd.map((_, at) => login(at)),
+            parentId: "0199c4d8-0000-7000-8000-000000000011",
+            category: CATEGORY,
+            goalId: GOAL.id,
+            dueOn: "2026-10-24",
+            startedAt: WHEN,
+            openDecisions: 3,
+          },
+        },
+        [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: {
+          body: {
+            more: false,
+            items: Array.from({ length: 3 }, (_, at) => ({
+              ...DECISION,
+              id: `0199c4d8-0000-7000-8000-0000000004${String(at).padStart(2, "0")}`,
+              question: long(MAX_QUESTION_LENGTH),
+              raisedBy: login(80 + at),
+              decider: login(30),
+              deciders: Array.from({ length: MAX_DECIDERS }, (_, one) => login(30 + one)),
+              run: { id: RUN.id, agent },
+            })),
+          },
+        },
+        [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: {
+          body: {
+            more: true,
+            items: [
+              {
+                ...ENDED,
+                person: login(92),
+                agent,
+                summary: long(MAX_SUMMARY_LENGTH),
+                waitingFor: DECISION.id,
+              },
+            ],
+          },
+        },
+        [`GET ${IN}/tasks/${TASK.id}/comments`]: {
+          body: { items: [{ ...COMMENT, author: login(93) }] },
+        },
+      }).fetch;
+    const account = "a".repeat(MAX_LOGIN_LENGTH);
+    const full = harness({ fetch: crowded(called, "a".repeat(MAX_AGENT_LENGTH)), env: SIGNED_IN });
+    expect(await runCli(["task", "7", "--brief", "--account", account], full.io)).toBe(EXIT.ok);
+    expect(full.out().length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
+    expect(full.out()).toContain(" and 17 more");
+    expect(full.out()).toMatch(/\n\.\.\. cut here: \d+ characters more, in the task read whole\n/);
+    expect(
+      full
+        .out()
+        .endsWith(
+          `\nWhole, with its body, its discussion and every run: console task 7 --account ${account}\n`,
+        ),
+    ).toBe(true);
+    // Logins of an ordinary length: everything is said, the people counted past the first few,
+    // and nothing is cut.
+    const usual = harness({
+      fetch: crowded(
+        (at) => ({ ...called(at), login: `member-${at}@a-company.example` }),
+        "Claude Code",
+      ),
+      env: SIGNED_IN,
+    });
+    expect(await runCli(["task", "7", "--brief"], usual.io)).toBe(EXIT.ok);
+    expect(usual.out().length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
+    expect(usual.out()).toContain(
+      "workers: member-0@a-company.example, member-1@a-company.example, member-2@a-company.example and 17 more  reviewer: member-91@a-company.example\n",
+    );
+    expect(usual.out()).toContain(
+      ", for member-30@a-company.example, member-31@a-company.example, member-32@a-company.example and 7 more, at ",
+    );
+    expect(usual.out()).not.toContain("cut here");
+    // A question is cut between two characters, never within one that takes two.
+    const wide = harness({
+      fetch: fakeConsole({
+        ...routes,
+        [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: {
+          body: {
+            more: false,
+            items: [
+              {
+                ...DECISION,
+                question: `${"a".repeat(118)}${String.fromCodePoint(0x1f600)}${"b".repeat(40)}`,
+              },
+            ],
+          },
+        },
+      }).fetch,
+      env: SIGNED_IN,
+    });
+    expect(await runCli(["task", "7", "--brief"], wide.io)).toBe(EXIT.ok);
+    expect(wide.out().isWellFormed()).toBe(true);
+    expect(wide.out()).toContain(`  ${"a".repeat(118)}…  (asked by`);
     // --json is the console's answer, whole with the flag as without it.
     const whole = {
       [`GET ${IN}/tasks/7`]: { body: TASK },
