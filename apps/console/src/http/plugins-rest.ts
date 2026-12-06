@@ -358,7 +358,9 @@ export function registerPluginsRest(
       return c.json(errorBody(error.code, error.message), error.status as 400);
     }
     if (error instanceof PluginStoreError) {
-      const status = (PLUGIN_REFUSALS as Readonly<Record<string, number>>)[error.code] ?? 400;
+      // By a key of the table's own: a code read as a property could name what every object has.
+      const statuses: Readonly<Record<string, number>> = PLUGIN_REFUSALS;
+      const status = Object.hasOwn(statuses, error.code) ? (statuses[error.code] ?? 400) : 400;
       return c.json(errorBody(error.code, error.message), status as 400);
     }
     if (error instanceof ProjectError) {

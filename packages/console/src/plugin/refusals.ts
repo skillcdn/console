@@ -99,11 +99,20 @@ export class PluginRefusal extends Error {
     this.name = "PluginRefusal";
     this.code = code;
     this.status =
-      (PLUGIN_REFUSALS as Record<string, number>)[code] ??
-      (CONSOLE_REFUSALS as Record<string, number>)[code] ??
+      statusOf(PLUGIN_REFUSALS, code) ??
+      statusOf(CONSOLE_REFUSALS, code) ??
       PLUGIN_OWN_REFUSAL_STATUS;
     this.data = data;
   }
+}
+
+/**
+ * The status a table of refusals gives a code, where the code is a key of the table's own. A
+ * code is whatever plugin code threw: read as a property, `constructor` or `toString` would
+ * answer what every object carries, a function where a status is meant.
+ */
+function statusOf(table: Readonly<Record<string, number>>, code: string): number | undefined {
+  return Object.hasOwn(table, code) ? table[code] : undefined;
 }
 
 export function isPluginRefusal(value: unknown): value is PluginRefusal {
