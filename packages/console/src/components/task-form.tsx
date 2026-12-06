@@ -218,6 +218,8 @@ export function TaskForm(props: TaskFormProps) {
           onChange={(event) => setBody(event.target.value)}
         />
       </label>
+      {/* Under the text, a line for each thing the task is set by, as a tracker of work has
+          them: how it stands, who, when, and where it belongs. */}
       <div className="sc-field-row">
         <label className="sc-field">
           <span className="sc-field-label">{form.state}</span>
@@ -265,40 +267,41 @@ export function TaskForm(props: TaskFormProps) {
           </label>
         )}
       </div>
-      <fieldset className="sc-field">
-        <legend className="sc-field-label">{form.workers}</legend>
-        <div className="sc-chips">
-          {chosenWorkers.map((person) => (
-            <Chip
-              key={person.id}
-              onRemove={() => setWorkerIds(workerIds.filter((id) => id !== person.id))}
-              removeLabel={`${words.common.remove}: ${personName(person)}`}
-            >
-              <PersonChip person={person} />
-            </Chip>
-          ))}
-          {otherPeople.length > 0 && workerIds.length < MAX_WORKERS ? (
-            <Picker
-              className="sc-picker-add"
-              value={undefined}
-              search={peopleSearch(otherPeople)}
-              keyOf={(person) => person.id}
-              render={(person) => <PersonChip person={person} size="sm" />}
-              renderOption={(person) => <PersonOption person={person} />}
-              label={form.addWorker}
-              placeholder={form.addWorker}
-              onChange={(person) => {
-                if (person !== undefined) {
-                  setWorkerIds([...workerIds, person.id]);
-                }
-              }}
-            />
-          ) : (
-            chosenWorkers.length === 0 && <span className="sc-muted">{words.common.nobody}</span>
-          )}
-        </div>
-      </fieldset>
+      {/* Who: those at work on it, and who judges it. */}
       <div className="sc-field-row">
+        <fieldset className="sc-field">
+          <legend className="sc-field-label">{form.workers}</legend>
+          <div className="sc-chips">
+            {chosenWorkers.map((person) => (
+              <Chip
+                key={person.id}
+                onRemove={() => setWorkerIds(workerIds.filter((id) => id !== person.id))}
+                removeLabel={`${words.common.remove}: ${personName(person)}`}
+              >
+                <PersonChip person={person} />
+              </Chip>
+            ))}
+            {otherPeople.length > 0 && workerIds.length < MAX_WORKERS ? (
+              <Picker
+                className="sc-picker-add"
+                value={undefined}
+                search={peopleSearch(otherPeople)}
+                keyOf={(person) => person.id}
+                render={(person) => <PersonChip person={person} size="sm" />}
+                renderOption={(person) => <PersonOption person={person} />}
+                label={form.addWorker}
+                placeholder={form.addWorker}
+                onChange={(person) => {
+                  if (person !== undefined) {
+                    setWorkerIds([...workerIds, person.id]);
+                  }
+                }}
+              />
+            ) : (
+              chosenWorkers.length === 0 && <span className="sc-muted">{words.common.nobody}</span>
+            )}
+          </div>
+        </fieldset>
         {props.reviewers !== undefined && (
           <div className="sc-field" ref={reviewerField.ref}>
             <span className="sc-field-label">{form.reviewer}</span>
@@ -321,6 +324,9 @@ export function TaskForm(props: TaskFormProps) {
             )}
           </div>
         )}
+      </div>
+      {/* When: the two days of its plan. */}
+      <div className="sc-field-row">
         <label className="sc-field">
           <span className="sc-field-label">{form.startsOn}</span>
           <input
@@ -340,46 +346,51 @@ export function TaskForm(props: TaskFormProps) {
             onChange={(event) => setDueOn(event.target.value)}
           />
         </label>
-        {props.findGoals !== undefined && (
-          <div className="sc-field">
-            <span className="sc-field-label">{form.goal}</span>
-            <Picker
-              value={goal}
-              held={goalId === null ? undefined : held}
-              search={props.findGoals}
-              keyOf={(candidate) => candidate.id}
-              render={goalLabel}
-              label={form.goal}
-              placeholder={form.searchGoals}
-              disabled={props.busy}
-              onChange={(chosen) => {
-                setGoalChosen(chosen);
-                setGoalId(chosen?.id ?? null);
-              }}
-            />
-          </div>
-        )}
-        {props.findTasks !== undefined && (
-          <div className="sc-field">
-            <span className="sc-field-label">{form.partOf}</span>
-            <Picker
-              value={parent}
-              held={parentId === null ? undefined : held}
-              search={props.findTasks}
-              keyOf={(candidate) => candidate.id}
-              render={taskLabel}
-              label={form.partOf}
-              placeholder={form.searchTasks}
-              disabled={props.busy}
-              exclude={(candidate) => candidate.id === task?.id}
-              onChange={(chosen) => {
-                setParentChosen(chosen);
-                setParentId(chosen?.id ?? null);
-              }}
-            />
-          </div>
-        )}
       </div>
+      {/* Where it belongs: the goal it works towards, and the task it is part of. */}
+      {(props.findGoals !== undefined || props.findTasks !== undefined) && (
+        <div className="sc-field-row">
+          {props.findGoals !== undefined && (
+            <div className="sc-field">
+              <span className="sc-field-label">{form.goal}</span>
+              <Picker
+                value={goal}
+                held={goalId === null ? undefined : held}
+                search={props.findGoals}
+                keyOf={(candidate) => candidate.id}
+                render={goalLabel}
+                label={form.goal}
+                placeholder={form.searchGoals}
+                disabled={props.busy}
+                onChange={(chosen) => {
+                  setGoalChosen(chosen);
+                  setGoalId(chosen?.id ?? null);
+                }}
+              />
+            </div>
+          )}
+          {props.findTasks !== undefined && (
+            <div className="sc-field">
+              <span className="sc-field-label">{form.partOf}</span>
+              <Picker
+                value={parent}
+                held={parentId === null ? undefined : held}
+                search={props.findTasks}
+                keyOf={(candidate) => candidate.id}
+                render={taskLabel}
+                label={form.partOf}
+                placeholder={form.searchTasks}
+                disabled={props.busy}
+                exclude={(candidate) => candidate.id === task?.id}
+                onChange={(chosen) => {
+                  setParentChosen(chosen);
+                  setParentId(chosen?.id ?? null);
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
       <fieldset className="sc-field sc-links">
         <legend className="sc-field-label">{form.links}</legend>
         {links.map((link, index) => (

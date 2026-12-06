@@ -8792,6 +8792,49 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     );
   });
 
+  it("places what a task is set by under its text a line each: how it stands, who, when, where it belongs", () => {
+    // The labels of each line, in order, and the lines in order, the links after them.
+    const lines = (html: string): string[][] =>
+      html
+        .split('<div class="sc-field-row">')
+        .slice(1)
+        .map((row) =>
+          [
+            ...(row.split('<fieldset class="sc-field sc-links">')[0] ?? "").matchAll(
+              /class="sc-field-label"[^>]*>([^<]+)</g,
+            ),
+          ].map((label) => label[1] ?? ""),
+        );
+    const whole = renderToStaticMarkup(
+      <TaskForm
+        people={[alice, bob]}
+        reviewers={[alice, bob]}
+        categories={[engineering]}
+        task={task({ workers: [bob] })}
+        findTasks={nothing}
+        findGoals={nothing}
+        onSubmit={() => undefined}
+      />,
+    );
+    expect(lines(whole)).toEqual([
+      ["State", "Priority", "Category"],
+      ["Workers", "Reviewer"],
+      ["Starts on", "Due on"],
+      ["Goal", "Part of"],
+    ]);
+    expect(whole.indexOf("Due on")).toBeLessThan(whole.indexOf("Goal"));
+    expect(whole.lastIndexOf('<div class="sc-field-row">')).toBeLessThan(
+      whole.indexOf('<fieldset class="sc-field sc-links">'),
+    );
+    // A line holds only what the project and the console offer, and one with nothing is left out.
+    const bare = renderToStaticMarkup(<TaskForm people={[alice]} onSubmit={() => undefined} />);
+    expect(lines(bare)).toEqual([["State", "Priority"], ["Workers"], ["Starts on", "Due on"]]);
+    const goalsOnly = renderToStaticMarkup(
+      <TaskForm people={[alice]} findGoals={nothing} onSubmit={() => undefined} />,
+    );
+    expect(lines(goalsOnly).at(-1)).toEqual(["Goal"]);
+  });
+
   it("opens its list below the field, and above it only where the window has no room below and more above", () => {
     const field = { top: 600, bottom: 640 };
     // Room below: below.
@@ -8953,10 +8996,10 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     expect(refusesReviewer("The title is too long.", en)).toBe(false);
     expect(refusesReviewer(undefined, en)).toBe(false);
     const refused = form({ reviewers: [alice], error: refusal });
-    // Once, in the field, before the next field of the row; not with the buttons.
+    // Once, in the field, the last of the row of who, before the row of when; not with the buttons.
     expect(refused.split(refusal).length - 1).toBe(1);
     expect(refused).toMatch(
-      /Reviewer<\/span>[\s\S]*?<p id="[^"]+" class="sc-form-error" role="alert">A reviewer must be someone who can work in the project\.<\/p><\/div><label class="sc-field"><span class="sc-field-label">Starts on/,
+      /Reviewer<\/span>[\s\S]*?<p id="[^"]+" class="sc-form-error" role="alert">A reviewer must be someone who can work in the project\.<\/p><\/div><\/div><div class="sc-field-row"><label class="sc-field"><span class="sc-field-label">Starts on/,
     );
     // Tied to the field it is said of, which is marked as the one to put right.
     const said = /<p id="([^"]+)" class="sc-form-error"/.exec(refused)?.[1];
