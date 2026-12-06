@@ -161,6 +161,8 @@ import {
   type RestTranscriptFile,
   type RestTranscriptSealInput,
   type RestTranscriptText,
+  type RestVerdict,
+  type RestVerdictInput,
   type RestVersion,
   type RestVersions,
   type RestWork,
@@ -264,6 +266,7 @@ import {
   restTranscriptEventsSchema,
   restTranscriptFileSchema,
   restTranscriptTextSchema,
+  restVerdictSchema,
   restVersionSchema,
   restVersionsSchema,
   restWorkBriefSchema,
@@ -461,6 +464,12 @@ export interface ProjectClient {
   followTask(ref: string, on: boolean): Promise<RestTaskFollow>;
   createTask(input: RestTaskInput): Promise<RestTask>;
   updateTask(id: string, patch: RestTaskPatch): Promise<RestTask>;
+  /**
+   * Gives the verdict on a task that is up for review (ADR-0215), the task by its id or its
+   * number: its words written as a comment and the task moved, to done or back to ready, in
+   * one act. `task.not_in_review` where it is not up for review.
+   */
+  giveVerdict(ref: string, input: RestVerdictInput): Promise<RestVerdict>;
   /** Puts a done or dropped task away (ADR-0029), or brings one back. */
   archiveTask(id: string): Promise<RestTask>;
   restoreTask(id: string): Promise<RestTask>;
@@ -1418,6 +1427,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       createTask: (input) => request("POST", `${base}${at("tasks")}`, input, restTaskSchema),
       updateTask: (id, patch) =>
         request("PATCH", `${base}${at("tasks", id)}`, patch, restTaskSchema),
+      giveVerdict: (ref, input) =>
+        request("POST", `${base}${at("tasks", ref)}/verdict`, input, restVerdictSchema),
       archiveTask: (id) =>
         request("POST", `${base}${at("tasks", id)}/archive`, undefined, restTaskSchema),
       restoreTask: (id) =>

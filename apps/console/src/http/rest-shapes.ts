@@ -272,6 +272,7 @@ export function restTask(task: TaskRecord): RestTask {
     plugin: task.plugin ?? null,
     agent: task.agent ?? null,
     workers: task.workers.map(restPerson),
+    reviewer: task.reviewer === undefined ? null : restPerson(task.reviewer),
     parentId: task.parentId ?? null,
     category: task.category ?? null,
     goalId: task.goalId ?? null,

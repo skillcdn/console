@@ -13,6 +13,9 @@
  *
  * - `assigned`: a task was given to them, as its owner or as someone at work on it;
  * - `ready`: a task they are at work on is ready to begin, and not planned for a later day;
+ * - `review`: a task is up for review and its verdict is theirs, as its reviewer or, where it
+ *   names none, as its owner; or a task they are at work on, or own and do not judge, came out
+ *   of review (ADR-0215);
  * - `moved`: a task they own went from one state to another;
  * - `changed`: the title, the body or the days of a task of theirs changed;
  * - `commented`: someone wrote on a task of theirs;
@@ -26,6 +29,7 @@
 export const NOTIFICATION_KINDS = [
   "assigned",
   "ready",
+  "review",
   "moved",
   "changed",
   "commented",
@@ -59,12 +63,13 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * that report to them, which is what cannot wait, and of nothing else until they turn it on:
  * what happens to their own work is on the board when they look, and a notification they did
  * not ask for is noise. An agent account is told of what asks something of it, a task to
- * begin, a comment, a decision that waits for it, an answer to one it raised: nobody attends
- * an agent account, so that what it is not told of it does not learn of.
+ * begin, a task up for its verdict or back from one, a comment, a decision that waits for it,
+ * an answer to one it raised: nobody attends an agent account, so that what it is not told of
+ * it does not learn of.
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
   person: kinds(["agent"]),
-  agent: kinds(["ready", "commented", "decision", "answered", "agent"]),
+  agent: kinds(["ready", "review", "commented", "decision", "answered", "agent"]),
 };
 
 /** What a member chose, as it is kept: only what they chose, so that what they did not follows the defaults. */
@@ -104,24 +109,31 @@ export function notificationSettingsOf(
 /**
  * The kinds a task goes on telling a member under by what they are to it: its owner of where
  * it goes and of what is said and changed on it, whoever is at work on it of its being ready
- * and of the same. Being given a task (`assigned`) is said once, when it is given, and is
- * none of what a task still tells. Held equal to the worker's rules by its test
- * (`apps/console`, `notifications.int.test.ts`).
+ * and of the same, either of its review, and its reviewer (ADR-0215) of its review alone.
+ * Being given a task (`assigned`) is said once, when it is given, and is none of what a task
+ * still tells. Held equal to the worker's rules by its test (`apps/console`,
+ * `notifications.int.test.ts`).
  */
-export const TASK_KINDS_OF: Readonly<Record<"owner" | "worker", readonly NotificationKind[]>> = {
-  owner: ["moved", "changed", "commented", "archived"],
-  worker: ["ready", "changed", "commented", "archived"],
+export const TASK_KINDS_OF: Readonly<
+  Record<"owner" | "worker" | "reviewer", readonly NotificationKind[]>
+> = {
+  owner: ["review", "moved", "changed", "commented", "archived"],
+  worker: ["review", "ready", "changed", "commented", "archived"],
+  reviewer: ["review"],
 };
 
 /**
- * Whether a task tells a member anything where they chose nothing of it: they own it or are at
- * work on it, have one of the kinds on that it tells such a member under, and did not turn its
- * project off. It is what a task's bell shows before anyone touched it.
+ * Whether a task tells a member anything where they chose nothing of it: they own it, are at
+ * work on it or are named its reviewer, have one of the kinds on that it tells such a member
+ * under, and did not turn its project off. It is what a task's bell shows before anyone
+ * touched it.
  */
 export function taskToldByDefault(input: {
   readonly settings: NotificationSettings;
   readonly owner: boolean;
   readonly worker: boolean;
+  /** Whether the task names them its reviewer (ADR-0215); nobody's where left out. */
+  readonly reviewer?: boolean | undefined;
   readonly projectId: string;
 }): boolean {
   const { settings } = input;
@@ -130,7 +142,11 @@ export function taskToldByDefault(input: {
   }
   const on = (kinds: readonly NotificationKind[]): boolean =>
     kinds.some((kind) => settings.kinds[kind]);
-  return (input.owner && on(TASK_KINDS_OF.owner)) || (input.worker && on(TASK_KINDS_OF.worker));
+  return (
+    (input.owner && on(TASK_KINDS_OF.owner)) ||
+    (input.worker && on(TASK_KINDS_OF.worker)) ||
+    (input.reviewer === true && on(TASK_KINDS_OF.reviewer))
+  );
 }
 
 /** Whether a task tells a member anything, by what they chose of it over what their settings say. */
@@ -190,6 +206,8 @@ export function notificationKindFor(input: {
  *
  * - `ready`, `commented`, `decision` and `answered` ask: work to begin, words to read and
  *   maybe answer, a question that waits, the answer to one the account waits on.
+ * - `review` asks: a verdict to give, or work that came back. But where the task came out of
+ *   review with nothing left to do (`asksNothing`), passed or dropped, it is news.
  * - `moved`, `changed` and `archived` are news of a task the account goes on with or is done with.
  * - `assigned` is news but where the task is also the account's to begin now (`toBegin`): told
  *   so to whoever has `ready` off.
@@ -209,6 +227,7 @@ export function notificationWaits(
       return true;
     case "assigned":
       return of.toBegin !== true;
+    case "review":
     case "agent":
       return of.asksNothing === true;
     default:

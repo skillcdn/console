@@ -25,12 +25,13 @@ const only = (...on: NotificationKind[]) =>
 describe("whether a task tells a member anything where they chose nothing of it", () => {
   const usual = (
     settings: ReturnType<typeof only>,
-    who: { owner?: boolean; worker?: boolean },
+    who: { owner?: boolean; worker?: boolean; reviewer?: boolean },
   ): boolean =>
     taskToldByDefault({
       settings,
       owner: who.owner === true,
       worker: who.worker === true,
+      ...(who.reviewer === undefined ? {} : { reviewer: who.reviewer }),
       projectId: PROJECT,
     });
 
@@ -52,6 +53,18 @@ describe("whether a task tells a member anything where they chose nothing of it"
     expect(TASK_KINDS_OF.worker).not.toContain("assigned");
   });
 
+  it("is on for the member a task names its reviewer by its review alone (ADR-0215)", () => {
+    expect(TASK_KINDS_OF.reviewer).toEqual(["review"]);
+    for (const kind of NOTIFICATION_KINDS) {
+      expect(usual(only(kind), { reviewer: true }), kind).toBe(kind === "review");
+    }
+    // Its review is the owner's and a worker's to hear of too: its going up where the owner
+    // judges, its coming out for whoever worked on it.
+    expect(usual(only("review"), { owner: true })).toBe(true);
+    expect(usual(only("review"), { worker: true })).toBe(true);
+    expect(usual(only("review"), { reviewer: false })).toBe(false);
+  });
+
   it("is off for whoever is nothing to the task, whatever they have on, and in a project they turned off", () => {
     expect(usual(only(...NOTIFICATION_KINDS), {})).toBe(false);
     const off = { ...only("commented"), projectsOff: [PROJECT] };
@@ -65,6 +78,9 @@ describe("whether a task tells a member anything where they chose nothing of it"
     expect(usual(person, { owner: true, worker: true })).toBe(false);
     expect(usual(account, { worker: true })).toBe(true);
     expect(usual(account, { owner: true })).toBe(true);
+    // An account a task names its reviewer is told when it is up for its verdict.
+    expect(account.kinds.review).toBe(true);
+    expect(usual(account, { reviewer: true })).toBe(true);
   });
 });
 
@@ -87,6 +103,13 @@ describe("whether what an agent account is told waits for what wakes it next (AD
     expect(notificationWaits("agent", { asksNothing: true })).toBe(true);
     expect(notificationWaits("commented", { asksNothing: true })).toBe(false);
     expect(notificationWaits("decision", { asksNothing: true })).toBe(false);
+  });
+
+  it("wakes for a task up for a verdict or sent back, and waits for one that passed (ADR-0215)", () => {
+    // Up for the member's verdict, or back with what is wanted: something is asked.
+    expect(notificationWaits("review")).toBe(false);
+    // Passed, or dropped: news, read with whatever wakes the account next.
+    expect(notificationWaits("review", { asksNothing: true })).toBe(true);
   });
 });
 

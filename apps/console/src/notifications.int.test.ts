@@ -138,6 +138,7 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(person.kinds).toEqual({
       assigned: false,
       ready: false,
+      review: false,
       moved: false,
       changed: false,
       commented: false,
@@ -153,6 +154,7 @@ describe("what a member is told of (ADR-0157)", () => {
     const account = restNotificationSettingsSchema.parse(await (await get(mira, SETTINGS)).json());
     expect(Object.keys(account.kinds).filter((kind) => account.kinds[kind])).toEqual([
       "ready",
+      "review",
       "commented",
       "decision",
       "answered",
@@ -511,17 +513,29 @@ describe("what a member is told of (ADR-0157)", () => {
   });
 
   it("has a task on to begin with for exactly whom the rules go on telling of it, by what they are to it", async () => {
-    // Every kind on for the owner and for the worker, and everything that can happen to a task
-    // done by a third: what each is told of, but for being given it, is what a task's bell
-    // counts as telling them (`TASK_KINDS_OF`).
+    // Every kind on for the owner, for the worker and for the reviewer (ADR-0215), and
+    // everything that can happen to a task done by a fourth: what each is told of, but for
+    // being given it, is what a task's bell counts as telling them (`TASK_KINDS_OF`).
     const every = Object.fromEntries(NOTIFICATION_KINDS.map((kind) => [kind, true]));
     await choose(bob, { kinds: every });
     await choose(eli, { kinds: every });
-    const held = await task(bob, { title: "Hold the two lists equal", workerIds: [eliId] });
+    await choose(mira, { kinds: every });
+    const held = await task(bob, {
+      title: "Hold the two lists equal",
+      workerIds: [eliId],
+      reviewerId: miraId,
+    });
     const at = projectPath("ops", "tasks", held.id);
     await send(alice, "PATCH", at, { state: "ready" });
     await send(alice, "PATCH", at, { title: "Hold the two lists equal, by a test" });
     await comment(alice, held.id, "Held.");
+    // Up for review and out of it, each read as the task stands then: whoever judges it is
+    // asked, and whoever worked on it, and its owner who did not judge it, hear what became
+    // of it.
+    await wakes.sweep();
+    await send(alice, "PATCH", at, { state: "in_review" });
+    await wakes.sweep();
+    await send(alice, "PATCH", at, { state: "done" });
     // Read before it is put away: a task put away says so, and nothing that came before.
     await wakes.sweep();
     await send(alice, "POST", `${at}/archive`);
@@ -533,12 +547,18 @@ describe("what a member is told of (ADR-0157)", () => {
       );
     expect(await kindsOf(bob)).toEqual(new Set(TASK_KINDS_OF.owner));
     expect(await kindsOf(eli)).toEqual(new Set(TASK_KINDS_OF.worker));
+    expect(await kindsOf(mira)).toEqual(new Set(TASK_KINDS_OF.reviewer));
     // And so the bell: on with one of those kinds on, off with every one of them off, whatever
     // else is on.
-    const other = await task(bob, { title: "Ring by the kinds", workerIds: [eliId] });
+    const other = await task(bob, {
+      title: "Ring by the kinds",
+      workerIds: [eliId],
+      reviewerId: miraId,
+    });
     for (const [cookie, role] of [
       [bob, "owner"],
       [eli, "worker"],
+      [mira, "reviewer"],
     ] as const) {
       for (const kind of NOTIFICATION_KINDS) {
         await choose(cookie, {

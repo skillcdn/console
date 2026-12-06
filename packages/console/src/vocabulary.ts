@@ -17,6 +17,14 @@ export type TaskState = (typeof TASK_STATES)[number];
 /** The states a task is still open in: not done, not dropped. */
 export const OPEN_TASK_STATES: readonly TaskState[] = ["idea", "ready", "in_progress", "in_review"];
 
+/**
+ * A verdict on a task that is up for review (ADR-0215): `pass` moves it to `done`, `back` to
+ * `ready`, with what is wanted.
+ */
+export const TASK_VERDICTS = ["pass", "back"] as const;
+
+export type TaskVerdict = (typeof TASK_VERDICTS)[number];
+
 /** How much a task matters next to the others, in rising order. */
 export const TASK_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 

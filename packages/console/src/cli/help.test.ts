@@ -95,6 +95,27 @@ describe("the help of the command (ADR-0167)", () => {
     }
   });
 
+  it("names the verdict's forms on one page, and the reviewer's flag where a task is written or changed (ADR-0215)", () => {
+    const pass = helpFor(["task", "pass"]);
+    expect(pass).toEqual(helpFor(["task", "back"]));
+    const page = "page" in pass ? pass.page : "";
+    expect(page).toContain('console task pass <number|id> ["<markdown>"|--file <path>]\n');
+    expect(page).toContain('console task back <number|id> "<markdown>"|--file <path>\n');
+    expect(page).toContain("task.not_in_review");
+    const task = helpFor(["task"]);
+    expect("page" in task ? task.page : "").toContain("\n  pass, back: Gives the verdict");
+    for (const form of ["new", "edit"]) {
+      const found = helpFor(["task", form]);
+      expect("page" in found ? found.page : "", form).toContain("[--reviewer <member|me|none>]");
+      expect("page" in found ? found.page : "", form).toContain("task.invalid_reviewer");
+    }
+    // The kinds a member who chose nothing is told of are the vocabulary's own.
+    const notify = helpFor(["notify"]);
+    expect("page" in notify ? notify.page : "").toContain(
+      "an agent account of ready, review, commented, decision, answered and agent",
+    );
+  });
+
   it("reads a word of before as what took its place", () => {
     const old = helpFor(["write"]);
     const now = helpFor(["doc", "write"]);
@@ -115,7 +136,7 @@ describe("the help of the command (ADR-0167)", () => {
     expect(helpFor(["task", "delete"])).toEqual({
       notForm: "delete",
       command: "task",
-      forms: ["new", "edit", "archive", "restore", "follow", "mute"],
+      forms: ["new", "edit", "pass", "back", "archive", "restore", "follow", "mute"],
     });
     // A command with one page leaves a second word unread: its page is what was asked for.
     expect(helpFor(["take", "7"])).toEqual(helpFor(["take"]));

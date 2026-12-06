@@ -676,3 +676,45 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(JSON.parse(String(calls[5]?.init?.body))).toEqual({ on: false });
   });
 });
+
+describe("a verdict in one act (ADR-0215)", () => {
+  it("asks for it at the task's address, and reads the task and the comment it wrote, or none", async () => {
+    const task = {
+      id: "0199c4d8-0000-7000-8000-000000000010",
+      number: 1,
+      title: "Ship",
+      body: "",
+      state: "done",
+      priority: "normal",
+      owner: PERSON,
+      reviewer: PERSON,
+      workers: [],
+      parentId: null,
+      category: null,
+      goalId: null,
+      startsOn: null,
+      dueOn: null,
+      startedAt: null,
+      doneAt: "2026-10-09T10:00:00.000Z",
+      archivedAt: null,
+      links: [],
+      openDecisions: 0,
+      openRuns: 0,
+      createdAt: "2026-10-09T10:00:00.000Z",
+      updatedAt: "2026-10-09T10:00:00.000Z",
+    };
+    const VERDICT = `POST /api/v1/projects/web/tasks/${task.id}/verdict`;
+    const { send, calls } = fakeFetch({ [VERDICT]: { body: { task, comment: null } } });
+    const web = createClient({ fetch: send }).project("web");
+    const given = await web.giveVerdict(task.id, { verdict: "pass" });
+    expect(given.comment).toBeNull();
+    expect(given.task.state).toBe("done");
+    expect(given.task.reviewer?.login).toBe("alice");
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ verdict: "pass" });
+    await web.giveVerdict(task.id, { verdict: "back", words: "The edge case." });
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({
+      verdict: "back",
+      words: "The edge case.",
+    });
+  });
+});

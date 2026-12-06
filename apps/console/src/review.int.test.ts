@@ -1,0 +1,660 @@
+import {
+  agentPath,
+  MAX_COMMENTS_PER_TASK,
+  projectPath,
+  REST_ROUTES,
+  restAgentSchema,
+  restCommentsSchema,
+  restErrorSchema,
+  restEventsSchema,
+  restMeSchema,
+  restNotificationsSchema,
+  restRunSchema,
+  restSignalsSchema,
+  restTaskSchema,
+  restVerdictSchema,
+  wakePartsOf,
+} from "@skillcdn/console/api";
+import { eq } from "drizzle-orm";
+import { pino } from "pino";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { CommentError } from "./db/queries/comments.js";
+import { giveVerdict } from "./db/queries/verdicts.js";
+import { agentRunners, projects, workspaces } from "./db/schema.js";
+import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { BoardWakes } from "./jobs/board-wakes.js";
+import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+
+// The review of a task (ADR-0215): who judges it, the verdict given in one act, and what the
+// board tells of both. On a database of its own, with the worker's pass run by hand.
+
+let testDatabase: TestDatabase;
+let h: Harness;
+let wakes: BoardWakes;
+let alice: string;
+let bob: string;
+let eli: string;
+let mira: string;
+let noor: string;
+let bobId: string;
+let miraId: string;
+let noorId: string;
+const now = new Date("2026-11-10T09:00:00.000Z");
+
+const JSON_HEADERS = { "content-type": "application/json" };
+const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
+const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
+const send = (cookie: string, method: string, path: string, body?: unknown) =>
+  h.request(path, {
+    method,
+    headers: { ...fromPages(cookie), ...JSON_HEADERS },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+const OPS = projectPath("ops");
+const TASKS = projectPath("ops", "tasks");
+const at = (id: string | number) => projectPath("ops", "tasks", String(id));
+const errorOf = async (response: Response) =>
+  restErrorSchema.parse(await response.json()).error.code;
+const task = async (cookie: string, body: unknown) =>
+  restTaskSchema.parse(await (await send(cookie, "POST", TASKS, body)).json());
+const read = async (id: string) => restTaskSchema.parse(await (await get(alice, at(id))).json());
+const change = (cookie: string, id: string, body: unknown) => send(cookie, "PATCH", at(id), body);
+const verdict = (cookie: string, id: string | number, body: unknown) =>
+  send(cookie, "POST", `${at(id)}/verdict`, body);
+const commentsOf = async (id: string) =>
+  restCommentsSchema.parse(await (await get(alice, `${at(id)}/comments`)).json()).items;
+/** What the project's feed says of a task, the oldest first: the kind of each event and what it carries. */
+const feedOf = async (id: string) =>
+  restEventsSchema
+    .parse(await (await get(alice, `${OPS}/events?task=${id}&after=0`)).json())
+    .items.sort((a, b) => a.id - b.id)
+    .map((event) => ({ kind: event.kind, by: event.actor?.login ?? null, data: event.data }));
+/** A run on a task by an account, ended with the words given. */
+const ran = async (cookie: string, id: string, status: string, summary?: string) => {
+  const RUNS = projectPath("ops", "runs");
+  const run = restRunSchema.parse(await (await send(cookie, "POST", RUNS, { taskId: id })).json());
+  const ended = await send(cookie, "POST", `${RUNS}/${run.id}/end`, {
+    status,
+    ...(summary === undefined ? {} : { summary }),
+  });
+  expect(ended.status).toBe(200);
+};
+const signalsOf = async (handle: string) =>
+  restSignalsSchema.parse(
+    await (await get(alice, `${agentPath(handle, "signals")}?limit=200`)).json(),
+  ).items;
+/** The last signal of each account that a test has read. */
+const seen = new Map<string, number>();
+/**
+ * What an account was sent since the test last asked, the oldest first, after a pass of the
+ * worker: what each is about, whether it waits, and its words.
+ */
+const passed = async (handle: string) => {
+  await wakes.sweep();
+  const all = await signalsOf(handle);
+  const before = seen.get(handle) ?? 0;
+  seen.set(handle, all[0]?.number ?? before);
+  return all
+    .filter((signal) => signal.number > before)
+    .reverse()
+    .map((signal) => ({ key: signal.key, waits: signal.waits === true, text: signal.text }));
+};
+/** Lets the worker read what happened so far, and puts it behind both accounts. */
+const settled = async () => {
+  await passed("mira");
+  await passed("noor");
+};
+/** What a person was told of a task, after the worker's next pass: why, and of which event. */
+const toldOf = async (cookie: string, number: number) => {
+  await wakes.sweep();
+  return restNotificationsSchema
+    .parse(await (await get(cookie, `${REST_ROUTES.notifications}?limit=200`)).json())
+    .items.filter((one) => one.event.data.number === number)
+    .map((one) => [one.kind, one.event.kind])
+    .reverse();
+};
+/** What an account's runner last said its version is, written as its heartbeat writes it. */
+const runnerSays = async (personId: string, version: string) => {
+  await drizzleOf(testDatabase.database)
+    .insert(agentRunners)
+    .values({ personId, runner: version })
+    .onConflictDoUpdate({ target: agentRunners.personId, set: { runner: version } });
+};
+
+beforeAll(async () => {
+  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
+  h = createHarness(testDatabase, {
+    providers: [createFixtureProvider("gh")],
+    admins: ["alice"],
+    listed: ["alice", "bob", "eli"],
+    clock: { now: () => now },
+  });
+  alice = await h.signIn("alice");
+  bob = await h.signIn("bob");
+  eli = await h.signIn("eli");
+  const idOf = async (cookie: string) =>
+    restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json()).person?.id ?? "";
+  bobId = await idOf(bob);
+  await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
+  await h.project(alice, { key: "lab", name: "Lab", visibility: "private" });
+  const made = async (login: string, handle: string) =>
+    restAgentSchema.parse(
+      await (
+        await send(alice, "POST", REST_ROUTES.agents, { host: "gh", login, handle, name: handle })
+      ).json(),
+    ).person.id;
+  miraId = await made("carol", "mira");
+  noorId = await made("dana", "noor");
+  mira = await h.signIn("carol");
+  noor = await h.signIn("dana");
+  // Both accounts' runners read a wake of the board's in parts.
+  await runnerSays(miraId, "0.6.3");
+  await runnerSays(noorId, "0.6.3");
+  const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
+  wakes = new BoardWakes({
+    database: testDatabase.database,
+    workspaceId: async () => workspace?.id ?? "",
+    clock: { now: () => now },
+    logger: pino({ level: "silent" }),
+  });
+  await wakes.sweep();
+});
+
+afterAll(async () => {
+  await wakes?.close();
+  await testDatabase?.drop();
+});
+
+describe("who judges a task (ADR-0215)", () => {
+  it("names a reviewer as a task is written and changed, and nobody again with null", async () => {
+    const plain = await task(alice, { title: "Draft the notes" });
+    // Nobody is named: its owner judges it, and the task says so by naming nobody.
+    expect(plain.reviewer).toBeNull();
+    const named = await task(alice, { title: "Check the figures", reviewerId: bobId });
+    expect(named.reviewer?.login).toBe("bob");
+    expect((await read(named.id)).reviewer?.id).toBe(bobId);
+    // An agent account judges as a person does.
+    const changed = restTaskSchema.parse(
+      await (await change(alice, named.id, { reviewerId: miraId })).json(),
+    );
+    expect(changed.reviewer?.id).toBe(miraId);
+    // The same member named again is no change, and the feed says nothing of it.
+    expect((await change(alice, named.id, { reviewerId: miraId })).status).toBe(200);
+    const cleared = restTaskSchema.parse(
+      await (await change(alice, named.id, { reviewerId: null })).json(),
+    );
+    expect(cleared.reviewer).toBeNull();
+    expect((await feedOf(named.id)).map((event) => [event.kind, event.data.fields])).toEqual([
+      ["task.created", undefined],
+      ["task.updated", ["reviewer"]],
+      ["task.updated", ["reviewer"]],
+    ]);
+    // The other fields are left as they are by a change that names none of them.
+    expect((await read(named.id)).title).toBe("Check the figures");
+  });
+
+  it("refuses a reviewer who may not work in the project, written or changed", async () => {
+    const stranger = await send(alice, "POST", TASKS, {
+      title: "ok",
+      reviewerId: "0199c4d8-0000-7000-8000-000000000099",
+    });
+    expect(stranger.status).toBe(400);
+    expect(await errorOf(stranger)).toBe("task.invalid_reviewer");
+    // Bob is of the workspace, and no member of the private project.
+    const outsider = await send(alice, "POST", projectPath("lab", "tasks"), {
+      title: "ok",
+      reviewerId: bobId,
+    });
+    expect(outsider.status).toBe(400);
+    expect(await errorOf(outsider)).toBe("task.invalid_reviewer");
+    const held = await task(alice, { title: "Hold the reviewer" });
+    const refused = await change(alice, held.id, {
+      title: "Changed with a stranger",
+      reviewerId: "0199c4d8-0000-7000-8000-000000000099",
+    });
+    expect(refused.status).toBe(400);
+    expect(await errorOf(refused)).toBe("task.invalid_reviewer");
+    // Nothing of a refused change was written.
+    expect((await read(held.id)).title).toBe("Hold the reviewer");
+    for (const reviewerId of ["bob", "", 7, [bobId]]) {
+      const malformed = await change(alice, held.id, { reviewerId });
+      expect(malformed.status, JSON.stringify(reviewerId)).toBe(400);
+      expect(await errorOf(malformed)).toBe("request.invalid");
+    }
+  });
+});
+
+describe("a verdict in one act (ADR-0215)", () => {
+  it("passes a task that is up for review: its words a comment, the task done, both events naming the verdict", async () => {
+    const up = await task(alice, { title: "Review the launch plan", state: "in_review" });
+    const answered = await verdict(bob, up.id, {
+      verdict: "pass",
+      words: "Good work.\n\nShip it.",
+    });
+    expect(answered.status).toBe(200);
+    const given = restVerdictSchema.parse(await answered.json());
+    expect(given.task.state).toBe("done");
+    expect(given.task.doneAt).not.toBeNull();
+    expect(given.comment?.body).toBe("Good work.\n\nShip it.");
+    expect(given.comment?.author.login).toBe("bob");
+    expect((await commentsOf(up.id)).map((one) => one.body)).toEqual(["Good work.\n\nShip it."]);
+    expect(await feedOf(up.id)).toMatchObject([
+      { kind: "task.created" },
+      {
+        kind: "task.commented",
+        by: "bob",
+        data: { verdict: "pass", excerpt: "Good work." },
+      },
+      {
+        kind: "task.moved",
+        by: "bob",
+        data: { from: "in_review", to: "done", verdict: "pass", excerpt: "Good work." },
+      },
+    ]);
+    // Without words it writes no comment, and the move names the verdict alone.
+    const quiet = await task(alice, { title: "Review the rollback", state: "in_review" });
+    const bare = restVerdictSchema.parse(
+      await (await verdict(bob, quiet.number, { verdict: "pass" })).json(),
+    );
+    expect(bare.comment).toBeNull();
+    expect(bare.task.state).toBe("done");
+    expect(await commentsOf(quiet.id)).toEqual([]);
+    const [, moved] = await feedOf(quiet.id);
+    expect(moved?.data).toMatchObject({ to: "done", verdict: "pass" });
+    expect(moved?.data.excerpt).toBeUndefined();
+  });
+
+  it("sends a task back with what is wanted, and never without it", async () => {
+    const up = await task(alice, { title: "Review the migration", state: "in_review" });
+    for (const body of [
+      { verdict: "back" },
+      { verdict: "back", words: "  \n" },
+      { verdict: "approve", words: "Fine." },
+      { words: "Fine." },
+      { verdict: "pass", words: "x".repeat(60_000) },
+      [],
+    ]) {
+      const refused = await verdict(bob, up.id, body);
+      expect(refused.status, JSON.stringify(body).slice(0, 60)).toBe(400);
+      expect(await errorOf(refused)).toBe("request.invalid");
+    }
+    // Nothing of a refused verdict was written.
+    expect((await read(up.id)).state).toBe("in_review");
+    expect(await commentsOf(up.id)).toEqual([]);
+    const sent = restVerdictSchema.parse(
+      await (
+        await verdict(bob, up.id, { verdict: "back", words: "The rollback is missing." })
+      ).json(),
+    );
+    expect(sent.task.state).toBe("ready");
+    expect(sent.comment?.body).toBe("The rollback is missing.");
+    expect((await feedOf(up.id)).slice(1)).toMatchObject([
+      { kind: "task.commented", data: { verdict: "back" } },
+      { kind: "task.moved", data: { from: "in_review", to: "ready", verdict: "back" } },
+    ]);
+  });
+
+  it("is refused on a task that is not up for review, or not there, and writes nothing", async () => {
+    for (const state of ["idea", "ready", "in_progress", "done", "dropped"]) {
+      const elsewhere = await task(alice, { title: `A task that is ${state}`, state });
+      const refused = await verdict(alice, elsewhere.id, { verdict: "pass", words: "Fine." });
+      expect(refused.status, state).toBe(409);
+      expect(await errorOf(refused)).toBe("task.not_in_review");
+      expect((await read(elsewhere.id)).state).toBe(state);
+      expect(await commentsOf(elsewhere.id)).toEqual([]);
+    }
+    // A verdict given is given once: the second finds the task out of review.
+    const up = await task(alice, { title: "Judge it once", state: "in_review" });
+    expect((await verdict(alice, up.id, { verdict: "pass" })).status).toBe(200);
+    expect(await errorOf(await verdict(alice, up.id, { verdict: "back", words: "Again." }))).toBe(
+      "task.not_in_review",
+    );
+    const missing = await verdict(alice, "0199c4d8-0000-7000-8000-000000000099", {
+      verdict: "pass",
+    });
+    expect(missing.status).toBe(404);
+    expect(await errorOf(missing)).toBe("task.not_found");
+  });
+
+  it("writes neither the words nor the move where one of them is refused", async () => {
+    const up = await task(alice, { title: "Both or neither", state: "in_review" });
+    const [project] = await drizzleOf(testDatabase.database)
+      .select({ id: projects.id, workspaceId: projects.workspaceId })
+      .from(projects)
+      .where(eq(projects.key, "ops"));
+    // The task carries as many comments as one may: the words cannot be written, and the task
+    // is not moved without them.
+    await expect(
+      giveVerdict(testDatabase.database, {
+        scope: { workspaceId: project?.workspaceId ?? "", projectId: project?.id ?? "" },
+        actor: { id: bobId },
+        taskId: up.id,
+        verdict: "back",
+        words: "The edge case.",
+        commentLimit: 0,
+        now,
+      }),
+    ).rejects.toBeInstanceOf(CommentError);
+    expect((await read(up.id)).state).toBe("in_review");
+    expect(await commentsOf(up.id)).toEqual([]);
+    expect((await feedOf(up.id)).map((event) => event.kind)).toEqual(["task.created"]);
+    expect(MAX_COMMENTS_PER_TASK).toBeGreaterThan(0);
+  });
+
+  it("is given by whoever may change the task, and by nobody who may not see its project", async () => {
+    // Eli is neither its owner nor its reviewer: whoever may change its state may judge it.
+    const up = await task(alice, {
+      title: "Anyone's to judge",
+      state: "in_review",
+      reviewerId: bobId,
+    });
+    expect((await verdict(eli, up.id, { verdict: "pass" })).status).toBe(200);
+    // An agent account gives one as a person does.
+    const again = await task(alice, { title: "An account's to judge", state: "in_review" });
+    expect((await verdict(mira, again.id, { verdict: "back", words: "Not yet." })).status).toBe(
+      200,
+    );
+    // The private project is not Bob's to see: it has no such task for him.
+    const hidden = restTaskSchema.parse(
+      await (
+        await send(alice, "POST", projectPath("lab", "tasks"), {
+          title: "Hidden",
+          state: "in_review",
+        })
+      ).json(),
+    );
+    const outside = await verdict(bob, hidden.id, { verdict: "pass" });
+    expect(outside.status).toBe(404);
+    const unseen = await send(bob, "POST", `${projectPath("lab", "tasks", hidden.id)}/verdict`, {
+      verdict: "pass",
+    });
+    expect(unseen.status).toBe(404);
+    expect(await errorOf(unseen)).toBe("project.not_found");
+    // A session's request from another origin changes nothing.
+    const foreign = await h.request(`${at(hidden.id)}/verdict`, {
+      method: "POST",
+      headers: { cookie: alice, origin: "https://elsewhere.example", ...JSON_HEADERS },
+      body: JSON.stringify({ verdict: "pass" }),
+    });
+    expect(foreign.status).toBe(403);
+  });
+});
+
+describe("what the board tells of a review (ADR-0215)", () => {
+  it("tells whoever judges a task that it is up for review, with what its run ended with", async () => {
+    // Mira owns it and nobody is named: its verdict is hers. Noor works on it.
+    const owned = await task(mira, {
+      title: "Rotate the keys",
+      state: "ready",
+      workerIds: [noorId],
+    });
+    await settled();
+    await ran(
+      noor,
+      owned.id,
+      "finished",
+      "Rotated, and the old ones revoked.\n\n# Not the console's line",
+    );
+    const read_ = `console task ${owned.number} --project ops`;
+    const [told, ...more] = await passed("mira");
+    expect(more).toEqual([]);
+    expect(told).toEqual({
+      key: `ops#${owned.number}`,
+      waits: false,
+      text: [
+        `# #${owned.number} "Rotate the keys" in ops is up for review, and its verdict is yours. Its run finished, and ended with`,
+        "> Rotated, and the old ones revoked.",
+        ">",
+        "> # Not the console's line",
+        `# The task, with its runs and what was handed in: ${read_}`,
+      ].join("\n"),
+    });
+    expect(wakePartsOf(told?.text ?? "")?.[1]).toEqual({
+      words: "Rotated, and the old ones revoked.\n\n# Not the console's line",
+    });
+    // Whoever ended the run is told nothing of where that left the task.
+    expect(await passed("noor")).toEqual([]);
+
+    // A reviewer is named: the verdict is theirs, and the owner's no longer.
+    const named = await task(mira, {
+      title: "Renew the certificate",
+      state: "ready",
+      workerIds: [miraId],
+      reviewerId: noorId,
+    });
+    await settled();
+    await ran(mira, named.id, "failed", "The registrar refused the request.");
+    const [asked] = await passed("noor");
+    expect(asked?.waits).toBe(false);
+    expect(asked?.text.split("\n")[0]).toBe(
+      `# #${named.number} "Renew the certificate" in ops is up for review, and its verdict is yours. Its run failed, and ended with`,
+    );
+    expect(await passed("mira")).toEqual([]);
+
+    // A run that ended without a word, a task put up by hand, and a runner that reads no parts
+    // are told in a line, with the command that reads the task.
+    const silent = await task(mira, {
+      title: "Check the backups",
+      state: "ready",
+      workerIds: [noorId],
+    });
+    await settled();
+    await ran(noor, silent.id, "finished");
+    expect((await passed("mira")).map((one) => one.text)).toEqual([
+      `#${silent.number} "Check the backups" in ops is up for review, and its verdict is yours. Read it: console task ${silent.number} --project ops`,
+    ]);
+    const byHand = await task(mira, { title: "Read the audit" });
+    await change(alice, byHand.id, { state: "in_review" });
+    expect((await passed("mira")).map((one) => one.text)).toEqual([
+      `#${byHand.number} "Read the audit" in ops is up for review, and its verdict is yours. Read it: console task ${byHand.number} --project ops`,
+    ]);
+    await runnerSays(miraId, "0.6.2");
+    const older = await task(mira, {
+      title: "Tidy the queue",
+      state: "ready",
+      workerIds: [noorId],
+    });
+    await settled();
+    await ran(noor, older.id, "finished", "Tidied.");
+    expect((await passed("mira")).map((one) => one.text)).toEqual([
+      `#${older.number} "Tidy the queue" in ops is up for review, and its verdict is yours. Read it: console task ${older.number} --project ops`,
+    ]);
+    await runnerSays(miraId, "0.6.3");
+  });
+
+  it("tells nobody that a task is up for their verdict where they put it up themselves, or where it is there no more", async () => {
+    const own = await task(mira, { title: "Judge my own" });
+    await settled();
+    await change(mira, own.id, { state: "in_review" });
+    expect(await passed("mira")).toEqual([]);
+    // Up and out again before the board read either: nothing waits for a verdict.
+    const gone = await task(mira, { title: "Up and out at once" });
+    await settled();
+    await change(alice, gone.id, { state: "in_review" });
+    await change(alice, gone.id, { state: "done" });
+    expect(await passed("mira")).toEqual([]);
+  });
+
+  it("tells whoever works on a task of its verdict once, with the words: a return wakes and a pass waits", async () => {
+    const worked = await task(alice, {
+      title: "Write the runbook",
+      state: "in_review",
+      workerIds: [miraId, noorId],
+    });
+    await settled();
+    const read_ = `console task ${worked.number} --project ops`;
+    await verdict(alice, worked.id, { verdict: "back", words: "The rollback steps are missing." });
+    // One telling for the verdict: the comment its words were written as tells nobody again,
+    // and neither does the task being ready, which the same telling says.
+    for (const handle of ["mira", "noor"]) {
+      expect(await passed(handle), handle).toEqual([
+        {
+          key: `ops#${worked.number}`,
+          waits: false,
+          text: [
+            `# #${worked.number} "Write the runbook" in ops came back from review, and is ready again. What is wanted`,
+            "> The rollback steps are missing.",
+            `# The task: ${read_}`,
+          ].join("\n"),
+        },
+      ]);
+    }
+    await change(mira, worked.id, { state: "in_review" });
+    await settled();
+    await verdict(alice, worked.id, { verdict: "pass", words: "Good." });
+    // Passed: news, read with whatever wakes the account next. Mira too, though she put it up.
+    for (const handle of ["mira", "noor"]) {
+      expect(await passed(handle), handle).toEqual([
+        {
+          key: `ops#${worked.number}`,
+          waits: true,
+          text: [
+            `# #${worked.number} "Write the runbook" in ops passed review, and is done. What was said`,
+            "> Good.",
+            `# The task: ${read_}`,
+          ].join("\n"),
+        },
+      ]);
+    }
+    // A verdict without words, and a long one cut as a comment is.
+    const quiet = await task(alice, {
+      title: "Sort the tags",
+      state: "in_review",
+      workerIds: [miraId],
+    });
+    await settled();
+    await verdict(alice, quiet.id, { verdict: "pass" });
+    expect(await passed("mira")).toEqual([
+      {
+        key: `ops#${quiet.number}`,
+        waits: true,
+        text: `#${quiet.number} "Sort the tags" in ops passed review, and is done. Read it: console task ${quiet.number} --project ops`,
+      },
+    ]);
+    const long = await task(alice, {
+      title: "Trim the logs",
+      state: "in_review",
+      workerIds: [miraId],
+    });
+    await settled();
+    await verdict(alice, long.id, { verdict: "back", words: `${"more ".repeat(500)}end` });
+    const [cut] = await passed("mira");
+    expect(cut?.text.split("\n")).toEqual([
+      `# #${long.number} "Trim the logs" in ops came back from review, and is ready again. What is wanted, cut here after 2000 of its 2503 characters`,
+      `> ${"more ".repeat(400)}…`,
+      `# The task, with those words whole: console task ${long.number} --project ops`,
+    ]);
+    // Whoever gave the verdict is told nothing of it, a worker of the task as they may be.
+    const mine = await task(alice, {
+      title: "Judge and work",
+      state: "in_review",
+      workerIds: [miraId],
+    });
+    await settled();
+    await verdict(mira, mine.id, { verdict: "back", words: "I will redo it." });
+    expect(await passed("mira")).toEqual([]);
+  });
+
+  it("tells of a task moved out of review by its state alone, once: back to work wakes, and anywhere else waits", async () => {
+    const moved = await task(alice, {
+      title: "Plan the cutover",
+      state: "in_review",
+      workerIds: [miraId],
+    });
+    await settled();
+    const named = `#${moved.number} "Plan the cutover" in ops`;
+    const read_ = `Read it: console task ${moved.number} --project ops`;
+    const stepped = async (from: string, to: string) => {
+      await change(alice, moved.id, { state: from });
+      await settled();
+      await change(alice, moved.id, { state: to });
+      return passed("mira");
+    };
+    expect(await stepped("in_review", "ready")).toEqual([
+      {
+        key: `ops#${moved.number}`,
+        waits: false,
+        text: `${named} came back from review, and is ready again. ${read_}`,
+      },
+    ]);
+    expect(await stepped("in_review", "in_progress")).toEqual([
+      {
+        key: `ops#${moved.number}`,
+        waits: false,
+        text: `${named} came back from review, and is at work again. ${read_}`,
+      },
+    ]);
+    expect(await stepped("in_review", "done")).toEqual([
+      {
+        key: `ops#${moved.number}`,
+        waits: true,
+        text: `${named} passed review, and is done. ${read_}`,
+      },
+    ]);
+    expect(await stepped("in_review", "dropped")).toEqual([
+      {
+        key: `ops#${moved.number}`,
+        waits: true,
+        text: `${named} came out of review, and is dropped now. ${read_}`,
+      },
+    ]);
+  });
+
+  it("tells a reviewer named on a task that is up for review already, and once where one act did both", async () => {
+    const up = await task(alice, { title: "Weigh the options", state: "in_review" });
+    await settled();
+    const line = `#${up.number} "Weigh the options" in ops is up for review, and its verdict is yours. Read it: console task ${up.number} --project ops`;
+    await change(alice, up.id, { reviewerId: miraId });
+    expect(await passed("mira")).toEqual([{ key: `ops#${up.number}`, waits: false, text: line }]);
+    // Another is named: theirs now, and the one before is told nothing more.
+    await change(alice, up.id, { reviewerId: noorId });
+    expect((await passed("noor")).map((one) => one.text)).toEqual([line]);
+    expect(await passed("mira")).toEqual([]);
+    // Named while the task is anywhere else: nothing is asked yet.
+    const later = await task(alice, { title: "Weigh them again", state: "ready" });
+    await change(alice, later.id, { reviewerId: miraId });
+    expect(await passed("mira")).toEqual([]);
+    // Put up and given its reviewer in one change: one telling.
+    await change(alice, later.id, { state: "in_review", reviewerId: noorId });
+    expect((await passed("noor")).map((one) => one.key)).toEqual([`ops#${later.number}`]);
+    // Written up for review with its reviewer: one telling too.
+    const written = await task(alice, {
+      title: "Born in review",
+      state: "in_review",
+      reviewerId: miraId,
+    });
+    expect((await passed("mira")).map((one) => one.key)).toEqual([`ops#${written.number}`]);
+  });
+
+  it("tells a person by the same rules, under the kind they have on", async () => {
+    const SETTINGS = `${REST_ROUTES.notifications}/settings`;
+    expect((await send(bob, "PUT", SETTINGS, { kinds: { review: true } })).status).toBe(200);
+    expect(
+      (await send(eli, "PUT", SETTINGS, { kinds: { review: true, moved: true } })).status,
+    ).toBe(200);
+    // Eli owns it, Bob judges it and works on it.
+    const shared = await task(eli, {
+      title: "Share the review",
+      reviewerId: bobId,
+      workerIds: [bobId],
+    });
+    await change(alice, shared.id, { state: "in_review" });
+    // The reviewer is asked; the owner, who does not judge it, hears that it moved.
+    expect(await toldOf(bob, shared.number)).toEqual([["review", "task.moved"]]);
+    expect(await toldOf(eli, shared.number)).toEqual([["moved", "task.moved"]]);
+    await verdict(alice, shared.id, { verdict: "back", words: "Once more." });
+    // Out of review: the worker and the owner who did not judge it, each once, of the move.
+    expect(await toldOf(bob, shared.number)).toEqual([
+      ["review", "task.moved"],
+      ["review", "task.moved"],
+    ]);
+    expect(await toldOf(eli, shared.number)).toEqual([
+      ["moved", "task.moved"],
+      ["review", "task.moved"],
+    ]);
+    await send(bob, "PUT", SETTINGS, { reset: true });
+    await send(eli, "PUT", SETTINGS, { reset: true });
+  });
+});

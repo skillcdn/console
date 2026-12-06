@@ -19,7 +19,10 @@ import { Avatar, Button, cx, personName, Spinner, Time } from "./ui.js";
 
 /** The kinds of notification by what they are of, as the settings group them, in the order they are read. */
 const KIND_GROUPS = [
-  { group: "tasks", kinds: ["assigned", "ready", "commented", "moved", "changed", "archived"] },
+  {
+    group: "tasks",
+    kinds: ["assigned", "ready", "review", "commented", "moved", "changed", "archived"],
+  },
   { group: "decisions", kinds: ["decision", "answered"] },
   { group: "agents", kinds: ["agent"] },
 ] as const;

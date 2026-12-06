@@ -580,6 +580,7 @@ describe("createConsole", () => {
     readFile: never,
     comments: never,
     comment: never,
+    giveVerdict: never,
     endRun: never,
     events: never,
     eventStreamUrl: () => `/api/v1/projects/${key}/events/stream`,

@@ -1,3 +1,4 @@
+import type { TaskVerdict } from "@skillcdn/console/api";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DomainError } from "../../errors.js";
@@ -48,6 +49,20 @@ type Handle = Transaction | ReturnType<typeof drizzleOf>;
 
 const authors = alias(people, "authors");
 
+/** What a comment is written from. */
+export interface CommentWrite {
+  readonly scope: Scope;
+  readonly actor: Actor;
+  readonly taskId: string;
+  readonly body: string;
+  readonly files: readonly FileRecord[];
+  readonly limit: number;
+  readonly fileLimit: number;
+  /** The verdict the comment is the words of (ADR-0215), which its event then names. */
+  readonly verdict?: TaskVerdict | undefined;
+  readonly now: Date;
+}
+
 /**
  * Writes a comment on a task, with its files, whose bytes the blob store keeps already; tells
  * the board. The task is locked while the comments are counted, so that two written at once
@@ -55,17 +70,13 @@ const authors = alias(people, "authors");
  */
 export async function writeComment(
   database: Database,
-  input: {
-    readonly scope: Scope;
-    readonly actor: Actor;
-    readonly taskId: string;
-    readonly body: string;
-    readonly files: readonly FileRecord[];
-    readonly limit: number;
-    readonly fileLimit: number;
-    readonly now: Date;
-  },
+  input: CommentWrite,
 ): Promise<CommentRecord> {
+  return drizzleOf(database).transaction((tx) => writeCommentIn(tx, input));
+}
+
+/** {@link writeComment} inside a transaction of the caller's: a comment that is part of a larger act. */
+export async function writeCommentIn(tx: Transaction, input: CommentWrite): Promise<CommentRecord> {
   const { scope, actor, taskId, body, files, limit, fileLimit, now } = input;
   if (body.trim().length === 0 && files.length === 0) {
     throw new CommentError("comment.empty");
@@ -73,68 +84,67 @@ export async function writeComment(
   if (files.length > fileLimit) {
     throw new CommentError("comment.too_many_files");
   }
-  return drizzleOf(database).transaction(async (tx) => {
-    const [task] = await tx
-      .select({ id: tasks.id, number: tasks.number, title: tasks.title })
-      .from(tasks)
-      .where(and(eq(tasks.projectId, scope.projectId), eq(tasks.id, taskId)))
-      .for("update");
-    if (task === undefined) {
-      throw new TaskError("task.not_found");
-    }
-    const [held] = await tx
-      .select({ count: count() })
-      .from(comments)
-      .where(eq(comments.taskId, taskId));
-    if ((held?.count ?? 0) >= limit) {
-      throw new CommentError("comment.too_many");
-    }
-    const [written] = await tx
-      .insert(comments)
-      .values({
-        workspaceId: scope.workspaceId,
-        projectId: scope.projectId,
-        taskId,
-        authorId: actor.id,
-        agent: actor.agent ?? null,
-        body,
-        createdAt: now,
-      })
-      .returning({ id: comments.id });
-    if (written === undefined) {
-      throw new Error("comment insert returned no row");
-    }
-    if (files.length > 0) {
-      await tx.insert(commentFiles).values(
-        files.map((file) => ({
-          commentId: written.id,
-          fileName: file.name,
-          fileSize: file.size,
-          contentType: file.contentType,
-          sha256: file.sha256,
-          createdAt: now,
-        })),
-      );
-    }
-    await recordEvent(tx, {
-      ...scope,
-      kind: "task.commented",
-      actor,
+  const [task] = await tx
+    .select({ id: tasks.id, number: tasks.number, title: tasks.title })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, scope.projectId), eq(tasks.id, taskId)))
+    .for("update");
+  if (task === undefined) {
+    throw new TaskError("task.not_found");
+  }
+  const [held] = await tx
+    .select({ count: count() })
+    .from(comments)
+    .where(eq(comments.taskId, taskId));
+  if ((held?.count ?? 0) >= limit) {
+    throw new CommentError("comment.too_many");
+  }
+  const [written] = await tx
+    .insert(comments)
+    .values({
+      workspaceId: scope.workspaceId,
+      projectId: scope.projectId,
       taskId,
-      data: {
-        number: task.number,
-        title: task.title,
-        excerpt: excerptOf(body),
-        files: files.length,
-      },
-      now,
-    });
-    const [record] = await readComments(tx, scope, { commentId: written.id });
-    if (record === undefined) {
-      throw new Error("the comment written was not read back");
-    }
-    return record;
+      authorId: actor.id,
+      agent: actor.agent ?? null,
+      body,
+      createdAt: now,
+    })
+    .returning({ id: comments.id });
+  if (written === undefined) {
+    throw new Error("comment insert returned no row");
+  }
+  if (files.length > 0) {
+    await tx.insert(commentFiles).values(
+      files.map((file) => ({
+        commentId: written.id,
+        fileName: file.name,
+        fileSize: file.size,
+        contentType: file.contentType,
+        sha256: file.sha256,
+        createdAt: now,
+      })),
+    );
+  }
+  await recordEvent(tx, {
+    ...scope,
+    kind: "task.commented",
+    actor,
+    taskId,
+    data: {
+      number: task.number,
+      title: task.title,
+      excerpt: excerptOf(body),
+      files: files.length,
+      ...(input.verdict === undefined ? {} : { verdict: input.verdict }),
+    },
+    now,
   });
+  const [record] = await readComments(tx, scope, { commentId: written.id });
+  if (record === undefined) {
+    throw new Error("the comment written was not read back");
+  }
+  return record;
 }
 
 /** The discussion on a task, oldest first, whole. */

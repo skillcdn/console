@@ -125,6 +125,7 @@ import {
   SKILLS_STATUSES,
   TASK_PRIORITIES,
   TASK_STATES,
+  TASK_VERDICTS,
   TRANSCRIPT_KINDS,
   WAKE_SOURCE_STATES,
   WEEK_STARTS,
@@ -2158,6 +2159,11 @@ export const restTaskSchema = z.object({
   agent: z.optional(z.nullable(z.string())),
   /** The people at work on it (ADR-0037), in the order they came to it; `[]` while nobody is. */
   workers: z.array(restPersonSchema),
+  /**
+   * Who judges it when it is up for review (ADR-0215), or `null` where it names nobody and its
+   * owner does. Left out by a console older than it, where the owner judges every task.
+   */
+  reviewer: z.optional(z.nullable(restPersonSchema)),
   /** The task this one is part of, or `null`. */
   parentId: z.nullable(uuid),
   /** The category the task is sorted into, as the workspace keeps it, or `null`. */
@@ -2210,6 +2216,8 @@ export const restTaskInputSchema = z.object({
   priority: z.optional(z.enum(TASK_PRIORITIES)),
   /** The people to be at work on it, each one who may work in the project, in place of those there were; `[]` for nobody. */
   workerIds: z.optional(z.array(uuid).check(z.maxLength(MAX_WORKERS))),
+  /** Who judges it when it is up for review (ADR-0215), one who may work in the project, or `null` for its owner. */
+  reviewerId: z.optional(z.nullable(uuid)),
   parentId: z.optional(z.nullable(uuid)),
   /** The key of a category of the workspace, or `null` for none. */
   category: z.optional(z.nullable(categoryKey)),
@@ -2229,6 +2237,7 @@ export const restTaskPatchSchema = z.object({
   state: z.optional(z.enum(TASK_STATES)),
   priority: z.optional(z.enum(TASK_PRIORITIES)),
   workerIds: z.optional(z.array(uuid).check(z.maxLength(MAX_WORKERS))),
+  reviewerId: z.optional(z.nullable(uuid)),
   parentId: z.optional(z.nullable(uuid)),
   category: z.optional(z.nullable(categoryKey)),
   goalId: z.optional(z.nullable(uuid)),
@@ -2645,6 +2654,11 @@ export const restEventDataSchema = z.object({
   /** For `task.moved`. */
   from: z.optional(z.enum(TASK_STATES)),
   to: z.optional(z.enum(TASK_STATES)),
+  /**
+   * For the `task.commented` and the `task.moved` of a verdict (ADR-0215): which it was. The
+   * move keeps the first words of the comment in `excerpt` where the verdict came with words.
+   */
+  verdict: z.optional(z.enum(TASK_VERDICTS)),
   question: z.optional(z.string()),
   /** For `decision.answered`: the label of the chosen option, and its key where the raiser gave one. */
   option: z.optional(z.string()),
@@ -3500,6 +3514,32 @@ export const restCommentInputSchema = z.object({
   body,
 });
 export type RestCommentInput = z.infer<typeof restCommentInputSchema>;
+
+/**
+ * What `POST .../tasks/<id>/verdict` is sent (ADR-0215): the verdict on a task that is up for
+ * review, and the words it is given with, which become a comment of the member's. A task sent
+ * back says what is wanted: `back` without words is refused.
+ */
+export const restVerdictInputSchema = z
+  .object({
+    verdict: z.enum(TASK_VERDICTS),
+    /** Markdown, as a comment's body. */
+    words: z.optional(body),
+  })
+  .check(
+    z.refine(
+      (input) => input.verdict !== "back" || (input.words ?? "").trim().length > 0,
+      "a task sent back says what is wanted",
+    ),
+  );
+export type RestVerdictInput = z.infer<typeof restVerdictInputSchema>;
+
+/** What a verdict answers: the task as it stands, and the comment its words were written as, or `null` where it came with none. */
+export const restVerdictSchema = z.object({
+  task: restTaskSchema,
+  comment: z.nullable(restCommentSchema),
+});
+export type RestVerdict = z.infer<typeof restVerdictSchema>;
 
 /**
  * What `POST .../runs/<id>/artifacts` is sent: a link to what was made. Over https; over plain

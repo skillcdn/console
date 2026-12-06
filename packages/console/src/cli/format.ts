@@ -55,12 +55,14 @@ import type {
   RestTaskBrief,
   RestTaskFollow,
   RestTeam,
+  RestVerdict,
   RestVersion,
   RestVersionSummary,
   RestWork,
   RestWorkspace,
 } from "../schemas.js";
 import { reportCountOf } from "../schemas.js";
+import type { TaskVerdict } from "../vocabulary.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
 // Plain text, for an agent to read and a person to skim; ids are given, since the commands take
@@ -675,9 +677,13 @@ function scheduleLines(task: RestTask): string[] {
   return lines;
 }
 
-/** Where a task stands, as the second line of its head has it: its state, how pressing it is and whose it is. */
+/**
+ * Where a task stands, as the second line of its head has it: its state, how pressing it is and
+ * whose it is; and who judges it, where a reviewer is named (ADR-0215): where none is, its
+ * owner does, and the line says nothing more.
+ */
 const standingLine = (task: RestTask): string =>
-  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : logins(task.workers)}`;
+  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : logins(task.workers)}${task.reviewer == null ? "" : `  reviewer: ${calledOf(task.reviewer)}`}`;
 
 /**
  * The head of a task, as `console task <n>` begins: its number and title, where it stands, its
@@ -737,6 +743,16 @@ export function formatCommented(
 ): string {
   const names = comment.files.map((attached) => attached.file.name);
   return `Commented on #${task.number} ${task.title}${names.length === 0 ? "" : `, with ${names.join(", ")}`}.`;
+}
+
+/**
+ * What `console task pass` and `console task back` answer (ADR-0215): the verdict and where it
+ * left the task, on one line, and that the words are on the task as a comment where there were
+ * any; never the words, which the caller typed.
+ */
+export function formatVerdict(given: RestVerdict, verdict: TaskVerdict): string {
+  const { task, comment } = given;
+  return `${verdict === "pass" ? "Passed" : "Sent back"} #${task.number} ${task.title}: it is ${task.state} now${comment === null ? "" : ", and your words are a comment on it"}.`;
 }
 
 /** What stands in a task's lines in place of a body left out, where the caller has just written it (ADR-0218). */
@@ -1675,6 +1691,7 @@ export function formatNotifications(
 const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   assigned: "a task was given to you, as its owner or to work on",
   ready: "a task you work on is ready to begin",
+  review: "a task went up for your verdict, or one you work on or own came out of review",
   moved: "a task you own went from one state to another",
   changed: "the title, the body or the days of a task of yours changed",
   commented: "someone wrote on a task of yours",

@@ -346,6 +346,14 @@ export function TaskView(props: TaskViewProps) {
                 <PersonChip person={task.owner} />
               </dd>
             </div>
+            {task.reviewer != null && (
+              <div>
+                <dt>{words.task.reviewer}</dt>
+                <dd>
+                  <PersonChip person={task.reviewer} />
+                </dd>
+              </div>
+            )}
             {task.agent != null && (
               <div>
                 <dt>{words.task.writtenThrough}</dt>

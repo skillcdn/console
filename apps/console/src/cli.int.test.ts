@@ -341,7 +341,10 @@ describe("the command line", () => {
       "Done: the parser refuses empty input.",
     ]);
     expect(finished.code, finished.err).toBe(EXIT.ok);
-    expect(finished.out).toBe(`Run ${runId} finished; task #${task.number} is in_review now.\n`);
+    // Bob wrote the task and it names no reviewer: its verdict is his (ADR-0215).
+    expect(finished.out).toBe(
+      `Run ${runId} finished; task #${task.number} is in_review now, and waits for bob's verdict.\n`,
+    );
     expect(await readTask(bob, task.id)).toMatchObject({ state: "in_review", openRuns: 0 });
     const late = await console_(["report", "late"]);
     expect(late.code).toBe(EXIT.failed);
@@ -545,11 +548,14 @@ describe("the command line", () => {
     );
     expect(held.out).not.toContain("Ask before pushing.");
     expect(held.out).not.toContain("# Rules for agents on this board");
-    // Failed, the task is up for review, and the command says so as the console answers it.
+    // Failed, the task is up for review, and the command says so as the console answers it;
+    // whoever ended the run wrote the task too, and reads that nobody is asked for a verdict.
     const failed = await console_(["fail", "--summary", "Could not be done."]);
     expect(failed.code, failed.err).toBe(EXIT.ok);
     expect(failed.out).toMatch(
-      new RegExp(`^Run [0-9a-f-]{36} failed; task #${task.number} is in_review now\\.\\n$`),
+      new RegExp(
+        `^Run [0-9a-f-]{36} failed; task #${task.number} is in_review now\\. Its verdict is yours, so nobody is asked for one\\. To have another member judge it: console task edit ${task.number} --reviewer <member>\\n$`,
+      ),
     );
     // A member's agent may not write them; the workspace's take an administrator, which nobody here is.
     const bobToken = await tokenFor(bob, "Codex for Bob");

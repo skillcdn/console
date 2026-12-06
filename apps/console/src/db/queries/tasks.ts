@@ -6,6 +6,7 @@ import {
   type RestTaskLink,
   type TaskPriority,
   type TaskState,
+  type TaskVerdict,
 } from "@skillcdn/console/api";
 import {
   and,
@@ -42,6 +43,7 @@ import {
   peopleFromJson,
   personColumns,
   personJson,
+  reviewers,
   toPerson,
   workers,
 } from "./people.js";
@@ -51,7 +53,8 @@ import { titleMatches } from "./search.js";
 // The work on the board of a project. Every change is one transaction with the event that
 // records it, and every read is scoped to the project: a task of another is not found. The
 // plan of a task is two days people set; what happened to it is two moments the board keeps
-// itself (ADR-0019). A task has one owner and any number of workers (ADR-0037).
+// itself (ADR-0019). A task has one owner and any number of workers (ADR-0037), and may name
+// who judges it when it is up for review, which is its owner where it names nobody (ADR-0215).
 
 export interface TaskRecord {
   readonly id: string;
@@ -69,6 +72,8 @@ export interface TaskRecord {
   readonly agent: string | undefined;
   /** The people at work on it, in the order they came to it; none while nobody is. */
   readonly workers: readonly PersonRecord[];
+  /** Who judges it when it is up for review (ADR-0215); none where its owner does. */
+  readonly reviewer: PersonRecord | undefined;
   readonly parentId: string | undefined;
   /** The category the task is sorted into, as the workspace keeps it. */
   readonly category:
@@ -101,10 +106,12 @@ export class TaskError extends DomainError {
     code:
       | "task.not_found"
       | "task.invalid_worker"
+      | "task.invalid_reviewer"
       | "task.invalid_parent"
       | "task.invalid_category"
       | "task.invalid_goal"
       | "task.invalid_dates"
+      | "task.not_in_review"
       | "task.too_many",
   ) {
     super(code, TASK_ERROR_WORDS[code]);
@@ -114,10 +121,12 @@ export class TaskError extends DomainError {
 const TASK_ERROR_WORDS = {
   "task.not_found": "the task was not found",
   "task.invalid_worker": "a worker is not a person who may work in the project",
+  "task.invalid_reviewer": "the reviewer is not a person who may work in the project",
   "task.invalid_parent": "the parent is not a task of the project, or would make a loop",
   "task.invalid_category": "the category is not one of the workspace",
   "task.invalid_goal": "the goal is not one of the project",
   "task.invalid_dates": "the due day is before the start",
+  "task.not_in_review": "the task is not up for review",
   "task.too_many": "the project holds as many tasks as one may",
 } as const;
 
@@ -128,6 +137,8 @@ export interface TaskInput {
   readonly priority?: TaskPriority;
   /** The people to be at work on it, in place of those there were; `[]` for nobody. */
   readonly workerIds?: readonly string[];
+  /** Who judges it when it is up for review (ADR-0215); `null` for its owner. */
+  readonly reviewerId?: string | null;
   readonly parentId?: string | null;
   /** The key of a category of the workspace, or none. */
   readonly category?: string | null;
@@ -200,6 +211,7 @@ const taskColumns = {
   createdAt: tasks.createdAt,
   updatedAt: tasks.updatedAt,
   owner: personColumns(owners),
+  reviewer: personColumns(reviewers),
   agent: tasks.agent,
   workers: workersOf.mapWith(peopleFromJson),
   categoryKey: categories.key,
@@ -221,6 +233,7 @@ function selectTasks(handle: Handle) {
     .select(taskColumns)
     .from(tasks)
     .innerJoin(owners, eq(owners.id, tasks.ownerId))
+    .leftJoin(reviewers, eq(reviewers.id, tasks.reviewerId))
     .leftJoin(categories, eq(categories.id, tasks.categoryId));
 }
 
@@ -238,6 +251,7 @@ function toTask(row: TaskRow): TaskRecord {
     plugin: row.plugin ?? undefined,
     agent: row.agent ?? undefined,
     workers: row.workers,
+    reviewer: row.reviewer === null ? undefined : toPerson(row.reviewer),
     parentId: row.parentId ?? undefined,
     category:
       row.categoryKey === null || row.categoryName === null || row.categoryColor === null
@@ -308,6 +322,35 @@ async function checkWorkers(
     );
   if (rows.length !== newcomers.length) {
     throw new TaskError("task.invalid_worker");
+  }
+}
+
+/**
+ * Whoever is named to judge a task (ADR-0215) must be a person of the workspace who may work in
+ * the project, as a worker must. Asked only when the task names someone new: a reviewer it
+ * names already stays, deactivated or not, as a fact of the task.
+ */
+async function checkReviewer(
+  tx: Transaction,
+  scope: Scope,
+  reviewerId: string | null | undefined,
+): Promise<void> {
+  if (reviewerId === undefined || reviewerId === null) {
+    return;
+  }
+  const [row] = await tx
+    .select({ id: workers.id })
+    .from(workers)
+    .where(
+      and(
+        eq(workers.workspaceId, scope.workspaceId),
+        eq(workers.id, reviewerId),
+        mayWorkIn(scope.projectId, workers.id),
+      ),
+    )
+    .limit(1);
+  if (row === undefined) {
+    throw new TaskError("task.invalid_reviewer");
   }
 }
 
@@ -442,6 +485,7 @@ export async function createTask(
     }
     const workerIds = unique(task.workerIds ?? []);
     await checkWorkers(tx, scope, workerIds);
+    await checkReviewer(tx, scope, task.reviewerId);
     await checkParent(tx, scope, undefined, task.parentId);
     const categoryId = await categoryIdOf(tx, scope, task.category);
     await checkGoal(tx, scope, task.goalId);
@@ -468,6 +512,7 @@ export async function createTask(
         state,
         priority: task.priority ?? "normal",
         ownerId: actor.id,
+        reviewerId: task.reviewerId ?? null,
         agent: actor.agent ?? null,
         parentId: task.parentId ?? null,
         categoryId: categoryId ?? null,
@@ -518,6 +563,13 @@ export interface TaskUpdate {
   readonly actor: Actor | undefined;
   readonly taskId: string;
   readonly patch: TaskPatch;
+  /**
+   * The verdict the change is the move of (ADR-0215), which the move's event then names, with
+   * the first words it was given with where it came with any.
+   */
+  readonly verdict?:
+    | { readonly verdict: TaskVerdict; readonly excerpt?: string | undefined }
+    | undefined;
   readonly now: Date;
 }
 
@@ -530,6 +582,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
       body: tasks.body,
       state: tasks.state,
       priority: tasks.priority,
+      reviewerId: tasks.reviewerId,
       parentId: tasks.parentId,
       categoryId: tasks.categoryId,
       goalId: tasks.goalId,
@@ -553,6 +606,11 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
     scope,
     nextWorkers.filter((id) => !currentWorkers.includes(id)),
   );
+  await checkReviewer(
+    tx,
+    scope,
+    patch.reviewerId === current.reviewerId ? undefined : patch.reviewerId,
+  );
   await checkParent(tx, scope, taskId, patch.parentId);
   const categoryId = await categoryIdOf(tx, scope, patch.category);
   await checkGoal(tx, scope, patch.goalId);
@@ -563,6 +621,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
     body: patch.body ?? current.body,
     state: patch.state ?? current.state,
     priority: patch.priority ?? current.priority,
+    reviewerId: patch.reviewerId === undefined ? current.reviewerId : patch.reviewerId,
     parentId: patch.parentId === undefined ? current.parentId : patch.parentId,
     categoryId: categoryId === undefined ? current.categoryId : categoryId,
     goalId: patch.goalId === undefined ? current.goalId : patch.goalId,
@@ -584,6 +643,10 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
     changed.push("workers");
   }
   const workersAdded = nextWorkers.filter((id) => !currentWorkers.includes(id));
+  // Who judges it (ADR-0215), named as the workers are: by what it is, and no id's field.
+  if (next.reviewerId !== current.reviewerId) {
+    changed.push("reviewer");
+  }
   // Named on the wire as the API takes them, so that a feed says what a person changed.
   if (next.categoryId !== current.categoryId) {
     changed.push("category");
@@ -629,6 +692,12 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
         title: next.title,
         from: current.state,
         to: next.state,
+        ...(input.verdict === undefined
+          ? {}
+          : {
+              verdict: input.verdict.verdict,
+              ...(input.verdict.excerpt === undefined ? {} : { excerpt: input.verdict.excerpt }),
+            }),
       },
       now,
     });

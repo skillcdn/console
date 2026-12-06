@@ -111,6 +111,7 @@ import {
   type RestSignal,
   type RestTask,
   type RestTaskPatch,
+  type RestVerdict,
   type RestWorkspace,
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
@@ -139,6 +140,7 @@ import {
   TASK_STATES,
   type TaskPriority,
   type TaskState,
+  type TaskVerdict,
   WEEK_STARTS,
 } from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
@@ -224,6 +226,7 @@ import {
   formatTaskNumbered,
   formatTaskWritten,
   formatTeamLine,
+  formatVerdict,
   formatVersion,
   formatVersionLine,
   formatWork,
@@ -3911,6 +3914,7 @@ const TASK_FIELDS: OptionSpec = {
   starts: { type: "string" },
   due: { type: "string" },
   worker: { type: "string", multiple: true },
+  reviewer: { type: "string" },
   parent: { type: "string" },
 };
 
@@ -3967,6 +3971,7 @@ async function taskFieldsOf(
   const startsOn = dayOf(io, text(values, "starts"), true);
   const dueOn = dayOf(io, text(values, "due"), true);
   const workerIds = await workerIdsOf(session, texts(values, "worker"));
+  const reviewerId = await personIdOf(session, text(values, "reviewer"));
   const parent = text(values, "parent");
   const parentId =
     parent === undefined ? undefined : parent === "none" ? null : (await project.task(parent)).id;
@@ -3978,8 +3983,23 @@ async function taskFieldsOf(
     ...(startsOn === undefined ? {} : { startsOn }),
     ...(dueOn === undefined ? {} : { dueOn }),
     ...(workerIds === undefined ? {} : { workerIds }),
+    ...(reviewerId === undefined ? {} : { reviewerId }),
     ...(parentId === undefined ? {} : { parentId }),
   };
+}
+
+/**
+ * Says so where `--reviewer` was given to a console of before, which reads a task without the
+ * field and kept nothing of it (ADR-0215): the rest of the command stands, and this alone is
+ * said, since an answer without the reviewer would read as one that named them.
+ */
+function sayReviewerKept(io: CliIo, values: Values, task: RestTask): void {
+  if (text(values, "reviewer") !== undefined && task.reviewer === undefined) {
+    const version = io.consoleVersion?.();
+    io.stderr(
+      `This console${version === undefined ? "" : `, ${version},`} is older than the command and names no reviewer on a task: --reviewer changed nothing, and its owner judges it.\n`,
+    );
+  }
 }
 
 const newTask: Command = async (args, io) => {
@@ -4020,6 +4040,7 @@ const newTask: Command = async (args, io) => {
     ...(taken && said === undefined ? { state: "ready" as const } : {}),
     ...fields,
   });
+  sayReviewerKept(io, values, made);
   if (!taken) {
     // The number first, then where the task stands as the console wrote it, the state among it
     // where none was said, and the address of its page, for a person told of the task; never
@@ -4080,11 +4101,12 @@ const editTask: Command = async (args, io) => {
   };
   if (Object.keys(patch).length === 0) {
     throw misuse(
-      "Say what to change: --title, --body, --state, --priority, --category, --goal, --starts, --due, --worker or --parent; none clears a field.",
+      "Say what to change: --title, --body, --state, --priority, --category, --goal, --starts, --due, --worker, --reviewer or --parent; none clears a field.",
     );
   }
   const found = await project.task(ref);
   const changed = await project.updateTask(found.id, patch);
+  sayReviewerKept(io, values, changed);
   const page = await taskPage(session, changed.number);
   // The fields sent, and the task's head as it stands now: never its body, which is either
   // what the caller has just typed or what it did not ask to read (ADR-0218).
@@ -4132,6 +4154,55 @@ const taskRestore: Command = async (args, io) => {
   answer(io, session, restored, () => formatTaskLine(restored));
   return EXIT.ok;
 };
+
+/**
+ * A verdict on a task that is up for review, in one act (ADR-0215): the words, where there are
+ * any, written as a comment of the member's, and the task moved, to done for a pass and back to
+ * ready for a return, in one request, so that a verdict is never half given. A task sent back
+ * says what is wanted, and is refused here without it.
+ */
+const taskVerdict =
+  (verdict: TaskVerdict): Command =>
+  async (args, io) => {
+    const { values, positionals } = parse(args, { file: { type: "string" } });
+    const ask =
+      verdict === "pass"
+        ? 'Say which task: console task pass <number|id> ["<markdown>"] [--file <path> | -]'
+        : 'Say which task, and what is wanted: console task back <number|id> "<markdown>" [--file <path> | -]';
+    if (positionals.length === 0 || positionals.length > 2) {
+      throw misuse(ask);
+    }
+    const ref = positionals[0] ?? "";
+    const words = (await bodyOf(io, values, positionals[1])) ?? "";
+    const said = words.trim().length > 0;
+    if (verdict === "back" && !said) {
+      throw misuse(`A task sent back says what is wanted of it. ${ask}`);
+    }
+    const session = await open(io, values);
+    const project = await session.project();
+    const found = await project.task(ref);
+    let given: RestVerdict;
+    try {
+      given = await project.giveVerdict(found.id, { verdict, ...(said ? { words } : {}) });
+    } catch (error) {
+      // A console of before has no such route: the two acts it does take are named, each a
+      // whole line, in the order that leaves the words on the task before it moves.
+      if (noSuchRoute(error)) {
+        const version = io.consoleVersion?.();
+        const move = lineToRun(
+          `console task edit ${found.number} --state ${verdict === "pass" ? "done" : "ready"}`,
+          values,
+        );
+        const say = lineToRun(`console comment ${found.number} "<markdown>"`, values);
+        throw failed(
+          `This console${version === undefined ? "" : `, ${version},`} takes no verdict in one act yet: it is older than the command. Nothing was written. ${said ? `Say the words first: ${say}\nThen move the task: ${move}` : `Move the task: ${move}`}`,
+        );
+      }
+      throw error;
+    }
+    answer(io, session, given, () => formatVerdict(given, verdict));
+    return EXIT.ok;
+  };
 
 /**
  * What to type, where a form of `task` was typed after the task it is of (`console task 12
@@ -4187,6 +4258,9 @@ const task: Command = async (args, io) => {
   }
   if (args[0] === "follow" || args[0] === "mute") {
     return following(args[0] === "follow")(args.slice(1), io);
+  }
+  if (args[0] === "pass" || args[0] === "back") {
+    return taskVerdict(args[0])(args.slice(1), io);
   }
   const misplaced = formAfterTask(args);
   if (misplaced !== undefined) {
@@ -5407,11 +5481,34 @@ const decisions: Command = async (args, io) => {
 };
 
 /**
+ * How the line of a run's end goes on, of the verdict its task waits for (ADR-0215): nothing
+ * but the full stop where the task is not up for review, or where the console is one of before
+ * and reads a task without its reviewer.
+ */
+function verdictWaited(task: RestTask, run: RestRun, values: Values): string {
+  if (task.state !== "in_review" || task.reviewer === undefined) {
+    return ".";
+  }
+  const judge = task.reviewer ?? task.owner;
+  if (judge.id !== run.person.id) {
+    return `, and waits for ${calledOf(judge)}'s verdict.`;
+  }
+  const name = lineToRun(`console task edit ${task.number} --reviewer <member>`, values);
+  return `. Its verdict is yours, so nobody is asked for one. To have another member judge it: ${name}`;
+}
+
+/**
  * Says how a run ended, and where that left its task (ADR-0114). The console places the task,
  * and where is not the command's to know: a finished run leaves it at work where another run is
  * open on it, and a run that failed or was given up does that too, or where a person moved it
  * meanwhile. So the task is read once the run is over, and its state said as it stands. On
  * `--json` the answer is the run as the console gave it, and nothing more is asked.
+ *
+ * Where the task is up for review, the same line says whose verdict it waits for (ADR-0215),
+ * the reviewer where one is named and else its owner, or that nobody is asked for one because
+ * the member whose run this was is its judge, with the line that names another: said here once,
+ * where the run ends, so that no session has to be told beforehand whom a review goes to. A
+ * console of before reads a task without the field, and nothing is said of a verdict then.
  */
 async function sayEnded(
   io: CliIo,
@@ -5419,12 +5516,13 @@ async function sayEnded(
   project: ProjectClient,
   run: RestRun,
   status: "finished" | "failed" | "abandoned",
+  values: Values,
 ): Promise<void> {
   let words = "";
   if (!session.json) {
     try {
       const task = await project.task(run.taskId);
-      words = `Run ${run.id} ${status}; task #${task.number} is ${task.state} now.`;
+      words = `Run ${run.id} ${status}; task #${task.number} is ${task.state} now${verdictWaited(task, run, values)}`;
     } catch (error) {
       // Said before the console's own words for what failed, which follow as on any command:
       // the run is over whatever became of the reading, and is not to be ended again.
@@ -5453,7 +5551,7 @@ const ending =
       status,
       ...(summary === undefined ? {} : { summary }),
     });
-    await sayEnded(io, session, project, run, status);
+    await sayEnded(io, session, project, run, status, values);
     return EXIT.ok;
   };
 
@@ -5474,7 +5572,7 @@ const abandon: Command = async (args, io) => {
     status: "abandoned",
     ...(summary === undefined ? {} : { summary }),
   });
-  await sayEnded(io, session, project, run, "abandoned");
+  await sayEnded(io, session, project, run, "abandoned", values);
   return EXIT.ok;
 };
 
@@ -9695,6 +9793,10 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "No goal of this project has that id. console goals lists them.\n";
     case "task.invalid_dates":
       return "The due day is before the start. Say a due day on or after it.\n";
+    case "task.invalid_reviewer":
+      return "Who judges a task is a member who may work in its project. console members lists them.\n";
+    case "task.not_in_review":
+      return "A verdict is on a task that is up for review, and nothing was written. console task <number|id> --brief says where it stands; console task edit <number|id> --state <state> moves it.\n";
     case "goal.not_found":
       return "No goal of this project has that id. console goals lists them.\n";
     case "goal.invalid_category":

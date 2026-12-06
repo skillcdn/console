@@ -245,6 +245,16 @@ describe("what a member chose to be told of", () => {
     expect(seen.indexOf("Decisions")).toBeLessThan(seen.indexOf("Agent accounts"));
   });
 
+  it("offers the review of a task among the tasks' kinds, where the console has the kind (ADR-0215)", () => {
+    const withReview = { ...settings().kinds, ready: false, review: true };
+    const seen = drawn(settings({ kinds: withReview, defaults: withReview }));
+    expect(seen).toContain(chip("Review", true));
+    expect(seen.indexOf("Ready to begin")).toBeLessThan(seen.indexOf("Review<"));
+    expect(seen.indexOf("Review<")).toBeLessThan(seen.indexOf("Comment<"));
+    // A console of before answers no such kind, and none is offered.
+    expect(drawn(settings())).not.toContain("Review<");
+  });
+
   it("has a row for each group of kinds, the projects and one's own agents, and none for a plugin", () => {
     const seen = drawn(settings({ kinds: { ...settings().kinds, commented: true } }));
     expect(seen.match(/class="sc-settings-row"/g)).toHaveLength(5);

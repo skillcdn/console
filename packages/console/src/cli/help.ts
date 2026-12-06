@@ -167,17 +167,19 @@ const DAY = "a day as 2026-10-24, today, tomorrow, or +7 for seven days from tod
 const COLORS = `one of ${COLOR_NAMES.join(", ")}`;
 const KEY = "lowercase letters, digits and hyphens";
 const TASK_FIELD_FLAGS =
-  "[--state <state>] [--priority <priority>] [--category <key>] [--goal <id>] [--starts <day>] [--due <day>] [--worker <member|me|none>]... [--parent <number|id>]";
+  "[--state <state>] [--priority <priority>] [--category <key>] [--goal <id>] [--starts <day>] [--due <day>] [--worker <member|me|none>]... [--reviewer <member|me|none>] [--parent <number|id>]";
 const TASK_FIELD_LIMITS = [
   `starts, due: ${DAY}; the due day is not before the start`,
   "category: the key of one of the workspace's categories (console categories); goal: the id of one of the project's goals (console goals)",
   `worker: a member of the workspace, or me; given again, or with commas between, for several, up to ${MAX_WORKERS}, in place of the workers there were; none alone for nobody. parent: a task of the project, by its number or its id; console tasks --search "<words>" finds one by its title`,
+  "reviewer: who judges the task once it is up for review (ADR-0215), a member or me; none for its owner, who does otherwise",
 ];
 const TASK_FIELD_REFUSALS = [
   "task.invalid_category: no category has that key",
   "task.invalid_goal: the goal is not one of this project",
   "task.invalid_dates: the due day is before the start",
   "task.invalid_worker: a person named as a worker may not work in the project",
+  "task.invalid_reviewer: the reviewer named may not work in the project",
   "task.invalid_parent: the parent is not a task of the project, or would make a loop",
 ];
 
@@ -201,9 +203,26 @@ const TASK_NOTIFICATIONS: PageHelp = {
   synopsis: "Turns a task's notifications on for you, or off.",
   about: [
     "follow turns a task's notifications on for you, and mute turns them off (ADR-0157). Either is your own choice of that one task, and changes what nobody else is told; console task <number> says whether they are on.",
-    "A task is on to begin with where it is yours, its owner's or a worker's, and a kind you have on would tell you of it (console notify), and off otherwise. Turned on where it was off to begin with, it tells you of everything that happens on it, a comment, a move, a change, whatever kinds you have on and in a project you turned off too; turned on again after a mute, where it was on to begin with, it tells you by your kinds as before. Muted, you are told of nothing of it, whatever you are to it, so that an agent account is not woken by it either.",
+    "A task is on to begin with where it is yours, its owner's, a worker's or its reviewer's, and a kind you have on would tell you of it (console notify), and off otherwise. Turned on where it was off to begin with, it tells you of everything that happens on it, a comment, a move, a change, whatever kinds you have on and in a project you turned off too; turned on again after a mute, where it was on to begin with, it tells you by your kinds as before. Muted, you are told of nothing of it, whatever you are to it, so that an agent account is not woken by it either.",
   ].join("\n\n"),
   refusals: ["task.not_found: no task has that number or id", NO_NOTIFICATIONS],
+};
+
+const TASK_VERDICT: PageHelp = {
+  usage:
+    'task pass <number|id> ["<markdown>"|--file <path>]  |  task back <number|id> "<markdown>"|--file <path>',
+  synopsis: "Gives the verdict on a task that is up for review: passed, or sent back.",
+  about: [
+    "The verdict on a task that is up for review, in one act (ADR-0215): the words are written as a comment of yours and the task is moved, both or neither. pass moves it to done, with words or without; back moves it to ready again and says what is wanted, which it never goes without. The words are an argument, --file, or - on standard input.",
+    "Whoever may change the task's state may give it; a task names who is asked for it with --reviewer, and its owner is where it names nobody. The members who work on the task are told once, with the words in what they are told: of a pass with whatever wakes them next, of a return at once. A task in another state is moved by console task edit <number|id> --state <state>.",
+  ].join("\n\n"),
+  limits: [`the words: ${MARKDOWN}`, `at most ${MAX_COMMENTS_PER_TASK} comments on one task`],
+  refusals: [
+    "task.not_found: no task has that number or id",
+    "task.not_in_review: the task is not up for review; nothing was written",
+    "comment.too_many: the task carries as many comments as one may; nothing was written",
+    "a console older than the command has no such act: the command names the two it takes instead, and ends with 1",
+  ],
 };
 
 const AGENT_SIGNALS: PageHelp = {
@@ -486,7 +505,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "What you are told of: each kind on or off, the projects turned off; or some changed.",
     about: [
       "What you are told of (ADR-0157). Alone: a line per kind, on or off, with what it is of and what a member who chose nothing has; then the projects you turned off, and whether what an agent of your own did as you is told to you. After a change the settings are printed as they are now. Needs no project.",
-      "--on <kind> and --off <kind>, each given again for several, turn a kind on or off, the others staying as they are. A person who chose nothing is told of agent alone, which is what cannot wait; an agent account of ready, commented, decision, answered and agent, what asks something of it, since what it is told of is what wakes it.\n--project-off <key> turns a project off, of which you are then told nothing but what happens on a task you turned on yourself (console task follow); --project-on <key> turns it on again.\n--own-agents on has you told of what an agent of your own did as you; off, which it is until said, leaves that out.\n--reset, alone, puts everything back to what a member who chose nothing has.",
+      "--on <kind> and --off <kind>, each given again for several, turn a kind on or off, the others staying as they are. A person who chose nothing is told of agent alone, which is what cannot wait; an agent account of ready, review, commented, decision, answered and agent, what asks something of it, since what it is told of is what wakes it.\n--project-off <key> turns a project off, of which you are then told nothing but what happens on a task you turned on yourself (console task follow); --project-on <key> turns it on again.\n--own-agents on has you told of what an agent of your own did as you; off, which it is until said, leaves that out.\n--reset, alone, puts everything back to what a member who chose nothing has.",
       "These are of everything you are told. What a plugin sends on of it, to a messenger say, is chosen at that plugin, on a page or by a command of its own (console plugin <key>), and not here. One task is yours to turn on or off apart from the kinds: console task follow <number> and console task mute <number>.",
     ].join("\n\n"),
     limits: [
@@ -510,7 +529,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   task: {
     usage: "task <number|id> [--brief]",
     synopsis:
-      "One task in full, or in brief; or one written, changed, put away, brought back, or its notifications turned on or off.",
+      "One task in full, or in brief; or one written, changed, judged, put away, brought back, or its notifications turned on or off.",
     about:
       "One task in full: its plan (category, goal, start and due days), what happened to it, the decisions about it, the runs on it, each with when its agent was last heard from, and the discussion on it, each comment whole with its files; with the address of its page, which a person told of the task is given to open, and whether its notifications are on for you.\n\n--brief is for when the question is where the task stands: its head, the decisions that wait on it, its latest run and how it ended, how many comments it has and when the last was written, within a bound whatever the task carries, and never its body or a comment's words.",
     refusals: ["task.not_found: no task has that number or id"],
@@ -545,6 +564,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         refusals: ["task.not_found: no task has that number or id", ...TASK_FIELD_REFUSALS],
       },
+      pass: TASK_VERDICT,
+      back: TASK_VERDICT,
       archive: TASK_PUT_AWAY,
       restore: TASK_PUT_AWAY,
       follow: TASK_NOTIFICATIONS,
@@ -1261,14 +1282,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   finish: {
     usage: 'finish [--summary "<markdown>"|--file <path>] [--run <id>]',
     synopsis: "Ends the run: done and handed in; the task goes up for review.",
-    about: `Ends the run: the work is done and handed in, and the task goes up for review, unless another run is open on it; the command says the state it is in. The summary says what was done and what is left; the result itself goes in a last report before, which may be much longer. ${ON_THE_RUN}`,
+    about: `Ends the run: the work is done and handed in, and the task goes up for review, unless another run is open on it; the command says the state it is in, and whose verdict it waits for (ADR-0215). The summary says what was done and what is left; the result itself goes in a last report before, which may be much longer. ${ON_THE_RUN}`,
     limits: [`summary: ${`Markdown, up to ${MAX_SUMMARY_LENGTH} characters`}`],
     refusals: RUN_REFUSALS,
   },
   fail: {
     usage: 'fail [--summary "<markdown>"|--file <path>] [--run <id>]',
     synopsis: "Ends the run: the work could not be done.",
-    about: `Ends the run: the work could not be done, and the task goes up for review, for a person to look at why (ADR-0114). The summary says why, and what is left. The command then reads the task and says the state it is in: it is left in progress where a person moved it meanwhile or another run is open on it. ${ON_THE_RUN}`,
+    about: `Ends the run: the work could not be done, and the task goes up for review, for a person to look at why (ADR-0114). The summary says why, and what is left. The command then reads the task and says the state it is in, and whose verdict it waits for: it is left in progress where a person moved it meanwhile or another run is open on it. ${ON_THE_RUN}`,
     limits: [`summary: Markdown, up to ${MAX_SUMMARY_LENGTH} characters`],
     refusals: RUN_REFUSALS,
   },

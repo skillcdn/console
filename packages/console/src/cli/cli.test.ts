@@ -514,7 +514,7 @@ describe("the console command", () => {
     const noForm = harness({ fetch });
     expect(await runCli(["help", "task", "delete"], noForm.io)).toBe(EXIT.usage);
     expect(noForm.err()).toBe(
-      "Not a form of console task: delete. Its forms with a page: new, edit, archive, restore, follow, mute. console help task says each in a line.\n",
+      "Not a form of console task: delete. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n",
     );
     const one = harness({ fetch });
     expect(await runCli(["help", "ask"], one.io)).toBe(EXIT.ok);
@@ -13344,7 +13344,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   it("refuses a kind that is none, before any request, and what says two things at once", async () => {
     const { fetch, calls } = fakeConsole({});
     const KINDS =
-      "One of assigned, ready, moved, changed, commented, archived, decision, answered, agent";
+      "One of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent";
     for (const [args, says] of [
       [["notify", "--on", "mentions"], `Not a kind of notification: mentions. ${KINDS}`],
       [
@@ -13786,7 +13786,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     const notify = harness({ fetch });
     expect(await runCli(["notify", "--help"], notify.io)).toBe(EXIT.ok);
     expect(notify.out()).toContain(
-      "kind: one of assigned, ready, moved, changed, commented, archived, decision, answered, agent",
+      "kind: one of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent",
     );
     expect(notify.out()).toContain("--own-agents on|off");
     // What a plugin sends on is set at the plugin: the command has no flag for it.
@@ -15332,5 +15332,209 @@ describe("the command where the library of a pack's reads does not load (ADR-017
       EXIT.ok,
     );
     expect(odd.out()).toContain("--file <the file's path, quoted for your shell> --to <member>");
+  });
+});
+
+describe("who judges a task, and a verdict in one act, on the command line (ADR-0215)", () => {
+  const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
+  const NOOR = {
+    ...PERSON,
+    id: "0199c4d8-0000-7000-8000-000000000003",
+    login: "acme-noor",
+    kind: "agent",
+    handle: "noor",
+  };
+  const VERDICT = `POST ${IN}/tasks/${TASK.id}/verdict`;
+  const UP = { ...TASK, state: "in_review", reviewer: null };
+  const PEOPLE = {
+    "GET /api/v1/me": { body: ME },
+    "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
+  };
+
+  it("names who judges a task as it is written and changed, me and none among the words", async () => {
+    const { fetch, calls } = fakeConsole({
+      ...PEOPLE,
+      [`POST ${IN}/tasks`]: { status: 201, body: { ...TASK, reviewer: BOB } },
+      [`GET ${IN}/tasks/7`]: { body: { ...TASK, reviewer: BOB } },
+      [`PATCH ${IN}/tasks/${TASK.id}`]: [
+        { body: { ...TASK, reviewer: PERSON } },
+        { body: { ...TASK, reviewer: null } },
+      ],
+    });
+    const written = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "new", "Fix the parser", "--reviewer", "bob"], written.io)).toBe(
+      EXIT.ok,
+    );
+    expect(calls.find((call) => call.key === `POST ${IN}/tasks`)?.body).toEqual({
+      title: "Fix the parser",
+      reviewerId: BOB.id,
+    });
+    // The head names the reviewer where there is one, after the workers.
+    expect(written.out()).toContain(
+      "state: ready  priority: high  owner: alice  workers: nobody  reviewer: bob\n",
+    );
+    expect(written.err()).toBe("");
+    const mine = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "edit", "7", "--reviewer", "me"], mine.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({ reviewerId: PERSON.id });
+    expect(mine.out().split("\n").slice(0, 3)).toEqual([
+      "Changed on #7: reviewer.",
+      "#7 Fix the parser",
+      "state: ready  priority: high  owner: alice  workers: nobody  reviewer: alice",
+    ]);
+    // none: its owner judges it again, and the head says nothing of a reviewer.
+    const cleared = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "edit", "7", "--reviewer", "none"], cleared.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({ reviewerId: null });
+    expect(cleared.out()).toContain("owner: alice  workers: nobody\n");
+    expect(cleared.out()).not.toContain("reviewer:");
+    expect(cleared.err()).toBe("");
+  });
+
+  it("says so where a console of before kept nothing of --reviewer", async () => {
+    // A console of before reads the task without the field, and takes the flag as nothing.
+    const { fetch } = fakeConsole(
+      {
+        ...PEOPLE,
+        [`GET ${IN}/tasks/7`]: { body: TASK },
+        [`PATCH ${IN}/tasks/${TASK.id}`]: { body: TASK },
+      },
+      { version: "0.6.6" },
+    );
+    const h = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "edit", "7", "--reviewer", "bob", "--due", "none"], h.io)).toBe(
+      EXIT.ok,
+    );
+    expect(h.out().split("\n")[0]).toBe("Changed on #7: due, reviewer.");
+    expect(h.err()).toBe(
+      "This console, 0.6.6, is older than the command and names no reviewer on a task: --reviewer changed nothing, and its owner judges it.\n",
+    );
+    // Nothing is said where the flag was not given.
+    const plain = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "edit", "7", "--due", "none"], plain.io)).toBe(EXIT.ok);
+    expect(plain.err()).toBe("");
+  });
+
+  it("passes a task in one request, with words or without, and answers in a line", async () => {
+    const comment = { ...COMMENT, author: PERSON, agent: null, files: [], body: "Good work." };
+    const { fetch, calls } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: UP },
+      [VERDICT]: [
+        { body: { task: { ...UP, state: "done" }, comment: null } },
+        { body: { task: { ...UP, state: "done" }, comment } },
+      ],
+    });
+    const bare = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "pass", "7"], bare.io)).toBe(EXIT.ok);
+    expect(calls.map((call) => call.key)).toEqual([`GET ${IN}/tasks/7`, VERDICT]);
+    expect(calls[1]?.body).toEqual({ verdict: "pass" });
+    expect(bare.out()).toBe("Passed #7 Fix the parser: it is done now.\n");
+    // The words are the caller's own, and are not printed back.
+    const worded = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "pass", "7", "Good work."], worded.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({ verdict: "pass", words: "Good work." });
+    expect(worded.out()).toBe(
+      "Passed #7 Fix the parser: it is done now, and your words are a comment on it.\n",
+    );
+    // --json is the console's own answer.
+    const asJson = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "pass", "7", "Good work.", "--json"], asJson.io)).toBe(EXIT.ok);
+    expect(JSON.parse(asJson.out())).toEqual({ task: { ...UP, state: "done" }, comment });
+  });
+
+  it("sends a task back with what is wanted, and never without it", async () => {
+    const comment = { ...COMMENT, author: PERSON, agent: null, files: [], body: "The edge case." };
+    const { fetch, calls } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: UP },
+      [VERDICT]: { body: { task: { ...UP, state: "ready" }, comment } },
+    });
+    const sent = harness({ fetch, env: SIGNED_IN, readFile: async () => "The edge case.\n" });
+    expect(await runCli(["task", "back", "7", "--file", "wanted.md"], sent.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({ verdict: "back", words: "The edge case.\n" });
+    expect(sent.out()).toBe(
+      "Sent back #7 Fix the parser: it is ready now, and your words are a comment on it.\n",
+    );
+    const before = calls.length;
+    for (const args of [
+      ["task", "back", "7"],
+      ["task", "back", "7", "  "],
+      ["task", "back"],
+      ["task", "pass"],
+      ["task", "pass", "7", "one", "two"],
+    ]) {
+      const h = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.usage);
+      expect(h.err(), args.join(" ")).toContain(`console task ${args[1]} <number|id>`);
+      expect(h.out()).toBe("");
+    }
+    // Nothing was asked of the console.
+    expect(calls).toHaveLength(before);
+    const wordless = harness({ fetch, env: SIGNED_IN });
+    await runCli(["task", "back", "7"], wordless.io);
+    expect(wordless.err()).toContain("A task sent back says what is wanted of it.");
+  });
+
+  it("says what to do where the task is not up for review, and where the console is one of before", async () => {
+    const refused = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [VERDICT]: {
+        status: 409,
+        body: { error: { code: "task.not_in_review", message: "The task is not up for review." } },
+      },
+    });
+    const h = harness({ fetch: refused.fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "pass", "7"], h.io)).toBe(EXIT.failed);
+    expect(h.err()).toContain("task.not_in_review");
+    expect(h.err()).toContain("console task edit <number|id> --state <state> moves it.");
+    expect(h.out()).toBe("");
+    // A console of before has no such route: the two acts it takes are named, a line each.
+    const older = fakeConsole({ [`GET ${IN}/tasks/7`]: { body: TASK } }, { version: "0.6.6" });
+    const back = harness({ fetch: older.fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "back", "7", "The edge case."], back.io)).toBe(EXIT.failed);
+    expect(back.err()).toContain(
+      'This console, 0.6.6, takes no verdict in one act yet: it is older than the command. Nothing was written. Say the words first: console comment 7 "<markdown>"\nThen move the task: console task edit 7 --state ready\n',
+    );
+    const pass = harness({ fetch: older.fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "pass", "7", "--project", "web"], pass.io)).toBe(EXIT.failed);
+    expect(pass.err()).toContain(
+      "Nothing was written. Move the task: console task edit 7 --state done --project web\n",
+    );
+  });
+
+  it("says at a run's end whose verdict its task waits for, or that it is the ender's own", async () => {
+    const END = `POST ${IN}/runs/${RUN.id}/end`;
+    const READ = `GET ${IN}/tasks/${TASK.id}`;
+    const ended = async (args: string[], task: unknown, status = "finished") => {
+      const { fetch } = fakeConsole({
+        [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+        [END]: { body: { ...RUN, status } },
+        [READ]: { body: task },
+      });
+      const h = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, h.io), h.err()).toBe(EXIT.ok);
+      return h.out();
+    };
+    // A reviewer is named: theirs, an agent account by its handle.
+    expect(await ended(["finish"], { ...UP, reviewer: NOOR })).toBe(
+      `Run ${RUN.id} finished; task #7 is in_review now, and waits for @noor's verdict.\n`,
+    );
+    // Nobody is named: the owner's, where the run was another member's.
+    expect(await ended(["fail"], { ...UP, owner: BOB }, "failed")).toBe(
+      `Run ${RUN.id} failed; task #7 is in_review now, and waits for bob's verdict.\n`,
+    );
+    // The run was the judge's own: nobody is asked, and the line that names another is whole.
+    expect(await ended(["finish"], UP)).toBe(
+      `Run ${RUN.id} finished; task #7 is in_review now. Its verdict is yours, so nobody is asked for one. To have another member judge it: console task edit 7 --reviewer <member>\n`,
+    );
+    expect(await ended(["finish", "--project", "web"], { ...UP, reviewer: PERSON })).toContain(
+      "To have another member judge it: console task edit 7 --reviewer <member> --project web\n",
+    );
+    // Not up for review, or a console of before that names no reviewer: the line as it was.
+    expect(await ended(["finish"], { ...UP, state: "in_progress", reviewer: NOOR })).toBe(
+      `Run ${RUN.id} finished; task #7 is in_progress now.\n`,
+    );
+    expect(await ended(["finish"], { ...TASK, state: "in_review" })).toBe(
+      `Run ${RUN.id} finished; task #7 is in_review now.\n`,
+    );
   });
 });

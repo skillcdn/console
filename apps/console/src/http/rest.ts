@@ -75,6 +75,7 @@ import {
   type RestTeams,
   type RestTokenCreated,
   type RestTokens,
+  type RestVerdict,
   type RestVersions,
   type RestWorkBrief,
   type RestWorkspace,
@@ -116,6 +117,7 @@ import {
   restTeamMemberInputSchema,
   restTeamPatchSchema,
   restTokenInputSchema,
+  restVerdictInputSchema,
   rulesPath,
   TASK_STATES,
   taskFollowToKeep,
@@ -301,6 +303,7 @@ import {
 } from "../db/queries/teams.js";
 import { TokenError } from "../db/queries/tokens.js";
 import { openSessionOf } from "../db/queries/transcript.js";
+import { giveVerdict } from "../db/queries/verdicts.js";
 import {
   membersSyncedAt,
   readWorkspacePackToken,
@@ -872,7 +875,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof TaskError) {
       const status =
-        error.code === "task.not_found" ? 404 : error.code === "task.too_many" ? 409 : 400;
+        error.code === "task.not_found"
+          ? 404
+          : error.code === "task.too_many" || error.code === "task.not_in_review"
+            ? 409
+            : 400;
       return c.json(errorBody(error.code, error.message), status);
     }
     if (error instanceof DecisionError) {
@@ -3059,6 +3066,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       ),
       owner: task.owner.id === person.id,
       worker: task.workers.some((worker) => worker.id === person.id),
+      reviewer: task.reviewer?.id === person.id,
       projectId: task.projectId,
     });
 
@@ -3136,6 +3144,42 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         now: clock.now(),
       });
       return c.json(restTask(task));
+    } catch (error) {
+      return failure(c, error);
+    }
+  });
+
+  // The verdict on a task that is up for review (ADR-0215), by whoever may change its state:
+  // the words written as a comment of theirs and the task moved, to done or back to ready, in
+  // one transaction. The task by its id or its number. One request, one telling.
+  app.post(`${PROJECT}/tasks/:id/verdict`, tooLarge, async (c) => {
+    const found = await changing(c);
+    if (found instanceof Response) {
+      return found;
+    }
+    const input = await bodyOf(c, restVerdictInputSchema);
+    if (input instanceof Response) {
+      return input;
+    }
+    const task = await taskOf(found.scope, c.req.param("id"));
+    if (task === undefined) {
+      return noSuchTask(c);
+    }
+    try {
+      const given = await giveVerdict(database, {
+        scope: found.scope,
+        actor: found.actor,
+        taskId: task.id,
+        verdict: input.verdict,
+        words: input.words,
+        commentLimit: MAX_COMMENTS_PER_TASK,
+        now: clock.now(),
+      });
+      const body: RestVerdict = {
+        task: restTask(given.task),
+        comment: given.comment === undefined ? null : restComment(given.comment),
+      };
+      return c.json(body);
     } catch (error) {
       return failure(c, error);
     }

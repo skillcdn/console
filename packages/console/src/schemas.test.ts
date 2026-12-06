@@ -51,6 +51,7 @@ import {
   restTokenInputSchema,
   restTokenSchema,
   restTokensSchema,
+  restVerdictInputSchema,
   restWorkSchema,
 } from "./schemas.js";
 
@@ -176,6 +177,49 @@ describe("task input", () => {
     expect(restTaskPatchSchema.parse({})).toEqual({});
     expect(restTaskPatchSchema.parse({ state: "done" })).toEqual({ state: "done" });
     expect(restTaskPatchSchema.safeParse({ title: "" }).success).toBe(false);
+  });
+
+  it("takes who judges a task by their id, or null for its owner (ADR-0215)", () => {
+    expect(restTaskInputSchema.parse({ title: "t", reviewerId: PERSON.id })).toEqual({
+      title: "t",
+      reviewerId: PERSON.id,
+    });
+    expect(restTaskPatchSchema.parse({ reviewerId: null })).toEqual({ reviewerId: null });
+    for (const reviewerId of ["alice", "", 7, {}, [PERSON.id]]) {
+      expect(restTaskInputSchema.safeParse({ title: "t", reviewerId }).success).toBe(false);
+      expect(restTaskPatchSchema.safeParse({ reviewerId }).success).toBe(false);
+    }
+  });
+});
+
+describe("a verdict (ADR-0215)", () => {
+  it("takes a pass with words or without, and a return with what is wanted alone", () => {
+    expect(restVerdictInputSchema.parse({ verdict: "pass" })).toEqual({ verdict: "pass" });
+    expect(restVerdictInputSchema.parse({ verdict: "pass", words: "Good." })).toEqual({
+      verdict: "pass",
+      words: "Good.",
+    });
+    expect(restVerdictInputSchema.parse({ verdict: "back", words: "The edge case." })).toEqual({
+      verdict: "back",
+      words: "The edge case.",
+    });
+    // A task sent back says what is wanted: no words, or blank ones, is no return.
+    expect(restVerdictInputSchema.safeParse({ verdict: "back" }).success).toBe(false);
+    expect(restVerdictInputSchema.safeParse({ verdict: "back", words: " \n\t" }).success).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ["a verdict that is none", { verdict: "approve" }],
+    ["no verdict", { words: "Good." }],
+    ["words too long", { verdict: "pass", words: "x".repeat(MAX_BODY_LENGTH + 1) }],
+    ["words that are no text", { verdict: "pass", words: ["Good."] }],
+    ["a state in place of a verdict", { verdict: "done" }],
+    ["an array", [{ verdict: "pass" }]],
+    ["nothing", undefined],
+  ])("refuses %s", (_, input) => {
+    expect(restVerdictInputSchema.safeParse(input).success).toBe(false);
   });
 });
 

@@ -316,8 +316,10 @@ export const en = {
     "task.invalid_dates": "The due day is before the start.",
     "task.invalid_goal": "The goal is not in this project.",
     "task.invalid_parent": "The parent is not a task of this project, or would make a loop.",
+    "task.invalid_reviewer": "A reviewer must be someone who can work in the project.",
     "task.invalid_worker": "A worker must be someone who can work in the project.",
     "task.not_found": "The task was not found.",
+    "task.not_in_review": "The task is not up for review.",
     "task.too_many": "The project has as many tasks as it can hold.",
     "token.expiry_at_most": "A token can't last that many days here.",
     "token.not_found": "The token was not found.",
@@ -754,6 +756,7 @@ export const en = {
     },
     partOf: "Part of",
     owner: "Owner",
+    reviewer: "Reviewer",
     writtenThrough: "Written through",
     workers: "Workers",
     written: "Written",
@@ -897,6 +900,7 @@ export const en = {
     kinds: {
       assigned: "Given to you",
       ready: "Ready to begin",
+      review: "Review",
       commented: "Comment",
       moved: "Moved",
       changed: "Changed",
@@ -913,7 +917,7 @@ export const en = {
         "Choose what this account is told of. What is on is kept in its list, and wakes the account.",
       groups: { tasks: "Tasks", decisions: "Decisions", agents: "Agent accounts" },
       hints: {
-        tasks: "What happens on the tasks you own or work on.",
+        tasks: "What happens on the tasks you own, work on or review.",
         decisions: "The decisions addressed to you, and the ones you raised.",
         agents:
           "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you.",
@@ -1429,6 +1433,7 @@ export const en = {
       body: "the body",
       priority: "the priority",
       workers: "the workers",
+      reviewer: "the reviewer",
       parentId: "what it is part of",
       links: "the links",
       name: "the name",

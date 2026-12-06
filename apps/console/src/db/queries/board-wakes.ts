@@ -9,7 +9,7 @@ import {
   type TaskFollowState,
   wakeTextOf,
 } from "@skillcdn/console/api";
-import { and, desc, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { decisionReachableBy, projectInUse } from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
@@ -18,8 +18,10 @@ import {
   agentWakeCursors,
   comments,
   decisions,
+  events,
   people,
   projects,
+  runs,
   tasks,
   taskWorkers,
 } from "../schema.js";
@@ -115,13 +117,14 @@ async function commentOf(
 }
 
 /**
- * A wake for a comment as the one text a signal carries (ADR-0166): the console's own lines
- * apart from what the comment says, written as a wake source writes what someone said at a
- * messenger, so that the agent reads the console's lines under its session's mark and the
- * comment in a block, as its writer's words and never the console's. So much of it, and where
- * it is longer the first line says so, since a line after the words would read as theirs.
+ * A wake that carries what a member wrote as the one text a signal carries (ADR-0166): the
+ * console's own lines apart from the member's words, written as a wake source writes what
+ * someone said at a messenger, so that the agent reads the console's lines under its session's
+ * mark and the words in a block, as their writer's and never the console's. So much of them,
+ * and where they are longer the first line says so, since a line after the words would read
+ * as theirs. `last` is the console's closing line, by whether the words were cut.
  */
-function commentWake(named: string, read: string, body: string): string {
+function wordsWake(first: string, body: string, last: (cut: boolean) => string): string {
   const cut =
     body.length > MAX_WAKE_COMMENT
       ? `, cut here after ${MAX_WAKE_COMMENT} of its ${body.length} characters`
@@ -130,12 +133,97 @@ function commentWake(named: string, read: string, body: string): string {
   // Never half of a character that takes two.
   const most = end >= 0xd800 && end <= 0xdbff ? MAX_WAKE_COMMENT - 1 : MAX_WAKE_COMMENT;
   return wakeTextOf([
-    { says: `A comment on ${named}${cut}` },
+    { says: `${first}${cut}` },
     { words: cut === "" ? body : `${body.slice(0, most)}…` },
-    {
-      says: `The task, with ${cut === "" ? "the rest of what was said on it" : "the comment whole"}: ${read}`,
-    },
+    { says: last(cut !== "") },
   ]);
+}
+
+/** How a run ended, as the wake for the review of its task says it. */
+const RUN_ENDED: Readonly<Record<string, string>> = {
+  finished: "finished",
+  failed: "failed",
+  abandoned: "was given up",
+};
+
+/** A wake for a comment, with the comment in it (ADR-0166). */
+const commentWake = (named: string, read: string, body: string): string =>
+  wordsWake(
+    `A comment on ${named}`,
+    body,
+    (cut) =>
+      `The task, with ${cut ? "the comment whole" : "the rest of what was said on it"}: ${read}`,
+  );
+
+/**
+ * The run whose end put a task up for review (ADR-0215), with the words it ended with, or
+ * nothing. The move names no run: the console moves a task in the transaction that ends its
+ * run (ADR-0114), so it is the run whose end the feed records on that task at that moment by
+ * that member, before the move. A task moved by hand has none, and a run that ended without
+ * a word has none to carry.
+ */
+async function closingOf(
+  database: Database,
+  event: EventRecord,
+  taskId: string,
+): Promise<{ readonly status: string; readonly words: string } | undefined> {
+  if (event.actor === undefined) {
+    return undefined;
+  }
+  const [ended] = await drizzleOf(database)
+    .select({ status: runs.status, summary: runs.summary })
+    .from(events)
+    .innerJoin(runs, eq(runs.id, events.runId))
+    .where(
+      and(
+        eq(events.taskId, taskId),
+        eq(events.kind, "run.ended"),
+        eq(events.actorId, event.actor.id),
+        eq(events.createdAt, event.createdAt),
+        lt(events.id, event.id),
+      ),
+    )
+    .orderBy(desc(events.id))
+    .limit(1);
+  const words = ended?.summary?.trim();
+  return ended === undefined || words === undefined || words.length === 0
+    ? undefined
+    : { status: ended.status, words };
+}
+
+/**
+ * Whether another event of the feed says that a task went up for review, so that this one does
+ * not say it again: a move of the task up for review after it, which is then the one whoever
+ * judges the task is told by; or, for a change, the move the same act made before it, which the
+ * feed records first, in one transaction, at one moment and by one member. A task is read as it
+ * stands, so without this a task written or given its reviewer and then put up for review, with
+ * the board reading both at once, would ask its judge twice.
+ */
+async function wentUpElsewhere(
+  database: Database,
+  event: EventRecord,
+  taskId: string,
+): Promise<boolean> {
+  const [moved] = await drizzleOf(database)
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.taskId, taskId),
+        eq(events.kind, "task.moved"),
+        sql`${events.data}->>'to' = 'in_review'`,
+        or(
+          gt(events.id, event.id),
+          and(
+            lt(events.id, event.id),
+            eq(events.createdAt, event.createdAt),
+            event.actor === undefined ? isNull(events.actorId) : eq(events.actorId, event.actor.id),
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  return moved !== undefined;
 }
 
 /**
@@ -304,6 +392,7 @@ async function taskTellings(
       state: tasks.state,
       dueOn: tasks.dueOn,
       ownerId: tasks.ownerId,
+      reviewerId: tasks.reviewerId,
       projectId: tasks.projectId,
       project: projects.key,
     })
@@ -326,6 +415,10 @@ async function taskTellings(
   if (event.kind === "task.moved" && event.actor === undefined && event.plugin === undefined) {
     return [];
   }
+  // The words of a verdict are told with the move they were given with (ADR-0215), once.
+  if (event.kind === "task.commented" && event.data.verdict !== undefined) {
+    return [];
+  }
   const workers = (
     await drizzleOf(database)
       .select({ personId: taskWorkers.personId })
@@ -339,6 +432,23 @@ async function taskTellings(
   /** Those of some members no earlier event of the batch told that the task is theirs. */
   const untold = (ids: readonly string[]): string[] =>
     ids.filter((id) => !begun.has(begunKey(id, task.id)));
+  // Who judges the task when it is up for review (ADR-0215): its reviewer, or its owner.
+  const judge = task.reviewerId ?? task.ownerId;
+  const { from, to } = event.data;
+  /** The task came out of review, and whether to where there is work on it again. */
+  const out = event.kind === "task.moved" && from === "in_review";
+  const back = out && (to === "ready" || to === "in_progress");
+  /**
+   * The event says that the task is up for review, to whoever judges it: it was written there,
+   * it went there, or whoever judges it changed while it was there; and it is there still, with
+   * no other event of the feed to say so in this one's place.
+   */
+  const up =
+    task.state === "in_review" &&
+    (event.kind === "task.created" ||
+      (event.kind === "task.moved" && to === "in_review") ||
+      (event.kind === "task.updated" && fields.includes("reviewer"))) &&
+    !(await wentUpElsewhere(database, event, task.id));
   const concerned = new Concerned();
   /** What the event is to whoever follows the task and is nothing else to it. */
   let followed: NotificationKind | undefined;
@@ -346,6 +456,10 @@ async function taskTellings(
     case "task.created":
       if (begins) {
         concerned.add(untold(workers), "ready");
+      }
+      // Written up for review: its judge is told as of one that went there.
+      if (up) {
+        concerned.add([judge], "review");
       }
       concerned.add(untold([task.ownerId, ...workers]), "assigned");
       break;
@@ -362,6 +476,11 @@ async function taskTellings(
         }
       }
       concerned.add(untold(added), "assigned");
+      // Whoever became the judge of a task that is up for review already, named its reviewer
+      // or left its judge when the reviewer was taken off: told as if it had just gone up.
+      if (up) {
+        concerned.add([judge], "review");
+      }
       if (fields.some((field) => TOLD_OF_FIELDS.includes(field))) {
         concerned.add([task.ownerId, ...workers], "changed");
       }
@@ -369,7 +488,18 @@ async function taskTellings(
       break;
     }
     case "task.moved":
-      if (begins && event.data.to === "ready") {
+      // Out of review: whoever is at work on it, and its owner where another member judges it.
+      if (out) {
+        concerned.add(workers, "review");
+        if (judge !== task.ownerId) {
+          concerned.add([task.ownerId], "review");
+        }
+      }
+      // Up for review, and there still: whoever judges it.
+      if (up) {
+        concerned.add([judge], "review");
+      }
+      if (begins && to === "ready") {
         concerned.add(untold(workers), "ready");
       }
       concerned.add([task.ownerId], "moved");
@@ -400,14 +530,53 @@ async function taskTellings(
   // it costs no reading of the task whole to learn what was said.
   const comment =
     event.kind === "task.commented" ? await commentOf(database, event, task.id) : undefined;
+  // What a review carries (ADR-0215): to the judge of a task a run's end put up, the words
+  // the run ended with; to whoever is told of a verdict, the words it was given with.
+  const closing =
+    up && event.kind === "task.moved" ? await closingOf(database, event, task.id) : undefined;
+  const verdict =
+    out && event.data.verdict !== undefined && event.data.excerpt !== undefined
+      ? await commentOf(database, event, task.id)
+      : undefined;
   const members = await membersToTell(database, event.workspaceId, concerned.ids(), task.projectId);
-  // The comment itself goes only to an account whose runner reads it apart from the console's
-  // own lines; any other is told that there is one, as before.
-  const inParts = comment === undefined ? undefined : await readingInParts(database, members);
+  // A member's words go only to an account whose runner reads them apart from the console's
+  // own lines; any other is told that there is something to read, as before.
+  const inParts =
+    comment === undefined && closing === undefined && verdict === undefined
+      ? undefined
+      : await readingInParts(database, members);
+  const review = (member: MemberToTell): string => {
+    const parts = inParts?.has(member.person.id) === true;
+    if (!out) {
+      const asked = `${named} is up for review, and its verdict is yours`;
+      return closing !== undefined && parts
+        ? wordsWake(
+            `${asked}. Its run ${RUN_ENDED[closing.status] ?? "ended"}, and ended with`,
+            closing.words,
+            () => `The task, with its runs and what was handed in: ${read}`,
+          )
+        : `${asked}. Read it: ${read}`;
+    }
+    const came =
+      to === "done"
+        ? "passed review, and is done"
+        : back
+          ? `came back from review, and is ${to === "ready" ? "ready" : "at work"} again`
+          : `came out of review, and is ${to ?? "elsewhere"} now`;
+    return verdict !== undefined && parts
+      ? wordsWake(
+          `${named} ${came}. ${back ? "What is wanted" : "What was said"}`,
+          verdict,
+          (cut) => `The task${cut ? ", with those words whole" : ""}: ${read}`,
+        )
+      : `${named} ${came}. Read it: ${read}`;
+  };
   const words = (kind: NotificationKind, member: MemberToTell): string => {
     switch (kind) {
       case "ready":
         return `${named} is ready, and you are at work on it. Read it: ${read}`;
+      case "review":
+        return review(member);
       case "assigned":
         return `${named} was given to you. Read it: ${read}`;
       case "commented":
@@ -415,7 +584,7 @@ async function taskTellings(
           ? commentWake(named, read, comment)
           : `A comment on ${named}. Read it: ${read}`;
       case "moved":
-        return `${named} went from ${event.data.from ?? "one state"} to ${event.data.to ?? "another"}. Read it: ${read}`;
+        return `${named} went from ${from ?? "one state"} to ${to ?? "another"}. Read it: ${read}`;
       case "archived":
         return `${named} was put away. Read it: ${read}`;
       default:
@@ -425,9 +594,13 @@ async function taskTellings(
   return tellingsOf(event, members, concerned, follows, {
     key: `${task.project}#${task.number}`,
     words,
-    // A task given is news, but where it is also the member's to begin now.
+    // A task given is news, but where it is also the member's to begin now; and one that came
+    // out of review is news where no work came back with it.
     waits: (kind, member) =>
-      notificationWaits(kind, { toBegin: begins && workers.includes(member.person.id) }),
+      notificationWaits(kind, {
+        toBegin: begins && workers.includes(member.person.id),
+        asksNothing: out && !back,
+      }),
     projectId: task.projectId,
     taskId: task.id,
   });

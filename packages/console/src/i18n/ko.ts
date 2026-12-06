@@ -272,8 +272,10 @@ export const ko: Messages = {
     "task.invalid_dates": "마감일이 시작일보다 빠릅니다.",
     "task.invalid_goal": "이 프로젝트의 목표가 아닙니다.",
     "task.invalid_parent": "이 프로젝트의 작업이 아니거나, 상위 작업으로 두면 순환이 생깁니다.",
+    "task.invalid_reviewer": "이 프로젝트에서 일할 수 있는 사람만 검토자로 지정할 수 있습니다.",
     "task.invalid_worker": "이 프로젝트에서 일할 수 있는 사람만 담당자로 지정할 수 있습니다.",
     "task.not_found": "작업을 찾을 수 없습니다.",
+    "task.not_in_review": "검토 중인 작업이 아닙니다.",
     "task.too_many": "프로젝트에 만들 수 있는 작업 수를 다 채웠습니다.",
     "token.expiry_at_most": "이 콘솔에서는 토큰을 그렇게 오래 쓰도록 만들 수 없습니다.",
     "token.not_found": "토큰을 찾을 수 없습니다.",
@@ -687,6 +689,7 @@ export const ko: Messages = {
     },
     partOf: "상위 작업:",
     owner: "담당자",
+    reviewer: "검토자",
     writtenThrough: "작성한 에이전트",
     workers: "작업자",
     written: "작성",
@@ -827,6 +830,7 @@ export const ko: Messages = {
     kinds: {
       assigned: "나에게 맡겨짐",
       ready: "시작할 수 있음",
+      review: "검토",
       commented: "댓글",
       moved: "상태 변경",
       changed: "내용 변경",
@@ -842,7 +846,7 @@ export const ko: Messages = {
         "이 계정이 무엇을 알림으로 받을지 고릅니다. 활성화된 종류는 계정의 알림 목록에 남고 계정을 깨웁니다.",
       groups: { tasks: "작업", decisions: "결정", agents: "에이전트 계정" },
       hints: {
-        tasks: "내가 소유하거나 맡은 작업에서 일어난 일입니다.",
+        tasks: "내가 소유하거나 맡거나 검토하는 작업에서 일어난 일입니다.",
         decisions: "나에게 온 결정과 내가 올린 결정입니다.",
         agents:
           "나에게 보고하는 에이전트 계정이 멈추거나 실패하거나 응답이 없을 때, 다시 실행될 때, 그리고 나에게 결정을 올렸을 때입니다.",
@@ -1340,6 +1344,7 @@ export const ko: Messages = {
       body: "본문",
       priority: "우선순위",
       workers: "작업자",
+      reviewer: "검토자",
       parentId: "상위 작업",
       links: "링크",
       name: "이름",

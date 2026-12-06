@@ -788,6 +788,32 @@ describe("decisions", () => {
     expect(taskView(null)).not.toContain("Written through");
   });
 
+  it("names who judges a task on its page where a reviewer is named, after its owner (ADR-0215)", () => {
+    const taskView = (reviewer: typeof bob | null | undefined) =>
+      renderToStaticMarkup(
+        <TaskView
+          task={task(reviewer === undefined ? {} : { reviewer })}
+          people={[alice, bob]}
+          tasks={[]}
+          decisions={[]}
+          history={[]}
+          taskHref={href}
+          onChange={() => undefined}
+          onMove={() => undefined}
+          onRaiseDecision={() => undefined}
+          onAnswer={() => undefined}
+        />,
+      );
+    const named = taskView(bob);
+    expect(named).toContain("<dt>Reviewer</dt>");
+    expect(named.indexOf("<dt>Owner</dt>")).toBeLessThan(named.indexOf("<dt>Reviewer</dt>"));
+    expect(named.indexOf("<dt>Reviewer</dt>")).toBeLessThan(named.indexOf("<dt>Workers</dt>"));
+    // Its owner judges where nobody is named, and the page says nothing more; a console of
+    // before answers no such field.
+    expect(taskView(null)).not.toContain("Reviewer");
+    expect(taskView(undefined)).not.toContain("Reviewer");
+  });
+
   it("list the waiting ones as cards with their options and a line of one's own, and the answered ones as the record, a row each", () => {
     const answered = decision({
       id: "0199c4d8-0000-7000-8000-000000000021",

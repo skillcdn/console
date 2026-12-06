@@ -304,6 +304,8 @@ const toListing = (row: {
 /** Tables joined for the owner and the workers of a task, the raiser, the decider and the answerer of a decision. */
 export const owners = alias(people, "owners");
 export const workers = alias(people, "workers");
+/** Who judges a task when it is up for review (ADR-0215). */
+export const reviewers = alias(people, "reviewers");
 export const raisers = alias(people, "raisers");
 export const deciders = alias(people, "deciders");
 export const answerers = alias(people, "answerers");
