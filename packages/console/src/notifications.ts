@@ -61,8 +61,9 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
 /**
  * What a member is told of where they chose nothing. A person is told of what waits for them
  * and for nobody else: the agent accounts that report to them, a decision addressed to them,
- * and a task up for their verdict or back from one (ADR-0215), since work stands still until
- * they answer. Of nothing else until they turn it on: what else happens to their own work is
+ * and a task up for their verdict (ADR-0215), since work stands still until they answer; the
+ * same kind tells them of the verdict on a task of theirs, a pass or a drop among it. Of
+ * nothing else until they turn it on: what else happens to their own work is
  * on the board when they look, and a notification they did not ask for is noise. An agent account is told of what asks something of it, a task to
  * begin, a task up for its verdict or back from one, a comment, a decision that waits for it,
  * an answer to one it raised: nobody attends an agent account, so that what it is not told of
