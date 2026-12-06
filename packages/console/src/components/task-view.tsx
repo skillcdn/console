@@ -99,8 +99,12 @@ export interface TaskViewProps {
   /** Called to put a done or dropped task away, and to bring one back (ADR-0029); left out, neither is offered. */
   readonly onArchive?: ((task: RestTask) => void) | undefined;
   readonly onRestore?: ((task: RestTask) => void) | undefined;
-  /** Called with a word for the discussion, and the files put in it. Left out, nothing can be said here. */
-  readonly onComment?: ((draft: CommentDraft) => void) | undefined;
+  /**
+   * Called with a word for the discussion, and the files put in it; what it answers says whether
+   * the console took it, and the form keeps what was written where it did not. Left out, nothing
+   * can be said here.
+   */
+  readonly onComment?: ((draft: CommentDraft) => unknown) | undefined;
   /**
    * What the reader is told of this task (ADR-0157), and the way to change it: everything, as
    * their settings say, or nothing. Left out, it is not offered: a console that keeps none.

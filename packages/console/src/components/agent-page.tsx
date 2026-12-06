@@ -49,6 +49,7 @@ import { useWords } from "../i18n/index.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, type PictureState, PictureThumb, usePicture } from "./pictures.js";
+import { afterRecorded, afterTold, takenBy } from "./taken.js";
 import {
   Avatar,
   Badge,
@@ -2071,36 +2072,6 @@ export function pastedName(file: File, at: Date): string {
   const stamp = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
   const ending = file.type === "image/jpeg" ? "jpg" : (file.type.split("/")[1] ?? "png");
   return `pasted-${stamp}.${ending}`;
-}
-
-/**
- * Whether what was told was taken, by what whoever tells answered: `false`, or a request that
- * failed, says it was not, and the box keeps what was written; anything else, nothing among it,
- * says it was, so that a handler that answers nothing is taken at its word.
- */
-export async function takenBy(answer: unknown): Promise<boolean> {
-  try {
-    return (await answer) !== false;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * What stands in the box once what was sent from it was taken: nothing, or what was written
- * after it while the console was asked; words changed meanwhile are another message, and stay.
- */
-export function afterTold(current: string, sent: string): string {
-  return current.startsWith(sent) ? current.slice(sent.length).trimStart() : current;
-}
-
-/**
- * What a field of a form holds once the console answered what was sent from it: nothing where
- * the console took it and the field still holds it; what it holds where the console refused, to
- * be sent again, and where something else was typed meanwhile.
- */
-export function afterRecorded(current: string, sent: string, taken: boolean): string {
-  return taken && current.trim() === sent ? "" : current;
 }
 
 /** How tall the box grows with what is written in it, before it scrolls. */

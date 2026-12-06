@@ -267,6 +267,128 @@ describe("a form the console refused", () => {
     expect(await offer.locator("label:has-text('What it is for') input").inputValue()).toBe("");
     await member.context().close();
   });
+
+  /** A refusal of the console's own, by its code, as it answers what is one too many. */
+  const refused = (code: string) => ({
+    status: 409,
+    contentType: "application/json",
+    body: JSON.stringify({ error: { code, message: "Refused." } }),
+  });
+
+  it("keeps a comment with its files, a new category, a plugin's secret and a file put on a page", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await sent(admin, "POST", "/api/v1/projects", { key: "forms", name: "Forms" });
+    const task = (await sent(admin, "POST", "/api/v1/projects/forms/tasks", {
+      title: "Write the notes",
+    })) as { readonly id: string; readonly number: number };
+
+    // A comment with a file: refused, the words and the file stay in the form.
+    await admin.goto(`${console_.origin}/projects/forms/tasks/${task.number}`);
+    const comment = admin.locator('form[aria-label="Write a comment"]');
+    await comment.waitFor();
+    await comment.locator("textarea").fill("The notes are in the file.");
+    await comment
+      .locator("input.sc-comment-file-input")
+      .setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") });
+    await comment.locator(".sc-chosen-file >> text=notes.txt").waitFor();
+    let back = await answering(
+      admin,
+      (method, url) =>
+        method === "POST" && url.pathname === `/api/v1/projects/forms/tasks/${task.id}/comments`,
+      refused("comment.too_many"),
+    );
+    await comment.locator('button[type="submit"]').click();
+    await admin.waitForSelector("text=The task has as many comments as it can hold.");
+    expect(await comment.locator("textarea").inputValue()).toBe("The notes are in the file.");
+    expect(await comment.locator(".sc-chosen-file").count()).toBe(1);
+    expect(await comment.locator(".sc-chosen-file").textContent()).toContain("notes.txt");
+    await back();
+    await comment.locator('button[type="submit"]').click();
+    // Taken, the comment is in the discussion with its file, and the form holds nothing.
+    await admin.waitForSelector(".sc-comment >> text=The notes are in the file.");
+    await expect.poll(() => comment.locator("textarea").inputValue()).toBe("");
+    expect(await comment.locator(".sc-chosen-file").count()).toBe(0);
+    expect(await mainOf(admin)).not.toContain("as many comments");
+
+    // A new category: the console's own refusal of a key that is taken leaves the name and the key.
+    await sent(admin, "POST", "/api/v1/categories", {
+      key: "kept-form",
+      name: "Kept before",
+      color: "gray",
+    });
+    await admin.goto(`${console_.origin}/categories`);
+    const category = admin.locator('form[aria-label="Add a category"]');
+    await category.waitFor();
+    const typed = category.locator("input.sc-input");
+    await typed.nth(0).fill("Kept form");
+    expect(await typed.nth(1).inputValue()).toBe("kept-form");
+    await category.locator('button[type="submit"]').click();
+    await admin.waitForSelector("text=A category with this key already exists.");
+    expect(await typed.nth(0).inputValue()).toBe("Kept form");
+    expect(await typed.nth(1).inputValue()).toBe("kept-form");
+    await typed.nth(1).fill("kept-form-2");
+    await category.locator('button[type="submit"]').click();
+    await admin.waitForSelector(".sc-category-list code:text-is('kept-form-2')");
+    await expect.poll(() => typed.nth(0).inputValue()).toBe("");
+    expect(await typed.nth(1).inputValue()).toBe("");
+
+    // A plugin's secret: the value typed unseen stays in its field until the console took it.
+    const value = randomBytes(12).toString("hex");
+    await sent(admin, "POST", "/api/v1/plugins/gate/enable", {
+      consent: ["endpoints", "files"],
+      board: null,
+      projects: "all",
+    });
+    await admin.goto(`${console_.origin}/settings/plugins/gate`);
+    const settings = admin.locator('section[aria-label="Settings"]');
+    const secret = settings.locator('input[type="password"]');
+    await secret.waitFor();
+    await secret.fill(value);
+    back = await answering(
+      admin,
+      (method, url) => method === "PUT" && url.pathname === "/api/v1/plugins/gate/secrets/signing",
+      refused("plugin.too_many"),
+    );
+    await settings.locator("button:text-is('Save')").click();
+    await admin.waitForSelector("text=The plugin has reached a limit.");
+    expect(await secret.inputValue()).toBe(value);
+    expect(await settings.textContent()).toContain("Not set");
+    await back();
+    await settings.locator("button:text-is('Save')").click();
+    await expect.poll(() => secret.inputValue()).toBe("");
+    await expect.poll(() => settings.textContent()).not.toContain("Not set");
+
+    // A file put on a page, with what to call it.
+    await sent(admin, "PUT", "/api/v1/projects/forms/docs/notes", {
+      title: "Notes",
+      body: "What was noted.",
+    });
+    await admin.goto(`${console_.origin}/projects/forms/docs/notes`);
+    const attach = admin.locator("form.sc-doc-attach");
+    await attach.waitFor();
+    await attach
+      .locator('input[aria-label="A file to attach"]')
+      .setInputFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("plan") });
+    await attach.locator("input.sc-input").fill("The plan");
+    back = await answering(
+      admin,
+      (method, url) =>
+        method === "POST" && url.pathname === "/api/v1/projects/forms/docs/notes/files",
+      refused("document.too_many_files"),
+    );
+    await attach.locator('button[type="submit"]').click();
+    await admin.waitForSelector("text=The page has as many files as it can hold.");
+    expect(await attach.locator(".sc-doc-attach-chosen").textContent()).toBe("plan.txt");
+    expect(await attach.locator("input.sc-input").inputValue()).toBe("The plan");
+    await back();
+    await attach.locator('button[type="submit"]').click();
+    await admin.waitForSelector(".sc-link-list a:text-is('The plan')");
+    await expect
+      .poll(() => attach.locator(".sc-doc-attach-chosen").textContent())
+      .toBe("No file chosen");
+    expect(await attach.locator("input.sc-input").inputValue()).toBe("");
+    await admin.context().close();
+  });
 });
 
 describe("where an agent account listens (ADR-0209)", () => {

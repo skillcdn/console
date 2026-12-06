@@ -15,6 +15,7 @@ import { isPicture, namedFile, placed, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, PictureThumb, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
+import { afterSent, afterTold, takenBy } from "./taken.js";
 import { Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
 
 // The discussion on a task (ADR-0024): what people and agents said about it, each word with
@@ -120,7 +121,11 @@ export interface CommentDraft {
 }
 
 export interface CommentFormProps {
-  readonly onSubmit: (draft: CommentDraft) => void;
+  /**
+   * Called with what was written. What it answers says whether the console took it, `false` or
+   * a request that failed that it did not: the form then keeps the words and the files.
+   */
+  readonly onSubmit: (draft: CommentDraft) => unknown;
   readonly busy?: boolean | undefined;
 }
 
@@ -172,9 +177,16 @@ export function CommentForm(props: CommentFormProps) {
     if (empty || props.busy === true) {
       return;
     }
-    props.onSubmit({ body, files });
-    setBody("");
-    setFiles([]);
+    const sent = { body, files };
+    // What was written stays until the console took it: a refusal, as every comment in an
+    // archived project is, or a request that failed leaves the words and the files where they
+    // are, with what went wrong said by the page.
+    void takenBy(props.onSubmit(sent)).then((taken) => {
+      if (taken) {
+        setBody((current) => afterTold(current, sent.body));
+      }
+      setFiles((current) => afterSent(current, sent.files, taken));
+    });
   };
 
   return (
@@ -268,8 +280,8 @@ export interface TaskThreadProps {
   /** How a waiting decision is addressed anew (ADR-0096). */
   readonly addressing?: DecisionCardProps["addressing"];
   readonly onAbandonRun?: ((run: RestRun) => void) | undefined;
-  /** Called with what was written; left out, nothing can be said here. */
-  readonly onComment?: ((draft: CommentDraft) => void) | undefined;
+  /** Called with what was written, and answers whether it was taken; left out, nothing can be said here. */
+  readonly onComment?: ((draft: CommentDraft) => unknown) | undefined;
   readonly busy?: boolean | undefined;
   readonly empty?: ReactNode;
 }

@@ -1251,13 +1251,23 @@ function TaskPage(props: {
             setFetched(await data.actions.restoreTask(target.id));
           })
         }
+        // Answered with whether the console took it: the form keeps what was written where not.
         onComment={(draft) =>
-          void act(async () => {
+          act(async () => {
             await data.actions.comment(task.id, {
               body: draft.body,
               files: uploadsOf(draft.files),
             });
-            setComments(await taskComments(task.id));
+            // The comment is taken. The discussion read again is another request: where it
+            // fails, the discussion is said not to have been read, and the form is emptied
+            // all the same, so that nothing is sent twice.
+            await taskComments(task.id).then(
+              (items) => {
+                setComments(items);
+                settle("comments", undefined);
+              },
+              () => settle("comments", task.id),
+            );
           })
         }
       />
@@ -4014,7 +4024,8 @@ function WorkspacePage(props: {
           busy={busy}
           onAdd={
             administrator
-              ? (input) => void act(() => data.actions.createCategory(input))
+              ? // Answered with whether the console took it: the form keeps what was typed where not.
+                (input) => act(() => data.actions.createCategory(input))
               : undefined
           }
           onChange={

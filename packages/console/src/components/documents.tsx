@@ -21,6 +21,7 @@ import {
 import { useWords } from "../i18n/index.js";
 import { isPicture, namedFile, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
+import { afterRecorded, takenBy } from "./taken.js";
 import { Badge, Button, cx, formatBytes, PersonChip, Time } from "./ui.js";
 
 // The documents of a project (ADR-0009): a folder with its pages and its folders, the way to
@@ -401,8 +402,11 @@ export interface DocumentFilesProps {
   readonly files: readonly RestDocumentFile[];
   /** Where a file's bytes are read, by its id. */
   readonly fileHref: (file: RestDocumentFile) => string;
-  /** Called with a file to attach; left out, nothing can be attached here. */
-  readonly onAttach?: ((file: File, label: string | undefined) => void) | undefined;
+  /**
+   * Called with a file to attach, and answers whether the console took it: the form keeps the
+   * file and its name where it did not. Left out, nothing can be attached here.
+   */
+  readonly onAttach?: ((file: File, label: string | undefined) => unknown) | undefined;
   readonly busy?: boolean | undefined;
 }
 
@@ -437,9 +441,15 @@ export function DocumentFiles(props: DocumentFilesProps) {
           onSubmit={(event) => {
             event.preventDefault();
             if (chosen !== undefined) {
-              props.onAttach?.(chosen, label.trim() === "" ? undefined : label.trim());
-              setChosen(undefined);
-              setLabel("");
+              const sent = { file: chosen, label: label.trim() };
+              // The file and its name stay until the console took them: a refusal leaves both
+              // in the form, to be sent again, with what went wrong said by the page.
+              void takenBy(
+                props.onAttach?.(sent.file, sent.label === "" ? undefined : sent.label),
+              ).then((taken) => {
+                setChosen((current) => (taken && current === sent.file ? undefined : current));
+                setLabel((current) => afterRecorded(current, sent.label, taken));
+              });
             }
           }}
         >
@@ -501,7 +511,8 @@ export interface DocumentViewProps {
   /** The ways to change the page; each left out where the person may not. */
   readonly onArchive?: (() => void) | undefined;
   readonly onRestore?: (() => void) | undefined;
-  readonly onAttach?: ((file: File, label: string | undefined) => void) | undefined;
+  /** Attaches a file, and answers whether the console took it. */
+  readonly onAttach?: ((file: File, label: string | undefined) => unknown) | undefined;
 }
 
 /** One page: its latest version or an earlier one, its links both ways, its files, its versions. */

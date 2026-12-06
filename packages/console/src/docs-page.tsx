@@ -314,8 +314,9 @@ export function DocsPage(props: DocsPageProps) {
               setDocument(await actions.restoreDocument(page.path));
             })
           }
+          // Answered with whether the console took it: the form keeps the file and its name where not.
           onAttach={(file, label) =>
-            void act(async () => {
+            act(async () => {
               const bytes = new Uint8Array(await file.arrayBuffer());
               setDocument(
                 await actions.attachDocumentFile(page.path, {

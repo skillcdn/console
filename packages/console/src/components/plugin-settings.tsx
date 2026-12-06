@@ -25,6 +25,7 @@ import { IconPicker } from "./icon.js";
 import { Picker } from "./picker.js";
 import { ProjectMark } from "./projects.js";
 import { listSearch, peopleSearch, projectsSearch } from "./searches.js";
+import { afterRecorded, afterSet, takenBy } from "./taken.js";
 import {
   Badge,
   Button,
@@ -914,7 +915,8 @@ function SecretRow(props: {
   readonly setting: RestPluginSetting;
   readonly language: string;
   readonly busy: boolean;
-  readonly onSet: (value: string) => void;
+  /** Sets the value, and answers whether the console took it: the field keeps it where not. */
+  readonly onSet: (value: string) => unknown;
   readonly onRemove: () => void;
 }) {
   const words = useWords();
@@ -922,6 +924,14 @@ function SecretRow(props: {
   const [value, setValue] = useState("");
   const id = useId();
   const { setting } = props;
+  const set = () => {
+    const sent = value;
+    // The value stays until the console took it: a refusal leaves it in the field, to be sent
+    // again, with what went wrong said over the page.
+    void takenBy(props.onSet(sent)).then((taken) => {
+      setValue((current) => afterSet(current, sent, taken));
+    });
+  };
   return (
     <div className="sc-settings-row">
       <div>
@@ -952,13 +962,7 @@ function SecretRow(props: {
             value={value}
             onChange={(event) => setValue(event.target.value)}
           />
-          <Button
-            disabled={props.busy || value.length === 0}
-            onClick={() => {
-              props.onSet(value);
-              setValue("");
-            }}
-          >
+          <Button disabled={props.busy || value.length === 0} onClick={set}>
             {words.common.save}
           </Button>
           {setting.set && (
@@ -981,7 +985,8 @@ function KeyedSecretRow(props: {
   readonly setting: RestPluginSetting;
   readonly language: string;
   readonly busy: boolean;
-  readonly onSet: (key: string, value: string) => void;
+  /** Sets the value of a key, and answers whether the console took it: the fields keep both where not. */
+  readonly onSet: (key: string, value: string) => unknown;
   readonly onRemove: (key: string) => void;
 }) {
   const words = useWords();
@@ -992,6 +997,14 @@ function KeyedSecretRow(props: {
   const { setting } = props;
   const keys = setting.keys ?? [];
   const max = setting.keyed?.max ?? keys.length;
+  const set = () => {
+    const sent = { key: key.trim(), value };
+    // The key and the value stay until the console took them, as one value does.
+    void takenBy(props.onSet(sent.key, sent.value)).then((taken) => {
+      setKey((current) => afterRecorded(current, sent.key, taken));
+      setValue((current) => afterSet(current, sent.value, taken));
+    });
+  };
   return (
     <div className="sc-settings-row">
       <div>
@@ -1048,11 +1061,7 @@ function KeyedSecretRow(props: {
           />
           <Button
             disabled={props.busy || key.trim().length === 0 || value.length === 0}
-            onClick={() => {
-              props.onSet(key.trim(), value);
-              setKey("");
-              setValue("");
-            }}
+            onClick={set}
           >
             {words.common.save}
           </Button>
@@ -1727,11 +1736,13 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
       .catch(() => undefined);
     return () => controller.abort();
   }, [plugin, detail]);
-  const change = (work: () => Promise<unknown>) =>
-    void act(async () => {
+  /** Makes a change and reads the plugin again; answers whether the console took the change. */
+  const changed = (work: () => Promise<unknown>) =>
+    act(async () => {
       await work();
       await props.onChanged();
     });
+  const change = (work: () => Promise<unknown>) => void changed(work);
   const enabled = detail.state === "enabled";
   const canEnable =
     detail.state === "installed" || detail.state === "disabled" || detail.state === "needs_consent";
@@ -1824,7 +1835,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
                     setting={setting}
                     language={language}
                     busy={busy}
-                    onSet={(key, value) => change(() => plugin.setSecret(setting.key, value, key))}
+                    onSet={(key, value) => changed(() => plugin.setSecret(setting.key, value, key))}
                     onRemove={(key) => change(() => plugin.removeSecret(setting.key, key))}
                   />
                 ) : (
@@ -1833,7 +1844,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
                     setting={setting}
                     language={language}
                     busy={busy}
-                    onSet={(value) => change(() => plugin.setSecret(setting.key, value))}
+                    onSet={(value) => changed(() => plugin.setSecret(setting.key, value))}
                     onRemove={() => change(() => plugin.removeSecret(setting.key))}
                   />
                 ),

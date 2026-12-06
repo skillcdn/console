@@ -10,6 +10,7 @@ import {
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { keyOf } from "./projects.js";
+import { afterRecorded, takenBy } from "./taken.js";
 import { Button, CategoryBadge, cx } from "./ui.js";
 
 // The categories tasks are sorted into (ADR-0019), as the workspace's page lists them: each in
@@ -19,8 +20,11 @@ import { Button, CategoryBadge, cx } from "./ui.js";
 export interface CategoryListProps {
   readonly categories: readonly RestCategory[];
   readonly busy?: boolean | undefined;
-  /** Called with a category to add. Left out, the list is read here, not changed. */
-  readonly onAdd?: ((input: RestCategoryInput) => void) | undefined;
+  /**
+   * Called with a category to add, and answers whether the console took it: the form keeps
+   * what was typed where it did not. Left out, the list is read here, not changed.
+   */
+  readonly onAdd?: ((input: RestCategoryInput) => unknown) | undefined;
   readonly onChange?: ((category: RestCategory, patch: RestCategoryPatch) => void) | undefined;
   readonly onRemove?: ((category: RestCategory) => void) | undefined;
   readonly empty?: ReactNode;
@@ -118,11 +122,17 @@ export function CategoryList(props: CategoryListProps) {
     if (name.trim() === "" || key.trim() === "") {
       return;
     }
-    props.onAdd?.({ key: key.trim(), name: name.trim(), color });
-    setName("");
-    setKey("");
-    setKeyTouched(false);
-    setColor("gray");
+    const sent = { key: key.trim(), name: name.trim(), color };
+    // What was typed stays until the console took it: a refusal, a key already used say,
+    // leaves the name, the key and the colour as they were, to be changed and sent again.
+    void takenBy(props.onAdd?.(sent)).then((taken) => {
+      setName((current) => afterRecorded(current, sent.name, taken));
+      setKey((current) => afterRecorded(current, sent.key, taken));
+      if (taken) {
+        setKeyTouched(false);
+        setColor("gray");
+      }
+    });
   };
   return (
     <div className="sc-categories">
