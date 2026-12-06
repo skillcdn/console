@@ -1,6 +1,6 @@
 # ADR-0177: The desk says the lead of what one occasion needs, and names the page that is read then
 
-- Status: Accepted
+- Status: Accepted; what a subagent reads (point 2) is amended by [ADR-0217](0217-a-run-is-worked-from-what-a-take-prints-and-a-turns-last-words-are-said-to-reach-nobody.md): a subagent that takes the task is shown the task and the rules by its take, one handed the work's words and files needs neither, and none is sent to the skill `working-the-board`
 - Date: 2026-12-01
 - Adds to [ADR-0174](0174-what-an-agent-account-reads-in-every-session-is-held-within-a-bound.md), which holds the desk's `AGENTS.md` within 8,000 characters and sends what concerns one event to that event's wake.
 - Amends [ADR-0115](0115-a-person-has-a-desk-too-written-by-the-command-and-set-up-by-a-skill-of-the-organizations-pack.md), point 7: what a subagent is handed is said by a page of the skill `running-an-agent`, which the desk's `AGENTS.md` names as the read before the first task handed over, and by the file no longer.
