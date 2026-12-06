@@ -1,6 +1,6 @@
 # ADR-0219: The pages give a verdict in one act, name a reviewer in the task's form, and list what is up for a verdict on a member's work
 
-- Status: Accepted
+- Status: Accepted; the page's verdict (point 2) and the name of the section on a member's work (point 4) are amended by [ADR-0227](0227-who-judges-a-task-is-read-in-one-place-a-return-wakes-whoever-works-on-it-and-the-pages-give-a-review-after-the-discussion.md): a review after the discussion, Request changes and Approve at the right, the need for a comment said before the press, and "Up for your review"
 - Date: 2026-12-07
 - Carries [ADR-0215](0215-a-task-names-who-judges-it-the-board-tells-that-member-when-it-is-up-for-review-and-a-verdict-is-one-act.md) to the pages, and amends its consequence that the field of the task's form and a place for the verdicts on a person's work were decisions of design still, a person giving a verdict by the task's state. Follows [ADR-0184](0184-what-a-person-must-do-has-a-page-which-guidance-names-and-a-secret-is-put-in-there-from-a-file-too.md): what a person must do has a page. Built from the parts there are ([ADR-0106](0106-a-look-is-a-part-with-a-file-and-a-row-and-a-page-places-its-parts.md)).
 

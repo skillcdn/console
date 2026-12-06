@@ -1,6 +1,6 @@
 # ADR-0214: A signal wakes or waits, said by whoever raises it, and what waits is read with what wakes next
 
-- Status: Accepted
+- Status: Accepted; how a signal that waits joins a turn and what a restart does with it (point 6), and the page's word (point 7), are amended by [ADR-0228](0228-a-signal-that-waits-joins-a-turn-only-during-the-agents-own-tool-call-and-a-bare-restart-begins-no-session-for-it.md): it joins only during a tool call of the agent's own, and a bare restart begins no session for it
 - Date: 2026-12-06
 - Follows [ADR-0213](0213-the-console-is-measured-by-what-it-costs-an-agent-account-to-be-told-to-read-and-to-hand-over-and-by-how-few-steps-bring-a-person-and-an-agent-account-together.md), point 3: a turn begins for what asks something of the account. Adds to [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), points 4 and 10, and to [ADR-0157](0157-the-console-decides-who-is-told-of-what-and-keeps-the-record-and-a-plugin-carries-it-out.md): what an agent account is told is still a signal on its record, and not every signal begins a turn. Rests on [ADR-0131](0131-a-signal-is-delivered-when-the-product-took-it-and-an-event-says-which-sub-agent-made-it.md), whose one mark of what is delivered stays. The contract is in [specs/runner.md](../specs/runner.md#signals).
 
