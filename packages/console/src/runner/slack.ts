@@ -1463,7 +1463,15 @@ function ownShapes(kept: Map<string, string>): void {
   }
 }
 
-/** Keeps a name as the latest, and lets go of the oldest past the most. */
+/**
+ * Whether a name is kept apart from the latest so many (ADR-0216): when the source last handed
+ * over what it gathered, and each conversation that waits to be. They are written again only
+ * at the next interval and at a conversation's next message, so a busy hour's names would let
+ * them go, and gathering would begin again from nothing at every interval.
+ */
+const keptApart = (name: string): boolean => name === KEPT_GATHERED || KEPT_FRESH.test(name);
+
+/** Keeps a name as the latest, and lets go of the oldest past the most, but for what is kept apart. */
 function keep(kept: Map<string, string>, name: string, value: string): void {
   kept.delete(name);
   kept.set(name, value);
@@ -1471,7 +1479,9 @@ function keep(kept: Map<string, string>, name: string, value: string): void {
     if (kept.size <= MAX_KEPT) {
       break;
     }
-    kept.delete(oldest);
+    if (oldest !== name && !keptApart(oldest)) {
+      kept.delete(oldest);
+    }
   }
 }
 
@@ -2552,9 +2562,12 @@ async function sayOf(
 const momentAt = (ms: number): string =>
   `${Math.floor(ms / 1000)}.${String(Math.floor(ms % 1000)).padStart(3, "0")}000`;
 
-/** Whether a person wrote a message, and no app in anyone's name or in nobody's. */
+/** The messenger's own member, which posts a reminder or an answer of the workspace's in a member's conversations, under an id with no app's. */
+const SLACKBOT = "USLACKBOT";
+
+/** Whether a person wrote a message, and no app in anyone's name or in nobody's, nor the messenger itself. */
 const byPerson = (message: Written): boolean =>
-  message.user !== undefined && message.bot_id === undefined;
+  message.user !== undefined && message.user !== SLACKBOT && message.bot_id === undefined;
 
 /** Why a read failed for now, and may not the next time: its conversation stays noted. */
 const READ_LATER: readonly string[] = [
@@ -2609,6 +2622,8 @@ interface GatheredPlace {
   readonly brief: WakePart;
   /** The moment of the latest message read there: as far as this wake brings the agent the conversation. */
   readonly upTo: string;
+  /** The moments of the messages it carries where it is said whole. */
+  readonly carried: readonly string[];
 }
 
 /** The member a token is of, as the messenger answers; nothing where it does not. */
@@ -2640,8 +2655,8 @@ async function memberOf(
  *
  * What the account wrote there itself is no news to it, and nothing a wake carried already is
  * carried again. Once the console took the wake, the moment of the latest message read is kept
- * for each conversation, as a wake of a message keeps it, and the conversation is noted no
- * more, unless something was written there meanwhile. A read that failed for now leaves its
+ * for each conversation, and each message carried, as a wake of a message keeps them, and the
+ * conversation is noted no more, unless something was written there meanwhile. A read that failed for now leaves its
  * conversation noted for the next time; one the messenger refused is said in the wake and
  * noted no more. Where the account keeps no token to read with, nothing is gathered at all.
  */
@@ -2789,6 +2804,7 @@ async function raiseGathered(
           says: `In the ${kind} ${one.channel}, ${counted}${since}, none of them here. Read there: ${command}`,
         },
         upTo: one.upTo,
+        carried: one.picked.map((message) => message.ts),
       });
     }
     return {
@@ -2864,12 +2880,14 @@ async function raiseGathered(
     MAX_SIGNAL_LENGTH -
     GATHER_MARGIN -
     lengthOf([first, ...places.map((one) => one.brief), ...rest]);
+  const whole: GatheredPlace[] = [];
   const said = places.map((one) => {
     const takes = lengthOf(one.whole) - lengthOf([one.brief]);
     if (takes > room) {
       return [one.brief];
     }
     room -= takes;
+    whole.push(one);
     return one.whole;
   });
   const taken = await host
@@ -2889,6 +2907,15 @@ async function raiseGathered(
     return;
   }
   settle(places);
+  // Each message carried is kept as a wake of a message keeps what it carried, so that it is not
+  // carried again: in its thread, where a reply there wakes the agent, the thread is read from
+  // the message that began it.
+  for (const one of whole) {
+    for (const ts of one.carried) {
+      const name = carriedAs(one.channel, ts);
+      keep(host.kept, name, host.kept.get(name) === "woke" ? "woke" : "said");
+    }
+  }
   // Named, and read by the agent where it chooses: noted again by the next message there.
   for (const one of unread) {
     host.kept.delete(freshAs(one.channel));
@@ -2976,7 +3003,14 @@ export const slack: WakeSource = {
         return;
       }
       const last = host.kept.get(KEPT_GATHERED);
-      if (last !== undefined && now() - Math.round(Number(last) * 1000) < gatherEveryOf(host)) {
+      const at = last === undefined ? undefined : Math.round(Number(last) * 1000);
+      // A moment still to come, of a clock set back say, would hold everything until the clock
+      // passed it: the interval is counted from now.
+      if (at !== undefined && at > now()) {
+        keep(host.kept, KEPT_GATHERED, momentAt(now()));
+        return;
+      }
+      if (at !== undefined && now() - at < gatherEveryOf(host)) {
         return;
       }
       // The interval is counted from here whether or not anything is handed over: what is

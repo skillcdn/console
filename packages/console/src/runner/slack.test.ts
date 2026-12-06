@@ -1874,11 +1874,15 @@ describe("the slack wake source", () => {
       ]);
       // Each conversation was read once, from the first message noted there, and is brought as
       // far as it was read: nothing waits to be handed over, and the interval is counted on.
+      // What the wake carried is kept as a wake of a message keeps it.
       expect(asked).toEqual(["C0OPS from 1762800000.000100", "C0DEV from 1762800120.000100"]);
       expect(Object.fromEntries(at.host.kept)).toEqual({
         gathered: "1762803900.000000",
         "brought:C0OPS:": "1762800060.000100",
         "brought:C0DEV:": "1762800120.000100",
+        "carried:C0OPS:1762800000.000100": "said",
+        "carried:C0OPS:1762800060.000100": "said",
+        "carried:C0DEV:1762800120.000100": "said",
       });
       // The wake's text is the source's own lines and, apart, what was written.
       const wake = at.raised[0];
@@ -2036,6 +2040,94 @@ describe("the slack wake source", () => {
       ]);
       expect(linesOf(gathered.raised[0])).toContain("> Shipping at noon.");
       expect(linesOf(gathered.raised[1])).not.toContain("> Shipping at noon.");
+
+      // A message a gathered wake carried, which began a thread: a reply there that names the
+      // agent reads the thread from its beginning, and does not carry that message again.
+      const begun = talk("1762800000.000100", "Shipping at noon.", { reply_count: 1 });
+      const reply = message({
+        ts: "1762803700.000100",
+        thread_ts: "1762800000.000100",
+        team: "T0ACME",
+      });
+      const third = clockAt(T0);
+      const threaded = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: third.now,
+        arrives: [event(begun), third.pass(60), event(reply)],
+        read: (url) =>
+          url.pathname === "/api/conversations.replies"
+            ? { ok: true, messages: [begun, reply], has_more: false }
+            : history({ C0OPS: [begun] })(url),
+      });
+      await run(threaded.host);
+      expect(threaded.raised.map((wake) => wake.key)).toEqual([
+        "slack:gathered",
+        "slack:C0OPS:1762800000.000100",
+      ]);
+      expect(linesOf(threaded.raised[0])).toContain("> Shipping at noon.");
+      expect(linesOf(threaded.raised[1])).not.toContain("> Shipping at noon.");
+      expect(threaded.host.kept.get("carried:C0OPS:1762800000.000100")).toBe("said");
+    });
+
+    it("keeps when it last handed over and what waits to be handed over, however many names a busy account keeps after them", async () => {
+      // Kept before as many names as the source keeps, of what wakes carried since: a mention
+      // and a message that names nobody then keep more, and let the oldest of those go.
+      const carried = Array.from(
+        { length: 1998 },
+        (_, index) => [`carried:C0BUSY:${1762790000 + index}.000100`, "said"] as const,
+      );
+      const quiet = [talk("1762799000.000100", "Anyone?", { channel: "C0QUIET" })];
+      const ops = [talk("1762800000.000100", "Shipping at noon.")];
+      const clock = clockAt(T0);
+      const at = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: clock.now,
+        kept: new Map([
+          ["gathered", "1762800000.000000"],
+          ["fresh:C0QUIET", "1762799000.000100"],
+          ...carried,
+        ]),
+        arrives: [
+          event(message({ channel: "C0BUSY", ts: "1762800010.000100", team: "T0ACME" })),
+          event(ops[0] ?? {}),
+          clock.pass(60),
+        ],
+        read: history({ C0QUIET: quiet, C0OPS: ops }),
+      });
+      await run(at.host);
+      expect(at.raised.map((wake) => wake.key)).toEqual([
+        "slack:C0BUSY:1762800010.000100",
+        "slack:gathered",
+      ]);
+      expect(linesOf(at.raised[1]).filter((line) => line.startsWith("In the "))).toEqual([
+        "In the conversation C0QUIET, 1 message. Read there: console agent messages slack:C0QUIET",
+        "In the channel C0OPS, 1 message. Read there: console agent messages slack:C0OPS",
+      ]);
+      expect(at.host.kept.get("gathered")).toBe("1762803600.000000");
+      expect(at.host.kept.size).toBeLessThanOrEqual(2000);
+    });
+
+    it("counts on from now where the moment it last handed over is still to come, and takes what Slackbot posts for an app's", async () => {
+      const clock = clockAt(T0);
+      const ops = [
+        talk("1762800000.000100", "Reminder: the retro is at four.", { user: "USLACKBOT" }),
+      ];
+      const at = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: clock.now,
+        // A clock set back, or a file written by hand: a day ahead of the runner's.
+        kept: new Map([["gathered", "1762886400.000000"]]),
+        arrives: [event(ops[0] ?? {}), clock.pass(59), clock.pass(1)],
+        read: history({ C0OPS: ops }),
+      });
+      await run(at.host);
+      expect(at.raised).toHaveLength(1);
+      // Slackbot writes for the messenger, as an app does: read with what wakes the agent next.
+      expect(at.raised[0]).toMatchObject({ key: "slack:gathered", waits: true });
+      expect(at.host.kept.get("gathered")).toBe("1762803600.000000");
     });
 
     it("leaves a conversation out by the account's word, and gathers every other one, whatever was said of listening there before", async () => {
@@ -2116,6 +2208,7 @@ describe("the slack wake source", () => {
       expect(Object.fromEntries(after.host.kept)).toEqual({
         gathered: "1762807200.000000",
         "brought:C0OPS:": "1762803060.000100",
+        "carried:C0OPS:1762803000.000100": "said",
       });
 
       // Written while no runner listened, in a channel a wake brought the agent before: the
@@ -2256,6 +2349,7 @@ describe("the slack wake source", () => {
       expect(Object.fromEntries(refused.host.kept)).toEqual({
         gathered: "1762807200.000000",
         "brought:C0OPS:": "1762800000.000100",
+        "carried:C0OPS:1762800000.000100": "said",
       });
 
       // A conversation the messenger refuses the token is said, and noted no more; one it
