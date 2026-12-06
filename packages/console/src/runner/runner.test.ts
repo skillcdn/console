@@ -466,6 +466,10 @@ function setup(
     installed?: () => Promise<string | undefined>;
     /** The command that installs the console's version here. */
     updateCommand?: () => string | undefined;
+    /** What installs a version of the package the way the command was installed; a runner that installs nothing where left out. */
+    install?: RunnerOptions["install"];
+    /** How long the runner waits before it tries again a version it could not install; a day where left out. */
+    installAgainMs?: number;
     /** The console's version as its last answer said it; a runner that is told none where left out. */
     consoleVersion?: () => string | undefined;
     /** The version of the package the runner runs from; 0.5.0 where left out. */
@@ -523,6 +527,7 @@ function setup(
     changelog: over.changelog,
     installed: over.installed,
     updateCommand: over.updateCommand,
+    install: over.install,
     consoleVersion: over.consoleVersion,
     reconfigured: over.reconfigured,
     now: over.now ?? (() => Date.now()),
@@ -576,6 +581,7 @@ function setup(
       ...(over.subagentsMs === undefined ? {} : { subagentsMs: over.subagentsMs }),
       ...(over.reportMs === undefined ? {} : { reportMs: over.reportMs }),
       ...(over.productEveryMs === undefined ? {} : { productEveryMs: over.productEveryMs }),
+      ...(over.installAgainMs === undefined ? {} : { installAgainMs: over.installAgainMs }),
     },
   });
   const done = runner.run();
@@ -5924,6 +5930,226 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     console.signal({ text: "The release went out.", waits: true });
     await sleep(120);
     expect(product.sessions.flatMap((one) => one.sent)).toHaveLength(before);
+  });
+});
+
+describe("the runner, of installing a newer command itself (ADR-0220)", () => {
+  const FOLLOWS =
+    "The runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.";
+  /**
+   * An install as the command makes one, played: the versions it was asked for, and the package
+   * on the machine, which a good install leaves at the version it was asked for. One that fails
+   * says why; one that ends well and puts the package elsewhere leaves the machine's as it was.
+   */
+  const played = (over: { fails?: string; elsewhere?: boolean } = {}) => {
+    let disk = "0.5.0";
+    const asked: string[] = [];
+    return {
+      asked,
+      installed: async () => disk,
+      install: async (version: string) => {
+        asked.push(version);
+        if (over.fails !== undefined) {
+          return { ok: false as const, why: over.fails };
+        }
+        if (over.elsewhere !== true) {
+          disk = version;
+        }
+        return { ok: true as const };
+      },
+    };
+  };
+
+  it("installs the version the console takes where it refuses the runner as too old and no session is open, tells nobody, and ends for it", async () => {
+    const play = played();
+    let version = "0.5.0";
+    const { console, product, done, log } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
+      installed: play.installed,
+      install: play.install,
+    });
+    await until("the first heartbeat", () => console.beats.length >= 1);
+    version = "0.6.0";
+    console.says.tooOld = true;
+    expect(await done).toBe("updated");
+    expect(play.asked).toEqual(["0.6.0"]);
+    expect(product.sessions).toHaveLength(0);
+    expect(log).toContain(
+      "the console runs 0.6.0, and this runner runs from 0.5.0: the runner installs 0.6.0 itself, the way its command was installed",
+    );
+    expect(log).toContain(
+      "the runner installed 0.6.0 of its command: it ends once no turn is under way, to be started again with it",
+    );
+    // What says the console refuses it says nothing of what installs it: the runner does.
+    expect(log.some((line) => line.includes("What installs it:"))).toBe(false);
+  });
+
+  it("installs it with a session open and tells the agent nothing, the update taken once the turn under way is over", async () => {
+    const play = played();
+    let version = "0.5.0";
+    const { console, product, done } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
+      installed: play.installed,
+      install: play.install,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "taken" });
+    version = "0.6.0";
+    console.says.tooOld = true;
+    await until("the install", () => play.asked.length === 1);
+    await sleep(150);
+    // The turn under way ends in its own time.
+    expect(console.ended).toEqual([]);
+    session.emit({ type: "event", kind: "assistant", text: "Done." }, { type: "turn_completed" });
+    expect(await done).toBe("updated");
+    expect(console.ended).toEqual(["restarted"]);
+    expect(session.sent).toHaveLength(1);
+  });
+
+  it("says once, on its output and to its agent with what installs it, that its install failed, and tries that version no more", async () => {
+    const play = played({ fails: "npm ended in 243" });
+    let version = "0.5.0";
+    const { console, product, log } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
+      installed: play.installed,
+      install: play.install,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "turn_completed" });
+    await until("the turn to end", () =>
+      console.events().some(([, , text]) => text === "The turn completed."),
+    );
+    version = "0.6.0";
+    console.says.tooOld = true;
+    await until("the agent to be told", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(
+      `The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated. The runner could not install it itself: npm ended in 243. Update it: npm install -g @skillcdn/console@0.6.0\n${FOLLOWS}`,
+    );
+    expect(log).toContain("the runner could not install 0.6.0 of its command: npm ended in 243");
+    // The heartbeats the console goes on refusing try the same version no more, and say nothing more.
+    await sleep(200);
+    expect(play.asked).toEqual(["0.6.0"]);
+    expect(session.sent).toHaveLength(2);
+    expect(log.filter((line) => line.startsWith("the runner could not install"))).toHaveLength(1);
+  });
+
+  it("tries another version at once, and one it could not install again only after a long while", async () => {
+    const play = played({ fails: "npm ended in 1" });
+    let version = "0.5.2";
+    setup({
+      consoleVersion: () => version,
+      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
+      installed: play.installed,
+      install: play.install,
+      installAgainMs: 600,
+    });
+    await until("the install", () => play.asked.length === 1);
+    await sleep(150);
+    expect(play.asked).toEqual(["0.5.2"]);
+    version = "0.5.3";
+    await until("another version", () => play.asked.length === 2);
+    await sleep(150);
+    expect(play.asked).toEqual(["0.5.2", "0.5.3"]);
+    await until("the same one, a while after", () => play.asked.length === 3);
+    expect(play.asked).toEqual(["0.5.2", "0.5.3", "0.5.3"]);
+  });
+
+  it("installs nothing the console names that is no newer version, and tells the agent what installs one as before", async () => {
+    for (const seen of ["0.4.9", "0.5.0", "0.6.0-rc.1", "latest"]) {
+      const play = played();
+      const { console, product, log } = setup({
+        consoleVersion: () => seen,
+        updateCommand: () => "npm install -g @skillcdn/console@0.6.0",
+        installed: play.installed,
+        install: play.install,
+      });
+      console.signal({ text: "Begin." });
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      session.emit(...STARTED, { type: "turn_completed" });
+      await until("the turn to end", () =>
+        console.events().some(([, , text]) => text === "The turn completed."),
+      );
+      console.says.tooOld = true;
+      await until("the agent to be told", () => session.sent.length === 2);
+      expect(session.sent[1]?.text, seen).toContain(
+        "until it is updated. Update it: npm install -g @skillcdn/console@0.6.0",
+      );
+      expect(play.asked, seen).toEqual([]);
+      expect(
+        log.some((line) => line.includes("the runner installs")),
+        seen,
+      ).toBe(false);
+    }
+  });
+
+  it("takes no update while its own install is under way, which may write the manifest before its last file", async () => {
+    let disk = "0.5.0";
+    let finish: (() => void) | undefined;
+    const { done, log } = setup({
+      consoleVersion: () => "0.5.2",
+      updateCommand: () => "npm install -g @skillcdn/console@0.5.2",
+      installed: async () => disk,
+      install: async (version) => {
+        disk = version;
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return { ok: true };
+      },
+    });
+    await until("the install to begin", () => finish !== undefined);
+    await sleep(200);
+    expect(log.some((line) => line.startsWith("the command the runner runs from is"))).toBe(false);
+    finish?.();
+    expect(await done).toBe("updated");
+  });
+
+  it("installs a newer command within the line itself, and wakes no agent at rest for it", async () => {
+    const play = played();
+    let version = "0.5.0";
+    const { product, done } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
+      installed: play.installed,
+      install: play.install,
+    });
+    await sleep(80);
+    version = "0.5.2";
+    expect(await done).toBe("updated");
+    expect(play.asked).toEqual(["0.5.2"]);
+    expect(product.sessions).toHaveLength(0);
+  });
+
+  it("wakes the agent at rest with the word of a newer command where its install failed, or put the package elsewhere, and says why", async () => {
+    for (const [play, why] of [
+      [played({ fails: "npm ended in 1" }), "npm ended in 1"],
+      [played({ elsewhere: true }), "the package the runner runs from is 0.5.0 still"],
+    ] as const) {
+      let version = "0.5.0";
+      const { product, log } = setup({
+        consoleVersion: () => version,
+        updateCommand: () => `npm install -g @skillcdn/console@${version}`,
+        installed: play.installed,
+        install: play.install,
+      });
+      await sleep(80);
+      version = "0.5.2";
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      expect(session.sent[0]?.text, why).toContain(
+        `A newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0 and could not install it itself: ${why}. Nothing is refused meanwhile, and you were woken for this alone. Update it: npm install -g @skillcdn/console@0.5.2\n${FOLLOWS}`,
+      );
+      expect(play.asked, why).toEqual(["0.5.2"]);
+      expect(log, why).toContain(`the runner could not install 0.5.2 of its command: ${why}`);
+    }
   });
 });
 

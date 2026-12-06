@@ -1,6 +1,6 @@
 # ADR-0204: A runner wakes an agent at rest once for a newer command
 
-- Status: Accepted
+- Status: Accepted; point 1 is amended by [ADR-0220](0220-a-runner-installs-a-newer-command-itself-where-it-knows-how-and-tells-its-agent-only-where-it-could-not.md): an agent at rest is woken for a newer command only where its runner could not install it itself
 - Date: 2026-12-06
 - Amends [ADR-0182](0182-a-runner-says-of-a-version-what-can-be-acted-on-when-it-can-be-a-newer-command-with-the-next-message-and-an-untried-product-where-something-went-wrong.md) in when the word of a newer command is said (point 2), and takes up what it rejected, a turn begun for the update. The rest of it stands. The contract is in [specs/runner.md](../specs/runner.md#a-sessions-life).
 

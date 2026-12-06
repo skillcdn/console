@@ -82,7 +82,13 @@ import {
 import { quotedLines } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
 import { ownReader } from "../runner/own.js";
-import { createRunner, GIT_TOKEN_SECRET, type Runner, type RunnerEnd } from "../runner/runner.js";
+import {
+  createRunner,
+  GIT_TOKEN_SECRET,
+  type Runner,
+  type RunnerEnd,
+  type RunnerOptions,
+} from "../runner/runner.js";
 import type { Service, ServiceCommand, ServiceInput, WakeHost } from "../runner/types.js";
 import {
   hostOfLogin,
@@ -242,7 +248,7 @@ import {
   ownSkillPath,
   usage,
 } from "./help.js";
-import { describeInstall, type Install, updateCommandFor } from "./install.js";
+import { describeInstall, type Install, installStepFor, updateCommandFor } from "./install.js";
 import { commandLine, lineWithout, readOnWithoutLine } from "./line.js";
 import {
   awakeWords,
@@ -6127,6 +6133,8 @@ const runner: Command = async (args, io) => {
       installed: io.version === undefined ? undefined : io.installedVersion,
       // What installs the console's version here, the way this command was installed.
       updateCommand: () => updateWords(io, io.consoleVersion?.()),
+      // And what installs it for the runner itself, where that way is one it takes (ADR-0220).
+      install: installerOf(io, host),
       // What the console said its version is, on the answers the runner gets anyway: where it
       // is newer than this command, the agent is told once (ADR-0182). A runner whose own
       // version is not known has nothing to hold it against.
@@ -9788,6 +9796,56 @@ const projectNamedBy = (address: string): string | undefined => {
     ? key
     : undefined;
 };
+
+/** How long a runner's own install of a newer command may take before it is ended (ADR-0220). */
+const INSTALL_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * What installs a version of the package the way this command was installed, for a runner that
+ * installs a newer command itself (ADR-0220); nothing where that way is none it takes, a run
+ * fetched for the moment or a checkout, or where how the command was installed is not known.
+ * What the package manager prints is let go: why an install failed is said in the runner's own
+ * words, and the rest is the machine's to look at.
+ */
+function installerOf(io: CliIo, host: RunnerHost): RunnerOptions["install"] {
+  const install = io.install;
+  if (install === undefined || installStepFor(install, "0.0.0", host.platform) === undefined) {
+    return undefined;
+  }
+  return async (version) => {
+    const step = installStepFor(install, version, host.platform);
+    if (step === undefined) {
+      return { ok: false, why: "the console names no version the runner installs" };
+    }
+    const child = host.spawn(step.command, step.args, { cwd: step.cwd, env: step.env ?? {} });
+    child.end();
+    const drained = (async () => {
+      for await (const _ of child.lines) {
+        // Nothing of what the package manager prints is kept.
+      }
+      return await child.exited;
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), INSTALL_TIMEOUT_MS);
+    });
+    const ended = await Promise.race([drained, late]);
+    clearTimeout(timer);
+    if (ended === "late") {
+      child.kill("SIGKILL");
+      return { ok: false, why: `${install.manager} did not end within ten minutes` };
+    }
+    if (ended.error !== undefined) {
+      return { ok: false, why: `${install.manager} could not be started` };
+    }
+    return ended.code === 0
+      ? { ok: true }
+      : {
+          ok: false,
+          why: `${install.manager} ended in ${ended.code ?? ended.signal ?? "nothing"}`,
+        };
+  };
+}
 
 /** The command that puts the console's version where this command is installed. */
 function updateWords(io: CliIo, version: string | undefined): string {

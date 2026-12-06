@@ -1,6 +1,6 @@
 # ADR-0101: A runner ends for an update of its command, and its service starts it again
 
-- Status: Accepted; when the runner ends for the update (point 2) is amended by [ADR-0162](0162-a-runner-holds-what-waits-for-the-turn-for-the-sub-agents-at-work-in-the-background-too.md): once no sub-agent is at work in the background either, an hour at the most
+- Status: Accepted; when the runner ends for the update (point 2) is amended by [ADR-0162](0162-a-runner-holds-what-waits-for-the-turn-for-the-sub-agents-at-work-in-the-background-too.md): once no sub-agent is at work in the background either, an hour at the most; point 4, and what it rejected of the runner installing the update itself, are amended by [ADR-0220](0220-a-runner-installs-a-newer-command-itself-where-it-knows-how-and-tells-its-agent-only-where-it-could-not.md): the runner installs a newer command itself where it knows how, and tells its agent only where it could not
 - Date: 2026-11-12
 - Amends point 13 of [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), which had an update of the command take effect when the runner is started again, "which the runner does not do for itself", and had a runner refused as too old tell its agent only to say so to whom it reports to. The rest of that decision stands.
 

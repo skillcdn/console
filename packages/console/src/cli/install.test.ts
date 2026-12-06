@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeInstall, detectInstall, updateCommandFor } from "./install.js";
+import { describeInstall, detectInstall, installStepFor, updateCommandFor } from "./install.js";
 
 const none = () => false;
 
@@ -148,5 +148,72 @@ describe("where the command is installed", () => {
     expect(describeInstall(checkout)).toBe(
       "built from the checkout at C:/Projects/console/packages/console",
     );
+  });
+});
+
+describe("what a runner installs a newer command with itself (ADR-0220)", () => {
+  it("names the package manager and its words, in the directory installed in, for a global and a project install", () => {
+    const global = { kind: "global", manager: "npm", root: "/usr/lib" } as const;
+    expect(installStepFor(global, "0.6.7", "linux")).toEqual({
+      command: "npm",
+      args: ["install", "-g", "@skillcdn/console@0.6.7"],
+      cwd: "/usr/lib",
+    });
+    expect(installStepFor({ ...global, manager: "pnpm" }, "0.6.7", "linux")?.args).toEqual([
+      "add",
+      "-g",
+      "@skillcdn/console@0.6.7",
+    ]);
+    expect(installStepFor({ ...global, manager: "yarn" }, "0.6.7", "darwin")?.args).toEqual([
+      "global",
+      "add",
+      "@skillcdn/console@0.6.7",
+    ]);
+    expect(installStepFor({ ...global, manager: "bun" }, "0.6.7", "darwin")?.args).toEqual([
+      "add",
+      "-g",
+      "@skillcdn/console@0.6.7",
+    ]);
+    const project = { kind: "project", manager: "pnpm", root: "/work/app" } as const;
+    expect(installStepFor(project, "0.6.7", "linux")).toEqual({
+      command: "pnpm",
+      args: ["add", "@skillcdn/console@0.6.7"],
+      cwd: "/work/app",
+    });
+    expect(installStepFor({ ...project, manager: "npm" }, "0.6.7", "linux")?.args).toEqual([
+      "install",
+      "@skillcdn/console@0.6.7",
+    ]);
+  });
+
+  it("starts a script of a package manager on Windows through the system's interpreter, which looks for it nowhere but where programs are", () => {
+    const global = {
+      kind: "global",
+      manager: "npm",
+      root: "C:/Users/mira/AppData/Roaming/npm",
+    } as const;
+    expect(installStepFor(global, "0.6.7", "win32")).toEqual({
+      command: "cmd",
+      args: ["/c", "npm", "install", "-g", "@skillcdn/console@0.6.7"],
+      cwd: "C:/Users/mira/AppData/Roaming/npm",
+      env: { NoDefaultCurrentDirectoryInExePath: "1" },
+    });
+  });
+
+  it("names none for a run fetched for the moment, a checkout, or a version that is not three numbers", () => {
+    expect(
+      installStepFor(
+        { kind: "temporary", manager: "npm", root: "/home/mira/.npm" },
+        "0.6.7",
+        "linux",
+      ),
+    ).toBeUndefined();
+    expect(
+      installStepFor({ kind: "checkout", manager: "pnpm", root: "/src/console" }, "0.6.7", "linux"),
+    ).toBeUndefined();
+    const global = { kind: "global", manager: "npm", root: "/usr/lib" } as const;
+    for (const version of ["latest", "0.6.7-rc.1", "0.6.7 && rm -rf /", "^0.6.7", ""]) {
+      expect(installStepFor(global, version, "linux"), version).toBeUndefined();
+    }
   });
 });

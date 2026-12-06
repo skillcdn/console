@@ -96,6 +96,55 @@ export function updateCommandFor(install: Install, version: string): string {
   }
 }
 
+/**
+ * What a runner installs a newer command with itself (ADR-0220): the package manager that
+ * installed this command, its words, and the directory it was installed in; nothing for a run
+ * fetched for the moment, which installs nothing that lasts, for a checkout, which is built and
+ * not installed, and for a version that is not three numbers. Started with no shell: on
+ * Windows a package manager is a script that only the system's interpreter starts, which is
+ * told to look for it where programs are installed and never in the directory first.
+ */
+export function installStepFor(
+  install: Install,
+  version: string,
+  platform: string | undefined,
+):
+  | {
+      readonly command: string;
+      readonly args: readonly string[];
+      readonly cwd: string;
+      readonly env?: Readonly<Record<string, string>>;
+    }
+  | undefined {
+  if (!/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(version)) {
+    return undefined;
+  }
+  const spec = `${PACKAGE}@${version}`;
+  const words =
+    install.kind === "global"
+      ? install.manager === "npm"
+        ? ["install", "-g", spec]
+        : install.manager === "yarn"
+          ? ["global", "add", spec]
+          : ["add", "-g", spec]
+      : install.kind === "project"
+        ? install.manager === "npm"
+          ? ["install", spec]
+          : ["add", spec]
+        : undefined;
+  if (words === undefined) {
+    return undefined;
+  }
+  return platform === "win32"
+    ? {
+        command: "cmd",
+        args: ["/c", install.manager, ...words],
+        cwd: install.root,
+        env: { NoDefaultCurrentDirectoryInExePath: "1" },
+      }
+    : { command: install.manager, args: words, cwd: install.root };
+}
+
 /** Where the command is installed, in words: what `whoami` and `--version` say. */
 export function describeInstall(install: Install): string {
   switch (install.kind) {

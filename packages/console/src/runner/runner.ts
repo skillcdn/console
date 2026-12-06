@@ -142,6 +142,14 @@ const RAISED_AFTER_MS = 60_000;
 const UPDATE_FOLLOWS =
   "The runner sees the update and is started again with it by itself, once no turn is under way.";
 const UPDATE_OTHERWISE = "Where you cannot update it, say so to whom you report to.";
+/**
+ * How long the runner waits before it tries again to install a version it could not
+ * (ADR-0220): a day, since what failed, a right the machine withholds or a registry out of
+ * reach, is seldom put right sooner, and the agent was told meanwhile.
+ */
+export const INSTALL_AGAIN_MS = 24 * 3_600_000;
+/** A version the runner installs itself (ADR-0220): three numbers, and nothing a registry names otherwise. */
+const PLAIN_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 /** How many signals the runner writes down as kept for the agent beside what the record sends again. */
 const MAX_KEPT = 50;
 /** How many kinds of output a driver has no reading for the runner keeps as said on a record already. */
@@ -313,6 +321,17 @@ export interface RunnerOptions {
    */
   readonly updateCommand?: (() => string | undefined) | undefined;
   /**
+   * Installs a version of the package where the runner runs from, the way it was installed
+   * (ADR-0220), and answers whether that ended well, or why not in a few words of the runner's
+   * own. Left out where the way is none the runner takes itself, a checkout or a run fetched
+   * for the moment: the agent is told what installs it, as before.
+   */
+  readonly install?:
+    | ((
+        version: string,
+      ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly why: string }>)
+    | undefined;
+  /**
    * The console's version, as its last answer said it (ADR-0025); nothing where none said one.
    * Left out, the runner says nothing to its agent of a newer command (ADR-0182).
    */
@@ -414,6 +433,7 @@ export interface RunnerOptions {
     subagentsMs: number;
     reportMs: number;
     productEveryMs: number;
+    installAgainMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number }>;
@@ -595,6 +615,12 @@ type Message =
   /** A wake source raised something, or what it raised was not taken: how the agent stands to it is looked at again. */
   | { readonly t: "shown" }
   | { readonly t: "heartbeat" }
+  /** The runner's own install of a newer command ended (ADR-0220): well, or not and why. */
+  | {
+      readonly t: "installed";
+      readonly version: string;
+      readonly ended: { readonly ok: true } | { readonly ok: false; readonly why: string };
+    }
   | { readonly t: "stop" };
 
 /** The word a text the runner cut ends with: how long it was whole. */
@@ -689,6 +715,7 @@ export function createRunner(options: RunnerOptions): Runner {
     subagentsMs: SUBAGENTS_MS,
     reportMs: REPORT_MS,
     productEveryMs: PRODUCT_EVERY_MS,
+    installAgainMs: INSTALL_AGAIN_MS,
     ...options.timing,
   };
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
@@ -864,6 +891,18 @@ export function createRunner(options: RunnerOptions): Runner {
   let secretValues = new Map<string, string>();
   let redact: Redactor = redactorOf([]);
   let tooOldSaid = false;
+  /** The console refuses this runner as too old, as its last answer to a heartbeat said, and in what words. */
+  let refused = false;
+  let refusal = "";
+  /**
+   * The runner's own install of a newer command (ADR-0220): the version under way, and the last
+   * one tried, when, and why it failed where it did. Kept while the runner runs: a runner
+   * started again tries once more.
+   */
+  let installing: string | undefined;
+  let installTried:
+    | { readonly version: string; readonly at: number; readonly failed?: string | undefined }
+    | undefined;
   /** The version of the console the agent was told a newer command exists for (ADR-0182). */
   let toldNewer: string | undefined;
   /**
@@ -1771,6 +1810,7 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const rests = (): boolean =>
     !held &&
+    installing === undefined &&
     updatedTo === undefined &&
     !reconfigure &&
     !renew &&
@@ -3166,8 +3206,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * handed, ahead of it and under the runner's own header, and to an agent at rest in a message
    * of its own, which wakes it once for that version (ADR-0204): `alone` says that the word is
    * all the message holds. Nothing while the package on the machine is another version
-   * already, which the runner ends for by itself. Nothing installs anything: the agent does,
-   * and the runner sees it (ADR-0101).
+   * already, which the runner ends for by itself. Nothing where the runner installs that
+   * version itself (ADR-0220): the agent is told only where it cannot, or could not, and why.
    */
   const newerCommand = (
     alone = false,
@@ -3185,14 +3225,139 @@ export function createRunner(options: RunnerOptions): Runner {
     if (updatedTo !== undefined || seenVersion !== undefined) {
       return undefined;
     }
+    const failed = installTried?.version === seen ? installTried.failed : undefined;
+    if (installsItself(seen) && failed === undefined) {
+      return undefined;
+    }
     const install = options.updateCommand?.();
     if (install === undefined || judgeClient(own, theirs).verdict !== "behind") {
       return undefined;
     }
     return {
       version: seen,
-      words: `A newer command exists: the console runs ${seen}, and this runner runs from ${options.version}. Nothing is refused meanwhile${alone ? ", and you were woken for this alone. Update it" : ". Update it once what you are at allows"}: ${install}\n${UPDATE_FOLLOWS}\n${UPDATE_OTHERWISE}`,
+      words: `A newer command exists: the console runs ${seen}, and this runner runs from ${options.version}${failed === undefined ? "" : ` and could not install it itself: ${failed}`}. Nothing is refused meanwhile${alone ? ", and you were woken for this alone. Update it" : ". Update it once what you are at allows"}: ${install}\n${UPDATE_FOLLOWS}\n${UPDATE_OTHERWISE}`,
     };
+  };
+
+  /**
+   * Whether the runner installs this version of the console itself (ADR-0220): it has a way to,
+   * the way its command was installed, it sees the package on the machine to take the update
+   * from, and the console names three numbers, newer than its own.
+   */
+  const installsItself = (version: string): boolean => {
+    const theirs = parseVersion(version);
+    const own = parseVersion(options.version);
+    return (
+      options.install !== undefined &&
+      options.installed !== undefined &&
+      PLAIN_VERSION.test(version) &&
+      theirs !== undefined &&
+      own !== undefined &&
+      compareVersions(theirs, own) > 0
+    );
+  };
+
+  /**
+   * The version of the console the runner installs itself now (ADR-0220), or nothing: the
+   * console runs a newer one, no install is under way, no update is on the machine already, and
+   * that version was not tried within a day.
+   */
+  const toInstall = (): string | undefined => {
+    const seen = options.consoleVersion?.();
+    if (
+      seen === undefined ||
+      !installsItself(seen) ||
+      installing !== undefined ||
+      updatedTo !== undefined ||
+      seenVersion !== undefined
+    ) {
+      return undefined;
+    }
+    return installTried?.version === seen && options.now() - installTried.at < timing.installAgainMs
+      ? undefined
+      : seen;
+  };
+
+  /**
+   * Begins the runner's own install of a newer command (ADR-0220), apart from its queue: an
+   * install takes a while, and signals and heartbeats go on meanwhile. How it ended comes back
+   * through the queue. The update itself is taken as one the agent made is (ADR-0101): the
+   * runner sees the package on the machine change, and ends once no turn is under way.
+   */
+  const installNewer = (version: string): void => {
+    const installer = options.install;
+    if (installer === undefined) {
+      return;
+    }
+    installing = version;
+    log(
+      `the console runs ${version}, and this runner runs from ${options.version}: the runner installs ${version} itself, the way its command was installed`,
+    );
+    void installer(version)
+      .catch((): { readonly ok: false; readonly why: string } => ({
+        ok: false,
+        why: "the install could not be begun",
+      }))
+      .then((ended) => push({ t: "installed", version, ended }));
+  };
+
+  /**
+   * The runner's own install ended (ADR-0220). One that ended well and left the package on the
+   * machine at another version installed it elsewhere, and failed as far as the runner goes.
+   * One that failed is said on the runner's output, and to the agent, once, with what installs
+   * it: where the console refuses the runner, as a refused runner tells it, and otherwise as the
+   * word of a newer command is said, with the next message or by a wake.
+   */
+  const onInstalled = async (
+    version: string,
+    ended: { readonly ok: true } | { readonly ok: false; readonly why: string },
+  ): Promise<void> => {
+    installing = undefined;
+    let failed = ended.ok ? undefined : ended.why;
+    if (failed === undefined) {
+      const now = await options.installed?.().catch(() => undefined);
+      if (now !== version) {
+        failed = `the package the runner runs from is ${now ?? "of a version that does not read"} still`;
+      }
+    }
+    installTried = { version, at: options.now(), failed };
+    if (failed === undefined) {
+      log(
+        `the runner installed ${version} of its command: it ends once no turn is under way, to be started again with it`,
+      );
+      return;
+    }
+    log(`the runner could not install ${version} of its command: ${failed}`);
+    if (refused && !tooOldSaid) {
+      await tooOld(failed);
+    }
+  };
+
+  /**
+   * Says that the console refuses this runner as too old (ADR-0101): on the runner's output,
+   * with what installs the console's version, and once to the agent in the open session, with
+   * that and why the runner did not install it itself where it tried.
+   */
+  const tooOld = async (failed?: string): Promise<void> => {
+    tooOldSaid = true;
+    const install = options.updateCommand?.();
+    log(
+      `the console no longer takes this version of the command: ${refusal}${install === undefined ? "" : ` What installs it: ${install}`}`,
+    );
+    // The agent is told, once: what installs the version the console takes, which the runner
+    // then sees and starts again for; and whom to tell where it cannot.
+    if (session !== undefined && !session.first) {
+      const target = session;
+      const itself =
+        failed === undefined ? "" : ` The runner could not install it itself: ${failed}.`;
+      const update = install === undefined ? "" : ` Update it: ${install}\n${UPDATE_FOLLOWS}`;
+      // Not told where it could not be: the runner's own line above says it to whoever reads
+      // its output.
+      await sayToAgent(
+        target,
+        `The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated.${itself}${update}\n${UPDATE_OTHERWISE}`,
+      );
+    }
   };
 
   /**
@@ -3455,6 +3620,7 @@ export function createRunner(options: RunnerOptions): Runner {
       settings = answer.settings;
       listensCounted(answer.listens);
       tooOldSaid = false;
+      refused = false;
       sayOver("heartbeat", "the console takes the heartbeat again");
       // A stop that stands at the console and that this runner did not see: it was sent before
       // the runner started. One still on its way down the stream is acted on when it arrives,
@@ -3476,24 +3642,29 @@ export function createRunner(options: RunnerOptions): Runner {
         return;
       }
       if (error instanceof ApiError && error.code === "client.outdated") {
-        if (!tooOldSaid) {
-          tooOldSaid = true;
-          const install = options.updateCommand?.();
-          log(
-            `the console no longer takes this version of the command: ${error.message}${install === undefined ? "" : ` What installs it: ${install}`}`,
-          );
-          // The agent is told, once: what installs the version the console takes, which the
-          // runner then sees and starts again for; and whom to tell where it cannot.
-          if (session !== undefined && !session.first) {
-            const target = session;
-            const update = install === undefined ? "" : ` Update it: ${install}\n${UPDATE_FOLLOWS}`;
-            // Not told where it could not be: the runner's own line above says it to whoever
-            // reads its output.
-            await sayToAgent(
-              target,
-              `The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated.${update}\n${UPDATE_OTHERWISE}`,
-            );
-          }
+        refused = true;
+        refusal = error.message;
+        // The runner installs the console's version itself where it can (ADR-0220), and says
+        // so only where that fails; a version it could not install within a day is said as
+        // before, with why.
+        const version = toInstall();
+        if (version !== undefined) {
+          installNewer(version);
+          return;
+        }
+        // Nothing while an install is under way, or an update is on the machine, which the
+        // runner ends for by itself.
+        const seen = options.consoleVersion?.();
+        const tried =
+          seen !== undefined && installTried?.version === seen ? installTried : undefined;
+        if (
+          !tooOldSaid &&
+          installing === undefined &&
+          updatedTo === undefined &&
+          seenVersion === undefined &&
+          (tried === undefined || tried.failed !== undefined)
+        ) {
+          await tooOld(tried?.failed);
         }
         return;
       }
@@ -3507,7 +3678,9 @@ export function createRunner(options: RunnerOptions): Runner {
    * its last file down by the time the runner is started again.
    */
   const lookForUpdate = async (): Promise<void> => {
-    if (options.installed === undefined || updatedTo !== undefined) {
+    // The runner's own install is looked at once it ended (ADR-0220): a manifest it wrote
+    // before its last file is no update yet.
+    if (options.installed === undefined || updatedTo !== undefined || installing !== undefined) {
       return;
     }
     const now = await options.installed().catch(() => undefined);
@@ -4130,6 +4303,8 @@ export function createRunner(options: RunnerOptions): Runner {
               await keepKept();
             } else if (message.t === "shown") {
               // Looked at below, as after anything else.
+            } else if (message.t === "installed") {
+              await onInstalled(message.version, message.ended);
             } else {
               // A timer counts no time the machine sleeps in, and rings late by as much: what
               // was to be handed over at a moment is looked for by the clock at every heartbeat.
@@ -4138,6 +4313,12 @@ export function createRunner(options: RunnerOptions): Runner {
               }
               await lookForUpdate();
               await lookForChange();
+              // A newer command the runner installs itself, at work or at rest (ADR-0220): the
+              // update is taken between two turns, as one the agent made is.
+              const newer = toInstall();
+              if (newer !== undefined) {
+                installNewer(newer);
+              }
               // An agent at rest is woken for a newer command, once for a version of the
               // console (ADR-0204), and to keep its product current, after an update of the
               // command and once a week (ADR-0206): looked at here, after the package on the
