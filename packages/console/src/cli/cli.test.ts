@@ -6115,7 +6115,7 @@ describe("configuring, as the person", () => {
     const asked = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen", "slack:C0OPS"], asked.io)).toBe(EXIT.ok);
     expect(asked.out()).toBe(
-      "No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow; what else is written there is handed to you gathered with every other conversation you are a member of, once an hour unless your runner.json names another interval (gather.every), and slack:C0OPS is among them. Whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
+      "No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow; what else is written there is handed to you gathered with every other conversation you are a member of, where your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every), and slack:C0OPS is among them. Whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
     );
     expect(calls.at(-1)).toMatchObject({
       key: LISTENS,
@@ -6147,7 +6147,7 @@ describe("configuring, as the person", () => {
     const out = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen", "slack:C0OPS", "--off"], out.io)).toBe(EXIT.ok);
     expect(out.out()).toBe(
-      "slack:C0OPS is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow. Your runner takes it with its next heartbeat, within half a minute.\nPut it back: console agent listen slack:C0OPS\n",
+      "slack:C0OPS is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. Your runner takes it with its next heartbeat, within half a minute.\nPut it back: console agent listen slack:C0OPS\n",
     );
     expect(calls.at(-1)?.body).toEqual({
       listens: [{ source: "slack", place: "C0OPS", off: true }],
@@ -6217,6 +6217,10 @@ describe("configuring, as the person", () => {
     const nowhere = harness({ fetch: empty.fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen"], nowhere.io)).toBe(EXIT.ok);
     expect(nowhere.out()).toContain("You said nothing of where you listen.");
+    // Gathered only where the account keeps the token that reads it, which the command does not ask.
+    expect(nowhere.out()).toContain(
+      "handed to you gathered, where your store keeps the token that reads it (slack.user_token),",
+    );
     expect(nowhere.out()).toContain(
       "Follow a thread: console agent listen <source>:<conversation>:<thread>\n",
     );
@@ -6228,6 +6232,9 @@ describe("configuring, as the person", () => {
     expect(await runCli(["help", "agent", "listen"], help.io)).toBe(EXIT.ok);
     expect(help.out()).toContain("agent listen [<source>:<conversation>[:<thread>]] [--off]");
     expect(help.out()).toContain("listen slack:C0123ABCD --off: that conversation is left out");
+    expect(help.out()).toContain(
+      "where its store keeps the token that reads it (slack.user_token)",
+    );
   });
 
   it("raises a wake for an agent account's own, now or for later, and takes one away (ADR-0145)", async () => {

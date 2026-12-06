@@ -1574,6 +1574,7 @@ describe("the slack wake source", () => {
     const kept = new Map<string, string>();
     const at = fakeHost({
       token: "xapp-not-a-real-token",
+      member: "xoxp-not-a-real-token",
       kept,
       writers: (accounts) =>
         accounts.map((one) => ({
@@ -1640,6 +1641,7 @@ describe("the slack wake source", () => {
     ] as const) {
       const desk = fakeHost({
         token: "xapp-not-a-real-token",
+        member: "xoxp-not-a-real-token",
         every,
         arrives: [{ type: "events_api", envelope_id: "e-1", payload: joined() }],
       });
@@ -1651,6 +1653,20 @@ describe("the slack wake source", () => {
         ],
       });
     }
+    // Where the account keeps no token to read with, nothing is gathered, and the line says so.
+    const unread = fakeHost({
+      token: "xapp-not-a-real-token",
+      arrives: [{ type: "events_api", envelope_id: "e-1", payload: joined() }],
+    });
+    await run(unread.host);
+    expect(unread.raised[0]).toMatchObject({
+      parts: [
+        {},
+        {
+          says: "There a mention of you, a call of everyone and a reply in a thread you follow wake you. What else is written there reaches you gathered once your store keeps slack.user_token, your member's own token, to read it with: the skill running-an-agent says how (references/slack-app.md)",
+        },
+      ],
+    });
   });
 
   it("names a place as its wakes' keys do, for the account's own word of where it listens (ADR-0190)", () => {
@@ -2322,16 +2338,42 @@ describe("the slack wake source", () => {
       const without = fakeHost({
         token: "xapp-not-a-real-token",
         now: none.now,
-        arrives: [event(ops[0] ?? {}), none.pass(60)],
+        arrives: [event(ops[0] ?? {}), none.pass(60), event(dev[0] ?? {}), none.pass(60)],
       });
       await run(without.host);
-      expect(without.raised).toEqual([]);
-      expect(without.log).toContain(
+      // Said once, to the agent too, in a wake that waits: nothing was read to say more of.
+      expect(without.raised).toEqual([
+        {
+          key: "slack:gathered",
+          parts: [
+            {
+              says: "Nothing is gathered from Slack for you: your store keeps no slack.user_token, your member's own token, to read a conversation with. What is written to nobody by name where you are a member reaches you once it does; what is said to you wakes you as before. The skill running-an-agent says how to keep it (references/slack-app.md)",
+            },
+          ],
+          waits: true,
+        },
+      ]);
+      expect(without.log.filter((line) => line.includes("gathers nothing"))).toEqual([
         "the slack wake source gathers nothing: no slack.user_token in the account's store to read a conversation with",
-      );
+      ]);
       expect(without.asked.map((one) => new URL(one.url).pathname)).toEqual([
         "/api/apps.connections.open",
       ]);
+      // Once the account keeps it, what was said is let go: said again where it is gone again.
+      const back = clockAt(T0 + 120 * MINUTE);
+      const keeping = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: back.now,
+        kept: without.host.kept,
+        arrives: [event(talk("1762807300.000100", "Back.")), back.pass(60)],
+        read: history({ C0OPS: [talk("1762807300.000100", "Back.")] }),
+      });
+      await run(keeping.host);
+      expect(keeping.raised).toHaveLength(1);
+      expect(
+        [...keeping.host.kept.keys()].filter((name) => !name.startsWith("carried:")).sort(),
+      ).toEqual(["brought:C0OPS:", "gathered"]);
 
       // The console took none of the first: it is handed over again an interval on, whole.
       const clock = clockAt(T0);
@@ -2352,34 +2394,83 @@ describe("the slack wake source", () => {
         "carried:C0OPS:1762800000.000100": "said",
       });
 
-      // A conversation the messenger refuses the token is said, and noted no more; one it
-      // could not answer for now stays noted, and is said nowhere.
+      // A conversation the messenger refuses the token is said once, with why, and noted no
+      // more until something is written there again; one it could not answer for now stays
+      // noted, and is said nowhere.
       const third = clockAt(T0);
       const busy = [talk("1762800020.000100", "Later.", { channel: "C0BUSY" })];
+      const again = talk("1762803700.000100", "Still there?");
+      const after = talk("1762807300.000100", "Now?");
+      let scoped = false;
+      const marked: (string | undefined)[] = [];
       const partly = fakeHost({
         token: "xapp-not-a-real-token",
         member: TOKEN,
         now: third.now,
-        arrives: [...[...ops, ...dev, ...busy].map((one) => event(one)), third.pass(60)],
+        arrives: [
+          ...[...ops, ...dev, ...busy].map((one) => event(one)),
+          third.pass(60),
+          () => marked.push(partly.host.kept.get("refused:C0OPS")),
+          // Refused again for the same reason: said no more, in the runner's lines or a wake.
+          event(again),
+          third.pass(60),
+          // Given the scope, it is read, and a refusal after that would be said again.
+          () => {
+            scoped = true;
+          },
+          event(after),
+          third.pass(60),
+        ],
         read: (url) =>
-          url.searchParams.get("channel") === "C0OPS"
+          url.searchParams.get("channel") === "C0OPS" && !scoped
             ? { ok: false, error: "missing_scope" }
             : url.searchParams.get("channel") === "C0BUSY"
               ? { ok: false, error: "ratelimited" }
-              : history({ C0DEV: dev })(url),
+              : history({ C0DEV: dev, C0OPS: [...ops, again, after] })(url),
       });
       await run(partly.host);
+      expect(partly.raised).toHaveLength(2);
       expect(linesOf(partly.raised[0]).slice(1)).toEqual([
         "In the channel C0DEV, 1 message. Read there: console agent messages slack:C0DEV",
         "59 minutes ago, from the member U0TOM, the message 1762800010.000100",
         "> Who reviews?",
         "Written in too, and refused to this account's token by the messenger: C0OPS (missing_scope)",
       ]);
-      expect(partly.log).toContain(
+      expect(linesOf(partly.raised[1]).slice(1)).toEqual([
+        "In the channel C0OPS, 1 message. Read there: console agent messages slack:C0OPS",
+        "58 minutes ago, from the member U0TOM, the message 1762807300.000100",
+        "> Now?",
+      ]);
+      expect(partly.log.filter((line) => line.includes("could not read"))).toEqual([
         "the slack wake source could not read a conversation it gathers (missing_scope)",
-      );
+      ]);
+      expect(marked).toEqual(["missing_scope"]);
+      expect(partly.host.kept.has("refused:C0OPS")).toBe(false);
       expect([...partly.host.kept.keys()].filter((name) => name.startsWith("fresh:"))).toEqual([
         "fresh:C0BUSY",
+      ]);
+
+      // Refused and nothing else: the wake names it all the same, and waits.
+      const alone = clockAt(T0);
+      const only = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: alone.now,
+        arrives: [event(ops[0] ?? {}), alone.pass(60)],
+        read: () => ({ ok: false, error: "not_in_channel" }),
+      });
+      await run(only.host);
+      expect(only.raised).toEqual([
+        {
+          key: "slack:gathered",
+          parts: [
+            { says: FIRST },
+            {
+              says: "Written in too, and refused to this account's token by the messenger: C0OPS (not_in_channel)",
+            },
+          ],
+          waits: true,
+        },
       ]);
     });
 

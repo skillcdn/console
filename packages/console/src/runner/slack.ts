@@ -1427,8 +1427,20 @@ const freshAs = (channel: string): string => `fresh:${channel}`;
 /** The name the source keeps the moment under at which it last handed over what it gathered, or first listened. */
 const KEPT_GATHERED = "gathered";
 
+/** The name the source keeps the moment under at which it told the agent that it gathers nothing without the member's token: said once. */
+const KEPT_TOKENLESS = "tokenless";
+
+/**
+ * The name the source keeps a conversation under that the messenger refused to the member's
+ * token, with the messenger's word for why (ADR-0216): named to the agent once, and again only
+ * where it is read since or refused for another reason.
+ */
+const refusedAs = (channel: string): string => `refused:${channel}`;
+
 /** A place the source keeps a moment under, and a message it keeps a word under, as it names them. */
 const KEPT_FRESH = /^fresh:[A-Z0-9]{1,24}$/;
+const KEPT_REFUSED = /^refused:[A-Z0-9]{1,24}$/;
+const KEPT_WHY = /^[a-z_]{1,60}$/;
 const KEPT_PLACE = /^(?:brought|judged):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
 const KEPT_FOLLOWED = /^followed:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
 const KEPT_JOINED = /^joined:[A-Z0-9]{1,24}$/;
@@ -1442,7 +1454,8 @@ const KEPT_MOMENT = /^[0-9]{1,12}\.[0-9]{1,9}$/;
  * stand, and compared as it is: a moment that is none, a number without end say, would count
  * everything said in a place as brought, for good. Anything else is nothing kept for that
  * name. Beside them, until when a status of the source's own stands (ADR-0170), and, each a
- * moment, where something waits to be handed over gathered and when that was last done
+ * moment, where something waits to be handed over gathered, when that was last done and when
+ * the agent was told that nothing is, and under a conversation refused, the messenger's word
  * (ADR-0216).
  */
 function ownShapes(kept: Map<string, string>): void {
@@ -1450,13 +1463,16 @@ function ownShapes(kept: Map<string, string>): void {
     const fits =
       name === KEPT_STATUS
         ? keptStatusFits(value)
-        : KEPT_PLACE.test(name) ||
-            KEPT_FOLLOWED.test(name) ||
-            KEPT_JOINED.test(name) ||
-            KEPT_FRESH.test(name) ||
-            name === KEPT_GATHERED
-          ? KEPT_MOMENT.test(value)
-          : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said");
+        : KEPT_REFUSED.test(name)
+          ? KEPT_WHY.test(value)
+          : KEPT_PLACE.test(name) ||
+              KEPT_FOLLOWED.test(name) ||
+              KEPT_JOINED.test(name) ||
+              KEPT_FRESH.test(name) ||
+              name === KEPT_GATHERED ||
+              name === KEPT_TOKENLESS
+            ? KEPT_MOMENT.test(value)
+            : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said");
     if (!fits) {
       kept.delete(name);
     }
@@ -1656,6 +1672,8 @@ async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal)
   const place = `slack:${joined.channel}`;
   const by: Written = { user: joined.inviter };
   const who = await within(host, reading, (until) => whoOf(host, [by], until, joined.home));
+  // Without the member's token nothing there is read, gathered or not (ADR-0216).
+  const reads = (await host.secret(SLACK_USER_TOKEN)) !== undefined;
   const taken = await host
     .raise({
       key: place,
@@ -1664,7 +1682,9 @@ async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal)
           says: `You were added to the ${joined.shared ? "externally shared " : ""}channel ${joined.channel} at Slack by ${writerOf(by, joined.own, who)}`,
         },
         {
-          says: `There a mention of you, a call of everyone and a reply in a thread you follow wake you; what else is written there you are handed gathered, with every other conversation you are in, about ${everyWords(gatherEveryOf(host))}. Leave it out of that: console agent listen ${place} --off. What is said there: console agent messages ${place}`,
+          says: reads
+            ? `There a mention of you, a call of everyone and a reply in a thread you follow wake you; what else is written there you are handed gathered, with every other conversation you are in, about ${everyWords(gatherEveryOf(host))}. Leave it out of that: console agent listen ${place} --off. What is said there: console agent messages ${place}`
+            : `There a mention of you, a call of everyone and a reply in a thread you follow wake you. What else is written there reaches you gathered once your store keeps ${SLACK_USER_TOKEN}, your member's own token, to read it with: the skill running-an-agent says how (references/slack-app.md)`,
         },
       ],
     })
@@ -2656,9 +2676,11 @@ async function memberOf(
  * What the account wrote there itself is no news to it, and nothing a wake carried already is
  * carried again. Once the console took the wake, the moment of the latest message read is kept
  * for each conversation, and each message carried, as a wake of a message keeps them, and the
- * conversation is noted no more, unless something was written there meanwhile. A read that failed for now leaves its
- * conversation noted for the next time; one the messenger refused is said in the wake and
- * noted no more. Where the account keeps no token to read with, nothing is gathered at all.
+ * conversation is noted no more, unless something was written there meanwhile. A read that
+ * failed for now leaves its conversation noted for the next time; one the messenger refused is
+ * said in the wake, once for the messenger's word, and noted no more until something is written
+ * there again. Where the account keeps no token to read with, nothing is gathered at all, and
+ * the agent is told so once.
  */
 async function raiseGathered(
   host: WakeHost,
@@ -2688,11 +2710,37 @@ async function raiseGathered(
     for (const one of noted) {
       host.kept.delete(freshAs(one.channel));
     }
+    // Said once, in the runner's lines and to the agent, which is the one to keep the token: in
+    // a wake that waits, since nothing was read to say whether a person wrote.
+    if (host.kept.has(KEPT_TOKENLESS)) {
+      return;
+    }
     host.log(
       `the slack wake source gathers nothing: no ${SLACK_USER_TOKEN} in the account's store to read a conversation with`,
     );
+    const told = await host
+      .raise({
+        key: GATHERED_KEY,
+        parts: [
+          {
+            says: `Nothing is gathered from Slack for you: your store keeps no ${SLACK_USER_TOKEN}, your member's own token, to read a conversation with. What is written to nobody by name where you are a member reaches you once it does; what is said to you wakes you as before. The skill running-an-agent says how to keep it (references/slack-app.md)`,
+          },
+        ],
+        waits: true,
+      })
+      .catch((error: unknown) => {
+        host.log(
+          `a wake from slack was not raised (${error instanceof Error ? error.name : "error"})`,
+        );
+        return false;
+      });
+    if (told) {
+      keep(host.kept, KEPT_TOKENLESS, momentAt(now));
+    }
     return;
   }
+  // Kept now: where it goes again, that is said again.
+  host.kept.delete(KEPT_TOKENLESS);
   const inTime = (one: { readonly ts: string }, other: { readonly ts: string }): number =>
     before(one.ts, other.ts) ? -1 : before(other.ts, one.ts) ? 1 : 0;
   noted.sort((one, other) => inTime({ ts: one.since }, { ts: other.since }));
@@ -2813,6 +2861,7 @@ async function raiseGathered(
       nothing: news.filter((one) => one.fresh.length === 0),
       // Read and empty, which a note of a message deleted since comes to: noted no more.
       empty: reads.filter((one) => one.read.ok && one.read.messages.length === 0),
+      read: reads.filter((one) => one.read.ok).map((one) => one.channel),
       refused: reads.flatMap((one) =>
         one.read.ok || READ_LATER.includes(one.read.why)
           ? []
@@ -2838,12 +2887,21 @@ async function raiseGathered(
   for (const one of [...gathered.empty, ...gathered.refused]) {
     host.kept.delete(freshAs(one.channel));
   }
-  if (gathered.refused.length > 0) {
+  // Read since it was refused: a refusal after this is said again.
+  for (const one of gathered.read) {
+    host.kept.delete(refusedAs(one));
+  }
+  // A refusal is said once, by its reason: written in again, the conversation is read again,
+  // and said again only where the messenger answers otherwise.
+  const refused = gathered.refused.filter(
+    (one) => host.kept.get(refusedAs(one.channel)) !== one.why,
+  );
+  if (refused.length > 0) {
     host.log(
-      `the slack wake source could not read ${gathered.refused.length === 1 ? "a conversation" : `${gathered.refused.length} conversations`} it gathers (${[...new Set(gathered.refused.map((one) => one.why))].join(", ")})`,
+      `the slack wake source could not read ${refused.length === 1 ? "a conversation" : `${refused.length} conversations`} it gathers (${[...new Set(refused.map((one) => one.why))].join(", ")})`,
     );
   }
-  if (gathered.places.length === 0 && unread.length === 0) {
+  if (gathered.places.length === 0 && unread.length === 0 && refused.length === 0) {
     return;
   }
   // The conversations a person wrote in first: what an app posted is read after.
@@ -2865,9 +2923,9 @@ async function raiseGathered(
         )}${unread.length > MAX_GATHER_NAMED ? ` and ${unread.length - MAX_GATHER_NAMED} more` : ""}. Read one: console agent messages slack:<conversation>`,
     });
   }
-  if (gathered.refused.length > 0) {
+  if (refused.length > 0) {
     rest.push({
-      says: `Written in too, and refused to this account's token by the messenger: ${gathered.refused
+      says: `Written in too, and refused to this account's token by the messenger: ${refused
         .slice(0, MAX_GATHER_NAMED)
         .map((one) => `${one.channel} (${one.why})`)
         .join(", ")}`,
@@ -2919,6 +2977,9 @@ async function raiseGathered(
   // Named, and read by the agent where it chooses: noted again by the next message there.
   for (const one of unread) {
     host.kept.delete(freshAs(one.channel));
+  }
+  for (const one of refused) {
+    keep(host.kept, refusedAs(one.channel), one.why);
   }
 }
 
