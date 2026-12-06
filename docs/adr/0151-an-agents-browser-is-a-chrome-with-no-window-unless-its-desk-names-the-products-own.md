@@ -1,6 +1,6 @@
 # ADR-0151: An agent's browser is a Chrome with no window, unless its desk names the product's own
 
-- Status: Accepted
+- Status: Accepted; what the product starts beside itself (points 1 and 2) is amended by [ADR-0207](0207-a-secret-goes-between-an-agent-accounts-store-and-a-page-through-a-relay-before-its-browser-and-is-in-nothing-the-agent-reads.md): the product starts the command's relay in the place of the program, and the relay starts the program as the driver did
 - Date: 2026-11-24
 - Amends [ADR-0140](0140-a-machine-is-given-its-least-and-the-agent-does-the-rest-itself.md), points 2 and 6, in which browser a setup looks for and a new desk names, and its consequence by which a desk that was there has a browser only once its account names one; and [ADR-0094](0094-the-account-an-agent-signs-in-with-is-named-and-who-makes-it-is-the-organizations-to-say.md), point 5, in which browser a sign-in at a page is kept.
 
