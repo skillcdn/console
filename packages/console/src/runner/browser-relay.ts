@@ -216,6 +216,8 @@ export const RELAY_WORDS = {
     "The element is in a page with no host, a file or an empty page, where no secret belongs: nothing was done.",
   notAnswered: (host: string): string =>
     `The page did not answer as ${host} when it was asked whether it is: nothing was done. Take a snapshot and try once more; a page that still does not answer is not to be trusted with a secret.`,
+  framed: (host: string): string =>
+    `The element is in a frame of ${host} within a page of another host, which could take what goes into the frame: nothing was done. Open the frame's own address, its src, as a page of its own, and use the tool there.`,
   elsewhere: (name: string, belongs: string, here: string): string =>
     `Nothing was typed: the secret ${name} belongs to ${belongs}, and this field is in a page of ${here}. A page that asks for it at another host is not its service's. Only where the service itself moved its sign-in there, say so yourself, console secret ${name} --host ${here}, and fill again.`,
   keptElsewhere: (name: string, belongs: string, here: string): string =>
@@ -318,6 +320,16 @@ const MAX_SELECTOR_LENGTH = 500;
 const SHOWN = `("value" in el && typeof el.value === "string" ? el.value : (el.textContent || "")).trim()`;
 
 /**
+ * Whether every page around a script's own is at a host, as a script in a frame asks it of the
+ * browser's own list of the origins around the frame, which no page around it changes. The
+ * program types by keys, which go wherever the focus is, and a page around a frame can take the
+ * focus in the middle of what is typed: a frame below a page of another host is typed into by
+ * no tool. A browser that keeps no such list proves nothing.
+ */
+const aroundAt = (host: string): string =>
+  `(typeof location.ancestorOrigins === "object" && location.ancestorOrigins !== null && Array.from(location.ancestorOrigins, (origin) => { try { return new URL(origin).host; } catch (_) { return ""; } }).every((above) => above === ${JSON.stringify(host)}))`;
+
+/**
  * Runs the relay until the product closes its side or the program ends, and answers how it
  * ended: 0, or what the program ended with where it ended first.
  */
@@ -414,7 +426,8 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
    * asked whether it is that host by a script that compares the browser's own word for the
    * address, which no page's script changes, and hands back a word made for this one question
    * only where they are equal. A page elsewhere never sees that word, and has nothing to answer
-   * with.
+   * with. The same script asks whether every page around the element's frame is at that host
+   * too, and answers another word where one is not.
    */
   const hostOf = async (uid: string | undefined, what: string): Promise<string> => {
     const element = uid === undefined ? "" : "el";
@@ -432,12 +445,17 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       throw new RelayRefusal(RELAY_WORDS.noHost);
     }
     const proof = options.nonce();
+    const framed = options.nonce();
     const proved = await script(
-      `(${element}) => { "use strict"; return location.host === ${JSON.stringify(host)} ? ${JSON.stringify(proof)} : ""; }`,
+      `(${element}) => { "use strict"; if (location.host !== ${JSON.stringify(host)}) { return ""; } return ${aroundAt(host)} ? ${JSON.stringify(proof)} : ${JSON.stringify(framed)}; }`,
       uid,
     );
     if (proved.failed || !proved.text.includes(proof)) {
-      throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
+      throw new RelayRefusal(
+        !proved.failed && proved.text.includes(framed)
+          ? RELAY_WORDS.framed(host)
+          : RELAY_WORDS.notAnswered(host),
+      );
     }
     return host;
   };
@@ -522,7 +540,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     const edge = options.nonce();
     // The page is asked again, in the reading itself, whether it is still the host it proved to
     // be: what is kept as that host's is read from no page that came in its place meanwhile.
-    const read = `{ if (location.host !== ${JSON.stringify(here)}) { return ${JSON.stringify(`${edge}:moved:${edge}`)}; } const shown = ${SHOWN}; if (shown.length === 0) { return ${JSON.stringify(`${edge}:empty:${edge}`)}; } if (shown.length > ${MAX_AGENT_SECRET_BYTES}) { return ${JSON.stringify(`${edge}:long:${edge}`)}; } return ${JSON.stringify(`${edge}:`)} + Array.from(new TextEncoder().encode(shown), (byte) => byte.toString(16).padStart(2, "0")).join("") + ${JSON.stringify(`:${edge}`)}; }`;
+    const read = `{ if (location.host !== ${JSON.stringify(here)} || !${aroundAt(here)}) { return ${JSON.stringify(`${edge}:moved:${edge}`)}; } const shown = ${SHOWN}; if (shown.length === 0) { return ${JSON.stringify(`${edge}:empty:${edge}`)}; } if (shown.length > ${MAX_AGENT_SECRET_BYTES}) { return ${JSON.stringify(`${edge}:long:${edge}`)}; } return ${JSON.stringify(`${edge}:`)} + Array.from(new TextEncoder().encode(shown), (byte) => byte.toString(16).padStart(2, "0")).join("") + ${JSON.stringify(`:${edge}`)}; }`;
     const shown = await script(
       byUid
         ? `(el) => { "use strict"; ${read} }`

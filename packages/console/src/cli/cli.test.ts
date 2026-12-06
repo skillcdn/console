@@ -8224,7 +8224,9 @@ describe("the runner on the command line (ADR-0085)", () => {
             say({ heard: message.method });
           } else if (tool === "evaluate_script") {
             const made: unknown = runInNewContext(`(${String(given.function)})`, {
-              location: { host: pageHost },
+              location: { host: pageHost, ancestorOrigins: [] },
+              Array,
+              URL,
             });
             const answered = typeof made === "function" ? JSON.stringify(made({})) : "null";
             say(words(`Script ran on page and returned:\n\`\`\`json\n${answered}\n\`\`\``));

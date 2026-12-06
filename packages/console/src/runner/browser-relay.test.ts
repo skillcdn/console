@@ -67,6 +67,11 @@ interface Page {
   readonly forge?: (answered: string) => string;
   /** The elements a selector finds in its own document. */
   readonly found?: Readonly<Record<string, string>>;
+  /**
+   * The origins of the pages around a frame, nearest first, as the browser lists them; none
+   * for a page of a tab's own, and `null` for a browser that keeps no such list.
+   */
+  readonly above?: readonly string[] | null;
 }
 interface Element {
   readonly page: Page;
@@ -163,13 +168,17 @@ function stage(
     // The script is the relay's own; it is run as a browser runs it, in a world that holds
     // the page's address, its document and nothing of this process.
     const made: unknown = runInNewContext(`(${source})`, {
-      location: { host: page.host },
+      location: {
+        host: page.host,
+        ...(page.above === null ? {} : { ancestorOrigins: page.above ?? [] }),
+      },
       document: {
         querySelector: (selector: string) =>
           page.found?.[selector] === undefined ? null : { textContent: page.found[selector] },
       },
       TextEncoder,
       Array,
+      URL,
     });
     if (typeof made !== "function") {
       return text("not a function", true);
@@ -517,7 +526,7 @@ describe("the relay before an agent's browser", () => {
     // The word a page proves itself with is new for every question, and was never in what
     // that page handed back.
     const proofs = made.sent
-      .map((line) => /=== \\"accounts\.example\.com\\" \? \\"(w\d{6}x)\\"/.exec(line)?.[1])
+      .map((line) => / \? \\"(w\d{6}x)\\" : \\"w\d{6}x\\"; \}/.exec(line)?.[1])
       .filter((proof) => proof !== undefined);
     expect(proofs).toHaveLength(1);
     // A first use is held to the same question: a page that says another host than its own
@@ -531,23 +540,65 @@ describe("the relay before an agent's browser", () => {
     await made.end();
   });
 
-  it("judges a field in a frame by the frame's own host, and a sign-in that moved by the host that asks", async () => {
+  it("types into a field in a frame only where every page around it is at the same host, and judges a sign-in that moved by the host that asks", async () => {
     const made = stage({ top: { host: "shop.example" } });
-    made.elements.set("2_1", { page: { host: "pay.example" }, value: "", password: true });
-    made.elements.set("2_2", { page: { host: "shop.example" }, value: "" });
     made.store.set("pay.password", { value: PLAIN, host: "pay.example" });
     made.store.set("shop.password", { value: VALUE, host: "shop.example" });
-    // The frame's own secret goes into the frame, whatever page is around it.
-    expect((await made.call("fill_secret", { uid: "2_1", name: "pay.password" })).isError).toBe(
+    // A frame of the host the page around it is at, a port and all, is typed into.
+    const own: Page = { host: "shop.example", above: ["https://shop.example"] };
+    made.elements.set("2_2", { page: own, value: "" });
+    expect((await made.call("fill_secret", { uid: "2_2", name: "shop.password" })).isError).toBe(
       false,
     );
-    expect(made.elements.get("2_1")?.value).toBe(PLAIN);
-    // The secret of the page around it does not.
-    const refused = await made.call("fill_secret", { uid: "2_1", name: "shop.password" });
-    expect(refused.text).toBe(
-      RELAY_WORDS.elsewhere("shop.password", "shop.example", "pay.example"),
+    expect(made.elements.get("2_2")?.value).toBe(VALUE);
+    const ported: Page = {
+      host: "shop.example:8443",
+      above: ["https://shop.example:8443", "https://shop.example:8443"],
+    };
+    made.elements.set("2_3", { page: ported, value: "" });
+    made.store.set("ported.password", {
+      value: ["ported", "1", "value"].join("-"),
+      host: "shop.example:8443",
+    });
+    expect((await made.call("fill_secret", { uid: "2_3", name: "ported.password" })).isError).toBe(
+      false,
     );
-    expect(handed(made, VALUE)).toBe(false);
+    // A frame below a page of another host is not: that page could take the focus in the
+    // middle of what is typed, and have the rest of the keys. Not the frame's own secret, not
+    // the secret of the page around it, and nothing kept from it either.
+    const framed: Page = { host: "pay.example", above: ["https://shop.example"] };
+    made.elements.set("2_1", { page: framed, value: "", password: true });
+    made.elements.set("2_4", { page: framed, words: "a-token-shown-there" });
+    const reads = made.storeCalls.length;
+    for (const name of ["pay.password", "shop.password"]) {
+      const refused = await made.call("fill_secret", { uid: "2_1", name });
+      expect(refused, name).toMatchObject({
+        isError: true,
+        text: RELAY_WORDS.framed("pay.example"),
+      });
+    }
+    const notKept = await made.call("keep_secret", { uid: "2_4", name: "pay.token" });
+    expect(notKept).toMatchObject({ isError: true, text: RELAY_WORDS.framed("pay.example") });
+    // So is one with another host between, one below a page with no origin, and one in a
+    // browser that keeps no list of the pages around a frame.
+    for (const [uid, page] of [
+      ["2_5", { host: "pay.example", above: ["https://shop.example", "https://pay.example"] }],
+      ["2_6", { host: "pay.example", above: ["null"] }],
+      ["2_7", { host: "pay.example", above: null }],
+    ] as const) {
+      made.elements.set(uid, { page, value: "" });
+      expect((await made.call("fill_secret", { uid, name: "pay.password" })).isError, uid).toBe(
+        true,
+      );
+    }
+    // Nothing was read from the store for them, nothing typed and nothing kept.
+    expect(made.storeCalls.length).toBe(reads);
+    expect(made.store.has("pay.token")).toBe(false);
+    expect(made.elements.get("2_1")?.value).toBe("");
+    expect(
+      made.sent.filter((line) => line.includes('"name":"fill"') && /"uid":"2_[14567]"/.test(line)),
+    ).toEqual([]);
+    expect(handed(made, PLAIN)).toBe(false);
     // A secret used for the first time on the page of an identity service the sign-in moved
     // to belongs to that service, wherever the sign-in began.
     made.elements.set("3_1", { page: { host: "login.identity.example:8443" }, value: "" });
