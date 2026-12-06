@@ -1066,7 +1066,11 @@ const word = (value: string | null | undefined): string | undefined =>
 const drivesBrowser = (browser: string | undefined): boolean =>
   browser === "headless" || browser === "window";
 
-export function claudeArguments(options: StartOptions, platform?: string): readonly string[] {
+export function claudeArguments(
+  options: StartOptions,
+  platform?: string,
+  relay?: { readonly command: string; readonly args: readonly string[] },
+): readonly string[] {
   const model = word(options.model);
   const effort = word(options.effort);
   const resume = word(options.resume);
@@ -1096,11 +1100,16 @@ export function claudeArguments(options: StartOptions, platform?: string): reado
     ...(options.browser === "chrome" ? ["--chrome"] : []),
     // A headless browser is no tool of the product's own (ADR-0151): the product starts the
     // program that drives one as a server of its own, named here for this run alone, and its
-    // settings are left as they are. The server's tools are leave for nothing by themselves:
-    // the mode decides of them as of every tool. The option takes every word after it up to
-    // the next option, so an option follows it, and never a word of its own.
+    // settings are left as they are; what it starts is the command's relay before that program
+    // (ADR-0207), where the driver was told how the command was started. The server's tools
+    // are leave for nothing by themselves: the mode decides of them as of every tool. The
+    // option takes every word after it up to the next option, so an option follows it, and
+    // never a word of its own.
     ...(drivesBrowser(options.browser)
-      ? ["--mcp-config", JSON.stringify(headlessServers(platform, options.browser === "window"))]
+      ? [
+          "--mcp-config",
+          JSON.stringify(headlessServers(platform, options.browser === "window", relay)),
+        ]
       : []),
     ...(model === undefined ? [] : ["--model", model]),
     ...(effort === undefined ? [] : ["--effort", effort]),
@@ -1146,7 +1155,7 @@ export function createClaudeDriver(host: DriverHost): Driver {
     },
     start(options) {
       return sessionOf(
-        host.spawn(command, claudeArguments(options, host.platform), {
+        host.spawn(command, claudeArguments(options, host.platform, host.self), {
           cwd: options.cwd,
           env: options.env,
         }),

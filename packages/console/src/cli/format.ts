@@ -383,6 +383,8 @@ export function formatSecretLine(secret: RestAgentSecret): string {
     `set ${moment(secret.setAt)}`,
     ...(secret.seeded ? ["seeded by a supervisor"] : []),
     ...(secret.expiresOn === null ? [] : [`ends on ${secret.expiresOn}`]),
+    // Where it belongs (ADR-0208): the one host a browser types it at.
+    ...(typeof secret.host === "string" ? [`belongs to ${secret.host}`] : []),
   ];
   return `${secret.name}  (${facts.join(", ")})`;
 }

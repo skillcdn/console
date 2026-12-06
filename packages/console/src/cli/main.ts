@@ -11,6 +11,7 @@ import { userAgentOf } from "../compat.js";
 import { isLfsPointer, MAX_LFS_POINTER_BYTES, RECORDS_DIR } from "../records.js";
 import { CHANGELOG_READ_AT_MOST } from "../runner/changelog.js";
 import { runCli } from "./cli.js";
+import { createClipboard, createRunTool } from "./clipboard.js";
 import { createFileStore, defaultConfigDir } from "./credentials.js";
 import { createDirectoryStore } from "./directory.js";
 import { detectInstall } from "./install.js";
@@ -25,6 +26,7 @@ import {
   readSecret,
   readStdin,
   readStdinSoFar,
+  stdinLines,
   writeBytesAt,
 } from "./terminal.js";
 import { createUnsentStore } from "./unsent.js";
@@ -57,6 +59,15 @@ process.exitCode = await runCli(process.argv.slice(2), {
   readStdin,
   stdinSoFar: () => readStdinSoFar(),
   readSecret,
+  lines: stdinLines,
+  // The system's clipboard, through the system's own programs, and the runtime this command
+  // runs on for what empties it later.
+  clipboard: createClipboard(
+    process.platform,
+    process.env,
+    createRunTool(process.env),
+    process.execPath,
+  ),
   hostname: hostname(),
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   // Whether a terminal shows what is printed as it is printed: an agent's host, a pipe and a

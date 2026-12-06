@@ -824,6 +824,12 @@ export const agentSecrets = pgTable(
     setAt: instant().notNull(),
     /** The day the account was told that the value's day is near; null until then, and again when the value is set anew. */
     warnedOn: date({ mode: "string" }),
+    /**
+     * The host the secret belongs to (ADR-0208): the host of the page it was first typed into
+     * or kept from, which the account's browser types it at and at no other; null until then.
+     * It stays when the value is set anew, and the account alone says another.
+     */
+    host: text(),
     createdAt: createdAt(),
   },
   (table) => [primaryKey({ columns: [table.personId, table.name] })],

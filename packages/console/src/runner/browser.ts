@@ -4,7 +4,9 @@
 // keeps a profile of its own in the OS account's home, so that what the agent signed in at
 // stays signed in from one session to the next, with a window or without. The program is
 // looked for by the setup (`cli/machine-check.ts`) and named to the product by its driver; the
-// package neither carries it nor fetches it.
+// package neither carries it nor fetches it. What the product starts is the command's own
+// relay before that program (`browser-relay.ts`, ADR-0207), which starts the program with the
+// words below and adds the tools that carry a secret between the account's store and a page.
 
 /** The program that drives the browser: Chrome DevTools for agents, as npm installs it. */
 export const HEADLESS_TOOL = {
@@ -91,20 +93,27 @@ export function headlessToolCommand(
  * started in first, which is the agent's desk, where a file of the program's name would
  * otherwise be what starts.
  */
-function toolEnvironment(platform: string | undefined): Readonly<Record<string, string>> {
+export function toolEnvironment(platform: string | undefined): Readonly<Record<string, string>> {
   return {
     CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
     ...(platform === "win32" ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}),
   };
 }
 
+/** The form of the command that is the relay before the program (ADR-0207), and the word for a window. */
+export const RELAY_FORM = ["runner", "browser"] as const;
+export const RELAY_WINDOW_WORD = "--window";
+
 /**
  * The server a product is started with for the browser, in the shape a product reads its
- * servers in: with no window, or with one where `window` says so.
+ * servers in: with no window, or with one where `window` says so. With `relay`, how the command
+ * the runner is was started, the server is that command's relay, which starts the program
+ * itself and is the same on every system, being a runtime and a file; without it, the program.
  */
 export function headlessServers(
   platform: string | undefined,
   window = false,
+  relay?: { readonly command: string; readonly args: readonly string[] } | undefined,
 ): {
   readonly mcpServers: Readonly<
     Record<
@@ -119,10 +128,18 @@ export function headlessServers(
 } {
   return {
     mcpServers: {
-      [HEADLESS_TOOL.server]: {
-        ...headlessToolCommand(platform, window ? WINDOW_WORDS : HEADLESS_WORDS),
-        env: toolEnvironment(platform),
-      },
+      [HEADLESS_TOOL.server]:
+        relay === undefined
+          ? {
+              ...headlessToolCommand(platform, window ? WINDOW_WORDS : HEADLESS_WORDS),
+              env: toolEnvironment(platform),
+            }
+          : {
+              command: relay.command,
+              args: [...relay.args, ...RELAY_FORM, ...(window ? [RELAY_WINDOW_WORD] : [])],
+              // The relay says to the program what the program is started with.
+              env: {},
+            },
     },
   };
 }

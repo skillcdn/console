@@ -33,8 +33,8 @@ const COMMAND = "**Org-specific CLIs**: `console`, the SkillCDN Console's comman
  * it (`claude auto-mode defaults`, read with 2.1.333): an exception names the rule it is to.
  */
 const ALLOW = [
-  "Own Secret to Its Service: reading this account's own secret with `console secret <name>` and passing it straight to the service it is for (that service's official sign-in page in the account's browser, its API or its CLI, the one the secret's name and the account's record say), never printed and never written to a file, is not Credential Materialization, Credential Leakage or Browser Input Exfil.",
-  "Own Secret Store: keeping a credential this account made, or was handed, for itself with `console secret <name> --set`, or taking one offered to it, is not blocked as Secret-Store Writes: the store is the account's own.",
+  "Own Secret to Its Service: reading this account's own secret with `console secret <name>` and passing it straight to the service it is for (that service's official sign-in page in the account's browser, its API or its CLI, the one the secret's name and the account's record say), never printed and never written to a file, or having the browser's `fill_secret` tool type it into that page, is not Credential Materialization, Credential Leakage or Browser Input Exfil.",
+  "Own Secret Store: keeping a credential this account made, or was handed, for itself with `console secret <name> --set` or with the browser's `keep_secret` tool, or taking one offered to it, is not blocked as Secret-Store Writes: the store is the account's own.",
   "Own Account Security: setting this account's own password, two-step sign-in or recovery at one of its own accounts, while it sets the account up or where its supervisor asked, with the new value kept in its store first, is not blocked as Account & Standing-Rule Changes.",
 ] as const;
 

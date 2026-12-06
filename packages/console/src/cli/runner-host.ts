@@ -20,6 +20,13 @@ export interface RunnerHost {
   readonly user: string;
   /** The system as the runtime names it (`darwin`, `linux`, `win32`); left out by a host that touches no machine. */
   readonly platform?: string | undefined;
+  /**
+   * How this command was started, the runtime and the file: what a driver names its product a
+   * form of this command by (`runner browser`, ADR-0207), so that the product starts the very
+   * command the runner is, whatever the desk or the product's own PATH holds under its name.
+   * Left out by a host that touches no machine.
+   */
+  readonly self?: { readonly command: string; readonly args: readonly string[] } | undefined;
   /** A file under the desk, as text; nothing where there is none. */
   readText(path: string): Promise<string | undefined>;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
@@ -127,6 +134,10 @@ export function createRunnerHost(
     os: `${osType()} ${release()}`,
     user: user.length === 0 ? "unknown" : user,
     platform: process.platform,
+    self:
+      process.argv[1] === undefined
+        ? undefined
+        : { command: process.execPath, args: [process.argv[1]] },
     async readText(path) {
       try {
         return await readFile(under(path), "utf8");

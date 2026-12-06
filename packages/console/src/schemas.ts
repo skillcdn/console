@@ -57,6 +57,7 @@ import {
   MAX_RUNNER_SOURCES,
   MAX_RUNNER_USAGE_WINDOWS,
   MAX_SEAL_REASON_LENGTH,
+  MAX_SECRET_HOST_LENGTH,
   MAX_SECRET_LENGTH,
   MAX_SECRET_OFFER_NOTE_LENGTH,
   MAX_SERVICE_PARAMETERS,
@@ -84,6 +85,7 @@ import {
 } from "./limits.js";
 import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notifications.js";
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
+import { isSecretHost } from "./secret-host.js";
 import { hasForbiddenCodePoint } from "./text.js";
 import {
   AGENT_STATE_REASONS,
@@ -1503,6 +1505,11 @@ export const restAgentSecretSchema = z.object({
   setAt: instant,
   seeded: z.boolean(),
   expiresOn: z.nullable(day),
+  /**
+   * The host the secret belongs to (ADR-0208), the page's it was first typed into or kept
+   * from; `null` until then. Left out by a console of before, which keeps none.
+   */
+  host: z.optional(z.nullable(z.string())),
 });
 export type RestAgentSecret = z.infer<typeof restAgentSecretSchema>;
 
@@ -1516,6 +1523,7 @@ export const restAgentSecretValueSchema = z.object({
   setAt: instant,
   seeded: z.boolean(),
   expiresOn: z.nullable(day),
+  host: z.optional(z.nullable(z.string())),
   value: z.string(),
 });
 export type RestAgentSecretValue = z.infer<typeof restAgentSecretValueSchema>;
@@ -1529,6 +1537,21 @@ export const restAgentSecretInputSchema = z.object({
   expiresOn: z.optional(z.nullable(day)),
 });
 export type RestAgentSecretInput = z.infer<typeof restAgentSecretInputSchema>;
+
+/**
+ * What `PUT .../secrets/<name>/host` is sent (ADR-0208): the host the secret belongs to from
+ * now on, as a browser says a page's host (`github.com`, `localhost:8080`), or `null` for none,
+ * so that its next use says it.
+ */
+export const restAgentSecretHostInputSchema = z.object({
+  host: z.nullable(
+    z.string().check(
+      z.maxLength(MAX_SECRET_HOST_LENGTH),
+      z.refine((value) => isSecretHost(value)),
+    ),
+  ),
+});
+export type RestAgentSecretHostInput = z.infer<typeof restAgentSecretHostInputSchema>;
 
 /** One line of the account's record of its store (ADR-0087): what was done to which secret, by whom and through which agent; never a value. */
 export const restAgentSecretAccessSchema = z.object({

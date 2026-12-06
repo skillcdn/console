@@ -490,4 +490,106 @@ describe("an agent account's secret store (ADR-0087)", () => {
       expect(everything).not.toContain(value);
     }
   });
+
+  it("keeps the host a secret belongs to, said by the account alone, through a new value and until the secret is removed (ADR-0208)", async () => {
+    const host = (name: string) => `${own(name)}/host`;
+    await send(bearer(command), "PUT", own("site.password"), { value: "a-first-value" });
+    const readBack = async () =>
+      restAgentSecretValueSchema.parse(
+        await (await get(bearer(command), own("site.password"))).json(),
+      );
+    // None until the account says one.
+    expect((await readBack()).host).toBeNull();
+    const accesses = async () =>
+      restAgentSecretAccessesSchema
+        .parse(
+          await (await get({ cookie: alice }, `${agentPath("mira", "secret-accesses")}`)).json(),
+        )
+        .items.filter((item) => item.name === "site.password").length;
+    const before = await accesses();
+    const bound = await send(bearer(command), "PUT", host("site.password"), {
+      host: "accounts.example.com",
+    });
+    expect(bound.status).toBe(200);
+    expect(restAgentSecretSchema.parse(await bound.json())).toMatchObject({
+      name: "site.password",
+      host: "accounts.example.com",
+    });
+    // Saying it opens no value, and is no line of the record of values set, read and removed.
+    expect(await accesses()).toBe(before);
+    // It is said with the value, in the account's listing and in a supervisor's.
+    expect((await readBack()).host).toBe("accounts.example.com");
+    for (const listed of [
+      await get(bearer(command), own()),
+      await get({ cookie: alice }, theirs()),
+    ]) {
+      expect(
+        restAgentSecretsSchema
+          .parse(await listed.json())
+          .items.find((item) => item.name === "site.password")?.host,
+      ).toBe("accounts.example.com");
+    }
+    // A new value is the same secret, at the same host; a port is part of a host.
+    await send(bearer(command), "PUT", own("site.password"), { value: "a-second-value" });
+    expect((await readBack()).host).toBe("accounts.example.com");
+    expect(
+      (await send(bearer(command), "PUT", host("site.password"), { host: "localhost:8080" }))
+        .status,
+    ).toBe(200);
+    expect((await readBack()).host).toBe("localhost:8080");
+
+    // What is no host is refused, and what was sent is not said back.
+    for (const sent of [
+      { host: "https://accounts.example.com/login" },
+      { host: "Accounts.Example.com" },
+      { host: "two words" },
+      { host: "" },
+      { host: `${"a".repeat(300)}.example` },
+      { host: 5 },
+      { host: ["accounts.example.com"] },
+      {},
+      "accounts.example.com",
+    ]) {
+      const refused = await send(bearer(command), "PUT", host("site.password"), sent);
+      expect(refused.status, JSON.stringify(sent).slice(0, 40)).toBe(400);
+      const words = await refused.text();
+      expect(words).toContain("request.invalid");
+      expect(words).not.toContain("two words");
+    }
+    expect((await readBack()).host).toBe("localhost:8080");
+
+    // The account alone says it: on a session of its own, never with a token it made, and
+    // nobody above it, who has no such route; a secret that is not there has no host.
+    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "another" });
+    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const withToken = await send(bearer(token), "PUT", host("site.password"), {
+      host: "elsewhere.example",
+    });
+    expect(withToken.status).toBe(403);
+    expect(await errorOf(withToken)).toBe("secret.own_session");
+    const person = await send(fromPages(alice), "PUT", host("site.password"), {
+      host: "elsewhere.example",
+    });
+    expect(person.status).toBe(404);
+    expect(await errorOf(person)).toBe("agent.not_found");
+    expect(
+      (
+        await send(fromPages(alice), "PUT", `${theirs("site.password")}/host`, {
+          host: "elsewhere.example",
+        })
+      ).status,
+    ).toBe(404);
+    const missing = await send(bearer(command), "PUT", host("no.such"), { host: "a.example" });
+    expect(missing.status).toBe(404);
+    expect(await errorOf(missing)).toBe("secret.not_found");
+    expect((await readBack()).host).toBe("localhost:8080");
+
+    // None again by the account's word; and a secret removed and set again begins with none.
+    await send(bearer(command), "PUT", host("site.password"), { host: null });
+    expect((await readBack()).host).toBeNull();
+    await send(bearer(command), "PUT", host("site.password"), { host: "accounts.example.com" });
+    await send(bearer(command), "DELETE", own("site.password"));
+    await send(bearer(command), "PUT", own("site.password"), { value: "a-third-value" });
+    expect((await readBack()).host).toBeNull();
+  });
 });

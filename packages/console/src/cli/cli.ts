@@ -58,7 +58,19 @@ import { PLUGIN_LIST_LIMIT } from "../plugin/limits.js";
 import { checkRecords, RECORDS_DIR, RECORDS_INDEX_FILE, type RecordsFiles } from "../records.js";
 import { agentHref, decisionHref, docHref, myDecisionHref, taskHref } from "../router.js";
 import { fillRules, RULES_PATH, RULES_TITLE } from "../rules.js";
-import { HEADLESS_TOOL } from "../runner/browser.js";
+import {
+  HEADLESS_TOOL,
+  HEADLESS_WORDS,
+  headlessToolCommand,
+  toolEnvironment,
+  WINDOW_WORDS,
+} from "../runner/browser.js";
+import {
+  RELAY_WORDS,
+  RelayRefusal,
+  type RelayStore,
+  relayBrowser,
+} from "../runner/browser-relay.js";
 import {
   DEFAULT_RUNNER_CONFIG,
   parseRunnerConfig,
@@ -102,6 +114,7 @@ import {
   type RestWorkspace,
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
+import { secretHostOf } from "../secret-host.js";
 import { agentLoginOf, deskRemoteOf } from "../services.js";
 import { setupGuideOf, setupGuideText, setupSentenceOf } from "../setup-guide.js";
 import {
@@ -130,6 +143,7 @@ import {
 } from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
 import { loadWebRoot, type WebRoot, WebRootError } from "../web.js";
+import { type Clipboard, ClipboardError } from "./clipboard.js";
 import {
   type CredentialStore,
   type Credentials,
@@ -315,6 +329,14 @@ export interface CliIo {
    * it, which the tests hand the command.
    */
   readonly readSecret?: ((prompt: string) => Promise<string>) | undefined;
+  /**
+   * Standard input a line at a time, for a form that speaks a protocol on it (`runner
+   * browser`), with the way to let go of it, so that the process ends while more could come.
+   * Left out, no such form runs.
+   */
+  readonly lines?: (() => { readonly lines: AsyncIterable<string>; close(): void }) | undefined;
+  /** The system's clipboard (ADR-0207), for `secret --copy` and `--from-clipboard`; left out, or nothing, where the command knows no way to one. */
+  readonly clipboard?: Clipboard | undefined;
   /** The name of the machine, for the agent to say where it runs; nothing when unknown. */
   readonly hostname?: string | undefined;
   /** The machine's own time zone, for a moment printed before the workspace's is known. */
@@ -5688,13 +5710,132 @@ export async function keepRunning<Config>(input: {
   }
 }
 
+/** What the console refused of a secret, as the relay says it to the agent: never a value. */
+function relayWords(error: unknown, name: string): RelayRefusal {
+  if (error instanceof ApiError) {
+    return new RelayRefusal(
+      error.code === "secret.not_found"
+        ? `You keep no secret named ${name}: console secrets lists the names. Nothing was done.`
+        : `The console refused it (${error.code}: ${error.message}): nothing was done.`,
+    );
+  }
+  if (error instanceof CliExit) {
+    return new RelayRefusal(`${error.message} Nothing was done.`);
+  }
+  return new RelayRefusal("The console could not be asked: nothing was done.");
+}
+
+// The relay before an agent account's browser (ADR-0207): what the account's product starts in
+// the place of the program that drives the browser. It starts that program, passes the protocol
+// on between the two, and adds the tools that carry a secret between the account's store and a
+// page, on the command signed in as the account itself. Standard output is the protocol's: not
+// a word of the command's own is printed there.
+async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number> {
+  const { values, positionals } = parse(args, { window: { type: "boolean" } });
+  if (positionals.length > 0) {
+    throw misuse(
+      "console runner browser takes no word, and --window alone: the agent's product starts it, in the agent's desk.",
+    );
+  }
+  const host = io.runner;
+  const stdin = io.lines?.();
+  if (host === undefined || stdin === undefined) {
+    throw failed("The browser's relay cannot be started here.");
+  }
+  const started = headlessToolCommand(
+    host.platform,
+    on(values, "window") ? WINDOW_WORDS : HEADLESS_WORDS,
+  );
+  const child = host.spawn(started.command, started.args, {
+    cwd: host.cwd,
+    env: toolEnvironment(host.platform),
+  });
+  // The store is asked when a tool needs it, so that a browser is there with no sign-in too.
+  let opened: Promise<Session> | undefined;
+  const client = async (): Promise<ConsoleClient> => {
+    opened ??= open(io, values);
+    try {
+      return (await opened).client;
+    } catch (error) {
+      opened = undefined;
+      throw error;
+    }
+  };
+  const asking = async <T>(
+    name: string,
+    ask: (client: ConsoleClient) => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await ask(await client());
+    } catch (error) {
+      throw relayWords(error, name);
+    }
+  };
+  const store: RelayStore = {
+    // A console of before answers no host at all, which the relay takes for what it is.
+    read: (name) =>
+      asking(name, async (console) => {
+        const found = await console.secret(name);
+        return { value: found.value, host: found.host };
+      }),
+    look: (name) =>
+      asking(name, async (console) => {
+        const kept = (await console.secrets()).items.find((item) => item.name === name);
+        return kept === undefined ? undefined : { host: kept.host };
+      }),
+    keep: (name, value) =>
+      asking(name, async (console) => {
+        await console.setSecret(name, { value });
+      }),
+    bind: async (name, at) => {
+      try {
+        await (await client()).bindSecret(name, { host: at });
+      } catch (error) {
+        // A console of before has no such route, and answers that nothing is there.
+        throw error instanceof ApiError && error.status === 404 && error.code !== "secret.not_found"
+          ? new RelayRefusal(RELAY_WORDS.olderConsole)
+          : relayWords(error, name);
+      }
+    },
+  };
+  // A word of a hundred and fifty bits of the machine's own chance, in letters and digits.
+  const nonce = (): string =>
+    Array.from({ length: 5 }, () => Math.floor(host.random() * 2 ** 31).toString(36)).join("");
+  const never = child.exited.then((how) => how.error);
+  const code = await relayBrowser({
+    input: stdin.lines,
+    output: (line) => io.stdout(`${line}\n`),
+    child,
+    store,
+    now: io.now,
+    sleep: io.sleep,
+    nonce,
+  });
+  stdin.close();
+  if (code === 0) {
+    return EXIT.ok;
+  }
+  // The product says that its server failed, and the runner what installs the program. Nothing
+  // the program wrote is said on: it is a page's as much as the program's.
+  const error = await Promise.race([never, Promise.resolve(undefined)]);
+  io.stderr(
+    `${HEADLESS_TOOL.command} ended before the browser was let go${error === undefined ? "" : ` (${error})`}. Where it is not on the machine: ${HEADLESS_TOOL.install}. It runs on ${HEADLESS_TOOL.needs}.\n`,
+  );
+  return EXIT.failed;
+}
+
 // The runner of an agent account (ADR-0085, docs/specs/runner.md): started in the account's
 // desk, on the command signed in as the account itself. It keeps the agent's session going,
 // feeds it what the console sends and reports what it does, until it is stopped.
 const runner: Command = async (args, io) => {
+  if (args[0] === "browser") {
+    return runnerBrowser(args.slice(1), io);
+  }
   const { values, positionals } = parse(args, {});
   if (positionals.length > 0) {
-    throw misuse("console runner takes nothing: it is started in the agent's desk.");
+    throw misuse(
+      "console runner takes nothing: it is started in the agent's desk. Its one form is console runner browser, which the agent's product starts.",
+    );
   }
   const host = io.runner;
   if (host === undefined) {
@@ -5781,6 +5922,7 @@ const runner: Command = async (args, io) => {
         args: read.config.product?.args,
         version: io.version,
         platform: host.platform,
+        self: host.self,
       }),
       config: read.config,
       account: person.id,
@@ -6134,6 +6276,21 @@ const SECRET_FLAGS: OptionSpec = {
   expires: { type: "string" },
 };
 
+/** How long a secret stays on the clipboard after `secret --copy` (ADR-0207). */
+const CLIPBOARD_SECONDS = 30;
+
+/** The system's clipboard, or the sentence that says there is none here. */
+function clipboardOf(io: CliIo): Clipboard {
+  if (io.clipboard === undefined) {
+    throw failed("The command knows no way to this system's clipboard.");
+  }
+  return io.clipboard;
+}
+
+/** What the clipboard could not do, in the command's own words. */
+const clipboardWords = (error: unknown): unknown =>
+  error instanceof ClipboardError ? failed(error.message) : error;
+
 /** What ends the listing of the offers that wait: the two things the account does with one. */
 const OFFERED_NEXT =
   "Take one into your store: console secret --accept <offer id> [--as <name>] [--replace]  |  leave one: console secret --decline <offer id>";
@@ -6162,7 +6319,7 @@ const secrets: Command = async (args, io) => {
 };
 
 const SECRET_USAGE =
-  "Say which secret: console secret <name>  |  secret <name> --set [--file <path>] [--expires <day|none>]  |  secret <name> --remove";
+  "Say which secret: console secret <name>  |  secret <name> --set [--file <path>|--from-clipboard] [--expires <day|none>]  |  secret <name> --copy  |  secret <name> --host <host|none>  |  secret <name> --remove";
 const OFFER_USAGE =
   "Say which offer, by its id as console secrets --offered lists it: console secret --accept <offer id> [--as <name>] [--replace]  |  secret --decline <offer id>";
 
@@ -6215,6 +6372,9 @@ const secret: Command = async (args, io) => {
     decline: { type: "boolean" },
     as: { type: "string" },
     replace: { type: "boolean" },
+    copy: { type: "boolean" },
+    "from-clipboard": { type: "boolean" },
+    host: { type: "string" },
   });
   if (on(values, "accept") || on(values, "decline")) {
     return offeredSecret(io, values, positionals);
@@ -6222,8 +6382,64 @@ const secret: Command = async (args, io) => {
   if (text(values, "as") !== undefined || on(values, "replace")) {
     throw misuse(`--as and --replace go with --accept. ${OFFER_USAGE}`);
   }
+  const named = text(values, "host");
+  const acts = [on(values, "set"), on(values, "remove"), on(values, "copy"), named !== undefined];
+  if (acts.filter(Boolean).length > 1) {
+    throw misuse("Say one of --set, --copy, --host and --remove.");
+  }
+  if (on(values, "from-clipboard") && (!on(values, "set") || text(values, "file") !== undefined)) {
+    throw misuse(
+      "--from-clipboard goes with --set, in the place of --file: console secret <name> --set --from-clipboard",
+    );
+  }
   const name = theOne(positionals, SECRET_USAGE);
+  // The host a secret belongs to (ADR-0208) is the account's own to say: where its service
+  // moved, or before the first use, by whoever knows where it belongs.
+  const host = named === undefined || named === "none" ? null : secretHostOf(named);
+  if (host === undefined) {
+    throw misuse(
+      "--host takes a host as a page's address has it, github.com or localhost:8080, or an address of such a page, or none.",
+    );
+  }
   const session = await open(io, values);
+  if (named !== undefined) {
+    let bound: Awaited<ReturnType<ConsoleClient["bindSecret"]>>;
+    try {
+      bound = await session.client.bindSecret(name, { host });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404 && error.code !== "secret.not_found") {
+        throw failed(
+          "This console keeps no host with a secret yet: it is older than this command. An administrator updates it.",
+        );
+      }
+      throw error;
+    }
+    answer(io, session, bound, () =>
+      host === null
+        ? `The secret ${name} belongs to no host now: the next page your browser types it into, or keeps it from, is its host.`
+        : `The secret ${name} belongs to ${host} from now on: your browser types it at no other host.`,
+    );
+    return EXIT.ok;
+  }
+  if (on(values, "copy")) {
+    // Onto the system's clipboard and nowhere else: for the one browser that pastes from it.
+    const clipboard = clipboardOf(io);
+    const found = await session.client.secret(name);
+    try {
+      await clipboard.copy(found.value);
+      await clipboard.clearLater(found.value, CLIPBOARD_SECONDS);
+    } catch (error) {
+      throw clipboardWords(error);
+    }
+    answer(
+      io,
+      session,
+      { copied: name, seconds: CLIPBOARD_SECONDS },
+      () =>
+        `The secret ${name} is on the clipboard, and is taken off in ${CLIPBOARD_SECONDS} seconds: paste it into its field now.`,
+    );
+    return EXIT.ok;
+  }
   if (on(values, "remove")) {
     await session.client.removeSecret(name);
     answer(io, session, { removed: name }, () => `The secret ${name} is removed.`);
@@ -6231,13 +6447,33 @@ const secret: Command = async (args, io) => {
   }
   if (on(values, "set")) {
     const expiresOn = expiryOf(io, values);
-    const value = await secretValue(io, values, `Value of ${name} (typed unseen; Enter ends it): `);
+    let value: string;
+    if (on(values, "from-clipboard")) {
+      // What the clipboard holds, a line break at its end dropped; it is emptied once kept.
+      try {
+        value = (await clipboardOf(io).read()).replace(/\r?\n$/, "");
+      } catch (error) {
+        throw clipboardWords(error);
+      }
+      if (value.length === 0) {
+        throw failed("The clipboard holds no text: nothing was kept.");
+      }
+    } else {
+      value = await secretValue(io, values, `Value of ${name} (typed unseen; Enter ends it): `);
+    }
     const host = await gitHostFor(session.client, name);
     const kept = await session.client.setSecret(name, {
       value,
       ...(expiresOn === undefined ? {} : { expiresOn }),
     });
-    const notes = secretNotes(name, value, host);
+    const notes = [...secretNotes(name, value, host)];
+    if (on(values, "from-clipboard")) {
+      await clipboardOf(io)
+        .clear()
+        .catch(() => {
+          notes.push("The clipboard could not be emptied: copy something else over it.");
+        });
+    }
     answer(io, session, kept, () => [`Kept: ${formatSecretLine(kept)}`, ...notes].join("\n"));
     return EXIT.ok;
   }

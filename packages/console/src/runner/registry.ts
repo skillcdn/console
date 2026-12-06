@@ -49,6 +49,12 @@ export interface DriverHost {
    * its own way. Left out, a program is named as it is started everywhere but on Windows.
    */
   readonly platform?: string | undefined;
+  /**
+   * How the command the runner is was started, the runtime and the file: what a driver names
+   * its product a form of that command by, the relay before the agent's browser (ADR-0207).
+   * Left out, the product is named the browser's program itself, with no tool for a secret.
+   */
+  readonly self?: { readonly command: string; readonly args: readonly string[] } | undefined;
   /** The ids a driver writes its messages under, where a test wants to know them; random otherwise. */
   readonly uuid?: (() => string) | undefined;
   /** The durations a driver waits, for a test to shorten. */

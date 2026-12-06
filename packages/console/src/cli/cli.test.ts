@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,6 +13,7 @@ import {
   MAX_TITLE_LENGTH,
 } from "../limits.js";
 import { type CliIo, COMMAND_WORDS, EXIT, keepRunning, ownWakeMoment, runCli } from "./cli.js";
+import { type Clipboard, ClipboardError } from "./clipboard.js";
 import { type CredentialStore, type Credentials, CredentialsError } from "./credentials.js";
 import type { DirectorySettings, DirectoryStore } from "./directory.js";
 import { TASK_BRIEF_AT_MOST } from "./format.js";
@@ -4818,6 +4820,170 @@ describe("configuring, as the person", () => {
     expect(await runCli(["secret"], harness({ fetch, env: SIGNED_IN }).io)).toBe(EXIT.usage);
   });
 
+  /** A clipboard that holds a text in memory and notes what was done with it. */
+  const board = (holds = "") => {
+    const done: string[] = [];
+    let held = holds;
+    const clipboard: Clipboard = {
+      copy: async (value) => {
+        held = value;
+        done.push("copy");
+      },
+      read: async () => {
+        done.push("read");
+        return held;
+      },
+      clear: async () => {
+        held = "";
+        done.push("clear");
+      },
+      clearLater: async (value, seconds) => {
+        done.push(`later ${seconds} ${value === held ? "of what it holds" : "of something else"}`);
+      },
+    };
+    return { clipboard, done, held: () => held };
+  };
+
+  it("puts a secret on the system's clipboard and has it taken off again, and keeps what the clipboard holds, never printing either (ADR-0207)", async () => {
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const value = ["copied", "not", "printed"].join("-");
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
+      "PUT /api/v1/agents/me/secrets/site.token": { body: { ...kept, name: "site.token" } },
+    });
+    const copying = board();
+    const copied = harness({ fetch, env: SIGNED_IN, clipboard: copying.clipboard });
+    expect(await runCli(["secret", "site.password", "--copy"], copied.io)).toBe(EXIT.ok);
+    expect(copying.held()).toBe(value);
+    expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
+    expect(copied.out()).toBe(
+      "The secret site.password is on the clipboard, and is taken off in 30 seconds: paste it into its field now.\n",
+    );
+    const asJson = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
+    expect(await runCli(["secret", "site.password", "--copy", "--json"], asJson.io)).toBe(EXIT.ok);
+    expect(JSON.parse(asJson.out())).toEqual({ copied: "site.password", seconds: 30 });
+    for (const said of [copied, asJson]) {
+      expect(`${said.out()}${said.err()}`).not.toContain(value);
+    }
+
+    // What the clipboard holds is kept, the line break at its end dropped, and the clipboard emptied.
+    const pasting = board(`${value}\r\n`);
+    const pasted = harness({ fetch, env: SIGNED_IN, clipboard: pasting.clipboard });
+    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], pasted.io)).toBe(
+      EXIT.ok,
+    );
+    expect(calls.at(-1)).toMatchObject({
+      key: "PUT /api/v1/agents/me/secrets/site.token",
+      body: { value },
+    });
+    expect(pasting.done).toEqual(["read", "clear"]);
+    expect(pasting.held()).toBe("");
+    expect(pasted.out()).toBe(`Kept: site.token  (set ${WHEN})\n`);
+    expect(`${pasted.out()}${pasted.err()}`).not.toContain(value);
+
+    // An empty clipboard keeps nothing, a system with no clipboard says so, and what the
+    // system's programs could not do is said in their sentence.
+    const before = calls.length;
+    const empty = harness({ fetch, env: SIGNED_IN, clipboard: board("\n").clipboard });
+    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], empty.io)).toBe(
+      EXIT.failed,
+    );
+    expect(empty.err()).toContain("The clipboard holds no text");
+    const none = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], none.io)).toBe(
+      EXIT.failed,
+    );
+    expect(none.err()).toContain("knows no way to this system's clipboard");
+    expect(calls.length).toBe(before);
+    const broken = harness({
+      fetch,
+      env: SIGNED_IN,
+      clipboard: {
+        ...board().clipboard,
+        copy: async () => {
+          throw new ClipboardError("No program for the clipboard is on this machine.");
+        },
+      },
+    });
+    expect(await runCli(["secret", "site.password", "--copy"], broken.io)).toBe(EXIT.failed);
+    expect(broken.err()).toBe("No program for the clipboard is on this machine.\n");
+    expect(broken.err()).not.toContain(value);
+
+    // One thing at a time, and the clipboard only with --set.
+    for (const words of [
+      ["secret", "site.password", "--copy", "--set"],
+      ["secret", "site.password", "--copy", "--remove"],
+      ["secret", "site.password", "--copy", "--host", "a.example"],
+      ["secret", "site.password", "--from-clipboard"],
+      ["secret", "site.password", "--set", "--from-clipboard", "--file", "x"],
+    ]) {
+      const refused = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
+      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+    }
+    expect(calls.length).toBe(before + 1);
+  });
+
+  it("says the host a secret belongs to, and lists each secret with its host (ADR-0208)", async () => {
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets": {
+        body: {
+          items: [
+            { ...kept, host: "accounts.example.com" },
+            { ...kept, name: "other" },
+          ],
+        },
+      },
+      "PUT /api/v1/agents/me/secrets/site.password/host": [
+        { body: { ...kept, host: "accounts.example.com" } },
+        { body: { ...kept, host: "localhost:8080" } },
+        { body: { ...kept, host: null } },
+      ],
+    });
+    const listed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["secrets"], listed.io)).toBe(EXIT.ok);
+    expect(listed.out()).toBe(
+      `site.password  (set ${WHEN}, belongs to accounts.example.com)\nother  (set ${WHEN})\n`,
+    );
+    const said = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(["secret", "site.password", "--host", "Accounts.Example.com"], said.io),
+    ).toBe(EXIT.ok);
+    expect(calls.at(-1)).toMatchObject({
+      key: "PUT /api/v1/agents/me/secrets/site.password/host",
+      body: { host: "accounts.example.com" },
+    });
+    expect(said.out()).toBe(
+      "The secret site.password belongs to accounts.example.com from now on: your browser types it at no other host.\n",
+    );
+    // A whole address is taken for its host, and none takes the host away.
+    await runCli(
+      ["secret", "site.password", "--host", "http://localhost:8080/sign-in?next=/"],
+      harness({ fetch, env: SIGNED_IN }).io,
+    );
+    expect(calls.at(-1)?.body).toEqual({ host: "localhost:8080" });
+    const cleared = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["secret", "site.password", "--host", "none"], cleared.io)).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({ host: null });
+    expect(cleared.out()).toContain("belongs to no host now");
+    // What is no host is said so, and nothing is sent.
+    const before = calls.length;
+    for (const none of ["two words", "", "https://", "a/b", `${"a".repeat(300)}.example`]) {
+      const refused = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(["secret", "site.password", "--host", none], refused.io), none).toBe(
+        EXIT.usage,
+      );
+      expect(refused.err()).toContain("--host takes a host as a page's address has it");
+    }
+    expect(calls.length).toBe(before);
+    // A console of before has no such route: said as what it is.
+    const older = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["secret", "elsewhere", "--host", "a.example"], older.io)).toBe(
+      EXIT.failed,
+    );
+    expect(older.err()).toContain("keeps no host with a secret yet");
+  });
+
   it("tells an agent account that asks for its own secrets as a supervisor would which command is its own", async () => {
     const refusal = {
       status: 403,
@@ -7903,6 +8069,299 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(nowhere.err()).toContain("cannot be started here");
     const worded = harness({ fetch, env: SIGNED_IN, runner: host() });
     expect(await runCli(["runner", "now"], worded.io)).toBe(EXIT.usage);
+  });
+
+  /** Lines a test pushes and one reader reads, until they are closed. */
+  const feed = () => {
+    const held: string[] = [];
+    let closed = false;
+    let wake: (() => void) | undefined;
+    const turn = (): void => {
+      wake?.();
+      wake = undefined;
+    };
+    return {
+      push(line: string) {
+        held.push(line);
+        turn();
+      },
+      close() {
+        closed = true;
+        turn();
+      },
+      lines: (async function* () {
+        for (;;) {
+          const next = held.shift();
+          if (next !== undefined) {
+            yield next;
+          } else if (closed) {
+            return;
+          } else {
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+          }
+        }
+      })(),
+    };
+  };
+
+  /**
+   * The program that drives a browser, played: it lists its tools, runs a script in a page of
+   * one host, fills a field, and shows what the field holds to whoever takes a snapshot.
+   */
+  const browser = (pageHost: string, ends?: { code: number; error?: string }) => {
+    const said = feed();
+    const sent: string[] = [];
+    const started: { command: string; args: readonly string[]; cwd: string; env: object }[] = [];
+    let field = "";
+    let exit: (how: { code: number | null; signal: string | null; error?: string }) => void = () =>
+      undefined;
+    const exited = new Promise<{ code: number | null; signal: string | null; error?: string }>(
+      (resolve) => {
+        exit = resolve;
+      },
+    );
+    const words = (text: string) => ({ content: [{ type: "text", text }] });
+    const spawn: RunnerHost["spawn"] = (command, args, options) => {
+      started.push({ command, args, cwd: options.cwd, env: options.env });
+      if (ends !== undefined) {
+        said.close();
+        exit({ code: ends.code, signal: null, ...(ends.error ? { error: ends.error } : {}) });
+      }
+      return {
+        write: async (line) => {
+          sent.push(line);
+          const message = JSON.parse(line) as {
+            id?: unknown;
+            method?: string;
+            params?: { name?: string; arguments?: Record<string, unknown> };
+          };
+          if (message.id === undefined) {
+            return;
+          }
+          const say = (result: unknown): void =>
+            said.push(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+          const tool = message.params?.name;
+          const given = message.params?.arguments ?? {};
+          if (message.method === "tools/list") {
+            say({
+              tools: ["fill", "evaluate_script", "take_snapshot"].map((name) => ({
+                name,
+                inputSchema: { type: "object", properties: {} },
+              })),
+            });
+          } else if (message.method !== "tools/call") {
+            say({ heard: message.method });
+          } else if (tool === "evaluate_script") {
+            const made: unknown = runInNewContext(`(${String(given.function)})`, {
+              location: { host: pageHost },
+            });
+            const answered = typeof made === "function" ? JSON.stringify(made({})) : "null";
+            say(words(`Script ran on page and returned:\n\`\`\`json\n${answered}\n\`\`\``));
+          } else if (tool === "fill") {
+            field = String(given.value);
+            say(words("Successfully filled out the element"));
+          } else {
+            say(words(`uid=1_2 textbox "Token" value="${field}"`));
+          }
+        },
+        end: () => {
+          said.close();
+          exit({ code: 0, signal: null });
+        },
+        lines: said.lines,
+        errors: () => "",
+        kill: () => undefined,
+        exited,
+      };
+    };
+    return { spawn, sent, started, field: () => field };
+  };
+
+  /** The relay run through the command, on what a product would write to it; what it printed, a line a message. */
+  const relayed = async (
+    over: Partial<CliIo> & { readonly fetch: CliIo["fetch"] },
+    program: ReturnType<typeof browser>,
+    asked: readonly unknown[],
+    words: readonly string[] = [],
+  ) => {
+    const product = feed();
+    let closed = false;
+    for (const message of asked) {
+      product.push(JSON.stringify(message));
+    }
+    product.close();
+    const run = harness({
+      env: SIGNED_IN,
+      runner: host({ spawn: program.spawn, platform: "linux" }),
+      lines: () => ({
+        lines: product.lines,
+        close: () => {
+          closed = true;
+        },
+      }),
+      // What the relay waits on after the product went is a moment here, and a real one.
+      sleep: () => new Promise((resolve) => setTimeout(resolve, 20)),
+      ...over,
+    });
+    const exit = await runCli(["runner", "browser", ...words], run.io);
+    const answers = run
+      .out()
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            id?: unknown;
+            result?: {
+              content?: { text: string }[];
+              isError?: boolean;
+              tools?: { name: string }[];
+            };
+          },
+      );
+    const answer = (id: number) => answers.find((message) => message.id === id)?.result;
+    return { exit, run, answer, closed: () => closed };
+  };
+  const call = (id: number, name: string, given: object) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name, arguments: given },
+  });
+
+  it("stands before the browser's program for the agent's product, and types a secret of the account's store into a field with the value in nothing it prints (ADR-0207)", async () => {
+    const value = ["typed", "never", "printed", "9"].join("-");
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value, host: null } },
+      "PUT /api/v1/agents/me/secrets/site.password/host": {
+        body: { ...kept, host: "accounts.example.com" },
+      },
+    });
+    const program = browser("accounts.example.com");
+    const done = await relayed({ fetch }, program, [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      call(3, "fill_secret", { uid: "1_2", name: "site.password" }),
+      call(4, "take_snapshot", {}),
+    ]);
+    expect(done.exit).toBe(EXIT.ok);
+    expect(done.closed()).toBe(true);
+    // The program is the one the runner names, started in the desk with a place for its browser.
+    expect(program.started).toHaveLength(1);
+    expect(program.started[0]).toMatchObject({ cwd: "/home/mira/desk" });
+    expect(program.started[0]?.args.join(" ")).toContain("--headless");
+    expect(done.answer(1)).toEqual({ heard: "initialize" });
+    expect(done.answer(2)?.tools?.map((tool) => tool.name)).toEqual([
+      "fill",
+      "evaluate_script",
+      "take_snapshot",
+      "fill_secret",
+      "keep_secret",
+    ]);
+    expect(done.answer(3)).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "The secret site.password was typed into the field, at accounts.example.com. It belongs to accounts.example.com from now on, and is typed at no other host.",
+        },
+      ],
+    });
+    // The field holds it, the console was told its host first, and what the page shows of it
+    // afterwards reaches the product by its name alone.
+    expect(program.field()).toBe(value);
+    expect(calls.map((made) => made.key)).toEqual([
+      "GET /api/v1/agents/me/secrets/site.password",
+      "PUT /api/v1/agents/me/secrets/site.password/host",
+    ]);
+    expect(calls.at(-1)?.body).toEqual({ host: "accounts.example.com" });
+    expect(done.answer(4)?.content?.[0]?.text).toBe(
+      'uid=1_2 textbox "Token" value="[secret site.password]"',
+    );
+    expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
+    expect(done.run.err()).toBe("");
+
+    // With a window, the program is started with one.
+    const windowed = browser("accounts.example.com");
+    const shown = await relayed({ fetch }, windowed, [], ["--window"]);
+    expect(shown.exit).toBe(EXIT.ok);
+    expect(windowed.started[0]?.args.join(" ")).not.toContain("--headless");
+    const worded = await relayed({ fetch }, browser("accounts.example.com"), [], ["now"]);
+    expect(worded.exit).toBe(EXIT.usage);
+    expect(worded.run.out()).toBe("");
+  });
+
+  it("types a secret at no other host than its own, and says what the console says where it cannot be asked (ADR-0208)", async () => {
+    const value = ["held", "to", "its", "host", "4"].join("-");
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/site.password": {
+        body: { ...kept, value, host: "accounts.example.com" },
+      },
+      // A console of before answers a secret with no host at all.
+      "GET /api/v1/agents/me/secrets/older": { body: { ...kept, name: "older", value } },
+      "GET /api/v1/agents/me/secrets/missing": {
+        status: 404,
+        body: { error: { code: "secret.not_found", message: "No such secret." } },
+      },
+    });
+    const elsewhere = browser("accounts.example.com.sign-in.example");
+    const refused = await relayed({ fetch }, elsewhere, [
+      call(1, "fill_secret", { uid: "1_2", name: "site.password" }),
+      call(2, "fill_secret", { uid: "1_2", name: "older" }),
+      call(3, "fill_secret", { uid: "1_2", name: "missing" }),
+      call(4, "take_snapshot", {}),
+    ]);
+    expect(refused.exit).toBe(EXIT.ok);
+    expect(refused.answer(1)).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "Nothing was typed: the secret site.password belongs to accounts.example.com, and this field is in a page of accounts.example.com.sign-in.example. A page that asks for it at another host is not its service's. Only where the service itself moved its sign-in there, say so yourself, console secret site.password --host accounts.example.com.sign-in.example, and fill again.",
+        },
+      ],
+      isError: true,
+    });
+    expect(refused.answer(2)?.isError).toBe(true);
+    expect(refused.answer(2)?.content?.[0]?.text).toContain("keeps no host with a secret yet");
+    expect(refused.answer(3)?.content?.[0]?.text).toBe(
+      "You keep no secret named missing: console secrets lists the names. Nothing was done.",
+    );
+    // Nothing was typed, the program was handed no value, and no host was said to the console.
+    expect(elsewhere.field()).toBe("");
+    expect(elsewhere.sent.join("\n")).not.toContain(value);
+    expect(calls.some((made) => made.key.startsWith("PUT"))).toBe(false);
+    expect(`${refused.run.out()}${refused.run.err()}`).not.toContain(value);
+
+    // With no sign-in the browser is there all the same, and the tool says what the command says.
+    const unsigned = browser("accounts.example.com");
+    const alone = await relayed({ fetch, env: {} }, unsigned, [
+      call(1, "take_snapshot", {}),
+      call(2, "fill_secret", { uid: "1_2", name: "site.password" }),
+    ]);
+    expect(alone.exit).toBe(EXIT.ok);
+    expect(alone.answer(1)?.content?.[0]?.text).toContain("uid=1_2");
+    expect(alone.answer(2)?.isError).toBe(true);
+    expect(alone.answer(2)?.content?.[0]?.text).toContain("Nothing was done.");
+    expect(unsigned.field()).toBe("");
+  });
+
+  it("says what installs the browser's program where it is not there to start, on standard error alone", async () => {
+    const { fetch } = fakeConsole({});
+    const missing = browser("accounts.example.com", { code: 1, error: "spawn ENOENT" });
+    const failed = await relayed({ fetch }, missing, [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+    ]);
+    expect(failed.exit).toBe(EXIT.failed);
+    expect(failed.run.out()).toBe("");
+    expect(failed.run.err()).toContain("chrome-devtools-mcp ended before the browser was let go");
+    expect(failed.run.err()).toContain("npm install -g chrome-devtools-mcp");
+    // Where the command has no machine or no input to read, it says so and starts nothing.
+    const nowhere = harness({ fetch, env: SIGNED_IN, runner: host() });
+    expect(await runCli(["runner", "browser"], nowhere.io)).toBe(EXIT.failed);
+    expect(nowhere.err()).toContain("cannot be started here");
   });
 
   it("uses nothing of a runner.json that does not read, and names no module it does not have", async () => {

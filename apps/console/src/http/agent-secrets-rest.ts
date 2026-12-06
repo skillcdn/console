@@ -24,6 +24,7 @@ import {
   type RestAgentSecretOffers,
   type RestAgentSecrets,
   type RestAgentSecretValue,
+  restAgentSecretHostInputSchema,
   restAgentSecretInputSchema,
   restAgentSecretOfferInputSchema,
   restAgentSecretOfferTakeInputSchema,
@@ -47,6 +48,7 @@ import {
   takeSecretOffer,
 } from "../db/queries/agent-secret-offers.js";
 import {
+  bindSecret,
   listSecretAccesses,
   listSecrets,
   readSecret,
@@ -86,6 +88,7 @@ const restSecret = (secret: SecretRecord): RestAgentSecret => ({
   setAt: secret.setAt.toISOString(),
   seeded: secret.seeded,
   expiresOn: secret.expiresOn ?? null,
+  host: secret.host ?? null,
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -601,6 +604,47 @@ export function registerAgentSecretsRest(
       logger.info(
         { person: found.caller.person.id, secret: name, requestId: c.get("requestId") },
         "a secret was set by its account",
+      );
+      return c.json(restSecret(secret));
+    } catch (error) {
+      return failure(c, error);
+    }
+  });
+
+  // The host a secret belongs to (ADR-0208), said by the account itself: by its browser's
+  // first use of the secret, or by its command where the service moved. `null` for none.
+  app.put(`${OWN}/:name/host`, tooLarge, async (c) => {
+    const found = await owning(c, true);
+    if (found instanceof Response) {
+      return found;
+    }
+    const name = nameOf(c);
+    if (name === undefined) {
+      return noSuchSecret(c);
+    }
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return invalid(c, "The request body is not readable JSON.");
+    }
+    const parsed = restAgentSecretHostInputSchema.safeParse(json);
+    if (!parsed.success) {
+      return invalid(
+        c,
+        "host: a host as a browser says a page's, its name with the port where the address names one (github.com, localhost:8080), or null.",
+      );
+    }
+    try {
+      const secret = await bindSecret(database, {
+        accountId: found.caller.person.id,
+        name,
+        host: parsed.data.host,
+      });
+      // The name, as for every other act on the store: what the account sent stays out of the log.
+      logger.info(
+        { person: found.caller.person.id, secret: name, requestId: c.get("requestId") },
+        "a secret's host was said by its account",
       );
       return c.json(restSecret(secret));
     } catch (error) {

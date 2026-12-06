@@ -53,6 +53,7 @@ import {
   MAX_RULES_LENGTH,
   MAX_RUNS_PER_TASK,
   MAX_SEARCH_LENGTH,
+  MAX_SECRET_HOST_LENGTH,
   MAX_SECRET_OFFER_NOTE_LENGTH,
   MAX_SECRET_OFFERS_BY_ONE,
   MAX_SECRET_OFFERS_WAITING,
@@ -242,6 +243,51 @@ const AGENT_SECRETS: PageHelp = {
     "secret.too_many: the account keeps as many secrets as one may; secret.too_large: a value is at most 8 KiB",
     "secret.too_many_offers: as many offers wait for the account, or of yours for it, as may; one is taken, left or runs out first",
     "secret.offer_own: an account sets a secret of its own itself, console secret <name> --set",
+  ],
+};
+
+const SECRET_CLIPBOARD: PageHelp = {
+  usage: "secret <name> --copy  |  secret <name> --set --from-clipboard [--expires <day|none>]",
+  synopsis: "A secret by the system's clipboard, for the browser that pastes from it.",
+  about: [
+    "For an agent account whose browser is chrome, the product's own browser tool, which no relay stands before (ADR-0207). In headless and window a secret goes into a field and comes from a page by the browser's own tools, fill_secret and keep_secret, and never by the clipboard.",
+    "--copy puts the value on the system's clipboard and prints nothing of it: paste it into its field with the key, through the browser's tool. It is marked to stay out of a clipboard history where the system has such a mark, the history and the cloud clipboard of Windows and the clipboard managers of a Mac, and is taken off after 30 seconds where the clipboard still holds it.\n--set --from-clipboard keeps what the clipboard holds, a line break at its end dropped, and empties the clipboard: for a token a page shows, selected and copied there with the key.",
+    "Through PowerShell on Windows, osascript and pbcopy on a Mac, and wl-clipboard, xclip or xsel on Linux, which has no such mark. Seen run on Windows on 2026-12-06; not on a Mac, nor on Linux.",
+  ].join("\n\n"),
+  refusals: [
+    "no program for the clipboard: on Linux, install wl-clipboard, xclip or xsel; a session with no desktop, a runner in no login among them, has no clipboard, and Windows opens it to nobody while the screen is locked",
+    "the clipboard holds no text: nothing is kept",
+    "secret.not_found: you keep no secret of that name",
+  ],
+};
+
+const SECRET_HOST: PageHelp = {
+  usage: "secret <name> --host <host|none>",
+  synopsis: "Says the host a secret belongs to, the one your browser types it at.",
+  about: [
+    "A secret belongs to one host (ADR-0208): the host of the page your browser first typed it into, or kept it from, with the port where the address names one. From then on fill_secret types it into a field of that host's pages, a frame's own host where the field is in a frame, and refuses any other with a sentence that names both; console secrets says where each belongs. A page that asks for a secret at another host is not its service's: read the address before anything else.",
+    "--host says another host yourself, where the service moved its sign-in, or before the first use where you know where it belongs: a host as a page's address has it (github.com, localhost:8080), or a whole address, whose host is taken. --host none takes the host away, and the next use says it again. A new value under the name keeps its host; a secret removed and set again has none.",
+  ].join("\n\n"),
+  limits: [
+    `host: a name, or an address in numbers, with its port where the page's address has one, up to ${MAX_SECRET_HOST_LENGTH} characters`,
+  ],
+  refusals: [
+    "secret.not_found: you keep no secret of that name",
+    "secret.own_session: the host is said by the account itself, signed in, not with a token it made for an agent",
+    "a console older than the command keeps no host yet: the command says so, and ends with 1",
+  ],
+};
+
+const RUNNER_BROWSER: PageHelp = {
+  usage: "runner browser [--window]",
+  synopsis: "The relay before the agent's browser, which the agent's product starts.",
+  about: [
+    "Started by the agent's product and never by hand: the claude driver names it to the product as the server chrome-devtools where runner.json says headless or window (ADR-0207). It starts the program that drives the browser, chrome-devtools-mcp, with no window or with one (--window), and speaks the Model Context Protocol on its standard input and output: every message is passed on as it came, and two tools are added to the program's own.",
+    "fill_secret { uid, name, code? } types a secret of the account's store into the field uid; with code, the one-time code of the moment of an authenticator key.\nkeep_secret { name, uid | selector } keeps what an element shows in the store, under the name.",
+    "The value goes between the store and the page through this process and is in no answer; whatever the program answers afterwards has it taken out, in the ways a page, an address and a request's body write it. A secret is typed only at the host it belongs to (console help secret host), and a page is asked whether it is that host in a way no page answers for another. The store is read on the command signed in as the account (console login --self), when a tool needs it: a browser is there without it.",
+  ].join("\n\n"),
+  refusals: [
+    "the program is not on the machine, or ended: the product says that its server failed, and the session has no browser; npm install -g chrome-devtools-mcp@latest",
   ],
 };
 
@@ -728,7 +774,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "secret <name>  |  secret <name> --set [--file <path>] [--expires <day|none>]  |  secret <name> --remove",
     synopsis: "One secret of your own: its value, or one set unseen, or removed.",
     about:
-      "One secret of your own store (ADR-0087), for an agent account signed in as itself. Alone, it prints the value and nothing else, for whatever reads it next, and the reading is noted on the account's record, which its supervisors read: the name, never the value. --set keeps a value under the name, a new one or over the one there was: typed unseen at the terminal, or all of standard input when piped, or the text of --file; never an argument, which a shell would keep and a process list show; never in a file of the desk, a message or a report. --expires says the day the value ends on (2027-11-10, +90), for one that is known to end, or none. --remove takes it away. What leaked is rotated where it came from, and set again.",
+      "One secret of your own store (ADR-0087), for an agent account signed in as itself. Alone, it prints the value and nothing else, for whatever reads it next, and the reading is noted on the account's record, which its supervisors read: the name, never the value. --set keeps a value under the name, a new one or over the one there was: typed unseen at the terminal, or all of standard input when piped, or the text of --file; never an argument, which a shell would keep and a process list show; never in a file of the desk, a message or a report. --expires says the day the value ends on (2027-11-10, +90), for one that is known to end, or none. --remove takes it away. What leaked is rotated where it came from, and set again. Into a page's field and from a page, a secret goes by your browser's tools fill_secret and keep_secret, and passes neither this command nor you.",
     limits: [
       `name: lowercase letters, digits, dots, hyphens and underscores, a letter or a digit first and last, up to ${MAX_AGENT_SECRET_NAME_LENGTH} characters (git.token)`,
       `value: up to ${MAX_AGENT_SECRET_BYTES} bytes; up to ${MAX_AGENT_SECRETS} secrets an account`,
@@ -741,7 +787,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "secret.too_large: a value is at most 8 KiB",
       "secret.unreadable: the deployment's key no longer opens the value; set it again",
     ],
-    forms: { accept: OFFERED_SECRET, decline: OFFERED_SECRET },
+    forms: {
+      accept: OFFERED_SECRET,
+      decline: OFFERED_SECRET,
+      copy: SECRET_CLIPBOARD,
+      host: SECRET_HOST,
+    },
   },
   teams: {
     usage: "teams",
@@ -1374,11 +1425,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: "runner",
     synopsis: "For an agent account's machine: keeps its agent's session going, in its desk.",
     about:
-      "For an agent account's machine: the runner of the account the command is signed in as (console login --self), started in its desk. It starts the agent's product there, hands it what the console sends, a supervisor's tell or a wake, as messages under a header only the session knows, reports what the product does as the session's transcript, and says every thirty seconds that it is there. It restarts nothing by itself: an agent that cannot go on waits, and its supervisor's next word is tried. runner.json in the desk names the product's driver, claude, codex or acp, the wake sources beside the console's own, the secrets a session is handed, and, as browser, the agent's browser: headless, a Chrome with no window that a program the product is started with drives, which is what a file that names none means; chrome, the product's own browser tool in a Chrome with a window; or none. A runner.json that changed is taken by itself (ADR-0144): the runner ends between two turns and begins again with it, in the same process and with the same conversation; one that does not read changes nothing, and the agent is told what is wrong with it. While it runs, the machine is kept from sleeping when idle, through the system's own helper and with no setting of the machine changed. Stop it with Ctrl+C; where the service that keeps it running names its own process (CONSOLE_RUNNER_KEEPER), it stops when that process is gone.",
+      "For an agent account's machine: the runner of the account the command is signed in as (console login --self), started in its desk. It starts the agent's product there, hands it what the console sends, a supervisor's tell or a wake, as messages under a header only the session knows, reports what the product does as the session's transcript, and says every thirty seconds that it is there. It restarts nothing by itself: an agent that cannot go on waits, and its supervisor's next word is tried. runner.json in the desk names the product's driver, claude, codex or acp, the wake sources beside the console's own, the secrets a session is handed, and, as browser, the agent's browser: headless, a Chrome with no window that a program the product is started with drives, which is what a file that names none means; window, the same with its window; chrome, the product's own browser tool in a Chrome with a window; or none. A runner.json that changed is taken by itself (ADR-0144): the runner ends between two turns and begins again with it, in the same process and with the same conversation; one that does not read changes nothing, and the agent is told what is wrong with it. While it runs, the machine is kept from sleeping when idle, through the system's own helper and with no setting of the machine changed. Stop it with Ctrl+C; where the service that keeps it running names its own process (CONSOLE_RUNNER_KEEPER), it stops when that process is gone.",
     refusals: [
       "a runner is an agent account's own: sign the command in as the account, console login --self",
       "runner.json does not read: nothing of it is used",
     ],
+    forms: { browser: RUNNER_BROWSER },
   },
 };
 

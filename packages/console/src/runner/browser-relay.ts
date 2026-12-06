@@ -1,0 +1,707 @@
+import { MAX_AGENT_SECRET_BYTES } from "../limits.js";
+import { isSecretName } from "../schemas.js";
+import { secretHostOf } from "../secret-host.js";
+import { oneTimeCode, oneTimeKeyOf } from "./one-time-code.js";
+import { formsOf } from "./redact.js";
+import type { Child } from "./types.js";
+
+// The relay before an agent account's browser (ADR-0207): the product starts this in place of
+// the program that drives the browser, and this starts that program, passes every message of
+// the protocol on as it came, and adds two tools of its own. `fill_secret` types a secret of
+// the account's store into a field, and `keep_secret` keeps what an element shows in the store:
+// the value goes between the store and the browser through this process, and is in no answer
+// the product reads. What the program answers afterwards has every value that went through
+// here taken out before it goes on. A secret is typed at the host it belongs to and at no
+// other (ADR-0208), and which host a field is at is asked of the page in a way a page cannot
+// answer for another host.
+//
+// Everything read here is somebody else's: what the product sends is an agent's, and what the
+// program answers is a page's. A line that is no message is passed over, nothing of one is run,
+// and what is said back to the agent is the relay's own sentences.
+
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The account's store as the relay needs it; a refusal is a `RelayRefusal`, whose words hold no value. */
+export interface RelayStore {
+  /**
+   * A secret with its value. `host` is where it belongs: `null` where nowhere yet, and
+   * `undefined` where the console keeps no host, being one of before.
+   */
+  read(name: string): Promise<{ readonly value: string; readonly host: string | null | undefined }>;
+  /** What the account keeps under a name, without its value; nothing where it keeps none. */
+  look(name: string): Promise<{ readonly host: string | null | undefined } | undefined>;
+  keep(name: string, value: string): Promise<void>;
+  bind(name: string, host: string): Promise<void>;
+}
+
+/** Why a tool of the relay's did nothing, in a sentence for the agent. It never holds a value. */
+export class RelayRefusal extends Error {}
+
+/** The two tools, as a product lists them beside the program's own. */
+export const SECRET_TOOLS = [
+  {
+    name: "fill_secret",
+    description:
+      "Types a secret of your console store into a field of the page, without the value passing you (console secrets lists the names). A secret belongs to the host it was first used at, and is typed at no other.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        uid: {
+          type: "string",
+          description: "The field, by its uid in the page content snapshot",
+        },
+        name: { type: "string", description: "The secret's name in your store" },
+        code: {
+          type: "boolean",
+          description:
+            "true where the secret is an authenticator key: its one-time code of the moment is typed, never the key",
+        },
+      },
+      required: ["uid", "name"],
+    },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: "keep_secret",
+    description:
+      "Keeps what an element of the page shows, a token or a key, in your console store under a name, without the value passing you. While the value stands on the page take no snapshot and no screenshot: name its element by a uid you had before, or by a CSS selector.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "The name to keep it under in your store" },
+        uid: {
+          type: "string",
+          description: "The element, by its uid in the page content snapshot",
+        },
+        selector: {
+          type: "string",
+          description: "Or the element by a CSS selector, in the selected page's own document",
+        },
+      },
+      required: ["name"],
+    },
+    annotations: { readOnlyHint: false },
+  },
+] as const;
+
+const SECRET_TOOL_NAMES: readonly string[] = SECRET_TOOLS.map((tool) => tool.name);
+
+/** A value shorter than this is typed by no tool: it could not be told from a page's own words. */
+export const MIN_RELAYED_LENGTH = 6;
+/** A code with less than this left is not typed: the next one is waited for, since a turn takes a while. */
+const CODE_LEAST_LEFT_MS = 8_000;
+/** How long the program has to answer a call of the relay's own. */
+const DEFAULT_CALL_MS = 120_000;
+/** How long the program has to end by itself once the product closed its side. */
+const DEFAULT_END_MS = 5_000;
+/** How long its output has to close after it. */
+const DEFAULT_CLOSE_MS = 2_000;
+/** The longest line that is read from either side. */
+const MAX_LINE_LENGTH = 64 * 1024 * 1024;
+/** How deep a message may nest before it is not passed on. */
+const MAX_DEPTH = 256;
+/** How much of what the program said is said on in a refusal: its first line. */
+const MAX_SAID_LENGTH = 300;
+
+/** What stands in an answer where a value was. */
+const markOf = (name: string): string => `[secret ${name}]`;
+
+/** A value as a page's source spells it. */
+const sourceSpelled = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+/**
+ * The ways a value is written in what a page, an address or a request's body carries: the forms
+ * the runner takes out of a transcript (ADR-0086), which are one list, of the value as it is,
+ * without the space around it, and as a page's source spells it; and of each line of a value of
+ * several lines, as the runner looks for a key.
+ */
+function writingsOf(value: string): string[] {
+  const whole = value.trim();
+  const lines = whole
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length >= 16 && !/^-{3,}.*-{3,}$/.test(line));
+  const written = new Set<string>();
+  for (const one of [value, whole, ...(lines.length > 1 ? lines : [])]) {
+    for (const spelled of [one, sourceSpelled(one)]) {
+      for (const form of formsOf(spelled)) {
+        written.add(form);
+      }
+    }
+  }
+  return [...written];
+}
+
+/**
+ * What takes the values that went through the relay out of what the program answers: each in
+ * the ways it may be written, the longest first, so that no part of one is left standing.
+ */
+export function createScrubber(): {
+  add(value: string, name: string): void;
+  holds(): boolean;
+  text(text: string): string;
+  /** A message with every text of it scrubbed; a picture's or a file's own bytes are left as they are. */
+  message(value: unknown): unknown;
+} {
+  let marks: { readonly find: string; readonly put: string }[] = [];
+  const text = (given: string): string => {
+    let out = given;
+    for (const mark of marks) {
+      if (out.includes(mark.find)) {
+        out = out.split(mark.find).join(mark.put);
+      }
+    }
+    return out;
+  };
+  const deep = (value: unknown, depth: number): unknown => {
+    if (typeof value === "string") {
+      return text(value);
+    }
+    if (depth > MAX_DEPTH) {
+      throw new RangeError("the message nests too deep");
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => deep(item, depth + 1));
+    }
+    if (isObject(value)) {
+      // Bytes in base64 are no text: a short value would be found in them by chance.
+      const bytes =
+        typeof value.mimeType === "string" || value.type === "image" || value.type === "audio";
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [
+          text(key),
+          bytes && (key === "data" || key === "blob") && typeof item === "string"
+            ? item
+            : deep(item, depth + 1),
+        ]),
+      );
+    }
+    return value;
+  };
+  return {
+    add(value, name) {
+      const known = new Set(marks.map((mark) => mark.find));
+      for (const find of writingsOf(value)) {
+        if (!known.has(find)) {
+          marks.push({ find, put: markOf(name) });
+        }
+      }
+      marks = marks.sort((a, b) => b.find.length - a.find.length);
+    },
+    holds: () => marks.length > 0,
+    text,
+    message: (value) => deep(value, 0),
+  };
+}
+
+/** The refusals, each a sentence that says what to do next. */
+export const RELAY_WORDS = {
+  arguments: (tool: string): string =>
+    tool === "fill_secret"
+      ? "fill_secret takes the field's uid, as the page content snapshot gives it, and the secret's name: lowercase letters, digits, dots, hyphens and underscores. Nothing was typed."
+      : "keep_secret takes the name to keep under, lowercase letters, digits, dots, hyphens and underscores, and the element by its uid or by a CSS selector, one of the two. Nothing was kept.",
+  noTools: (missing: string): string =>
+    `The browser's program offers no ${missing} tool here, which this tool works through: nothing was done. Say so to your manager.`,
+  notFound: (what: string, said: string): string =>
+    `The browser did not find ${what}${said.length === 0 ? "" : ` (${said})`}. Take a snapshot and name the element as it gives it; nothing was done.`,
+  noHost:
+    "The element is in a page with no host, a file or an empty page, where no secret belongs: nothing was done.",
+  notAnswered: (host: string): string =>
+    `The page did not answer as ${host} when it was asked whether it is: nothing was done. Take a snapshot and try once more; a page that still does not answer is not to be trusted with a secret.`,
+  elsewhere: (name: string, belongs: string, here: string): string =>
+    `Nothing was typed: the secret ${name} belongs to ${belongs}, and this field is in a page of ${here}. A page that asks for it at another host is not its service's. Only where the service itself moved its sign-in there, say so yourself, console secret ${name} --host ${here}, and fill again.`,
+  keptElsewhere: (name: string, belongs: string, here: string): string =>
+    `Nothing was kept: you keep a secret ${name} that belongs to ${belongs}, and this page is ${here}. Keep this value under another name; only where the service itself moved there, say so yourself first, console secret ${name} --host ${here}.`,
+  olderConsole:
+    "This console keeps no host with a secret yet: it is older than this command, and a secret goes through the browser's tools once the console is updated. Say so to your manager; nothing was done.",
+  tooShort: (name: string): string =>
+    `The value of ${name} is shorter than ${MIN_RELAYED_LENGTH} characters: it could not be kept out of what the browser answers afterwards, so it goes through no tool. Nothing was done.`,
+  noKey: (name: string): string =>
+    `The secret ${name} does not read as an authenticator key: base32 letters and digits, or an otpauth://totp/ address. Nothing was typed.`,
+  notTyped: (said: string): string =>
+    `The browser did not take the text${said.length === 0 ? "" : ` (${said})`}: nothing more was done. Take a snapshot and see what the field is.`,
+  noElement: (selector: boolean): string =>
+    selector
+      ? "No element of the selected page's own document matches the selector: nothing was kept. An element in a frame is named by its uid."
+      : "The element could not be read: nothing was kept.",
+  empty: "The element shows nothing: nothing was kept.",
+  tooLong: `The element shows more than a secret holds, ${MAX_AGENT_SECRET_BYTES} bytes: nothing was kept. Name the element that holds the value alone.`,
+  ended: "The browser's program ended before it answered: nothing more was done.",
+} as const;
+
+/** What a tool answers where it did what was asked. */
+export const RELAY_DONE = {
+  typed: (name: string, host: string, first: boolean, code: boolean): string =>
+    `${code ? `The one-time code of ${name} was typed` : `The secret ${name} was typed`} into the field, at ${host}.${first ? ` It belongs to ${host} from now on, and is typed at no other host.` : ""}`,
+  kept: (name: string, length: number, host: string, replaced: boolean): string =>
+    `Kept as ${name}: ${length} characters, from ${host}, where it belongs.${replaced ? " It took the place of the value you kept under that name." : ""}`,
+} as const;
+
+export interface RelayOptions {
+  /** What the product writes, a line at a time, until it closes its side. */
+  readonly input: AsyncIterable<string>;
+  /** What the product reads: one message a line. */
+  readonly output: (line: string) => void;
+  /** The program that drives the browser, started. */
+  readonly child: Child;
+  readonly store: RelayStore;
+  readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
+  /** A word nobody can guess, of letters and digits: what a page is asked with, new each time. */
+  readonly nonce: () => string;
+  /** How long the program has to answer a call of the relay's own; a test shortens it. */
+  readonly callMs?: number | undefined;
+  /** How long the program has to end by itself once nothing more is coming; a test shortens it. */
+  readonly endMs?: number | undefined;
+}
+
+/**
+ * Whether something came about within a time. The time is a timer of the wait's own, taken back
+ * as soon as it is over: one left running would hold the process the relay ran in for as long,
+ * with the product waiting for its server to be gone.
+ */
+function within(wait: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      resolve(false);
+    }, ms);
+    const over = (): void => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    wait.then(over, over);
+  });
+}
+
+/** What the program offers: its tools, how its script tool takes an element, and whether it waits for a page to settle. */
+interface Offered {
+  readonly tools: ReadonlySet<string>;
+  readonly plain: boolean;
+  readonly settles: boolean;
+}
+
+/** What the program answered to a call of the relay's own. */
+interface Answered {
+  readonly text: string;
+  readonly failed: boolean;
+}
+
+function answeredOf(line: Json): Answered {
+  if (isObject(line.error)) {
+    return {
+      text: typeof line.error.message === "string" ? line.error.message : "",
+      failed: true,
+    };
+  }
+  const result = isObject(line.result) ? line.result : {};
+  const content = Array.isArray(result.content) ? result.content : [];
+  return {
+    text: content
+      .map((item) => (isObject(item) && typeof item.text === "string" ? item.text : ""))
+      .join("\n"),
+    failed: result.isError === true,
+  };
+}
+
+const UID = /^[A-Za-z0-9_.:-]{1,64}$/;
+const MAX_SELECTOR_LENGTH = 500;
+
+/** The text an element shows, as a script in its page reads it: a field's value, or its words. */
+const SHOWN = `("value" in el && typeof el.value === "string" ? el.value : (el.textContent || "")).trim()`;
+
+/**
+ * Runs the relay until the product closes its side or the program ends, and answers how it
+ * ended: 0, or what the program ended with where it ended first.
+ */
+export async function relayBrowser(options: RelayOptions): Promise<number> {
+  const { child, store } = options;
+  const scrub = createScrubber();
+  /** The relay's own requests are numbered under a word of its own, which no product's id is. */
+  const mine = `console-relay-${options.nonce()}`;
+  let next = 0;
+  const waiting = new Map<string, { answer(line: Json): void; fail(error: Error): void }>();
+  /** The product's requests for the list of tools, by id: their answers are given the two tools. */
+  const listing = new Set<string>();
+  /** What the program offers, once it said: its tools, and how its script tool takes an element. */
+  let offered: Offered | undefined;
+
+  const offeredOf = (result: unknown): Offered => {
+    const tools = isObject(result) && Array.isArray(result.tools) ? result.tools : [];
+    const named = new Map<string, Json>();
+    for (const tool of tools) {
+      if (isObject(tool) && typeof tool.name === "string") {
+        named.set(tool.name, tool);
+      }
+    }
+    const schema = named.get("evaluate_script")?.inputSchema;
+    const properties = isObject(schema) && isObject(schema.properties) ? schema.properties : {};
+    const args = isObject(properties.args) ? properties.args : {};
+    return {
+      tools: new Set(named.keys()),
+      // An element was once handed as `{ uid }`, and is its uid alone since.
+      plain: !(isObject(args.items) && args.items.type === "object"),
+      settles: properties.waitForStableDom !== undefined,
+    };
+  };
+
+  const ask = (method: string, params: Json): Promise<Json> => {
+    const id = `${mine}-${next}`;
+    next += 1;
+    return new Promise<Json>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiting.delete(id);
+        reject(new RelayRefusal(RELAY_WORDS.ended));
+      }, options.callMs ?? DEFAULT_CALL_MS);
+      const done = (): void => {
+        clearTimeout(timer);
+        waiting.delete(id);
+      };
+      waiting.set(id, {
+        answer: (line) => {
+          done();
+          resolve(line);
+        },
+        fail: (error) => {
+          done();
+          reject(error);
+        },
+      });
+      child.write(JSON.stringify({ jsonrpc: "2.0", id, method, params })).catch(() => {
+        done();
+        reject(new RelayRefusal(RELAY_WORDS.ended));
+      });
+    });
+  };
+
+  const tool = async (name: string, args: Json): Promise<Answered> => {
+    offered ??= offeredOf((await ask("tools/list", {})).result);
+    if (!offered.tools.has(name)) {
+      throw new RelayRefusal(RELAY_WORDS.noTools(name));
+    }
+    return answeredOf(await ask("tools/call", { name, arguments: args }));
+  };
+
+  /** A script in the page of an element, or in the selected page's own document where none is named. */
+  const script = async (source: string, uid: string | undefined): Promise<Answered> => {
+    offered ??= offeredOf((await ask("tools/list", {})).result);
+    return tool("evaluate_script", {
+      function: source,
+      ...(uid === undefined ? {} : { args: [offered.plain ? uid : { uid }] }),
+      // A script that only reads waits for nothing.
+      ...(offered.settles ? { waitForStableDom: false } : {}),
+    });
+  };
+
+  /** What the program said, as much of it as is said on: its first line, with no value in it. */
+  const saidOf = (answered: Answered): string =>
+    scrub
+      .text(answered.text.split(/\r?\n/).find((line) => line.trim().length > 0) ?? "")
+      .trim()
+      .slice(0, MAX_SAID_LENGTH);
+
+  /**
+   * The host of the page an element is in, a frame's own where it is in a frame. What a page
+   * says of itself is a page's word, and one made to be taken for another would say the other's
+   * host: so the page is first asked what it is, which names a host to ask about, and then
+   * asked whether it is that host by a script that compares the browser's own word for the
+   * address, which no page's script changes, and hands back a word made for this one question
+   * only where they are equal. A page elsewhere never sees that word, and has nothing to answer
+   * with.
+   */
+  const hostOf = async (uid: string | undefined, what: string): Promise<string> => {
+    const element = uid === undefined ? "" : "el";
+    const edge = options.nonce();
+    const told = await script(
+      `(${element}) => { "use strict"; return ${JSON.stringify(`${edge}:`)} + location.host + ${JSON.stringify(`:${edge}`)}; }`,
+      uid,
+    );
+    if (told.failed) {
+      throw new RelayRefusal(RELAY_WORDS.notFound(what, saidOf(told)));
+    }
+    const named = new RegExp(`${edge}:([^\\s"'\\\\]{0,400}):${edge}`).exec(told.text)?.[1];
+    const host = named === undefined ? undefined : secretHostOf(named);
+    if (host === undefined || host !== named) {
+      throw new RelayRefusal(RELAY_WORDS.noHost);
+    }
+    const proof = options.nonce();
+    const proved = await script(
+      `(${element}) => { "use strict"; return location.host === ${JSON.stringify(host)} ? ${JSON.stringify(proof)} : ""; }`,
+      uid,
+    );
+    if (proved.failed || !proved.text.includes(proof)) {
+      throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
+    }
+    return host;
+  };
+
+  const fill = async (given: Json): Promise<string> => {
+    const { uid, name, code } = given;
+    if (
+      typeof uid !== "string" ||
+      !UID.test(uid) ||
+      typeof name !== "string" ||
+      !isSecretName(name) ||
+      (code !== undefined && typeof code !== "boolean")
+    ) {
+      throw new RelayRefusal(RELAY_WORDS.arguments("fill_secret"));
+    }
+    const here = await hostOf(uid, `the field ${uid}`);
+    const secret = await store.read(name);
+    if (secret.host === undefined) {
+      throw new RelayRefusal(RELAY_WORDS.olderConsole);
+    }
+    if (secret.host !== null && secret.host !== here) {
+      throw new RelayRefusal(RELAY_WORDS.elsewhere(name, secret.host, here));
+    }
+    if (secret.value.length < MIN_RELAYED_LENGTH) {
+      throw new RelayRefusal(RELAY_WORDS.tooShort(name));
+    }
+    // Whatever is typed, the value itself is never in an answer from here on.
+    scrub.add(secret.value, name);
+    let typed = secret.value;
+    if (code === true) {
+      const key = oneTimeKeyOf(secret.value);
+      if (key === undefined) {
+        throw new RelayRefusal(RELAY_WORDS.noKey(name));
+      }
+      let made = oneTimeCode(key, options.now());
+      if (made.leftMs < CODE_LEAST_LEFT_MS) {
+        await options.sleep(made.leftMs + 50);
+        made = oneTimeCode(key, options.now());
+      }
+      typed = made.code;
+      scrub.add(typed, name);
+    }
+    const first = secret.host === null;
+    if (first) {
+      // Said before it is typed: a secret that could not be held to its host is typed nowhere.
+      await store.bind(name, here);
+    }
+    const taken = await tool("fill", { uid, value: typed });
+    if (taken.failed) {
+      throw new RelayRefusal(RELAY_WORDS.notTyped(saidOf(taken)));
+    }
+    return RELAY_DONE.typed(name, here, first, code === true);
+  };
+
+  const keep = async (given: Json): Promise<string> => {
+    const { uid, name, selector } = given;
+    const byUid = typeof uid === "string" && UID.test(uid);
+    const bySelector =
+      typeof selector === "string" &&
+      selector.trim().length > 0 &&
+      selector.length <= MAX_SELECTOR_LENGTH;
+    if (
+      typeof name !== "string" ||
+      !isSecretName(name) ||
+      byUid === bySelector ||
+      (uid !== undefined && !byUid) ||
+      (selector !== undefined && !bySelector)
+    ) {
+      throw new RelayRefusal(RELAY_WORDS.arguments("keep_secret"));
+    }
+    const element = byUid ? String(uid) : undefined;
+    const here = await hostOf(element, byUid ? `the element ${String(uid)}` : "the page");
+    const kept = await store.look(name);
+    if (kept !== undefined && kept.host === undefined) {
+      throw new RelayRefusal(RELAY_WORDS.olderConsole);
+    }
+    if (kept !== undefined && kept.host !== null && kept.host !== here) {
+      throw new RelayRefusal(RELAY_WORDS.keptElsewhere(name, String(kept.host), here));
+    }
+    // The value comes back as the numbers of its bytes between two words made for this one
+    // reading, so that it is found whatever the program wraps its answer in.
+    const edge = options.nonce();
+    // The page is asked again, in the reading itself, whether it is still the host it proved to
+    // be: what is kept as that host's is read from no page that came in its place meanwhile.
+    const read = `{ if (location.host !== ${JSON.stringify(here)}) { return ${JSON.stringify(`${edge}:moved:${edge}`)}; } const shown = ${SHOWN}; if (shown.length === 0) { return ${JSON.stringify(`${edge}:empty:${edge}`)}; } if (shown.length > ${MAX_AGENT_SECRET_BYTES}) { return ${JSON.stringify(`${edge}:long:${edge}`)}; } return ${JSON.stringify(`${edge}:`)} + Array.from(new TextEncoder().encode(shown), (byte) => byte.toString(16).padStart(2, "0")).join("") + ${JSON.stringify(`:${edge}`)}; }`;
+    const shown = await script(
+      byUid
+        ? `(el) => { "use strict"; ${read} }`
+        : `() => { "use strict"; const el = document.querySelector(${JSON.stringify(String(selector))}); if (el === null) { return ${JSON.stringify(`${edge}:none:${edge}`)}; } ${read} }`,
+      element,
+    );
+    const found = new RegExp(`${edge}:([0-9a-z]{0,${4 * MAX_AGENT_SECRET_BYTES}}):${edge}`).exec(
+      shown.text,
+    )?.[1];
+    if (shown.failed || found === undefined) {
+      throw new RelayRefusal(RELAY_WORDS.noElement(false));
+    }
+    if (found === "none") {
+      throw new RelayRefusal(RELAY_WORDS.noElement(true));
+    }
+    if (found === "moved") {
+      throw new RelayRefusal(RELAY_WORDS.notAnswered(here));
+    }
+    if (found === "empty") {
+      throw new RelayRefusal(RELAY_WORDS.empty);
+    }
+    if (found === "long" || !/^(?:[0-9a-f]{2})+$/.test(found)) {
+      throw new RelayRefusal(found === "long" ? RELAY_WORDS.tooLong : RELAY_WORDS.noElement(false));
+    }
+    const bytes = Buffer.from(found, "hex");
+    const value = bytes.toString("utf8");
+    if (bytes.length > MAX_AGENT_SECRET_BYTES) {
+      throw new RelayRefusal(RELAY_WORDS.tooLong);
+    }
+    if (value.length < MIN_RELAYED_LENGTH) {
+      throw new RelayRefusal(RELAY_WORDS.tooShort(name));
+    }
+    scrub.add(value, name);
+    await store.keep(name, value);
+    if (kept === undefined || kept.host === null) {
+      await store.bind(name, here);
+    }
+    return RELAY_DONE.kept(name, value.length, here, kept !== undefined);
+  };
+
+  /** One call of a tool of the relay's own, answered as a tool answers: its words, and whether it refused. */
+  const called = async (name: string, given: unknown): Promise<Json> => {
+    try {
+      const args = isObject(given) ? given : {};
+      const words = name === "fill_secret" ? await fill(args) : await keep(args);
+      return { content: [{ type: "text", text: words }] };
+    } catch (error) {
+      // A refusal's words are the relay's own. Anything else is said without what it carried,
+      // which may be a page's words or a value.
+      const words =
+        error instanceof RelayRefusal
+          ? scrub.text(error.message)
+          : "The tool failed before it was done: nothing more was done.";
+      return { content: [{ type: "text", text: words }], isError: true };
+    }
+  };
+
+  const keyOf = (id: unknown): string => JSON.stringify(id);
+  const say = (message: unknown): void => options.output(JSON.stringify(message));
+
+  const fromProgram = (async (): Promise<void> => {
+    try {
+      for await (const text of child.lines) {
+        if (text.trim().length === 0 || text.length > MAX_LINE_LENGTH) {
+          continue;
+        }
+        let line: unknown;
+        try {
+          line = JSON.parse(text);
+        } catch {
+          // What is no message is none of the product's either, and may hold anything.
+          continue;
+        }
+        if (!isObject(line) && !Array.isArray(line)) {
+          continue;
+        }
+        if (isObject(line) && line.method === undefined) {
+          const own = typeof line.id === "string" ? waiting.get(line.id) : undefined;
+          if (own !== undefined) {
+            own.answer(line);
+            continue;
+          }
+          if (listing.delete(keyOf(line.id)) && isObject(line.result)) {
+            offered = offeredOf(line.result);
+            const tools = Array.isArray(line.result.tools) ? line.result.tools : [];
+            line.result.tools = [
+              ...tools.filter(
+                (listed) => !(isObject(listed) && SECRET_TOOL_NAMES.includes(String(listed.name))),
+              ),
+              ...SECRET_TOOLS,
+            ];
+            say(scrub.message(line));
+            continue;
+          }
+        }
+        if (!scrub.holds()) {
+          // Nothing went through the relay yet: the line goes on as it came.
+          options.output(text);
+          continue;
+        }
+        try {
+          say(scrub.message(line));
+        } catch {
+          // A message that could not be gone through is not passed on; what waited for it is told.
+          if (isObject(line) && line.method === undefined && line.id !== undefined) {
+            say({
+              jsonrpc: "2.0",
+              id: line.id,
+              error: { code: -32603, message: "The browser's answer could not be read." },
+            });
+          }
+        }
+      }
+    } catch {
+      // The output closed in the middle of a line: how the program ended says the rest.
+    }
+    for (const own of [...waiting.values()]) {
+      own.fail(new RelayRefusal(RELAY_WORDS.ended));
+    }
+  })();
+
+  const fromProduct = (async (): Promise<void> => {
+    try {
+      for await (const text of options.input) {
+        if (text.trim().length === 0) {
+          continue;
+        }
+        let line: unknown;
+        try {
+          line = text.length > MAX_LINE_LENGTH ? undefined : JSON.parse(text);
+        } catch {
+          line = undefined;
+        }
+        if (isObject(line) && typeof line.method === "string") {
+          const params = isObject(line.params) ? line.params : {};
+          const asked = line.id !== undefined && line.id !== null;
+          if (
+            line.method === "tools/call" &&
+            typeof params.name === "string" &&
+            SECRET_TOOL_NAMES.includes(params.name)
+          ) {
+            // One at a time, and nothing of the product's goes to the program meanwhile: what
+            // was asked of a page holds until the text is typed. A call that waits for no
+            // answer is no call of a tool, and does nothing.
+            if (asked) {
+              say({
+                jsonrpc: "2.0",
+                id: line.id,
+                result: await called(params.name, params.arguments),
+              });
+            }
+            continue;
+          }
+          if (line.method === "tools/list" && asked && params.cursor === undefined) {
+            listing.add(keyOf(line.id));
+          }
+        }
+        await child.write(text).catch(() => undefined);
+      }
+    } catch {
+      // The product's side closed in the middle of a line.
+    }
+  })();
+
+  const ended = await Promise.race([
+    fromProduct.then(() => "product" as const),
+    child.exited.then(() => "program" as const),
+  ]);
+  if (ended === "product") {
+    // Nothing more is coming: the program ends by itself, and is ended where it does not.
+    child.end();
+    if (!(await within(child.exited, options.endMs ?? DEFAULT_END_MS))) {
+      child.kill("SIGTERM");
+    }
+    // What the program started may hold its output open after it: not waited for long.
+    await within(fromProgram, DEFAULT_CLOSE_MS);
+    return 0;
+  }
+  await fromProgram;
+  const how = await child.exited;
+  return how.code === 0 ? 0 : (how.code ?? 1);
+}

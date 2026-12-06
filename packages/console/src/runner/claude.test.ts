@@ -427,6 +427,37 @@ describe("the claude driver", () => {
     expect(serversOf(spawned[0] ?? [])).toMatchObject({
       mcpServers: { "chrome-devtools": { command: "cmd" } },
     });
+    // Told how the command itself was started, the driver has the product start the command's
+    // relay before the program (ADR-0207): the very command, by its runtime and its file,
+    // under the server's own name, with a window where the desk asks for one.
+    const self = { command: "C:/node/node.exe", args: ["C:/console/dist/cli/main.js"] };
+    const relayed = createClaudeDriver({
+      cwd: "/d",
+      platform: "win32",
+      self,
+      spawn: (_command, args) => {
+        spawned.push(args);
+        return fakeChild().child;
+      },
+    });
+    relayed.start({ ...bare, browser: "headless" });
+    relayed.start({ ...bare, browser: "window" });
+    relayed.start({ ...bare, browser: "chrome" });
+    expect(serversOf(spawned[1] ?? [])).toEqual({
+      mcpServers: {
+        "chrome-devtools": {
+          command: self.command,
+          args: [...self.args, "runner", "browser"],
+          env: {},
+        },
+      },
+    });
+    expect(serversOf(spawned[2] ?? [])).toMatchObject({
+      mcpServers: { "chrome-devtools": { args: [...self.args, "runner", "browser", "--window"] } },
+    });
+    // The product's own browser tool has no relay before it: nothing is started for it.
+    expect(spawned[3]).not.toContain("--mcp-config");
+    expect(spawned[3]).toContain("--chrome");
   });
 
   it("sends a message as one line under an id of its own, with its pictures as image blocks and the product's own priority", async () => {

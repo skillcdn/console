@@ -5,6 +5,7 @@ import {
   headlessServers,
   headlessToolCommand,
   headlessToolKnowsWords,
+  toolEnvironment,
   WINDOW_WORDS,
 } from "./browser.js";
 
@@ -61,6 +62,35 @@ describe("the program that drives a headless Chrome", () => {
     // The profile is the program's own, the same one every time: a word that named a new one
     // for a session would have every service take the agent for a stranger.
     expect(HEADLESS_WORDS.join(" ")).not.toMatch(/isolated|user-data-dir/i);
+  });
+
+  it("is handed to a product as the command's relay before it, where the runner says how the command was started (ADR-0207)", () => {
+    const self = { command: "/usr/local/bin/node", args: ["/opt/console/dist/cli/main.js"] };
+    // A runtime and a file: the same on every system, with nothing for an interpreter to
+    // read, and under the name the server had, so that its tools are called what they were.
+    for (const platform of ["linux", "darwin", "win32", undefined]) {
+      expect(headlessServers(platform, false, self)).toEqual({
+        mcpServers: {
+          "chrome-devtools": {
+            command: "/usr/local/bin/node",
+            args: ["/opt/console/dist/cli/main.js", "runner", "browser"],
+            env: {},
+          },
+        },
+      });
+    }
+    expect(headlessServers("win32", true, self).mcpServers[HEADLESS_TOOL.server]?.args).toEqual([
+      "/opt/console/dist/cli/main.js",
+      "runner",
+      "browser",
+      "--window",
+    ]);
+    // What the program itself is started with is the relay's to say, and is what it was.
+    expect(toolEnvironment("linux")).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" });
+    expect(toolEnvironment("win32")).toEqual({
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+      NoDefaultCurrentDirectoryInExePath: "1",
+    });
   });
 
   it("takes a version for one that knows its words from the first that knows them all", () => {

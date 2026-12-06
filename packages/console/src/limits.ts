@@ -61,6 +61,8 @@ export const MAX_PERSON_NAME_LENGTH = 80;
 export const MAX_AGENT_SECRET_NAME_LENGTH = 64;
 export const MAX_AGENT_SECRET_BYTES = 8 * 1024;
 export const MAX_AGENT_SECRETS = 200;
+/** The host a secret belongs to (ADR-0208): a name with a port, as a browser says a page's host. */
+export const MAX_SECRET_HOST_LENGTH = 260;
 /**
  * A secret a member offers an agent account (ADR-0169): what it is for, in a line; how many
  * offers wait for one account at once, and how many of them one member's; how long one waits

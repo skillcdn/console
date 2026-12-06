@@ -1,6 +1,7 @@
 import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { createInterface } from "node:readline";
 import { secretKeys } from "./keys.js";
 
 // The terminal's side of the command: what is read from it. Nothing here is reached by tests,
@@ -51,6 +52,21 @@ export function readStdinSoFar(waitMs = 200): Promise<string> {
     stdin.on("end", done);
     stdin.on("error", done);
   });
+}
+
+/**
+ * Standard input a line at a time, for a form of the command that speaks a protocol on it, and
+ * the way to let go of it: what reads it holds the process open for as long as more could come.
+ */
+export function stdinLines(): { readonly lines: AsyncIterable<string>; close(): void } {
+  const reader = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
+  return {
+    lines: reader,
+    close: () => {
+      reader.close();
+      process.stdin.destroy();
+    },
+  };
 }
 
 /**

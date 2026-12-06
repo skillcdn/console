@@ -39,6 +39,8 @@ export interface SecretRecord {
   /** Whether a supervisor set it, where the account did otherwise. */
   readonly seeded: boolean;
   readonly setAt: Date;
+  /** The host it belongs to (ADR-0208); none until it was first used at a page. */
+  readonly host: string | undefined;
 }
 
 /** One line of the account's record of its store. */
@@ -59,6 +61,7 @@ const columns = {
   expiresOn: agentSecrets.expiresOn,
   seeded: agentSecrets.seeded,
   setAt: agentSecrets.setAt,
+  host: agentSecrets.host,
 };
 
 const toRecord = (row: {
@@ -66,11 +69,13 @@ const toRecord = (row: {
   readonly expiresOn: string | null;
   readonly seeded: boolean;
   readonly setAt: Date;
+  readonly host: string | null;
 }): SecretRecord => ({
   name: row.name,
   expiresOn: row.expiresOn ?? undefined,
   seeded: row.seeded,
   setAt: row.setAt,
+  host: row.host ?? undefined,
 });
 
 /** What is sealed: the value with the account and the name it is for, so that a row moved to another opens for nobody. */
@@ -290,6 +295,27 @@ export async function readSecret(
     await note(tx, { accountId, name, action: "read", actor, seeded: row.seeded, now });
     return { ...toRecord(row), value };
   });
+}
+
+/**
+ * Says the host a secret belongs to (ADR-0208), or none with `null`: the account's own word, by
+ * its browser's first use of the secret or by its command. The value is not opened and nothing
+ * is noted on the record, which is of values set, read and removed; `secret.not_found` for one
+ * that is not there.
+ */
+export async function bindSecret(
+  database: Database,
+  input: { readonly accountId: string; readonly name: string; readonly host: string | null },
+): Promise<SecretRecord> {
+  const [row] = await drizzleOf(database)
+    .update(agentSecrets)
+    .set({ host: input.host })
+    .where(and(eq(agentSecrets.personId, input.accountId), eq(agentSecrets.name, input.name)))
+    .returning(columns);
+  if (row === undefined) {
+    throw new SecretError("secret.not_found");
+  }
+  return toRecord(row);
 }
 
 /** Removes a secret, and notes it on the account's record; `secret.not_found` for one that is not there. */

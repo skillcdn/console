@@ -189,6 +189,7 @@ export {
   MAX_RUNS_PER_TASK,
   MAX_SEAL_REASON_LENGTH,
   MAX_SEARCH_LENGTH,
+  MAX_SECRET_HOST_LENGTH,
   MAX_SECRET_LENGTH,
   MAX_SECRET_OFFER_NOTE_LENGTH,
   MAX_SECRET_OFFERS_BY_ONE,
@@ -398,6 +399,7 @@ export {
   type RestAgentSecret,
   type RestAgentSecretAccess,
   type RestAgentSecretAccesses,
+  type RestAgentSecretHostInput,
   type RestAgentSecretInput,
   type RestAgentSecretOffer,
   type RestAgentSecretOfferInput,
@@ -591,6 +593,7 @@ export {
   restAgentSchema,
   restAgentSecretAccessesSchema,
   restAgentSecretAccessSchema,
+  restAgentSecretHostInputSchema,
   restAgentSecretInputSchema,
   restAgentSecretOfferInputSchema,
   restAgentSecretOfferSchema,
@@ -780,6 +783,7 @@ export {
   secretOfFile,
   secretOfText,
 } from "./secret-file.js";
+export { isSecretHost, secretHostOf } from "./secret-host.js";
 export {
   agentAddressOf,
   agentLoginOf,

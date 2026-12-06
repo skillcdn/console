@@ -1,0 +1,934 @@
+import { runInNewContext } from "node:vm";
+import { describe, expect, it } from "vitest";
+import {
+  createScrubber,
+  MIN_RELAYED_LENGTH,
+  RELAY_DONE,
+  RELAY_WORDS,
+  RelayRefusal,
+  type RelayStore,
+  relayBrowser,
+  SECRET_TOOLS,
+} from "./browser-relay.js";
+import { oneTimeCode, oneTimeKeyOf } from "./one-time-code.js";
+import type { Child } from "./types.js";
+
+// The relay before an agent account's browser (ADR-0207, ADR-0208), against a program that is
+// played here: it speaks the protocol, and runs the scripts the relay hands it in pages that
+// are made up, an honest one and ones made to be taken for another. What these tests hold
+// above all: a value that went through the relay is in nothing the product reads, and is sent
+// to no page of another host than its own.
+
+type Json = Record<string, unknown>;
+
+/** A line a time, pushed by the test and read once by whoever iterates. */
+function linesOf(): {
+  push(line: string): void;
+  close(): void;
+  readonly lines: AsyncIterable<string>;
+} {
+  const held: string[] = [];
+  let closed = false;
+  let wake: (() => void) | undefined;
+  const turn = (): void => {
+    wake?.();
+    wake = undefined;
+  };
+  return {
+    push(line) {
+      held.push(line);
+      turn();
+    },
+    close() {
+      closed = true;
+      turn();
+    },
+    lines: (async function* () {
+      for (;;) {
+        const next = held.shift();
+        if (next !== undefined) {
+          yield next;
+        } else if (closed) {
+          return;
+        } else {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+        }
+      }
+    })(),
+  };
+}
+
+/** A page, or a frame of one: its host, and what it does to whatever a script in it hands back. */
+interface Page {
+  readonly host: string;
+  /** A page made to be taken for another rewrites what its scripts answer. */
+  readonly forge?: (answered: string) => string;
+  /** The elements a selector finds in its own document. */
+  readonly found?: Readonly<Record<string, string>>;
+}
+interface Element {
+  readonly page: Page;
+  /** A field's value; left out for an element that shows words. */
+  value?: string;
+  words?: string;
+  readonly password?: boolean;
+}
+
+/** A value with what each way of writing it trips on, made of parts so that it reads as no credential. */
+const VALUE = ["Zx", "9", '"', "\\", "&", "<", " ", "é", "#", "tail"].join("");
+const PLAIN = ["plain", "0", "value", "7"].join("-");
+const writings = (value: string): string[] => [
+  value,
+  JSON.stringify(value).slice(1, -1),
+  encodeURIComponent(value),
+  encodeURIComponent(value).replaceAll("%20", "+"),
+  Buffer.from(value, "utf8").toString("base64"),
+  Buffer.from(value, "utf8").toString("base64url"),
+  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
+];
+
+interface Stage {
+  /** Every line the product read. */
+  readonly read: string[];
+  /** Every line the program was sent. */
+  readonly sent: string[];
+  readonly elements: Map<string, Element>;
+  readonly store: Map<string, { value: string; host: string | null | undefined }>;
+  readonly storeCalls: string[];
+  /** A tool called as the product calls one; its answer. */
+  call(name: string, args: unknown): Promise<{ text: string; isError: boolean; whole: Json }>;
+  /** A line sent as the product sends one, and the answer to its id where it has one. */
+  ask(message: Json): Promise<Json>;
+  raw(line: string): void;
+  /** A line the program says by itself. */
+  says(line: string): void;
+  end(): Promise<number>;
+  /** The program ends by itself, with a code. */
+  die(code: number): void;
+  ended: Promise<number>;
+  clock: number;
+  slept: number[];
+  /** The signals the program was ended with. */
+  killed: string[];
+}
+
+function stage(
+  options: {
+    readonly top?: Page;
+    /** How the played program's script tool takes an element: its uid, or `{ uid }` as it once did. */
+    readonly objects?: boolean;
+    readonly tools?: readonly string[];
+    /** Whether the program answers a script at all. */
+    readonly silent?: boolean;
+    readonly callMs?: number;
+    readonly olderConsole?: boolean;
+    /** Whether the program goes on when its input closed, until it is ended. */
+    readonly stays?: boolean;
+    readonly endMs?: number;
+  } = {},
+): Stage {
+  const top: Page = options.top ?? { host: "accounts.example.com" };
+  const read: string[] = [];
+  const sent: string[] = [];
+  const elements = new Map<string, Element>();
+  const store = new Map<string, { value: string; host: string | null | undefined }>();
+  const storeCalls: string[] = [];
+  const product = linesOf();
+  const program = linesOf();
+  const waiting = new Map<string, (line: Json) => void>();
+  let exit: (how: { code: number | null; signal: string | null }) => void = () => undefined;
+  const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
+    exit = resolve;
+  });
+  let ids = 0;
+
+  const text = (words: string, isError = false): Json => ({
+    content: [{ type: "text", text: words }],
+    ...(isError ? { isError: true } : {}),
+  });
+  const run = (source: string, uid: string | undefined): Json => {
+    const element = uid === undefined ? undefined : elements.get(uid);
+    if (uid !== undefined && element === undefined) {
+      return text("This uid is coming from a stale snapshot. Call take_snapshot.", true);
+    }
+    const page = element?.page ?? top;
+    const el =
+      element === undefined
+        ? undefined
+        : element.value === undefined
+          ? { textContent: element.words ?? "" }
+          : { value: element.value, textContent: "" };
+    // The script is the relay's own; it is run as a browser runs it, in a world that holds
+    // the page's address, its document and nothing of this process.
+    const made: unknown = runInNewContext(`(${source})`, {
+      location: { host: page.host },
+      document: {
+        querySelector: (selector: string) =>
+          page.found?.[selector] === undefined ? null : { textContent: page.found[selector] },
+      },
+      TextEncoder,
+      Array,
+    });
+    if (typeof made !== "function") {
+      return text("not a function", true);
+    }
+    const answered = JSON.stringify(made(el));
+    return text(
+      `Script ran on page and returned:\n\`\`\`json\n${page.forge?.(answered) ?? answered}\n\`\`\``,
+    );
+  };
+  const tools = options.tools ?? ["fill", "evaluate_script", "take_snapshot", "everything"];
+  const answer = (line: string): void => {
+    let message: unknown;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (typeof message !== "object" || message === null || Array.isArray(message)) {
+      return;
+    }
+    const { id, method, params } = message as Json;
+    if (id === undefined || typeof method !== "string") {
+      return;
+    }
+    const say = (result: Json): void =>
+      program.push(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "tools/list") {
+      say({
+        tools: tools.map((name) => ({
+          name,
+          description: `the program's ${name}`,
+          inputSchema: {
+            type: "object",
+            properties:
+              name === "evaluate_script"
+                ? {
+                    function: { type: "string" },
+                    args: {
+                      type: "array",
+                      items: options.objects
+                        ? { type: "object", properties: { uid: { type: "string" } } }
+                        : { type: "string" },
+                    },
+                    ...(options.objects ? {} : { waitForStableDom: { type: "boolean" } }),
+                  }
+                : {},
+          },
+        })),
+      });
+      return;
+    }
+    if (method !== "tools/call") {
+      say({ heard: method });
+      return;
+    }
+    const call = (params ?? {}) as { name?: string; arguments?: Json };
+    const args = call.arguments ?? {};
+    if (call.name === "evaluate_script") {
+      if (options.silent) {
+        return;
+      }
+      const given = Array.isArray(args.args) ? args.args[0] : undefined;
+      const uid =
+        given === undefined
+          ? undefined
+          : options.objects
+            ? String((given as Json).uid)
+            : String(given);
+      say(run(String(args.function), uid));
+    } else if (call.name === "fill") {
+      const element = elements.get(String(args.uid));
+      if (element === undefined || element.value === undefined) {
+        say(text("No such element found in the snapshot.", true));
+      } else {
+        element.value = String(args.value);
+        say(text("Successfully filled out the element"));
+      }
+    } else if (call.name === "take_snapshot") {
+      say(
+        text(
+          [...elements]
+            .map(([uid, element]) =>
+              element.value === undefined
+                ? `uid=${uid} StaticText "${element.words ?? ""}"`
+                : `uid=${uid} textbox value="${element.password ? "••••" : element.value}"`,
+            )
+            .join("\n"),
+        ),
+      );
+    } else if (call.name === "everything") {
+      // Whatever a page holds, in every way a page, an address or a request's body writes it.
+      say({
+        content: [
+          ...[...elements.values()].flatMap((element) =>
+            writings(element.value ?? element.words ?? "").map((written) => ({
+              type: "text",
+              text: `body: ${written}`,
+            })),
+          ),
+          { type: "image", mimeType: "image/png", data: "QUJDREVGR0g=" },
+        ],
+        [`key ${[...elements.values()][0]?.value ?? ""}`]: true,
+      });
+    } else {
+      say(text(`called ${String(call.name)}`));
+    }
+  };
+
+  const child: Child = {
+    write: async (line) => {
+      sent.push(line);
+      answer(line);
+    },
+    end: () => {
+      if (options.stays !== true) {
+        program.close();
+        exit({ code: 0, signal: null });
+      }
+    },
+    lines: program.lines,
+    errors: () => "",
+    kill: (signal) => {
+      made.killed.push(signal);
+      program.close();
+      exit({ code: null, signal });
+    },
+    exited,
+  };
+  const relayStore: RelayStore = {
+    async read(name) {
+      storeCalls.push(`read ${name}`);
+      const kept = store.get(name);
+      if (kept === undefined) {
+        throw new RelayRefusal(`You keep no secret named ${name}.`);
+      }
+      return options.olderConsole ? { value: kept.value, host: undefined } : kept;
+    },
+    async look(name) {
+      storeCalls.push(`look ${name}`);
+      const kept = store.get(name);
+      return kept === undefined
+        ? undefined
+        : { host: options.olderConsole ? undefined : kept.host };
+    },
+    async keep(name, value) {
+      storeCalls.push(`keep ${name}`);
+      store.set(name, { value, host: store.get(name)?.host ?? null });
+    },
+    async bind(name, host) {
+      storeCalls.push(`bind ${name} ${host}`);
+      const kept = store.get(name);
+      if (kept !== undefined) {
+        kept.host = host;
+      }
+    },
+  };
+  let nonces = 0;
+  const made: Stage = {
+    read,
+    sent,
+    elements,
+    store,
+    storeCalls,
+    clock: 1_000_000_000_000,
+    slept: [],
+    killed: [],
+    async ask(message) {
+      const id = message.id;
+      const answered = new Promise<Json>((resolve) => {
+        waiting.set(JSON.stringify(id), resolve);
+      });
+      product.push(JSON.stringify(message));
+      return answered;
+    },
+    async call(name, args) {
+      ids += 1;
+      const whole = await made.ask({
+        jsonrpc: "2.0",
+        id: ids,
+        method: "tools/call",
+        params: { name, arguments: args },
+      });
+      const result = (whole.result ?? {}) as { content?: { text?: string }[]; isError?: boolean };
+      return {
+        text: (result.content ?? []).map((item) => item.text ?? "").join("\n"),
+        isError: result.isError === true,
+        whole,
+      };
+    },
+    raw: (line) => product.push(line),
+    says: (line) => program.push(line),
+    end: async () => {
+      product.close();
+      return made.ended;
+    },
+    die: (code) => {
+      program.close();
+      exit({ code, signal: null });
+    },
+    ended: Promise.resolve(0),
+  };
+  const ended = relayBrowser({
+    input: product.lines,
+    output: (line) => {
+      read.push(line);
+      try {
+        const message = JSON.parse(line) as Json;
+        waiting.get(JSON.stringify(message.id))?.(message);
+      } catch {
+        // A line that does not read is held by `read` for the test to see.
+      }
+    },
+    child,
+    store: relayStore,
+    now: () => made.clock,
+    sleep: async (ms) => {
+      made.slept.push(ms);
+      made.clock += ms;
+    },
+    nonce: () => {
+      nonces += 1;
+      return `w${String(nonces).padStart(6, "0")}x`;
+    },
+    callMs: options.callMs,
+    endMs: options.endMs,
+  });
+  made.ended = ended;
+  return made;
+}
+
+/** Whether anything the product read holds a value, in any way of writing it. */
+const leaked = (made: Stage, value: string): string[] =>
+  made.read.filter((line) => writings(value).some((written) => line.includes(written)));
+/** Whether the program was ever sent a value. */
+const handed = (made: Stage, value: string): boolean =>
+  made.sent.some((line) => writings(value).some((written) => line.includes(written)));
+
+describe("the relay before an agent's browser", () => {
+  it("passes what it does not know on as it came, both ways, and lists two tools beside the program's own", async () => {
+    const made = stage();
+    const hello = await made.ask({ jsonrpc: "2.0", id: "a", method: "initialize", params: {} });
+    expect(hello).toEqual({ jsonrpc: "2.0", id: "a", result: { heard: "initialize" } });
+    // A line of the program's is the line the product reads, to the character.
+    expect(made.read[0]).toBe('{"jsonrpc":"2.0","id":"a","result":{"heard":"initialize"}}');
+    made.raw('{"jsonrpc":"2.0","method":"notifications/initialized"}');
+    const listed = await made.ask({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tools = (listed.result as { tools: { name: string }[] }).tools;
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "fill",
+      "evaluate_script",
+      "take_snapshot",
+      "everything",
+      "fill_secret",
+      "keep_secret",
+    ]);
+    expect(tools.slice(-2)).toEqual(JSON.parse(JSON.stringify(SECRET_TOOLS)));
+    // A tool of the program's is the program's to answer, and what it says by itself goes on.
+    expect((await made.call("take_snapshot", {})).text).toBe("");
+    made.says('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}');
+    made.says('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
+    made.raw('{"jsonrpc":"2.0","id":"r1","result":{"roots":[]}}');
+    expect(await made.end()).toBe(0);
+    expect(made.read).toContain('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}');
+    expect(made.read).toContain('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
+    expect(made.sent).toContain('{"jsonrpc":"2.0","id":"r1","result":{"roots":[]}}');
+    expect(made.sent).toContain('{"jsonrpc":"2.0","method":"notifications/initialized"}');
+  });
+
+  it("types a secret into a field, holds it to the page's host from then on, and has no answer say it", async () => {
+    const made = stage();
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.password", { value: VALUE, host: null });
+    const typed = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(typed.isError).toBe(false);
+    expect(typed.text).toBe(RELAY_DONE.typed("site.password", "accounts.example.com", true, false));
+    expect(typed.text).toContain("belongs to accounts.example.com from now on");
+    // It reached the field, by the program's own tool for typing, and belongs there now.
+    expect(made.elements.get("1_4")?.value).toBe(VALUE);
+    expect(made.store.get("site.password")?.host).toBe("accounts.example.com");
+    expect(made.storeCalls).toEqual([
+      "read site.password",
+      "bind site.password accounts.example.com",
+    ]);
+    // Whatever the program answers afterwards, in whichever way a value is written, has it
+    // taken out: a snapshot's field, a request's body, an address, a key of an object.
+    const shot = await made.call("take_snapshot", {});
+    expect(shot.text).toBe('uid=1_4 textbox value="[secret site.password]"');
+    const all = await made.call("everything", {});
+    expect(all.text.split("\n").filter((line) => line.length > 0)).toEqual(
+      Array.from({ length: 7 }, () => "body: [secret site.password]"),
+    );
+    expect(JSON.stringify(all.whole)).toContain('"key [secret site.password]":true');
+    // A picture's bytes are left as they are.
+    expect(JSON.stringify(all.whole)).toContain('"data":"QUJDREVGR0g="');
+    // The second time it is typed with nothing said of where it belongs, and no host said again.
+    const again = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(again.text).toBe(
+      RELAY_DONE.typed("site.password", "accounts.example.com", false, false),
+    );
+    expect(made.storeCalls.filter((call) => call.startsWith("bind"))).toHaveLength(1);
+    await made.end();
+    expect(leaked(made, VALUE)).toEqual([]);
+  });
+
+  it("types at no other host than the secret's own, and sends the value to no page there", async () => {
+    const made = stage({ top: { host: "accounts.example.com.evil.example" } });
+    made.elements.set("1_4", { page: { host: "accounts.example.com.evil.example" }, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: "accounts.example.com" });
+    const refused = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe(
+      RELAY_WORDS.elsewhere(
+        "site.password",
+        "accounts.example.com",
+        "accounts.example.com.evil.example",
+      ),
+    );
+    // The sentence says where it belongs and the one line that says another host.
+    expect(refused.text).toContain(
+      "console secret site.password --host accounts.example.com.evil.example",
+    );
+    expect(made.elements.get("1_4")?.value).toBe("");
+    expect(handed(made, PLAIN)).toBe(false);
+    expect(made.store.get("site.password")?.host).toBe("accounts.example.com");
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("is not told a host by a page made to be taken for another: such a page has no word to answer with", async () => {
+    // The page rewrites whatever its scripts hand back, as one that put its own function in
+    // the place of the browser's would: it says the host the secret belongs to.
+    const forged: Page = {
+      host: "evil.example",
+      forge: (answered) => answered.replaceAll("evil.example", "accounts.example.com"),
+    };
+    const made = stage({ top: forged });
+    made.elements.set("1_4", { page: forged, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: "accounts.example.com" });
+    const refused = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe(RELAY_WORDS.notAnswered("accounts.example.com"));
+    // Nothing was read from the store for it, and nothing typed.
+    expect(made.storeCalls).toEqual([]);
+    expect(handed(made, PLAIN)).toBe(false);
+    // The word a page proves itself with is new for every question, and was never in what
+    // that page handed back.
+    const proofs = made.sent
+      .map((line) => /=== \\"accounts\.example\.com\\" \? \\"(w\d{6}x)\\"/.exec(line)?.[1])
+      .filter((proof) => proof !== undefined);
+    expect(proofs).toHaveLength(1);
+    // A first use is held to the same question: a page that says another host than its own
+    // is given no secret to keep for that host either.
+    made.store.set("fresh.password", { value: PLAIN, host: null });
+    expect((await made.call("fill_secret", { uid: "1_4", name: "fresh.password" })).isError).toBe(
+      true,
+    );
+    expect(made.store.get("fresh.password")?.host).toBeNull();
+    expect(handed(made, PLAIN)).toBe(false);
+    await made.end();
+  });
+
+  it("judges a field in a frame by the frame's own host, and a sign-in that moved by the host that asks", async () => {
+    const made = stage({ top: { host: "shop.example" } });
+    made.elements.set("2_1", { page: { host: "pay.example" }, value: "", password: true });
+    made.elements.set("2_2", { page: { host: "shop.example" }, value: "" });
+    made.store.set("pay.password", { value: PLAIN, host: "pay.example" });
+    made.store.set("shop.password", { value: VALUE, host: "shop.example" });
+    // The frame's own secret goes into the frame, whatever page is around it.
+    expect((await made.call("fill_secret", { uid: "2_1", name: "pay.password" })).isError).toBe(
+      false,
+    );
+    expect(made.elements.get("2_1")?.value).toBe(PLAIN);
+    // The secret of the page around it does not.
+    const refused = await made.call("fill_secret", { uid: "2_1", name: "shop.password" });
+    expect(refused.text).toBe(
+      RELAY_WORDS.elsewhere("shop.password", "shop.example", "pay.example"),
+    );
+    expect(handed(made, VALUE)).toBe(false);
+    // A secret used for the first time on the page of an identity service the sign-in moved
+    // to belongs to that service, wherever the sign-in began.
+    made.elements.set("3_1", { page: { host: "login.identity.example:8443" }, value: "" });
+    made.store.set("identity.password", { value: VALUE, host: null });
+    const first = await made.call("fill_secret", { uid: "3_1", name: "identity.password" });
+    expect(first.isError).toBe(false);
+    expect(made.store.get("identity.password")?.host).toBe("login.identity.example:8443");
+    await made.end();
+    expect(leaked(made, VALUE)).toEqual([]);
+    expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("types the code of the moment for an authenticator key, never the key, and waits for the next where little is left", async () => {
+    const key = `${"GEZDGNBVGY3TQOJQ"}${"GEZDGNBVGY3TQOJQ"}`;
+    const made = stage();
+    made.elements.set("1_7", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.code", { value: key, host: "accounts.example.com" });
+    const read = oneTimeKeyOf(key);
+    if (read === undefined) {
+      throw new Error("the key did not read");
+    }
+    // Twenty seconds into a period: the code of that period.
+    made.clock = 1_700_000_000_000 - (1_700_000_000_000 % 30_000) + 20_000;
+    const typed = await made.call("fill_secret", { uid: "1_7", name: "site.code", code: true });
+    expect(typed.text).toBe(RELAY_DONE.typed("site.code", "accounts.example.com", false, true));
+    expect(made.elements.get("1_7")?.value).toBe(oneTimeCode(read, made.clock).code);
+    expect(made.slept).toEqual([]);
+    // Five seconds before its end: the next one, once it began.
+    made.clock += 5_000;
+    const before = oneTimeCode(read, made.clock).code;
+    await made.call("fill_secret", { uid: "1_7", name: "site.code", code: true });
+    expect(made.slept).toEqual([5_050]);
+    expect(made.elements.get("1_7")?.value).toBe(oneTimeCode(read, made.clock).code);
+    expect(made.elements.get("1_7")?.value).not.toBe(before);
+    // Neither the key nor a code is in what the product read, a snapshot of the field among it.
+    const shot = await made.call("take_snapshot", {});
+    expect(shot.text).toBe('uid=1_7 textbox value="[secret site.code]"');
+    expect(handed(made, key)).toBe(false);
+    // A secret that is no key types nothing.
+    made.store.set("site.password", { value: "not a key at all!", host: "accounts.example.com" });
+    const none = await made.call("fill_secret", { uid: "1_7", name: "site.password", code: true });
+    expect(none.text).toBe(RELAY_WORDS.noKey("site.password"));
+    await made.end();
+    expect(leaked(made, key)).toEqual([]);
+    expect(leaked(made, before)).toEqual([]);
+  });
+
+  it("keeps what an element shows in the store, by its uid or by a selector, held to the page it was taken from", async () => {
+    const page: Page = {
+      host: "git.example",
+      found: { "#new-token": `  ${VALUE}  `, "#empty": "   ", "#long": "x".repeat(9000) },
+    };
+    const made = stage({ top: page });
+    made.elements.set("4_2", { page, words: PLAIN });
+    const kept = await made.call("keep_secret", { uid: "4_2", name: "git.token" });
+    expect(kept.isError).toBe(false);
+    expect(kept.text).toBe(RELAY_DONE.kept("git.token", PLAIN.length, "git.example", false));
+    expect(made.store.get("git.token")).toEqual({ value: PLAIN, host: "git.example" });
+    // By a selector, what the element shows is kept without the space around it; a value
+    // kept over one there was says so.
+    const again = await made.call("keep_secret", { selector: "#new-token", name: "git.token" });
+    expect(again.text).toBe(RELAY_DONE.kept("git.token", VALUE.length, "git.example", true));
+    expect(made.store.get("git.token")?.value).toBe(VALUE);
+    // From then on a snapshot of the page that shows it says its name in its place.
+    expect((await made.call("take_snapshot", {})).text).toBe(
+      'uid=4_2 StaticText "[secret git.token]"',
+    );
+    // What is not there, shows nothing or shows more than a secret holds is kept as nothing.
+    for (const [selector, words] of [
+      ["#missing", RELAY_WORDS.noElement(true)],
+      ["#empty", RELAY_WORDS.empty],
+      ["#long", RELAY_WORDS.tooLong],
+    ] as const) {
+      const refused = await made.call("keep_secret", { selector, name: "other.token" });
+      expect(refused.isError, selector).toBe(true);
+      expect(refused.text).toBe(words);
+    }
+    expect(made.store.has("other.token")).toBe(false);
+    // A selector is a text and never a part of the script: one written to end the script's
+    // own text finds nothing, and the script still reads.
+    const hostile = await made.call("keep_secret", {
+      selector: '"); globalThis.broken = true; ("',
+      name: "other.token",
+    });
+    expect(hostile.text).toBe(RELAY_WORDS.noElement(true));
+    await made.end();
+    expect(leaked(made, VALUE)).toEqual([]);
+    expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("keeps nothing from another host's page over a secret that belongs elsewhere", async () => {
+    const page: Page = { host: "evil.example", found: { "#t": PLAIN } };
+    const made = stage({ top: page });
+    made.store.set("git.token", { value: VALUE, host: "git.example" });
+    const refused = await made.call("keep_secret", { selector: "#t", name: "git.token" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe(
+      RELAY_WORDS.keptElsewhere("git.token", "git.example", "evil.example"),
+    );
+    expect(made.store.get("git.token")).toEqual({ value: VALUE, host: "git.example" });
+    expect(made.storeCalls).toEqual(["look git.token"]);
+    await made.end();
+  });
+
+  it("refuses what an agent could send in the place of its arguments, and runs none of it", async () => {
+    const made = stage();
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: null });
+    for (const args of [
+      undefined,
+      null,
+      "1_4",
+      [],
+      {},
+      { uid: "1_4" },
+      { name: "site.password" },
+      { uid: 14, name: "site.password" },
+      { uid: "1_4", name: "Site Password" },
+      { uid: "1_4", name: "../site.password" },
+      { uid: "1_4", name: "a".repeat(200) },
+      { uid: '1_4"); alert(1); ("', name: "site.password" },
+      { uid: "x".repeat(200), name: "site.password" },
+      { uid: "1_4", name: "site.password", code: "yes" },
+      { uid: { uid: "1_4" }, name: "site.password" },
+    ]) {
+      const refused = await made.call("fill_secret", args);
+      expect(refused.isError, JSON.stringify(args)).toBe(true);
+      expect(refused.text).toBe(RELAY_WORDS.arguments("fill_secret"));
+    }
+    for (const args of [
+      {},
+      { name: "site.token" },
+      { name: "site.token", uid: "1_4", selector: "#a" },
+      { name: "site.token", selector: "" },
+      { name: "site.token", selector: "a".repeat(600) },
+      { name: "site.token", selector: 5 },
+      { name: "site.token", uid: "no such uid!" },
+      { name: "Site Token", selector: "#a" },
+    ]) {
+      const refused = await made.call("keep_secret", args);
+      expect(refused.isError, JSON.stringify(args)).toBe(true);
+      expect(refused.text).toBe(RELAY_WORDS.arguments("keep_secret"));
+    }
+    // Nothing of it reached the program or the store.
+    expect(made.sent.filter((line) => line.includes("tools/call"))).toEqual([]);
+    expect(made.storeCalls).toEqual([]);
+    // A call that asks for no answer does nothing.
+    made.raw(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { name: "fill_secret", arguments: { uid: "1_4", name: "site.password" } },
+      }),
+    );
+    // A field the program does not know, a secret the account does not keep, a value too
+    // short to be taken out of an answer, and a console that keeps no host yet.
+    const stale = await made.call("fill_secret", { uid: "9_9", name: "site.password" });
+    expect(stale.text).toBe(
+      RELAY_WORDS.notFound(
+        "the field 9_9",
+        "This uid is coming from a stale snapshot. Call take_snapshot.",
+      ),
+    );
+    const unknown = await made.call("fill_secret", { uid: "1_4", name: "no.such" });
+    expect(unknown.text).toBe("You keep no secret named no.such.");
+    made.store.set("pin", { value: "1".repeat(MIN_RELAYED_LENGTH - 1), host: null });
+    expect((await made.call("fill_secret", { uid: "1_4", name: "pin" })).text).toBe(
+      RELAY_WORDS.tooShort("pin"),
+    );
+    expect(made.elements.get("1_4")?.value).toBe("");
+    await made.end();
+
+    const older = stage({ olderConsole: true });
+    older.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    older.store.set("site.password", { value: PLAIN, host: null });
+    expect((await older.call("fill_secret", { uid: "1_4", name: "site.password" })).text).toBe(
+      RELAY_WORDS.olderConsole,
+    );
+    expect(handed(older, PLAIN)).toBe(false);
+    await older.end();
+  });
+
+  it("types into a page with no host nothing, and through a program without the tools it needs nothing", async () => {
+    for (const host of ["", "two words", 'a"b', `${"a".repeat(300)}.example`]) {
+      const page: Page = { host };
+      const made = stage({ top: page });
+      made.elements.set("1_4", { page, value: "" });
+      made.store.set("site.password", { value: PLAIN, host: null });
+      const refused = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+      expect(refused.text, host.slice(0, 20)).toBe(RELAY_WORDS.noHost);
+      expect(made.storeCalls).toEqual([]);
+      await made.end();
+    }
+    const bare = stage({ tools: ["take_snapshot"] });
+    bare.store.set("site.password", { value: PLAIN, host: null });
+    expect((await bare.call("fill_secret", { uid: "1_4", name: "site.password" })).text).toBe(
+      RELAY_WORDS.noTools("evaluate_script"),
+    );
+    await bare.end();
+    // A program of before, which was handed an element as an object, is handed one so.
+    const old = stage({ objects: true });
+    old.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    old.store.set("site.password", { value: PLAIN, host: null });
+    expect((await old.call("fill_secret", { uid: "1_4", name: "site.password" })).isError).toBe(
+      false,
+    );
+    expect(old.sent.some((line) => line.includes('"args":[{"uid":"1_4"}]'))).toBe(true);
+    expect(old.sent.some((line) => line.includes("waitForStableDom"))).toBe(false);
+    await old.end();
+  });
+
+  it("gives up a call the program does not answer, and ends with the program", async () => {
+    const made = stage({ silent: true, callMs: 20 });
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: null });
+    const refused = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toBe(RELAY_WORDS.ended);
+    expect(handed(made, PLAIN)).toBe(false);
+    // The program ends by itself: the relay ends with what it ended with, and a call that
+    // waited for it is told.
+    made.die(3);
+    expect(await made.ended).toBe(3);
+    expect(leaked(made, PLAIN)).toEqual([]);
+
+    const waits = stage({ silent: true });
+    waits.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    const pending = waits.call("fill_secret", { uid: "1_4", name: "site.password" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    waits.die(1);
+    expect((await pending).text).toBe(RELAY_WORDS.ended);
+    expect(await waits.ended).toBe(1);
+  });
+
+  it("ends with the program once the product closed its side, leaves no wait behind, and ends a program that goes on", async () => {
+    const made = stage();
+    await made.ask({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(await made.end()).toBe(0);
+    // A wait handed to `sleep` goes on after the relay ended, and holds the process it ran in
+    // for as long: the ending begins none.
+    expect(made.slept).toEqual([]);
+    expect(made.killed).toEqual([]);
+
+    // A program that goes on with its input closed is ended, so that no browser is left behind.
+    const stays = stage({ stays: true, endMs: 20 });
+    await stays.ask({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(await stays.end()).toBe(0);
+    expect(stays.killed).toEqual(["SIGTERM"]);
+    expect(stays.slept).toEqual([]);
+  });
+
+  it("passes on nothing of the program's that is no message, and nothing it cannot go through once a value went through", async () => {
+    const made = stage();
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: null });
+    // Before any value: what is no message is passed over, and a message goes on as it came.
+    made.says("not json at all");
+    made.says('"a text"');
+    made.says("12");
+    made.says(
+      `{"jsonrpc":"2.0","method":"notifications/message","params":${"[".repeat(3)}${"]".repeat(3)}}`,
+    );
+    await made.call("take_snapshot", {});
+    expect(made.read.some((line) => line.includes("not json"))).toBe(false);
+    expect(made.read.some((line) => line === '"a text"' || line === "12")).toBe(false);
+    await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    // After one: a line that says the value outside any message is not passed on, a batch is
+    // gone through whole, and a message too deep to go through is answered as unreadable.
+    made.says(`the field holds ${PLAIN}`);
+    made.says(JSON.stringify([{ jsonrpc: "2.0", method: "log", params: { text: PLAIN } }]));
+    const deep = `${'{"a":'.repeat(400)}"${PLAIN}"${"}".repeat(400)}`;
+    made.says(`{"jsonrpc":"2.0","id":"deep-1","result":${deep}}`);
+    made.says(`{"jsonrpc":"2.0","method":"notifications/deep","params":${deep}}`);
+    const after = await made.call("take_snapshot", {});
+    expect(after.text).toBe('uid=1_4 textbox value="[secret site.password]"');
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+    expect(made.read).toContain(
+      '[{"jsonrpc":"2.0","method":"log","params":{"text":"[secret site.password]"}}]',
+    );
+    expect(made.read).toContain(
+      '{"jsonrpc":"2.0","id":"deep-1","error":{"code":-32603,"message":"The browser\'s answer could not be read."}}',
+    );
+    expect(made.read.some((line) => line.includes("notifications/deep"))).toBe(false);
+  });
+
+  it("passes on what the product sends that is no message as it came, and reads what it reads within bounds", async () => {
+    const made = stage();
+    made.raw("not json");
+    made.raw("[1,2,3]");
+    made.raw(`{"jsonrpc":"2.0","method":"x","params":${"[".repeat(5000)}`);
+    made.raw(
+      JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: "fill_secret" }),
+    );
+    made.raw(JSON.stringify({ jsonrpc: "2.0", id: 6, method: "tools/call" }));
+    made.raw(JSON.stringify({ jsonrpc: "2.0", id: 7, method: 9 }));
+    const listed = await made.ask({ jsonrpc: "2.0", id: 8, method: "tools/list", params: [] });
+    expect((listed.result as { tools: unknown[] }).tools).toHaveLength(6);
+    // A later page of the list is the program's own, and is given no tool.
+    const next = await made.ask({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/list",
+      params: { cursor: "2" },
+    });
+    expect((next.result as { tools: unknown[] }).tools).toHaveLength(4);
+    await made.end();
+    expect(made.sent.slice(0, 3)).toEqual([
+      "not json",
+      "[1,2,3]",
+      `{"jsonrpc":"2.0","method":"x","params":${"[".repeat(5000)}`,
+    ]);
+  });
+});
+
+describe("what takes a value out of an answer", () => {
+  it("takes it out in every way it is written, the longest first, and leaves the rest", () => {
+    const scrub = createScrubber();
+    expect(scrub.holds()).toBe(false);
+    expect(scrub.text(`nothing yet: ${VALUE}`)).toBe(`nothing yet: ${VALUE}`);
+    scrub.add(VALUE, "a.name");
+    scrub.add(VALUE, "a.name");
+    expect(scrub.holds()).toBe(true);
+    for (const written of writings(VALUE)) {
+      expect(scrub.text(`before ${written} after`), written).toBe("before [secret a.name] after");
+    }
+    expect(scrub.text(`${VALUE}${VALUE}`)).toBe("[secret a.name][secret a.name]");
+    expect(scrub.text("nothing of it")).toBe("nothing of it");
+    expect(
+      scrub.message({
+        a: [VALUE, 1, null, true, { [VALUE]: VALUE }],
+        image: { type: "image", data: VALUE },
+        blob: { mimeType: "application/octet-stream", blob: VALUE, name: VALUE },
+      }),
+    ).toEqual({
+      a: ["[secret a.name]", 1, null, true, { "[secret a.name]": "[secret a.name]" }],
+      // Bytes are no text, and are left as they are.
+      image: { type: "image", data: VALUE },
+      blob: { mimeType: "application/octet-stream", blob: VALUE, name: "[secret a.name]" },
+    });
+    // A key that names the prototype is a key like any other, and stays one.
+    const odd: unknown = JSON.parse(`{"__proto__":${JSON.stringify(VALUE)}}`);
+    expect(JSON.stringify(scrub.message(odd))).toBe('{"__proto__":"[secret a.name]"}');
+    // A value inside another is taken out whole.
+    const longer = createScrubber();
+    longer.add("abcdef", "short");
+    longer.add("abcdefghij", "long");
+    expect(longer.text("abcdefghij abcdef")).toBe("[secret long] [secret short]");
+    expect(() => scrub.message(JSON.parse(`${"[".repeat(600)}${"]".repeat(600)}`))).toThrow(
+      RangeError,
+    );
+  });
+
+  it("looks for a value by the forms the runner takes out of a transcript: inside a longer run of base64, a line at a time, and without the space around it", () => {
+    const scrub = createScrubber();
+    scrub.add(PLAIN, "in.base64");
+    // Carried with a name before it, as a header carries a sign-in: its first byte falls at
+    // each of the three places of a run of base64.
+    for (const before of ["", "u", "us", "user:"]) {
+      const carried = Buffer.from(`${before}${PLAIN}:after`, "utf8").toString("base64");
+      const shown = scrub.text(`Authorization: Basic ${carried}`);
+      expect(shown, before).toContain("[secret in.base64]");
+      // What is left of the run reads back to nothing of the value's middle.
+      const left = shown.replace("Authorization: Basic ", "").replace("[secret in.base64]", "");
+      expect(Buffer.from(left, "base64").toString("utf8")).not.toContain(PLAIN.slice(3, -3));
+    }
+    // A key of several lines is found a line at a time, as a page shows it, its first and its
+    // last line left, which say nothing of it.
+    const lines = ["first", "second", "third"].map((word) => `${word}-line-of-a-key-0123456789`);
+    const edge = "-".repeat(5);
+    const key = [`${edge}BEGIN A KEY${edge}`, ...lines, `${edge}END A KEY${edge}`].join(
+      String.fromCodePoint(10),
+    );
+    scrub.add(`  ${key}${String.fromCodePoint(10)}`, "a.key");
+    const page = scrub.text(`<pre>${edge}BEGIN A KEY${edge} ${lines.join(" ")}</pre> ${key}`);
+    for (const line of lines) {
+      expect(page).not.toContain(line);
+    }
+    expect(page).toContain(`${edge}BEGIN A KEY${edge} [secret a.key]`);
+    // A value kept with a space after it is found as a field shows it, without.
+    scrub.add(`${VALUE}  `, "spaced");
+    expect(scrub.text(`value="${VALUE}"`)).not.toContain(VALUE);
+  });
+});

@@ -23,6 +23,7 @@ import {
   type RestAgentProposals,
   type RestAgentSecret,
   type RestAgentSecretAccesses,
+  type RestAgentSecretHostInput,
   type RestAgentSecretInput,
   type RestAgentSecretOffer,
   type RestAgentSecretOfferInput,
@@ -815,6 +816,8 @@ export interface ConsoleClient {
   secret(name: string, signal?: AbortSignal): Promise<RestAgentSecretValue>;
   setSecret(name: string, input: RestAgentSecretInput): Promise<RestAgentSecret>;
   removeSecret(name: string): Promise<void>;
+  /** Says the host a secret of the account's own belongs to (ADR-0208), or none with `null`. */
+  bindSecret(name: string, input: RestAgentSecretHostInput): Promise<RestAgentSecret>;
   /** An agent account's secrets for a supervisor: the names, one seeded write-only, one removed; never a value. */
   agentSecrets(handle: string, signal?: AbortSignal): Promise<RestAgentSecrets>;
   seedAgentSecret(
@@ -1797,6 +1800,13 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       request("PUT", `${base}${agentPath("me", "secrets", name)}`, input, restAgentSecretSchema),
     removeSecret: (name) =>
       request("DELETE", `${base}${agentPath("me", "secrets", name)}`, undefined, undefined),
+    bindSecret: (name, input) =>
+      request(
+        "PUT",
+        `${base}${agentPath("me", "secrets", name, "host")}`,
+        input,
+        restAgentSecretSchema,
+      ),
     agentSecrets: (handle, signal) =>
       request(
         "GET",

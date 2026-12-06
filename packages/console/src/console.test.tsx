@@ -655,6 +655,7 @@ describe("createConsole", () => {
     secrets: never,
     secret: never,
     setSecret: never,
+    bindSecret: never,
     removeSecret: never,
     agentSecrets: never,
     seedAgentSecret: never,
