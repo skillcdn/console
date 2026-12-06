@@ -473,8 +473,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: `task new <title> [--body <markdown>|--file <path>] ${TASK_FIELD_FLAGS} [--take [--rules <mark>] [--agent <name>]]`,
         synopsis: "Writes a task down; with --take, takes it in the same command.",
         about: [
-          "Writes a task down, and prints its number first. States: idea, ready, in_progress, in_review, done, dropped. Priorities: low, normal, high, urgent.",
-          "--take writes the task and takes it in one command, for work given in chat: after what task new prints comes what console take prints, with --rules and --agent as take has them. The task is written ready where no state is said, and a state that cannot be taken, done or dropped, is refused before anything is written. Where the take fails after the task was written, the command says so with the number: console take <number> is the way on, and the task is not written again. Where the run began and only the reading of what a take prints failed, it says that the task is taken, by which run, and that it is not taken again.",
+          "Writes a task down, and prints its number first, then where it stands, never its body. States: idea, ready, in_progress, in_review, done, dropped. Priorities: low, normal, high, urgent.",
+          "--take writes the task and takes it in one command, for work given in chat: after the number comes what console take prints, with --rules and --agent as take has them, and without the body, which this command has just written. The task is written ready where no state is said, and a state that cannot be taken, done or dropped, is refused before anything is written. Where the take fails after the task was written, the command says so with the number: console take <number> is the way on, and the task is not written again. Where the run began and only the reading of what a take prints failed, it says that the task is taken, by which run, and that it is not taken again.",
         ].join("\n\n"),
         limits: [
           `title: one line, up to ${MAX_TITLE_LENGTH} characters, saying what is to be done on its own; what it refers to goes in the body`,
@@ -491,7 +491,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: `task edit <number|id> [--title <title>] [--body <markdown>|--file <path>] ${TASK_FIELD_FLAGS}`,
         synopsis: "Changes a task, only in what the flags say.",
         about:
-          "Changes a task, only in what the flags say; none clears a field that may be empty. States: idea, ready, in_progress, in_review, done, dropped. Priorities: low, normal, high, urgent.",
+          "Changes a task, only in what the flags say; none clears a field that may be empty. Answers with the task's head as it stands, never its body: console task <number> prints the whole. States: idea, ready, in_progress, in_review, done, dropped. Priorities: low, normal, high, urgent.",
         limits: [
           `title: one line, up to ${MAX_TITLE_LENGTH} characters`,
           `body: ${MARKDOWN}`,

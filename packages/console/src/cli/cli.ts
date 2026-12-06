@@ -161,7 +161,7 @@ import {
   formatAgentLine,
   formatAnswer,
   formatCategoryLine,
-  formatComment,
+  formatCommented,
   formatDecision,
   formatDecisionLine,
   formatDocument,
@@ -203,8 +203,11 @@ import {
   formatSecretOffer,
   formatSignalLine,
   formatTask,
+  formatTaskChanged,
   formatTaskFollow,
   formatTaskLine,
+  formatTaskNumbered,
+  formatTaskWritten,
   formatTeamLine,
   formatVersion,
   formatVersionLine,
@@ -3877,6 +3880,13 @@ async function workerIdsOf(
   return ids;
 }
 
+/**
+ * A field of a task as a line names it, from the name the API takes it by: the word of its
+ * flag, the workers in the plural since the flag is given once a worker.
+ */
+const fieldWord = (field: string): string =>
+  field === "workerIds" ? "workers" : field.replace(/(Id|On)$/, "");
+
 /** What the flags say of a task's fields, as the API takes them; `none` clears a field. */
 async function taskFieldsOf(
   io: CliIo,
@@ -3944,26 +3954,25 @@ const newTask: Command = async (args, io) => {
     ...(taken && said === undefined ? { state: "ready" as const } : {}),
     ...fields,
   });
-  const written = `Task #${made.number} written: ${made.title}\ntask id: ${made.id}`;
   if (!taken) {
-    // With the address of its page, for a person told of the task; a task taken at once says
-    // it in the task's own lines below, once.
+    // The number first, then where the task stands as the console wrote it, the state among it
+    // where none was said, and the address of its page, for a person told of the task; never
+    // the body, which the caller has just typed (ADR-0218). A task taken at once says its head
+    // in the task's own lines below, once.
     const page = await taskPage(session, made.number);
-    answer(io, session, made, () =>
-      page === undefined ? written : `${written}\n${pageLine(page)}`,
-    );
+    answer(io, session, made, () => formatTaskWritten(made, page));
     return EXIT.ok;
   }
   // The number first, before the take is asked for: whatever becomes of the take, the task is
   // on the board, and the session must know it by its number so as not to write it twice.
   if (!session.json) {
-    io.stdout(`${written}\n`);
+    io.stdout(`${formatTaskNumbered(made)}\n`);
   }
   let run: RestRun | undefined;
   let took: Taking;
   try {
     run = await runOn(project, made, values);
-    took = await taking(session, project, made, made.id, run, values);
+    took = await taking(session, project, made, made.id, run, values, "left out");
   } catch (error) {
     // Said before the console's own words for what failed, which follow as on any command:
     // which half stands, by the task's number, so that nothing is written or taken twice.
@@ -4011,7 +4020,11 @@ const editTask: Command = async (args, io) => {
   const found = await project.task(ref);
   const changed = await project.updateTask(found.id, patch);
   const page = await taskPage(session, changed.number);
-  answer(io, session, changed, () => formatTask(changed, undefined, undefined, undefined, page));
+  // The fields sent, and the task's head as it stands now: never its body, which is either
+  // what the caller has just typed or what it did not ask to read (ADR-0218).
+  answer(io, session, changed, () =>
+    formatTaskChanged(changed, Object.keys(patch).map(fieldWord), page),
+  );
   return EXIT.ok;
 };
 
@@ -4306,12 +4319,8 @@ const comment: Command = async (args, io) => {
   const project = await session.project();
   const task = await project.task(ref);
   const written = await project.comment(task.id, { body, files });
-  answer(io, session, written, () =>
-    [
-      `Commented on #${task.number} ${task.title}${written.files.length === 0 ? "" : `, with ${written.files.length} file${written.files.length === 1 ? "" : "s"}`}.`,
-      formatComment(written),
-    ].join("\n"),
-  );
+  // One line: the words are the caller's own, and are not printed back (ADR-0218).
+  answer(io, session, written, () => formatCommented(task, written));
   return EXIT.ok;
 };
 
@@ -4433,6 +4442,8 @@ async function taking(
   ref: string,
   run: RestRun,
   values: Values,
+  /** Left out where this command has just written the task (`task new --take`, ADR-0218). */
+  body: "whole" | "left out" = "whole",
 ): Promise<Taking> {
   // The rules come with the run, as they read for the person: everything from here acts
   // within them (ADR-0023); the task is read again, as it stands now that it is taken.
@@ -4485,7 +4496,7 @@ async function taking(
         `run id: ${run.id}  task id: ${found.id}  (task #${found.number})`,
         ...answered,
         "",
-        formatTask(taken, undefined, undefined, comments.items, page),
+        formatTask(taken, undefined, undefined, comments.items, page, undefined, body),
         "",
         ...ruled,
         first,

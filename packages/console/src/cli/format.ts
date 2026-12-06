@@ -671,6 +671,74 @@ function scheduleLines(task: RestTask): string[] {
   return lines;
 }
 
+/** Where a task stands, as the second line of its head has it: its state, how pressing it is and whose it is. */
+const standingLine = (task: RestTask): string =>
+  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : logins(task.workers)}`;
+
+/**
+ * The head of a task, as `console task <n>` begins: its number and title, where it stands, its
+ * id and what it is part of, the address of its page and its plan, and nothing of its body, its
+ * comments or its runs. What a command that wrote on a task answers with (ADR-0218): the caller
+ * holds what it typed, and reads here what the task is now.
+ */
+export function formatTaskHead(task: RestTask, page?: string): string {
+  return [
+    `#${task.number} ${task.title}`,
+    standingLine(task),
+    `id: ${task.id}${task.parentId === null ? "" : `  part of: ${task.parentId}`}`,
+    ...(page === undefined ? [] : [pageLine(page)]),
+    ...scheduleLines(task),
+  ].join("\n");
+}
+
+/** The first two lines `console task new` prints: the number, which the next command takes, and the id. */
+export const formatTaskNumbered = (task: RestTask): string =>
+  `Task #${task.number} written: ${task.title}\ntask id: ${task.id}`;
+
+/**
+ * What `console task new` answers (ADR-0218): the number first, on a line that says the task
+ * is written, its id, then the rest of its head, where it stands as the console wrote it, the
+ * state among it where none was said, and never the body, which the caller has just typed.
+ */
+export function formatTaskWritten(task: RestTask, page?: string): string {
+  return [
+    formatTaskNumbered(task),
+    standingLine(task),
+    ...(task.parentId === null ? [] : [`part of: ${task.parentId}`]),
+    ...(page === undefined ? [] : [pageLine(page)]),
+    ...scheduleLines(task),
+  ].join("\n");
+}
+
+/**
+ * What `console task edit` answers (ADR-0218): which fields it sent, by the words of their
+ * flags, then the task's head as it stands now. The fields are the ones sent, which is what
+ * the command knows without a second read; the head shows what became of them.
+ */
+export function formatTaskChanged(
+  task: RestTask,
+  fields: readonly string[],
+  page?: string,
+): string {
+  return `Changed on #${task.number}: ${fields.join(", ")}.\n${formatTaskHead(task, page)}`;
+}
+
+/**
+ * What `console comment` answers (ADR-0218): that it is written, on which task, and each file
+ * put in it by the name the console keeps it under; never the words, which the caller typed.
+ */
+export function formatCommented(
+  task: Pick<RestTask, "number" | "title">,
+  comment: RestComment,
+): string {
+  const names = comment.files.map((attached) => attached.file.name);
+  return `Commented on #${task.number} ${task.title}${names.length === 0 ? "" : `, with ${names.join(", ")}`}.`;
+}
+
+/** What stands in a task's lines in place of a body left out, where the caller has just written it (ADR-0218). */
+const bodyLeftOut = (task: RestTask): string =>
+  `body: as this command wrote it, left out here; console task ${task.number} prints it`;
+
 /** One task in full; with the decisions about it and the runs on it, when given. */
 export function formatTask(
   task: RestTask,
@@ -681,10 +749,12 @@ export function formatTask(
   page?: string,
   /** Whether the task tells the member anything (ADR-0157), where the command read it. */
   follow?: RestTaskFollow | null,
+  /** Left out where the caller has just written it (`task new --take`, ADR-0218): a line says so in its place. */
+  body: "whole" | "left out" = "whole",
 ): string {
   const lines = [
     `#${task.number} ${task.title}`,
-    `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : logins(task.workers)}`,
+    standingLine(task),
     `id: ${task.id}${task.parentId === null ? "" : `  part of: ${task.parentId}`}`,
     ...(page === undefined ? [] : [pageLine(page)]),
     ...(task.agent == null ? [] : [`written through: ${task.agent}`]),
@@ -700,7 +770,7 @@ export function formatTask(
     }
   }
   if (task.body.trim().length > 0) {
-    lines.push("", task.body.trimEnd());
+    lines.push(...(body === "whole" ? ["", task.body.trimEnd()] : [bodyLeftOut(task)]));
   }
   if (decisions !== undefined) {
     lines.push("", decisions.length === 0 ? "decisions: none" : "decisions:");

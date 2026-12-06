@@ -2199,6 +2199,12 @@ describe("the console command", () => {
     ).toBe(true);
     expect(h.out()).toContain("Ask before pushing.");
     expect(h.out()).toContain("Say how it goes");
+    // The task's lines as a take has them, without the body this command has just written: a
+    // line says so in its place, with the command that prints it (ADR-0218).
+    expect(h.out()).not.toContain("It fails");
+    expect(h.out()).toContain(
+      `\n#7 Fix the parser\nstate: ready  priority: high  owner: alice  workers: nobody\nid: ${TASK.id}\npage: https://console.test/projects/web/tasks/7\nbody: as this command wrote it, left out here; console task 7 prints it\n\ncomments: none\n`,
+    );
     // Work given in chat is written and taken in one command, and begins with its skill as
     // any take does (ADR-0176).
     expect(h.out()).toContain("\nFirst, the job's skill: console skill <path> for the one");
@@ -2319,9 +2325,11 @@ describe("the console command", () => {
     const plain = fakeConsole(table);
     const written = harness({ fetch: plain.fetch, env: SIGNED_IN });
     expect(await runCli(["task", "new", "Fix the parser"], written.io)).toBe(EXIT.ok);
-    // With the address of its page, for the person told of it.
+    // The number first, then where the task stands as the console wrote it, with the address
+    // of its page, for the person told of it; never the body, which the caller has just typed
+    // (ADR-0218).
     expect(written.out()).toBe(
-      `Task #7 written: Fix the parser\ntask id: ${TASK.id}\npage: https://console.test/projects/web/tasks/7\n`,
+      `Task #7 written: Fix the parser\ntask id: ${TASK.id}\nstate: ready  priority: high  owner: alice  workers: nobody\npage: https://console.test/projects/web/tasks/7\n`,
     );
     expect(plain.calls.map((call) => call.key)).toEqual([`POST ${IN}/tasks`]);
     expect(plain.calls[0]?.body).toEqual({ title: "Fix the parser" });
@@ -2672,9 +2680,22 @@ describe("the console command", () => {
     // Without files, the comment goes as JSON.
     expect(calls[1]?.key).toBe(`POST ${IN}/tasks/${TASK.id}/comments`);
     expect(calls[1]?.body).toEqual({ body: "The parser is fine." });
-    expect(plain.out()).toContain(
-      `Commented on #7 Fix the parser, with 1 file.\n  alice, ${WHEN}, comment ${COMMENT.id}:`,
+    // One line: that it is written, on which task, and the file put in it by its name. The
+    // words are the caller's own, and are not printed back (ADR-0218).
+    expect(plain.out()).toBe("Commented on #7 Fix the parser, with screen.png.\n");
+    const bare = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`POST ${IN}/tasks/${TASK.id}/comments`]: { status: 201, body: { ...written, files: [] } },
+    });
+    const wordsOnly = harness({ fetch: bare.fetch, env: SIGNED_IN });
+    expect(await runCli(["comment", "7", "The parser is fine."], wordsOnly.io)).toBe(EXIT.ok);
+    expect(wordsOnly.out()).toBe("Commented on #7 Fix the parser.\n");
+    // --json is the console's own answer, as before.
+    const asJson = harness({ fetch: bare.fetch, env: SIGNED_IN });
+    expect(await runCli(["comment", "7", "The parser is fine.", "--json"], asJson.io)).toBe(
+      EXIT.ok,
     );
+    expect(JSON.parse(asJson.out())).toEqual({ ...written, files: [] });
     const pictured = io();
     expect(
       await runCli(
@@ -4048,7 +4069,10 @@ describe("the plan on the command line", () => {
       workerIds: [BOB.id, PERSON.id],
       parentId,
     });
-    expect(h.out()).toContain("Task #7 written");
+    // After the number, the task's plan as the console wrote it.
+    expect(h.out()).toBe(
+      `Task #7 written: Fix the parser\ntask id: ${TASK.id}\nstate: ready  priority: high  owner: alice  workers: nobody\npage: https://console.test/projects/web/tasks/7\ndue: 2026-10-24\n`,
+    );
     const edit = harness({ fetch, env: SIGNED_IN, now: () => NOON });
     expect(
       await runCli(
@@ -4061,7 +4085,49 @@ describe("the plan on the command line", () => {
       dueOn: null,
       workerIds: [PERSON.id],
     });
-    expect(edit.out()).toContain("workers: alice, bob");
+    // What a change answers (ADR-0218): the fields sent, by the words of their flags, then
+    // the task's head as it stands now, and nothing of its body.
+    expect(edit.out()).toBe(
+      `Changed on #7: category, due, workers.\n#7 Fix the parser\nstate: ready  priority: high  owner: alice  workers: alice, bob\nid: ${TASK.id}\npage: https://console.test/projects/web/tasks/7\n`,
+    );
+    const rewritten = harness({
+      fetch,
+      env: SIGNED_IN,
+      now: () => NOON,
+      readStdin: async () => "A body nobody prints back.\n",
+    });
+    expect(
+      await runCli(
+        [
+          "task",
+          "edit",
+          "7",
+          "--title",
+          "Fix it",
+          "--body",
+          "-",
+          "--parent",
+          "3",
+          "--goal",
+          "none",
+        ],
+        rewritten.io,
+      ),
+    ).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({
+      title: "Fix it",
+      body: "A body nobody prints back.\n",
+      goalId: null,
+      parentId,
+    });
+    expect(rewritten.out().split("\n")[0]).toBe("Changed on #7: title, body, goal, parent.");
+    expect(rewritten.out()).not.toContain("It fails on empty input.");
+    // --json is the task as the console answered it, whole, as before.
+    const asJson = harness({ fetch, env: SIGNED_IN, now: () => NOON });
+    expect(await runCli(["task", "edit", "7", "--priority", "low", "--json"], asJson.io)).toBe(
+      EXIT.ok,
+    );
+    expect(JSON.parse(asJson.out())).toEqual({ ...TASK, workers: [PERSON, BOB] });
     const cleared = harness({ fetch, env: SIGNED_IN, now: () => NOON });
     expect(await runCli(["task", "edit", "7", "--worker", "none"], cleared.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.body).toEqual({ workerIds: [] });

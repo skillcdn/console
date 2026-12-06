@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { RestPluginOperation } from "../plugin/rest-schemas.js";
 import {
+  restCommentSchema,
   restDecisionSchema,
   restGoalSchema,
   restRulesPluginSchema,
@@ -10,6 +11,7 @@ import {
 import {
   calledOf,
   formatAgentState,
+  formatCommented,
   formatDecision,
   formatDecisionLine,
   formatGoal,
@@ -20,7 +22,11 @@ import {
   formatRulesChanged,
   formatRulesLeftOut,
   formatTask,
+  formatTaskChanged,
+  formatTaskHead,
   formatTaskLine,
+  formatTaskNumbered,
+  formatTaskWritten,
   formatWork,
   rulesMark,
   setMomentZone,
@@ -554,5 +560,98 @@ describe("how an agent account stands, in a line", () => {
       }),
     ).toBe(`running since ${SINCE}`);
     expect(formatAgentState(mira)).toBe("no runner has been heard from yet");
+  });
+});
+
+// A command that writes answers with what its caller did not have (ADR-0218): the head of the
+// task, and never what the caller typed.
+describe("what a command that wrote on a task answers", () => {
+  const PAGE = "https://console.test/projects/web/tasks/7";
+  const PARENT = "0199c4d8-0000-7000-8000-000000000011";
+  const planned = task({
+    body: "A long body that the caller typed.",
+    parentId: PARENT,
+    category: { key: "engineering", name: "Engineering", color: "blue" },
+    dueOn: "2026-11-20",
+    agent: AGENT,
+  });
+
+  it("is the head of the task, as console task <n> begins, without its body", () => {
+    expect(formatTaskHead(planned, PAGE)).toBe(
+      [
+        "#7 Fix the parser",
+        "state: ready  priority: normal  owner: alice  workers: nobody",
+        `id: ${planned.id}  part of: ${PARENT}`,
+        `page: ${PAGE}`,
+        "category: engineering  due: 2026-11-20",
+      ].join("\n"),
+    );
+    // The same lines the whole task begins with, but for the line of who it was written
+    // through, which no write changes.
+    const whole = formatTask(planned, undefined, undefined, undefined, PAGE).split("\n");
+    expect(formatTaskHead(planned, PAGE).split("\n")).toEqual(
+      whole.slice(0, 6).filter((line) => !line.startsWith("written through")),
+    );
+    expect(formatTaskHead(task())).toBe(
+      `#7 Fix the parser\nstate: ready  priority: normal  owner: alice  workers: nobody\nid: ${planned.id}`,
+    );
+  });
+
+  it("begins with the number for a task written, and names the fields sent for one changed", () => {
+    expect(formatTaskWritten(planned, PAGE)).toBe(
+      [
+        "Task #7 written: Fix the parser",
+        `task id: ${planned.id}`,
+        "state: ready  priority: normal  owner: alice  workers: nobody",
+        `part of: ${PARENT}`,
+        `page: ${PAGE}`,
+        "category: engineering  due: 2026-11-20",
+      ].join("\n"),
+    );
+    expect(formatTaskNumbered(planned)).toBe(
+      `Task #7 written: Fix the parser\ntask id: ${planned.id}`,
+    );
+    expect(formatTaskChanged(planned, ["state", "due"], PAGE)).toBe(
+      `Changed on #7: state, due.\n${formatTaskHead(planned, PAGE)}`,
+    );
+    for (const said of [
+      formatTaskWritten(planned, PAGE),
+      formatTaskChanged(planned, ["body"], PAGE),
+    ]) {
+      expect(said).not.toContain("A long body");
+    }
+  });
+
+  it("leaves a body out of the whole task where asked, with a line that says how it is read", () => {
+    const text = formatTask(planned, undefined, undefined, [], PAGE, undefined, "left out");
+    expect(text).not.toContain("A long body");
+    expect(text).toContain(
+      "\ncategory: engineering  due: 2026-11-20\nbody: as this command wrote it, left out here; console task 7 prints it\n\ncomments: none",
+    );
+    // A task without a body has nothing left out, and says nothing of it.
+    expect(formatTask(task(), undefined, undefined, [], PAGE, undefined, "left out")).not.toContain(
+      "body:",
+    );
+  });
+
+  it("says a comment in one line, with the names of the files put in it and none of its words", () => {
+    const said = restCommentSchema.parse({
+      id: "0199c4d8-0000-7000-8000-000000000070",
+      taskId: planned.id,
+      author: alice,
+      agent: null,
+      body: "Done; see the two shots.",
+      files: ["a.png", "b.webp"].map((name, at) => ({
+        id: `0199c4d8-0000-7000-8000-00000000008${at}`,
+        file: { name, size: 4, contentType: "image/png", sha256: "cd".repeat(32) },
+      })),
+      createdAt: "2026-11-06T08:00:00.000Z",
+    });
+    expect(formatCommented(planned, said)).toBe(
+      "Commented on #7 Fix the parser, with a.png, b.webp.",
+    );
+    expect(formatCommented(planned, { ...said, files: [] })).toBe(
+      "Commented on #7 Fix the parser.",
+    );
   });
 });

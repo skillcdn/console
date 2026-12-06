@@ -594,7 +594,13 @@ describe("the command line", () => {
     expect(both.out).toContain(
       `\nRules ${mark}: left out, since they stand as this session read them. console rules prints them.\n\n#${number} Do what the chat asked for`,
     );
-    expect(both.out).toContain("As the person said.");
+    // The body this command has just written is not printed back: a line stands in its place
+    // (ADR-0218), and the task read by its number has it.
+    expect(both.out).not.toContain("As the person said.");
+    expect(both.out).toContain(
+      `\nbody: as this command wrote it, left out here; console task ${number} prints it\n`,
+    );
+    expect((await console_(["task", number])).out).toContain("\n\nAs the person said.\n");
     expect(both.out).toContain("Say how it goes");
     // Written ready and taken: in progress now, with the one run open on it.
     const read = JSON.parse((await console_(["task", number, "--json"])).out) as {
@@ -707,6 +713,11 @@ describe("the command line", () => {
     // Done: the board keeps the moment, and the goal counts it.
     const edited = await console_(["task", "edit", number, "--state", "done", "--due", "none"]);
     expect(edited.code, edited.err).toBe(EXIT.ok);
+    // The fields sent, then the task's head as it stands (ADR-0218).
+    expect(edited.out.split("\n").slice(0, 2)).toEqual([
+      `Changed on #${number}: state, due.`,
+      `#${number} Plan the launch`,
+    ]);
     expect(edited.out).toContain("done: ");
     expect(edited.out).not.toContain("due:");
     const reached = await console_(["goal", "edit", goalId, "--state", "done"]);
