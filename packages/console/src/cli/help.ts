@@ -270,12 +270,13 @@ const SECRET_CLIPBOARD: PageHelp = {
   synopsis: "A secret by the system's clipboard, for the browser that pastes from it.",
   about: [
     "For an agent account whose browser is chrome, the product's own browser tool, which no relay stands before (ADR-0207). In headless and window a secret goes into a field and comes from a page by the browser's own tools, fill_secret and keep_secret, and never by the clipboard.",
-    "--copy puts the value on the system's clipboard and prints nothing of it: paste it into its field with the key, through the browser's tool. It is marked to stay out of a clipboard history where the system has such a mark, the history and the cloud clipboard of Windows and the clipboard managers of a Mac, and is taken off after 30 seconds where the clipboard still holds it.\n--set --from-clipboard keeps what the clipboard holds, a line break at its end dropped, and empties the clipboard: for a token a page shows, selected and copied there with the key.",
+    "--copy puts the value on the system's clipboard and prints nothing of it: paste it into its field with the key, through the browser's tool. It is marked to stay out of a clipboard history where the system has such a mark, the history and the cloud clipboard of Windows and the clipboard managers of a Mac, where nothing is copied without it, and is taken off after 30 seconds where the clipboard still holds it, read again every 30 seconds for an hour where it cannot be read then, a locked screen's.\n--set --from-clipboard keeps what the clipboard holds, a line break at its end dropped, and empties the clipboard: for a token a page shows, selected and copied there with the key.",
     "Through PowerShell on Windows, osascript and pbcopy on a Mac, and wl-clipboard, xclip or xsel on Linux, which has no such mark. Seen run on Windows on 2026-12-06; not on a Mac, nor on Linux.",
   ].join("\n\n"),
   refusals: [
     "no program for the clipboard: on Linux, install wl-clipboard, xclip or xsel; a session with no desktop, a runner in no login among them, has no clipboard, and Windows opens it to nobody while the screen is locked",
     "the clipboard holds no text: nothing is kept",
+    "what takes it off again did not start: it is taken off at once; copy again",
     "secret.not_found: you keep no secret of that name",
   ],
 };

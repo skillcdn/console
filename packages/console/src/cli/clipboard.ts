@@ -34,7 +34,10 @@ export interface Clipboard {
   /** The text the clipboard holds; empty where it holds none. */
   read(): Promise<string>;
   clear(): Promise<void>;
-  /** Has the clipboard emptied after so many seconds, if it still holds this text then; nobody waits for it. */
+  /**
+   * Has the clipboard emptied after so many seconds, if it still holds this text then; nobody
+   * waits for it. Where what empties it does not start, it is emptied at once, and an error says so.
+   */
   clearLater(value: string, seconds: number): Promise<void>;
 }
 
@@ -44,6 +47,12 @@ export class ClipboardError extends Error {}
 /** How long a program has to answer, and the most that is read of what it writes. */
 const TOOL_MS = 30_000;
 const MAX_OUTPUT_LENGTH = 64 * 1024;
+/**
+ * How often, and how many times more, what empties the clipboard later reads it again where it
+ * could not be read, Windows' with the screen locked say: every thirty seconds for an hour.
+ */
+const LATER_EVERY_SECONDS = 30;
+const LATER_TRIES = 120;
 
 /** Programs as this machine starts them, with `base` as the environment each begins from. */
 export function createRunTool(base: Readonly<Record<string, string | undefined>>): RunTool {
@@ -139,7 +148,8 @@ const WINDOWS_CLEAR = `${FORMS} [System.Windows.Forms.Clipboard]::Clear()`;
 
 /**
  * A Mac: the text, with the type by which a clipboard history knows what is not to be kept
- * (`org.nspasteboard.ConcealedType`), which `pbcopy` cannot say.
+ * (`org.nspasteboard.ConcealedType`), which `pbcopy` cannot say: where this way is refused, no
+ * value goes on the clipboard without it.
  */
 const MAC_COPY = [
   'ObjC.import("AppKit");',
@@ -175,11 +185,7 @@ function waysOf(
   }
   if (platform === "darwin") {
     return {
-      copy: [
-        { command: "osascript", args: ["-l", "JavaScript", "-e", MAC_COPY], env: MAC_ENV },
-        // The same text without the mark, where the first way is refused.
-        { command: "pbcopy", args: [], env: MAC_ENV },
-      ],
+      copy: [{ command: "osascript", args: ["-l", "JavaScript", "-e", MAC_COPY], env: MAC_ENV }],
       read: [{ command: "pbpaste", args: [], env: MAC_ENV }],
       clear: [{ command: "pbcopy", args: [], env: MAC_ENV }],
       missing:
@@ -222,7 +228,11 @@ function waysOf(
   };
 }
 
-/** What empties the clipboard later, as a script of the runtime the command runs on: handed what to do on its standard input. */
+/**
+ * What empties the clipboard later, as a script of the runtime the command runs on: handed what
+ * to do on its standard input. A clipboard it could not read, or empty, is tried again `every`
+ * so many seconds, `tries` times more; one that holds another text is left as it is.
+ */
 export const CLEAR_LATER_SCRIPT = [
   'const { spawnSync } = require("node:child_process");',
   'const { createHash } = require("node:crypto");',
@@ -231,7 +241,7 @@ export const CLEAR_LATER_SCRIPT = [
   'process.stdin.on("data", (chunk) => { given += chunk; });',
   'process.stdin.on("end", () => {',
   "  const plan = JSON.parse(given);",
-  "  setTimeout(() => {",
+  "  const look = (left) => {",
   "    for (const way of plan.read) {",
   '      const read = spawnSync(way.command, way.args, { env: { ...process.env, ...way.env }, encoding: "utf8", windowsHide: true, timeout: 30000 });',
   "      if (read.error || read.status !== 0) { continue; }",
@@ -241,9 +251,11 @@ export const CLEAR_LATER_SCRIPT = [
   '        const done = spawnSync(clear.command, clear.args, { env: { ...process.env, ...clear.env }, input: "", windowsHide: true, timeout: 30000 });',
   "        if (!done.error && done.status === 0) { return; }",
   "      }",
-  "      return;",
+  "      break;",
   "    }",
-  "  }, plan.seconds * 1000);",
+  "    if (left > 0) { setTimeout(() => look(left - 1), plan.every * 1000); }",
+  "  };",
+  "  setTimeout(() => look(plan.tries), plan.seconds * 1000);",
   "});",
 ].join("\n");
 
@@ -290,16 +302,31 @@ export function createClipboard(
       await through(ways.clear, "", false);
     },
     async clearLater(value, seconds) {
-      await run(runtime, ["-e", CLEAR_LATER_SCRIPT], {
+      const later = await run(runtime, ["-e", CLEAR_LATER_SCRIPT], {
         input: JSON.stringify({
           // What the value hashes to, and never the value: this goes to a process that stays.
           digest: createHash("sha256").update(value).digest("hex"),
           seconds,
+          every: LATER_EVERY_SECONDS,
+          tries: LATER_TRIES,
           read: ways.read,
           clear: ways.clear,
         }),
         detached: true,
       });
+      if (later.started) {
+        return;
+      }
+      // Nothing would take it off: it is taken off now, and the copy has failed.
+      const emptied = await through(ways.clear, "", false).then(
+        () => true,
+        () => false,
+      );
+      throw new ClipboardError(
+        emptied
+          ? "What takes the value off the clipboard again did not start, so it was taken off at once: nothing is on the clipboard."
+          : "What takes the value off the clipboard again did not start, and the clipboard could not be emptied: copy something else over it.",
+      );
     },
   };
 }

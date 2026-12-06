@@ -106,7 +106,7 @@ describe("the system's clipboard", () => {
     expect(inWords(asked, VALUE)).toBe(false);
   });
 
-  it("is reached on a Mac with the type a clipboard history leaves alone, and without it where that way is refused", async () => {
+  it("is reached on a Mac with the type a clipboard history leaves alone, and not at all where that way is refused", async () => {
     let held = "";
     const marked: boolean[] = [];
     const mac = (scripted: boolean) =>
@@ -142,11 +142,18 @@ describe("the system's clipboard", () => {
     expect(held).toBe("");
     expect(inWords(first.asked, VALUE)).toBe(false);
 
+    // A value goes on no clipboard without the mark: where it cannot be said, nothing is copied.
     const second = mac(false);
-    await createClipboard("darwin", {}, second.run, "node")?.copy(VALUE);
-    expect(held).toBe(VALUE);
-    expect(marked).toEqual([true, false, false]);
-    expect(second.asked.map((one) => one.command)).toEqual(["osascript", "pbcopy"]);
+    const refused = await createClipboard("darwin", {}, second.run, "node")
+      ?.copy(VALUE)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(refused).toBeInstanceOf(ClipboardError);
+    expect(held).toBe("");
+    expect(marked).toEqual([true, false]);
+    expect(second.asked.map((one) => one.command)).toEqual(["osascript"]);
     expect(inWords(second.asked, VALUE)).toBe(false);
   });
 
@@ -272,6 +279,32 @@ describe("the system's clipboard", () => {
     expect(asked[0]?.input).not.toContain(VALUE);
     expect(asked[0]?.input).not.toContain(base64(VALUE));
     expect(inWords(asked, VALUE)).toBe(false);
+
+    // Where that process does not start, nothing would take the text off: it is taken off at
+    // once, and the copy is said to have failed.
+    let held = VALUE;
+    const unstarted = programs({
+      xsel: () => {
+        held = "";
+        return {};
+      },
+    });
+    const refused = await createClipboard("linux", { DISPLAY: ":0" }, unstarted.run, "node")
+      ?.clearLater(VALUE, 30)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(refused).toBeInstanceOf(ClipboardError);
+    expect((refused as Error).message).toContain("taken off at once");
+    expect(held).toBe("");
+    const nowhere = await createClipboard("linux", { DISPLAY: ":0" }, programs({}).run, "node")
+      ?.clearLater(VALUE, 30)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect((nowhere as Error).message).toContain("copy something else over it");
   });
 });
 
@@ -323,6 +356,28 @@ describe("what takes a text off the clipboard later", () => {
     const other = standIn("something a person copied since");
     later({ digest, seconds: 0, read: [other.read], clear: [other.clear] });
     expect(readFileSync(other.file, "utf8")).toBe("something a person copied since");
+  }, 60_000);
+
+  it("reads a clipboard that refused it again a while later, as often as it is told, and then leaves it", () => {
+    // The first read is refused, as a locked screen refuses one, and the second taken.
+    const locked = standIn(VALUE);
+    const opened = join(locked.file, "..", "opened");
+    const once = {
+      command: process.execPath,
+      args: [
+        "-e",
+        'const fs = require("node:fs"); if (!fs.existsSync(process.argv[2])) { fs.writeFileSync(process.argv[2], ""); process.exit(1); } process.stdout.write(fs.readFileSync(process.argv[1], "utf8"));',
+        locked.file,
+        opened,
+      ],
+    };
+    later({ digest, seconds: 0, every: 0, tries: 2, read: [once], clear: [locked.clear] });
+    expect(readFileSync(locked.file, "utf8")).toBe("");
+    // One that never opens is left once the tries are over, and the process ends.
+    const closed = standIn(VALUE);
+    const never = { command: process.execPath, args: ["-e", "process.exit(1)"] };
+    later({ digest, seconds: 0, every: 0, tries: 2, read: [never], clear: [closed.clear] });
+    expect(readFileSync(closed.file, "utf8")).toBe(VALUE);
   }, 60_000);
 
   it("is started as the system starts a program: the text on its standard input, its answer read, and a program that is not there said so", async () => {
