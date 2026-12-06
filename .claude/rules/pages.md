@@ -8,7 +8,7 @@ paths:
 
 # Changing how a page looks
 
-You opened a file of the console's pages. The rules for them, and the catalogue of the parts they are built from, are in `packages/console/src/styles/README.md`. Read it before you write a class or a line of CSS. It is short. This file holds no rule of its own; it is here so that you read that one.
+You opened a file of the console's pages. The rules for them are in `packages/console/src/styles/AGENTS.md`, and the catalogue of the parts they are built from is `README.md` beside it. Read the rules before you write a class or a line of CSS, unless they are in your context already; they are short. This file holds no rule of its own; it is here so that you read those.
 
 What it comes to:
 

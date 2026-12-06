@@ -60,7 +60,7 @@ The other commands are in `CONTRIBUTING.md`.
 
 **The binding file is never committed, and no file here names a project's key.**
 
-**Before you start.** Read this file and the workspace's `README.md`, its Rules first. Check `docs/roadmap.md` for what is in progress and what is next, `docs/architecture.md` for the design and its open questions, and `docs/adr/` before questioning a past decision. If a product decision is missing, do not guess: add it to the open questions or ask.
+**Before you start.** Read this file, and before you edit in a workspace its `AGENTS.md` (`deploy/AGENTS.md` for `.github/` too). Check `docs/roadmap.md` for what is in progress and what is next, `docs/architecture.md` for the design and its open questions, and `docs/adr/` before questioning a past decision. If a product decision is missing, do not guess: add it to the open questions or ask.
 
 **While working.** Stay inside the task's scope: no drive-by reformatting, renames or dependency bumps. Prefer the boring solution; add an abstraction when the second use appears, not before. Build what the roadmap has in progress, then what it has next, so that every push leaves something that runs.
 

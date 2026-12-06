@@ -20,7 +20,7 @@ Documentation is part of the change, not a follow-up. A future session starts wi
 | An item of the roadmap is started, finished or dropped | `docs/roadmap.md`, kept as its "How this page is kept" says: a few sentences an entry, no history |
 | A document is added or retired (a spec, a workspace's README) | its row in `docs/README.md`, the map of the documents |
 | A rule of the whole repository | `AGENTS.md` when every session needs it, else the page of this folder it belongs to, named in the last section of `AGENTS.md` with when it is read |
-| A rule or a gotcha of one workspace | "Rules" or "Gotchas" in that workspace's `README.md` |
+| A rule or a gotcha of one workspace | "Rules" or "Gotchas" in that workspace's `AGENTS.md`, or the page beside it that holds them |
 | You learned a durable gotcha the hard way | [`gotchas.md`](gotchas.md), or the workspace's gotchas when it is that workspace's alone |
 
 One topic, one file. Link to where something is documented instead of restating it. Keep docs lean: current facts and decisions, not history or essays. Git history is the changelog. Anything the team needs must live in the repo, not in chat or an agent's private memory; business reasoning, comparisons with other products and operations details belong in private notes, never here (rules 8 and 9).

@@ -46,9 +46,13 @@ docs
 !.github/workflows/ci.yml
 !.github/workflows/release.yml
 !apps/console/README.md
+!apps/console/AGENTS.md
 !deploy/README.md
+!deploy/AGENTS.md
 !examples/agent-desk/AGENTS.md
 !examples/person-desk/AGENTS.md
 !packages/console/README.md
+!packages/console/AGENTS.md
 !packages/console/src/styles/README.md
+!packages/console/src/styles/AGENTS.md
 !packages/console/icons/README.md

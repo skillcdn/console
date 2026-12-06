@@ -8,4 +8,4 @@ paths:
 
 # Changing a workspace
 
-You opened a file of a workspace. `apps/console/README.md` and `packages/console/README.md` keep the rules of their workspace under "Rules"; `deploy/README.md` is the contract for whoever operates the image, with what was learned there the hard way under "Gotchas", and it holds what there is to know of `.github/` too. Read them before you change anything in that workspace. This file holds no rule of its own; it is here so that you read those.
+You opened a file of a workspace. A workspace keeps its rules, and the gotchas learned there, in the `AGENTS.md` of its folder: `apps/console/AGENTS.md`, `packages/console/AGENTS.md`, and `deploy/AGENTS.md` for `deploy/` and `.github/`, beside `deploy/README.md`, the contract for whoever operates the image. Read it before you change anything in that workspace, unless it is in your context already, and before you write code read `docs/agreement/code.md`. This file holds no rule of its own; it is here so that you read those.

@@ -1,4 +1,4 @@
-// Holds the console's pages to its parts (ADR-0106; packages/console/src/styles/README.md):
+// Holds the console's pages to its parts (ADR-0106; packages/console/src/styles/AGENTS.md):
 //
 //   1. the manifest names every file of the stylesheet once: tokens, base, the parts, the pages;
 //   2. a colour is written in tokens.css and nowhere else, and tokens.css sets values only;

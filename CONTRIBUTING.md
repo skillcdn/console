@@ -2,7 +2,7 @@
 
 Thanks for your interest. The console is pre-alpha and moving quickly, so please open an issue before starting anything larger than a small fix: the design may already be changing under you.
 
-The rules for working in this codebase are in [`AGENTS.md`](AGENTS.md), which names the pages that say the rest ([conventions, testing and dependencies](docs/agreement/code.md), [documentation](docs/agreement/docs.md)), and those of a workspace under "Rules" in its `README.md`. They apply to people and AI agents alike. This file covers setup, the commands and the contribution process.
+The rules for working in this codebase are in [`AGENTS.md`](AGENTS.md), which names the pages that say the rest ([conventions, testing and dependencies](docs/agreement/code.md), [documentation](docs/agreement/docs.md)), and those of a workspace in the `AGENTS.md` of its folder. They apply to people and AI agents alike. This file covers setup, the commands and the contribution process.
 
 ## Setup
 
