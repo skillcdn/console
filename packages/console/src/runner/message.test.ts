@@ -93,6 +93,31 @@ describe("a signal that waits, in a message (ADR-0214)", () => {
     expect(composeSignals(plain, options).text).toContain("Word 1.");
     expect(composeSignals(plain, options).text).not.toContain(`Word ${MAX_GROUP_SIGNALS + 1}.`);
   });
+
+  it("keeps what woke of wakes of one reference, said as the latest that woke, in either order, and says that it waits only where all of them do", () => {
+    const board = { kind: "wake" as const, by: null, source: "board" as const, key: "ops#12" };
+    const said = signal(20, { ...board, text: "A comment on #12." });
+    const moved = news(21, { ...board, text: "#12 went from in_progress to in_review." });
+    for (const [first, then] of [
+      [said, moved],
+      [
+        { ...moved, number: 20 },
+        { ...said, number: 21 },
+      ],
+    ] as const) {
+      const text = composeSignals([first, then], options).text ?? "";
+      expect(text).toBe(
+        `[console k3f9a2 #${said === first ? 20 : 21} · wake · board: ops#12 · 14:02 · 2 times]\nA comment on #12.`,
+      );
+      // Carried ahead of what waits: news never takes its room.
+      const many = Array.from({ length: MAX_GROUP_SIGNALS + 2 }, (_, index) => news(index + 30));
+      expect(composeSignals([...many, first, then], options).text).toContain("A comment on #12.");
+    }
+    // Where all of them wait, the latest is said, and says so.
+    expect(composeSignals([moved, news(22, { ...board, text: "Archived." })], options).text).toBe(
+      "[console k3f9a2 #22 · wake · board: ops#12 · 14:02 · 2 times · asks nothing now]\nArchived.",
+    );
+  });
 });
 
 describe("the header of a signal", () => {

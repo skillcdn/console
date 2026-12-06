@@ -261,7 +261,8 @@ export interface Composed {
 
 /**
  * One message for the signals that arrived together, in order, a header each. Wakes with the
- * same source and reference are one entry, the latest, with how many there were: but for a
+ * same source and reference are one entry, the latest, or the latest that wakes where one
+ * does, with how many there were: but for a
  * wake from the messenger, which carries a message no other wake carries again (ADR-0163),
  * and stands as an entry of its own. Beyond the bounds the rest is said as "N more" with the
  * command that reads them: of the wakes from the messenger the oldest, so that what was said
@@ -285,7 +286,12 @@ export function composeSignals(signals: readonly RestSignal[], options: MessageO
         : undefined;
     const merged = same === undefined ? undefined : wakes.get(same);
     if (merged !== undefined) {
-      merged.signal = signal;
+      // Said as the latest that woke, where one did (ADR-0214): news of the same reference
+      // never takes the place of the word that began the turn, and the entry waits only where
+      // every one of it does.
+      if (signalWaits(merged.signal) || !signalWaits(signal)) {
+        merged.signal = signal;
+      }
       merged.times += 1;
       continue;
     }
