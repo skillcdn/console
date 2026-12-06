@@ -936,6 +936,41 @@ describe("the relay before an agent's browser", () => {
     expect(made.read.some((line) => line.includes("notifications/deep"))).toBe(false);
   });
 
+  it("hands the program no file's path once a value went through, a picture's and a file to upload aside", async () => {
+    const made = stage({
+      tools: ["fill", "evaluate_script", "take_snapshot", "take_screenshot", "upload_file"],
+    });
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: null });
+    // Before any value, a path goes on as it came.
+    expect((await made.call("take_snapshot", { filePath: "snap.txt" })).isError).toBe(false);
+    await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    // After one, what the program would write to a file, which nothing searches, is not asked
+    // of it: a snapshot, a request's body, a path at any depth.
+    const before = made.sent.length;
+    for (const [tool, args] of [
+      ["take_snapshot", { filePath: "snap.txt" }],
+      ["get_network_request", { reqid: 3, responseFilePath: "body.json" }],
+      ["everything", { save: [{ to: { FILEPATH: "deep.txt" } }] }],
+    ] as const) {
+      expect(await made.call(tool, args), tool).toMatchObject({
+        isError: true,
+        text: RELAY_WORDS.noFile,
+      });
+    }
+    expect(made.sent.length).toBe(before);
+    // Without one, the same tool answers here, the value taken out.
+    expect((await made.call("take_snapshot", {})).text).toBe(
+      'uid=1_4 textbox value="[secret site.password]"',
+    );
+    // A picture written to a file is the picture an answer carries, and a file uploaded is read.
+    expect((await made.call("take_screenshot", { filePath: "shot.png" })).isError).toBe(false);
+    expect((await made.call("upload_file", { uid: "1_4", filePath: "a.png" })).isError).toBe(false);
+    expect(made.sent.slice(before).filter((line) => line.includes("FilePath"))).toEqual([]);
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
   it("passes on what the product sends that is no message as it came, and reads what it reads within bounds", async () => {
     const made = stage();
     made.raw("not json");

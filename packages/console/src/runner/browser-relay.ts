@@ -236,6 +236,8 @@ export const RELAY_WORDS = {
       : "The element could not be read: nothing was kept.",
   empty: "The element shows nothing: nothing was kept.",
   tooLong: `The element shows more than a secret holds, ${MAX_AGENT_SECRET_BYTES} bytes: nothing was kept. Name the element that holds the value alone.`,
+  noFile:
+    "A secret went through this browser in this session, and what its program writes to a file is not searched for it: no tool of it is handed a file's path from now until the session ends, a picture's and a file to upload aside. Call the tool again without the path, and its answer comes to you with the secret taken out. Nothing was done.",
   ended: "The browser's program ended before it answered: nothing more was done.",
 } as const;
 
@@ -311,6 +313,32 @@ function answeredOf(line: Json): Answered {
       .join("\n"),
     failed: result.isError === true,
   };
+}
+
+/**
+ * The program's tools that are handed a file's path once a value went through: one reads a file
+ * into a page, and one writes a picture, whose bytes an answer carries as they are too.
+ */
+const FILE_TOOLS: ReadonlySet<string> = new Set(["upload_file", "take_screenshot"]);
+/** An argument that names a file, as the program's tools name one: `filePath`, `responseFilePath`. */
+const PATH_KEY = /path$/i;
+
+/** Whether a tool's arguments name a file, at any depth; too deep to tell is taken for one. */
+function namesAFile(value: unknown, depth: number): boolean {
+  if (depth > MAX_DEPTH) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => namesAFile(item, depth + 1));
+  }
+  return (
+    isObject(value) &&
+    Object.entries(value).some(
+      ([key, item]) =>
+        (PATH_KEY.test(key) && typeof item === "string" && item.length > 0) ||
+        namesAFile(item, depth + 1),
+    )
+  );
 }
 
 const UID = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -698,6 +726,23 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
                 jsonrpc: "2.0",
                 id: line.id,
                 result: await called(params.name, params.arguments),
+              });
+            }
+            continue;
+          }
+          // What the program writes to a file is searched by nothing on its way to the agent,
+          // who reads the file next: once a value went through, no file is written.
+          if (
+            line.method === "tools/call" &&
+            scrub.holds() &&
+            !FILE_TOOLS.has(String(params.name)) &&
+            namesAFile(params.arguments, 0)
+          ) {
+            if (asked) {
+              say({
+                jsonrpc: "2.0",
+                id: line.id,
+                result: { content: [{ type: "text", text: RELAY_WORDS.noFile }], isError: true },
               });
             }
             continue;
