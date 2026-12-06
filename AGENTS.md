@@ -1,8 +1,8 @@
 # AGENTS.md
 
-The working agreement for this repository, for AI agents and humans alike: Codex reads this file directly, Claude Code through `CLAUDE.md`.
+The working agreement for this repository, for agents and people alike: Codex reads this file directly, Claude Code through `CLAUDE.md`.
 
-It holds what every session needs, within a bound `pnpm check` keeps (ADR-0212); the last section says what else to read, and when.
+It holds what every session needs, within a bound `pnpm check` keeps (ADR-0212); its last section says what else to read, and when.
 
 ## Project
 

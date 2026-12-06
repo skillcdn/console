@@ -28,7 +28,7 @@ One topic, one file. Link to where something is documented instead of restating 
 
 ## What an agent is handed stays short
 
-A file an agent is given without asking, `AGENTS.md` at the root and in a workspace, `CLAUDE.md` and the rules under `.claude/rules/`, holds what every session there needs and no more ([ADR-0212](../adr/0212-what-the-repository-hands-an-agent-is-short-and-a-workspaces-rules-are-an-agents-md-of-its-own.md)). `pnpm check` warns above 8 KiB and fails above 12 KiB or 200 lines (`scripts/check-agent-files.mjs`), fails too where the `AGENTS.md` of the folders from the root down to one pass 32 KiB together, and holds the index `docs/architecture.md` to the same.
+A file an agent is given without asking, `AGENTS.md` at the root and in a workspace, `CLAUDE.md` and the rules under `.claude/rules/`, holds what every session there needs and no more ([ADR-0212](../adr/0212-what-the-repository-hands-an-agent-is-short-and-a-workspaces-rules-are-an-agents-md-of-its-own.md)). `pnpm check` measures a file with every file it imports and without carriage returns, warns above 8 KiB and fails above 12 KiB or 200 lines (`scripts/check-agent-files.mjs`), fails too where the `AGENTS.md` of the folders from the root down to one, or the `AGENTS.override.md` in its place, pass 32 KiB together, and holds the index `docs/architecture.md` to the same.
 
 - Keep the agreement short and true: when a rule turns out to be wrong or stale, fix it in the same change.
 - When a file passes the warning, move a part to a page beside it and say in the file when that page is read: gotchas first, then the rules of one part of the work. Do not leave a summary behind; a rule has one home.

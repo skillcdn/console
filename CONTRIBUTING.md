@@ -42,6 +42,10 @@ Run everything from the repository root through pnpm. The everyday ones, `pnpm c
 
 Packages compile to `dist/` and consume each other's compiled output. Going through `turbo` builds upstream packages first; calling a package script directly can test against a stale `dist/`.
 
+## Claude Code's own files
+
+`CLAUDE.md` imports `AGENTS.md` and holds nothing else: an import costs every session what the imported file costs, and `pnpm check` measures `CLAUDE.md` with it ([what an agent is handed stays short](docs/agreement/docs.md#what-an-agent-is-handed-stays-short)). What is in `.claude/` is Claude Code's own and holds no rule of its own: `.claude/rules/workspaces.md` is given to it when it opens a file of a workspace, and points at the `AGENTS.md` of that workspace; `.claude/rules/pages.md` when it opens a file of the console's pages, and points at the rules for them, `packages/console/src/styles/AGENTS.md`, and at the catalogue of the parts beside it; the hook in `.claude/settings.json` runs `pnpm check:styles` after a file is written and hands back what it refuses; `.claude/launch.json` is how its preview starts `pnpm dev`.
+
 ## Process
 
 1. Make one logical change. Add tests. Update the docs the table in [`docs/agreement/docs.md`](docs/agreement/docs.md) lists. A change to the published package (`packages/console`) also adds a changeset: `pnpm changeset`.
