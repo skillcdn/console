@@ -1042,10 +1042,12 @@ const listenPlace = z
   .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/));
 
 /**
- * What `POST /api/v1/agents/me/listens` is sent, by an agent account for itself (ADR-0190):
- * where it listens at a messenger from now on. A conversation is heard for every new message,
- * and with `off` no more; a thread of one is followed, and with `off` let go, which is kept
- * as said, since the account's runner follows a thread by itself too.
+ * What `POST /api/v1/agents/me/listens` is sent, by an agent account for itself (ADR-0190,
+ * ADR-0216): what it says of where it listens at a messenger from now on. A conversation said
+ * with `off` is left out of what its runner gathers for it, and said without is put back: no
+ * conversation is heard whole. A thread of one is followed, and with `off` let go, which is
+ * kept as said, since the account's runner follows a thread by itself too. `moved`, which a
+ * runner of before sends, is taken no more.
  */
 export const restListensInputSchema = z.object({
   listens: z
@@ -1058,14 +1060,14 @@ export const restListensInputSchema = z.object({
     )
     .check(z.minLength(1), z.maxLength(MAX_AGENT_LISTENED)),
   /**
-   * Said by a runner that moves what a `runner.json` of before names: taken only where the
-   * account never said where it listens, so that what it took off since is not put back.
+   * Said by a runner of before, which moved what its `runner.json` named to be heard whole:
+   * read still, so that such a request is not refused, and taken no more (ADR-0216).
    */
   moved: z.optional(z.boolean()),
 });
 export type RestListensInput = z.infer<typeof restListensInputSchema>;
 
-/** A place an agent account listens at by its own word, as it is kept: the source, the place, whether the word lets a thread go, and when it was said. */
+/** A place an agent account said a word of, as it is kept: the source, the place, whether the word lets a thread go or leaves a conversation out of what is gathered, and when it was said. */
 export const restListenSchema = z.object({
   source: z.string(),
   place: z.string(),

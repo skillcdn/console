@@ -773,11 +773,12 @@ async function seedAgents(
       value: "invented-for-the-preview",
       note: "The staging site's sign-in, for the release check.",
     });
-    // Where she listens at the messenger by her own word (ADR-0190), which her page shows
-    // (ADR-0209): a conversation heard whole, a thread followed and one let go.
+    // What she said of where she listens at the messenger (ADR-0190, ADR-0216), which her page
+    // shows (ADR-0209): a conversation left out of what is gathered, a thread followed and one
+    // let go.
     await own.listen({
       listens: [
-        { source: "slack", place: "C0123ABCD" },
+        { source: "slack", place: "C0123ABCD", off: true },
         { source: "slack", place: "C0123ABCD:1762800000.000100" },
         { source: "slack", place: "C0456EFGH:1762800111.000200", off: true },
       ],

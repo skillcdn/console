@@ -1,11 +1,8 @@
 import { ApiError, type ConsoleClient } from "../client.js";
 import { compareVersions, judgeClient, parseVersion } from "../compat.js";
 import {
-  MAX_AGENT_LISTENED,
-  MAX_LISTENED_WAKES_PER_HOUR,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
-  MAX_SIGNAL_LENGTH,
   MAX_TRANSCRIPT_ATTACHMENTS,
   MAX_TRANSCRIPT_BATCH,
   MAX_TRANSCRIPT_BATCH_BYTES,
@@ -30,7 +27,6 @@ import {
   deskName,
   GROUP_WINDOW_MS,
   introOf,
-  letGoParts,
   makeMark,
   type Slept,
   signalWaits,
@@ -48,9 +44,7 @@ import type {
   Picture,
   Probe,
   WakeHost,
-  WakeKind,
   WakeListen,
-  WakePart,
   WakeSource,
 } from "./types.js";
 import {
@@ -119,10 +113,6 @@ export const AUTOSAVE_MESSAGE = "Autosave at the end of a session";
  */
 export const HOLD_MS = 60_000;
 export const MAX_HOLD_MS = 15 * 60_000;
-/** The hour the wakes raised by listening alone are counted over (ADR-0201), as the console counts every wake of a runner's. */
-const LISTENED_OVER_MS = 60 * 60_000;
-/** How many conversations of one source the runner counts apart what it let go of (ADR-0203); what is let go of one more is counted with the rest. */
-const MAX_LET_GO_PLACES = 20;
 /** The longest the runner waits before it starts a wake source again that keeps ending at once. */
 export const MAX_SOURCE_PAUSE_MS = 5 * 60_000;
 /** How long a wake source holds before the runner takes it to have worked. */
@@ -206,9 +196,9 @@ export type RunnerClient = Pick<
   | "raiseWake"
 > &
   // Who wrote at a messenger (ADR-0164): asked where the client has it, by a wake source. And
-  // where the account listens by its own word (ADR-0190), read and, once, moved from a
-  // `runner.json` of before, where the client has them.
-  Partial<Pick<ConsoleClient, "writers" | "listens" | "listen">>;
+  // where the account listens by its own word (ADR-0190, ADR-0216), read where the client has
+  // it: the runner writes none.
+  Partial<Pick<ConsoleClient, "writers" | "listens">>;
 
 /** What the runner keeps between its own restarts. No secret is in it. */
 export interface RunnerState {
@@ -264,13 +254,6 @@ export interface RunnerState {
    * after it; a file of before names none, and is told of every version.
    */
   readonly version?: string | undefined;
-  /**
-   * When each wake raised by the account's listening to a conversation whole and by nothing
-   * else went up, within the hour before the state was written, in milliseconds since the
-   * epoch (ADR-0201): kept, so that a runner started meanwhile counts on from them, and what
-   * is heard whole leaves room for what is said to the agent across a restart too.
-   */
-  readonly listened?: readonly number[] | undefined;
   /**
    * The agent's product as the runner keeps it current (ADR-0206): the version it last started
    * as, when the agent was last told to keep it current, and the version of the command the
@@ -420,7 +403,7 @@ export interface RunnerOptions {
     productEveryMs: number;
   }>;
   /** The bounds, for a test to lower. */
-  readonly bounds?: Partial<{ outboxBytes: number; listenedWakesPerHour: number }>;
+  readonly bounds?: Partial<{ outboxBytes: number }>;
 }
 
 /**
@@ -687,7 +670,6 @@ export function createRunner(options: RunnerOptions): Runner {
     before === undefined ? timing.holdMs : Math.min(before.pause * 2, timing.maxHoldMs);
   const bounds = {
     outboxBytes: MAX_OUTBOX_BYTES,
-    listenedWakesPerHour: MAX_LISTENED_WAKES_PER_HOUR,
     ...options.bounds,
   };
   const moment = options.moment ?? ((iso: string): string => iso);
@@ -874,31 +856,6 @@ export function createRunner(options: RunnerOptions): Runner {
   /** The console took as many wakes of this runner's as an hour takes: until when none is raised, and how long that was. */
   let wakesHeld: { readonly until: number; readonly pause: number } | undefined;
   /**
-   * When each wake raised by listening alone went up, within the hour past (ADR-0201): the
-   * runner's own count of them, which it holds below the console's bound on every wake, so
-   * that the hour always has room for what is said to the agent.
-   */
-  let listenedAt: number[] = [];
-  /** When the runner last let go of a wake raised by listening alone, as more than their share of the hour. */
-  let listenedGone: number | undefined;
-  /**
-   * What the runner let go of, of the wakes each source raises by listening alone (ADR-0203), by
-   * the source's name, since the agent was last told: how many of each conversation, as the
-   * source spells one, and how many of none it names; when the first of them was let go; when
-   * the agent was last told; and whether a wake that says so is on its way to the console. Kept
-   * while the runner runs and no longer: a number and an id each, and never a word of a message.
-   */
-  const letGoBy = new Map<
-    string,
-    {
-      readonly places: Map<string, number>;
-      elsewhere: number;
-      since: number | undefined;
-      said: number | undefined;
-      saying: boolean;
-    }
-  >();
-  /**
    * The package the runner runs from, where it is another version than the runner's: the one
    * last seen, and the one seen twice running, which the runner ends for.
    */
@@ -975,114 +932,8 @@ export function createRunner(options: RunnerOptions): Runner {
       .sort((one, other) => one - other)
       .slice(0, MAX_KEPT);
 
-  /**
-   * The wakes raised by listening alone that count now (ADR-0201): those of the hour past. One
-   * dated after now, by a clock set back since, is none of that hour and counts no more.
-   */
-  const listenedWithin = (): readonly number[] => {
-    const now = options.now();
-    listenedAt = listenedAt.filter((at) => at > now - LISTENED_OVER_MS && at <= now);
-    return listenedAt;
-  };
-
-  /**
-   * Whether the hour has room for a wake of this kind, as far as the runner counts (ADR-0132,
-   * ADR-0201): none for any while the console takes no more of this runner's, and none for one
-   * raised by listening alone once those are as many as their share of the hour. That it lets
-   * them go is said in a line once for as long as it goes on, and again where none was let go
-   * for an hour between: at the bound one of them finds room whenever an older one is an hour
-   * old, which is no end of it.
-   */
-  const roomFor = (wake: WakeKind): boolean => {
-    const now = options.now();
-    if (wakesHeld !== undefined && now < wakesHeld.until) {
-      return false;
-    }
-    if (wake.listened !== true || listenedWithin().length < bounds.listenedWakesPerHour) {
-      return true;
-    }
-    if (listenedGone === undefined || now - listenedGone >= LISTENED_OVER_MS) {
-      log(
-        `the wake sources raised as many wakes by listening to a conversation whole as an hour takes of them (${bounds.listenedWakesPerHour}); more of them are let go, and what is said to the agent is raised as before`,
-      );
-    }
-    listenedGone = now;
-    return false;
-  };
-
-  /**
-   * Counts a wake the runner let go of that a source raised by listening alone (ADR-0203), by
-   * the conversation the source says it was written in: one the source itself spells as a
-   * conversation (`WakeSource.place`), of so many apart, and with the rest otherwise. What is
-   * said to the agent is not counted: nothing here knows where it would be read.
-   */
-  const countLetGo = (source: WakeSource, wake: WakeKind): void => {
-    if (wake.listened !== true) {
-      return;
-    }
-    const gone = letGoBy.get(source.name) ?? {
-      places: new Map<string, number>(),
-      elsewhere: 0,
-      since: undefined,
-      said: undefined,
-      saying: false,
-    };
-    letGoBy.set(source.name, gone);
-    gone.since ??= options.now();
-    const spelled = wake.place === undefined ? undefined : source.place?.(wake.place)?.conversation;
-    const place = spelled !== undefined && spelled === wake.place ? spelled : undefined;
-    if (place !== undefined && (gone.places.has(place) || gone.places.size < MAX_LET_GO_PLACES)) {
-      gone.places.set(place, (gone.places.get(place) ?? 0) + 1);
-    } else {
-      gone.elsewhere += 1;
-    }
-  };
-
-  /**
-   * What a source's next wake says of the wakes the runner let go of (ADR-0203), or nothing:
-   * where none was let go since the agent was told, where it was told within the hour past, a
-   * flood being said once an hour and not with every wake, and while a wake that says so is on
-   * its way. With what it counted, which is taken off the count once the console took the wake.
-   */
-  const letGoOf = (
-    source: WakeSource,
-  ):
-    | {
-        readonly parts: readonly WakePart[];
-        readonly places: ReadonlyMap<string, number>;
-        readonly elsewhere: number;
-      }
-    | undefined => {
-    const gone = letGoBy.get(source.name);
-    const now = options.now();
-    if (
-      gone === undefined ||
-      gone.since === undefined ||
-      gone.saying ||
-      (gone.said !== undefined && now >= gone.said && now - gone.said < LISTENED_OVER_MS)
-    ) {
-      return undefined;
-    }
-    const places = new Map(gone.places);
-    return {
-      parts: letGoParts({
-        source: source.name,
-        // The most first, and of as many the one counted first.
-        places: [...places].sort((one, other) => other[1] - one[1]),
-        elsewhere: gone.elsewhere,
-        over: Math.max(0, now - gone.since),
-        share: bounds.listenedWakesPerHour,
-        reads: source.read !== undefined,
-        listens: source.place !== undefined,
-      }),
-      places,
-      elsewhere: gone.elsewhere,
-    };
-  };
-
   const persist = async (): Promise<void> => {
     const kept = keptOf();
-    const listened = listenedWithin();
     keptSaved = kept.join(",");
     try {
       await options.state.save({
@@ -1097,7 +948,6 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(unknownSaid.size === 0 ? {} : { unknown: [...unknownSaid] }),
         ...(toldNewer === undefined ? {} : { newer: toldNewer }),
         ...(ranAs === undefined ? {} : { version: ranAs }),
-        ...(listened.length === 0 ? {} : { listened: [...listened] }),
         ...(startedAs === undefined && productSaid === undefined
           ? {}
           : {
@@ -3635,10 +3485,11 @@ export function createRunner(options: RunnerOptions): Runner {
     });
 
   /**
-   * Where the account listens by its own word (ADR-0190), as the console keeps it, with how
-   * many times it was said anew: read when the runner starts, and again when a heartbeat's
-   * answer counts another saying. Nothing until it was read, and at a console of before, which
-   * keeps none: the channels `runner.json` names are listened to then, as they were.
+   * Where the account listens by its own word (ADR-0190, ADR-0216), as the console keeps it,
+   * with how many times it was said anew: read when the runner starts, and again when a
+   * heartbeat's answer counts another saying. Nothing until it was read, and at a console of
+   * before, which keeps none. The channels a `runner.json` of before names say nothing any
+   * more: no conversation is heard whole.
    */
   let listens: RestListens | undefined;
   let listensRead: Promise<void> | undefined;
@@ -3680,49 +3531,6 @@ export function createRunner(options: RunnerOptions): Runner {
       void readListens();
     }
   };
-  /**
-   * What a `runner.json` of before names as the channels the agent listens to is moved to the
-   * account's own record, once: the console takes it only where the account never said where
-   * it listens, so that a desk on another machine, or a runner whose state is gone, puts
-   * nothing back that the account took off since. The key is read no more after.
-   */
-  const moveChannels = async (): Promise<void> => {
-    const named = options.config.channels ?? [];
-    if (
-      named.length === 0 ||
-      listens === undefined ||
-      listens.revision !== 0 ||
-      client.listen === undefined
-    ) {
-      return;
-    }
-    const moved = (options.wakes?.sources ?? []).flatMap((source) =>
-      named.flatMap((channel) => {
-        const place = source.place?.(channel);
-        return place === undefined || place.thread !== undefined
-          ? []
-          : [{ source: source.name, place: channel }];
-      }),
-    );
-    if (moved.length === 0) {
-      return;
-    }
-    try {
-      listens = await client.listen(
-        { listens: moved.slice(0, MAX_AGENT_LISTENED), moved: true },
-        abort.signal,
-      );
-      log(
-        `the channels runner.json names are the account's own record at the console from now on (${moved.length}), and the key is read no more: where the account listens is said with console agent listen`,
-      );
-    } catch (error) {
-      log(
-        `the channels runner.json names could not be moved to the account's record (${codeOf(error)}): the runner tries again when it starts next`,
-      );
-      // Listened to as they were until then.
-      listens = undefined;
-    }
-  };
   /** The places of one source among them, as that source spells its places. */
   const listensOf = (source: WakeSource): readonly WakeListen[] => {
     const handed = listensBy.get(source.name);
@@ -3731,12 +3539,7 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     const places: readonly WakeListen[] =
       listens === undefined
-        ? (options.config.channels ?? []).flatMap((channel) => {
-            const place = source.place?.(channel);
-            return place === undefined || place.thread !== undefined
-              ? []
-              : [{ conversation: place.conversation, off: false, at: 0 }];
-          })
+        ? []
         : listens.items.flatMap((item) => {
             const place = item.source === source.name ? source.place?.(item.place) : undefined;
             const at = Date.parse(item.at);
@@ -3774,45 +3577,18 @@ export function createRunner(options: RunnerOptions): Runner {
     const host: WakeHost = {
       secret: async (name) => secretValues.get(name),
       listens: () => listensOf(source),
-      // One the hour has no room for is counted for the agent (ADR-0203): the source raises
-      // none it asked of first and was refused.
-      room: (wake) => {
-        const has = roomFor(wake);
-        if (!has) {
-          countLetGo(source, wake);
-        }
-        return has;
-      },
       raise: async (raised) => {
         // The console takes so many wakes a runner raises itself within an hour (ADR-0132):
         // past that, what the sources raise is let go for a while, longer each time, and said
-        // once, so that a source that repeats itself costs the console nothing more. Of those,
-        // the runner raises so many by listening alone (ADR-0201), and lets go of one more.
-        if (!roomFor(raised)) {
-          countLetGo(source, raised);
+        // once, so that a source that repeats itself costs the console nothing more.
+        if (wakesHeld !== undefined && options.now() < wakesHeld.until) {
           return false;
         }
         // Written in parts whatever the source handed over (ADR-0163): its own lines apart from
         // what someone else wrote, and a text with no line of the source's as words whole, so
         // that no word of a message reads as a line of the source's when the signal returns.
         const parts = "parts" in raised ? raised.parts : [{ words: raised.text }];
-        // What the runner let go of since it last said so goes with the wake (ADR-0203), after
-        // what the source said, where the wake has room for it whole: nothing of a wake is cut
-        // for it, and the next one carries it otherwise.
-        const gone = letGoOf(source);
-        const withGone =
-          gone === undefined
-            ? undefined
-            : wakeTextOf([...parts, ...gone.parts], Number.MAX_SAFE_INTEGER);
-        const told =
-          gone !== undefined && withGone !== undefined && withGone.length <= MAX_SIGNAL_LENGTH
-            ? gone
-            : undefined;
-        const text = told === undefined || withGone === undefined ? wakeTextOf(parts) : withGone;
-        const telling = told === undefined ? undefined : letGoBy.get(source.name);
-        if (telling !== undefined) {
-          telling.saying = true;
-        }
+        const text = wakeTextOf(parts);
         // On its way to the agent from here, which the source shows (ADR-0170): until the
         // stream brings it back, or the console did not take it.
         const underWay: { readonly at: number; number: number | undefined } = {
@@ -3824,12 +3600,6 @@ export function createRunner(options: RunnerOptions): Runner {
         if (raised.waits !== true) {
           raising.set(source.name, others.add(underWay));
           push({ t: "shown" });
-        }
-        // Counted before the console is asked, so that two raised at once are counted one after
-        // the other, and counted no more where the console did not take it.
-        const listened = raised.listened === true ? underWay.at : undefined;
-        if (listened !== undefined) {
-          listenedAt.push(listened);
         }
         try {
           underWay.number = (
@@ -3844,16 +3614,6 @@ export function createRunner(options: RunnerOptions): Runner {
           ).number;
         } catch (error) {
           others.delete(underWay);
-          if (listened !== undefined) {
-            const counted = listenedAt.lastIndexOf(listened);
-            if (counted !== -1) {
-              listenedAt.splice(counted, 1);
-            }
-          }
-          // Said to nobody: what was let go stays counted, for the next wake.
-          if (telling !== undefined) {
-            telling.saying = false;
-          }
           push({ t: "shown" });
           if (codeOf(error) !== "signal.too_many") {
             throw error;
@@ -3869,23 +3629,6 @@ export function createRunner(options: RunnerOptions): Runner {
         if (wakesHeld !== undefined) {
           wakesHeld = undefined;
           sayOver("wakes", "the console takes the wakes of this runner's wake sources again");
-        }
-        if (telling !== undefined && told !== undefined) {
-          // Told: what the wake said is counted no more, and what was let go while it went up
-          // is counted from now, for a wake an hour on.
-          for (const [place, count] of told.places) {
-            const left = (telling.places.get(place) ?? 0) - count;
-            if (left > 0) {
-              telling.places.set(place, left);
-            } else {
-              telling.places.delete(place);
-            }
-          }
-          telling.elsewhere = Math.max(0, telling.elsewhere - told.elsewhere);
-          telling.saying = false;
-          telling.said = options.now();
-          telling.since =
-            telling.places.size === 0 && telling.elsewhere === 0 ? undefined : telling.said;
         }
         return true;
       },
@@ -3917,6 +3660,12 @@ export function createRunner(options: RunnerOptions): Runner {
       fetch: wakes.fetch,
       socket: wakes.socket,
       wait: pause,
+      // The moment and the interval a source gathers by (ADR-0216): the desk's own, in minutes,
+      // or the source's where it says none.
+      now: options.now,
+      ...(config.gather?.every === undefined
+        ? {}
+        : { gatherEvery: () => (config.gather?.every ?? 0) * 60_000 }),
       // Who wrote, as the console answers the account's own sign-in (ADR-0164), of the
       // messenger the source is named for. A console that does not know the question, or does
       // not answer, says nothing, and the source says of an account what the messenger does.
@@ -4024,11 +3773,6 @@ export function createRunner(options: RunnerOptions): Runner {
       startedAs = kept?.product?.started;
       productSaid = kept === undefined ? options.now() : kept.product?.said;
       productUnder = kept === undefined ? options.version : kept.product?.under;
-      // What a runner before this one counted of the wakes raised by listening alone
-      // (ADR-0201): those of the hour past count on, no more of them than the hour takes.
-      listenedAt = [...(kept?.listened ?? [])]
-        .sort((one, other) => one - other)
-        .slice(-bounds.listenedWakesPerHour);
       // What the update asks of the account (ADR-0187): a runner started from a state another
       // version wrote, an older one or one of before that kept none, reads the package's
       // changelog once for the versions between. A fresh account was set up with this
@@ -4121,11 +3865,9 @@ export function createRunner(options: RunnerOptions): Runner {
             running: { model: null, effort: null },
           });
           settings = first.settings;
-          // Where the account listens is read before a source listens, and what a runner.json
-          // of before names moved to the account's record, once (ADR-0190).
+          // Where the account listens is read before a source listens (ADR-0190).
           if (first.listens !== undefined) {
             await readListens();
-            await moveChannels();
           }
           delivered = Math.max(delivered, first.delivered);
           if (first.state === "stopped") {

@@ -1,6 +1,6 @@
 # ADR-0203: What a runner let go of by listening alone is said to the agent with the source's next wake, by how many of which conversation
 
-- Status: Accepted
+- Status: Superseded by [ADR-0216](0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md): nothing is let go by listening alone any more, and what is written where an account is a member is handed to it gathered
 - Date: 2026-12-06
 - Adds to [ADR-0201](0201-of-the-wakes-a-runner-raises-within-an-hour-those-raised-by-listening-alone-are-held-to-a-share-the-runner-counts.md), whose point 5 left open whether the agent is told of what was let go. The contract is in [specs/runner.md](../specs/runner.md#wake-sources).
 

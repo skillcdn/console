@@ -4429,7 +4429,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("lists where it listens at a messenger, to be read and never changed (ADR-0209)", () => {
     const listens = [
-      { source: "slack", place: "C0123ABCD", off: false, at: WHEN },
+      { source: "slack", place: "C0123ABCD", off: true, at: WHEN },
+      // Said before no conversation was heard whole any more (ADR-0216): it says nothing now.
+      { source: "slack", place: "C0OLD", off: false, at: WHEN },
       { source: "slack", place: "C0123ABCD:1762800000.000100", off: false, at: WHEN },
       { source: "slack", place: "C0456EFGH:1762800111.000200", off: true, at: WHEN },
       // A place is the account's own word: it is shown as words, whatever it spells.
@@ -4439,13 +4441,14 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain(
       '<ul class="sc-divided sc-agent-secret-list" aria-label="Where it listens">',
     );
-    // Each as the command names it, with what it is: a conversation heard whole, a thread
-    // followed, a thread let go.
+    // Each as the command names it, with what it is: a conversation left out of what is
+    // gathered, one that says nothing any more, a thread followed, a thread let go.
     const row = (place: string, kind: string) =>
       new RegExp(
         `<li class="sc-small sc-agent-secret"><code class="sc-agent-listen-place">${place}</code><span class="sc-muted">${kind} · <time[^>]*>[^<]+</time></span></li>`,
       );
-    expect(seen).toMatch(row("slack:C0123ABCD", "Every new message"));
+    expect(seen).toMatch(row("slack:C0123ABCD", "Left out of what is gathered"));
+    expect(seen).toMatch(row("slack:C0OLD", "No longer heard whole"));
     expect(seen).toMatch(row("slack:C0123ABCD:1762800000\\.000100", "Thread followed"));
     expect(seen).toMatch(row("slack:C0456EFGH:1762800111\\.000200", "Thread let go"));
     expect(seen).toContain("&lt;b&gt;chat&lt;/b&gt;:&lt;i&gt;room&lt;/i&gt;");
@@ -4482,10 +4485,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(
       korean(
         <AgentListenList
-          listens={[{ source: "slack", place: "C0123ABCD", off: false, at: WHEN }]}
+          listens={[
+            { source: "slack", place: "C0123ABCD", off: true, at: WHEN },
+            { source: "slack", place: "C0OLD", off: false, at: WHEN },
+          ]}
         />,
       ),
-    ).toContain("모든 새 메시지");
+    ).toMatch(/모아서 받는 내용에서 제외.*더 이상 전체를 듣지 않음/);
     expect(korean(<AgentListenList listens={[]} />)).toContain("계정이 직접 정한 곳이 없습니다.");
     expect(korean(<AgentListenList listens={undefined} failed />)).toContain(
       "듣는 곳을 불러오지 못했습니다.",

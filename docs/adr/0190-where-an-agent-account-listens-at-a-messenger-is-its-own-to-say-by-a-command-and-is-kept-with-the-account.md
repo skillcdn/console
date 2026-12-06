@@ -1,6 +1,6 @@
 # ADR-0190: Where an agent account listens at a messenger is its own to say, by a command, and is kept with the account
 
-- Status: Accepted
+- Status: Accepted; points 1, 2, 5 and 7 are amended by [ADR-0216](0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md): no conversation is heard whole, an account's word of a conversation leaves it out of what is gathered for it, the fifty are conversations left out, and a runner moves no `channels` to the record
 - Date: 2026-12-04
 - Amends [ADR-0158](0158-an-agent-account-holds-to-how-its-manager-set-it-up-tells-its-manager-of-what-tries-to-instruct-it-and-waits-for-a-word-before-it-spends.md), point 1: of how an account is set up, where it listens at a messenger is its own to say, asking nobody, as the browser its `runner.json` names is ([ADR-0183](0183-an-agent-account-acts-without-a-word-where-a-word-would-only-cost-a-reaction-for-a-notice-and-a-window-for-a-sign-in.md)). Adds to [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), point 2, what a wake source is handed, and to [ADR-0089](0089-a-workspace-names-the-services-its-agents-work-with.md), whose record of the accounts an agent holds elsewhere this one is shaped as.
 

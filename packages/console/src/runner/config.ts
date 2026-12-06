@@ -80,6 +80,12 @@ const statusBack = z
 export const STATUS_AFTER = 30;
 const MIN_STATUS_AFTER = 5;
 const MAX_STATUS_AFTER = 600;
+/**
+ * The minutes between two times a wake source hands over what it gathered (ADR-0216): the least
+ * and the most a desk may say. Where it says none, the source's own, sixty.
+ */
+export const MIN_GATHER_EVERY = 15;
+export const MAX_GATHER_EVERY = 24 * 60;
 /** How a status is shown: its emoji and its words, each the source's own where left out. */
 const statusLook = (most: number) =>
   z.optional(
@@ -179,6 +185,24 @@ export const runnerConfigSchema = z.object({
       ],
       "is false, or what is shown: after, thinking, working, limited",
     ),
+  ),
+  /**
+   * How what wakes nobody is handed over (ADR-0216): `every` so many minutes, one wake of a
+   * wake source carries what was written in the conversations the account is a member of and
+   * said to nobody it wakes. Left out, every sixty minutes; never more often than the least,
+   * which keeps a busy conversation from waking the agent a message at a time.
+   */
+  gather: z.optional(
+    z.strictObject({
+      every: z.optional(
+        z
+          .int("is a whole number of minutes")
+          .check(
+            z.gte(MIN_GATHER_EVERY, `is ${MIN_GATHER_EVERY} minutes at the least`),
+            z.lte(MAX_GATHER_EVERY, `is ${MAX_GATHER_EVERY} minutes at the most`),
+          ),
+      ),
+    }),
   ),
 });
 export type RunnerConfig = z.infer<typeof runnerConfigSchema>;

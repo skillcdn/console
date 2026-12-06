@@ -1,6 +1,6 @@
 # ADR-0201: Of the wakes a runner raises within an hour, those raised by listening alone are held to a share the runner counts, so that what is said to the agent has room
 
-- Status: Accepted; what the agent is told of what was let go (point 5) is amended by [ADR-0203](0203-what-a-runner-let-go-of-by-listening-alone-is-said-to-the-agent-with-the-sources-next-wake.md): the source's next wake says how many messages of which conversation did not wake it, with the commands that read one and take it off
+- Status: Superseded by [ADR-0216](0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md): no wake is raised by listening alone any more, so the share, the count and the question of room are removed; before that, point 5 was amended by [ADR-0203](0203-what-a-runner-let-go-of-by-listening-alone-is-said-to-the-agent-with-the-sources-next-wake.md)
 - Date: 2026-12-04
 - Adds to [ADR-0132](0132-what-a-runner-writes-is-bounded-by-the-hour-and-its-log-by-its-size.md) (the hour's bound on the wakes a runner raises, and what a runner does where it is refused) and to [ADR-0191](0191-a-wake-at-the-messenger-follows-the-messengers-own-rules-of-notification-whoever-wrote-and-the-source-keeps-the-threads-an-account-follows.md) (what wakes an account at the messenger). The contract is in [specs/runner.md](../specs/runner.md#wake-sources).
 

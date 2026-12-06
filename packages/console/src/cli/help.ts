@@ -731,19 +731,19 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       listen: {
         usage: "agent listen [<source>:<conversation>[:<thread>]] [--off]",
-        synopsis: "The account's own: where it listens at a messenger, said or taken off.",
+        synopsis: "The account's own: a thread it follows, a conversation it leaves out.",
         about: [
-          "The account's own (ADR-0190), on the command signed in as the account: where it listens at a messenger, which is the agent's to say, asking nobody. A place is named as a wake's header names it after messenger:, by the ids the messenger gives it, never by a name.",
-          "listen slack:C0123ABCD: every new message of that conversation wakes the agent from now on, named or not; a reply in a thread there, where it follows the thread.\nlisten slack:C0123ABCD:1762800000.000100: it follows that thread, and a reply there wakes it. A thread it began, answered in or was named in it follows already.\n--off takes either off, a thread until the agent writes or is named there again. Alone, it lists where the account listens now, a line each, with since when.",
-          "Kept with the account at the console: its supervisors read it with console agent <handle>, and its runner takes a change with its next heartbeat, on whichever machine it runs. What wakes the agent with no word of its own, a direct message and its name among it, is the wake source's.",
+          "The account's own (ADR-0190, ADR-0216), on the command signed in as the account: what it says of where it listens at a messenger, asking nobody. A place is named as a wake's header names it after messenger:, by the ids the messenger gives it, never by a name.",
+          "listen slack:C0123ABCD:1762800000.000100: it follows that thread, and a reply there wakes it. A thread it began, answered in or was named in it follows already. With --off the thread is let go, until the agent writes or is named there again.\nlisten slack:C0123ABCD --off: that conversation is left out of what is gathered. Without --off it is put back.\nAlone, it lists what the account said, a line each, with since when.",
+          "No word makes every message of a conversation wake the agent. What is said to it wakes it: a direct message, a mention, a call of everyone, a reply in a thread it follows. What else is written where it is a member its runner hands it gathered, once an hour, or as gather.every in its runner.json says, in minutes, 15 at the least. Kept with the account at the console: its supervisors read it with console agent <handle>, and its runner takes a change with its next heartbeat.",
         ].join("\n\n"),
         limits: [
-          `up to ${MAX_AGENT_LISTENED} conversations; its word of ${MAX_AGENT_FOLLOWED} threads is kept, the oldest let go of where one more is said`,
+          `up to ${MAX_AGENT_LISTENED} conversations left out; its word of ${MAX_AGENT_FOLLOWED} threads is kept, the oldest let go of where one more is said`,
         ],
         refusals: [
           "agent.not_found: only an agent account says where it listens",
           "agent.own_command: said by the account itself, signed in, not with a token it made",
-          "agent.too_many_listens: the account hears as many conversations as it may; take one off first",
+          "agent.too_many_listens: the account leaves as many conversations out as it may; put one back first",
         ],
       },
       secrets: AGENT_SECRETS,

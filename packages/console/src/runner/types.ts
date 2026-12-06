@@ -339,28 +339,10 @@ export interface WakeSocket {
 export type { WakePart } from "../wake-text.js";
 
 /**
- * What a source says of why a wake is raised, for the hour's bound (ADR-0201): `listened` where
- * it is raised by the account's listening to a conversation whole (ADR-0190) and by nothing
- * else, a message there that is said to nobody by name. Left out of what is said to the agent:
- * a direct message, a mention, a call of everyone, a reply in a thread it follows.
- *
- * `place` is the conversation a wake raised by listening alone was written in, as the source
- * spells one after its own name in a key (`WakeSource.place`): what the runner counts a wake
- * it lets go by, so that the agent is told how many of which conversation did not wake it
- * (ADR-0203). An id, never a word of a message; one the source does not spell so is counted and
- * named nowhere.
- */
-export interface WakeKind {
-  readonly listened?: boolean | undefined;
-  readonly place?: string | undefined;
-}
-
-/**
  * A wake as a wake source raises one: `parts` where the source says something itself, who wrote
- * and where say, beside what was written; `text` where all of it is someone else's words. And
- * why it is raised, where the hour's bound counts it apart (`WakeKind`).
+ * and where say, beside what was written; `text` where all of it is someone else's words.
  */
-export type RaisedWake = WakeKind & {
+export type RaisedWake = {
   /**
    * Whether the wake waits (ADR-0214): it begins no turn, and the agent reads it with whatever
    * wakes it next, or in a turn under way. Left out, the wake wakes. A console of before records
@@ -368,9 +350,9 @@ export type RaisedWake = WakeKind & {
    */
   readonly waits?: boolean | undefined;
 } & (
-    | { readonly key: string; readonly parts: readonly WakePart[] }
-    | { readonly key: string; readonly text: string }
-  );
+  | { readonly key: string; readonly parts: readonly WakePart[] }
+  | { readonly key: string; readonly text: string }
+);
 
 /**
  * What a source read of where one of its wakes was raised, for the account's own command
@@ -428,15 +410,18 @@ export interface WakeWriter extends WakeAccount {
 }
 
 /**
- * A place the account listens at by its own word (ADR-0190), as the console keeps it for a wake
- * source and that source spells its places: a conversation it hears every new message of, or a
- * thread of one it follows or let go.
+ * A place the account said a word of (ADR-0190, ADR-0216), as the console keeps it for a wake
+ * source and that source spells its places: a thread of a conversation it follows or let go,
+ * or a conversation it left out of what is gathered for it.
  */
 export interface WakeListen {
   readonly conversation: string;
   /** The thread the word is of; left out, the word is of the conversation whole. */
   readonly thread?: string | undefined;
-  /** Whether the word lets the thread go. A conversation taken off is kept no more, so never of one. */
+  /**
+   * Whether the word lets the thread go, or leaves the conversation out. A conversation said
+   * without it, as an account said one it heard whole before ADR-0216, says nothing any more.
+   */
   readonly off: boolean;
   /** When it was said, in milliseconds since the epoch; `0` where nothing says. */
   readonly at: number;
@@ -447,9 +432,9 @@ export interface WakeHost {
   /** A secret of the account's store, by name; nothing where it keeps none. */
   secret(name: string): Promise<string | undefined>;
   /**
-   * Where the account listens by its own word (ADR-0190), the places of this source alone: what
-   * is said in a conversation among them wakes the agent, named or not, and so does a reply in
-   * a thread it follows. Asked at every event, since the account says it anew while the source
+   * What the account said of where it listens (ADR-0190, ADR-0216), the places of this source
+   * alone: a reply in a thread it follows wakes the agent, and a conversation it left out is
+   * not gathered for it. Asked at every event, since the account says it anew while the source
    * runs, with `console agent listen`.
    */
   listens(): readonly WakeListen[];
@@ -457,19 +442,20 @@ export interface WakeHost {
    * Raises a wake: the console records it, and it reaches the agent in order, the source's own
    * lines under the session's mark and everything else as someone else's words. Answers
    * whether the console took it: a wake raised past what the console takes within an hour is
-   * let go, and reaches nobody. Where the runner let go of wakes of this source since it last
-   * said so, the wake carries a few lines more, the runner's, after the source's own (ADR-0203).
+   * let go, and reaches nobody.
    */
   raise(wake: RaisedWake): Promise<boolean>;
   /**
-   * Whether the hour has room for a wake of this kind, as far as the runner counts (ADR-0201):
-   * asked before anything is read for a wake or shown of the agent, so that one that would be
-   * let go costs the messenger nothing. A wake raised all the same is let go as it is raised.
-   * One it has no room for is counted by the conversation the source names (`place`), and the
-   * source's next wake says how many were let go (ADR-0203): asked once for a message, and not
-   * raised after a no. Left out by a host that lets go of nothing before a wake is raised.
+   * The moment, in milliseconds since the epoch, by the runner's clock: what a source counts
+   * an interval of its own by. Left out by a host that says none, where a source does nothing
+   * at an interval.
    */
-  room?(wake: WakeKind): boolean;
+  now?(): number;
+  /**
+   * How long a source lets what it gathers wait before it hands it over (ADR-0216), in
+   * milliseconds, as `runner.json` says (`gather`). Left out, the source's own default.
+   */
+  gatherEvery?(): number;
   /**
    * Says that the source took a message it will raise a wake for (ADR-0170), before it reads
    * anything for that wake: the agent is shown as thinking it over from here, and not from when

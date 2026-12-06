@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { MAX_LISTENED_WAKES_PER_HOUR } from "../limits.js";
 import { keptBySourceOf, keptFileOf, MAX_KEPT_NAMES, runnerStateOf } from "./runner-files.js";
 
 // What the runner reads back of its own files under the desk's work/ (ADR-0166): anything may
@@ -180,40 +179,10 @@ describe("what the runner kept between its own restarts, as its file says it", (
     }
   });
 
-  it("reads when the wakes raised by listening alone went up, as moments, no more than an hour takes of them (ADR-0201)", () => {
-    const at = 1_762_800_000_000;
-    expect(
-      runnerStateOf(JSON.stringify({ delivered: 4, listened: [at, at + 9000] })),
-    ).toMatchObject({ listened: [at, at + 9000] });
-    // A file of before names none.
-    expect(runnerStateOf(JSON.stringify({ delivered: 4 }))).not.toHaveProperty("listened");
-    // A file of the desk may hold anything: what is no moment is left out, and of more than an
-    // hour takes the latest are kept.
-    const read = runnerStateOf(
-      JSON.stringify({
-        delivered: 4,
-        listened: [
-          "1762800000000",
-          null,
-          -1,
-          0,
-          1.5,
-          1e15,
-          [at],
-          { at },
-          ...Array.from({ length: MAX_LISTENED_WAKES_PER_HOUR + 50 }, (_, index) => at + index),
-        ],
-      }),
-    );
-    expect(read?.listened).toHaveLength(MAX_LISTENED_WAKES_PER_HOUR);
-    expect(read?.listened?.[0]).toBe(at + 50);
-    expect(read?.listened?.at(-1)).toBe(at + MAX_LISTENED_WAKES_PER_HOUR + 49);
-    for (const listened of ["all", 7, { 0: at }, null]) {
-      expect(
-        runnerStateOf(JSON.stringify({ delivered: 4, listened })),
-        JSON.stringify(listened),
-      ).not.toHaveProperty("listened");
-    }
+  it("keeps nothing of a count a runner of before kept of the wakes it raised by listening (ADR-0216)", () => {
+    const read = runnerStateOf(JSON.stringify({ delivered: 4, listened: [1_762_800_000_000] }));
+    expect(read).toMatchObject({ delivered: 4 });
+    expect(read).not.toHaveProperty("listened");
   });
 
   it("is nothing kept where the file is none, does not read, or counts nothing delivered", () => {

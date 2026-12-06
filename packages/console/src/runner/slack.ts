@@ -22,8 +22,12 @@ import type {
 
 // The `slack` wake source (ADR-0085): one app for one agent account, which receives over its
 // Socket Mode connection the events the agent's own member of the workspace can see, and raises
-// a wake for what is said to the agent: a direct message, a message of a group conversation, a
-// message that mentions it, and any message of a channel `runner.json` names. The wake names the
+// a wake for what is said to the agent (ADR-0216): a direct message, a message of a group
+// conversation, a message that mentions it or calls everyone or a group it may be in, and a
+// reply in a thread it follows. Everything else written where its member is, it gathers: it
+// notes the conversation, reads it at an interval with the member's own token, and raises one
+// wake that carries, conversation by conversation, what was written since the agent was last
+// brought that conversation. The wake of a message names the
 // thread, so that what is said in one thread is one thing to the agent, and
 // carries the words as someone else's: what the message shows, a table, a list and code among
 // it, read from its blocks where it has them. Its first line is the source's own, and says of
@@ -125,6 +129,26 @@ const WORDS_OF_SOMEONE: readonly (string | undefined)[] = [
 ];
 /** How long the source waits before it looks again where the account keeps no token for it. */
 const NO_TOKEN_WAIT_MS = 5 * 60_000;
+/**
+ * How what wakes nobody is gathered (ADR-0216). It is handed over every sixty minutes where the
+ * host says nothing else, and never more often than every fifteen, which is what keeps a busy
+ * channel from becoming a wake a message again. The source looks once a minute whether it is
+ * time.
+ */
+export const SLACK_GATHER_EVERY_MS = 60 * 60_000;
+export const SLACK_GATHER_LEAST_MS = 15 * 60_000;
+export const SLACK_GATHER_LOOK_MS = 60_000;
+/** How many conversations one gathered wake reads, the ones noted first; the rest it names. */
+const MAX_GATHER_READ = 12;
+/** How many of the rest it names by their ids before it counts them. */
+const MAX_GATHER_NAMED = 20;
+/** How many messages it carries of a conversation, the latest, and how much of each. */
+const MAX_GATHER_EACH = 3;
+const MAX_GATHER_TEXT = 400;
+/** The key of a gathered wake: it names no place, since it is of several. */
+const GATHERED_KEY = "slack:gathered";
+/** What a gathered wake leaves unused of the text a signal carries. */
+const GATHER_MARGIN = 200;
 
 const id = z.string().check(z.regex(/^[A-Z0-9]{1,24}$/));
 /** A message's moment, which is its name in its channel: seconds, a dot, and a counter. */
@@ -210,6 +234,8 @@ const heardSchema = z.object({
   thread_ts: z.optional(stamp),
   /** On a message that began a thread, as a conversation's own messages are read: the moment of the latest answer under it. */
   latest_reply: z.optional(stamp),
+  /** How many answers stand under it, where the messenger says: read loosely (`countOf`). */
+  reply_count: z.optional(z.unknown()),
   team: z.optional(z.unknown()),
   user_team: z.optional(z.unknown()),
 });
@@ -246,13 +272,13 @@ class SlackError extends Error {
 
 /**
  * A wake as this source raises one: its key, and its parts in the order the agent reads them.
- * `listened` where it is raised by the account's listening to the channel whole and by nothing
- * else (ADR-0201).
+ * `waits` where it begins no turn (ADR-0214, ADR-0216): a reply in a thread the account
+ * follows that names others and not the account.
  */
 export interface SlackWake {
   readonly key: string;
   readonly parts: readonly WakePart[];
-  readonly listened?: boolean | undefined;
+  readonly waits?: boolean | undefined;
 }
 
 type Json = Record<string, unknown>;
@@ -827,11 +853,11 @@ interface Heard {
   readonly direct: boolean;
   readonly group: boolean;
   /**
-   * Whether it wakes by the account's listening to the channel whole (ADR-0190) and by nothing
-   * else: said to nobody by name, in no thread the account follows. The hour's bound counts
-   * such wakes apart, so that they leave room for what is said to the agent (ADR-0201).
+   * Whether its wake waits (ADR-0214, ADR-0216): a reply in a thread the account follows that
+   * names other members and not the account. It was said to them, and the agent reads it with
+   * whatever wakes it next.
    */
-  readonly listened: boolean;
+  readonly waits: boolean;
   /** The agent's own workspace and organization, as the event names them. */
   readonly own: readonly (string | undefined)[];
   /** What the event says of whoever wrote, for the console to be asked who that is. */
@@ -844,18 +870,22 @@ interface Heard {
 }
 
 /**
- * The wake an event of the messenger means, or nothing, by the messenger's own rules of what a
- * member is notified of (ADR-0191), whoever wrote it but the member itself: a person, an agent
- * account or an app.
+ * The wake an event of the messenger means, or nothing: what is said to the account wakes it
+ * (ADR-0216), by the messenger's own rules of what a member is notified of (ADR-0191), whoever
+ * wrote it but the member itself, a person, an agent account or an app.
  *
  * - In a direct conversation, everything, a reply in a thread among it.
- * - A message that mentions the member the app acts for, and a call of everyone (`@here`,
- *   `@channel`, `@everyone`), in any conversation the member is in.
- * - In a conversation heard for every new message, a group conversation the member is in and
- *   one the account listens to by its own word (ADR-0190), what is written in the conversation
- *   itself: a message outside any thread, and a reply that was sent to the conversation too.
- * - A reply in a thread the account follows (`hearsOf`), wherever the thread is.
+ * - A message that mentions the member the app acts for, a call of everyone (`@here`,
+ *   `@channel`, `@everyone`) and a call of a group of members, which the member may be in, in
+ *   any conversation the member is in.
+ * - In a group conversation the member is in, what is written in the conversation itself: a
+ *   message outside any thread, and a reply that was sent to the conversation too.
+ * - A reply in a thread the account follows (`hearsOf`), wherever the thread is. One that names
+ *   other members and not the account is theirs first: its wake waits (ADR-0214).
+ * - Where the event does not say which member it was delivered for, a message a person wrote
+ *   that names a member: it may name the account, which nothing here can tell.
  *
+ * Everything else written where the member is wakes nobody, and is gathered (`gatheredOf`).
  * A message that is an edit, a join or anything else than someone's words wakes nobody. The
  * wake's first line names the account that wrote by its id, and its workspace where the event
  * says it is another than the agent's own; and it says that a conversation is shared with
@@ -905,23 +935,35 @@ function heardOf(payload: unknown, hears: Hears): Heard | undefined {
   // it: what arrives with a `bot_id`, as its own does, then wakes nobody unless it is said to
   // the agent, so that the agent is never woken by itself.
   const anothers = member !== undefined || event.bot_id === undefined;
-  // A conversation heard for every new message is heard as the messenger notifies a member of
-  // one: by what is written in the conversation itself, and of its threads by those followed.
-  const listened = anothers && shown && (group || hears.whole(event.channel));
+  // A group conversation is heard as the messenger notifies a member of one: the few who are
+  // in it chose the agent among them, and what they write in the conversation itself is said
+  // to it. Of its threads, those followed.
+  const conversed = anothers && shown && group;
   const followed = anothers && replied !== undefined && hears.follows(event.channel, replied);
-  // Whoever calls everyone in a channel calls the agent that is in it, whether the channel is
-  // one it listens to or not: an event arrives only of a conversation its member is in.
+  // Whoever calls everyone in a channel calls the agent that is in it: an event arrives only
+  // of a conversation its member is in. So does whoever calls a group of members, which the
+  // agent may be in and nothing in a message says.
   const called = anothers ? EVERYONE_CALLED.exec(event.text ?? "")?.[1] : undefined;
-  if (!direct && !mentioned && !listened && !followed && called === undefined) {
+  const calledGroup = anothers && named.group;
+  // Where the event does not say which member it was delivered for, a message that names a
+  // member may name the agent, which nothing here can tell: it wakes. Only what a person
+  // wrote: what arrives with a `bot_id` may be the agent's own, as above.
+  const mayName = member === undefined && event.bot_id === undefined && named.members.length > 0;
+  if (
+    !direct &&
+    !mentioned &&
+    !mayName &&
+    !conversed &&
+    !followed &&
+    called === undefined &&
+    !calledGroup
+  ) {
     return undefined;
   }
   // Woken by its following the thread and by nothing else: the first line says so, with the
   // line that lets the thread go, which is what this wake is for the agent to know.
-  const following = !direct && !mentioned && !listened && called === undefined;
-  // Woken by its listening to the channel whole and by nothing else (ADR-0201): what an app
-  // posts there by the hundred is of this kind. A group conversation is none: the few who are
-  // in it chose the agent among them, and what they write there is said to it.
-  const listenedAlone = !direct && !group && !mentioned && !followed && called === undefined;
+  const following =
+    !direct && !mentioned && !mayName && !conversed && called === undefined && !calledGroup;
   const thread = event.thread_ts ?? event.ts;
   // A message of a conversation outside any thread is said as one: named a thread, it is answered
   // in one, where whoever wrote it reads the conversation itself.
@@ -958,7 +1000,7 @@ function heardOf(payload: unknown, hears: Hears): Heard | undefined {
     // reply in one.
     const first =
       where === undefined
-        ? `${mentioned ? "A mention" : called !== undefined ? `A call of everyone (@${called})` : following ? "A reply in a thread you follow" : "A message"} in the ${shared}channel ${event.channel} at Slack, ${from}, ${event.thread_ts === undefined ? `outside any thread: a reply begins the thread ${thread}` : `in the thread ${thread}${letGo}`}`
+        ? `${mentioned ? "A mention" : called !== undefined ? `A call of everyone (@${called})` : calledGroup ? "A call of a group of members that may include you" : mayName ? "A message that may name you" : following ? "A reply in a thread you follow" : "A message"} in the ${shared}channel ${event.channel} at Slack, ${from}, ${event.thread_ts === undefined ? `outside any thread: a reply begins the thread ${thread}` : `in the thread ${thread}${letGo}`}`
         : event.thread_ts === undefined
           ? `${where}, ${from}, in the ${shared}conversation ${event.channel}`
           : `${where}, ${from}, in the thread ${thread} of the ${shared}conversation ${event.channel}${letGo}`;
@@ -993,7 +1035,8 @@ function heardOf(payload: unknown, hears: Hears): Heard | undefined {
     follows: mentioned && !direct ? thread : undefined,
     direct,
     group,
-    listened: listenedAlone,
+    // Said to others by name in a thread the account follows, and not to it (ADR-0216).
+    waits: following && others.length > 0,
     own,
     from: {
       user: event.user,
@@ -1023,8 +1066,65 @@ export function slackWakeOf(
     : {
         key: heard.key,
         parts: heard.saying(NOBODY),
-        ...(heard.listened ? { listened: true } : {}),
+        ...(heard.waits ? { waits: true } : {}),
       };
+}
+
+/** A message that wakes nobody and is gathered (ADR-0216): where it was written, and what its event says of the agent's own workspace. */
+interface Noted {
+  readonly channel: string;
+  readonly ts: string;
+  readonly member: string | undefined;
+  readonly own: readonly (string | undefined)[];
+  readonly home: string | undefined;
+  readonly shared: boolean;
+  readonly group: boolean;
+}
+
+/**
+ * What an event that wakes nobody is gathered as (ADR-0216), or nothing: someone's words,
+ * another's than the member's own, written in a conversation the member is in and in the
+ * conversation itself, outside any thread or sent to the conversation too. A reply in a thread
+ * the account does not follow is not gathered: its thread's own message says how many answers
+ * stand under it, where a gathered wake carries that message. Asked of an event `heardOf` says
+ * nothing of.
+ */
+function gatheredOf(payload: unknown): Noted | undefined {
+  const parsed = payloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const event = parsed.data.event;
+  const installed = parsed.data.authorizations?.[0];
+  const member = installed?.user_id ?? undefined;
+  if (
+    event === undefined ||
+    event.type !== "message" ||
+    !(
+      (WORDS_OF_SOMEONE.includes(event.subtype) && event.user !== undefined) ||
+      (event.subtype === "bot_message" && event.bot_id !== undefined)
+    ) ||
+    event.channel === undefined ||
+    event.ts === undefined ||
+    event.channel_type === "im" ||
+    (event.user !== undefined && event.user === member) ||
+    !(
+      event.thread_ts === undefined ||
+      event.thread_ts === event.ts ||
+      event.subtype === "thread_broadcast"
+    )
+  ) {
+    return undefined;
+  }
+  return {
+    channel: event.channel,
+    ts: event.ts,
+    member,
+    own: [installed?.team_id, installed?.enterprise_id].map(workspaceOf),
+    home: parsed.data.is_ext_shared_channel === false ? workspaceOf(installed?.team_id) : undefined,
+    shared: parsed.data.is_ext_shared_channel === true,
+    group: event.channel_type === "mpim",
+  };
 }
 
 /** Whether one moment of the messenger's is before another: by the seconds, then by the counter. */
@@ -1181,13 +1281,19 @@ function inOrder(messages: readonly unknown[]): HeardMessage[] {
 
 /**
  * The latest of a conversation outside its threads: so many messages, before a moment where one
- * is given. The messenger answers them the newest first.
+ * is given, or after one, that moment's own message among them where `from` says so. The
+ * messenger answers them the newest first.
  */
 async function conversationOf(
   host: Pick<WakeHost, "fetch">,
   token: string,
   channel: string,
-  asked: { readonly limit: number; readonly before?: string | undefined },
+  asked: {
+    readonly limit: number;
+    readonly before?: string | undefined;
+    readonly after?: string | undefined;
+    readonly from?: string | undefined;
+  },
   until: AbortSignal,
 ): Promise<Read> {
   const page = await pageOf(
@@ -1198,6 +1304,8 @@ async function conversationOf(
       channel,
       limit: String(asked.limit),
       ...(asked.before === undefined ? {} : { latest: asked.before, inclusive: "false" }),
+      ...(asked.after === undefined ? {} : { oldest: asked.after, inclusive: "false" }),
+      ...(asked.from === undefined ? {} : { oldest: asked.from, inclusive: "true" }),
     },
     until,
   );
@@ -1309,7 +1417,18 @@ const followedAs = (channel: string, thread: string): string => `followed:${chan
 /** The name the source keeps the moment under at which the agent was told that it was added to a channel. */
 const joinedAs = (channel: string): string => `joined:${channel}`;
 
+/**
+ * The name the source keeps a conversation under in which something was written that woke
+ * nobody and was not handed over yet (ADR-0216), with the moment of the first such message: kept
+ * as the rest is, so that a runner started again hands over what one before it noted.
+ */
+const freshAs = (channel: string): string => `fresh:${channel}`;
+
+/** The name the source keeps the moment under at which it last handed over what it gathered, or first listened. */
+const KEPT_GATHERED = "gathered";
+
 /** A place the source keeps a moment under, and a message it keeps a word under, as it names them. */
+const KEPT_FRESH = /^fresh:[A-Z0-9]{1,24}$/;
 const KEPT_PLACE = /^(?:brought|judged):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
 const KEPT_FOLLOWED = /^followed:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
 const KEPT_JOINED = /^joined:[A-Z0-9]{1,24}$/;
@@ -1322,14 +1441,20 @@ const KEPT_MOMENT = /^[0-9]{1,12}\.[0-9]{1,9}$/;
  * or `said` under a message. It is read back from a file of the desk, where anything may
  * stand, and compared as it is: a moment that is none, a number without end say, would count
  * everything said in a place as brought, for good. Anything else is nothing kept for that
- * name. Beside them, until when a status of the source's own stands (ADR-0170).
+ * name. Beside them, until when a status of the source's own stands (ADR-0170), and, each a
+ * moment, where something waits to be handed over gathered and when that was last done
+ * (ADR-0216).
  */
 function ownShapes(kept: Map<string, string>): void {
   for (const [name, value] of [...kept]) {
     const fits =
       name === KEPT_STATUS
         ? keptStatusFits(value)
-        : KEPT_PLACE.test(name) || KEPT_FOLLOWED.test(name) || KEPT_JOINED.test(name)
+        : KEPT_PLACE.test(name) ||
+            KEPT_FOLLOWED.test(name) ||
+            KEPT_JOINED.test(name) ||
+            KEPT_FRESH.test(name) ||
+            name === KEPT_GATHERED
           ? KEPT_MOMENT.test(value)
           : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said");
     if (!fits) {
@@ -1351,21 +1476,23 @@ function keep(kept: Map<string, string>, name: string, value: string): void {
 }
 
 /**
- * What the account hears beyond what is said to it (ADR-0190, ADR-0191): every new message of
- * a conversation, by its own word; and the replies of a thread it follows, by its word, or
- * because it began the thread, answered in it or was named in it, which the source keeps by
- * itself. A thread the account let go by its word is followed again by what it does there or
- * is called to there after that word, and by nothing of before it.
+ * What the account's own word says of where it listens (ADR-0190, ADR-0191, ADR-0216): the
+ * replies of a thread it follows, by its word, or because it began the thread, answered in it
+ * or was named in it, which the source keeps by itself; and a conversation it left out of what
+ * is gathered for it. A thread the account let go by its word is followed again by what it
+ * does there or is called to there after that word, and by nothing of before it. A
+ * conversation said without `off`, as an account said one it heard whole before, says nothing
+ * any more: every conversation its member is in is gathered.
  */
 interface Hears {
-  readonly whole: (channel: string) => boolean;
+  readonly leftOut: (channel: string) => boolean;
   readonly follows: (channel: string, thread: string) => boolean;
 }
 
 function hearsOf(listens: readonly WakeListen[], kept: ReadonlyMap<string, string>): Hears {
   return {
-    whole: (channel) =>
-      listens.some((one) => one.conversation === channel && one.thread === undefined && !one.off),
+    leftOut: (channel) =>
+      listens.some((one) => one.conversation === channel && one.thread === undefined && one.off),
     follows: (channel, thread) => {
       const word = listens.find((one) => one.conversation === channel && one.thread === thread);
       if (word !== undefined && !word.off) {
@@ -1496,11 +1623,25 @@ const JOINED_ONCE_S = 300;
 
 /**
  * Tells the agent that it was added to a channel (ADR-0191): who added it, as the console says
- * who that is (ADR-0164), where, what wakes it there, and the lines that hear every new message
- * of it and read what is said in it. The agent that was added is told, and nobody else: a
+ * who that is (ADR-0164), where, what wakes it there and what it is handed gathered (ADR-0216),
+ * and the lines that leave the channel out of that and read what is said in it. The agent that was added is told, and nobody else: a
  * joining is no message of anyone's. Where the console did not take the wake, nothing is kept
  * of it.
  */
+/** How often what was gathered is handed over (ADR-0216): as the desk says, never more often than the floor, and by itself once an hour. */
+const gatherEveryOf = (host: Pick<WakeHost, "gatherEvery">): number =>
+  Math.max(SLACK_GATHER_LEAST_MS, host.gatherEvery?.() ?? SLACK_GATHER_EVERY_MS);
+
+/** That interval as a line says it. */
+function everyWords(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  return minutes === 60
+    ? "once an hour"
+    : minutes % 60 === 0
+      ? `every ${minutes / 60} hours`
+      : `every ${minutes} minutes`;
+}
+
 async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal): Promise<void> {
   const place = `slack:${joined.channel}`;
   const by: Written = { user: joined.inviter };
@@ -1513,7 +1654,7 @@ async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal)
           says: `You were added to the ${joined.shared ? "externally shared " : ""}channel ${joined.channel} at Slack by ${writerOf(by, joined.own, who)}`,
         },
         {
-          says: `There a mention of you, a call of everyone and a reply in a thread you follow wake you; every new message of it does once you say so: console agent listen ${place}. What is said there: console agent messages ${place}`,
+          says: `There a mention of you, a call of everyone and a reply in a thread you follow wake you; what else is written there you are handed gathered, with every other conversation you are in, about ${everyWords(gatherEveryOf(host))}. Leave it out of that: console agent listen ${place} --off. What is said there: console agent messages ${place}`,
         },
       ],
     })
@@ -1870,9 +2011,8 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
     .raise({
       key: heard.key,
       parts: noted ? withNote : carried,
-      // With the conversation it was written in, which the runner counts one it lets go by
-      // (ADR-0203).
-      ...(heard.listened ? { listened: true, place: heard.channel } : {}),
+      // Said to others in a thread the account follows: read with what wakes it next (ADR-0216).
+      ...(heard.waits ? { waits: true } : {}),
     })
     .catch((error: unknown) => {
       host.log(
@@ -2043,6 +2183,7 @@ async function listen(
   token: string,
   hear: (heard: Heard) => void,
   join: (joined: Joined) => void,
+  note: (noted: Noted) => void,
   signal: AbortSignal,
 ): Promise<boolean> {
   const answered = await host.fetch(OPEN_URL, {
@@ -2104,7 +2245,8 @@ async function listen(
         join(joined);
         continue;
       }
-      const heard = heardOf(envelope.data.payload, hearsOf(host.listens(), host.kept));
+      const hears = hearsOf(host.listens(), host.kept);
+      const heard = heardOf(envelope.data.payload, hears);
       if (heard !== undefined) {
         // Named in a thread, the account follows it, whether this wake goes up or not.
         if (heard.follows !== undefined) {
@@ -2114,6 +2256,12 @@ async function listen(
           heardIn(host.kept, heard.channel, heard.thread);
         }
         hear(heard);
+        continue;
+      }
+      // What wakes nobody is gathered, unless the account left its conversation out (ADR-0216).
+      const noted = gatheredOf(envelope.data.payload);
+      if (noted !== undefined && !hears.leftOut(noted.channel)) {
+        note(noted);
       }
     }
     return false;
@@ -2400,6 +2548,353 @@ async function sayOf(
   };
 }
 
+/** A moment of the runner's clock as the messenger writes one: what the source keeps under a name is of that shape. */
+const momentAt = (ms: number): string =>
+  `${Math.floor(ms / 1000)}.${String(Math.floor(ms % 1000)).padStart(3, "0")}000`;
+
+/** Whether a person wrote a message, and no app in anyone's name or in nobody's. */
+const byPerson = (message: Written): boolean =>
+  message.user !== undefined && message.bot_id === undefined;
+
+/** Why a read failed for now, and may not the next time: its conversation stays noted. */
+const READ_LATER: readonly string[] = [
+  "failed",
+  "no_answer",
+  "ratelimited",
+  "stopped",
+  "too_many_waiting",
+];
+
+/**
+ * A message of a conversation as a gathered wake carries it (ADR-0216): who wrote it and how
+ * long ago, under which moment, and how many answers stand under it where the messenger says,
+ * in a line of the source's own; then so much of its writer's words. What hangs under it is
+ * marked in the words and not carried.
+ */
+function gatheredMessage(
+  message: HeardMessage,
+  place: { readonly own: readonly (string | undefined)[]; readonly now: number },
+  who: Who,
+): readonly [WakePart, WakePart] {
+  const said = saidOf(message);
+  const words = [
+    said.words,
+    ...said.under.map((one) =>
+      one.passedOn ? "[a message passed on, not carried in this wake]" : leftOut("attachment"),
+    ),
+  ]
+    .filter((part) => part !== "")
+    .join("\n");
+  const cut =
+    words.length > MAX_GATHER_TEXT
+      ? `, cut after ${MAX_GATHER_TEXT} of its ${words.length} characters`
+      : "";
+  const replies = countOf(message.reply_count, 9999);
+  const answered =
+    replies === 0 ? "" : `, with ${replies} ${replies === 1 ? "reply" : "replies"} under it`;
+  return [
+    {
+      says: `${stretchOf(Math.max(0, place.now - secondsOf(message.ts)))} ago, from ${writerOf(message, place.own, who)}, the message ${message.ts}${answered}${cut}`,
+    },
+    { words: cut === "" ? words : `${firstOf(words, MAX_GATHER_TEXT)}…` },
+  ];
+}
+
+/** A conversation as a gathered wake says it: with its messages, or in the one line that names it where they do not fit. */
+interface GatheredPlace {
+  readonly channel: string;
+  /** Whether a person wrote any of what is new there: a wake that carries such a conversation wakes. */
+  readonly person: boolean;
+  readonly whole: readonly WakePart[];
+  readonly brief: WakePart;
+  /** The moment of the latest message read there: as far as this wake brings the agent the conversation. */
+  readonly upTo: string;
+}
+
+/** The member a token is of, as the messenger answers; nothing where it does not. */
+async function memberOf(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  until: AbortSignal,
+): Promise<string | undefined> {
+  const asked = await callOf(host, token, WHOAMI_URL, {}, until);
+  const me = asked.ok ? whoamiSchema.safeParse(asked.answer) : undefined;
+  return me?.success === true && me.data.ok ? me.data.user_id : undefined;
+}
+
+/**
+ * Hands over what was gathered (ADR-0216): one wake for every conversation in which something
+ * was written that woke nobody, each read with the member's own token from the last message a
+ * wake brought the agent from there, or from the first message noted where its conversation
+ * holds none.
+ *
+ * - Of each conversation, a line that says how many messages were written there and the
+ *   command that reads it, then a few of them, a person's rather than an app's where not all
+ *   fit, the oldest first, each behind a line that says who wrote it, how long ago and under
+ *   which moment, with how many answers stand under it where the messenger says.
+ * - The conversations a person wrote in go first. All of it within what the text of a signal
+ *   holds: a conversation whose messages do not fit is said in one line with its count, and of
+ *   those noted past what one wake reads, the ids.
+ * - The wake wakes where a person wrote any of what is new, and waits (ADR-0214) where all of
+ *   it was written through an app.
+ *
+ * What the account wrote there itself is no news to it, and nothing a wake carried already is
+ * carried again. Once the console took the wake, the moment of the latest message read is kept
+ * for each conversation, as a wake of a message keeps it, and the conversation is noted no
+ * more, unless something was written there meanwhile. A read that failed for now leaves its
+ * conversation noted for the next time; one the messenger refused is said in the wake and
+ * noted no more. Where the account keeps no token to read with, nothing is gathered at all.
+ */
+async function raiseGathered(
+  host: WakeHost,
+  seen: ReadonlyMap<string, Noted>,
+  now: number,
+  reading: AbortSignal,
+): Promise<void> {
+  const hears = hearsOf(host.listens(), host.kept);
+  const noted: { readonly channel: string; readonly since: string }[] = [];
+  for (const [name, since] of [...host.kept]) {
+    if (!KEPT_FRESH.test(name)) {
+      continue;
+    }
+    const channel = name.slice("fresh:".length);
+    // Left out by the account's word since it was noted: read no more.
+    if (hears.leftOut(channel)) {
+      host.kept.delete(name);
+    } else {
+      noted.push({ channel, since });
+    }
+  }
+  if (noted.length === 0) {
+    return;
+  }
+  const token = await host.secret(SLACK_USER_TOKEN);
+  if (token === undefined) {
+    for (const one of noted) {
+      host.kept.delete(freshAs(one.channel));
+    }
+    host.log(
+      `the slack wake source gathers nothing: no ${SLACK_USER_TOKEN} in the account's store to read a conversation with`,
+    );
+    return;
+  }
+  const inTime = (one: { readonly ts: string }, other: { readonly ts: string }): number =>
+    before(one.ts, other.ts) ? -1 : before(other.ts, one.ts) ? 1 : 0;
+  noted.sort((one, other) => inTime({ ts: one.since }, { ts: other.since }));
+  const asked = noted.slice(0, MAX_GATHER_READ);
+  const unread = noted.slice(MAX_GATHER_READ);
+  const began = host.began?.() ?? 0;
+  const held = (moment: string): boolean => Number(moment) * 1000 >= began;
+  const seconds = Math.floor(now / 1000);
+  const gathered = await within(host, reading, async (until) => {
+    // The member the token is of, where no event of this run said it: its own messages are
+    // told by it, in a conversation a runner before this one noted.
+    const known = asked.every((one) => seen.get(one.channel)?.member !== undefined);
+    const [me, reads] = await Promise.all([
+      known ? undefined : memberOf(host, token, until),
+      Promise.all(
+        asked.map(async (one) => {
+          const mark = host.kept.get(broughtOf({ channel: one.channel, thread: undefined }));
+          const upTo = mark !== undefined && held(mark) ? mark : undefined;
+          const read = await conversationOf(
+            host,
+            token,
+            one.channel,
+            upTo === undefined
+              ? { limit: READ_MESSAGES, from: one.since }
+              : { limit: READ_MESSAGES, after: upTo },
+            until,
+          ).catch((): Read => ({ ok: false, why: "failed" }));
+          return { ...one, read, found: upTo !== undefined };
+        }),
+      ),
+    ]);
+    const news = reads.flatMap((one) => {
+      const latest = one.read.ok ? one.read.messages.at(-1) : undefined;
+      if (!one.read.ok || latest === undefined) {
+        return [];
+      }
+      const about = seen.get(one.channel);
+      const member = about?.member ?? me;
+      const fresh = one.read.messages.filter(
+        (message) =>
+          !(member !== undefined && message.user === member) &&
+          !(held(message.ts) && host.kept.has(carriedAs(one.channel, message.ts))),
+      );
+      // A few of them: a person's rather than an app's, and of either the latest.
+      const persons = fresh.filter(byPerson).slice(-MAX_GATHER_EACH);
+      const left = MAX_GATHER_EACH - persons.length;
+      const picked = [
+        ...persons,
+        ...(left > 0 ? fresh.filter((message) => !byPerson(message)).slice(-left) : []),
+      ].sort(inTime);
+      return [{ ...one, about, fresh, picked, upTo: latest.ts, more: one.read.more }];
+    });
+    // Who wrote each, as the console says it (ADR-0164): asked once for each workspace a
+    // conversation's own messages are taken to be of, of the messages the wake may carry.
+    const homes = [...new Set(news.map((one) => one.about?.home))];
+    const whos = new Map(
+      await Promise.all(
+        homes.map(
+          async (home) =>
+            [
+              home,
+              await whoOf(
+                host,
+                news.filter((one) => one.about?.home === home).flatMap((one) => one.picked),
+                until,
+                home,
+              ),
+            ] as const,
+        ),
+      ),
+    );
+    const places: GatheredPlace[] = [];
+    for (const one of news) {
+      const count = one.fresh.length;
+      if (count === 0) {
+        continue;
+      }
+      const kind =
+        one.about === undefined
+          ? "conversation"
+          : one.about.group
+            ? "group conversation"
+            : `${one.about.shared ? "externally shared " : ""}channel`;
+      const counted = `${count} ${count === 1 ? "message" : "messages"}${one.more ? " and more before them" : ""}`;
+      const since = one.found ? " since the last a wake brought you from there" : "";
+      const command = readWith(one.channel, undefined);
+      const all = one.picked.length === count && !one.more;
+      const here = all
+        ? count === 1
+          ? ""
+          : ", the oldest first"
+        : `, ${one.picked.length} of them here, a person's rather than an app's${one.picked.length === 1 ? "" : ", the oldest first"}`;
+      places.push({
+        channel: one.channel,
+        person: one.fresh.some(byPerson),
+        whole: [
+          {
+            says: `In the ${kind} ${one.channel}, ${counted}${since}${here}. Read there: ${command}`,
+          },
+          ...one.picked.flatMap((message) => [
+            ...gatheredMessage(
+              message,
+              { own: one.about?.own ?? [], now: seconds },
+              whos.get(one.about?.home) ?? NOBODY,
+            ),
+          ]),
+        ],
+        brief: {
+          says: `In the ${kind} ${one.channel}, ${counted}${since}, none of them here. Read there: ${command}`,
+        },
+        upTo: one.upTo,
+      });
+    }
+    return {
+      places,
+      // Read, with nothing new to the agent in it: brought as far as it was read all the same.
+      nothing: news.filter((one) => one.fresh.length === 0),
+      // Read and empty, which a note of a message deleted since comes to: noted no more.
+      empty: reads.filter((one) => one.read.ok && one.read.messages.length === 0),
+      refused: reads.flatMap((one) =>
+        one.read.ok || READ_LATER.includes(one.read.why)
+          ? []
+          : [{ channel: one.channel, why: one.read.why }],
+      ),
+    };
+  });
+  /** Brought as far as it was read, and noted no more, unless something was written there since. */
+  const settle = (those: readonly { readonly channel: string; readonly upTo: string }[]): void => {
+    for (const one of those) {
+      const place = broughtOf({ channel: one.channel, thread: undefined });
+      const was = host.kept.get(place);
+      keep(host.kept, place, was !== undefined && before(one.upTo, was) ? was : one.upTo);
+      const last = seen.get(one.channel)?.ts;
+      if (last !== undefined && before(one.upTo, last)) {
+        keep(host.kept, freshAs(one.channel), last);
+      } else {
+        host.kept.delete(freshAs(one.channel));
+      }
+    }
+  };
+  settle(gathered.nothing);
+  for (const one of [...gathered.empty, ...gathered.refused]) {
+    host.kept.delete(freshAs(one.channel));
+  }
+  if (gathered.refused.length > 0) {
+    host.log(
+      `the slack wake source could not read ${gathered.refused.length === 1 ? "a conversation" : `${gathered.refused.length} conversations`} it gathers (${[...new Set(gathered.refused.map((one) => one.why))].join(", ")})`,
+    );
+  }
+  if (gathered.places.length === 0 && unread.length === 0) {
+    return;
+  }
+  // The conversations a person wrote in first: what an app posted is read after.
+  const places = [
+    ...gathered.places.filter((one) => one.person),
+    ...gathered.places.filter((one) => !one.person),
+  ];
+  const first: WakePart = {
+    says: "Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>",
+  };
+  const rest: WakePart[] = [];
+  if (unread.length > 0) {
+    rest.push({
+      says: `Written in too, and not read for this wake: ${unread
+        .slice(0, MAX_GATHER_NAMED)
+        .map((one) => one.channel)
+        .join(
+          ", ",
+        )}${unread.length > MAX_GATHER_NAMED ? ` and ${unread.length - MAX_GATHER_NAMED} more` : ""}. Read one: console agent messages slack:<conversation>`,
+    });
+  }
+  if (gathered.refused.length > 0) {
+    rest.push({
+      says: `Written in too, and refused to this account's token by the messenger: ${gathered.refused
+        .slice(0, MAX_GATHER_NAMED)
+        .map((one) => `${one.channel} (${one.why})`)
+        .join(", ")}`,
+    });
+  }
+  // Whole for as many as fit, in their order, and a line for each of the others.
+  const lengthOf = (parts: readonly WakePart[]): number =>
+    wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length;
+  let room =
+    MAX_SIGNAL_LENGTH -
+    GATHER_MARGIN -
+    lengthOf([first, ...places.map((one) => one.brief), ...rest]);
+  const said = places.map((one) => {
+    const takes = lengthOf(one.whole) - lengthOf([one.brief]);
+    if (takes > room) {
+      return [one.brief];
+    }
+    room -= takes;
+    return one.whole;
+  });
+  const taken = await host
+    .raise({
+      key: GATHERED_KEY,
+      parts: [first, ...said.flat(), ...rest],
+      // What apps posted and nobody else wrote is read with whatever wakes the agent next.
+      ...(places.some((one) => one.person) ? {} : { waits: true }),
+    })
+    .catch((error: unknown) => {
+      host.log(
+        `a wake from slack was not raised (${error instanceof Error ? error.name : "error"})`,
+      );
+      return false;
+    });
+  if (!taken) {
+    return;
+  }
+  settle(places);
+  // Named, and read by the agent where it chooses: noted again by the next message there.
+  for (const one of unread) {
+    host.kept.delete(freshAs(one.channel));
+  }
+}
+
 export const slack: WakeSource = {
   name: "slack",
   async run(host: WakeHost, signal: AbortSignal): Promise<void> {
@@ -2421,23 +2916,16 @@ export const slack: WakeSource = {
     let raising: Promise<void> = Promise.resolve();
     let waiting = 0;
     const hear = (heard: Heard): void => {
-      // Let go where the hour has no room for it (ADR-0201), before anything is read for it or
-      // shown of the agent: past its share, a channel heard whole costs the messenger nothing.
-      // Said with the conversation it was written in, which the runner counts it by (ADR-0203).
-      if (
-        host.room?.(
-          heard.listened ? { listened: true, place: heard.channel } : { listened: false },
-        ) === false
-      ) {
-        return;
-      }
       waiting += 1;
       // Whoever wrote sees that the agent has the message from this moment (ADR-0170), and not
       // once the wake went up: before that the conversation is read and the console asked who
       // wrote, for as long as five seconds, behind the wakes heard before this one. Not for a
-      // message that woke already and whose event came again.
+      // message that woke already and whose event came again, nor for one whose wake waits,
+      // which is on its way to nobody's turn (ADR-0214).
       const over =
-        host.kept.get(carriedAs(heard.channel, heard.ts)) === "woke" ? undefined : host.heard?.();
+        heard.waits || host.kept.get(carriedAs(heard.channel, heard.ts)) === "woke"
+          ? undefined
+          : host.heard?.();
       raising = raising.then(async () => {
         waiting -= 1;
         try {
@@ -2467,10 +2955,63 @@ export const slack: WakeSource = {
       keep(host.kept, name, joined.moment);
       raising = raising.then(() => raiseJoined(host, joined, reading.signal));
     };
+    // What wakes nobody is noted by its conversation, with the moment of the first such message
+    // there, and handed over gathered at an interval (ADR-0216), in the one order of wakes. What
+    // the latest event said of a conversation is remembered for the wake's own lines. A host
+    // that says no moment gathers nothing.
+    const gathers = host.now !== undefined;
+    const now = (): number => host.now?.() ?? 0;
+    const seen = new Map<string, Noted>();
+    const note = (noted: Noted): void => {
+      if (!gathers) {
+        return;
+      }
+      seen.set(noted.channel, noted);
+      const name = freshAs(noted.channel);
+      keep(host.kept, name, host.kept.get(name) ?? noted.ts);
+    };
+    let gathering = false;
+    const look = (): void => {
+      if (gathering) {
+        return;
+      }
+      const last = host.kept.get(KEPT_GATHERED);
+      if (last !== undefined && now() - Math.round(Number(last) * 1000) < gatherEveryOf(host)) {
+        return;
+      }
+      // The interval is counted from here whether or not anything is handed over: what is
+      // written next waits for the one after, and is never a wake of its own. A source that
+      // listens for the first time has gathered nothing yet.
+      keep(host.kept, KEPT_GATHERED, momentAt(now()));
+      if (last === undefined) {
+        return;
+      }
+      gathering = true;
+      raising = raising.then(async () => {
+        try {
+          await raiseGathered(host, seen, now(), reading.signal);
+        } catch (error) {
+          host.log(
+            `what slack gathered was not handed over (${error instanceof Error ? error.name : "error"})`,
+          );
+        } finally {
+          gathering = false;
+        }
+      });
+    };
+    const looking = new AbortController();
+    const looks = gathers
+      ? (async (): Promise<void> => {
+          while (!looking.signal.aborted && !signal.aborted) {
+            look();
+            await host.wait(SLACK_GATHER_LOOK_MS, looking.signal);
+          }
+        })()
+      : Promise.resolve();
     try {
       // The messenger asks for a new connection now and then: it is opened with what is still
       // being raised carried over, which nothing of it waits for.
-      while (await listen(host, token, hear, join, signal)) {
+      while (await listen(host, token, hear, join, note, signal)) {
         host.stands("waiting");
         await host.wait(REOPEN_WAIT_MS, signal);
         if (signal.aborted) {
@@ -2478,6 +3019,8 @@ export const slack: WakeSource = {
         }
       }
     } finally {
+      looking.abort();
+      await looks;
       // What was heard before the source ended is raised still, with nothing more read for it:
       // neither the next connection nor a stop of the runner waits for a messenger to answer.
       reading.abort("stopped");

@@ -1,6 +1,6 @@
 # ADR-0191: A wake at the messenger follows the messenger's own rules of notification, whoever wrote, and the source keeps the threads an account follows
 
-- Status: Accepted
+- Status: Accepted; points 1 and 7 are amended by [ADR-0216](0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md): no channel is heard whole by an account's word, what is written there to nobody by name is handed over gathered at an interval, a call of a group of members wakes, and a reply in a followed thread that names others and not the account waits
 - Date: 2026-12-04
 - Amends [ADR-0163](0163-a-wake-from-the-messenger-is-carried-in-parts-with-what-was-said-before-it-and-an-agent-account-judges-whether-to-answer-where-several-were-woken.md): what its context held as meant, that an agent account's message wakes no other unless it names it, holds no more, and its point 8 is what keeps several agents from answering the same. Adds to [ADR-0190](0190-where-an-agent-account-listens-at-a-messenger-is-its-own-to-say-by-a-command-and-is-kept-with-the-account.md), point 4, what a runner follows by itself, and to [ADR-0166](0166-a-wake-carries-what-the-agents-conversation-does-not-hold-and-says-it-once.md) what a source keeps.
 

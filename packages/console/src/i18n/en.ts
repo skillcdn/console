@@ -225,7 +225,7 @@ export const en = {
       "An agent account always has a manager. Name another; the manager is never taken away.",
     "agent.too_many_accounts": "The account records as many accounts held elsewhere as one may.",
     "agent.too_many_listens":
-      "The account hears every new message of as many conversations as it may. It takes one off first.",
+      "The account leaves as many conversations out of what is gathered for it as it may. It puts one back first.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
     "secret.not_found": "The account keeps no secret of that name.",
@@ -2564,17 +2564,18 @@ export const en = {
           empty: "Nowhere.",
           couldNotLoad: "Read on the console's own pages, by a person signed in.",
         },
-        // Where the account listens at a messenger by its own word (ADR-0190), read on its
-        // page and changed by its own command alone (ADR-0209).
+        // What the account said of where it listens at a messenger (ADR-0190, ADR-0216), read
+        // on its page and changed by its own command alone (ADR-0209).
         listens: {
           title: "Where it listens",
           empty: "Nowhere by its own word.",
           loading: "Reading where it listens",
           couldNotLoad: "Where it listens could not be read.",
           intro: (command: string) =>
-            `The conversations it hears every new message of, and the threads it follows or let go. The account says so itself, with ${command}; here it is read.`,
+            `The threads it follows or let go, and the conversations it leaves out of what its runner gathers for it. The account says so itself, with ${command}; here it is read.`,
           kinds: {
-            conversation: "Every new message",
+            leftOut: "Left out of what is gathered",
+            whole: "No longer heard whole",
             followed: "Thread followed",
             letGo: "Thread let go",
           },

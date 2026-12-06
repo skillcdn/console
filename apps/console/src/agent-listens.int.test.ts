@@ -12,13 +12,17 @@ import {
   restRunnerHeartbeatSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
-// Where an agent account listens at a messenger by its own word (ADR-0190): said by the account
-// itself, kept with it, read by its runner and its supervisors, and counted for the heartbeat.
+// Where an agent account listens at a messenger by its own word (ADR-0190, ADR-0216): a thread
+// it follows or let go, a conversation it left out of what is gathered for it; said by the
+// account itself, kept with it, read by its runner and its supervisors, and counted for the
+// heartbeat.
 // On a database of its own.
 
 let testDatabase: TestDatabase;
@@ -110,41 +114,46 @@ afterAll(async () => {
   await testDatabase?.drop();
 });
 
-describe("where an agent account listens by its own word (ADR-0190)", () => {
+describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", () => {
   it("is nowhere until the account says, and the heartbeat counts no saying", async () => {
     expect(await kept(bearer(command))).toEqual({ items: [], revision: 0 });
     expect((await heartbeat()).listens).toBe(0);
   });
 
-  it("keeps a conversation the account says, on its command or from the console's own pages, and counts each saying", async () => {
-    const first = await said({ listens: [{ source: "slack", place: "C0OPS" }] });
-    expect(placesOf(first)).toEqual(["slack:C0OPS"]);
+  it("keeps a conversation the account leaves out, on its command or from the console's own pages, counts each saying, and keeps none that is said without off", async () => {
+    const first = await said({ listens: [{ source: "slack", place: "C0OPS", off: true }] });
+    expect(placesOf(first)).toEqual(["slack:C0OPS off"]);
     expect(first.revision).toBe(1);
     expect(first.items[0]?.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect((await heartbeat()).listens).toBe(1);
     // Said again the same, nothing is written and nothing counted.
-    expect((await said({ listens: [{ source: "slack", place: "C0OPS" }] })).revision).toBe(1);
+    expect(
+      (await said({ listens: [{ source: "slack", place: "C0OPS", off: true }] })).revision,
+    ).toBe(1);
     // From its own pages, signed in as itself: another, of another source.
-    const pages = await say(fromPages(mira), { listens: [{ source: "chat", place: "room.7" }] });
+    const pages = await say(fromPages(mira), {
+      listens: [{ source: "chat", place: "room.7", off: true }],
+    });
     expect(pages.status).toBe(200);
     expect(placesOf(restListensSchema.parse(await pages.json()))).toEqual([
-      "chat:room.7",
-      "slack:C0OPS",
+      "chat:room.7 off",
+      "slack:C0OPS off",
     ]);
     expect((await heartbeat()).listens).toBe(2);
-    // Taken off, it is kept no more; one that was never kept takes nothing off.
-    const off = await said({ listens: [{ source: "chat", place: "room.7", off: true }] });
-    expect(placesOf(off)).toEqual(["slack:C0OPS"]);
-    expect(off.revision).toBe(3);
-    expect(
-      (await said({ listens: [{ source: "chat", place: "room.9", off: true }] })).revision,
-    ).toBe(3);
+    // Said without off, it is put back: kept no more. No conversation is heard whole, so one
+    // that was never left out keeps nothing and counts nothing.
+    const back = await said({ listens: [{ source: "chat", place: "room.7" }] });
+    expect(placesOf(back)).toEqual(["slack:C0OPS off"]);
+    expect(back.revision).toBe(3);
+    const whole = await said({ listens: [{ source: "chat", place: "room.9" }] });
+    expect(placesOf(whole)).toEqual(["slack:C0OPS off"]);
+    expect(whole.revision).toBe(3);
   });
 
   it("keeps a thread as followed or as let go, each word counted from when it was last said", async () => {
     const THREAD = "C0OPS:1762800000.000100";
     const followed = await said({ listens: [{ source: "slack", place: THREAD }] });
-    expect(placesOf(followed)).toEqual(["slack:C0OPS", `slack:${THREAD}`]);
+    expect(placesOf(followed)).toEqual(["slack:C0OPS off", `slack:${THREAD}`]);
     const at = followed.items[1]?.at ?? "";
     // Let go, the word stays: the account's runner follows a thread by itself too. Of a thread
     // nobody followed by a word as well.
@@ -156,7 +165,7 @@ describe("where an agent account listens by its own word (ADR-0190)", () => {
     });
     expect(placesOf(gone)).toEqual([
       "slack:C0ELSE:1762800001.000200 off",
-      "slack:C0OPS",
+      "slack:C0OPS off",
       `slack:${THREAD} off`,
     ]);
     // Said again, a thread's word is counted anew, and so is the saying.
@@ -191,7 +200,7 @@ describe("where an agent account listens by its own word (ADR-0190)", () => {
   });
 
   it("is the account's own to say: no supervisor, no other account, no token it made and no other origin", async () => {
-    const one = { listens: [{ source: "slack", place: "C0MINE" }] };
+    const one = { listens: [{ source: "slack", place: "C0MINE", off: true }] };
     // A supervisor says nothing for it: the route is the account's own, and a person has none.
     const supervisor = await say(fromPages(alice), one);
     expect(supervisor.status).toBe(404);
@@ -212,19 +221,19 @@ describe("where an agent account listens by its own word (ADR-0190)", () => {
     // Another account says its own, and nothing of Mira's changes.
     const before = await kept(bearer(command));
     const others = await say(fromPages(otis), one);
-    expect(placesOf(restListensSchema.parse(await others.json()))).toEqual(["slack:C0MINE"]);
+    expect(placesOf(restListensSchema.parse(await others.json()))).toEqual(["slack:C0MINE off"]);
     expect(await kept(bearer(command))).toEqual(before);
   });
 
-  it("takes what a runner moves from a runner.json of before only where the account never said anything", async () => {
-    // Otis said where it listens already: what its desk still names is not put back.
+  it("takes nothing a runner of before moves from its runner.json: no conversation is heard whole (ADR-0216)", async () => {
     const late = await say(fromPages(otis), {
       listens: [{ source: "slack", place: "C0OLD" }],
       moved: true,
     });
     expect(late.status).toBe(200);
-    expect(placesOf(restListensSchema.parse(await late.json()))).toEqual(["slack:C0MINE"]);
-    // An account that never said: taken whole, once.
+    expect(placesOf(restListensSchema.parse(await late.json()))).toEqual(["slack:C0MINE off"]);
+    // An account that never said anything: nothing is kept and nothing counted, whatever is
+    // said as moved.
     await send(fromPages(alice), "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "acme-juno",
@@ -232,35 +241,59 @@ describe("where an agent account listens by its own word (ADR-0190)", () => {
       name: "Nova",
     });
     const nova = await h.signIn("acme-juno");
-    const moved = {
-      listens: [
+    for (const listens of [
+      [
         { source: "slack", place: "C0ONE" },
         { source: "slack", place: "C0TWO" },
       ],
-      moved: true,
-    };
-    const first = restListensSchema.parse(await (await say(fromPages(nova), moved)).json());
-    expect(placesOf(first)).toEqual(["slack:C0ONE", "slack:C0TWO"]);
-    expect(first.revision).toBe(1);
-    await say(fromPages(nova), { listens: [{ source: "slack", place: "C0ONE", off: true }] });
-    const second = restListensSchema.parse(await (await say(fromPages(nova), moved)).json());
-    expect(placesOf(second)).toEqual(["slack:C0TWO"]);
-    expect(second.revision).toBe(2);
+      [{ source: "slack", place: "C0ONE", off: true }],
+    ]) {
+      const answered = await say(fromPages(nova), { listens, moved: true });
+      expect(answered.status).toBe(200);
+      expect(restListensSchema.parse(await answered.json())).toEqual({ items: [], revision: 0 });
+    }
   });
 
-  it("refuses one conversation more than an account hears, whole, and lets the oldest thread go for one more", async () => {
+  it("lists a conversation said before one was no longer heard whole as it was kept, takes the word away where it is said without off, and makes it one left out with off (ADR-0216)", async () => {
+    // Kept by a console of before, where an account said that it hears a conversation whole:
+    // written as that console wrote it, since no saying keeps one any more.
+    await drizzleOf(testDatabase.database).execute(sql`
+      insert into agent_listens (person_id, source, place, off, set_at)
+      select agent_listens.person_id, 'slack', said.place, false, now()
+      from agent_listens, (values ('C0WHOLE'), ('C0WAS')) as said(place)
+      where agent_listens.source = 'slack' and agent_listens.place = 'C0MINE'`);
+    const read = await kept({ cookie: otis });
+    expect(placesOf(read)).toEqual(["slack:C0MINE off", "slack:C0WAS", "slack:C0WHOLE"]);
+    // Said without off, the word is taken away, as one left out is put back.
+    const away = restListensSchema.parse(
+      await (await say(fromPages(otis), { listens: [{ source: "slack", place: "C0WAS" }] })).json(),
+    );
+    expect(placesOf(away)).toEqual(["slack:C0MINE off", "slack:C0WHOLE"]);
+    expect(away.revision).toBe(read.revision + 1);
+    // Said with off, it is a conversation left out.
+    const out = restListensSchema.parse(
+      await (
+        await say(fromPages(otis), { listens: [{ source: "slack", place: "C0WHOLE", off: true }] })
+      ).json(),
+    );
+    expect(placesOf(out)).toEqual(["slack:C0MINE off", "slack:C0WHOLE off"]);
+    expect(out.revision).toBe(read.revision + 2);
+  });
+
+  it("refuses one conversation more than an account leaves out, whole, and lets the oldest thread go for one more", async () => {
     const before = await kept(bearer(command));
-    const heard = before.items.filter((item) => !item.place.includes(":")).length;
-    const room = Array.from({ length: MAX_AGENT_LISTENED - heard }, (_, index) => ({
+    const out = before.items.filter((item) => !item.place.includes(":") && item.off).length;
+    const room = Array.from({ length: MAX_AGENT_LISTENED - out }, (_, index) => ({
       source: "slack",
       place: `C0ROOM${index}`,
+      off: true,
     }));
     expect((await said({ listens: room })).items.length).toBe(before.items.length + room.length);
     // One more, said with one that would fit: nothing of the request is kept.
     const full = await say(bearer(command), {
       listens: [
         { source: "slack", place: "C0OPS:1762800002.000300" },
-        { source: "slack", place: "C0MORE" },
+        { source: "slack", place: "C0MORE", off: true },
       ],
     });
     expect(full.status).toBe(409);
@@ -268,11 +301,11 @@ describe("where an agent account listens by its own word (ADR-0190)", () => {
     const after = await kept(bearer(command));
     expect(placesOf(after)).not.toContain("slack:C0OPS:1762800002.000300");
     expect(after.revision).toBe(before.revision + 1);
-    // One taken off makes room for one.
-    await said({ listens: [{ source: "slack", place: "C0ROOM0", off: true }] });
-    expect(placesOf(await said({ listens: [{ source: "slack", place: "C0MORE" }] }))).toContain(
-      "slack:C0MORE",
-    );
+    // One put back makes room for one.
+    await said({ listens: [{ source: "slack", place: "C0ROOM0" }] });
+    expect(
+      placesOf(await said({ listens: [{ source: "slack", place: "C0MORE", off: true }] })),
+    ).toContain("slack:C0MORE off");
     // Threads: so many words are kept, and one more lets the oldest go.
     const threads = after.items.filter((item) => item.place.includes(":"));
     const oldest = [...threads].sort((one, other) => Date.parse(one.at) - Date.parse(other.at))[0];

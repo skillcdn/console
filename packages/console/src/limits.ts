@@ -93,9 +93,9 @@ export const MAX_OWN_WAKE_DAYS = 31;
 /** What a wake to come is called where the account names none. */
 export const OWN_WAKE_KEY = "wake";
 /**
- * Where an agent account listens by its own word (ADR-0190): how many conversations it hears
- * every new message of, and how many threads its word of is kept, the oldest let go of where
- * one more is said.
+ * Where an agent account listens by its own word (ADR-0190, ADR-0216): how many conversations
+ * it leaves out of what is gathered for it, and how many threads its word of is kept, the
+ * oldest let go of where one more is said.
  */
 export const MAX_AGENT_LISTENED = 50;
 export const MAX_AGENT_FOLLOWED = 100;
@@ -127,13 +127,6 @@ export const MAX_TRANSCRIPT_FILES_PER_MINUTE = 60;
 export const MAX_TRANSCRIPT_EVENTS_PER_HOUR = 60_000;
 export const MAX_AGENT_SESSIONS_PER_HOUR = 60;
 export const MAX_RUNNER_WAKES_PER_HOUR = 600;
-/**
- * Of the wakes a runner raises itself within an hour, how many are raised by the account's
- * listening to a conversation whole and by nothing else (ADR-0201): counted by the runner,
- * which lets go of one more before it is raised, so that the rest of the hour's bound is always
- * there for what is said to the agent.
- */
-export const MAX_LISTENED_WAKES_PER_HOUR = 400;
 /** How many wakes an agent account raises for itself within an hour, those kept for later among them when they are raised (ADR-0145). */
 export const MAX_OWN_WAKES_PER_HOUR = 30;
 /** How many times an agent account begins a new conversation for itself within an hour (ADR-0154). */

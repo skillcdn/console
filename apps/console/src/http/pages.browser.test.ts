@@ -490,11 +490,12 @@ describe("where an agent account listens (ADR-0209)", () => {
     await admin.goto(`${console_.origin}/agents/mira/settings`);
     await admin.waitForSelector(`${block} >> text=Nowhere by its own word.`);
 
-    // The account says where, as its command does, signed in as itself.
+    // The account says where, as its command does, signed in as itself: a conversation left
+    // out of what is gathered for it (ADR-0216), a thread followed and one let go.
     const account = await signedIn("dana");
     await sent(account, "POST", "/api/v1/agents/me/listens", {
       listens: [
-        { source: "slack", place: "C0123ABCD" },
+        { source: "slack", place: "C0123ABCD", off: true },
         { source: "slack", place: "C0123ABCD:1762800000.000100" },
         { source: "slack", place: "C0456EFGH:1762800111.000200", off: true },
       ],
@@ -504,7 +505,7 @@ describe("where an agent account listens (ADR-0209)", () => {
     await admin.reload();
     await admin.waitForSelector(`${block} code:text-is('slack:C0123ABCD')`);
     const seen = (await admin.textContent(block)) ?? "";
-    expect(seen).toContain("Every new message");
+    expect(seen).toContain("Left out of what is gathered");
     expect(seen).toContain("slack:C0123ABCD:1762800000.000100");
     expect(seen).toContain("Thread followed");
     expect(seen).toContain("slack:C0456EFGH:1762800111.000200");

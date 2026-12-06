@@ -2771,11 +2771,12 @@ export interface AgentListenListProps {
 }
 
 /**
- * Where an agent account listens at a messenger by its own word (ADR-0190), to be read
- * (ADR-0209): a row each as the account's command names one, with what it is, every new message
- * of a conversation, a thread followed or a thread let go, and the day it was said. Nothing
- * here changes it: the account says it with its own command, which the line under it names. A
- * place is a name the account sent, shown as words.
+ * What an agent account said of where it listens at a messenger (ADR-0190, ADR-0216), to be
+ * read (ADR-0209): a row each as the account's command names one, with what it is, a thread
+ * followed or let go, a conversation left out of what is gathered for the account, or one
+ * said before no conversation was heard whole any more, which says nothing now, and the day it
+ * was said. Nothing here changes it: the account says it with its own command, which the line
+ * under it names. A place is a name the account sent, shown as words.
  */
 export function AgentListenList(props: AgentListenListProps) {
   const words = useWords().agents.page.settings.listens;
@@ -2806,7 +2807,9 @@ export function AgentListenList(props: AgentListenListProps) {
                       ? listen.off
                         ? "letGo"
                         : "followed"
-                      : "conversation"
+                      : listen.off
+                        ? "leftOut"
+                        : "whole"
                   ]
                 }
                 {" · "}

@@ -7367,11 +7367,12 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
 const AGENT_LISTEN_USAGE =
   "Say where, as a wake's header names it after messenger: console agent listen [<source>:<conversation>[:<thread>]] [--off]";
 
-// Where an agent account listens at a messenger is its own to say (ADR-0190): a conversation it
-// hears every new message of, and a thread it follows, each named as a wake's header names it
-// and taken off with --off. Kept with the account at the console, where its supervisors read it
-// and whichever machine its runner is on takes it with the next heartbeat; with no argument,
-// where it listens now. The wake source the key begins with says whether the rest names a
+// Where an agent account listens at a messenger is its own to say (ADR-0190, ADR-0216): a
+// thread it follows or, with --off, lets go, and a conversation it leaves out of what is
+// gathered for it with --off and puts back without, each named as a wake's header names it. No
+// word has a conversation heard whole: an account that asks for it is answered with what is so.
+// Kept with the account at the console, where its supervisors read it and whichever machine its
+// runner is on takes it with the next heartbeat; with no argument, what it said. The wake source the key begins with says whether the rest names a
 // place, before the console is asked: a name it does not spell is listened to by nobody.
 const agentListen = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, { off: { type: "boolean" } });
@@ -7383,7 +7384,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
   const older = (error: unknown): unknown =>
     noSuchRoute(error)
       ? failed(
-          `This console${consoleNamed(io)} keeps no record of where an account listens yet: it is older than the command. Until it is updated, the agent listens to the channels its runner.json names under channels.`,
+          `This console${consoleNamed(io)} keeps no record of where an account listens yet: it is older than the command. Until it is updated, the account follows the threads its runner follows by itself, and leaves no conversation out.`,
         )
       : error;
   if (key === undefined) {
@@ -7393,7 +7394,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     });
     answer(io, session, found, () =>
       found.items.length === 0
-        ? "You listen nowhere by your own word: a conversation wakes you as its wake source says, a direct message and your name among it. To hear every new message of one: console agent listen <source>:<conversation>"
+        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written where you are a member is handed to you gathered, once an hour unless your runner.json names another interval (gather.every).\nFollow a thread: console agent listen <source>:<conversation>:<thread>\nLeave a conversation out of what is gathered: console agent listen <source>:<conversation> --off"
         : found.items.map(formatListenLine).join("\n"),
     );
     return EXIT.ok;
@@ -7420,11 +7421,24 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
       throw older(error);
     });
   const taken = "Your runner takes it with its next heartbeat, within half a minute.";
+  // A console of before keeps no conversation as left out: it took the word for the one it
+  // knew, and answers without the place.
+  if (
+    place.thread === undefined &&
+    off &&
+    !found.items.some(
+      (item) => item.source === where.source && item.place === where.place && item.off,
+    )
+  ) {
+    throw failed(
+      `This console${consoleNamed(io)} keeps no conversation as left out yet: it is older than the command. Until it is updated, what is written in ${key} is handed to you gathered as before.`,
+    );
+  }
   answer(io, session, found, () =>
     place.thread === undefined
       ? off
-        ? `Every new message of ${key} wakes you no more: what wakes you there is what wakes you in any conversation. ${taken}`
-        : `Every new message of ${key} wakes you from now on, named or not; a reply in a thread there does where you follow the thread. ${taken}\nNo more: console agent listen ${key} --off`
+        ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow. ${taken}\nPut it back: console agent listen ${key}`
+        : `No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow; what else is written there is handed to you gathered with every other conversation you are a member of, once an hour unless your runner.json names another interval (gather.every), and ${key} is among them. Whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
       : off
         ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}`
         : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,
