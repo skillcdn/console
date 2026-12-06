@@ -116,8 +116,9 @@ export function TaskForm(props: TaskFormProps) {
   const [parentChosen, setParentChosen] = useState<RestTask | undefined>(undefined);
   const [goalId, setGoalId] = useState<string | null>(task?.goalId ?? null);
   const [goalChosen, setGoalChosen] = useState<RestGoal | undefined>(undefined);
-  // The reviewer is kept whole: one the task had who may no longer work in the project is
-  // shown as they are, and is refused by the console only where they are named anew.
+  // The reviewer is kept whole: one the task is read with who is not among those offered is
+  // shown as they are, and refused by the console only where named anew. One who may no
+  // longer work in the project is read as nobody, and a change that sends nobody keeps them.
   const [reviewer, setReviewer] = useState<RestPerson | undefined>(task?.reviewer ?? undefined);
   const [category, setCategory] = useState(task?.category?.key ?? "");
   const [startsOn, setStartsOn] = useState(task?.startsOn ?? "");
