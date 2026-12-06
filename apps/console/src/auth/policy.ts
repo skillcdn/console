@@ -108,9 +108,10 @@ export function archivesProjects(person: PersonRecord): boolean {
  * Whether `person` may work in `projectId`, which is what a worker of a task in it must
  * satisfy: an active person of the workspace who is a member of the project, or an administrator.
  * Nobody out of the workspace (ADR-0022), and nobody in a project that is archived (ADR-0193).
- * Given a column, it is one of an alias of `people`, since the condition reads `people` itself.
+ * Given a column, it is one of an alias of `people`, since the condition reads `people` itself,
+ * or of a row that names the person, the project too, as a task names its reviewer.
  */
-export function mayWorkIn(projectId: string, person: PersonRef): SQL {
+export function mayWorkIn(projectId: string | AnyPgColumn, person: PersonRef): SQL {
   return sql`exists (select 1 from ${people} where ${people.id} = ${person} and ${people.status} = 'active') and exists (select 1 from ${projects} where ${projects.id} = ${projectId} and ${projectInUse()} and (${memberOfProject(person)} or exists (select 1 from ${people} where ${people.id} = ${person} and ${people.role} = 'admin')))`;
 }
 

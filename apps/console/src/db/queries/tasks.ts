@@ -72,7 +72,10 @@ export interface TaskRecord {
   readonly agent: string | undefined;
   /** The people at work on it, in the order they came to it; none while nobody is. */
   readonly workers: readonly PersonRecord[];
-  /** Who judges it when it is up for review (ADR-0215); none where its owner does. */
+  /**
+   * Who judges it when it is up for review (ADR-0215); none where its owner does, which is
+   * also where the member named may work in its project no more (`judgeOfTask`).
+   */
   readonly reviewer: PersonRecord | undefined;
   readonly parentId: string | undefined;
   /** The category the task is sorted into, as the workspace keeps it. */
@@ -190,6 +193,16 @@ const lastRunEndedOf = sql<Date | null>`(select max(${runs.endedAt}) from ${runs
  */
 const workersOf = sql<unknown>`(select coalesce(json_agg(${personJson(people)} order by ${taskWorkers.addedAt}, ${people.login}), '[]'::json) from ${taskWorkers} join ${people} on ${people.id} = ${taskWorkers.personId} where ${taskWorkers.taskId} = ${tasks.id})`;
 
+/**
+ * Who judges the task being read (ADR-0215): the reviewer it names while that member may work
+ * in its project, and its owner where it names none, or names one who may not, deactivated or
+ * taken off a private project. A verdict asked of a member who can no longer read the task
+ * would wait for nobody, on nobody's plate. The task keeps who was named, as it keeps its
+ * workers: a member who may work there again judges it again. The board's tellings, the
+ * plate, the briefing and a task as it is read (`reviewer`) all ask it so.
+ */
+export const judgeOfTask = sql<string>`coalesce(case when ${mayWorkIn(tasks.projectId, tasks.reviewerId)} then ${tasks.reviewerId} end, ${tasks.ownerId})`;
+
 const taskColumns = {
   id: tasks.id,
   workspaceId: tasks.workspaceId,
@@ -229,12 +242,18 @@ type TaskRow = Awaited<ReturnType<typeof selectTasks>>[number];
 
 /** For this file only: the select every read of a task shares. */
 function selectTasks(handle: Handle) {
-  return handle
-    .select(taskColumns)
-    .from(tasks)
-    .innerJoin(owners, eq(owners.id, tasks.ownerId))
-    .leftJoin(reviewers, eq(reviewers.id, tasks.reviewerId))
-    .leftJoin(categories, eq(categories.id, tasks.categoryId));
+  return (
+    handle
+      .select(taskColumns)
+      .from(tasks)
+      .innerJoin(owners, eq(owners.id, tasks.ownerId))
+      // Its reviewer while they judge it (`judgeOfTask`), and nobody otherwise.
+      .leftJoin(
+        reviewers,
+        and(eq(reviewers.id, tasks.reviewerId), mayWorkIn(tasks.projectId, reviewers.id)),
+      )
+      .leftJoin(categories, eq(categories.id, tasks.categoryId))
+  );
 }
 
 function toTask(row: TaskRow): TaskRecord {
@@ -328,7 +347,8 @@ async function checkWorkers(
 /**
  * Whoever is named to judge a task (ADR-0215) must be a person of the workspace who may work in
  * the project, as a worker must. Asked only when the task names someone new: a reviewer it
- * names already stays, deactivated or not, as a fact of the task.
+ * names already stays, deactivated or not, as a fact of the task, and its owner judges it
+ * while they may not work there (`judgeOfTask`).
  */
 async function checkReviewer(
   tx: Transaction,
@@ -925,9 +945,10 @@ export async function listClosedTasksOf(
 }
 
 /**
- * The tasks that are up for a member's verdict (ADR-0215): in review, and theirs to judge as
- * the reviewer a task names or, where it names none, as its owner; within the projects
- * `viewer` may see, the longest in review first, since that one has waited longest.
+ * The tasks that are up for a member's verdict (ADR-0215): in review, and theirs to judge
+ * (`judgeOfTask`) as the reviewer a task names or, where it names none who may judge it, as
+ * its owner; within the projects `viewer` may see, the longest in review first, since that one
+ * has waited longest.
  */
 export async function listReviewsFor(
   database: Database,
@@ -942,7 +963,7 @@ export async function listReviewsFor(
       and(
         eq(tasks.workspaceId, workspaceId),
         eq(tasks.state, "in_review"),
-        sql`coalesce(${tasks.reviewerId}, ${tasks.ownerId}) = ${judge.id}`,
+        sql`${judgeOfTask} = ${judge.id}`,
         isNull(tasks.archivedAt),
         visibleTo(viewer),
         projectInUse(),

@@ -2163,7 +2163,8 @@ export const restTaskSchema = z.object({
   workers: z.array(restPersonSchema),
   /**
    * Who judges it when it is up for review (ADR-0215), or `null` where it names nobody and its
-   * owner does. Left out by a console older than it, where the owner judges every task.
+   * owner does, which is also where the member named may no longer work in the project. Left
+   * out by a console older than it, where the owner judges every task.
    */
   reviewer: z.optional(z.nullable(restPersonSchema)),
   /** The task this one is part of, or `null`. */
@@ -2485,7 +2486,8 @@ const projectRef = z.object({
  * with its project; and, for the week on the plate, `closed`, the tasks they work on that are
  * done or dropped and not yet put away. Left out by a console older than it. `reviews` is the
  * tasks that are up for the asker's verdict (ADR-0215): in review, and theirs to judge as the
- * reviewer a task names or, where it names none, as its owner; the longest in review first.
+ * reviewer a task names or, where it names none who may judge it, as its owner; the longest in
+ * review first.
  * Left out by a console older than it too.
  */
 export const restWorkSchema = z.object({

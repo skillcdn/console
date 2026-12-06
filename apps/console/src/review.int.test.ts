@@ -25,7 +25,7 @@ import { plateOf } from "./db/queries/board-wakes.js";
 import { CommentError } from "./db/queries/comments.js";
 import { findPerson } from "./db/queries/people.js";
 import { giveVerdict } from "./db/queries/verdicts.js";
-import { agentRunners, projects, workspaces } from "./db/schema.js";
+import { agentRunners, people, projects, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -683,6 +683,52 @@ describe("what the board tells of a review (ADR-0215)", () => {
     expect(more).toEqual([]);
     expect(named?.text.split("\n")[0]).toBe(`# #${apart.number} "Mend the import" in ops ${first}`);
     later();
+  });
+
+  it("has the owner judge a task whose reviewer may work in its project no more", async () => {
+    // Mira owns it, Bob is named to judge it and Noor works on it; then Bob is taken out.
+    const left = await task(mira, {
+      title: "Count the licences",
+      state: "ready",
+      workerIds: [noorId],
+      reviewerId: bobId,
+    });
+    await settled();
+    const handle = drizzleOf(testDatabase.database);
+    await handle
+      .update(people)
+      .set({ status: "deactivated", deactivatedAt: moment })
+      .where(eq(people.id, bobId));
+    try {
+      // Read as naming nobody who judges it: its owner does.
+      expect((await read(left.id)).reviewer).toBeNull();
+      await ran(noor, left.id, "finished", "Counted: 41 in use.");
+      const [told, ...more] = await passed("mira");
+      expect(more).toEqual([]);
+      expect(told?.text.split("\n")[0]).toBe(
+        `# #${left.number} "Count the licences" in ops is up for review, and its verdict is yours. Its run finished, and ended with`,
+      );
+      // On her plate, and counted where her briefing counts it.
+      const plate = restWorkSchema.parse(await (await get(mira, REST_ROUTES.work)).json());
+      expect((plate.reviews ?? []).map((one) => one.task.id)).toContain(left.id);
+      const [workspace] = await handle.select().from(workspaces).limit(1);
+      const account = await findPerson(testDatabase.database, workspace?.id ?? "", miraId);
+      if (account === undefined) {
+        throw new Error("the account is not there");
+      }
+      expect((await plateOf(testDatabase.database, workspace?.id ?? "", account)).reviews).toBe(
+        (plate.reviews ?? []).length,
+      );
+    } finally {
+      await handle
+        .update(people)
+        .set({ status: "active", deactivatedAt: null })
+        .where(eq(people.id, bobId));
+    }
+    // In again, the reviewer named judges it, and the owner no longer.
+    expect((await read(left.id)).reviewer?.id).toBe(bobId);
+    const plate = restWorkSchema.parse(await (await get(mira, REST_ROUTES.work)).json());
+    expect((plate.reviews ?? []).map((one) => one.task.id)).not.toContain(left.id);
   });
 
   it("tells a person by the same rules, under the kind they have on", async () => {

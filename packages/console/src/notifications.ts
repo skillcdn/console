@@ -14,8 +14,8 @@
  * - `assigned`: a task was given to them, as its owner or as someone at work on it;
  * - `ready`: a task they are at work on is ready to begin, and not planned for a later day;
  * - `review`: a task is up for review and its verdict is theirs, as its reviewer or, where it
- *   names none, as its owner; or a task they are at work on, or own and do not judge, came out
- *   of review (ADR-0215);
+ *   names none who may work in its project, as its owner; or a task they are at work on, or
+ *   own and do not judge, came out of review (ADR-0215);
  * - `moved`: a task they own went from one state to another;
  * - `changed`: the title, the body or the days of a task of theirs changed;
  * - `commented`: someone wrote on a task of theirs;

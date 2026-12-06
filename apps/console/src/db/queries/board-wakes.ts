@@ -43,7 +43,7 @@ import type { EventRecord } from "./events.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 import { excerptOf } from "./runs.js";
-import { listReviewsFor, listTasksOf } from "./tasks.js";
+import { judgeOfTask, listReviewsFor, listTasksOf } from "./tasks.js";
 
 // Whom the board tells of what happens on it (ADR-0157, and ADR-0085, point 10, for the wakes):
 // what an event of the feed means to the members it concerns, a person and an agent account by
@@ -418,7 +418,7 @@ async function taskTellings(
       state: tasks.state,
       dueOn: tasks.dueOn,
       ownerId: tasks.ownerId,
-      reviewerId: tasks.reviewerId,
+      judgeId: judgeOfTask,
       projectId: tasks.projectId,
       project: projects.key,
     })
@@ -458,8 +458,9 @@ async function taskTellings(
   /** Those of some members no earlier event of the pass told that the task is theirs. */
   const untold = (ids: readonly string[]): string[] =>
     ids.filter((id) => !begun.has(begunKey(id, task.id)));
-  // Who judges the task when it is up for review (ADR-0215): its reviewer, or its owner.
-  const judge = task.reviewerId ?? task.ownerId;
+  // Who judges the task when it is up for review (ADR-0215): its reviewer while they may work
+  // in its project, or its owner.
+  const judge = task.judgeId;
   const { from, to } = event.data;
   /** The task came out of review, and whether to where there is work on it again. */
   const out = event.kind === "task.moved" && from === "in_review";
