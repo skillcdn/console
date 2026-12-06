@@ -1604,7 +1604,7 @@ export function usage(version?: string, skillsDir?: string): string {
     `console${version === undefined ? "" : ` ${version}`}: your organization's board, worked from the command line. You act as the person whose token you hold.`,
     "Usage: console <command> [arguments] [--json] [--project <key>]",
     "A command in full, with its limits and its refusals: console help <command> [<form>]. What holds for every command: console help everywhere.",
-    `A task is worked by taking it: console take <number> prints the task, the board's rules and the commands of a run, and nothing is read before it. What a take does not make plain is in the skill working-the-board${skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `:\n${ownSkillPath(skillsDir)}`}`,
+    `A task is worked by taking it: console take <number> prints the task, the board's rules and the commands of a run, and nothing is read before it. Work given with no task is written and taken in one command: console task new "<title>" --take. What a take does not make plain is in the skill working-the-board${skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `:\n${ownSkillPath(skillsDir)}`}`,
   ];
   for (const group of COMMAND_GROUPS) {
     lines.push("", group.title);

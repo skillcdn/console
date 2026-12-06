@@ -1703,10 +1703,12 @@ async function rememberZone(io: CliIo, session: Session, zone: string | undefine
 /**
  * How a task is worked, as `whoami` says it to an agent that begins with nothing: by taking it,
  * and from what a take prints (ADR-0217). A run open on the task is the take's to say, which
- * goes on with one of this sign-in's and ends another only with `--over`.
+ * goes on with one of this sign-in's and ends another only with `--over`. Work given with no
+ * task has no number to take, and is written and taken in one command: said here too, since
+ * an agent given work in chat reads nothing else before it begins.
  */
 const WORKED_BY_TAKING =
-  "A task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run.";
+  "A task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take.";
 
 const whoami: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
@@ -1787,8 +1789,8 @@ const whoami: Command = async (args, io) => {
         // account's desk names none, and the command's help sends an agent here for where the
         // skill is. The skill's path stands last, with nothing after it, to be copied as it is.
         io.skillsDir === undefined
-          ? `${WORKED_BY_TAKING} Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.`
-          : `${WORKED_BY_TAKING} Nothing is read before it: the skill working-the-board is for what a take does not make plain, console help <command> for one command's flags. The skill: ${ownSkillPath(io.skillsDir)}`,
+          ? `${WORKED_BY_TAKING} The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.`
+          : `${WORKED_BY_TAKING} The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: ${ownSkillPath(io.skillsDir)}`,
         `This command is ${io.version ?? "of a version it does not know"}${io.install === undefined ? "" : `, ${describeInstall(io.install)}`}; ${consoleWords}.`,
         ...(verdict === "behind"
           ? [`A newer command exists. Update it: ${updateWords(io, me.console?.version)}`]

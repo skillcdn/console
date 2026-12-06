@@ -1382,7 +1382,7 @@ describe("the console command", () => {
     );
     // Its desk names no project, and the help sends an agent here for where the skill is.
     expect(who.out()).toContain(
-      "A task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.",
+      "A task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.",
     );
     // A login without --self asks for nothing in particular: an agent's token, as it always was.
     const plain = harness({ fetch, store: memoryStore().store, hostname: "laptop" });
@@ -1557,7 +1557,7 @@ describe("the console command", () => {
     });
     expect(await runCli(["whoami"], who.io)).toBe(EXIT.ok);
     expect(who.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
     );
   });
 
@@ -10776,7 +10776,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
     expect(new Headers(calls[0]?.init?.headers).get("user-agent")).toBe(userAgent);
     expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
     );
     expect(h.err()).toBe("");
     // Where the skill working-the-board is, as the machine writes paths, when the command knows.
@@ -10790,7 +10790,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     });
     expect(await runCli(["whoami"], located.io)).toBe(EXIT.ok);
     expect(located.out()).toContain(
-      "\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board is for what a take does not make plain, console help <command> for one command's flags. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
+      "\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
     );
     // The line names nothing to read before a task (ADR-0217): no rules, which a take prints,
     // no skill to read first and no whole help. It is held to a size, the path apart: three
@@ -10799,6 +10799,15 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     expect(second).not.toMatch(/console help(?! <command>)/);
     expect(second).not.toMatch(/console rules|[Bb]efore the first|read (it|the skill)/);
     expect(second.slice(0, second.indexOf(" The skill: ")).length).toBeLessThanOrEqual(300);
+    // Work given in chat has no number to take, and an agent reads nothing else before it
+    // begins: the line names the command that writes a task and takes it, so that the work is
+    // on the board before it is done.
+    expect(second).toContain('console task new "<title>" --take');
+    const overview = harness({ fetch });
+    expect(await runCli(["help"], overview.io)).toBe(EXIT.ok);
+    expect(overview.out()).toContain(
+      'Work given with no task is written and taken in one command: console task new "<title>" --take.',
+    );
     const version = harness({ fetch, version: "0.1.18", install: GLOBAL });
     expect(await runCli(["--version"], version.io)).toBe(EXIT.ok);
     expect(version.out()).toBe(
@@ -10965,7 +10974,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     });
     expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
     expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18; the console does not say its version, so it is older than 0.1.18.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is 0.1.18; the console does not say its version, so it is older than 0.1.18.\n`,
     );
     expect(h.err()).toBe("");
   });
@@ -11250,7 +11259,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
 
   it("asks the console for the project a directory names, and says where its key came from (ADR-0112)", async () => {
     const LINES =
-      "A task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
+      "A task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
     const table = { "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } };
     const pair = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" };
     // Named by the directory's file: the directory that holds it is said, since a file of a
