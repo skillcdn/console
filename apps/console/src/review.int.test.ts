@@ -731,6 +731,39 @@ describe("what the board tells of a review (ADR-0215)", () => {
     expect((plate.reviews ?? []).map((one) => one.task.id)).not.toContain(left.id);
   });
 
+  it("wakes whoever is at work on a task sent back, and tells an owner who is not of it as news", async () => {
+    // Mira owns it, Bob judges it and Noor works on it.
+    const sent = await task(mira, {
+      title: "Index the archive",
+      state: "in_review",
+      workerIds: [noorId],
+      reviewerId: bobId,
+    });
+    await settled();
+    await verdict(bob, sent.id, { verdict: "back", words: "The years before 2020 are missing." });
+    expect((await passed("noor")).map((one) => one.waits)).toEqual([false]);
+    // Its work is Noor's: Mira reads it with whatever wakes her next.
+    expect((await passed("mira")).map((one) => one.waits)).toEqual([true]);
+    // Sent back, and dropped before the board read either: no work came back with it.
+    await change(alice, sent.id, { state: "in_review" });
+    await settled();
+    await verdict(bob, sent.id, { verdict: "back", words: "Still missing." });
+    later();
+    await change(alice, sent.id, { state: "dropped" });
+    expect(await passed("noor")).toEqual([
+      {
+        key: `ops#${sent.number}`,
+        waits: true,
+        text: [
+          `# #${sent.number} "Index the archive" in ops came back from review, and is dropped now. What is wanted`,
+          "> Still missing.",
+          `# The task: console task ${sent.number} --project ops`,
+        ].join("\n"),
+      },
+    ]);
+    await settled();
+  });
+
   it("tells a person by the same rules, under the kind they have on", async () => {
     const SETTINGS = `${REST_ROUTES.notifications}/settings`;
     expect((await send(bob, "PUT", SETTINGS, { kinds: { review: true } })).status).toBe(200);

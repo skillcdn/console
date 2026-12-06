@@ -208,7 +208,8 @@ export function notificationKindFor(input: {
  * - `ready`, `commented`, `decision` and `answered` ask: work to begin, words to read and
  *   maybe answer, a question that waits, the answer to one the account waits on.
  * - `review` asks: a verdict to give, or work that came back. But where the task came out of
- *   review with nothing left to do (`asksNothing`), passed or dropped, it is news.
+ *   review with nothing left for the member to do (`asksNothing`), passed or dropped, or back
+ *   to work that is another's, it is news.
  * - `moved`, `changed` and `archived` are news of a task the account goes on with or is done with.
  * - `assigned` is news but where the task is also the account's to begin now (`toBegin`): told
  *   so to whoever has `ready` off.

@@ -466,6 +466,11 @@ async function taskTellings(
   const out = event.kind === "task.moved" && from === "in_review";
   const back = out && (to === "ready" || to === "in_progress");
   /**
+   * Whether there is work on it still, as it stands: a task sent back and moved on before the
+   * board read it, dropped or put up again, has none for its workers to wake to.
+   */
+  const atWork = back && (task.state === "ready" || task.state === "in_progress");
+  /**
    * The event says that the task is up for review, to whoever judges it: it was written there,
    * it went there, or whoever judges it changed while it was there; and it is there still, with
    * no other event of the feed to say so in this one's place.
@@ -585,11 +590,18 @@ async function taskTellings(
           )
         : `${asked}. Read it: ${read}`;
     }
+    // A task sent back is said as it stands, which is what its workers will find.
+    const stands =
+      task.state === "ready"
+        ? "ready again"
+        : task.state === "in_progress"
+          ? "at work again"
+          : `${task.state} now`;
     const came =
       to === "done"
         ? "passed review, and is done"
         : back
-          ? `came back from review, and is ${to === "ready" ? "ready" : "at work"} again`
+          ? `came back from review, and is ${stands}`
           : `came out of review, and is ${to ?? "elsewhere"} now`;
     return verdict !== undefined && parts
       ? wordsWake(
@@ -623,11 +635,12 @@ async function taskTellings(
     key: `${task.project}#${task.number}`,
     words,
     // A task given is news, but where it is also the member's to begin now; and one that came
-    // out of review is news where no work came back with it.
+    // out of review is news but to whoever is at work on it where work came back with it: an
+    // owner who neither judges it nor works on it reads a return with what wakes them next.
     waits: (kind, member) =>
       notificationWaits(kind, {
         toBegin: begins && workers.includes(member.person.id),
-        asksNothing: out && !back,
+        asksNothing: out && !(atWork && workers.includes(member.person.id)),
       }),
     projectId: task.projectId,
     taskId: task.id,
