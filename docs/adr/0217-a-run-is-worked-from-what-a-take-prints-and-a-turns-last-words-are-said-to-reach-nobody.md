@@ -1,6 +1,6 @@
 # ADR-0217: A run is worked from what a take prints, and a turn's last words are said to reach nobody
 
-- Status: Accepted
+- Status: Accepted; its consequence that `console whoami` says a take ends a run open on the task is amended by [ADR-0222](0222-a-take-ends-no-run-unasked-a-run-of-the-same-sign-in-goes-on-and-another-is-ended-by-over.md): a take ends no run unasked, and the refusal says it where it happens
 - Date: 2026-12-07
 - Adds to [ADR-0119](0119-a-take-leaves-out-the-rules-a-session-says-it-holds.md) (what a take prints of the rules), [ADR-0176](0176-a-job-begins-with-its-skill-where-the-pack-has-skills-for-its-kind-which-one-read-says.md) (what a take says first of what to do next) and [ADR-0174](0174-what-an-agent-account-reads-in-every-session-is-held-within-a-bound.md) (the bound of a session's first words). Amends [ADR-0177](0177-the-desk-says-the-lead-of-what-one-occasion-needs-and-names-the-page-that-is-read-then.md), point 2, in what a subagent reads. The words are `WORKED_BY_TAKING` and `taking` in `packages/console/src/cli/cli.ts`, `LAST_WORDS` in `packages/console/src/runner/message.ts`, the skill `working-the-board` and `references/several-tasks.md` of the skill `running-an-agent`.
 

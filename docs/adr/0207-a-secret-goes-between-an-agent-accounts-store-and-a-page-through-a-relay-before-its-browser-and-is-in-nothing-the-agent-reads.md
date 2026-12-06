@@ -1,6 +1,6 @@
 # ADR-0207: A secret goes between an agent account's store and a page through a relay before its browser, and is in nothing the agent reads
 
-- Status: Accepted
+- Status: Accepted; points 3, 4 and 9 are amended by [ADR-0223](0223-the-relay-types-into-a-frame-only-under-its-hosts-own-pages-writes-no-file-after-a-value-and-keeps-against-an-older-console.md): once a value went through it the program writes no file, an authenticator's address is typed only as its code, and `keep_secret` keeps a new secret against a console that keeps no host
 - Date: 2026-12-06
 - Supersedes point 7 of [ADR-0188](0188-the-claude-driver-tells-the-products-classifier-what-is-the-agent-accounts-own.md), which had a secret go into a page's field by the clipboard, in a browser with a window. Adds to [ADR-0151](0151-an-agents-browser-is-a-chrome-with-no-window-unless-its-desk-names-the-products-own.md), whose program the product no longer starts itself, and to [ADR-0087](0087-an-agent-account-keeps-its-secrets-in-a-store-of-its-own-that-only-it-reads.md). The one safeguard is [ADR-0208](0208-a-secret-belongs-to-the-host-it-was-first-used-at-kept-with-it-at-the-console-and-is-typed-at-no-other.md). The contract is in [specs/runner.md](../specs/runner.md#the-relay-before-the-browser) and [specs/cli.md](../specs/cli.md#commands-for-agent-accounts).
 
