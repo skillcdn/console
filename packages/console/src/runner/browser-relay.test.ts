@@ -650,6 +650,14 @@ describe("the relay before an agent's browser", () => {
     made.store.set("site.password", { value: "not a key at all!", host: "accounts.example.com" });
     const none = await made.call("fill_secret", { uid: "1_7", name: "site.password", code: true });
     expect(none.text).toBe(RELAY_WORDS.noKey("site.password"));
+    // A key kept as an authenticator's address is typed as its code and never as it is.
+    const address = `OTPAUTH://totp/Example:mira?secret=${key}&issuer=Example`;
+    made.store.set("site.otp", { value: address, host: "accounts.example.com" });
+    made.elements.set("1_8", { page: { host: "accounts.example.com" }, value: "" });
+    const asIs = await made.call("fill_secret", { uid: "1_8", name: "site.otp" });
+    expect(asIs).toMatchObject({ isError: true, text: RELAY_WORDS.codeOnly("site.otp") });
+    expect(made.elements.get("1_8")?.value).toBe("");
+    expect(handed(made, key)).toBe(false);
     await made.end();
     expect(leaked(made, key)).toEqual([]);
     expect(leaked(made, before)).toEqual([]);

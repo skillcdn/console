@@ -228,6 +228,8 @@ export const RELAY_WORDS = {
     `The value of ${name} is shorter than ${MIN_RELAYED_LENGTH} characters: it could not be kept out of what the browser answers afterwards, so it goes through no tool. Nothing was done.`,
   noKey: (name: string): string =>
     `The secret ${name} does not read as an authenticator key: base32 letters and digits, or an otpauth://totp/ address. Nothing was typed.`,
+  codeOnly: (name: string): string =>
+    `The secret ${name} is an authenticator's address, and its key is never typed: fill again with code: true, which types its one-time code. Nothing was typed.`,
   notTyped: (said: string): string =>
     `The browser did not take the text${said.length === 0 ? "" : ` (${said})`}: nothing more was done. Take a snapshot and see what the field is.`,
   noElement: (selector: boolean): string =>
@@ -509,6 +511,11 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     }
     if (secret.value.length < MIN_RELAYED_LENGTH) {
       throw new RelayRefusal(RELAY_WORDS.tooShort(name));
+    }
+    // A key kept as an authenticator's address says what it is, and is typed as its code alone.
+    // One kept bare is base32 letters, which cannot be told from a password.
+    if (code !== true && /^\s*otpauth:/i.test(secret.value)) {
+      throw new RelayRefusal(RELAY_WORDS.codeOnly(name));
     }
     // Whatever is typed, the value itself is never in an answer from here on.
     scrub.add(secret.value, name);
