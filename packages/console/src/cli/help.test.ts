@@ -136,4 +136,17 @@ describe("the help of the command (ADR-0167)", () => {
       expect(RESERVED_HANDLES, form).toContain(form);
     }
   });
+
+  it("says every word no agent account may be called, in the limits of agent new", () => {
+    // The page named four of them once, and its reader took `wake` for a handle one may make:
+    // the line is made of the list the console refuses by, so that it names them all.
+    const made = helpFor(["agent", "new"]);
+    if (!("page" in made)) {
+      throw new Error("agent new has a page");
+    }
+    const line = made.page.split("\n").find((one) => one.trimStart().startsWith("handle: "));
+    expect(line).toBeDefined();
+    const named = (line ?? "").split("; none of ")[1]?.split(", ");
+    expect(named).toEqual([...RESERVED_HANDLES]);
+  });
 });
