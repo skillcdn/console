@@ -1,0 +1,5 @@
+---
+"@skillcdn/console": patch
+---
+
+A runner wakes its agent for a newer command where the agent rests ([ADR-0204](https://github.com/skillcdn/console/blob/main/docs/adr/0204-a-runner-wakes-an-agent-at-rest-once-for-a-newer-command.md)). It told the agent with the next message it handed over and began no turn for it, so an account nobody wrote to after a release went on with the command of before for hours. Now a runner that sees the console on a newer version while no turn is under way, nothing waits for the agent, nobody stopped it and no usage limit holds it hands the agent the word as a message of its own, once for a version of the console: `A newer command exists: the console runs 0.6.7, and this runner runs from 0.6.6. Nothing is refused meanwhile, and you were woken for this alone. Update it: npm install -g @skillcdn/console@0.6.7`. The session's record says that the runner woke the agent and for which version. An agent at work is told with its next message, as before, or once its turn is over; one held by a usage limit, with the word that it is back. Nothing changes between the command and the console.

@@ -3297,6 +3297,8 @@ describe("the runner", () => {
     // not come to when the runner ends again.
     session.emit(...STARTED, { type: "taken" });
     await until("the first to be counted", () => second.saved.at(-1)?.delivered === 1);
+    // Said to the console with a heartbeat, which a runner that ends does not wait for.
+    await until("the count to be said", () => second.console.says.delivered === 1);
     second.console.signal({ text: "And say which failed." });
     await until("the second message", () => session.sent.length === 2);
     second.runner.stop();
@@ -5623,45 +5625,156 @@ describe("the runner, of a version of its product the driver was not tried with 
   });
 });
 
-describe("the runner, of a newer command (ADR-0182)", () => {
+describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
   const INSTALL = "npm install -g @skillcdn/console@0.5.2";
-  const TOLD = `A newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0. Nothing is refused meanwhile. Update it once what you are at allows: ${INSTALL}\nThe runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.`;
+  const FOLLOWS = `${INSTALL}\nThe runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.`;
+  const TOLD = `A newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0. Nothing is refused meanwhile. Update it once what you are at allows: ${FOLLOWS}`;
+  const WOKEN = `A newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0. Nothing is refused meanwhile, and you were woken for this alone. Update it: ${FOLLOWS}`;
+  /** Whether a message says a word of a newer command. */
+  const says = (text: string | undefined): boolean =>
+    text?.includes("A newer command exists") === true;
 
-  it("tells its agent with the next message it hands over, under its own header and ahead of the message, once for a version of the console", async () => {
+  it("tells an agent at work with the next message it hands over, under its own header and ahead of the message, and begins no message for it while a turn is under way", async () => {
+    let version = "0.5.0";
+    const { console, product, log, saved } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => INSTALL,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(says(session.sent[0]?.text)).toBe(false);
+    // The agent is at work when the console moves on: nothing is said into its turn.
+    session.emit(...STARTED, { type: "taken" });
+    version = "0.5.2";
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+    // With the next message it is handed, ahead of it.
+    console.signal({ text: "And then this." });
+    await until("the second message", () => session.sent.length === 2);
+    const second = session.sent[1]?.text ?? "";
+    expect(second).toMatch(/\[console [a-z0-9]{6} · runner\]\nA newer command exists: /);
+    expect(second).toContain(TOLD);
+    expect(second.indexOf(TOLD)).toBeLessThan(second.indexOf("And then this."));
+    await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
+    expect(log.filter((line) => line.startsWith("a newer command exists"))).toEqual([
+      "a newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0; the agent was told, with what installs it",
+    ]);
+    // Once for a version: the turn ends, the agent rests, and it is not woken for what it was told.
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    await sleep(150);
+    expect(session.sent).toHaveLength(2);
+    console.signal({ text: "And this." });
+    await until("the third message", () => session.sent.length === 3);
+    expect(says(session.sent[2]?.text)).toBe(false);
+  });
+
+  it("wakes an agent at rest for it, once for a version of the console: a message of the runner's own with nothing delivered, and the record says why a turn began", async () => {
     let version = "0.5.2";
     const { console, product, log, saved } = setup({
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
     });
-    // Nothing is said while nothing is handed over: no turn is begun for an update.
-    await until("a heartbeat", () => console.beats.length > 1);
-    await sleep(100);
-    expect(product.sessions).toHaveLength(0);
-    console.signal({ text: "Begin." });
+    // Nothing was sent to the account: the runner begins a session for the word alone.
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
     const first = session.sent[0]?.text ?? "";
-    expect(first).toMatch(/\[console [a-z0-9]{6} \u00b7 runner\]\nA newer command exists: /);
-    expect(first).toContain(TOLD);
-    expect(first.indexOf(TOLD)).toBeLessThan(first.indexOf("Begin."));
+    expect(first).toMatch(/\[console [a-z0-9]{6} · runner\]\nA newer command exists: /);
+    expect(first.endsWith(WOKEN)).toBe(true);
     await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
+    expect(saved.at(-1)?.delivered).toBe(0);
     expect(log.filter((line) => line.startsWith("a newer command exists"))).toEqual([
-      "a newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0; the agent was told, with what installs it",
+      "a newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0; the agent was woken for it, with what installs it",
     ]);
-    // Once: the next message says nothing of it.
     session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
-    console.signal({ text: "And then this." });
+    await until("the record", () =>
+      console.events().some(([, , text]) => text === "The turn completed."),
+    );
+    expect(console.events().map(([, kind, text]) => `${kind}: ${text}`)).toContain(
+      "status: The runner woke the agent to say that a newer command exists: the console runs 0.5.2, and the runner runs from 0.5.0.",
+    );
+    // Once: at rest again it is not woken for that version, and the next message says nothing of it.
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+    console.signal({ text: "Begin." });
     await until("the second message", () => session.sent.length === 2);
-    expect(session.sent[1]?.text).not.toContain("A newer command exists");
-    // The console moves on to another version: said again, once, for that one.
+    expect(says(session.sent[1]?.text)).toBe(false);
+    // The console moves on to another version: woken again, once, for that one.
     session.emit({ type: "taken" }, { type: "turn_completed" });
     version = "0.5.3";
-    console.signal({ text: "And this." });
     await until("the third message", () => session.sent.length === 3);
     expect(session.sent[2]?.text).toContain(
-      "the console runs 0.5.3, and this runner runs from 0.5.0",
+      "the console runs 0.5.3, and this runner runs from 0.5.0. Nothing is refused meanwhile, and you were woken for this alone.",
     );
     await until("it to be kept", () => saved.at(-1)?.newer === "0.5.3");
+    expect(product.sessions).toHaveLength(1);
+  });
+
+  it("wakes an agent whose turn ended, where no message came while it was at work", async () => {
+    let version = "0.5.0";
+    const { console, product } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => INSTALL,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "taken" });
+    version = "0.5.2";
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+    session.emit({ type: "turn_completed" });
+    await until("the agent to be woken", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(WOKEN);
+  });
+
+  it("says it with the word that the agent is back where a usage limit holds it, and wakes nothing for it meanwhile", async () => {
+    let version = "0.5.0";
+    const { console, product } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => INSTALL,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const resets = Date.now() + 400;
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "event", kind: "error", text: "You've hit your 5-hour limit" },
+      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
+    );
+    await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
+    version = "0.5.2";
+    await sleep(100);
+    expect(session.sent).toHaveLength(1);
+    await until("the agent to be brought back", () => session.sent.length === 2);
+    expect(Date.now()).toBeGreaterThanOrEqual(resets);
+    const back = session.sent[1]?.text ?? "";
+    expect(back).toMatch(/^\[console \w{6} · runner\]\nYour product's usage limit stopped you at /);
+    expect(back).toContain(TOLD);
+    // Told there: not woken for it once the turn is over.
+    session.emit({ type: "taken" }, { type: "event", kind: "assistant", text: "Back." });
+    session.emit({ type: "turn_completed" });
+    await sleep(150);
+    expect(session.sent).toHaveLength(2);
+  });
+
+  it("wakes nobody a supervisor stopped, until it is started again", async () => {
+    const { console, product } = setup({
+      consoleVersion: () => "0.5.2",
+      updateCommand: () => INSTALL,
+      before: (at) => {
+        at.says.state = "stopped";
+      },
+    });
+    await sleep(150);
+    expect(product.sessions).toHaveLength(0);
+    console.says.state = undefined;
+    console.signal({ kind: "restart" });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(WOKEN);
   });
 
   it("says nothing again where the console goes back to a version it told of, or two of a deployment answer in turn", async () => {
@@ -5670,7 +5783,7 @@ describe("the runner, of a newer command (ADR-0182)", () => {
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
     });
-    console.signal({ text: "Begin." });
+    // At rest, the agent is woken for the version the console runs.
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain("the console runs 0.5.3, and this runner runs from");
@@ -5682,25 +5795,30 @@ describe("the runner, of a newer command (ADR-0182)", () => {
     ] as const) {
       session.emit(...(n === 2 ? STARTED : []), { type: "taken" }, { type: "turn_completed" });
       version = was;
+      // Neither woken for it nor told with what it is handed.
+      await sleep(100);
+      expect(session.sent, was).toHaveLength(n - 1);
       console.signal({ text: `Message ${n}.` });
       await until(`message ${n}`, () => session.sent.length === n);
-      expect(session.sent[n - 1]?.text, was).not.toContain("A newer command exists");
+      expect(says(session.sent[n - 1]?.text), was).toBe(false);
     }
   });
 
-  it("says nothing a second time for a version a runner before it told the agent of", async () => {
+  it("says nothing a second time for a version a runner before it told the agent of, and wakes nobody for it", async () => {
     const { console, product } = setup({
       consoleVersion: () => "0.5.2",
       updateCommand: () => INSTALL,
       state: { delivered: 0, conversation: undefined, newer: "0.5.2" },
     });
+    await sleep(120);
+    expect(product.sessions).toHaveLength(0);
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    expect(session.sent[0]?.text).not.toContain("A newer command exists");
+    expect(says(session.sent[0]?.text)).toBe(false);
   });
 
-  it("says nothing where the console is no newer, says no version or one that is none, or cannot be said what installs it", async () => {
+  it("says nothing, and wakes nobody, where the console is no newer, says no version or one that is none, or cannot be said what installs it", async () => {
     for (const [name, over] of [
       ["the same version", { consoleVersion: () => "0.5.0", updateCommand: () => INSTALL }],
       ["an older console", { consoleVersion: () => "0.4.9", updateCommand: () => INSTALL }],
@@ -5717,10 +5835,12 @@ describe("the runner, of a newer command (ADR-0182)", () => {
       ["a runner told no version", { updateCommand: () => INSTALL }],
     ] as const) {
       const { console, product } = setup(over);
+      await sleep(100);
+      expect(product.sessions, name).toHaveLength(0);
       console.signal({ text: "Begin." });
       const session = await sessionOf(product);
       await until("the message", () => session.sent.length === 1);
-      expect(session.sent[0]?.text, name).not.toContain("A newer command exists");
+      expect(says(session.sent[0]?.text), name).toBe(false);
     }
   });
 

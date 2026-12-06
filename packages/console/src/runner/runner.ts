@@ -1760,8 +1760,31 @@ export function createRunner(options: RunnerOptions): Runner {
     );
   };
 
-  /** Hands the product what is pending, as one message; begins a session where none is open. */
-  const deliver = async (priority: "now" | "next"): Promise<void> => {
+  /**
+   * Whether the agent rests (ADR-0204): no turn is under way and nothing goes on in its
+   * session, nothing waits to be handed to it, nobody stopped it, no usage limit and no
+   * cool-down holds it, and the runner is about to end its session for nothing. Only then is it
+   * woken for a word of the runner's own.
+   */
+  const rests = (): boolean =>
+    !held &&
+    updatedTo === undefined &&
+    !reconfigure &&
+    !renew &&
+    ownReset === undefined &&
+    limited === undefined &&
+    waits === undefined &&
+    pending.length === 0 &&
+    deliverAt === undefined &&
+    (reread.size === 0 || options.now() >= rereadBy) &&
+    (session === undefined || (!session.turn && !goesOn(session)));
+
+  /**
+   * Hands the product what is pending, as one message; begins a session where none is open.
+   * With `woken`, it hands an agent at rest a word of the runner's own with nothing pending
+   * (ADR-0204), which begins a turn as any message does.
+   */
+  const deliver = async (priority: "now" | "next", woken = false): Promise<void> => {
     deliverAt = undefined;
     // Nothing more is handed over once the runner is to end for an update: what waits is sent
     // again by the console, in order, to the runner started after.
@@ -1777,7 +1800,7 @@ export function createRunner(options: RunnerOptions): Runner {
       scheduleDeliver(rereadBy);
       return;
     }
-    if (pending.length === 0 && !back) {
+    if (pending.length === 0 && !back && !(woken && newerCommand() !== undefined)) {
       return;
     }
     // An agent that could not go on is tried at once for a supervisor, and after the cool-down
@@ -1917,7 +1940,15 @@ export function createRunner(options: RunnerOptions): Runner {
     // What an update asks of the account (ADR-0187), until the product took a message that
     // said it: not again while one that did is handed over and not taken yet.
     const asks = target.handed.some((message) => message.asks === true) ? undefined : updateAsks;
-    const newer = newerCommand();
+    // Whether nothing a signal brought, nor the end of a usage limit, is in the message: the
+    // agent was woken for a word of the runner's own (ADR-0204). It is told so where that word
+    // is all the message holds, and the record says why a turn began with nothing sent.
+    const unsent = batch.length === 0 && returned === undefined;
+    const newer = newerCommand(unsent && asks === undefined);
+    if (unsent && newer === undefined) {
+      // What the agent was to be woken for holds no more: nothing is left to say.
+      return;
+    }
     const text = [
       intro,
       returned === undefined
@@ -1956,8 +1987,16 @@ export function createRunner(options: RunnerOptions): Runner {
       // Told once for that version of the console, whichever runner is started after.
       toldNewer = newer.version;
       log(
-        `a newer command exists: the console runs ${newer.version}, and this runner runs from ${options.version}; the agent was told, with what installs it`,
+        `a newer command exists: the console runs ${newer.version}, and this runner runs from ${options.version}; the agent was ${unsent ? "woken for it" : "told"}, with what installs it`,
       );
+      if (unsent) {
+        record(
+          target,
+          "status",
+          `The runner woke the agent to say that a newer command exists: the console runs ${newer.version}, and the runner runs from ${options.version}.`,
+          { woken: "newer", console: newer.version },
+        );
+      }
       await persist();
     }
     if (returned !== undefined) {
@@ -2905,13 +2944,16 @@ export function createRunner(options: RunnerOptions): Runner {
    * What the agent is told of a newer command (ADR-0182), or nothing: the console runs a
    * version newer than the one the runner runs from, within what it takes, and the agent was
    * not told of that version or of a newer one yet: a console that goes back, or two of one
-   * deployment that answer in turn, tell nothing again. Said with the next message the agent is handed, ahead of
-   * it and under the runner's own header: a turn begins with that message anyway, so none is
-   * begun for an update, and an agent with nothing to do is told when it next has. Nothing
-   * while the package on the machine is another version already, which the runner ends for by
-   * itself. Nothing installs anything: the agent does, and the runner sees it (ADR-0101).
+   * deployment that answer in turn, tell nothing again. Said with the next message the agent is
+   * handed, ahead of it and under the runner's own header, and to an agent at rest in a message
+   * of its own, which wakes it once for that version (ADR-0204): `alone` says that the word is
+   * all the message holds. Nothing while the package on the machine is another version
+   * already, which the runner ends for by itself. Nothing installs anything: the agent does,
+   * and the runner sees it (ADR-0101).
    */
-  const newerCommand = (): { readonly version: string; readonly words: string } | undefined => {
+  const newerCommand = (
+    alone = false,
+  ): { readonly version: string; readonly words: string } | undefined => {
     const seen = options.consoleVersion?.();
     const theirs = parseVersion(seen);
     const own = parseVersion(options.version);
@@ -2931,7 +2973,7 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     return {
       version: seen,
-      words: `A newer command exists: the console runs ${seen}, and this runner runs from ${options.version}. Nothing is refused meanwhile. Update it once what you are at allows: ${install}\n${UPDATE_FOLLOWS}\n${UPDATE_OTHERWISE}`,
+      words: `A newer command exists: the console runs ${seen}, and this runner runs from ${options.version}. Nothing is refused meanwhile${alone ? ", and you were woken for this alone. Update it" : ". Update it once what you are at allows"}: ${install}\n${UPDATE_FOLLOWS}\n${UPDATE_OTHERWISE}`,
     };
   };
 
@@ -3933,6 +3975,12 @@ export function createRunner(options: RunnerOptions): Runner {
               }
               await lookForUpdate();
               await lookForChange();
+              // An agent at rest is woken for a newer command, once for a version of the
+              // console (ADR-0204): looked at here, after the package on the machine was, so
+              // that nothing is said of a version the runner is about to end for.
+              if (rests() && newerCommand() !== undefined) {
+                await deliver("next", true);
+              }
               // Said every thirty seconds, and at once when how the agent stands changed.
               const changed = said !== `${stands.state} ${stands.reason} ${session?.id ?? ""}`;
               if (changed || !queue.some((queued) => queued.t === "heartbeat")) {

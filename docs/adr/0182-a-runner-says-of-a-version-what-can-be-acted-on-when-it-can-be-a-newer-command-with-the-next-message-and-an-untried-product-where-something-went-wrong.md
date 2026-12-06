@@ -1,6 +1,6 @@
 # ADR-0182: A runner says of a version what can be acted on, when it can be: a newer command with the next message, and an untried product where something went wrong
 
-- Status: Accepted
+- Status: Accepted; when the word of a newer command is said (point 2) is amended by [ADR-0204](0204-a-runner-wakes-an-agent-at-rest-once-for-a-newer-command.md): an agent at rest is woken for it, once for a version
 - Date: 2026-12-01
 - Adds to [ADR-0101](0101-a-runner-ends-for-an-update-of-its-command-and-its-service-starts-it-again.md), whose point 4 has a runner tell its agent what installs the console's version only once the console refuses it as too old.
 - Amends [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), whose consequences have a version of the product the driver was not tried with "said on the agent's page". The rest of both stands.
