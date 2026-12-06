@@ -92,6 +92,23 @@ const readOf =
 /** What the page's main part says, as text. */
 const mainOf = async (page: Page): Promise<string> => (await page.textContent(".sc-main")) ?? "";
 
+/** Whether the agent account of these tests was made: once, by whichever test asks first. */
+let miraMade = false;
+
+/** Makes the agent account `mira`, whose login at the fixture's host is `dana`, as the administrator. */
+async function mira(admin: Page): Promise<void> {
+  if (!miraMade) {
+    await sent(admin, "POST", "/api/v1/agents", {
+      host: "gh",
+      login: "dana",
+      handle: "mira",
+      name: "Mira",
+      title: "Release engineer",
+    });
+    miraMade = true;
+  }
+}
+
 describe("a read of a page's own that failed", () => {
   it("is said where what was read would stand, and never left as a wait or as nothing", async () => {
     const page = await signedIn(BROWSER_ADMIN);
@@ -195,13 +212,7 @@ describe("a form the console refused", () => {
     // A value of the moment: nothing shaped like a credential stands in the source.
     const value = randomBytes(12).toString("hex");
     const admin = await signedIn(BROWSER_ADMIN);
-    await sent(admin, "POST", "/api/v1/agents", {
-      host: "gh",
-      login: "dana",
-      handle: "mira",
-      name: "Mira",
-      title: "Release engineer",
-    });
+    await mira(admin);
 
     // A supervisor seeds a secret among what is kept of the account.
     await admin.goto(`${console_.origin}/agents/mira/settings`);
@@ -254,6 +265,75 @@ describe("a form the console refused", () => {
     await expect.poll(() => fields.nth(0).inputValue()).toBe("");
     expect(await offer.locator('input[type="password"]').inputValue()).toBe("");
     expect(await offer.locator("label:has-text('What it is for') input").inputValue()).toBe("");
+    await member.context().close();
+  });
+});
+
+describe("where an agent account listens (ADR-0209)", () => {
+  it("is read on its page by a supervisor and by the account, and changed by neither there", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+    const block = 'section[aria-label="Where it listens"]';
+
+    // An account that never said where it listens: said as that.
+    await admin.goto(`${console_.origin}/agents/mira/settings`);
+    await admin.waitForSelector(`${block} >> text=Nowhere by its own word.`);
+
+    // The account says where, as its command does, signed in as itself.
+    const account = await signedIn("dana");
+    await sent(account, "POST", "/api/v1/agents/me/listens", {
+      listens: [
+        { source: "slack", place: "C0123ABCD" },
+        { source: "slack", place: "C0123ABCD:1762800000.000100" },
+        { source: "slack", place: "C0456EFGH:1762800111.000200", off: true },
+      ],
+    });
+
+    // Its supervisor reads it among what is kept of the account, each as the command names it.
+    await admin.reload();
+    await admin.waitForSelector(`${block} code:text-is('slack:C0123ABCD')`);
+    const seen = (await admin.textContent(block)) ?? "";
+    expect(seen).toContain("Every new message");
+    expect(seen).toContain("slack:C0123ABCD:1762800000.000100");
+    expect(seen).toContain("Thread followed");
+    expect(seen).toContain("slack:C0456EFGH:1762800111.000200");
+    expect(seen).toContain("Thread let go");
+    expect(seen).toContain("console agent listen");
+    // Read, and changed nowhere here.
+    expect(await admin.locator(`${block} button, ${block} input, ${block} form`).count()).toBe(0);
+
+    // A read that failed is said in the list's place, and is no account that listens nowhere.
+    const back = await answering(admin, readOf("/api/v1/agents/mira/listens"), FAILED);
+    await admin.reload();
+    await admin.waitForSelector(`${block} >> text=Where it listens could not be read.`);
+    expect(await admin.locator(`${block} .sc-spinner`).count()).toBe(0);
+    expect(await admin.textContent(block)).not.toContain("Nowhere by its own word.");
+    await back();
+    await admin.reload();
+    await admin.waitForSelector(`${block} code:text-is('slack:C0123ABCD')`);
+    expect(await admin.textContent(block)).not.toContain("could not be read");
+    await admin.context().close();
+
+    // The account reads its own at the same address, where the rest is its supervisors'.
+    await account.goto(`${console_.origin}/agents/mira/settings`);
+    await account.waitForSelector(`${block} code:text-is('slack:C0123ABCD')`);
+    expect(await mainOf(account)).toContain("For its supervisors");
+    expect(await account.locator(`${block} button, ${block} input, ${block} form`).count()).toBe(0);
+    await account.context().close();
+
+    // Whoever only sees the account is shown none of it, and the console is not asked.
+    const member = await signedIn("bob");
+    const asked: string[] = [];
+    member.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith("/listens")) {
+        asked.push(request.url());
+      }
+    });
+    await member.goto(`${console_.origin}/agents/mira/settings`);
+    await member.waitForSelector("text=For its supervisors");
+    await member.waitForSelector('form[aria-label="Offer a secret"]');
+    expect(await member.locator(block).count()).toBe(0);
+    expect(asked).toEqual([]);
     await member.context().close();
   });
 });

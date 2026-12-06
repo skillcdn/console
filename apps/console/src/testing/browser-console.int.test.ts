@@ -350,6 +350,8 @@ describe("the preview console", () => {
     const sessions = await read(agentPath("mira", "sessions"));
     expect(sessions.items).toHaveLength(2);
     expect(Number(sessions.items[0]?.events)).toBeGreaterThan(20);
+    // Where she listens by her own word, so that her Settings have the list to show (ADR-0209).
+    expect(await count(agentPath("mira", "listens"))).toBe(3);
     // The administrator's front page: a project at every size it comes in, and the widget.
     const adminMe = restMeSchema.parse(
       await (await started.harness.request(REST_ROUTES.me, { headers: { cookie: admin } })).json(),

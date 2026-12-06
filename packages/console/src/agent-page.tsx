@@ -20,6 +20,7 @@ import {
   type AgentControl,
   AgentControls,
   AgentElsewhereList,
+  AgentListenList,
   AgentRunnerFacts,
   AgentSecretAccessList,
   AgentSecretList,
@@ -32,6 +33,7 @@ import {
   atWorkOf,
   ChatPane,
   isOwnReset,
+  keepsListens,
   lacksStarter,
   ownResetWaiting,
   SignalComposer,
@@ -831,7 +833,27 @@ function AgentOffers(props: {
   );
 }
 
-/** What is kept of the agent: its runner, where it is signed in, what it runs with, its secrets by name, its persona. */
+/**
+ * Where the account listens at a messenger by its own word (ADR-0190), read by its supervisors
+ * and by the account itself, and changed nowhere on the page (ADR-0209).
+ */
+function AgentListens(props: { readonly client: ConsoleClient; readonly handle: string }) {
+  const words = useWords().agents.page.settings.listens;
+  const { client, handle } = props;
+  const read = useCallback(
+    (signal: AbortSignal) => client.listens(handle, signal),
+    [client, handle],
+  );
+  const found = useRead(read);
+  return (
+    <section className="sc-panel" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      <AgentListenList listens={found.value?.items} failed={found.failed !== undefined} />
+    </section>
+  );
+}
+
+/** What is kept of the agent: its runner, where it is signed in and where it listens, what it runs with, its secrets by name, its persona. */
 function AgentSettings(props: {
   readonly client: ConsoleClient;
   readonly agent: RestAgent;
@@ -840,6 +862,8 @@ function AgentSettings(props: {
   readonly viaToken: boolean;
   /** What the provider the account signs in through is called. */
   readonly provider: string;
+  /** Whether the console answers where an account listens: one of before is not asked. */
+  readonly listens: boolean;
   readonly onChanged: () => void;
 }) {
   const words = useWords();
@@ -1022,6 +1046,7 @@ function AgentSettings(props: {
             </ul>
           )}
         </section>
+        {props.listens && <AgentListens client={client} handle={handle} />}
       </div>
       <div className="sc-agent-settings-column">
         <section className="sc-panel" aria-label={page.settings.runner.title}>
@@ -1103,6 +1128,8 @@ export interface AgentPageProps {
   readonly work: (agent: RestAgent) => ReactNode;
   /** The member who looks at the page, by their id: the account itself is offered no secret of its own. */
   readonly me?: string | undefined;
+  /** The console's version, as it says it: where an account listens is asked of one that answers it. */
+  readonly consoleVersion?: string | undefined;
 }
 
 /**
@@ -1147,6 +1174,7 @@ export function AgentPage(props: AgentPageProps) {
   const labels: Readonly<Record<AgentTab, string>> = words.tabs;
   const provider = providerOf(person.login, props.providers ?? []);
   const view = agentViewOf(tab, agent.supervised);
+  const listens = keepsListens(props.consoleVersion);
   // What its product last said of its allowance (ADR-0156), a window whose reset has passed left out.
   const usage = usageStanding(agent.usage, Date.now());
   return (
@@ -1215,6 +1243,10 @@ export function AgentPage(props: AgentPageProps) {
       ) : view === "closed" ? (
         <div className="sc-agent-closed">
           <EmptyState title={words.notSupervised.title} body={words.notSupervised.body} />
+          {/* Where it listens is the account's own to read too, signed in as itself (ADR-0209). */}
+          {tab === "settings" && props.me === person.id && !props.viaToken && listens && (
+            <AgentListens client={client} handle={handle} />
+          )}
           {/* The address a supervisor seeds a secret at is the one an agent hands to whoever
               has one for it (ADR-0184): whoever supervises it not offers one there. */}
           {tab === "settings" && props.me !== undefined && (
@@ -1249,6 +1281,7 @@ export function AgentPage(props: AgentPageProps) {
           handle={handle}
           viaToken={props.viaToken}
           provider={provider}
+          listens={listens}
           onChanged={found.again}
         />
       )}

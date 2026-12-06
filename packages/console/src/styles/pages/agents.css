@@ -1239,6 +1239,13 @@
   overflow-wrap: anywhere;
 }
 
+/* A place the account listens at is a key as long as its messenger makes one: it breaks within
+   its row, never the row out of its section. */
+.sc-agent-listen-place {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .sc-agent-secret-form .sc-input,
 .sc-agent-elsewhere-form .sc-input {
   width: 100%;

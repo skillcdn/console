@@ -13,6 +13,7 @@ import { reasonMoment } from "../agent-state.js";
 import {
   type AgentState,
   agentLabel,
+  compareVersions,
   type FileUpload,
   isSecretName,
   MAX_AGENT_SECRET_BYTES,
@@ -23,6 +24,7 @@ import {
   MAX_SECRET_OFFER_NOTE_LENGTH,
   MAX_SIGNAL_ATTACHMENTS,
   MAX_SIGNAL_LENGTH,
+  parseVersion,
   type RestAgent,
   type RestAgentRunner,
   type RestAgentSecret,
@@ -30,6 +32,7 @@ import {
   type RestAgentSecretOffer,
   type RestAgentSession,
   type RestAgentUsageWindow,
+  type RestListen,
   type RestPerson,
   type RestSignal,
   type RestTranscriptEvent,
@@ -46,7 +49,18 @@ import { useWords } from "../i18n/index.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, type PictureState, PictureThumb, usePicture } from "./pictures.js";
-import { Avatar, Badge, Button, Callout, cx, formatBytes, Meter, personName, Time } from "./ui.js";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Callout,
+  cx,
+  formatBytes,
+  Meter,
+  personName,
+  Spinner,
+  Time,
+} from "./ui.js";
 
 // The parts of an agent account's page (ADR-0085, ADR-0086): how it stands, what it is doing as
 // it happens, read as a conversation in a pane that follows its end, what a supervisor says to
@@ -2759,6 +2773,78 @@ export function AgentElsewhereList(props: AgentElsewhereListProps) {
         </form>
       )}
       <p className="sc-field-hint">{words.intro}</p>
+    </div>
+  );
+}
+
+/** The first console that answers where an account listens (ADR-0190). */
+const LISTENS_SINCE = { major: 0, minor: 6, patch: 5 } as const;
+
+/**
+ * Whether a console answers where an agent account listens: one of the version the route came
+ * with, or later. A console of before is not asked, and neither is one that does not say which
+ * it is: the page shows nothing of it there, where asking would be a request that fails on
+ * every look.
+ */
+export function keepsListens(consoleVersion: string | undefined): boolean {
+  const version = parseVersion(consoleVersion);
+  return version !== undefined && compareVersions(version, LISTENS_SINCE) >= 0;
+}
+
+export interface AgentListenListProps {
+  /** Where the account listens, as the console answered; left out until it did. */
+  readonly listens: readonly RestListen[] | undefined;
+  /** Whether the read failed: said in the list's place, apart from an account that listens nowhere. */
+  readonly failed?: boolean | undefined;
+}
+
+/**
+ * Where an agent account listens at a messenger by its own word (ADR-0190), to be read
+ * (ADR-0209): a row each as the account's command names one, with what it is, every new message
+ * of a conversation, a thread followed or a thread let go, and the day it was said. Nothing
+ * here changes it: the account says it with its own command, which the line under it names. A
+ * place is a name the account sent, shown as words.
+ */
+export function AgentListenList(props: AgentListenListProps) {
+  const words = useWords().agents.page.settings.listens;
+  const { listens } = props;
+  return (
+    <div>
+      {listens === undefined ? (
+        props.failed === true ? (
+          <p className="sc-field-hint" role="alert">
+            {words.couldNotLoad}
+          </p>
+        ) : (
+          <Spinner label={words.loading} />
+        )
+      ) : listens.length === 0 ? (
+        <p className="sc-field-hint">{words.empty}</p>
+      ) : (
+        <ul className="sc-divided sc-agent-secret-list" aria-label={words.title}>
+          {listens.map((listen) => (
+            <li key={`${listen.source}:${listen.place}`} className="sc-small sc-agent-secret">
+              <code className="sc-agent-listen-place">
+                {listen.source}:{listen.place}
+              </code>
+              <span className="sc-muted">
+                {
+                  words.kinds[
+                    listen.place.includes(":")
+                      ? listen.off
+                        ? "letGo"
+                        : "followed"
+                      : "conversation"
+                  ]
+                }
+                {" · "}
+                <Time iso={listen.at} precision="day" />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="sc-field-hint">{words.intro("console agent listen")}</p>
     </div>
   );
 }

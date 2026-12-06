@@ -4232,6 +4232,7 @@ function WorkspacePage(props: {
         viaToken={holdsToken(data)}
         providers={data.me?.signIn}
         me={data.me?.person?.id}
+        consoleVersion={data.me?.console?.version}
         work={(agent) => (
           <AgentWork agent={agent} data={data} components={components} week={route.week} />
         )}

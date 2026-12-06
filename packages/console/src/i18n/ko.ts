@@ -2409,6 +2409,19 @@ export const ko: Messages = {
           couldNotLoad:
             "토큰으로 연결한 콘솔에서는 볼 수 없습니다. 콘솔에 직접 로그인하면 보입니다.",
         },
+        listens: {
+          title: "듣는 곳",
+          empty: "계정이 직접 정한 곳이 없습니다.",
+          loading: "듣는 곳을 불러오는 중",
+          couldNotLoad: "듣는 곳을 불러오지 못했습니다.",
+          intro: (command: string) =>
+            `새 메시지를 모두 듣는 대화와, 팔로우하거나 해제한 스레드입니다. 계정이 ${command} 명령으로 직접 정하며, 여기서는 볼 수만 있습니다.`,
+          kinds: {
+            conversation: "모든 새 메시지",
+            followed: "스레드 팔로우 중",
+            letGo: "스레드 팔로우 해제",
+          },
+        },
         secrets: {
           title: "시크릿",
           intro:

@@ -2539,6 +2539,21 @@ export const en = {
           empty: "Nowhere.",
           couldNotLoad: "Read on the console's own pages, by a person signed in.",
         },
+        // Where the account listens at a messenger by its own word (ADR-0190), read on its
+        // page and changed by its own command alone (ADR-0209).
+        listens: {
+          title: "Where it listens",
+          empty: "Nowhere by its own word.",
+          loading: "Reading where it listens",
+          couldNotLoad: "Where it listens could not be read.",
+          intro: (command: string) =>
+            `The conversations it hears every new message of, and the threads it follows or let go. The account says so itself, with ${command}; here it is read.`,
+          kinds: {
+            conversation: "Every new message",
+            followed: "Thread followed",
+            letGo: "Thread let go",
+          },
+        },
         secrets: {
           title: "Secrets",
           intro:

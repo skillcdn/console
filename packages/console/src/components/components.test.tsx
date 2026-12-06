@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentsNeedingYou, agentViewOf } from "../agent-page.js";
@@ -31,6 +32,7 @@ import {
   AgentChoice,
   AgentControls,
   AgentElsewhereList,
+  AgentListenList,
   AgentRunnerFacts,
   AgentSecretAccessList,
   AgentSecretList,
@@ -49,6 +51,7 @@ import {
   followsAfter,
   followsEnd,
   isOwnReset,
+  keepsListens,
   lacksStarter,
   NO_WHOLE,
   ownResetWaiting,
@@ -4331,6 +4334,82 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(afterRecorded("github", "github", await takenBy(undefined))).toBe("");
     // What was typed while the console was asked is another account's, and stays.
     expect(afterRecorded("gitlab", "github", true)).toBe("gitlab");
+  });
+
+  it("lists where it listens at a messenger, to be read and never changed (ADR-0209)", () => {
+    const listens = [
+      { source: "slack", place: "C0123ABCD", off: false, at: WHEN },
+      { source: "slack", place: "C0123ABCD:1762800000.000100", off: false, at: WHEN },
+      { source: "slack", place: "C0456EFGH:1762800111.000200", off: true, at: WHEN },
+      // A place is the account's own word: it is shown as words, whatever it spells.
+      { source: "<b>chat</b>", place: "<i>room</i>", off: false, at: WHEN },
+    ];
+    const seen = renderToStaticMarkup(<AgentListenList listens={listens} />);
+    expect(seen).toContain(
+      '<ul class="sc-divided sc-agent-secret-list" aria-label="Where it listens">',
+    );
+    // Each as the command names it, with what it is: a conversation heard whole, a thread
+    // followed, a thread let go.
+    const row = (place: string, kind: string) =>
+      new RegExp(
+        `<li class="sc-small sc-agent-secret"><code class="sc-agent-listen-place">${place}</code><span class="sc-muted">${kind} · <time[^>]*>[^<]+</time></span></li>`,
+      );
+    expect(seen).toMatch(row("slack:C0123ABCD", "Every new message"));
+    expect(seen).toMatch(row("slack:C0123ABCD:1762800000\\.000100", "Thread followed"));
+    expect(seen).toMatch(row("slack:C0456EFGH:1762800111\\.000200", "Thread let go"));
+    expect(seen).toContain("&lt;b&gt;chat&lt;/b&gt;:&lt;i&gt;room&lt;/i&gt;");
+    expect(seen).not.toContain("<b>chat</b>");
+    // The account says it with its own command, which the page names; nothing here changes it.
+    expect(seen).toContain("console agent listen");
+    expect(seen).not.toContain("<form");
+    expect(seen).not.toContain("<button");
+    expect(seen).not.toContain("<input");
+  });
+
+  it("says a read of where it listens that failed, apart from an account that listens nowhere", () => {
+    const none = renderToStaticMarkup(<AgentListenList listens={[]} />);
+    expect(none).toContain('<p class="sc-field-hint">Nowhere by its own word.</p>');
+    expect(none).not.toContain("could not be read");
+    expect(none).not.toContain("<ul");
+    const failed = renderToStaticMarkup(<AgentListenList listens={undefined} failed />);
+    expect(failed).toContain(
+      '<p class="sc-field-hint" role="alert">Where it listens could not be read.</p>',
+    );
+    // A failure is not an account that listens nowhere, and is no wait either.
+    expect(failed).not.toContain("Nowhere by its own word.");
+    expect(failed).not.toContain("sc-spinner");
+    // Until the console answered, the list's place waits and says neither.
+    const waiting = renderToStaticMarkup(<AgentListenList listens={undefined} />);
+    expect(waiting).toContain("sc-spinner");
+    expect(waiting).not.toContain("Nowhere by its own word.");
+    expect(waiting).not.toContain("could not be read");
+    // In Korean, the same three.
+    const korean = (node: ReactNode) =>
+      renderToStaticMarkup(
+        <LanguageContext.Provider value={KOREAN}>{node}</LanguageContext.Provider>,
+      );
+    expect(
+      korean(
+        <AgentListenList
+          listens={[{ source: "slack", place: "C0123ABCD", off: false, at: WHEN }]}
+        />,
+      ),
+    ).toContain("모든 새 메시지");
+    expect(korean(<AgentListenList listens={[]} />)).toContain("계정이 직접 정한 곳이 없습니다.");
+    expect(korean(<AgentListenList listens={undefined} failed />)).toContain(
+      "듣는 곳을 불러오지 못했습니다.",
+    );
+  });
+
+  it("asks a console where an account listens only from the version that answers it", () => {
+    // The route came with 0.6.5 (ADR-0190): a console of before is not asked, and neither is
+    // one that does not say which it is.
+    for (const version of ["0.6.5", "0.6.6", "0.7.0", "1.0.0"]) {
+      expect(keepsListens(version)).toBe(true);
+    }
+    for (const version of ["0.6.4", "0.5.9", "0.0.0", "", "latest", undefined]) {
+      expect(keepsListens(version)).toBe(false);
+    }
   });
 
   it("lists its secrets by name, with the way to seed one, and never a value", () => {
