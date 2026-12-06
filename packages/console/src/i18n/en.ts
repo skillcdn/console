@@ -794,6 +794,10 @@ export const en = {
       back: "Send back",
       /** Where a task is sent back with no words, said at the words before the console is asked. */
       wordsWanted: "Say what is wanted before sending it back.",
+      /** Over words written for a verdict, where the task left review while they were written. */
+      left: "The task is no longer up for review, and these words were not sent. Post them as a comment, or let them go.",
+      asComment: "Post as a comment",
+      letGo: "Let them go",
     },
     form: {
       title: "Title",

@@ -725,6 +725,9 @@ export const ko: Messages = {
       pass: "통과",
       back: "돌려보내기",
       wordsWanted: "돌려보내려면 무엇이 더 필요한지 적어 주세요.",
+      left: "이 작업은 더 이상 검토 중이 아니어서 이 의견은 보내지지 않았습니다. 댓글로 남기거나 지우세요.",
+      asComment: "댓글로 남기기",
+      letGo: "지우기",
     },
     form: {
       title: "제목",

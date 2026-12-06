@@ -369,7 +369,16 @@ describe("a form the console refused", () => {
       refused("comment.too_many"),
     );
     await comment.locator('button[type="submit"]').click();
-    await admin.waitForSelector("text=The task has as many comments as it can hold.");
+    // Said at the words, which are marked and take the focus back, and nowhere else on the page.
+    const tooMany = "The task has as many comments as it can hold.";
+    await comment.locator(`[role="alert"] >> text=${tooMany}`).waitFor();
+    expect(await admin.locator(`text=${tooMany}`).count()).toBe(1);
+    await expect
+      .poll(() => admin.evaluate("document.activeElement?.getAttribute('aria-label')"))
+      .toBe("Write a comment");
+    const tied = await comment.locator("textarea").getAttribute("aria-describedby");
+    expect(await admin.locator(`[id="${tied}"]`).textContent()).toBe(tooMany);
+    expect(await comment.locator("textarea").getAttribute("aria-invalid")).toBe("true");
     expect(await comment.locator("textarea").inputValue()).toBe("The notes are in the file.");
     expect(await comment.locator(".sc-chosen-file").count()).toBe(1);
     expect(await comment.locator(".sc-chosen-file").textContent()).toContain("notes.txt");
@@ -380,6 +389,7 @@ describe("a form the console refused", () => {
     await expect.poll(() => comment.locator("textarea").inputValue()).toBe("");
     expect(await comment.locator(".sc-chosen-file").count()).toBe(0);
     expect(await mainOf(admin)).not.toContain("as many comments");
+    expect(await comment.locator("textarea").getAttribute("aria-invalid")).toBeNull();
 
     // A new category: the console's own refusal of a key that is taken leaves the name and the key.
     await sent(admin, "POST", "/api/v1/categories", {
@@ -643,6 +653,79 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     await page.context().close();
   });
 
+  it("keeps the words written for a verdict where the task leaves review by another act, to be posted as a comment", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "moved", name: "Moved" });
+    const task = (await sent(page, "POST", "/api/v1/projects/moved/tasks", {
+      title: "Check the rota",
+      state: "in_review",
+    })) as Made;
+    await page.goto(`${console_.origin}/projects/moved/tasks/${task.number}`);
+    const verdict = page.locator('form[aria-label="Verdict"]');
+    await verdict.waitFor();
+    const box = verdict.locator("textarea");
+    const focused = () => page.evaluate("document.activeElement?.getAttribute('aria-label')");
+
+    // A return without words: said at them, which are marked and take the focus.
+    await verdict.locator("button:text-is('Send back')").click();
+    await expect.poll(focused).toBe("Words with the verdict");
+    expect(await box.getAttribute("aria-invalid")).toBe("true");
+    const tied = await box.getAttribute("aria-describedby");
+    expect(await page.locator(`[id="${tied}"]`).textContent()).toBe(
+      "Say what is wanted before sending it back.",
+    );
+    await box.fill("The rota misses the weekend.");
+
+    // While the verdict is on its way, nothing else on the page changes the task.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const hold = async (route: Route) => {
+      await held;
+      await route.fulfill(refused(409, "task.not_in_review"));
+    };
+    const verdictAt = `**/api/v1/projects/moved/tasks/${task.id}/verdict`;
+    await page.route(verdictAt, hold);
+    await verdict.locator("button:text-is('Send back')").click();
+    await expect.poll(() => page.locator('select[aria-label="State"]').isDisabled()).toBe(true);
+    expect(await page.locator(".sc-task-actions button:text-is('Put away')").isDisabled()).toBe(
+      true,
+    );
+    release();
+    // Refused: said at the words, which are kept and take the focus back.
+    await verdict.locator('[role="alert"] >> text=The task is not up for review.').waitFor();
+    await page.unroute(verdictAt, hold);
+    await expect.poll(focused).toBe("Words with the verdict");
+    expect(await page.locator('select[aria-label="State"]').isDisabled()).toBe(false);
+
+    // Someone moves the task out of review meanwhile: the verdict's place stays, with the words
+    // and the refusal, says that the task is no longer up for review, and offers no verdict.
+    await sent(page, "PATCH", `/api/v1/projects/moved/tasks/${task.id}`, { state: "ready" });
+    await expect.poll(() => page.locator('select[aria-label="State"]').inputValue()).toBe("ready");
+    await verdict.locator("text=The task is no longer up for review").waitFor();
+    expect(await box.inputValue()).toBe("The rota misses the weekend.");
+    expect(await verdict.locator("text=The task is not up for review.").count()).toBe(1);
+    expect(
+      await verdict.locator("button:text-is('Send back'), button:text-is('Pass')").count(),
+    ).toBe(0);
+
+    // Posted as a comment: the words are in the discussion, and the verdict's place is gone.
+    await verdict.locator("button:text-is('Post as a comment')").click();
+    await page.waitForSelector(".sc-comment >> text=The rota misses the weekend.");
+    await expect.poll(() => verdict.count()).toBe(0);
+
+    // Words let go are gone with the place that held them.
+    await sent(page, "PATCH", `/api/v1/projects/moved/tasks/${task.id}`, { state: "in_review" });
+    await verdict.waitFor();
+    await box.fill("Never mind.");
+    await sent(page, "PATCH", `/api/v1/projects/moved/tasks/${task.id}`, { state: "done" });
+    await verdict.locator("text=The task is no longer up for review").waitFor();
+    await verdict.locator("button:text-is('Let them go')").click();
+    await expect.poll(() => verdict.count()).toBe(0);
+    await page.context().close();
+  });
+
   it("names a reviewer in the task's form, and says the console's refusal of one at the field with the form kept", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await sent(page, "POST", "/api/v1/projects", { key: "named", name: "Named" });
@@ -672,6 +755,16 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     const said = "A reviewer must be someone who can work in the project.";
     await field.locator(`[role="alert"] >> text=${said}`).waitFor();
     expect(await form.locator(`text=${said}`).count()).toBe(1);
+    // The focus is on the field to put right, far up a long form, and the refusal is tied to it.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          "document.activeElement?.closest('.sc-field')?.querySelector('.sc-field-label')?.textContent",
+        ),
+      )
+      .toBe("Reviewer");
+    const tied = await field.locator(".sc-picker-clear").getAttribute("aria-describedby");
+    expect(await page.locator(`[id="${tied}"]`).textContent()).toBe(said);
     expect(await form.locator("input.sc-input").first().inputValue()).toBe(
       "Close the month of May",
     );

@@ -1,8 +1,9 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { MAX_BODY_LENGTH, type RestVerdictInput, type TaskVerdict } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { errorWords } from "../use-action.js";
-import { Button } from "./ui.js";
+import { outcomeOf, useRefocus } from "./taken.js";
+import { Button, Callout } from "./ui.js";
 
 // The verdict on a task that is up for review (ADR-0215), given on the task's page in one act
 // (ADR-0219): words, and two ways to send them, a pass and a return. The words become a comment
@@ -28,9 +29,26 @@ export interface VerdictFormProps {
    * failed, it fails with that, which the form says in its place with the words kept.
    */
   readonly onVerdict: (input: RestVerdictInput) => Promise<unknown>;
+  /**
+   * Whether the task is up for review; taken to be where left out. Where it is not, nothing is
+   * shown, unless the form holds words or a refusal: the task left review by someone else's act
+   * while they were written, and the form stays, says so, and keeps them.
+   */
+  readonly inReview?: boolean | undefined;
+  /**
+   * Where the task left review under words written for it, called with them to say them in the
+   * discussion instead. It answers whether the console took them, as a comment form's handler
+   * does, and fails with a refusal, said in the form's place. Left out, the words are kept to be
+   * copied, and let go at a press.
+   */
+  readonly onComment?: ((words: string) => unknown) | undefined;
   readonly busy?: boolean | undefined;
 }
 
+/**
+ * The verdict's place on a task's page, its heading and its form: while the task is up for
+ * review, and while words written for it, or the console's refusal of them, would be lost.
+ */
 export function VerdictForm(props: VerdictFormProps) {
   const pack = useWords();
   const words = pack.task.verdict;
@@ -39,71 +57,119 @@ export function VerdictForm(props: VerdictFormProps) {
   const [wanted, setWanted] = useState(false);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
+  const box = useRefocus<HTMLTextAreaElement>();
+  const errorId = useId();
   const busy = sending || props.busy === true;
+  const inReview = props.inReview !== false;
+  // Out of review, and not by this form's own verdict, which is on its way: what the form holds
+  // stays, with nothing that would be refused.
+  const left = !inReview && !sending;
+
+  if (left && text.trim() === "" && refused === undefined) {
+    return null;
+  }
+
+  /** Sends what the form holds, and keeps it, said in its place, where the console refused it. */
+  const send = (request: () => unknown) => {
+    setRefused(undefined);
+    setSending(true);
+    void outcomeOf(request())
+      .then((outcome) => {
+        if (outcome.kind === "taken") {
+          // Taken: the words are the discussion's now, and the task stands as the console said.
+          setText("");
+          return;
+        }
+        if (outcome.kind === "refused") {
+          setRefused(errorWords(outcome.failure, pack.common.somethingWentWrong, pack));
+        }
+        box.focus();
+      })
+      .finally(() => setSending(false));
+  };
 
   const give = (verdict: TaskVerdict) => {
     const input = verdictToGive(verdict, text);
     setRefused(undefined);
     if (input === undefined) {
       setWanted(true);
+      box.focus();
       return;
     }
     setWanted(false);
-    setSending(true);
-    // The words stay where they are until the console took the verdict: the task then leaves
-    // review and this form with it. A refusal leaves them to be sent again.
-    props
-      .onVerdict(input)
-      .catch((failure: unknown) =>
-        setRefused(errorWords(failure, pack.common.somethingWentWrong, pack)),
-      )
-      .finally(() => setSending(false));
+    send(() => props.onVerdict(input));
   };
 
+  const said = wanted ? words.wordsWanted : refused;
+  const { onComment } = props;
   return (
-    <form
-      className="sc-form"
-      aria-label={words.title}
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        give("pass");
-      }}
-    >
-      <div className="sc-field">
-        <textarea
-          className="sc-input sc-textarea"
-          aria-label={words.words}
-          placeholder={words.placeholder}
-          maxLength={MAX_BODY_LENGTH}
-          rows={3}
-          value={text}
-          disabled={busy}
-          onChange={(event) => {
-            setText(event.target.value);
-            if (event.target.value.trim() !== "") {
-              setWanted(false);
-            }
-          }}
-        />
-        {wanted && (
-          <p className="sc-form-error" role="alert">
-            {words.wordsWanted}
-          </p>
+    <section className="sc-task-section" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      <form
+        className="sc-form"
+        aria-label={words.title}
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          if (!left) {
+            give("pass");
+          }
+        }}
+      >
+        {left && <Callout tone="warning">{words.left}</Callout>}
+        <div className="sc-field">
+          <textarea
+            ref={box.ref}
+            className="sc-input sc-textarea"
+            aria-label={words.words}
+            aria-invalid={said === undefined ? undefined : true}
+            aria-describedby={said === undefined ? undefined : errorId}
+            placeholder={words.placeholder}
+            maxLength={MAX_BODY_LENGTH}
+            rows={3}
+            value={text}
+            disabled={busy}
+            onChange={(event) => {
+              setText(event.target.value);
+              if (event.target.value.trim() !== "") {
+                setWanted(false);
+              }
+            }}
+          />
+          {said !== undefined && (
+            <p id={errorId} className="sc-form-error" role="alert">
+              {said}
+            </p>
+          )}
+        </div>
+        {left ? (
+          <div className="sc-form-actions">
+            {onComment !== undefined && text.trim() !== "" && (
+              <Button variant="primary" disabled={busy} onClick={() => send(() => onComment(text))}>
+                {words.asComment}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setText("");
+                setRefused(undefined);
+              }}
+            >
+              {words.letGo}
+            </Button>
+          </div>
+        ) : (
+          <div className="sc-form-actions">
+            <Button type="submit" variant="primary" disabled={busy}>
+              {words.pass}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => give("back")}>
+              {words.back}
+            </Button>
+          </div>
         )}
-      </div>
-      {refused !== undefined && (
-        <p className="sc-form-error" role="alert">
-          {refused}
-        </p>
-      )}
-      <div className="sc-form-actions">
-        <Button type="submit" variant="primary" disabled={busy}>
-          {words.pass}
-        </Button>
-        <Button variant="secondary" disabled={busy} onClick={() => give("back")}>
-          {words.back}
-        </Button>
-      </div>
-    </form>
+      </form>
+    </section>
   );
 }

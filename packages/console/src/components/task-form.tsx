@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
 import {
   MAX_BODY_LENGTH,
   MAX_LINK_LABEL_LENGTH,
@@ -17,6 +17,7 @@ import {
 import { useWords } from "../i18n/index.js";
 import { Picker, type PickerSearch } from "./picker.js";
 import { peopleSearch } from "./searches.js";
+import { useRefocus } from "./taken.js";
 import {
   Button,
   Chip,
@@ -181,6 +182,17 @@ export function TaskForm(props: TaskFormProps) {
   // What the console refused of the reviewer is said at the reviewer's field, where it is
   // put right, and what it refused of anything else under the form as before.
   const reviewerRefused = props.reviewers !== undefined && refusesReviewer(props.error, words);
+  const reviewerErrorId = useId();
+  // The field takes the focus once its refusal is said: in a long form, on a phone above all,
+  // the press on Save at its end would else seem to have done nothing.
+  const reviewerField = useRefocus<HTMLDivElement>();
+  const refocusReviewer = reviewerField.focus;
+  // Each time it is refused anew: the page clears what went wrong before it asks again.
+  useEffect(() => {
+    if (reviewerRefused) {
+      refocusReviewer();
+    }
+  }, [reviewerRefused, refocusReviewer]);
 
   return (
     <form className="sc-form" onSubmit={submit}>
@@ -288,7 +300,7 @@ export function TaskForm(props: TaskFormProps) {
       </fieldset>
       <div className="sc-field-row">
         {props.reviewers !== undefined && (
-          <div className="sc-field">
+          <div className="sc-field" ref={reviewerField.ref}>
             <span className="sc-field-label">{form.reviewer}</span>
             <Picker
               value={reviewer}
@@ -299,10 +311,11 @@ export function TaskForm(props: TaskFormProps) {
               label={form.reviewer}
               placeholder={form.chooseReviewer}
               disabled={props.busy}
+              errorId={reviewerRefused ? reviewerErrorId : undefined}
               onChange={setReviewer}
             />
             {reviewerRefused && (
-              <p className="sc-form-error" role="alert">
+              <p id={reviewerErrorId} className="sc-form-error" role="alert">
                 {props.error}
               </p>
             )}

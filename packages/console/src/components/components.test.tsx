@@ -135,7 +135,7 @@ import { AgentInvitationPanel, AgentStartSteps, SetupGuideView } from "./setup.j
 import { Shell } from "./shell.js";
 import { SignIn } from "./sign-in.js";
 import { SkillKeeperLine, SkillList, SkillNoteList } from "./skills.js";
-import { afterRecorded, afterSent, afterSet, afterTold, takenBy } from "./taken.js";
+import { afterRecorded, afterSent, afterSet, afterTold, outcomeOf, takenBy } from "./taken.js";
 import { refusesReviewer, TaskForm } from "./task-form.js";
 import { TaskList } from "./task-list.js";
 import { TaskView } from "./task-view.js";
@@ -4225,6 +4225,14 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // A console of one's own whose handler answers nothing is taken at its word, as before.
     expect(await takenBy(undefined)).toBe(true);
     expect(await takenBy(Promise.resolve(undefined))).toBe(true);
+    // A form that says a refusal in its own place tells what was refused from what whoever
+    // sends kept by their word, having said why.
+    const failure = new Error("the request failed");
+    expect(await outcomeOf(Promise.reject(failure))).toEqual({ kind: "refused", failure });
+    expect(await outcomeOf(Promise.resolve(false))).toEqual({ kind: "kept" });
+    expect(await outcomeOf(false)).toEqual({ kind: "kept" });
+    expect(await outcomeOf(undefined)).toEqual({ kind: "taken" });
+    expect(await outcomeOf(Promise.resolve(true))).toEqual({ kind: "taken" });
     // Once taken, the box holds nothing of what was sent, and keeps what was written meanwhile.
     expect(afterTold("Look at the ledger.", "Look at the ledger.")).toBe("");
     expect(afterTold("Look at the ledger.\nAnd the rota.", "Look at the ledger.")).toBe(
@@ -8948,8 +8956,17 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     // Once, in the field, before the next field of the row; not with the buttons.
     expect(refused.split(refusal).length - 1).toBe(1);
     expect(refused).toMatch(
-      /Reviewer<\/span>[\s\S]*?<p class="sc-form-error" role="alert">A reviewer must be someone who can work in the project\.<\/p><\/div><label class="sc-field"><span class="sc-field-label">Starts on/,
+      /Reviewer<\/span>[\s\S]*?<p id="[^"]+" class="sc-form-error" role="alert">A reviewer must be someone who can work in the project\.<\/p><\/div><label class="sc-field"><span class="sc-field-label">Starts on/,
     );
+    // Tied to the field it is said of, which is marked as the one to put right.
+    const said = /<p id="([^"]+)" class="sc-form-error"/.exec(refused)?.[1];
+    expect(said).toBeDefined();
+    expect(refused).toMatch(
+      new RegExp(
+        `<input[^>]*aria-label="Reviewer"[^>]*aria-invalid="true" aria-describedby="${said}"`,
+      ),
+    );
+    expect(form({ reviewers: [alice] })).not.toContain("aria-invalid");
     // Anything else the console refused is said where it was, over the buttons.
     const other = form({ reviewers: [alice], error: "The title is too long." });
     expect(other).toMatch(
@@ -9012,6 +9029,26 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     const read = view(task({ state: "in_review" }));
     expect(read).not.toContain("Verdict");
     expect(read).not.toContain("Send back");
+    // Out of review with nothing written in it, the verdict's place holds nothing at all.
+    expect(renderToStaticMarkup(<VerdictForm onVerdict={given} inReview={false} />)).toBe("");
+  });
+
+  it("reads the task's state where it may not be changed here, as in an archived project", () => {
+    const html = renderToStaticMarkup(
+      <TaskView
+        task={task({ state: "in_review" })}
+        people={[alice, bob]}
+        tasks={[]}
+        decisions={[]}
+        taskHref={href}
+        onChange={() => undefined}
+        onRaiseDecision={() => undefined}
+        onAnswer={() => undefined}
+      />,
+    );
+    expect(html).not.toContain("<select");
+    expect(html).toMatch(/<dt>State<\/dt><dd>In review<\/dd>/);
+    expect(html).not.toContain('aria-label="Write a comment"');
   });
 
   it("lists what is up for the member's verdict on their plate, between the tasks and the decisions", () => {

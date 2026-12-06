@@ -1044,6 +1044,41 @@ describe("the pages of an archived project (ADR-0193)", () => {
     expect(korean).not.toContain("첫 페이지를 쓰세요");
   });
 
+  it("offer nothing on a task's page that changes it: no word in its discussion, no state, no verdict", () => {
+    // A task up for review, at a console that names who judges a task.
+    const judged: RestTask = { ...open, state: "in_review", reviewer: alice };
+    const at = (of: RestProject, tasks: readonly RestTask[] = [judged]): string =>
+      renderToStaticMarkup(
+        <ProjectPages
+          route={routeAt(taskHref("web", judged.number))}
+          project={of}
+          data={{ ...data, tasks }}
+          components={DEFAULT_COMPONENTS}
+          navigation={navigation}
+          client={{} as ConsoleClient}
+          language="en"
+          custom={() => null}
+        />,
+      );
+    const used = at(inUse);
+    expect(used).toContain('aria-label="Write a comment"');
+    expect(used).toContain('<select class="sc-input" aria-label="State"');
+    expect(used).toContain('aria-label="Verdict"');
+    expect(used).toContain(">Put away</button>");
+    const read = at(archived);
+    expect(read).toContain("Write the notes");
+    expect(read).not.toContain('aria-label="Write a comment"');
+    expect(read).not.toContain("<select");
+    expect(read).toContain("<dd>In review</dd>");
+    expect(read).not.toContain('aria-label="Verdict"');
+    expect(read).not.toContain(">Put away</button>");
+    // At a console of before, which names nobody to judge a task, there is no verdict to give,
+    // while the rest of the page is as it was.
+    const older = at(inUse, [{ ...open, state: "in_review" }]);
+    expect(older).not.toContain('aria-label="Verdict"');
+    expect(older).toContain('aria-label="Write a comment"');
+  });
+
   it("bring no task back from the board's archive, which is read still", () => {
     const rows = (of: RestProject): string =>
       renderToStaticMarkup(

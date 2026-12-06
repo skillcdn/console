@@ -1032,10 +1032,15 @@ function TaskPage(props: {
   readonly busy: boolean;
   readonly error: string | undefined;
   readonly act: (work: () => Promise<unknown>) => Promise<unknown>;
+  /** Runs a change whose failure its form says in its place: the verdict, a comment. */
+  readonly send: <T>(work: () => Promise<T>) => Promise<T>;
 }) {
   const words = useWords();
-  const { route, project, data, components, navigation, busy, error, act } = props;
+  const { route, project, data, components, navigation, busy, error, act, send } = props;
   const key = project.key;
+  // An archived project's task is read (ADR-0193): nothing on its page changes it, and nothing
+  // the console would refuse is offered there.
+  const archived = isArchived(project);
   const current =
     route.number === undefined
       ? data.tasks.find((candidate) => candidate.id === route.id)
@@ -1189,6 +1194,19 @@ function TaskPage(props: {
       });
     return () => controller.abort();
   }, [taskId, taskHistory, taskComments, feedLength, settle]);
+  /**
+   * The discussion read again once a word was taken into it. That is another request: where it
+   * fails, the discussion is said not to have been read, and what was sent stands taken all the
+   * same, so that its form is emptied and nothing is sent twice.
+   */
+  const readCommentsAgain = (of: string): Promise<void> =>
+    taskComments(of).then(
+      (items) => {
+        setComments(items);
+        settle("comments", undefined);
+      },
+      () => settle("comments", of),
+    );
   if (task === undefined) {
     if (wanted !== undefined && missing?.wanted !== wanted) {
       return <Spinner label={words.common.loading} />;
@@ -1237,7 +1255,7 @@ function TaskPage(props: {
         form={route.form}
         // An archived project's task is read (ADR-0193): its forms are shown at no address, so
         // nothing here leads to one.
-        formHref={isArchived(project) ? undefined : (form) => taskHref(key, task.number, form)}
+        formHref={archived ? undefined : (form) => taskHref(key, task.number, form)}
         onCancel={() => navigation.back(here)}
         busy={busy}
         error={error}
@@ -1247,7 +1265,11 @@ function TaskPage(props: {
             navigation.replace(here);
           })
         }
-        onMove={(target, state) => void act(() => data.actions.updateTask(target.id, { state }))}
+        onMove={
+          archived
+            ? undefined
+            : (target, state) => void act(() => data.actions.updateTask(target.id, { state }))
+        }
         onRaiseDecision={(input, files) =>
           void act(async () => {
             await data.actions.raiseDecision(input, uploadsOf(files));
@@ -1284,53 +1306,50 @@ function TaskPage(props: {
                   }),
               }
         }
-        onArchive={(target) =>
-          void act(async () => {
-            await data.actions.archiveTask(target.id);
-            navigation.go(projectHref(key, "archive"));
-          })
+        onArchive={
+          archived
+            ? undefined
+            : (target) =>
+                void act(async () => {
+                  await data.actions.archiveTask(target.id);
+                  navigation.go(projectHref(key, "archive"));
+                })
         }
-        onRestore={(target) =>
-          void act(async () => {
-            setFetched(await data.actions.restoreTask(target.id));
-          })
+        onRestore={
+          archived
+            ? undefined
+            : (target) =>
+                void act(async () => {
+                  setFetched(await data.actions.restoreTask(target.id));
+                })
         }
         // The verdict is given by whoever may change the task's state (ADR-0215), which the
         // console says is anyone who sees the project while it is in use: nobody in an archived
         // one (ADR-0193), and nobody at a console of before, which has no verdict to take. The
-        // task as it now stands is the board's; the discussion is read again for the words.
+        // task as it now stands is the board's; the discussion is read again for the words. It
+        // is under the page's busy state, as every change is, and its refusal is the form's to say.
         onVerdict={
-          isArchived(project) || !namesReviewers([task])
+          archived || !namesReviewers([task])
             ? undefined
-            : async (input) => {
-                await data.actions.giveVerdict(task.id, input);
-                await taskComments(task.id).then(
-                  (items) => {
-                    setComments(items);
-                    settle("comments", undefined);
-                  },
-                  () => settle("comments", task.id),
-                );
-              }
+            : (input) =>
+                send(async () => {
+                  await data.actions.giveVerdict(task.id, input);
+                  await readCommentsAgain(task.id);
+                })
         }
-        // Answered with whether the console took it: the form keeps what was written where not.
-        onComment={(draft) =>
-          act(async () => {
-            await data.actions.comment(task.id, {
-              body: draft.body,
-              files: uploadsOf(draft.files),
-            });
-            // The comment is taken. The discussion read again is another request: where it
-            // fails, the discussion is said not to have been read, and the form is emptied
-            // all the same, so that nothing is sent twice.
-            await taskComments(task.id).then(
-              (items) => {
-                setComments(items);
-                settle("comments", undefined);
-              },
-              () => settle("comments", task.id),
-            );
-          })
+        // Answered once the console took it, and failed with what it refused, which the form
+        // says at the words it keeps. Nothing is said in an archived project.
+        onComment={
+          archived
+            ? undefined
+            : (draft) =>
+                send(async () => {
+                  await data.actions.comment(task.id, {
+                    body: draft.body,
+                    files: uploadsOf(draft.files),
+                  });
+                  await readCommentsAgain(task.id);
+                })
         }
       />
     </>
@@ -1348,7 +1367,7 @@ function ProjectPage(props: {
 }) {
   const words = useWords();
   const { route, project, data, components, navigation } = props;
-  const { busy, error, act } = useAction();
+  const { busy, error, act, send } = useAction();
   const tasksById = useMemo(() => new Map(data.tasks.map((task) => [task.id, task])), [data.tasks]);
   const key = project.key;
   const href = (task: { readonly number: number }) => taskHref(key, task.number);
@@ -1494,6 +1513,7 @@ function ProjectPage(props: {
         busy={busy}
         error={error}
         act={act}
+        send={send}
       />
     );
   }

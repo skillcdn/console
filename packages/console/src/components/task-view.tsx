@@ -91,7 +91,8 @@ export interface TaskViewProps {
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
   readonly onChange: (task: RestTask, patch: RestTaskInput) => void;
-  readonly onMove: (task: RestTask, state: TaskState) => void;
+  /** Called with the state the task is moved to; left out, its state is read here and not changed, as in an archived project. */
+  readonly onMove?: ((task: RestTask, state: TaskState) => void) | undefined;
   /** Called with a decision raised about the task, and the files put on it (ADR-0055). */
   readonly onRaiseDecision: (input: RestDecisionInput, files: readonly File[]) => void;
   readonly onAnswer: (decision: RestDecision, input: RestAnswerInput) => void;
@@ -107,14 +108,15 @@ export interface TaskViewProps {
   readonly onRestore?: ((task: RestTask) => void) | undefined;
   /**
    * Called with a word for the discussion, and the files put in it; what it answers says whether
-   * the console took it, and the form keeps what was written where it did not. Left out, nothing
-   * can be said here.
+   * the console took it, and the form keeps what was written where it did not, a failure said
+   * at the form. Left out, nothing can be said here, as in an archived project.
    */
   readonly onComment?: ((draft: CommentDraft) => unknown) | undefined;
   /**
    * Called with the verdict on the task (ADR-0215), where it is up for review: it answers once
    * the console took it and fails with what the console refused, which is said at the verdict
-   * with its words kept. Left out, no verdict is given here: the reader may not change the
+   * with its words kept, and kept still where the task leaves review meanwhile, to be posted
+   * through `onComment`. Left out, no verdict is given here: the reader may not change the
    * task's state, or the console has no verdict to take.
    */
   readonly onVerdict?: ((input: RestVerdictInput) => Promise<unknown>) | undefined;
@@ -128,7 +130,7 @@ export interface TaskViewProps {
 export function TaskView(props: TaskViewProps) {
   const words = useWords();
   const { tag } = useLanguage();
-  const { task } = props;
+  const { task, onComment, onMove } = props;
   const parent =
     props.parent ??
     (task.parentId === null
@@ -253,12 +255,18 @@ export function TaskView(props: TaskViewProps) {
               </ul>
             </section>
           )}
-          {task.state === "in_review" && props.onVerdict !== undefined && (
-            <section className="sc-task-section" aria-label={words.task.verdict.title}>
-              <h2 className="sc-section-title">{words.task.verdict.title}</h2>
-              {/* Keyed by the task, so that words written on one are never offered on the next. */}
-              <VerdictForm key={task.id} onVerdict={props.onVerdict} busy={props.busy} />
-            </section>
+          {props.onVerdict !== undefined && (
+            // Keyed by the task, so that words written on one are never offered on the next. Out
+            // of review it shows nothing, unless the task left review under words written for it.
+            <VerdictForm
+              key={task.id}
+              inReview={task.state === "in_review"}
+              onVerdict={props.onVerdict}
+              onComment={
+                onComment === undefined ? undefined : (body) => onComment({ body, files: [] })
+              }
+              busy={props.busy}
+            />
           )}
           {props.form === "ask" && (
             <section className="sc-task-section" aria-label={words.task.raiseDecision}>
@@ -322,19 +330,23 @@ export function TaskView(props: TaskViewProps) {
             <div>
               <dt>{words.task.state}</dt>
               <dd>
-                <select
-                  className="sc-input"
-                  aria-label={words.task.state}
-                  value={task.state}
-                  disabled={props.busy === true}
-                  onChange={(event) => props.onMove(task, event.target.value as TaskState)}
-                >
-                  {TASK_STATES.map((state) => (
-                    <option key={state} value={state}>
-                      {words.vocabulary.state[state]}
-                    </option>
-                  ))}
-                </select>
+                {onMove === undefined ? (
+                  words.vocabulary.state[task.state]
+                ) : (
+                  <select
+                    className="sc-input"
+                    aria-label={words.task.state}
+                    value={task.state}
+                    disabled={props.busy === true}
+                    onChange={(event) => onMove(task, event.target.value as TaskState)}
+                  >
+                    {TASK_STATES.map((state) => (
+                      <option key={state} value={state}>
+                        {words.vocabulary.state[state]}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </dd>
             </div>
             <div>

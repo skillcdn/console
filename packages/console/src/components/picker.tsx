@@ -92,6 +92,11 @@ export interface PickerProps<T> {
   readonly id?: string | undefined;
   readonly placeholder: string;
   readonly disabled?: boolean | undefined;
+  /**
+   * The id of what was said wrong of the choice, a refusal of the console's at its field: read
+   * with the field and with the chosen one's button, and the field marked as one to put right.
+   */
+  readonly errorId?: string | undefined;
   /** What the search may answer with but cannot be chosen: a task, as its own parent. */
   readonly exclude?: ((item: T) => boolean) | undefined;
   /**
@@ -288,6 +293,7 @@ export function Picker<T>(props: PickerProps<T>) {
           type="button"
           className="sc-picker-clear"
           aria-label={replaces ? words.change : words.remove}
+          aria-describedby={props.errorId}
           disabled={props.disabled}
           onClick={() => (replaces ? setReplacing(true) : props.onChange(undefined))}
         >
@@ -310,6 +316,8 @@ export function Picker<T>(props: PickerProps<T>) {
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+        aria-invalid={props.errorId === undefined ? undefined : true}
+        aria-describedby={props.errorId}
         autoComplete="off"
         placeholder={props.placeholder}
         value={query}

@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type FormEvent, type ReactNode, useState } from "react";
+import { type ClipboardEvent, type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   agentLabel,
   MAX_BODY_LENGTH,
@@ -10,12 +10,13 @@ import {
   type RestTask,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { errorWords } from "../use-action.js";
 import { DecisionCard, type DecisionCardProps } from "./decision-list.js";
 import { isPicture, namedFile, placed, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, PictureThumb, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
-import { afterSent, afterTold, takenBy } from "./taken.js";
+import { afterSent, afterTold, outcomeOf, useRefocus } from "./taken.js";
 import { Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
 
 // The discussion on a task (ADR-0024): what people and agents said about it, each word with
@@ -123,16 +124,22 @@ export interface CommentDraft {
 export interface CommentFormProps {
   /**
    * Called with what was written. What it answers says whether the console took it, `false` or
-   * a request that failed that it did not: the form then keeps the words and the files.
+   * a request that failed that it did not: the form then keeps the words and the files, and
+   * says the failure at the words, where `false` leaves what went wrong to whoever answered it.
    */
   readonly onSubmit: (draft: CommentDraft) => unknown;
   readonly busy?: boolean | undefined;
 }
 
 export function CommentForm(props: CommentFormProps) {
-  const words = useWords().comments;
+  const pack = useWords();
+  const words = pack.comments;
   const [body, setBody] = useState("");
   const [files, setFiles] = useState<readonly File[]>([]);
+  // What the console refused of the last word sent, said at the words until the next is sent.
+  const [refused, setRefused] = useState<string | undefined>(undefined);
+  const refusedId = useId();
+  const box = useRefocus<HTMLTextAreaElement>();
   const empty = body.trim().length === 0 && files.length === 0;
 
   const add = (chosen: readonly File[]): File[] => {
@@ -178,12 +185,19 @@ export function CommentForm(props: CommentFormProps) {
       return;
     }
     const sent = { body, files };
-    // What was written stays until the console took it: a refusal, as every comment in an
-    // archived project is, or a request that failed leaves the words and the files where they
-    // are, with what went wrong said by the page.
-    void takenBy(props.onSubmit(sent)).then((taken) => {
+    setRefused(undefined);
+    // What was written stays until the console took it: a refusal, or a request that failed,
+    // leaves the words and the files where they are, what went wrong said at them, and the
+    // focus back in the words.
+    void outcomeOf(props.onSubmit(sent)).then((outcome) => {
+      const taken = outcome.kind === "taken";
       if (taken) {
         setBody((current) => afterTold(current, sent.body));
+      } else {
+        if (outcome.kind === "refused") {
+          setRefused(errorWords(outcome.failure, pack.common.somethingWentWrong, pack));
+        }
+        box.focus();
       }
       setFiles((current) => afterSent(current, sent.files, taken));
     });
@@ -192,8 +206,11 @@ export function CommentForm(props: CommentFormProps) {
   return (
     <form className="sc-comment-form" aria-label={words.write} onSubmit={submit}>
       <textarea
+        ref={box.ref}
         className="sc-input sc-textarea"
         aria-label={words.write}
+        aria-invalid={refused === undefined ? undefined : true}
+        aria-describedby={refused === undefined ? undefined : refusedId}
         placeholder={words.placeholder}
         maxLength={MAX_BODY_LENGTH}
         rows={4}
@@ -202,6 +219,11 @@ export function CommentForm(props: CommentFormProps) {
         onChange={(event) => setBody(event.target.value)}
         onPaste={paste}
       />
+      {refused !== undefined && (
+        <p id={refusedId} className="sc-form-error" role="alert">
+          {refused}
+        </p>
+      )}
       {files.length > 0 && (
         <ul className="sc-chosen-files" aria-label={words.files}>
           {files.map((file) => (

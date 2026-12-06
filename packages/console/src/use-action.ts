@@ -56,5 +56,18 @@ export function useAction() {
       setBusy(false);
     }
   };
-  return { busy, error, act };
+  /**
+   * Runs a change whose failure the form it came from says in its place, by the words typed
+   * there: busy as `act` is, and the failure handed back to the form, never kept for the page.
+   */
+  const send = async <T>(work: () => Promise<T>): Promise<T> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      return await work();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, act, send };
 }
