@@ -4921,6 +4921,35 @@ describe("configuring, as the person", () => {
     expect(pasting.held()).toBe("");
     expect(pasted.out()).toBe(`Kept: site.token  (set ${WHEN})\n`);
     expect(`${pasted.out()}${pasted.err()}`).not.toContain(value);
+    // What the console refuses leaves nothing on the clipboard either.
+    const refusing = board(value);
+    const refused = harness({
+      fetch: fakeConsole({
+        "PUT /api/v1/agents/me/secrets/site.token": {
+          status: 409,
+          body: { error: { code: "secret.too_many", message: "As many as one may." } },
+        },
+      }).fetch,
+      env: SIGNED_IN,
+      clipboard: { ...refusing.clipboard, clear: async () => Promise.reject(new Error("x")) },
+    });
+    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], refused.io)).toBe(
+      EXIT.failed,
+    );
+    expect(refused.err()).toContain("secret.too_many");
+    expect(refused.err()).toContain("The clipboard could not be emptied");
+    const emptied = board(value);
+    const refusedAgain = harness({
+      fetch: fakeConsole({}).fetch,
+      env: SIGNED_IN,
+      clipboard: emptied.clipboard,
+    });
+    expect(
+      await runCli(["secret", "site.token", "--set", "--from-clipboard"], refusedAgain.io),
+    ).toBe(EXIT.failed);
+    expect(emptied.done).toEqual(["read", "clear"]);
+    expect(emptied.held()).toBe("");
+    expect(`${refusedAgain.out()}${refusedAgain.err()}`).not.toContain(value);
 
     // An empty clipboard keeps nothing, a system with no clipboard says so, and what the
     // system's programs could not do is said in their sentence.

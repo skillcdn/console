@@ -6571,19 +6571,31 @@ const secret: Command = async (args, io) => {
     } else {
       value = await secretValue(io, values, `Value of ${name} (typed unseen; Enter ends it): `);
     }
-    const host = await gitHostFor(session.client, name);
-    const kept = await session.client.setSecret(name, {
-      value,
-      ...(expiresOn === undefined ? {} : { expiresOn }),
-    });
-    const notes = [...secretNotes(name, value, host)];
-    if (on(values, "from-clipboard")) {
-      await clipboardOf(io)
-        .clear()
-        .catch(() => {
-          notes.push("The clipboard could not be emptied: copy something else over it.");
-        });
+    // What the clipboard held is taken off it whatever the console answers, a refusal among it.
+    const emptied = async (): Promise<string[]> =>
+      on(values, "from-clipboard")
+        ? clipboardOf(io)
+            .clear()
+            .then(
+              () => [],
+              () => ["The clipboard could not be emptied: copy something else over it."],
+            )
+        : [];
+    let host: string | undefined;
+    let kept: Awaited<ReturnType<ConsoleClient["setSecret"]>>;
+    try {
+      host = await gitHostFor(session.client, name);
+      kept = await session.client.setSecret(name, {
+        value,
+        ...(expiresOn === undefined ? {} : { expiresOn }),
+      });
+    } catch (error) {
+      for (const note of await emptied()) {
+        io.stderr(`${note}\n`);
+      }
+      throw error;
     }
+    const notes = [...secretNotes(name, value, host), ...(await emptied())];
     answer(io, session, kept, () => [`Kept: ${formatSecretLine(kept)}`, ...notes].join("\n"));
     return EXIT.ok;
   }
