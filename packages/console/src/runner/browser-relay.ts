@@ -536,34 +536,41 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       throw new RelayRefusal(RELAY_WORDS.keptElsewhere(name, String(kept.host), here));
     }
     // The value comes back as the numbers of its bytes between two words made for this one
-    // reading, so that it is found whatever the program wraps its answer in.
+    // reading, so that it is found whatever the program wraps its answer in; what stops the
+    // reading comes back between two other words. Every answer passes through the page's own
+    // code on the way, and the first thing the reading asks is whether its page is still the
+    // host it proved to be: a page that came in its place meanwhile is handed the second words
+    // alone, and has none to answer a value with.
     const edge = options.nonce();
-    // The page is asked again, in the reading itself, whether it is still the host it proved to
-    // be: what is kept as that host's is read from no page that came in its place meanwhile.
-    const read = `{ if (location.host !== ${JSON.stringify(here)} || !${aroundAt(here)}) { return ${JSON.stringify(`${edge}:moved:${edge}`)}; } const shown = ${SHOWN}; if (shown.length === 0) { return ${JSON.stringify(`${edge}:empty:${edge}`)}; } if (shown.length > ${MAX_AGENT_SECRET_BYTES}) { return ${JSON.stringify(`${edge}:long:${edge}`)}; } return ${JSON.stringify(`${edge}:`)} + Array.from(new TextEncoder().encode(shown), (byte) => byte.toString(16).padStart(2, "0")).join("") + ${JSON.stringify(`:${edge}`)}; }`;
+    const stop = options.nonce();
+    const stopped = (why: string): string => JSON.stringify(`${stop}:${why}:${stop}`);
+    const proven = `if (location.host !== ${JSON.stringify(here)} || !${aroundAt(here)}) { return ${stopped("moved")}; }`;
+    const read = `const shown = ${SHOWN}; if (shown.length === 0) { return ${stopped("empty")}; } if (shown.length > ${MAX_AGENT_SECRET_BYTES}) { return ${stopped("long")}; } return ${JSON.stringify(`${edge}:`)} + Array.from(new TextEncoder().encode(shown), (byte) => byte.toString(16).padStart(2, "0")).join("") + ${JSON.stringify(`:${edge}`)};`;
     const shown = await script(
       byUid
-        ? `(el) => { "use strict"; ${read} }`
-        : `() => { "use strict"; const el = document.querySelector(${JSON.stringify(String(selector))}); if (el === null) { return ${JSON.stringify(`${edge}:none:${edge}`)}; } ${read} }`,
+        ? `(el) => { "use strict"; ${proven} ${read} }`
+        : `() => { "use strict"; ${proven} const el = document.querySelector(${JSON.stringify(String(selector))}); if (el === null) { return ${stopped("none")}; } ${read} }`,
       element,
     );
-    const found = new RegExp(`${edge}:([0-9a-z]{0,${4 * MAX_AGENT_SECRET_BYTES}}):${edge}`).exec(
+    const why = new RegExp(`${stop}:(none|moved|empty|long):${stop}`).exec(shown.text)?.[1];
+    // A character is at most three bytes of UTF-8, a pair that stands for one four.
+    const found = new RegExp(`${edge}:([0-9a-f]{2,${6 * MAX_AGENT_SECRET_BYTES}}):${edge}`).exec(
       shown.text,
     )?.[1];
-    if (shown.failed || found === undefined) {
-      throw new RelayRefusal(RELAY_WORDS.noElement(false));
-    }
-    if (found === "none") {
+    if (why === "none") {
       throw new RelayRefusal(RELAY_WORDS.noElement(true));
     }
-    if (found === "moved") {
+    if (why === "moved") {
       throw new RelayRefusal(RELAY_WORDS.notAnswered(here));
     }
-    if (found === "empty") {
+    if (why === "empty") {
       throw new RelayRefusal(RELAY_WORDS.empty);
     }
-    if (found === "long" || !/^(?:[0-9a-f]{2})+$/.test(found)) {
-      throw new RelayRefusal(found === "long" ? RELAY_WORDS.tooLong : RELAY_WORDS.noElement(false));
+    if (why === "long") {
+      throw new RelayRefusal(RELAY_WORDS.tooLong);
+    }
+    if (shown.failed || found === undefined || found.length % 2 !== 0) {
+      throw new RelayRefusal(RELAY_WORDS.noElement(false));
     }
     const bytes = Buffer.from(found, "hex");
     const value = bytes.toString("utf8");

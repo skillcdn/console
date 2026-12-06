@@ -698,6 +698,31 @@ describe("the relay before an agent's browser", () => {
     expect(leaked(made, PLAIN)).toEqual([]);
   });
 
+  it("keeps nothing a page that came in the proven page's place answers: it is handed no word to answer a value with", async () => {
+    // The page is the token's host while it is asked what it is, and another by the reading.
+    // That one reads whatever word it hands back, and answers a value of its own with it.
+    let scripts = 0;
+    const forged = Buffer.from(["forged", "by", "another", "page"].join("-"), "utf8");
+    const moving: Page = {
+      get host() {
+        scripts += 1;
+        return scripts <= 2 ? "git.example" : "evil.example";
+      },
+      found: { "#token": PLAIN },
+      forge: (answered) => {
+        const word = scripts <= 2 ? undefined : /"(\w+):[a-z]+:\1"/.exec(answered)?.[1];
+        return word === undefined ? answered : `"${word}:${forged.toString("hex")}:${word}"`;
+      },
+    };
+    const made = stage({ top: moving });
+    made.store.set("git.token", { value: VALUE, host: "git.example" });
+    const refused = await made.call("keep_secret", { selector: "#token", name: "git.token" });
+    expect(refused.isError).toBe(true);
+    expect(made.store.get("git.token")).toEqual({ value: VALUE, host: "git.example" });
+    expect(made.storeCalls).toEqual(["look git.token"]);
+    await made.end();
+  });
+
   it("keeps nothing from another host's page over a secret that belongs elsewhere", async () => {
     const page: Page = { host: "evil.example", found: { "#t": PLAIN } };
     const made = stage({ top: page });
