@@ -20,6 +20,40 @@ export function readStdin(): Promise<string> {
 }
 
 /**
+ * What standard input holds already, without waiting for whoever writes it: nothing at a
+ * terminal, where nobody typed for this; of a pipe or a file, all of it where it ends within a
+ * moment, and else what came by then. For a form that takes no words there and refuses them
+ * all the same: it neither waits at a terminal nor on a pipe that an agent's host left open.
+ */
+export function readStdinSoFar(waitMs = 200): Promise<string> {
+  const { stdin } = process;
+  if (stdin.isTTY) {
+    return Promise.resolve("");
+  }
+  return new Promise((resolve) => {
+    let content = "";
+    const take = (chunk: string): void => {
+      content += chunk;
+    };
+    const done = (): void => {
+      clearTimeout(timer);
+      stdin.off("data", take);
+      stdin.off("end", done);
+      stdin.off("error", done);
+      // Left as it is, a pipe nobody closes would keep the command from ending.
+      stdin.pause();
+      stdin.unref?.();
+      resolve(content);
+    };
+    const timer = setTimeout(done, waitMs);
+    stdin.setEncoding("utf8");
+    stdin.on("data", take);
+    stdin.on("end", done);
+    stdin.on("error", done);
+  });
+}
+
+/**
  * A secret typed at the terminal, unseen: the prompt goes to standard error, what is typed is
  * echoed nowhere, Enter ends it, Backspace takes a character back, and Ctrl-C gives the command
  * up as it does elsewhere; what a key that types nothing sends is not taken ({@link secretKeys}). A pipe or a file in place of the terminal is read whole, as

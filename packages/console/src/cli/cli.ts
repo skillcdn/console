@@ -256,6 +256,7 @@ import {
 } from "./serve.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
+import type { UnsentStore } from "./unsent.js";
 
 // The `console` command (docs/specs/cli.md): the agent's side of the console. A thin client of
 // the REST API with no logic of its own: every command is one or two requests and the words to
@@ -302,6 +303,13 @@ export interface CliIo {
   /** All of standard input, for a body given as `-`, or a token given to login. */
   readonly readStdin: () => Promise<string>;
   /**
+   * What standard input holds already, without waiting for whoever writes it: nothing at a
+   * terminal, and of a pipe what is there within a moment. For a form that takes no words
+   * there and refuses them all the same (`agent say --again`, ADR-0218), which must neither
+   * wait at a terminal nor on a pipe nobody writes to. Left out, standard input is read whole.
+   */
+  readonly stdinSoFar?: (() => Promise<string>) | undefined;
+  /**
    * A secret the command asks for: typed unseen at the terminal after the prompt, or all of
    * standard input where that is a pipe or a file. Left out, standard input as `readStdin` reads
    * it, which the tests hand the command.
@@ -333,6 +341,11 @@ export interface CliIo {
     options?: { readonly private?: boolean; readonly after?: boolean },
   ) => Promise<string>;
   readonly store: CredentialStore;
+  /**
+   * The words a sending at the messenger did not send, kept until they are sent (ADR-0218);
+   * left out, the command keeps none, and a refusal asks for the words again.
+   */
+  readonly unsent?: UnsentStore | undefined;
   /** What the working directory says of the project, and the way to write it. */
   readonly directory: DirectoryStore;
   readonly sleep: (ms: number) => Promise<void>;
@@ -6747,7 +6760,7 @@ const partLines = (parts: readonly WakePart[]): string =>
   parts.map((part) => ("says" in part ? part.says : quotedLines(part.words).join("\n"))).join("\n");
 
 const AGENT_SAY_USAGE =
-  "Say where, as a wake's header names it after messenger, with your words on standard input: console agent say <source>:<conversation>[:<thread>] [--seen <moment>]";
+  "Say where, as a wake's header names it after messenger, with your words on standard input, or with --again for the words a refusal kept: console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--again]";
 
 // Sends the account's words where a wake from the messenger was raised, as the account itself
 // (ADR-0192): by the wake source the key begins with, with a secret of the account's own store.
@@ -6755,9 +6768,14 @@ const AGENT_SAY_USAGE =
 // sending: where anyone else wrote there since, nothing is sent, and what was written is
 // printed, with the whole line that sends after it; the command then ends with 1, so that
 // nothing that follows it takes the words for sent. The words are read from standard input and
-// never from an argument, where a shell would read them first.
+// never from an argument, where a shell would read them first. Words so refused are kept on
+// this machine (ADR-0218), for the account and the place, until they are sent: the line printed
+// sends them with --again, under the same check, and nobody writes them out a second time.
 const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => {
-  const { values, positionals } = parse(args, { seen: { type: "string" } });
+  const { values, positionals } = parse(args, {
+    seen: { type: "string" },
+    again: { type: "boolean" },
+  });
   const key = theOne(positionals, AGENT_SAY_USAGE);
   const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
   const source =
@@ -6768,11 +6786,36 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     );
   }
   const seen = text(values, "seen");
-  const words = await io.readStdin();
-  if (words.trim() === "") {
+  const again = on(values, "again");
+  const sending = `console agent say ${key}${seen === undefined ? "" : ` --seen ${seen}`}`;
+  // With --again the words are the ones kept, and standard input is read only as far as it is
+  // there already: words piped beside it are a mistake, since one of the two would go unsent
+  // unseen, and a terminal or a pipe nobody writes to is not waited for.
+  const typed = again ? await (io.stdinSoFar ?? io.readStdin)() : await io.readStdin();
+  if (again && typed.trim() !== "") {
+    throw misuse(
+      `Words are on standard input, and --again sends the words kept: say one of the two. The words kept, with nothing piped: ${lineToRun(`${sending} --again`, values)}\nNew words, on standard input: ${lineToRun(sending, values)}`,
+    );
+  }
+  if (!again && typed.trim() === "") {
     throw misuse(`Nothing to send: there are no words on standard input. ${AGENT_SAY_USAGE}`);
   }
   const session = await open(io, values);
+  // Kept for the account the command knows it acts as, at this console and this place: where
+  // it knows none, the environment's pair, it keeps nothing, and words are piped again.
+  const store = io.unsent;
+  const place =
+    store === undefined || session.account === undefined
+      ? undefined
+      : { url: session.url, account: session.account, key };
+  const kept =
+    again && store !== undefined && place !== undefined ? await store.load(place) : undefined;
+  if (again && kept === undefined) {
+    throw misuse(
+      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, until they are sent. With your words on standard input: ${lineToRun(sending, values)}`,
+    );
+  }
+  const words = kept?.words ?? typed;
   const said = await source.say(messengerHost(session, io, named[1]), named[2], {
     words,
     ...(seen === undefined ? {} : { seen }),
@@ -6780,6 +6823,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     signal: AbortSignal.timeout(60_000),
   });
   if (said.sent) {
+    // Sent: what was kept for the place is of before, whichever words went.
+    const cleared = store === undefined || place === undefined || (await store.remove(place));
     answer(
       io,
       session,
@@ -6790,17 +6835,23 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         ...(said.crossed === undefined ? {} : { crossed: said.crossed }),
       },
       () =>
-        `Sent to ${key}, as the message ${said.message}.${said.crossed === undefined ? "" : `\n${partLines(said.crossed)}`}`,
+        `Sent to ${key}${kept === undefined ? "" : ` the words kept at ${moment(kept.keptAt)}`}, as the message ${said.message}.${said.crossed === undefined ? "" : `\n${partLines(said.crossed)}`}${cleared ? "" : `\nThe words kept for ${key} could not be taken away on this machine: send none there with --again until another sending there is refused.`}`,
     );
     return EXIT.ok;
   }
   if ("since" in said) {
-    answer(
-      io,
-      session,
-      { key, sent: false, since: said.since, seen: said.seen },
-      () =>
-        `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\nconsole agent say ${key} --seen ${said.seen}`,
+    // Kept until they are sent, in the room of what was kept for the place: words sent with
+    // --again and refused again are the ones kept already.
+    const keeps =
+      kept !== undefined ||
+      (store !== undefined &&
+        place !== undefined &&
+        (await store.save(place, { words, keptAt: new Date(io.now()).toISOString() })));
+    const next = `console agent say ${key} --seen ${said.seen}`;
+    answer(io, session, { key, sent: false, since: said.since, seen: said.seen }, () =>
+      keeps
+        ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, or until another sending there is refused. To send them after these, as they are:\n${lineToRun(`${next} --again`, values)}`
+        : `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${lineToRun(next, values)}`,
     );
     return EXIT.failed;
   }

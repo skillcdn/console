@@ -23,6 +23,7 @@ import { CONSOLE_WORDS } from "./pack.js";
 import type { RunnerHost } from "./runner-host.js";
 import type { Listen, ServeHandler } from "./serve.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
+import type { Unsent, UnsentPlace, UnsentStore } from "./unsent.js";
 
 const WHEN = "2026-10-09T10:00:00.000Z";
 const PERSON = {
@@ -372,6 +373,26 @@ function memoryNotices(initial?: VersionNotice) {
     },
   };
   return { store, kept: () => kept };
+}
+
+/** The words a sending did not send, kept in memory: one text a place, by console, account and place. */
+function memoryUnsent() {
+  const kept = new Map<string, Unsent>();
+  const of = (place: UnsentPlace): string => JSON.stringify([place.url, place.account, place.key]);
+  const store: UnsentStore = {
+    async load(place) {
+      return kept.get(of(place));
+    },
+    async save(place, unsent) {
+      kept.set(of(place), unsent);
+      return true;
+    },
+    async remove(place) {
+      kept.delete(of(place));
+      return true;
+    },
+  };
+  return { store, kept };
 }
 
 function memoryDirectory(initial?: DirectorySettings) {
@@ -5590,6 +5611,193 @@ describe("configuring, as the person", () => {
     const help = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["help", "agent", "say"], help.io)).toBe(EXIT.ok);
     expect(help.out()).toContain("agent say <source>:<conversation>[:<thread>] [--seen <moment>]");
+  });
+
+  it("keeps the words a sending was refused for another's message, and sends them with --again under the same check (ADR-0218)", async () => {
+    const NOW = Date.parse("2026-11-10T19:00:00.000Z");
+    const at = (secondsAgo: number) => `${NOW / 1000 - secondsAgo}.000100`;
+    const kept = { name: "slack.user_token", setAt: WHEN, seeded: false, expiresOn: null };
+    const SECRET = "GET /api/v1/agents/me/secrets/slack.user_token";
+    const POST = "POST https://slack.com/api/chat.postMessage";
+    const { fetch, calls } = fakeConsole({
+      [SECRET]: { body: { ...kept, value: "xoxp-not-a-real-token" } },
+      [POST]: { body: { ok: true, channel: "G0TEAM", ts: at(0) } },
+      "POST https://slack.com/api/auth.test": { body: { ok: true, user_id: "U0MIRA" } },
+      "GET https://slack.com/api/conversations.history?channel=G0TEAM&limit=50": {
+        body: {
+          ok: true,
+          has_more: false,
+          messages: [
+            { type: "message", user: "U0NOVA", text: "I answered already.", ts: at(30) },
+            { type: "message", user: "U0TOM", text: "Who writes it up?", ts: at(600) },
+          ],
+        },
+      },
+    });
+    const posts = () => calls.filter((call) => call.key === POST);
+    // The command as an agent account runs it: a login kept, which names the account.
+    const unsent = memoryUnsent();
+    const PLACE = JSON.stringify([ORIGIN, "acme-mira", "slack:G0TEAM"]);
+    const mira = (words: string, more: Partial<CliIo> = {}) =>
+      harness({
+        fetch,
+        store: memoryStore(one(ORIGIN, "cns_t_secret", "acme-mira")).store,
+        unsent: unsent.store,
+        now: () => NOW,
+        readStdin: async () => words,
+        ...more,
+      });
+    // Refused, since another wrote: nothing is sent, the words are kept for the account and the
+    // place, and the line printed after what was written sends them, whole.
+    const held = mira("I do.\n");
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600)], held.io)).toBe(
+      EXIT.failed,
+    );
+    expect(held.out()).toContain("\n> I answered already.\n");
+    expect(
+      held
+        .out()
+        .endsWith(
+          `\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, or until another sending there is refused. To send them after these, as they are:\nconsole agent say slack:G0TEAM --seen ${at(30)} --again\n`,
+        ),
+    ).toBe(true);
+    expect(posts()).toHaveLength(0);
+    expect([...unsent.kept]).toEqual([
+      [PLACE, { words: "I do.\n", keptAt: "2026-11-10T19:00:00.000Z" }],
+    ]);
+    // The words are in nothing the command printed.
+    expect(held.out() + held.err()).not.toContain("I do.");
+    // Words on standard input beside --again are a mistake: one of the two would go unsent,
+    // unseen. Said with both lines, and nothing is asked of anyone.
+    const asked = calls.length;
+    const both = mira("Something else.\n");
+    expect(
+      await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], both.io),
+    ).toBe(EXIT.usage);
+    expect(both.err()).toBe(
+      `Words are on standard input, and --again sends the words kept: say one of the two. The words kept, with nothing piped: console agent say slack:G0TEAM --seen ${at(30)} --again\nNew words, on standard input: console agent say slack:G0TEAM --seen ${at(30)}\nIts forms and flags: console help agent say\n`,
+    );
+    expect(calls.length).toBe(asked);
+    // With --again, standard input is read only as far as it is there already: a terminal, or a
+    // pipe nobody writes to, is not waited for.
+    const never = async (): Promise<string> => {
+      throw new Error("standard input is not waited for");
+    };
+    // Refused again, since the moment named is still before another's message: kept as it was.
+    const again = mira("", { readStdin: never, stdinSoFar: async () => "" });
+    expect(
+      await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600), "--again"], again.io),
+    ).toBe(EXIT.failed);
+    expect(again.out()).toContain(`\nconsole agent say slack:G0TEAM --seen ${at(30)} --again\n`);
+    expect(unsent.kept.get(PLACE)?.words).toBe("I do.\n");
+    expect(posts()).toHaveLength(0);
+    // By the line printed: the check is taken again by the moment it names, the words kept go,
+    // and are taken away once sent. The word that they were sent says when they were kept.
+    const sent = mira("", { readStdin: never, stdinSoFar: async () => "" });
+    expect(
+      await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], sent.io),
+    ).toBe(EXIT.ok);
+    expect(sent.out()).toBe(
+      `Sent to slack:G0TEAM the words kept at 2026-11-10T19:00:00.000Z, as the message ${at(0)}.\n`,
+    );
+    expect(posts().map((call) => call.body)).toEqual([
+      { channel: "G0TEAM", markdown_text: "I do." },
+    ]);
+    expect(unsent.kept.size).toBe(0);
+    // --again with nothing kept is a mistake, answered with the line that sends words.
+    const nothing = mira("");
+    expect(
+      await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], nothing.io),
+    ).toBe(EXIT.usage);
+    expect(nothing.err()).toContain(
+      `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, until they are sent. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
+    );
+    expect(posts()).toHaveLength(1);
+    // One text a place: the next refusal there takes the room of the last, another place and
+    // another account keep their own, and --json keeps the words as it answers what it answered.
+    for (const words of ["First.", "Second."]) {
+      const refused = mira(words);
+      expect(
+        await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600), "--json"], refused.io),
+      ).toBe(EXIT.failed);
+      expect(Object.keys(JSON.parse(refused.out()) as object).sort()).toEqual([
+        "key",
+        "seen",
+        "sent",
+        "since",
+      ]);
+    }
+    expect([...unsent.kept.entries()].map(([place, text]) => [place, text.words])).toEqual([
+      [PLACE, "Second."],
+    ]);
+    const other = harness({
+      fetch,
+      store: memoryStore(one(ORIGIN, "cns_t_secret", "acme-noor")).store,
+      unsent: unsent.store,
+      now: () => NOW,
+    });
+    expect(
+      await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], other.io),
+    ).toBe(EXIT.usage);
+    expect(other.err()).toContain("Nothing is kept to send to slack:G0TEAM");
+    // New words sent there take away what was kept: it is of before.
+    const fresh = mira("Never mind: it is written up.");
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(30)], fresh.io)).toBe(
+      EXIT.ok,
+    );
+    expect(fresh.out()).toBe(`Sent to slack:G0TEAM, as the message ${at(0)}.\n`);
+    expect(unsent.kept.size).toBe(0);
+    // The line to run carries where this command was told to act, as it was given.
+    const named = mira("I do.");
+    expect(
+      await runCli(
+        ["agent", "say", "slack:G0TEAM", "--seen", at(600), "--account", "acme-mira"],
+        named.io,
+      ),
+    ).toBe(EXIT.failed);
+    expect(named.out()).toContain(
+      `\nconsole agent say slack:G0TEAM --seen ${at(30)} --again --account acme-mira\n`,
+    );
+    // Where the command does not know the account it acts as, the environment's pair, or keeps
+    // no words at all, it keeps none, and asks for the words again as before.
+    unsent.kept.clear();
+    const pair = harness({
+      fetch,
+      env: SIGNED_IN,
+      unsent: unsent.store,
+      now: () => NOW,
+      readStdin: async () => "I do.",
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600)], pair.io)).toBe(
+      EXIT.failed,
+    );
+    expect(pair.out()).toContain(
+      `To send it after these, with your words on standard input again:\nconsole agent say slack:G0TEAM --seen ${at(30)}\n`,
+    );
+    expect(unsent.kept.size).toBe(0);
+    // A store that could not keep them says so by the same words.
+    const full = mira("I do.", {
+      unsent: { ...unsent.store, save: async () => false },
+    });
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(600)], full.io)).toBe(
+      EXIT.failed,
+    );
+    expect(full.out()).toContain("with your words on standard input again:");
+    // Sent, and the words kept could not be taken away: said, since --again would send them twice.
+    unsent.kept.set(PLACE, { words: "I do.", keptAt: "2026-11-10T19:00:00.000Z" });
+    const stuck = mira("", { unsent: { ...unsent.store, remove: async () => false } });
+    expect(
+      await runCli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], stuck.io),
+    ).toBe(EXIT.ok);
+    expect(stuck.out()).toContain(
+      "\nThe words kept for slack:G0TEAM could not be taken away on this machine: send none there with --again until another sending there is refused.\n",
+    );
+    // The help says the form.
+    const help = harness({ fetch });
+    expect(await runCli(["help", "agent", "say"], help.io)).toBe(EXIT.ok);
+    expect(help.out()).toContain(
+      "agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--again]",
+    );
   });
 
   it("says where an agent account listens at a messenger, takes a place off and lists them (ADR-0190)", async () => {

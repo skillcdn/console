@@ -19,7 +19,15 @@ import { templateFiles } from "./plugin-init.js";
 import { createRunnerHost } from "./runner-host.js";
 import { listenOn } from "./serve.js";
 import { createSetupMachine } from "./setup-machine.js";
-import { readBytesAt, readFileAt, readSecret, readStdin, writeBytesAt } from "./terminal.js";
+import {
+  readBytesAt,
+  readFileAt,
+  readSecret,
+  readStdin,
+  readStdinSoFar,
+  writeBytesAt,
+} from "./terminal.js";
+import { createUnsentStore } from "./unsent.js";
 
 // The `console` command: the only place the command reads the process. Everything it does is in
 // cli.ts, which takes what it needs and is what the tests run.
@@ -47,6 +55,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
   },
   fetch: (input, init) => fetch(input, init),
   readStdin,
+  stdinSoFar: () => readStdinSoFar(),
   readSecret,
   hostname: hostname(),
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -57,6 +66,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
   readBytes: readBytesAt,
   writeBytes: writeBytesAt,
   store: createFileStore(configDir),
+  unsent: createUnsentStore(configDir),
   directory: createDirectoryStore(process.cwd()),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),
