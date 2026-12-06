@@ -9,7 +9,20 @@ import {
   type TaskFollowState,
   wakeTextOf,
 } from "@skillcdn/console/api";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { decisionReachableBy, projectInUse } from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
@@ -155,19 +168,34 @@ const commentWake = (named: string, read: string, body: string): string =>
       `The task, with ${cut ? "the comment whole" : "the rest of what was said on it"}: ${read}`,
   );
 
+/** On an `events` row: a move of the task up for review. */
+const movedUp = (): SQL | undefined =>
+  and(eq(events.kind, "task.moved"), sql`${events.data}->>'to' = 'in_review'`);
+
 /**
  * The run whose end put a task up for review (ADR-0215), with the words it ended with, or
  * nothing. The move names no run: the console moves a task in the transaction that ends its
  * run (ADR-0114), so it is the run whose end the feed records on that task at that moment by
- * that member, before the move. A task moved by hand has none, and a run that ended without
- * a word has none to carry.
+ * that member, before the move. The move is the event itself or, for a change of who judges
+ * a task that is up for review already, the last move that put it there, since whoever
+ * becomes its judge is told as if it had just gone up. A task moved by hand has none, and a
+ * run that ended without a word has none to carry.
  */
 async function closingOf(
   database: Database,
   event: EventRecord,
   taskId: string,
 ): Promise<{ readonly status: string; readonly words: string } | undefined> {
-  if (event.actor === undefined) {
+  const [move] =
+    event.kind === "task.moved"
+      ? [{ id: event.id, actorId: event.actor?.id ?? null, createdAt: event.createdAt }]
+      : await drizzleOf(database)
+          .select({ id: events.id, actorId: events.actorId, createdAt: events.createdAt })
+          .from(events)
+          .where(and(eq(events.taskId, taskId), movedUp(), lt(events.id, event.id)))
+          .orderBy(desc(events.id))
+          .limit(1);
+  if (move === undefined || move.actorId === null) {
     return undefined;
   }
   const [ended] = await drizzleOf(database)
@@ -178,9 +206,9 @@ async function closingOf(
       and(
         eq(events.taskId, taskId),
         eq(events.kind, "run.ended"),
-        eq(events.actorId, event.actor.id),
-        eq(events.createdAt, event.createdAt),
-        lt(events.id, event.id),
+        eq(events.actorId, move.actorId),
+        eq(events.createdAt, move.createdAt),
+        lt(events.id, move.id),
       ),
     )
     .orderBy(desc(events.id))
@@ -192,38 +220,36 @@ async function closingOf(
 }
 
 /**
- * Whether another event of the feed says that a task went up for review, so that this one does
- * not say it again: a move of the task up for review after it, which is then the one whoever
- * judges the task is told by; or, for a change, the move the same act made before it, which the
- * feed records first, in one transaction, at one moment and by one member. A task is read as it
- * stands, so without this a task written or given its reviewer and then put up for review, with
- * the board reading both at once, would ask its judge twice.
+ * Whether a later event of the feed says that a task is up for review, so that this one does
+ * not say it again: a move of the task up for review after it, or a change of who judges it,
+ * either of which is then the one whoever judges the task is told by. A task is read as it
+ * stands, so without this a task put up for review and given its reviewer, by one act or by
+ * two a moment apart, with the board reading both at once, would ask its judge twice. The
+ * feed's order decides, and never a moment: the last of them says it.
  */
 async function wentUpElsewhere(
   database: Database,
   event: EventRecord,
   taskId: string,
 ): Promise<boolean> {
-  const [moved] = await drizzleOf(database)
+  const [later] = await drizzleOf(database)
     .select({ id: events.id })
     .from(events)
     .where(
       and(
         eq(events.taskId, taskId),
-        eq(events.kind, "task.moved"),
-        sql`${events.data}->>'to' = 'in_review'`,
+        gt(events.id, event.id),
         or(
-          gt(events.id, event.id),
+          movedUp(),
           and(
-            lt(events.id, event.id),
-            eq(events.createdAt, event.createdAt),
-            event.actor === undefined ? isNull(events.actorId) : eq(events.actorId, event.actor.id),
+            eq(events.kind, "task.updated"),
+            sql`${events.data}->'fields' @> '["reviewer"]'::jsonb`,
           ),
         ),
       ),
     )
     .limit(1);
-  return moved !== undefined;
+  return later !== undefined;
 }
 
 /**
@@ -531,9 +557,10 @@ async function taskTellings(
   const comment =
     event.kind === "task.commented" ? await commentOf(database, event, task.id) : undefined;
   // What a review carries (ADR-0215): to the judge of a task a run's end put up, the words
-  // the run ended with; to whoever is told of a verdict, the words it was given with.
+  // the run ended with, whether it went up by this event or the judge was named after; to
+  // whoever is told of a verdict, the words it was given with.
   const closing =
-    up && event.kind === "task.moved" ? await closingOf(database, event, task.id) : undefined;
+    up && event.kind !== "task.created" ? await closingOf(database, event, task.id) : undefined;
   const verdict =
     out && event.data.verdict !== undefined && event.data.excerpt !== undefined
       ? await commentOf(database, event, task.id)

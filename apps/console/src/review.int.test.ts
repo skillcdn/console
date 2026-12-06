@@ -47,6 +47,14 @@ let eliId: string;
 let miraId: string;
 let noorId: string;
 const now = new Date("2026-11-10T09:00:00.000Z");
+/**
+ * The moment the console and the worker read: `now` until a test moves it on, so that two acts
+ * a test says are apart are written at two moments, as they are wherever a clock runs.
+ */
+let moment = now;
+const later = () => {
+  moment = new Date(moment.getTime() + 1_000);
+};
 
 const JSON_HEADERS = { "content-type": "application/json" };
 const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
@@ -134,7 +142,7 @@ beforeAll(async () => {
     providers: [createFixtureProvider("gh")],
     admins: ["alice"],
     listed: ["alice", "bob", "eli"],
-    clock: { now: () => now },
+    clock: { now: () => moment },
   });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
@@ -162,7 +170,7 @@ beforeAll(async () => {
   wakes = new BoardWakes({
     database: testDatabase.database,
     workspaceId: async () => workspace?.id ?? "",
-    clock: { now: () => now },
+    clock: { now: () => moment },
     logger: pino({ level: "silent" }),
   });
   await wakes.sweep();
@@ -632,6 +640,49 @@ describe("what the board tells of a review (ADR-0215)", () => {
       reviewerId: miraId,
     });
     expect((await passed("mira")).map((one) => one.key)).toEqual([`ops#${written.number}`]);
+  });
+
+  it("tells a reviewer named after a run's end once, with the words the run ended with, whenever the board reads it", async () => {
+    // Mira wrote the task for herself and works on it: its verdict is hers until she names
+    // another, which her finish tells her to do with a line she runs a moment later.
+    const first = `is up for review, and its verdict is yours. Its run finished, and ended with`;
+    const together = await task(mira, {
+      title: "Mend the export",
+      state: "ready",
+      workerIds: [miraId],
+    });
+    await settled();
+    await ran(mira, together.id, "finished", "Mended, and the old files kept.");
+    later();
+    await change(mira, together.id, { reviewerId: noorId });
+    // The board reads both at once: one telling, which carries the run's words.
+    const told = await passed("noor");
+    expect(told).toHaveLength(1);
+    expect(told[0]?.waits).toBe(false);
+    expect(told[0]?.text.split("\n")[0]).toBe(
+      `# #${together.number} "Mend the export" in ops ${first}`,
+    );
+    expect(wakePartsOf(told[0]?.text ?? "")?.[1]).toEqual({
+      words: "Mended, and the old files kept.",
+    });
+    expect(await passed("mira")).toEqual([]);
+    // The board read the run's end before she named Noor: nobody was asked then, and Noor is
+    // asked as if the task had just gone up, the run's words with it.
+    const apart = await task(mira, {
+      title: "Mend the import",
+      state: "ready",
+      workerIds: [miraId],
+    });
+    await settled();
+    await ran(mira, apart.id, "finished", "Mended too.");
+    expect(await passed("noor")).toEqual([]);
+    expect(await passed("mira")).toEqual([]);
+    later();
+    await change(mira, apart.id, { reviewerId: noorId });
+    const [named, ...more] = await passed("noor");
+    expect(more).toEqual([]);
+    expect(named?.text.split("\n")[0]).toBe(`# #${apart.number} "Mend the import" in ops ${first}`);
+    later();
   });
 
   it("tells a person by the same rules, under the kind they have on", async () => {
