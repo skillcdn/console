@@ -396,6 +396,8 @@ export const en = {
       projectsAll: "Every project",
       projectsSome: "Some projects",
       settingsForm: "Settings",
+      /** Over the plugin, where it could not be read again after a change the console took. */
+      unread: "The change was made, and the plugin could not be read again since.",
       secretSet: (when: string) => `Set ${when}`,
       secretSealedFrom: (host: string, when: string) => `Received from ${host} ${when}`,
       secretExpires: (when: string) => `expires ${when}`,

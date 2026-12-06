@@ -486,6 +486,47 @@ describe("a form the console refused", () => {
     expect(await attach.locator("input.sc-input").inputValue()).toBe("");
     await admin.context().close();
   });
+
+  it("is emptied once the console took what was sent, whatever the read after it answers", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+
+    // A new category, the list not read again: made, listed, the form emptied, nothing failed.
+    await admin.goto(`${console_.origin}/categories`);
+    const category = admin.locator('form[aria-label="Add a category"]');
+    await category.waitFor();
+    const typed = category.locator("input.sc-input");
+    await typed.nth(0).fill("Read after");
+    let back = await answering(admin, readOf("/api/v1/categories"), FAILED);
+    await category.locator('button[type="submit"]').click();
+    await admin.waitForSelector(".sc-category-list code:text-is('read-after')");
+    await expect.poll(() => typed.nth(0).inputValue()).toBe("");
+    expect(await typed.nth(1).inputValue()).toBe("");
+    expect(await mainOf(admin)).not.toContain("Something went wrong");
+    await back();
+
+    // A plugin's secret, the plugins not read again: the value leaves its field and the page,
+    // and the read that failed is said as that, never as the secret refused.
+    const value = randomBytes(12).toString("hex");
+    await sent(admin, "POST", "/api/v1/plugins/gate/enable", {
+      consent: ["endpoints", "files"],
+      board: null,
+      projects: "all",
+    });
+    await admin.goto(`${console_.origin}/settings/plugins/gate`);
+    const settings = admin.locator('section[aria-label="Settings"]');
+    const secret = settings.locator('input[type="password"]');
+    await secret.waitFor();
+    await secret.fill(value);
+    back = await answering(admin, readOf("/api/v1/plugins"), FAILED);
+    await settings.locator("button:text-is('Save')").click();
+    await admin.waitForSelector(
+      "text=The change was made, and the plugin could not be read again since.",
+    );
+    await expect.poll(() => secret.inputValue()).toBe("");
+    expect(await mainOf(admin)).not.toContain("Something went wrong");
+    await back();
+    await admin.context().close();
+  });
 });
 
 describe("the documents of an archived project that has none (ADR-0193)", () => {

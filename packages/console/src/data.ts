@@ -470,6 +470,21 @@ const wordsOf = (failure: unknown, fallback: string): string =>
   failure instanceof ApiError ? failure.message : fallback;
 
 /**
+ * The categories with one the console answered put in: in the place of the one of its key, or
+ * among them by its name as the console orders them, where the list did not have it yet.
+ */
+export function withCategory(
+  categories: readonly RestCategory[],
+  category: RestCategory,
+): readonly RestCategory[] {
+  const others = categories.filter((candidate) => candidate.key !== category.key);
+  const named = (one: RestCategory) => one.name.toLowerCase();
+  return [...others, category].sort((a, b) =>
+    named(a) === named(b) ? (a.key < b.key ? -1 : 1) : named(a) < named(b) ? -1 : 1,
+  );
+}
+
+/**
  * The data of the console: the workspace, and the project `projectKey` names, kept current.
  * A composition of its own calls this with the key of the project its page is on, or none.
  */
@@ -773,6 +788,18 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       }
       return client.project(projectKey);
     };
+    /**
+     * The categories read again after one was made or changed. That is another request: where it
+     * fails, the one the console answered stands in the list as it was read, and what was sent
+     * stands taken all the same, so that its form is emptied and it is never sent twice.
+     */
+    const readCategoriesWith = async (category: RestCategory): Promise<void> => {
+      try {
+        setCategories((await client.categories()).items);
+      } catch {
+        setCategories((current) => withCategory(current, category));
+      }
+    };
     return {
       async refreshProjects() {
         const answer = await client.projects();
@@ -960,12 +987,12 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       },
       async createCategory(input) {
         const category = await client.createCategory(input);
-        setCategories((await client.categories()).items);
+        await readCategoriesWith(category);
         return category;
       },
       async updateCategory(key, patch) {
         const category = await client.updateCategory(key, patch);
-        setCategories((await client.categories()).items);
+        await readCategoriesWith(category);
         return category;
       },
       async removeCategory(key) {

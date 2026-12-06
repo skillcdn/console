@@ -351,6 +351,7 @@ export const ko: Messages = {
       projectsAll: "모든 프로젝트",
       projectsSome: "일부 프로젝트",
       settingsForm: "설정",
+      unread: "변경은 반영되었지만, 그 뒤로 플러그인을 다시 불러오지 못했습니다.",
       secretSet: (when) => `${when} 설정됨`,
       secretSealedFrom: (host, when) => `${when} ${host}에서 받아 저장됨`,
       secretExpires: (when) => `${when} 만료 예정`,

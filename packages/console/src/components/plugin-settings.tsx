@@ -183,7 +183,10 @@ export interface PluginSettingsViewProps {
   readonly plugins?: readonly RestPlugin[] | undefined;
   /** The teams of the workspace, to grant a role to one (ADR-0073); none when left out. */
   readonly teams?: readonly RestTeam[] | undefined;
-  /** Called after a change, so that the page reads the plugin again. */
+  /**
+   * Called after a change the console took, so that the page reads the plugin again; where that
+   * fails, the view says the plugin could not be read again, and the change stands taken.
+   */
   readonly onChanged: () => Promise<void>;
   /** Where the list is, for after a purge. */
   readonly onPurged: () => void;
@@ -1736,11 +1739,21 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
       .catch(() => undefined);
     return () => controller.abort();
   }, [plugin, detail]);
-  /** Makes a change and reads the plugin again; answers whether the console took the change. */
+  // Whether the plugin, read again after a change the console took, could not be.
+  const [unread, setUnread] = useState(false);
+  /**
+   * Makes a change and reads the plugin again; answers whether the console took the change,
+   * which the change's own answer says. What is read after it is another request: where it
+   * fails, that is said as a read that failed, and the change stands taken all the same, so that
+   * a secret's value leaves its field and is never sent twice.
+   */
   const changed = (work: () => Promise<unknown>) =>
     act(async () => {
       await work();
-      await props.onChanged();
+      await props.onChanged().then(
+        () => setUnread(false),
+        () => setUnread(true),
+      );
     });
   const change = (work: () => Promise<unknown>) => void changed(work);
   const enabled = detail.state === "enabled";
@@ -1768,6 +1781,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
       </div>
       <p className="sc-lead">{pluginWord(detail.description, language)}</p>
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {unread && <Callout tone="danger">{settings.unread}</Callout>}
       {detail.problems.length > 0 && (
         <Callout
           tone="danger"

@@ -797,8 +797,10 @@ function PluginSettingsPage(props: {
       teams={data.teams}
       language={language}
       client={client}
+      // A read that fails after a change is the view's to say, over the plugin as it was read:
+      // the change was taken, and the page is not put in its place as if it had failed.
       onChanged={async () => {
-        await read();
+        setDetail(await client.plugin(detail.key).get());
         await data.actions.refreshPlugins();
       }}
       onPurged={() => {
