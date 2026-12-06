@@ -6020,6 +6020,19 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     expect(session.sent[0]?.text).toContain(words(STARTED_AS, true));
   });
 
+  it("holds a moment it was told at that is ahead of the clock to now, so that a clock set back silences no week", async () => {
+    // Written while the clock ran a month ahead: the week is counted from the start.
+    const { product } = setup({
+      state: told({ said: Date.now() + 30 * DAY }),
+      productEveryMs: 300,
+    });
+    await sleep(100);
+    expect(product.sessions).toHaveLength(0);
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(words(STARTED_AS, true));
+  });
+
   it("tells an account set up before a runner kept any of it at once, by what the product says it is, and one set up now in a week", async () => {
     const before = setup({ state: { delivered: 0, conversation: undefined, product: undefined } });
     const session = await sessionOf(before.product);

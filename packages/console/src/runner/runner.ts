@@ -3848,9 +3848,12 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       toldNewer = kept?.newer;
       // The product (ADR-0206): what a runner before this one noted and said. An account with
-      // no state was set up now, its product with it, and is told in a week.
+      // no state was set up now, its product with it, and is told in a week. A moment after now
+      // is held to the clock, as when the conversation began is: one written while the clock
+      // ran ahead would silence the week for as long as it did.
       startedAs = kept?.product?.started;
-      productSaid = kept === undefined ? options.now() : kept.product?.said;
+      const toldAt = kept === undefined ? options.now() : kept.product?.said;
+      productSaid = toldAt === undefined ? undefined : Math.min(toldAt, options.now());
       productUnder = kept === undefined ? options.version : kept.product?.under;
       // What the update asks of the account (ADR-0187): a runner started from a state another
       // version wrote, an older one or one of before that kept none, reads the package's
