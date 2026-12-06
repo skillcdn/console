@@ -7287,6 +7287,14 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   }
   const seen = text(values, "seen");
   const again = on(values, "again");
+  // Kept words go only where a check refused them, and under the check again, by the moment
+  // the line names (ADR-0218): without one they would go unchecked, after whatever was written
+  // there since.
+  if (again && seen === undefined) {
+    throw misuse(
+      `--again sends the words kept under the same check, by the moment of the last message you read there, as the line the refusal printed names it: ${lineToRun(`console agent say ${key} --seen <moment> --again`, values)}\nconsole agent messages ${key} shows what stands there, with each message's moment.`,
+    );
+  }
   const sending = `console agent say ${key}${seen === undefined ? "" : ` --seen ${seen}`}`;
   // With --again the words are the ones kept, and standard input is read only as far as it is
   // there already: words piped beside it are a mistake, since one of the two would go unsent
@@ -7301,11 +7309,13 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     throw misuse(`Nothing to send: there are no words on standard input. ${AGENT_SAY_USAGE}`);
   }
   const session = await open(io, values);
-  // Kept for the account the command knows it acts as, at this console and this place: where
-  // it knows none, the environment's pair, it keeps nothing, and words are piped again.
+  // Kept for the account the command knows it acts as, a login it keeps, at this console and
+  // this place: where it knows none, the environment's pair, it keeps nothing, and words are
+  // piped again. The pair's account is whatever --account or a binding names, which nothing
+  // checked against its token, so words are never kept under it.
   const store = io.unsent;
   const place =
-    store === undefined || session.account === undefined
+    store === undefined || session.via !== "login" || session.account === undefined
       ? undefined
       : { url: session.url, account: session.account, key };
   const kept =

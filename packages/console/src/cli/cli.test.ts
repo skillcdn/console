@@ -5984,6 +5984,16 @@ describe("configuring, as the person", () => {
       `Words are on standard input, and --again sends the words kept: say one of the two. The words kept, with nothing piped: console agent say slack:G0TEAM --seen ${at(30)} --again\nNew words, on standard input: console agent say slack:G0TEAM --seen ${at(30)}\nIts forms and flags: console help agent say\n`,
     );
     expect(calls.length).toBe(asked);
+    // --again without --seen is a mistake: the check is taken again by the moment the line
+    // names, and the words kept never go unchecked. Said with the line to type, and nothing is
+    // asked of anyone.
+    const unchecked = mira("", { stdinSoFar: async () => "" });
+    expect(await runCli(["agent", "say", "slack:G0TEAM", "--again"], unchecked.io)).toBe(
+      EXIT.usage,
+    );
+    expect(unchecked.err()).toContain("console agent say slack:G0TEAM --seen <moment> --again");
+    expect(calls.length).toBe(asked);
+    expect(unsent.kept.get(PLACE)?.words).toBe("I do.\n");
     // With --again, standard input is read only as far as it is there already: a terminal, or a
     // pipe nobody writes to, is not waited for.
     const never = async (): Promise<string> => {
@@ -6080,6 +6090,24 @@ describe("configuring, as the person", () => {
     expect(pair.out()).toContain(
       `To send it after these, with your words on standard input again:\nconsole agent say slack:G0TEAM --seen ${at(30)}\n`,
     );
+    expect(unsent.kept.size).toBe(0);
+    // The pair with an account named beside it is the pair still: the token is the
+    // environment's, whoever --account or a binding names, and nothing is kept under that name.
+    const pairNamed = harness({
+      fetch,
+      env: SIGNED_IN,
+      unsent: unsent.store,
+      now: () => NOW,
+      readStdin: async () => "I do.",
+    });
+    expect(
+      await runCli(
+        ["agent", "say", "slack:G0TEAM", "--seen", at(600), "--account", "acme-mira"],
+        pairNamed.io,
+      ),
+    ).toBe(EXIT.failed);
+    expect(pairNamed.out()).toContain("with your words on standard input again:");
+    expect(pairNamed.out()).not.toContain("--again");
     expect(unsent.kept.size).toBe(0);
     // A store that could not keep them says so by the same words.
     const full = mira("I do.", {

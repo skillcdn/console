@@ -45,7 +45,7 @@ const entrySchema = z.object({
   keptAt: z.string().check(z.maxLength(40)),
 });
 const fileSchema = z.object({
-  unsent: z.array(entrySchema).check(z.maxLength(UNSENT_PLACES_AT_MOST)),
+  unsent: z.array(z.unknown()).check(z.maxLength(UNSENT_PLACES_AT_MOST)),
 });
 
 type Entry = z.infer<typeof entrySchema>;
@@ -57,10 +57,20 @@ const MAX_FILE_BYTES = 4 * UNSENT_PLACES_AT_MOST * (UNSENT_WORDS_AT_MOST + 3_000
 const at = (entry: Entry, place: UnsentPlace): boolean =>
   entry.url === place.url && entry.account === place.account && entry.key === place.key;
 
-/** What a file of kept words holds, as entries: nothing where it is not one the command wrote. */
+/**
+ * What a file of kept words holds, as entries: nothing where it is not one the command wrote.
+ * An entry that is not one the command wrote is left out alone, so that the next save, which
+ * writes the file anew, keeps what was kept for the other places.
+ */
 export function parseUnsent(json: unknown): readonly Entry[] {
   const parsed = fileSchema.safeParse(json);
-  return parsed.success ? parsed.data.unsent : [];
+  if (!parsed.success) {
+    return [];
+  }
+  return parsed.data.unsent.flatMap((entry) => {
+    const one = entrySchema.safeParse(entry);
+    return one.success ? [one.data] : [];
+  });
 }
 
 /** The entries with the words kept for a place, in the room of what was kept there, the newest last and the oldest gone past the bound. */

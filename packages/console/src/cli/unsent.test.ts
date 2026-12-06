@@ -64,6 +64,19 @@ describe("the words a sending did not send (ADR-0218)", () => {
       expect(parseUnsent(hostile)).toEqual([]);
     }
   });
+
+  it("leave out an entry that is not one the command wrote, and keep what was kept for the other places", () => {
+    const elsewhere = { ...PLACE, key: "slack:D0456" };
+    expect(
+      parseUnsent({
+        unsent: [
+          { ...PLACE, ...KEPT, words: 7 },
+          { ...elsewhere, ...KEPT },
+          { ...PLACE, ...KEPT, key: { key: { key: {} } } },
+        ],
+      }),
+    ).toEqual([{ ...elsewhere, ...KEPT }]);
+  });
 });
 
 describe("the file the unsent words are kept in", () => {
@@ -93,6 +106,25 @@ describe("the file the unsent words are kept in", () => {
     expect(await readFile(join(dir, "skillcdn-console", "unsent.json"), "utf8")).not.toContain(
       "On it",
     );
+  });
+
+  it("keeps what was kept for other places over an entry it cannot read", async () => {
+    const dir = await directory();
+    const store = createUnsentStore(dir);
+    const elsewhere = { ...PLACE, key: "slack:D0456" };
+    await writeFile(
+      join(dir, "unsent.json"),
+      JSON.stringify({
+        unsent: [
+          { ...PLACE, words: 7, keptAt: KEPT.keptAt },
+          { ...elsewhere, ...KEPT },
+        ],
+      }),
+    );
+    expect(await store.load(elsewhere)).toEqual(KEPT);
+    expect(await store.save(PLACE, KEPT)).toBe(true);
+    expect(await store.load(elsewhere)).toEqual(KEPT);
+    expect(await store.load(PLACE)).toEqual(KEPT);
   });
 
   it("keeps nothing past its bound, and takes a file it cannot read for none", async () => {
