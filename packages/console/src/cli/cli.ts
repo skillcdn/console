@@ -1702,6 +1702,14 @@ async function rememberZone(io: CliIo, session: Session, zone: string | undefine
   );
 }
 
+/**
+ * How a task is worked, as `whoami` says it to an agent that begins with nothing: by taking it,
+ * and from what a take prints (ADR-0217). That a take ends a run open on the task is said
+ * with it, since nothing else says so before the take is run.
+ */
+const WORKED_BY_TAKING =
+  "A task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run.";
+
 const whoami: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
   const session = await open(io, values);
@@ -1770,15 +1778,19 @@ const whoami: Command = async (args, io) => {
       [
         `${whoOf(person)} at ${me.workspace.name}, ${session.url}${projectWords}${me.session?.kind === "command" ? "; signed in as the account itself" : ""}`,
         // The sentence of a checkout's agreement sends an agent here first and says that this
-        // answer says how: so it says what is read before the first task, the rules and the
-        // skill, and that one command's flags are read from that command's help, since an agent
-        // that has the skill was reading the whole help beside it. In a directory that names
-        // no project too: an agent account's desk names none, the command's help sends an
-        // agent here for where the skill is, and the workspace has rules whatever the project.
-        // The skill's path stands last, with nothing after it, to be copied as it is.
+        // answer says how: so it says that a task is worked by taking it, and what a take
+        // prints, the task, the board's rules and the commands of a run, with which a run is
+        // worked (ADR-0217). It says that nothing is read before the take: every fresh
+        // context, a new conversation and each subagent, read the rules and the whole skill
+        // first on its word, and a take had printed the rules and the commands already; a
+        // line that only named the skill for the rest had the skill opened whole all the same.
+        // The skill is named for what a take does not make plain, and one command's flags are
+        // read from that command's help. In a directory that names no project too: an agent
+        // account's desk names none, and the command's help sends an agent here for where the
+        // skill is. The skill's path stands last, with nothing after it, to be copied as it is.
         io.skillsDir === undefined
-          ? "Before the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>."
-          : `Before the first task, read console rules and the skill working-the-board; for one command's flags, console help <command>. The skill: ${ownSkillPath(io.skillsDir)}`,
+          ? `${WORKED_BY_TAKING} Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.`
+          : `${WORKED_BY_TAKING} Nothing is read before it: the skill working-the-board is for what a take does not make plain, console help <command> for one command's flags. The skill: ${ownSkillPath(io.skillsDir)}`,
         `This command is ${io.version ?? "of a version it does not know"}${io.install === undefined ? "" : `, ${describeInstall(io.install)}`}; ${consoleWords}.`,
         ...(verdict === "behind"
           ? [`A newer command exists. Update it: ${updateWords(io, me.console?.version)}`]

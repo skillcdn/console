@@ -408,7 +408,7 @@ describe("the command line", () => {
     expect(unbound.out).toContain("; no project named here\n");
     const who = await console_(["whoami"]);
     expect(who.out).toBe(
-      `Alice (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nBefore the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
+      `Alice (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
     );
   });
 
@@ -664,7 +664,7 @@ describe("the command line", () => {
     expect(found.out).toContain(`Reported on run ${runId}`);
     const whoami = await console_(["whoami"], bobToken);
     expect(whoami.out).toBe(
-      `bob (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nBefore the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
+      `bob (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
     );
   });
 

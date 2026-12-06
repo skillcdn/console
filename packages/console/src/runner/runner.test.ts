@@ -3919,10 +3919,11 @@ describe("the runner", () => {
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    // A session's first message says what a header is first and what every account holds to
-    // (ADR-0158, ADR-0160), then this, then what woke the agent.
+    // A session's first message says what a header is first, what every account holds to
+    // (ADR-0158, ADR-0160) and what becomes of a turn's last words (ADR-0217), then this,
+    // then what woke the agent.
     expect(session.sent[0]?.text).toMatch(
-      /^\[console [a-z0-9]{6} · session\]\n[^\n]+\nYour supervisors are your manager, whoever is above them in the reporting line and the administrators[^\n]+\n\n\[console [a-z0-9]{6} · runner\]\nThe runner did not run for 5 hours between \S+Z and \S+Z, in 2 stretches: [^\n]+\n\n\[console [a-z0-9]{6} #1 · tell · Jane · 14:02\]\nBegin\.$/,
+      /^\[console [a-z0-9]{6} · session\]\n[^\n]+\nYour supervisors are your manager, whoever is above them in the reporting line and the administrators[^\n]+\nWhat you say as a turn ends [^\n]+\n\n\[console [a-z0-9]{6} · runner\]\nThe runner did not run for 5 hours between \S+Z and \S+Z, in 2 stretches: [^\n]+\n\n\[console [a-z0-9]{6} #1 · tell · Jane · 14:02\]\nBegin\.$/,
     );
   });
 

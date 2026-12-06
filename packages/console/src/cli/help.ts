@@ -438,7 +438,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: "whoami",
     synopsis: "Who the token acts as, at which console, and in which project this directory works.",
     about:
-      "Who the token acts as, which console the command talks to from here and as which account, and which project this directory works in: its key and its name as the console has it, and what named it, .skillcdn-console.json with the directory that holds it, CONSOLE_PROJECT or --project (ADR-0112). Changes nothing on the board. A directory that names no project is said so, and the command ends well. Then what is read before the first task, console rules and the skill working-the-board with where it is on this machine, and that one command's flags are read with console help <command>; and the versions of the command and the console.",
+      "Who the token acts as, which console the command talks to from here and as which account, and which project this directory works in: its key and its name as the console has it, and what named it, .skillcdn-console.json with the directory that holds it, CONSOLE_PROJECT or --project (ADR-0112). Changes nothing on the board. A directory that names no project is said so, and the command ends well. Then that a task is worked by taking it, what a take prints and that nothing is read before it, the skill working-the-board for what a take does not make plain, with where it is on this machine, and that one command's flags are read with console help <command>; and the versions of the command and the console.",
     refusals: [
       "project.not_found: the console the command talks to has no project of the key this directory names, or does not show it to you; said after who and where, with what named the key and the two things to do: where the project is there and you are not in it, one of its owners lists you (console member add <member> --project <key>); where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>. Every command that works in the directory's project says the same of it",
     ],
@@ -1581,7 +1581,7 @@ export function usage(version?: string, skillsDir?: string): string {
     `console${version === undefined ? "" : ` ${version}`}: your organization's board, worked from the command line. You act as the person whose token you hold.`,
     "Usage: console <command> [arguments] [--json] [--project <key>]",
     "A command in full, with its limits and its refusals: console help <command> [<form>]. What holds for every command: console help everywhere.",
-    `How the board is worked is the skill working-the-board; read it before the first command of a run${skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `:\n${ownSkillPath(skillsDir)}`}`,
+    `A task is worked by taking it: console take <number> prints the task, the board's rules and the commands of a run, and nothing is read before it. What a take does not make plain is in the skill working-the-board${skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `:\n${ownSkillPath(skillsDir)}`}`,
   ];
   for (const group of COMMAND_GROUPS) {
     lines.push("", group.title);

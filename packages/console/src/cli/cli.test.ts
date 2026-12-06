@@ -467,7 +467,7 @@ describe("the console command", () => {
     expect(everywhere.out()).toContain("auth.required: the token is not one the console knows");
     // Where the skill is, when the command knows; else where to ask.
     expect(whole.out()).toContain(
-      "first command of a run (in the skills folder of the package @skillcdn/console, which this build has none of beside it).",
+      "What a take does not make plain is in the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it).",
     );
     const located = harness({
       fetch,
@@ -475,7 +475,7 @@ describe("the console command", () => {
     });
     expect(await runCli([], located.io)).toBe(EXIT.ok);
     expect(located.out()).toContain(
-      "first command of a run:\n/usr/lib/node_modules/@skillcdn/console/skills/working-the-board/SKILL.md",
+      "What a take does not make plain is in the skill working-the-board:\n/usr/lib/node_modules/@skillcdn/console/skills/working-the-board/SKILL.md",
     );
     // A command's page: its forms a line each, with every flag, then what to know, its limits
     // and its refusals. A command on a run says how the run is named, and what it refuses when
@@ -1378,7 +1378,7 @@ describe("the console command", () => {
     );
     // Its desk names no project, and the help sends an agent here for where the skill is.
     expect(who.out()).toContain(
-      "Before the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>.",
+      "A task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.",
     );
     // A login without --self asks for nothing in particular: an agent's token, as it always was.
     const plain = harness({ fetch, store: memoryStore().store, hostname: "laptop" });
@@ -1553,7 +1553,7 @@ describe("the console command", () => {
     });
     expect(await runCli(["whoami"], who.io)).toBe(EXIT.ok);
     expect(who.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nBefore the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
     );
   });
 
@@ -2083,6 +2083,25 @@ describe("the console command", () => {
       "\nFirst, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\nSay how it goes: ",
     );
     expect(calls.map((call) => call.key).filter((key) => key.includes("/skills"))).toEqual([]);
+    // A run is worked from these closing lines (ADR-0217): the job's skill, the report, the
+    // hand-in, the question, the comment and the finish, each with its command. Every take
+    // prints them, a subagent's too, so they are held to a size, seven hundred characters
+    // where the take names no place, which is never raised to fit: what serves one case is
+    // the skill's to say.
+    const closing = h.out().slice(h.out().indexOf("\nFirst, the job's skill: ") + 1);
+    for (const command of [
+      "console skill <path>",
+      "console skills --kinds",
+      'console report "<what you found or did>"',
+      "console hand-in <https url | file path>",
+      'console ask "<question>"',
+      'console comment <number> "<markdown>"',
+      'console finish --summary "<what was done, what is left>"',
+    ]) {
+      expect(closing, command).toContain(command);
+    }
+    expect(closing.trimEnd().split("\n")).toHaveLength(3);
+    expect(closing.trimEnd().length).toBeLessThanOrEqual(700);
     // The discussion comes with the task, whole, each file with the command that reads it.
     expect(h.out()).toContain(
       `comments:\n  bob as Codex on the laptop, ${WHEN}, comment ${COMMENT.id}:`,
@@ -10565,7 +10584,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
     expect(new Headers(calls[0]?.init?.headers).get("user-agent")).toBe(userAgent);
     expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nBefore the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
     );
     expect(h.err()).toBe("");
     // Where the skill working-the-board is, as the machine writes paths, when the command knows.
@@ -10579,16 +10598,15 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     });
     expect(await runCli(["whoami"], located.io)).toBe(EXIT.ok);
     expect(located.out()).toContain(
-      "\nBefore the first task, read console rules and the skill working-the-board; for one command's flags, console help <command>. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
+      "\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board is for what a take does not make plain, console help <command> for one command's flags. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
     );
-    // The line names nothing else to read: an agent that has the skill is not sent to the
-    // whole help, and the line is no longer than the one it replaces.
+    // The line names nothing to read before a task (ADR-0217): no rules, which a take prints,
+    // no skill to read first and no whole help. It is held to a size, the path apart: three
+    // hundred characters, which is never raised to fit.
     const second = located.out().split("\n")[1] ?? "";
     expect(second).not.toMatch(/console help(?! <command>)/);
-    expect(second.length).toBeLessThanOrEqual(
-      "What this organization asks of agents: console rules. How the board is worked: the skill working-the-board, shipped with this command: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md"
-        .length,
-    );
+    expect(second).not.toMatch(/console rules|[Bb]efore the first|read (it|the skill)/);
+    expect(second.slice(0, second.indexOf(" The skill: ")).length).toBeLessThanOrEqual(300);
     const version = harness({ fetch, version: "0.1.18", install: GLOBAL });
     expect(await runCli(["--version"], version.io)).toBe(EXIT.ok);
     expect(version.out()).toBe(
@@ -10755,7 +10773,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     });
     expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
     expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nBefore the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>.\nThis command is 0.1.18; the console does not say its version, so it is older than 0.1.18.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18; the console does not say its version, so it is older than 0.1.18.\n`,
     );
     expect(h.err()).toBe("");
   });
@@ -11040,7 +11058,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
 
   it("asks the console for the project a directory names, and says where its key came from (ADR-0112)", async () => {
     const LINES =
-      "Before the first task, read console rules and the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it); for one command's flags, console help <command>.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
+      "A task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
     const table = { "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } };
     const pair = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" };
     // Named by the directory's file: the directory that holds it is said, since a file of a

@@ -351,10 +351,19 @@ describe("the desk's template", () => {
     const page = await readFile(join(RUNNING_AN_AGENT, SEVERAL_TASKS), "utf8");
     expect(page.startsWith("# Several tasks at once\n")).toBe(true);
     // What a subagent is handed, which the desk's file said before, is said by the page
-    // (ADR-0177): what it is handed and reads itself, whose the run is, and who does not take.
+    // (ADR-0177): what it is handed, whose the run is, and who does not take. It is sent to no
+    // skill before a plain run (ADR-0217): its take shows it the task and the rules, and where
+    // the main conversation keeps the run it is handed the work's words and the files.
     expect(page).toContain(
-      "Hand a subagent the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch: a brief that names the task and does not restate it. It reads the task, the rules and the skill working-the-board itself. It takes the task as you, once, and names its run on every command after (`--run <id>`). A task you hand over you do not take yourself: a second take ends the first run",
+      "- **The subagent takes the task.** Its brief names the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch, and does not restate the task. It takes the task as you, once, and names its run on every command after (`--run <id>`). Its take shows it the task, the board's rules and the commands of a run, so a plain run needs no skill read before it:",
     );
+    expect(page).toContain(
+      "A task you hand over you do not take yourself: a second take ends the first run",
+    );
+    expect(page).toContain(
+      "- **You take, report and finish yourself, and the subagent does a part of the work.** It is handed the work's words, what to make, where and done when, and the files to read; it runs no command of the console, so it needs neither the rules nor a skill of the board.",
+    );
+    expect(page).not.toContain("the skill working-the-board itself");
     // Whether a task handed over frees the session is whether a message reaches it while a turn
     // runs, which a driver declares (`steer`). The page says so of each driver the package
     // ships, in a row of its own: a driver added, or one that learns to take a message in a

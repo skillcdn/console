@@ -12,7 +12,12 @@ A job that came in a message and is no task is handed over with its skill. A sub
 
 ## What a subagent is handed
 
-Hand a subagent the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch: a brief that names the task and does not restate it. It reads the task, the rules and the skill working-the-board itself. It takes the task as you, once, and names its run on every command after (`--run <id>`). A task you hand over you do not take yourself: a second take ends the first run ([ADR-0115](/docs/adr/0115-a-person-has-a-desk-too-written-by-the-command-and-set-up-by-a-skill-of-the-organizations-pack.md), point 7). A desk written before says the same under "Where I work"; this page is where it is said from now on ([ADR-0177](/docs/adr/0177-the-desk-says-the-lead-of-what-one-occasion-needs-and-names-the-page-that-is-read-then.md)).
+A subagent begins with nothing of your conversation, and what it reads first it reads whole. There are two ways to hand work over, and each costs something else ([ADR-0217](/docs/adr/0217-a-run-is-worked-from-what-a-take-prints-and-a-turns-last-words-are-said-to-reach-nobody.md)).
+
+- **The subagent takes the task.** Its brief names the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch, and does not restate the task. It takes the task as you, once, and names its run on every command after (`--run <id>`). Its take shows it the task, the board's rules and the commands of a run, so a plain run needs no skill read before it: working-the-board is there for what a take does not make plain, and a brief that sends a subagent to it has the whole page read once more for each task. A task you hand over you do not take yourself: a second take ends the first run ([ADR-0115](/docs/adr/0115-a-person-has-a-desk-too-written-by-the-command-and-set-up-by-a-skill-of-the-organizations-pack.md), point 7).
+- **You take, report and finish yourself, and the subagent does a part of the work.** It is handed the work's words, what to make, where and done when, and the files to read; it runs no command of the console, so it needs neither the rules nor a skill of the board. The run's words then stay out of its context and the task's reading and its reports are in yours, and what it found reaches the board through you alone.
+
+A desk written before says the same under "Where I work"; this page is where it is said from now on ([ADR-0177](/docs/adr/0177-the-desk-says-the-lead-of-what-one-occasion-needs-and-names-the-page-that-is-read-then.md)).
 
 ## What your driver makes of it
 
