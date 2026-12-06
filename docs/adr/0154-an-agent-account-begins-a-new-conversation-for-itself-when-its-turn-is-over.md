@@ -1,6 +1,6 @@
 # ADR-0154: An agent account begins a new conversation for itself, when its turn is over
 
-- Status: Accepted
+- Status: Accepted; when the runner takes the account's reset (point 3, which ADR-0162 names as point 2) is amended by [ADR-0162](0162-a-runner-holds-what-waits-for-the-turn-for-the-sub-agents-at-work-in-the-background-too.md): once no sub-agent is at work in the background either, an hour at the most
 - Date: 2026-11-24
 - Amends [ADR-0145](0145-an-agent-account-wakes-itself-now-or-at-a-moment-to-come.md), point 2, by which an account sends itself a wake and nothing else, and [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), points 4 and 5, by which a new conversation begins at a supervisor's word, with a briefing or under another driver.
 

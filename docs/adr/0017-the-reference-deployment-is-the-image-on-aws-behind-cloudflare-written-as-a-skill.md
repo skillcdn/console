@@ -1,6 +1,6 @@
 # ADR-0017: The reference deployment is the image on AWS behind Cloudflare, written as a skill, and the code stays cloud-neutral
 
-- Status: Accepted
+- Status: Accepted; what a person does for a GitHub App (the consequences) is amended by [ADR-0171](0171-the-smallest-install-registers-its-github-app-from-a-manifest-with-one-press.md): the skill's script registers it from a manifest, with one press
 - Date: 2026-10-11
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-0144: A runner takes its `runner.json` as it changes, and says how its wake sources stand
 
-- Status: Accepted
+- Status: Accepted; when a changed file is taken (point 2) is amended by [ADR-0162](0162-a-runner-holds-what-waits-for-the-turn-for-the-sub-agents-at-work-in-the-background-too.md): once no sub-agent is at work in the background either, an hour at the most
 - Date: 2026-11-20
 - Amends [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md) in when a desk's `runner.json` is read and in what a heartbeat says.
 
