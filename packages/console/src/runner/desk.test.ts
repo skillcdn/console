@@ -163,8 +163,11 @@ describe("the desk's template", () => {
     // The rest is a page a session reads when it needs it, named in one sentence: every session
     // reads this file, and few of them have several tasks at hand (ADR-0146).
     expect(instructions).toContain(
-      `Before the first I hand over, I read \`${SEVERAL_TASKS}\` of the skill running-an-agent, beside working-the-board: what a subagent is handed and which of us takes the task, how several tasks go under my product, with subagents or without, and tips for my allowance.\n`,
+      `Before the first I hand over, I read \`${SEVERAL_TASKS}\` of the skill running-an-agent: what a subagent is handed and which of us takes the task, how several tasks go under my product, with subagents or without, and tips for my allowance.\n`,
     );
+    // The page stands alone there: named beside the board's skill, it had that skill opened whole at
+    // the first hand-over (ADR-0217).
+    expect(instructions).not.toContain("beside working-the-board");
     // That a wake names its project is the wake's own to say, with the command that reads the
     // task: the file says what a command run in the desk names, and no more (ADR-0177).
     expect(instructions).toContain(
