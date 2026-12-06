@@ -1544,7 +1544,9 @@ export type RestAgentSecretInput = z.infer<typeof restAgentSecretInputSchema>;
 /**
  * What `PUT .../secrets/<name>/host` is sent (ADR-0208): the host the secret belongs to from
  * now on, as a browser says a page's host (`github.com`, `localhost:8080`), or `null` for none,
- * so that its next use says it.
+ * so that its next use says it. `first` is a first use's: the host is taken only where the
+ * secret has none yet, so that of two first uses at once one alone takes it, and the answer
+ * says where it belongs either way.
  */
 export const restAgentSecretHostInputSchema = z.object({
   host: z.nullable(
@@ -1553,6 +1555,7 @@ export const restAgentSecretHostInputSchema = z.object({
       z.refine((value) => isSecretHost(value)),
     ),
   ),
+  first: z.optional(z.boolean()),
 });
 export type RestAgentSecretHostInput = z.infer<typeof restAgentSecretHostInputSchema>;
 

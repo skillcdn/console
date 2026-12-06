@@ -592,4 +592,51 @@ describe("an agent account's secret store (ADR-0087)", () => {
     await send(bearer(command), "PUT", own("site.password"), { value: "a-third-value" });
     expect((await readBack()).host).toBeNull();
   });
+
+  it("takes the host of a first use only where a secret has none yet, and answers where it belongs either way (ADR-0208)", async () => {
+    const host = (name: string) => `${own(name)}/host`;
+    const belongs = async (said: Response) => {
+      expect(said.status).toBe(200);
+      return restAgentSecretSchema.parse(await said.json()).host;
+    };
+    await send(bearer(command), "PUT", own("raced.password"), { value: "a-raced-value" });
+    // Two sessions use it for the first time at once, at two hosts: one host is taken, and
+    // both are answered with it, so that the other types nothing.
+    const [one, two] = await Promise.all(
+      ["one.example", "two.example"].map(async (at) =>
+        belongs(
+          await send(bearer(command), "PUT", host("raced.password"), { host: at, first: true }),
+        ),
+      ),
+    );
+    expect(one).toBe(two);
+    expect(["one.example", "two.example"]).toContain(one);
+    // A first use after it changes nothing; the account's own word, which is none, does.
+    expect(
+      await belongs(
+        await send(bearer(command), "PUT", host("raced.password"), {
+          host: "three.example",
+          first: true,
+        }),
+      ),
+    ).toBe(one);
+    expect(
+      await belongs(
+        await send(bearer(command), "PUT", host("raced.password"), { host: "three.example" }),
+      ),
+    ).toBe("three.example");
+    // Of a secret that is not there, a first use finds nothing either; one that is no yes or
+    // no is refused.
+    const missing = await send(bearer(command), "PUT", host("no.such"), {
+      host: "a.example",
+      first: true,
+    });
+    expect(missing.status).toBe(404);
+    expect(await errorOf(missing)).toBe("secret.not_found");
+    const odd = await send(bearer(command), "PUT", host("raced.password"), {
+      host: "a.example",
+      first: "yes",
+    });
+    expect(odd.status).toBe(400);
+  });
 });

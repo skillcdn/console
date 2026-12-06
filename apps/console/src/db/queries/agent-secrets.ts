@@ -1,5 +1,5 @@
 import type { SecretAccess } from "@skillcdn/console/api";
-import { and, asc, count, desc, eq, lt } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, lt } from "drizzle-orm";
 import type { Secrets } from "../../auth/secrets.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -299,23 +299,38 @@ export async function readSecret(
 
 /**
  * Says the host a secret belongs to (ADR-0208), or none with `null`: the account's own word, by
- * its browser's first use of the secret or by its command. The value is not opened and nothing
- * is noted on the record, which is of values set, read and removed; `secret.not_found` for one
- * that is not there.
+ * its browser's first use of the secret or by its command. A first use (`first`) takes the host
+ * only where the secret has none yet, in the one statement, so that of two at once one alone
+ * takes it; the secret is answered as it is either way. The value is not opened and nothing is
+ * noted on the record, which is of values set, read and removed; `secret.not_found` for one that
+ * is not there.
  */
 export async function bindSecret(
   database: Database,
-  input: { readonly accountId: string; readonly name: string; readonly host: string | null },
+  input: {
+    readonly accountId: string;
+    readonly name: string;
+    readonly host: string | null;
+    readonly first?: boolean | undefined;
+  },
 ): Promise<SecretRecord> {
-  const [row] = await drizzleOf(database)
+  const db = drizzleOf(database);
+  const named = and(eq(agentSecrets.personId, input.accountId), eq(agentSecrets.name, input.name));
+  const [row] = await db
     .update(agentSecrets)
     .set({ host: input.host })
-    .where(and(eq(agentSecrets.personId, input.accountId), eq(agentSecrets.name, input.name)))
+    .where(input.first === true ? and(named, isNull(agentSecrets.host)) : named)
     .returning(columns);
-  if (row === undefined) {
+  if (row !== undefined) {
+    return toRecord(row);
+  }
+  // A first use that found a host said before it: the secret as it is, which says where.
+  const [kept] =
+    input.first === true ? await db.select(columns).from(agentSecrets).where(named).limit(1) : [];
+  if (kept === undefined) {
     throw new SecretError("secret.not_found");
   }
-  return toRecord(row);
+  return toRecord(kept);
 }
 
 /** Removes a secret, and notes it on the account's record; `secret.not_found` for one that is not there. */

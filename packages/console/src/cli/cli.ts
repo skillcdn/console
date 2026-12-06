@@ -5899,7 +5899,7 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
       }),
     bind: async (name, at) => {
       try {
-        await (await client()).bindSecret(name, { host: at });
+        return (await (await client()).bindSecret(name, { host: at, first: true })).host ?? null;
       } catch (error) {
         // A console of before has no such route, and answers that nothing is there.
         throw error instanceof ApiError && error.status === 404 && error.code !== "secret.not_found"

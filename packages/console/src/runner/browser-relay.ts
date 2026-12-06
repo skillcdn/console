@@ -33,7 +33,11 @@ export interface RelayStore {
   /** What the account keeps under a name, without its value; nothing where it keeps none. */
   look(name: string): Promise<{ readonly host: string | null | undefined } | undefined>;
   keep(name: string, value: string): Promise<void>;
-  bind(name: string, host: string): Promise<void>;
+  /**
+   * Says a first use's host, which is taken only where the secret has none yet; answers the
+   * host it belongs to afterwards, which is another where another session's first use came first.
+   */
+  bind(name: string, host: string): Promise<string | null>;
 }
 
 /** Why a tool of the relay's did nothing, in a sentence for the agent. It never holds a value. */
@@ -222,6 +226,8 @@ export const RELAY_WORDS = {
     `Nothing was typed: the secret ${name} belongs to ${belongs}, and this field is in a page of ${here}. A page that asks for it at another host is not its service's. Only where the service itself moved its sign-in there, say so yourself, console secret ${name} --host ${here}, and fill again.`,
   keptElsewhere: (name: string, belongs: string, here: string): string =>
     `Nothing was kept: you keep a secret ${name} that belongs to ${belongs}, and this page is ${here}. Keep this value under another name; only where the service itself moved there, say so yourself first, console secret ${name} --host ${here}.`,
+  keptMeanwhile: (name: string, belongs: string, here: string): string =>
+    `The value from ${here} was kept as ${name}, and meanwhile another session of yours used ${name} first at ${belongs}, where it belongs now and is typed. Where the value is ${here}'s, say so yourself: console secret ${name} --host ${here}.`,
   olderConsole:
     "This console keeps no host with a secret yet: it is older than this command, and a secret goes through the browser's tools once the console is updated. Say so to your manager; nothing was done.",
   tooShort: (name: string): string =>
@@ -535,8 +541,14 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     }
     const first = secret.host === null;
     if (first) {
-      // Said before it is typed: a secret that could not be held to its host is typed nowhere.
-      await store.bind(name, here);
+      // Said before it is typed: a secret that could not be held to its host is typed nowhere,
+      // and one another session used first meanwhile belongs where that one said.
+      const belongs = await store.bind(name, here);
+      if (belongs !== here) {
+        throw new RelayRefusal(
+          belongs === null ? RELAY_WORDS.olderConsole : RELAY_WORDS.elsewhere(name, belongs, here),
+        );
+      }
     }
     const taken = await tool("fill", { uid, value: typed });
     if (taken.failed) {
@@ -616,9 +628,28 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       throw new RelayRefusal(RELAY_WORDS.tooShort(name));
     }
     scrub.add(value, name);
+    // A secret kept with no host yet is said to be this one's before its value is put; a new
+    // one, once it is there.
+    if (kept !== undefined && kept.host === null) {
+      const belongs = await store.bind(name, here);
+      if (belongs !== here) {
+        throw new RelayRefusal(
+          belongs === null
+            ? RELAY_WORDS.olderConsole
+            : RELAY_WORDS.keptElsewhere(name, belongs, here),
+        );
+      }
+    }
     await store.keep(name, value);
-    if (kept === undefined || kept.host === null) {
-      await store.bind(name, here);
+    if (kept === undefined) {
+      const belongs = await store.bind(name, here);
+      if (belongs !== here) {
+        throw new RelayRefusal(
+          belongs === null
+            ? RELAY_WORDS.olderConsole
+            : RELAY_WORDS.keptMeanwhile(name, belongs, here),
+        );
+      }
     }
     return RELAY_DONE.kept(name, value.length, here, kept !== undefined);
   };

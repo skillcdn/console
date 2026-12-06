@@ -612,7 +612,8 @@ export function registerAgentSecretsRest(
   });
 
   // The host a secret belongs to (ADR-0208), said by the account itself: by its browser's
-  // first use of the secret, or by its command where the service moved. `null` for none.
+  // first use of the secret, taken only where it has none yet, or by its command where the
+  // service moved. `null` for none.
   app.put(`${OWN}/:name/host`, tooLarge, async (c) => {
     const found = await owning(c, true);
     if (found instanceof Response) {
@@ -632,7 +633,7 @@ export function registerAgentSecretsRest(
     if (!parsed.success) {
       return invalid(
         c,
-        "host: a host as a browser says a page's, its name with the port where the address names one (github.com, localhost:8080), or null.",
+        "host: a host as a browser says a page's, its name with the port where the address names one (github.com, localhost:8080), or null; first: true or false.",
       );
     }
     try {
@@ -640,6 +641,7 @@ export function registerAgentSecretsRest(
         accountId: found.caller.person.id,
         name,
         host: parsed.data.host,
+        first: parsed.data.first,
       });
       // The name, as for every other act on the store: what the account sent stays out of the log.
       logger.info(

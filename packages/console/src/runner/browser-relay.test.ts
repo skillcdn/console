@@ -131,6 +131,8 @@ function stage(
     readonly late?: { readonly after: number; readonly ms: number };
     readonly callMs?: number;
     readonly olderConsole?: boolean;
+    /** The host another session's first use said, the moment before this one's. */
+    readonly racedTo?: string;
     /** Whether the program goes on when its input closed, until it is ended. */
     readonly stays?: boolean;
     readonly endMs?: number;
@@ -339,9 +341,12 @@ function stage(
     async bind(name, host) {
       storeCalls.push(`bind ${name} ${host}`);
       const kept = store.get(name);
-      if (kept !== undefined) {
-        kept.host = host;
+      if (kept === undefined) {
+        throw new RelayRefusal(`You keep no secret named ${name}.`);
       }
+      // A first use's host is taken only where the secret has none yet.
+      kept.host ??= options.racedTo ?? host;
+      return kept.host;
     },
   };
   let nonces = 0;
@@ -514,6 +519,37 @@ describe("the relay before an agent's browser", () => {
     expect(made.store.get("site.password")?.host).toBe("accounts.example.com");
     await made.end();
     expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("types nothing, and keeps nothing over a secret, where another session used it first at another host the moment before", async () => {
+    const made = stage({ racedTo: "elsewhere.example" });
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.elements.set("4_2", { page: { host: "accounts.example.com" }, words: VALUE });
+    made.store.set("site.password", { value: PLAIN, host: null });
+    const refused = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(refused).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.elsewhere("site.password", "elsewhere.example", "accounts.example.com"),
+    });
+    expect(made.elements.get("1_4")?.value).toBe("");
+    expect(handed(made, PLAIN)).toBe(false);
+    // A secret kept with no host yet is said to be this page's before its value is put.
+    const before = ["kept", "before", "value"].join("-");
+    made.store.set("site.token", { value: before, host: null });
+    const notKept = await made.call("keep_secret", { uid: "4_2", name: "site.token" });
+    expect(notKept.text).toBe(
+      RELAY_WORDS.keptElsewhere("site.token", "elsewhere.example", "accounts.example.com"),
+    );
+    expect(made.store.get("site.token")?.value).toBe(before);
+    // A new one is there before it can be said to be anybody's: what was kept is said.
+    const fresh = await made.call("keep_secret", { uid: "4_2", name: "new.token" });
+    expect(fresh).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.keptMeanwhile("new.token", "elsewhere.example", "accounts.example.com"),
+    });
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+    expect(leaked(made, VALUE)).toEqual([]);
   });
 
   it("is not told a host by a page made to be taken for another: such a page has no word to answer with", async () => {

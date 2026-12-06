@@ -8347,7 +8347,8 @@ describe("the runner on the command line (ADR-0085)", () => {
       "GET /api/v1/agents/me/secrets/site.password",
       "PUT /api/v1/agents/me/secrets/site.password/host",
     ]);
-    expect(calls.at(-1)?.body).toEqual({ host: "accounts.example.com" });
+    // Said as a first use, which the console takes only where no other was said before it.
+    expect(calls.at(-1)?.body).toEqual({ host: "accounts.example.com", first: true });
     expect(done.answer(4)?.content?.[0]?.text).toBe(
       'uid=1_2 textbox "Token" value="[secret site.password]"',
     );
