@@ -31,6 +31,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const newer: unknown = "newer" in json ? json.newer : undefined;
   const version: unknown = "version" in json ? json.version : undefined;
   const listened: unknown = "listened" in json ? json.listened : undefined;
+  const product: unknown = "product" in json ? json.product : undefined;
   if (typeof delivered !== "number" || !Number.isSafeInteger(delivered) || delivered < 0) {
     return undefined;
   }
@@ -99,6 +100,28 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
           listened: listened
             .filter((at): at is number => momentOf(at) !== undefined)
             .slice(-MAX_LISTENED_WAKES_PER_HOUR),
+        }
+      : {}),
+    // The product as a runner kept it current (ADR-0206): the version it last started as, a
+    // line of printable ASCII as a product says one, when the agent was last told, and the
+    // version of the command that told it, each left out where it reads as none.
+    ...(typeof product === "object" && product !== null && !Array.isArray(product)
+      ? {
+          product: {
+            ...("started" in product &&
+            typeof product.started === "string" &&
+            /^[!-~][ -~]{0,39}$/.test(product.started)
+              ? { started: product.started }
+              : {}),
+            ...("said" in product && momentOf(product.said) !== undefined
+              ? { said: momentOf(product.said) }
+              : {}),
+            ...("under" in product &&
+            typeof product.under === "string" &&
+            parseVersion(product.under) !== undefined
+              ? { under: product.under }
+              : {}),
+          },
         }
       : {}),
   };

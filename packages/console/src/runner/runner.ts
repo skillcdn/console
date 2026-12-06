@@ -158,6 +158,11 @@ const TIMER_EARLY_MS = 20;
  * runner tries after the cool-down instead.
  */
 const MAX_LIMIT_MS = 32 * 24 * 3_600_000;
+/**
+ * How often an agent is told to keep its product current (ADR-0206), beside the telling after
+ * every update of the command: a week, which is how far behind a product is let fall.
+ */
+export const PRODUCT_EVERY_MS = 7 * 24 * 3_600_000;
 /** How many messages a turn took are remembered, for a turn that ends on the usage limit: the oldest is let go past it. */
 const MAX_TAKEN = 200;
 /** The kinds of file a console keeps as a picture: what a product is handed as one. */
@@ -265,6 +270,18 @@ export interface RunnerState {
    * is heard whole leaves room for what is said to the agent across a restart too.
    */
   readonly listened?: readonly number[] | undefined;
+  /**
+   * The agent's product as the runner keeps it current (ADR-0206): the version it last started
+   * as, when the agent was last told to keep it current, and the version of the command the
+   * runner that told it ran as. A file of before names none: the agent is told at once.
+   */
+  readonly product?:
+    | {
+        readonly started?: string | undefined;
+        readonly said?: number | undefined;
+        readonly under?: string | undefined;
+      }
+    | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -399,6 +416,7 @@ export interface RunnerOptions {
     resetMarginMs: number;
     subagentsMs: number;
     reportMs: number;
+    productEveryMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number; listenedWakesPerHour: number }>;
@@ -482,6 +500,8 @@ interface OpenSession {
     readonly signals: readonly RestSignal[];
     /** Whether it carried what an update asks of the account (ADR-0187): told once the product took it. */
     readonly asks?: boolean;
+    /** Whether it told the agent to keep its product current (ADR-0206): the product is looked at once its turn is over. */
+    readonly keeps?: boolean;
     /** Whether it carried word that a usage limit stopped the agent (ADR-0150): the turn after the product took it is the try's own. */
     readonly returns?: boolean;
   }[];
@@ -537,6 +557,12 @@ interface OpenSession {
   readonly unknown: string[];
   /** Whether its record says that the product's version may be why something went wrong. */
   versionSaid: boolean;
+  /** Whether its product said that it runs: one that did started (ADR-0206). */
+  ran: boolean;
+  /** Whether its record says that the product's version changed since it last started. */
+  changeSaid: boolean;
+  /** Whether the agent was told in it to keep its product current, and the turn that carried the word is not over. */
+  keeps: boolean;
   /** The files written for it, to remove at its end. */
   readonly written: string[];
   /** Resolves when the product's output has been read to its end. */
@@ -652,6 +678,7 @@ export function createRunner(options: RunnerOptions): Runner {
     resetMarginMs: RESET_MARGIN_MS,
     subagentsMs: SUBAGENTS_MS,
     reportMs: REPORT_MS,
+    productEveryMs: PRODUCT_EVERY_MS,
     ...options.timing,
   };
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
@@ -815,6 +842,14 @@ export function createRunner(options: RunnerOptions): Runner {
   let tooOldSaid = false;
   /** The version of the console the agent was told a newer command exists for (ADR-0182). */
   let toldNewer: string | undefined;
+  /**
+   * The product as the runner keeps it current (ADR-0206): the version it last started as,
+   * whichever runner saw it, when the agent was last told to keep it current, and the version
+   * of the command the runner that told it ran as.
+   */
+  let startedAs: string | undefined;
+  let productSaid: number | undefined;
+  let productUnder: string | undefined;
   /** The version the state is kept as (ADR-0187): up to it the agent was told what an update asks of an account. */
   let ranAs: string | undefined;
   /**
@@ -1052,6 +1087,15 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(toldNewer === undefined ? {} : { newer: toldNewer }),
         ...(ranAs === undefined ? {} : { version: ranAs }),
         ...(listened.length === 0 ? {} : { listened: [...listened] }),
+        ...(startedAs === undefined && productSaid === undefined
+          ? {}
+          : {
+              product: {
+                ...(startedAs === undefined ? {} : { started: startedAs }),
+                ...(productSaid === undefined ? {} : { said: productSaid }),
+                ...(productUnder === undefined ? {} : { under: productUnder }),
+              },
+            }),
       });
     } catch {
       log("the runner's state could not be written; it goes on from the console's record");
@@ -1075,6 +1119,25 @@ export function createRunner(options: RunnerOptions): Runner {
       }
     }
     return at;
+  };
+
+  /**
+   * The product started, and says what it runs as. The version it started as is noted
+   * (ADR-0206), for a runner started after too: it is what a product that does not start is
+   * held against. Whether there is something new to keep.
+   */
+  const startsAs = (
+    target: OpenSession,
+    event: Extract<DriverEvent, { type: "running" }>,
+  ): boolean => {
+    productVersion = event.version ?? productVersion;
+    target.ran = true;
+    const runs = lineOf(productVersion ?? probe.version ?? null);
+    if (runs === null || runs === startedAs) {
+      return false;
+    }
+    startedAs = runs;
+    return true;
   };
 
   /**
@@ -1620,6 +1683,9 @@ export function createRunner(options: RunnerOptions): Runner {
       running: { model: settings.model, effort: settings.effort },
       unknown: [],
       versionSaid: false,
+      ran: false,
+      changeSaid: false,
+      keeps: false,
       written: handed.written,
       pumped: Promise.resolve(),
     };
@@ -1780,9 +1846,41 @@ export function createRunner(options: RunnerOptions): Runner {
     (session === undefined || (!session.turn && !goesOn(session)));
 
   /**
+   * Whether the agent is to be told to keep its product current (ADR-0206): it was never told,
+   * the command was updated since it was, or a week went by.
+   */
+  const productDue = (): boolean =>
+    productSaid === undefined ||
+    (parseVersion(options.version) !== undefined && productUnder !== options.version) ||
+    options.now() - productSaid >= timing.productEveryMs;
+
+  /**
+   * What the agent is told to keep its product current (ADR-0206): the product by its name and
+   * the version the runner last saw it start as, whichever runner that was. The agent updates
+   * its own product, by the way it was installed, which the runner does not know; the runner
+   * says when, and sees the new version once the turn is over. `alone` says that the word is
+   * all the message holds.
+   */
+  const productWords = (alone: boolean): string => {
+    const name = lineOf(driver.product.name) ?? "your product";
+    const started = lineOf(startedAs ?? null);
+    const read = lineOf(productVersion ?? probe.version ?? null);
+    const seen =
+      started !== null
+        ? `this runner last saw ${name} start as ${started}`
+        : read !== null
+          ? `${name} said it is ${read} when this runner started`
+          : `this runner does not know which version of ${name} runs here`;
+    return `Keep your product current: ${seen}${alone ? ", and you were woken for this alone" : ""}. Look whether a newer version of it is out, by the way it was installed on this machine, and update it ${alone ? "where one is" : "once what you are at allows"}. The runner sees the new version once ${alone ? "this turn" : "a turn"} is over, ends this session and begins the next one with it, in the same conversation. Where it is the newest already there is nothing to do, and where you cannot update it, say so to whom you report to. Your runner says this after every update of the console command and once a week.`;
+  };
+
+  /** Whether the runner has a word of its own that an agent at rest is woken for (ADR-0204, ADR-0206). */
+  const wakes = (): boolean => newerCommand() !== undefined || productDue();
+
+  /**
    * Hands the product what is pending, as one message; begins a session where none is open.
    * With `woken`, it hands an agent at rest a word of the runner's own with nothing pending
-   * (ADR-0204), which begins a turn as any message does.
+   * (ADR-0204, ADR-0206), which begins a turn as any message does.
    */
   const deliver = async (priority: "now" | "next", woken = false): Promise<void> => {
     deliverAt = undefined;
@@ -1800,7 +1898,7 @@ export function createRunner(options: RunnerOptions): Runner {
       scheduleDeliver(rereadBy);
       return;
     }
-    if (pending.length === 0 && !back && !(woken && newerCommand() !== undefined)) {
+    if (pending.length === 0 && !back && !(woken && wakes())) {
       return;
     }
     // An agent that could not go on is tried at once for a supervisor, and after the cool-down
@@ -1944,11 +2042,16 @@ export function createRunner(options: RunnerOptions): Runner {
     // agent was woken for a word of the runner's own (ADR-0204). It is told so where that word
     // is all the message holds, and the record says why a turn began with nothing sent.
     const unsent = batch.length === 0 && returned === undefined;
-    const newer = newerCommand(unsent && asks === undefined);
-    if (unsent && newer === undefined) {
+    // To keep its product current (ADR-0206), until a message that said so is handed over.
+    const keeps = productDue() && !target.handed.some((message) => message.keeps === true);
+    if (unsent && !keeps && newerCommand() === undefined) {
       // What the agent was to be woken for holds no more: nothing is left to say.
       return;
     }
+    const newer = newerCommand(unsent && asks === undefined && !keeps);
+    const product = keeps
+      ? productWords(unsent && asks === undefined && newer === undefined)
+      : undefined;
     const text = [
       intro,
       returned === undefined
@@ -1966,6 +2069,7 @@ export function createRunner(options: RunnerOptions): Runner {
       told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment }),
       asks === undefined ? undefined : runnerSays(target.mark, asks.words),
       newer === undefined ? undefined : runnerSays(target.mark, newer.words),
+      product === undefined ? undefined : runnerSays(target.mark, product),
       composed.text,
     ]
       .filter((part) => part !== undefined)
@@ -1995,6 +2099,26 @@ export function createRunner(options: RunnerOptions): Runner {
           "status",
           `The runner woke the agent to say that a newer command exists: the console runs ${newer.version}, and the runner runs from ${options.version}.`,
           { woken: "newer", console: newer.version },
+        );
+      }
+      await persist();
+    }
+    if (product !== undefined) {
+      // Told, whichever runner is started after: once for this version of the command, and
+      // again in a week. The product is looked at once the turn that carries the word is over.
+      productSaid = options.now();
+      productUnder = options.version;
+      target.keeps = true;
+      const started = lineOf(startedAs ?? null);
+      log(
+        `the agent was ${unsent ? "woken" : "told"} to keep its product current${started === null ? "" : `: ${lineOf(driver.product.name) ?? "the product"} last started as ${started}`}`,
+      );
+      if (unsent) {
+        record(
+          target,
+          "status",
+          `The runner woke the agent to keep its product current${started === null ? "" : `: ${lineOf(driver.product.name) ?? "the product"} last started as ${started}`}.`,
+          { woken: "product", started },
         );
       }
       await persist();
@@ -2057,6 +2181,7 @@ export function createRunner(options: RunnerOptions): Runner {
       write,
       signals: batch,
       ...(asks === undefined ? {} : { asks: true }),
+      ...(product === undefined ? {} : { keeps: true }),
       ...(returned === undefined ? {} : { returns: true }),
     });
     target.turn = true;
@@ -2163,7 +2288,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * one: a message it said it took then is taken, and not sent again, and the conversation it
    * named is the one to go on with, where that message is. That it began that conversation
    * anew, or put it in fewer words, moves the moment the conversation began as it does in a
-   * session that goes on (ADR-0166): the next session goes on with what was said here.
+   * session that goes on (ADR-0166): the next session goes on with what was said here. The
+   * version it said it started as is noted as in one that goes on too (ADR-0206).
    */
   const hearLast = async (target: OpenSession): Promise<void> => {
     let named = false;
@@ -2172,7 +2298,9 @@ export function createRunner(options: RunnerOptions): Runner {
         continue;
       }
       const { event } = message;
-      if (event.type === "conversation") {
+      if (event.type === "running") {
+        named = startsAs(target, event) || named;
+      } else if (event.type === "conversation") {
         converses(target, event);
         named = true;
       } else if (event.type === "compacted") {
@@ -2726,6 +2854,64 @@ export function createRunner(options: RunnerOptions): Runner {
     log(`the product's version may be why the agent could not go on: ${version}`);
   };
 
+  /**
+   * The product did not start (ADR-0206): where the product on the machine is another version
+   * than the one it last started as, the record names the change, from which version to which,
+   * once in a session, so that whoever reads why the agent stands still can go back to the
+   * version that ran. Nothing where this session's product did start, where no version was
+   * ever noted, or where the product says none now.
+   */
+  const changeMayBeWhy = async (target: OpenSession): Promise<void> => {
+    const started = lineOf(startedAs ?? null);
+    if (target.ran || target.changeSaid || started === null) {
+      return;
+    }
+    const now = lineOf((await driver.probe().catch(() => undefined))?.version ?? null);
+    if (now === null || now === started) {
+      return;
+    }
+    target.changeSaid = true;
+    const name = lineOf(driver.product.name) ?? "The product";
+    record(
+      target,
+      "status",
+      `The product did not start, and its version changed since it last did: ${name} last started as ${started} and is ${now} now. Going back to ${started} is a way to have the agent at work again.`,
+      { product: "changed", from: started, to: now },
+    );
+    log(
+      `the product did not start, and its version changed since it last did: from ${started} to ${now}`,
+    );
+  };
+
+  /**
+   * Looks at the product on the machine once the turn in which the agent was told to keep it
+   * current is over (ADR-0206): where it is another version than the session runs as, the
+   * session ends once nothing goes on in it, and the next one starts the new product, in the
+   * same conversation.
+   */
+  const seeProduct = async (target: OpenSession): Promise<void> => {
+    const was = lineOf(productVersion ?? probe.version ?? null);
+    const read = await driver.probe().catch(() => undefined);
+    const now = lineOf(read?.version ?? null);
+    if (read === undefined || was === null || now === null || now === was) {
+      return;
+    }
+    // What the product offers is the new version's to say, and what the console is told of it.
+    probe = read;
+    productVersion = null;
+    renew = true;
+    const name = lineOf(driver.product.name) ?? "The product";
+    record(
+      target,
+      "status",
+      `The product was updated, from ${name} ${was} to ${now}: this session ends once nothing goes on in it, and the next one starts with the new version, in the same conversation.`,
+      { product: "updated", from: was, to: now },
+    );
+    log(
+      `the product on the machine is ${now} now, and the session runs ${was}: it ends once nothing goes on in it, and the next one starts with the new version`,
+    );
+  };
+
   const onDriver = async (target: OpenSession, event: DriverEvent, unread = 0): Promise<void> => {
     if (target !== session) {
       return;
@@ -2737,7 +2923,9 @@ export function createRunner(options: RunnerOptions): Runner {
           model: event.model ?? target.running.model,
           effort: event.effort ?? target.running.effort,
         };
-        productVersion = event.version ?? productVersion;
+        if (startsAs(target, event)) {
+          await persist();
+        }
         push({ t: "heartbeat" });
         return;
       }
@@ -2787,6 +2975,10 @@ export function createRunner(options: RunnerOptions): Runner {
         if (waits !== undefined || stands.state !== "running") {
           waits = undefined;
           setState("running", "completed");
+        }
+        if (target.keeps) {
+          target.keeps = false;
+          await seeProduct(target);
         }
         if (renew && !busy(target, FOR_CHOICE)) {
           await end("restarted");
@@ -2868,6 +3060,7 @@ export function createRunner(options: RunnerOptions): Runner {
         // The product failed, and no sign-in or model's refusal is why: its version may be.
         if (event.reason === "crashed" || event.reason === "start") {
           versionMayBeWhy(target);
+          await changeMayBeWhy(target);
         }
         if (pending.length > 0) {
           scheduleDeliver(waits.until);
@@ -2897,6 +3090,7 @@ export function createRunner(options: RunnerOptions): Runner {
           !["usage_limit", "sign_in", "model_refused"].includes(stands.reason)
         ) {
           versionMayBeWhy(target);
+          await changeMayBeWhy(target);
         }
         await end(event.how, true);
         // A product that ended before it answered the word that it is back, or refused it, was
@@ -3771,6 +3965,11 @@ export function createRunner(options: RunnerOptions): Runner {
         unknownSaid.add(what);
       }
       toldNewer = kept?.newer;
+      // The product (ADR-0206): what a runner before this one noted and said. An account with
+      // no state was set up now, its product with it, and is told in a week.
+      startedAs = kept?.product?.started;
+      productSaid = kept === undefined ? options.now() : kept.product?.said;
+      productUnder = kept === undefined ? options.version : kept.product?.under;
       // What a runner before this one counted of the wakes raised by listening alone
       // (ADR-0201): those of the hour past count on, no more of them than the hour takes.
       listenedAt = [...(kept?.listened ?? [])]
@@ -3976,9 +4175,11 @@ export function createRunner(options: RunnerOptions): Runner {
               await lookForUpdate();
               await lookForChange();
               // An agent at rest is woken for a newer command, once for a version of the
-              // console (ADR-0204): looked at here, after the package on the machine was, so
-              // that nothing is said of a version the runner is about to end for.
-              if (rests() && newerCommand() !== undefined) {
+              // console (ADR-0204), and to keep its product current, after an update of the
+              // command and once a week (ADR-0206): looked at here, after the package on the
+              // machine was, so that nothing is said of a version the runner is about to end
+              // for.
+              if (rests() && wakes()) {
                 await deliver("next", true);
               }
               // Said every thirty seconds, and at once when how the agent stands changed.

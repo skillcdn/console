@@ -135,8 +135,8 @@ function fakeDriver(
     resume?: boolean;
     /** Whether a message the product took stands in its conversation whatever became of the turn; one of which it does where nothing is said. */
     holdsTaken?: boolean;
-    /** The version the product says it is when asked; the one the driver was tried with where nothing is said. */
-    version?: string;
+    /** The version the product says it is when asked, each time it is; the one the driver was tried with where nothing is said. */
+    version?: string | (() => string);
   } = {},
 ) {
   const sessions: ReturnType<typeof fakeSession>[] = [];
@@ -152,7 +152,7 @@ function fakeDriver(
     },
     permissions: { modes: ["auto", "dontAsk"], unattended: "auto", least: "dontAsk" },
     probe: async () => ({
-      version: over.version ?? "2.1.0",
+      version: (typeof over.version === "function" ? over.version() : over.version) ?? "2.1.0",
       models: over.offers?.models ?? ["opus", "sonnet"],
       efforts: over.offers?.efforts ?? ["low", "high"],
     }),
@@ -501,6 +501,8 @@ function setup(
     /** How long the runner waits for sub-agents in the background, and for the turn that hands in a report; its own durations where left out. */
     subagentsMs?: number;
     reportMs?: number;
+    /** How long after the agent was told to keep its product current it is told again; a week where left out. */
+    productEveryMs?: number;
   } = {},
 ) {
   const console = fakeConsole();
@@ -558,7 +560,15 @@ function setup(
       },
     },
     state: {
-      load: async () => over.state,
+      // A state as a runner of this version wrote it, where a test's own says nothing of the
+      // product: the agent was told to keep it current a moment ago (ADR-0206).
+      load: async () =>
+        over.state === undefined
+          ? undefined
+          : {
+              product: { said: (over.now ?? Date.now)(), under: over.version ?? "0.5.0" },
+              ...over.state,
+            },
       save: async (state) => {
         saved.push(state);
       },
@@ -584,6 +594,7 @@ function setup(
       resetMarginMs: 30,
       ...(over.subagentsMs === undefined ? {} : { subagentsMs: over.subagentsMs }),
       ...(over.reportMs === undefined ? {} : { reportMs: over.reportMs }),
+      ...(over.productEveryMs === undefined ? {} : { productEveryMs: over.productEveryMs }),
     },
   });
   const done = runner.run();
@@ -731,6 +742,8 @@ describe("the runner", () => {
       conversation: "c-1",
       driver: "claude",
       began: expect.any(Number),
+      // The version the product started as, and since when the agent is owed no word of it (ADR-0206).
+      product: { started: "2.1.0", said: expect.any(Number), under: "0.5.0" },
     });
     await until("a heartbeat with the session", () =>
       console.beats.some(
@@ -3348,6 +3361,8 @@ describe("the runner", () => {
       conversation: "c-1",
       driver: "claude",
       began: expect.any(Number),
+      // The version the product started as, and since when the agent is owed no word of it (ADR-0206).
+      product: { started: "2.1.0", said: expect.any(Number), under: "0.5.0" },
     });
     expect(console.events()).toEqual([
       [1, "person", "Hold the release."],
@@ -5860,6 +5875,202 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
         "A newer command exists",
       );
     }
+  });
+});
+
+describe("the runner, of keeping its product current (ADR-0206)", () => {
+  const DAY = 24 * 3_600_000;
+  /** The word as an agent reads it: of a product seen so, woken for it alone or told with something else. */
+  const words = (seen: string, alone: boolean): string =>
+    `Keep your product current: ${seen}${alone ? ", and you were woken for this alone" : ""}. Look whether a newer version of it is out, by the way it was installed on this machine, and update it ${alone ? "where one is" : "once what you are at allows"}. The runner sees the new version once ${alone ? "this turn" : "a turn"} is over, ends this session and begins the next one with it, in the same conversation. Where it is the newest already there is nothing to do, and where you cannot update it, say so to whom you report to. Your runner says this after every update of the console command and once a week.`;
+  const STARTED_AS = "this runner last saw Claude Code start as 2.1.0";
+  const says = (text: string | undefined): boolean =>
+    text?.includes("Keep your product current") === true;
+  /** A state as a runner wrote it: the product started as 2.1.0, and the agent was told a day ago, under this version where nothing else is said. */
+  const told = (over: { said?: number; under?: string } = {}): RunnerState => ({
+    delivered: 0,
+    conversation: undefined,
+    product: {
+      started: "2.1.0",
+      said: over.said ?? Date.now() - DAY,
+      under: over.under ?? "0.5.0",
+    },
+  });
+
+  it("wakes an agent at rest after an update of the command, once: it names the product and the version it last started as, and the record says why a turn began", async () => {
+    const { console, product, saved, log } = setup({ state: told({ under: "0.4.9" }) });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const first = session.sent[0]?.text ?? "";
+    expect(first).toMatch(/\[console [a-z0-9]{6} · runner\]\nKeep your product current: /);
+    expect(first.endsWith(words(STARTED_AS, true))).toBe(true);
+    await until("it to be kept", () => saved.at(-1)?.product?.under === "0.5.0");
+    expect(saved.at(-1)?.product?.said).toBeGreaterThan(Date.now() - 60_000);
+    expect(saved.at(-1)?.delivered).toBe(0);
+    expect(log).toContain(
+      "the agent was woken to keep its product current: Claude Code last started as 2.1.0",
+    );
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await until("the record", () =>
+      console.events().some(([, , text]) => text === "The turn completed."),
+    );
+    expect(console.events().map(([, kind, text]) => `${kind}: ${text}`)).toContain(
+      "status: The runner woke the agent to keep its product current: Claude Code last started as 2.1.0.",
+    );
+    // The product on the machine is the version the session runs: it goes on, and nothing is said twice.
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+    expect(product.sessions).toHaveLength(1);
+    console.signal({ text: "Begin." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(says(session.sent[1]?.text)).toBe(false);
+  });
+
+  it("wakes it again a week after it was told, and not before", async () => {
+    const early = setup({ state: told({ said: Date.now() - 6 * DAY }) });
+    await sleep(150);
+    expect(early.product.sessions).toHaveLength(0);
+    const due = setup({ state: told({ said: Date.now() - 8 * DAY }) });
+    const session = await sessionOf(due.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(words(STARTED_AS, true));
+  });
+
+  it("tells an account set up before a runner kept any of it at once, by what the product says it is, and one set up now in a week", async () => {
+    const before = setup({ state: { delivered: 0, conversation: undefined, product: undefined } });
+    const session = await sessionOf(before.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(
+      words("Claude Code said it is 2.1.0 when this runner started", true),
+    );
+    const fresh = setup();
+    await sleep(150);
+    expect(fresh.product.sessions).toHaveLength(0);
+    fresh.console.signal({ text: "Begin." });
+    const first = await sessionOf(fresh.product);
+    await until("the message", () => first.sent.length === 1);
+    expect(says(first.sent[0]?.text)).toBe(false);
+    // The version its product starts as is noted from its first session on.
+    first.emit(...STARTED, { type: "taken" });
+    await until("the version to be noted", () => fresh.saved.at(-1)?.product?.started === "2.1.0");
+    expect(fresh.saved.at(-1)?.product?.under).toBe("0.5.0");
+  });
+
+  it("tells an agent at work with the next message it hands over, ahead of it, and says nothing into its turn", async () => {
+    const { console, product } = setup({ productEveryMs: 600 });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(says(session.sent[0]?.text)).toBe(false);
+    session.emit(...STARTED, { type: "taken" });
+    // A week, as this test has one, goes by while the agent works.
+    await sleep(700);
+    expect(session.sent).toHaveLength(1);
+    console.signal({ text: "And then this." });
+    await until("the second message", () => session.sent.length === 2);
+    const second = session.sent[1]?.text ?? "";
+    expect(second).toContain(words(STARTED_AS, false));
+    expect(second.indexOf("Keep your product current")).toBeLessThan(
+      second.indexOf("And then this."),
+    );
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    await sleep(100);
+    expect(session.sent).toHaveLength(2);
+  });
+
+  it("says what the update asks of the account in the same message, where both are owed, and wakes the agent for them", async () => {
+    const text =
+      "# @skillcdn/console\n\n## 0.5.0\n\n### Patch Changes\n\n- 0675ddb: A change.\n\n  Agent accounts: put `status` in your `runner.json`.\n";
+    const { product } = setup({
+      state: { ...told({ under: "0.4.9" }), version: "0.4.9" },
+      changelog: async () => ({ text, path: "/pkg/CHANGELOG.md" }),
+    });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const first = session.sent[0]?.text ?? "";
+    expect(first).toContain("The command this runner runs from was updated, from 0.4.9 to 0.5.0.");
+    expect(first).toContain("> put `status` in your `runner.json`.");
+    // With something else to do in the message, the word waits for what the agent is at.
+    expect(first).toContain(words(STARTED_AS, false));
+    expect(first.indexOf("The command this runner runs from")).toBeLessThan(
+      first.indexOf("Keep your product current"),
+    );
+  });
+
+  it("ends the session once the turn is over where the product on the machine is another version, and the next one starts with it, in the same conversation", async () => {
+    let installed = "2.1.0";
+    const { console, product, saved, log } = setup({
+      state: told({ under: "0.4.9" }),
+      driver: { version: () => installed },
+    });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    // The agent updates its product in the turn, and the turn ends.
+    session.emit(...STARTED, { type: "taken" });
+    await until("the session to be under way", () => saved.at(-1)?.conversation === "c-1");
+    installed = "2.1.4";
+    session.emit({ type: "turn_completed" });
+    await until("the session to end", () => console.ended.length === 1);
+    expect(console.ended).toEqual(["restarted"]);
+    expect(console.events().map(([, kind, text]) => `${kind}: ${text}`)).toContain(
+      "status: The product was updated, from Claude Code 2.1.0 to 2.1.4: this session ends once nothing goes on in it, and the next one starts with the new version, in the same conversation.",
+    );
+    expect(log.some((line) => line.startsWith("the product on the machine is 2.1.4 now"))).toBe(
+      true,
+    );
+    // The next message begins a session of the new product, which goes on with the conversation.
+    console.signal({ text: "Begin." });
+    const next = await sessionOf(product, 2);
+    expect(next.options.resume).toBe("c-1");
+    await until("the message", () => next.sent.length === 1);
+    expect(says(next.sent[0]?.text)).toBe(false);
+    next.emit(
+      { type: "running", model: "opus", effort: "high", version: "2.1.4" },
+      { type: "taken" },
+    );
+    await until("the version to be noted", () => saved.at(-1)?.product?.started === "2.1.4");
+  });
+
+  it("names the change where the product does not start after its version changed, and nothing where it is the version that last started or where it did start", async () => {
+    const failed = (at: ReturnType<typeof setup>): boolean =>
+      at.console
+        .events()
+        .some(([, , text]) => String(text).startsWith("The product did not start"));
+    const changed = setup({ state: told(), driver: { version: "2.1.4" } });
+    changed.console.signal({ text: "Begin." });
+    const session = await sessionOf(changed.product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit({ type: "cannot_go_on", state: "failed", reason: "start" });
+    await until("the record", () => failed(changed));
+    expect(changed.console.events().map(([, , text]) => text)).toContain(
+      "The product did not start, and its version changed since it last did: Claude Code last started as 2.1.0 and is 2.1.4 now. Going back to 2.1.0 is a way to have the agent at work again.",
+    );
+    expect(changed.log).toContain(
+      "the product did not start, and its version changed since it last did: from 2.1.0 to 2.1.4",
+    );
+    // The version that last started, which did not start now: its version is not why.
+    const same = setup({ state: told() });
+    same.console.signal({ text: "Begin." });
+    const other = await sessionOf(same.product);
+    await until("the message", () => other.sent.length === 1);
+    other.emit({ type: "cannot_go_on", state: "failed", reason: "start" });
+    await until("the state", () => same.console.beats.at(-1)?.state === "failed");
+    await sleep(60);
+    expect(failed(same)).toBe(false);
+    // A product that started under the new version and failed later is the version that ran.
+    const ran = setup({ state: told(), driver: { version: "2.1.4" } });
+    ran.console.signal({ text: "Begin." });
+    const third = await sessionOf(ran.product);
+    await until("the message", () => third.sent.length === 1);
+    third.emit(
+      { type: "running", model: "opus", effort: "high", version: "2.1.4" },
+      { type: "taken" },
+      { type: "cannot_go_on", state: "failed", reason: "crashed" },
+    );
+    await until("the state", () => ran.console.beats.at(-1)?.state === "failed");
+    await sleep(60);
+    expect(failed(ran)).toBe(false);
+    expect(ran.saved.at(-1)?.product?.started).toBe("2.1.4");
   });
 });
 
