@@ -243,6 +243,31 @@ describe("the board's wakes (ADR-0085)", () => {
     expect(await keys()).toEqual([`ops#${written.number}`]);
   });
 
+  it("tells a member once that a task is theirs where the pass read its events in two batches", async () => {
+    await wakes.sweep();
+    // A pass that reads one event a batch: the task's writing and its change fall in two.
+    const narrow = new BoardWakes({
+      database: testDatabase.database,
+      workspaceId: async () =>
+        (await drizzleOf(testDatabase.database).select().from(workspaces).limit(1))[0]?.id ?? "",
+      clock: { now: () => now },
+      logger: pino({ level: "silent" }),
+      batch: 1,
+    });
+    const before = (await record("mira")).length;
+    const written = await task(alice, {
+      title: "Draft the reply",
+      state: "ready",
+      workerIds: [miraId],
+    });
+    await change(alice, written.id, { dueOn: TODAY });
+    await narrow.sweep();
+    await narrow.close();
+    expect((await record("mira")).slice(before).map((signal) => signal.key)).toEqual([
+      `ops#${written.number}`,
+    ]);
+  });
+
   it("wakes nobody for what they did themselves", async () => {
     // The agent writes a ready task for itself, moves one, and comments on its own.
     const own = await task(mira, { title: "Tidy the desk", state: "ready", workerIds: [miraId] });

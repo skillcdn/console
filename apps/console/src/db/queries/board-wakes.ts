@@ -365,13 +365,13 @@ function tellingsOf(
   return tellings;
 }
 
-/** What a batch of the feed keeps of whom it told that a task is theirs: `<member's id>:<task's id>`. */
+/** What a pass over the feed keeps of whom it told that a task is theirs: `<member's id>:<task's id>`. */
 export const begunKey = (personId: string, taskId: string): string => `${personId}:${taskId}`;
 
 /**
  * What a task's event tells: by the task as it stands now, which is what whoever is told will
- * find. So an event read in one batch with a later one of the same task is read with the later
- * one's change in it already: whoever an earlier event of the batch told that the task is
+ * find. So an event read in one pass with a later one of the same task is read with the later
+ * one's change in it already: whoever an earlier event of the pass told that the task is
  * theirs to begin, or that it was given to them (`begun`), is told neither again by this one.
  * A task written and changed in one moment is one act, told once.
  */
@@ -429,7 +429,7 @@ async function taskTellings(
   const fields = event.data.fields ?? [];
   // Work to begin: a ready task that is not planned for a later day.
   const begins = task.state === "ready" && (task.dueOn === null || task.dueOn <= today);
-  /** Those of some members no earlier event of the batch told that the task is theirs. */
+  /** Those of some members no earlier event of the pass told that the task is theirs. */
   const untold = (ids: readonly string[]): string[] =>
     ids.filter((id) => !begun.has(begunKey(id, task.id)));
   // Who judges the task when it is up for review (ADR-0215): its reviewer, or its owner.
@@ -768,7 +768,7 @@ async function inProjectInUse(database: Database, event: EventRecord): Promise<b
  * Whom an event of the feed is told to, each under the kind that says why. `today` is the day
  * in the workspace's time zone: a task due later than it is ready to begin for nobody. What
  * happened in a project that is archived by the time the feed is read is told to nobody
- * (ADR-0193): no notification, and so no wake of an agent account. `begun` is whom the batch
+ * (ADR-0193): no notification, and so no wake of an agent account. `begun` is whom the pass
  * the event is read in told already that a task is theirs to begin or was given to them, by
  * `begunKey`: nobody where left out.
  */

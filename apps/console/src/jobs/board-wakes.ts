@@ -92,7 +92,7 @@ class AlreadyTold extends Error {}
  * not at all. One pass at a time, in whatever process: the place in the feed is the pass's
  * lock. An event is told before the place moves past it, and the place is kept a batch at a
  * time: a pass that ends halfway reads again the batch it was in and tells nobody of the board
- * twice, since a member is told of an event once, and never loses one. Within a batch a member
+ * twice, since a member is told of an event once, and never loses one. Within a pass a member
  * is told once that a task is theirs to begin, however many of its events would say so. What
  * the console wakes every account for of its own accord, a change of the workspace's services,
  * has no notification to be told once by: a pass that failed in the middle of it sends it
@@ -108,6 +108,7 @@ export class BoardWakes {
   readonly #clock: Clock;
   readonly #logger: Logger;
   readonly #tries: number;
+  readonly #batch: number;
   readonly #unsettledWarningMs: number;
   readonly #ownWakesPerHour: number;
   readonly #organizationPack: string | undefined;
@@ -125,6 +126,8 @@ export class BoardWakes {
     readonly logger: Logger;
     /** How many passes in a row may fail at one event before it is passed over; `WAKE_TRIES` when left out. */
     readonly tries?: number | undefined;
+    /** How many events a batch reads; `BATCH` when left out. */
+    readonly batch?: number | undefined;
     /** For how long the feed may stand unsettled before the job says so; `UNSETTLED_WARNING_MS` when left out. */
     readonly unsettledWarningMs?: number | undefined;
     /** How many wakes an account raises for itself within an hour, those kept for later among them; `MAX_OWN_WAKES_PER_HOUR` when left out. */
@@ -141,6 +144,7 @@ export class BoardWakes {
     this.#clock = options.clock;
     this.#logger = options.logger;
     this.#tries = options.tries ?? WAKE_TRIES;
+    this.#batch = options.batch ?? BATCH;
     this.#unsettledWarningMs = options.unsettledWarningMs ?? UNSETTLED_WARNING_MS;
     this.#ownWakesPerHour = options.ownWakesPerHour ?? MAX_OWN_WAKES_PER_HOUR;
     this.#organizationPack = options.organizationPack;
@@ -165,6 +169,13 @@ export class BoardWakes {
     const database = this.#database;
     const workspaceId = await this.#workspaceId();
     let sent = 0;
+    // Whom this pass told that a task is theirs to begin, or that it was given to them. A task
+    // is read as it stands, so the first telling had in it every change written before the
+    // pass read it: a later event of the same task, in this batch or the next, says the same
+    // to the same member, and is not said again. Kept for the pass and not a batch, since a
+    // task written and changed at once may fall either side of a batch's end. What is written
+    // while the pass runs is taken for the same act; what the next pass reads is another.
+    const begun = new Set<string>();
     // A batch a transaction: the place is taken, the batch's wakes are sent, and the place is
     // kept before the next batch is read. Where an event's wakes fail, the place is kept at the
     // event before it: what was sent for the events before is not sent again.
@@ -190,13 +201,8 @@ export class BoardWakes {
         const events =
           through === undefined
             ? []
-            : await listAllEventsAfter(database, workspaceId, after, BATCH, through);
+            : await listAllEventsAfter(database, workspaceId, after, this.#batch, through);
         let at: EventRecord | undefined;
-        // Whom this batch told that a task is theirs to begin, or that it was given to them.
-        // Every event of the batch was written before any of it is read, and a task is read as
-        // it stands: the first telling had every later change of the batch in it, so a later
-        // event of the same task says the same to the same member, and is not said again.
-        const begun = new Set<string>();
         try {
           for (const event of events) {
             at = event;
@@ -252,7 +258,7 @@ export class BoardWakes {
           await moveWakeCursor(tx, workspaceId, after, now);
         }
         // Passed over in the middle of a batch: the rest of it is read on from there.
-        const more = failed === undefined && (passedOver || events.length === BATCH);
+        const more = failed === undefined && (passedOver || events.length === this.#batch);
         if (failed === undefined && (!more || last)) {
           // What the schedule sends, under the same lock: one pass at a time notes a day as sent.
           const scheduled = { now, today, clock: clockIn(settings.timeZone, now) };
