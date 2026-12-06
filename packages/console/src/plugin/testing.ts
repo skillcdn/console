@@ -50,7 +50,9 @@ export interface TestConsoleOptions {
    * The keys of the projects that are archived. What the plugin makes or changes in one, a
    * decision asked, a task left, changed or commented on, a page written, is refused with
    * `project.archived` as a console refuses it, whether the test gave the call or not, so that
-   * the refusal a plugin is tried against is the console's and not one the test wrote.
+   * the refusal a plugin is tried against is the console's and not one the test wrote. An answer
+   * to a decision names the decision and no project: a test of one there gives `decisions.answer`
+   * and throws the refusal itself.
    */
   readonly archived?: readonly string[];
 }
