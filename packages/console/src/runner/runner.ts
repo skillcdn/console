@@ -784,9 +784,8 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   let pending: RestSignal[] = [];
   /**
-   * A supervisor's act has the agent read what it was sent, an interruption, a restart or a
-   * reset with no words of its own: what is held is handed over with the next delivery, though
-   * nothing in it wakes (ADR-0214).
+   * A supervisor's interruption with no words of its own has the agent read what it was sent:
+   * what is held is handed over with the next delivery, though nothing in it wakes (ADR-0214).
    */
   let carry = false;
   /** A supervisor's stop stands: nothing is delivered until a restart or a reset. */
@@ -2466,11 +2465,11 @@ export function createRunner(options: RunnerOptions): Runner {
         }
         await persist();
         setState("running", signal.kind === "reset" ? "reset" : "resumed");
+        // What was held begins no session of its own (ADR-0214): an act with no words asks the
+        // agent to read nothing, and it is counted with what is held once something wakes the
+        // agent. A runner started meanwhile acts on it again, which changes nothing: no session
+        // is open, and the conversation was let go already where it was a reset.
         if (pending.length > 0) {
-          // What was held is read in the session a supervisor's act begins (ADR-0214): left
-          // held, it would keep the act itself from being counted, and a runner started after
-          // would restart the agent, or reset it, a second time.
-          carry = true;
           scheduleDeliver();
         }
         return;

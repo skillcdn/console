@@ -5685,7 +5685,7 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     await until("all of it to be delivered", () => second.console.says.delivered === 3);
   });
 
-  it("holds no other kind, whatever it says of itself, and hands what it held over with a supervisor's interruption or restart that has no words", async () => {
+  it("holds no other kind, whatever it says of itself, hands what it held over with a supervisor's interruption that has no words, and begins no session for it with a restart or a reset that has none", async () => {
     // Only a wake and a tell may wait: an interruption that said so is handed over at once.
     const said = setup();
     said.console.signal({ kind: "interrupt", text: "Read this now.", waits: true });
@@ -5703,17 +5703,25 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     expect(first.sent[0]?.text).toContain(MOVED);
     first.emit(...STARTED, { type: "taken" });
     await until("both to be delivered", () => stopped.console.says.delivered === 2);
-    // A restart with no words begins the session with what was held, so that the restart is
-    // counted, and a runner started after acts on it no second time.
-    const restarted = setup();
-    restarted.console.signal(news(MOVED));
-    await sleep(120);
-    restarted.console.signal({ kind: "restart", text: "" });
-    const second = await sessionOf(restarted.product);
-    await until("the message", () => second.sent.length === 1);
-    expect(second.sent[0]?.text).toContain(MOVED);
-    second.emit(...STARTED, { type: "taken" });
-    await until("both to be delivered", () => restarted.console.says.delivered === 2);
+    // A restart or a reset with no words asks the agent to read nothing: what was held waits
+    // for whatever wakes it next, which counts the act as delivered with it. A runner started
+    // meanwhile acts on the act again, which changes nothing.
+    for (const kind of ["restart", "reset"] as const) {
+      const restarted = setup();
+      restarted.console.signal(news(MOVED));
+      await sleep(120);
+      restarted.console.signal({ kind, text: "" });
+      await sleep(150);
+      expect(restarted.product.sessions, kind).toHaveLength(0);
+      expect(restarted.console.says.delivered, kind).toBe(0);
+      restarted.console.signal({ text: "Begin." });
+      const second = await sessionOf(restarted.product);
+      await until("the message", () => second.sent.length === 1);
+      expect(second.sent[0]?.text).toContain(MOVED);
+      expect(second.sent[0]?.text.includes("You were reset by Jane"), kind).toBe(kind === "reset");
+      second.emit(...STARTED, { type: "taken" });
+      await until("all three to be delivered", () => restarted.console.says.delivered === 3);
+    }
   });
 
   it("hands what it held over where the runner wakes the agent for a word of its own, which says that it woke for that alone, and the record says why the turn began", async () => {
