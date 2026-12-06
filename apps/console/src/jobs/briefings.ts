@@ -16,6 +16,11 @@ const NAMED_TODAY = 5;
 const NAMED_OTHERS = 3;
 /** How much of a title it says. */
 const TITLE_LENGTH = 60;
+/**
+ * How much room the names of the accounts held elsewhere take in a briefing, in characters:
+ * a dozen of a usual length, two of the longest a service's name may be, and the rest counted.
+ */
+const ELSEWHERE_LENGTH = 120;
 /** The most a briefing is, in characters: what the bounds above come to, with room. */
 export const MAX_BRIEFING_LENGTH = 2000;
 
@@ -76,6 +81,13 @@ export interface BriefingInput {
   readonly tasks: readonly BriefedTask[];
   /** The decisions addressed to it that nobody has answered. */
   readonly decisions: number;
+  /**
+   * The accounts it holds elsewhere, as its record names them (ADR-0089): its handle, and the
+   * services by their short names. Left out, or with no service, where it records none.
+   */
+  readonly elsewhere?:
+    | { readonly handle: string; readonly services: readonly string[] }
+    | undefined;
 }
 
 const inline = (text: string): string => {
@@ -93,10 +105,37 @@ function named(tasks: readonly BriefedTask[], most: number): string {
 }
 
 /**
+ * The line of a day's briefing for the accounts an agent account holds elsewhere (ADR-0211):
+ * that it looks today at what each was sent, the services by name while their names have
+ * room and the rest counted, with the command that names them all at the line's end. Nothing
+ * of how it reads one: a connector, a command or a browser is the account's own to choose.
+ */
+export function elsewhereLine(elsewhere: {
+  readonly handle: string;
+  readonly services: readonly string[];
+}): string {
+  const named: string[] = [];
+  let length = 0;
+  for (const service of elsewhere.services) {
+    // The first is named whatever its length, which a service's name bounds.
+    if (named.length > 0 && length + service.length + 2 > ELSEWHERE_LENGTH) {
+      break;
+    }
+    named.push(service);
+    length += service.length + 2;
+  }
+  const more = elsewhere.services.length - named.length;
+  const names = `${named.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
+  return `Look today at what your accounts elsewhere were sent (${names}): a security notice, what must be done by a day, an invitation, a request made of you. Do what is yours to do, and ask a person what is theirs to decide.${more === 0 ? "" : ` All of them: console agent ${elsewhere.handle}`}`;
+}
+
+/**
  * The words of a `day` briefing, and of a `week` briefing, which adds the week: the tasks
  * planned for today and those carried over, a few by name; how many are open with no day; how
  * many decisions wait; and the command that reads the whole plate. A line for what there is
  * and none for what there is not; a task's title on one line; nothing else of the board.
+ * Where the account records accounts it holds elsewhere, a last line says to look at what
+ * they were sent (ADR-0211): the day's briefing is where its day begins.
  */
 export function briefingOf(kind: "day" | "week", input: BriefingInput): string {
   const { today, tasks } = input;
@@ -123,6 +162,9 @@ export function briefingOf(kind: "day" | "week", input: BriefingInput): string {
     `Your ${kind === "week" ? "week's" : "day's"} briefing, ${weekdayOf(today)} ${today}.`,
     ...(lines.length > 0 ? lines : ["Nothing is planned, and nothing waits for you."]),
     "Your whole plate, with the decisions: console work",
+    ...(input.elsewhere !== undefined && input.elsewhere.services.length > 0
+      ? [elsewhereLine(input.elsewhere)]
+      : []),
   ].join("\n");
 }
 

@@ -5,6 +5,7 @@ import { drizzleOf } from "../db/client.js";
 import { RunnerError, sendSignal } from "../db/queries/agent-runners.js";
 import { lapseSecretOffers } from "../db/queries/agent-secret-offers.js";
 import { dueOwnWakes, OwnWakeGone, takeOwnWake } from "../db/queries/agent-wakes.js";
+import { accountsOfAgent } from "../db/queries/agents.js";
 import {
   accountsToBrief,
   type BoardTelling,
@@ -343,7 +344,9 @@ export class BoardWakes {
   /**
    * The briefings (ADR-0085, point 11): to each account whose runner was heard from, at the
    * hours it keeps, once a day each. The day is noted before the next account is looked at, so
-   * that a pass that ends halfway sends nobody the same briefing twice.
+   * that a pass that ends halfway sends nobody the same briefing twice. A day's and a week's
+   * name the accounts the account holds elsewhere, for it to look at what they were sent
+   * (ADR-0211); a wrap does not.
    */
   async #brief(
     workspaceId: string,
@@ -361,6 +364,15 @@ export class BoardWakes {
             : briefingOf(kind, {
                 today: at.today,
                 ...(await plateOf(database, workspaceId, one.account)),
+                // The accounts it holds elsewhere, read when the briefing is written: what its
+                // record names that morning is what the day's line names (ADR-0211).
+                elsewhere:
+                  one.account.handle === undefined
+                    ? undefined
+                    : {
+                        handle: one.account.handle,
+                        services: Object.keys(await accountsOfAgent(database, one.account.id)),
+                      },
               });
         await noteBriefed(
           database,

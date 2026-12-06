@@ -5,6 +5,7 @@ import {
   briefingsDue,
   clockIn,
   dayAfter,
+  elsewhereLine,
   MAX_BRIEFING_LENGTH,
   packRoundDue,
   packRoundNight,
@@ -171,8 +172,14 @@ describe("the words of a briefing", () => {
         ...full(500, undefined, 3000),
       ],
       decisions: 1_000_000,
+      // As many accounts elsewhere as one may record, each named as long as a service may be,
+      // by the account with the longest handle.
+      elsewhere: {
+        handle: "h".repeat(39),
+        services: Array.from({ length: 20 }, (_, index) => `${"s".repeat(38)}${10 + index}`),
+      },
     });
-    expect(most.split("\n")).toHaveLength(7);
+    expect(most.split("\n")).toHaveLength(8);
     expect(most.length).toBeLessThanOrEqual(MAX_BRIEFING_LENGTH);
     // Five of today's by name, three of those carried over and three of the week's: eleven in all.
     expect(most.match(/#\d+ "/g)).toHaveLength(11);
@@ -190,6 +197,57 @@ describe("the words of a briefing", () => {
         decisions: 1,
       }).length,
     ).toBeLessThan(400);
+  });
+
+  it("names the accounts held elsewhere, to look at what they were sent, in a last line (ADR-0211)", () => {
+    const LOOK =
+      "a security notice, what must be done by a day, an invitation, a request made of you. Do what is yours to do, and ask a person what is theirs to decide.";
+    const of = (kind: "day" | "week", services: readonly string[]) =>
+      briefingOf(kind, {
+        today: TODAY,
+        tasks: [task(412, TODAY)],
+        decisions: 0,
+        elsewhere: { handle: "mira", services },
+      });
+    expect(of("day", ["github", "google", "slack"]).split("\n")).toEqual([
+      "Your day's briefing, Tuesday 2026-11-10.",
+      'Planned for today: 1 (#412 "Task 412" in ops).',
+      "Your whole plate, with the decisions: console work",
+      `Look today at what your accounts elsewhere were sent (github, google, slack): ${LOOK}`,
+    ]);
+    // The week's briefing stands in the day's place, and says it too.
+    expect(of("week", ["github"]).split("\n").at(-1)).toBe(
+      `Look today at what your accounts elsewhere were sent (github): ${LOOK}`,
+    );
+    // An account that records none is told nothing of them, and neither is one whose record
+    // was not read.
+    const none = briefingOf("day", { today: TODAY, tasks: [task(412, TODAY)], decisions: 0 });
+    expect(of("day", [])).toBe(none);
+    expect(none).not.toContain("accounts elsewhere");
+    // A dozen of a usual length are all named.
+    const usual = [
+      "apple",
+      "aws",
+      "cloudflare",
+      "figma",
+      "github",
+      "google",
+      "linear",
+      "notion",
+      "npm",
+      "slack",
+      "stripe",
+      "vercel",
+    ];
+    expect(elsewhereLine({ handle: "mira", services: usual })).toBe(
+      `Look today at what your accounts elsewhere were sent (${usual.join(", ")}): ${LOOK}`,
+    );
+    // More than have room are named while they have it and the rest counted, with the command
+    // that names them all at the line's end, whole.
+    const long = Array.from({ length: 20 }, (_, index) => `${"s".repeat(38)}${10 + index}`);
+    expect(elsewhereLine({ handle: "mira", services: long })).toBe(
+      `Look today at what your accounts elsewhere were sent (${long.slice(0, 2).join(", ")} and 18 more): ${LOOK} All of them: console agent mira`,
+    );
   });
 
   it("says the day's end, and a secret's day that is near", () => {

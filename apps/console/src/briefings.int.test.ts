@@ -443,3 +443,34 @@ describe("a secret offered to an agent account, in the worker's pass (ADR-0169)"
     expect(await told()).toHaveLength(1);
   });
 });
+
+describe("the accounts an agent account holds elsewhere, in its day's briefing (ADR-0211)", () => {
+  const PLATE = "Your whole plate, with the decisions: console work";
+  /** The briefing a day begins with, at nine where the workspace is. */
+  const briefingOn = async (day: string) => {
+    const sent = (await at(`${day}T00:00:00.000Z`)).filter((signal) => signal.key === "day");
+    expect(sent).toHaveLength(1);
+    return sent[0]?.text ?? "";
+  };
+  const lastLine = (text: string) => text.split("\n").at(-1);
+
+  it("names them in the briefing's last line, and says nothing where its record names none", async () => {
+    // Thursday the 3rd of December, after everything above: nothing on its record, and no line.
+    expect(lastLine(await briefingOn("2026-12-03"))).toBe(PLATE);
+    // The account records two, with what it is called at each, which the line leaves out.
+    const recorded = await send(mira, "PATCH", MIRA, {
+      accounts: { google: "mira@acme.example", github: "acme-mira" },
+    });
+    expect(recorded.status).toBe(200);
+    const briefing = await briefingOn("2026-12-04");
+    expect(lastLine(briefing)).toBe(
+      "Look today at what your accounts elsewhere were sent (github, google): a security notice, what must be done by a day, an invitation, a request made of you. Do what is yours to do, and ask a person what is theirs to decide.",
+    );
+    expect(briefing).not.toContain("acme-mira");
+    expect(briefing).not.toContain("mira@acme.example");
+    // Taken off its record, by a supervisor here, they are in no line the day after.
+    const taken = await send(alice, "PATCH", MIRA, { accounts: { google: null, github: null } });
+    expect(taken.status).toBe(200);
+    expect(lastLine(await briefingOn("2026-12-05"))).toBe(PLATE);
+  });
+});
