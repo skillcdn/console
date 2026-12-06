@@ -490,8 +490,13 @@ interface OpenSession {
     readonly signals: readonly RestSignal[];
     /** Whether it carried what an update asks of the account (ADR-0187): told once the product took it. */
     readonly asks?: boolean;
-    /** Whether it told the agent to keep its product current (ADR-0206): the product is looked at once its turn is over. */
+    /**
+     * Whether it told the agent to keep its product current (ADR-0206): told once the product
+     * took it, and the product is looked at once its turn is over.
+     */
     readonly keeps?: boolean;
+    /** The version of the console it told the agent a newer command exists for (ADR-0204): told once the product took it. */
+    readonly newer?: string;
     /** Whether it carried word that a usage limit stopped the agent (ADR-0150): the turn after the product took it is the try's own. */
     readonly returns?: boolean;
   }[];
@@ -1963,15 +1968,18 @@ export function createRunner(options: RunnerOptions): Runner {
       returned === undefined &&
       !batch.some((signal) => !signalWaits(signal)) &&
       !(batch.length > 0 && (joins || carries));
-    // To keep its product current (ADR-0206), until a message that said so is handed over.
+    // To keep its product current (ADR-0206), and of a newer command (ADR-0204), until the
+    // product took a message that said so: not again while one that did is handed over and
+    // not taken yet.
     const keeps = productDue() && !target.handed.some((message) => message.keeps === true);
-    if (unsent && !keeps && newerCommand() === undefined) {
+    const newerHanded = target.handed.some((message) => message.newer !== undefined);
+    if (unsent && !keeps && (newerHanded || newerCommand() === undefined)) {
       // What the agent was to be woken for holds no more: nothing is left to say, and what
       // waited is held on.
       pending = [...batch, ...pending].sort((one, other) => one.number - other.number);
       return;
     }
-    const newer = newerCommand(unsent && asks === undefined && !keeps);
+    const newer = newerHanded ? undefined : newerCommand(unsent && asks === undefined && !keeps);
     const product = keeps
       ? productWords(unsent && asks === undefined && newer === undefined)
       : undefined;
@@ -2010,9 +2018,8 @@ export function createRunner(options: RunnerOptions): Runner {
     if (slept === told) {
       slept = undefined;
     }
+    // A word of the runner's own is told once the product took the message (`wordsTold`).
     if (newer !== undefined) {
-      // Told once for that version of the console, whichever runner is started after.
-      toldNewer = newer.version;
       log(
         `a newer command exists: the console runs ${newer.version}, and this runner runs from ${options.version}; the agent was ${unsent ? "woken for it" : "told"}, with what installs it`,
       );
@@ -2024,13 +2031,9 @@ export function createRunner(options: RunnerOptions): Runner {
           { woken: "newer", console: newer.version },
         );
       }
-      await persist();
     }
     if (product !== undefined) {
-      // Told, whichever runner is started after: once for this version of the command, and
-      // again in a week. The product is looked at once the turn that carries the word is over.
-      productSaid = options.now();
-      productUnder = options.version;
+      // The product is looked at once the turn that carries the word is over.
       target.keeps = true;
       const started = lineOf(startedAs ?? null);
       log(
@@ -2044,7 +2047,6 @@ export function createRunner(options: RunnerOptions): Runner {
           { woken: "product", started },
         );
       }
-      await persist();
     }
     if (returned !== undefined) {
       // Handed over, and not yet read: the agent stands as stopped until it answers.
@@ -2105,6 +2107,7 @@ export function createRunner(options: RunnerOptions): Runner {
       signals: batch,
       ...(asks === undefined ? {} : { asks: true }),
       ...(product === undefined ? {} : { keeps: true }),
+      ...(newer === undefined ? {} : { newer: newer.version }),
       ...(returned === undefined ? {} : { returns: true }),
     });
     target.turn = true;
@@ -2151,6 +2154,28 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
+   * The product took a message that carried a word of the runner's own, of a newer command
+   * (ADR-0204) or to keep the product current (ADR-0206): it stands in the agent's
+   * conversation, so it is told, and kept so for a runner started after. A message the product
+   * never took, one it did not start with or a usage limit refused, leaves the word owed, and
+   * the next message carries it.
+   */
+  const wordsTold = async (message: OpenSession["handed"][number]): Promise<void> => {
+    if (message.newer === undefined && message.keeps !== true) {
+      return;
+    }
+    if (message.newer !== undefined) {
+      toldNewer = message.newer;
+    }
+    if (message.keeps === true) {
+      // Once for this version of the command, and again in a week.
+      productSaid = options.now();
+      productUnder = options.version;
+    }
+    await persist();
+  };
+
+  /**
    * The product took the oldest message it was handed: on the record now, where it was not
    * written at once, and delivered.
    */
@@ -2170,6 +2195,7 @@ export function createRunner(options: RunnerOptions): Runner {
       if (message.asks === true) {
         await updateTold(target);
       }
+      await wordsTold(message);
       if (message.returns === true && limited !== undefined) {
         limited.taken = true;
       }
@@ -2186,7 +2212,8 @@ export function createRunner(options: RunnerOptions): Runner {
     const counted: RestSignal[] = [];
     let asked = false;
     let returns = false;
-    for (const message of target.handed.splice(0)) {
+    const messages = target.handed.splice(0);
+    for (const message of messages) {
       if (!message.written) {
         message.write();
       }
@@ -2197,6 +2224,9 @@ export function createRunner(options: RunnerOptions): Runner {
     await count(counted);
     if (asked) {
       await updateTold(target);
+    }
+    for (const message of messages) {
+      await wordsTold(message);
     }
     // Taken with the rest, for the turn after this one: whoever asks whether this turn was
     // the try's own asks before.

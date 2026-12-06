@@ -5327,17 +5327,23 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(second).toMatch(/\[console [a-z0-9]{6} · runner\]\nA newer command exists: /);
     expect(second).toContain(TOLD);
     expect(second.indexOf(TOLD)).toBeLessThan(second.indexOf("And then this."));
-    await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
     expect(log.filter((line) => line.startsWith("a newer command exists"))).toEqual([
       "a newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0; the agent was told, with what installs it",
     ]);
-    // Once for a version: the turn ends, the agent rests, and it is not woken for what it was told.
-    session.emit({ type: "taken" }, { type: "turn_completed" });
-    await sleep(150);
-    expect(session.sent).toHaveLength(2);
-    console.signal({ text: "And this." });
+    // Told once the product took it: not said again meanwhile, and kept then.
+    console.signal({ text: "Meanwhile." });
     await until("the third message", () => session.sent.length === 3);
     expect(says(session.sent[2]?.text)).toBe(false);
+    expect(saved.some((state) => state.newer === "0.5.2")).toBe(false);
+    session.emit({ type: "taken" }, { type: "taken" });
+    await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
+    // Once for a version: the turn ends, the agent rests, and it is not woken for what it was told.
+    session.emit({ type: "turn_completed" });
+    await sleep(150);
+    expect(session.sent).toHaveLength(3);
+    console.signal({ text: "And this." });
+    await until("the fourth message", () => session.sent.length === 4);
+    expect(says(session.sent[3]?.text)).toBe(false);
   });
 
   it("wakes an agent at rest for it, once for a version of the console: a message of the runner's own with nothing delivered, and the record says why a turn began", async () => {
@@ -5352,12 +5358,13 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     const first = session.sent[0]?.text ?? "";
     expect(first).toMatch(/\[console [a-z0-9]{6} · runner\]\nA newer command exists: /);
     expect(first.endsWith(WOKEN)).toBe(true);
-    await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
-    expect(saved.at(-1)?.delivered).toBe(0);
     expect(log.filter((line) => line.startsWith("a newer command exists"))).toEqual([
       "a newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0; the agent was woken for it, with what installs it",
     ]);
-    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    session.emit(...STARTED, { type: "taken" });
+    await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
+    expect(saved.at(-1)?.delivered).toBe(0);
+    session.emit({ type: "turn_completed" });
     await until("the record", () =>
       console.events().some(([, , text]) => text === "The turn completed."),
     );
@@ -5377,6 +5384,7 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(session.sent[2]?.text).toContain(
       "the console runs 0.5.3, and this runner runs from 0.5.0. Nothing is refused meanwhile, and you were woken for this alone.",
     );
+    session.emit({ type: "taken" });
     await until("it to be kept", () => saved.at(-1)?.newer === "0.5.3");
     expect(product.sessions).toHaveLength(1);
   });
@@ -5844,13 +5852,16 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     const first = session.sent[0]?.text ?? "";
     expect(first).toMatch(/\[console [a-z0-9]{6} · runner\]\nKeep your product current: /);
     expect(first.endsWith(words(STARTED_AS, true))).toBe(true);
-    await until("it to be kept", () => saved.at(-1)?.product?.under === "0.5.0");
-    expect(saved.at(-1)?.product?.said).toBeGreaterThan(Date.now() - 60_000);
-    expect(saved.at(-1)?.delivered).toBe(0);
     expect(log).toContain(
       "the agent was woken to keep its product current: Claude Code last started as 2.1.0",
     );
-    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    // Told once the product took it.
+    expect(saved.some((state) => state.product?.under === "0.5.0")).toBe(false);
+    session.emit(...STARTED, { type: "taken" });
+    await until("it to be kept", () => saved.at(-1)?.product?.under === "0.5.0");
+    expect(saved.at(-1)?.product?.said).toBeGreaterThan(Date.now() - 60_000);
+    expect(saved.at(-1)?.delivered).toBe(0);
+    session.emit({ type: "turn_completed" });
     await until("the record", () =>
       console.events().some(([, , text]) => text === "The turn completed."),
     );
@@ -5864,6 +5875,39 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     console.signal({ text: "Begin." });
     await until("the second message", () => session.sent.length === 2);
     expect(says(session.sent[1]?.text)).toBe(false);
+  });
+
+  it("keeps the words owed where the product did not start with the message that woke the agent for them, and says them with the next message, unwoken meanwhile", async () => {
+    const { console, product, saved } = setup({
+      state: told({ under: "0.4.9" }),
+      consoleVersion: () => "0.5.2",
+      updateCommand: () => "npm install -g @skillcdn/console@0.5.2",
+    });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(says(session.sent[0]?.text)).toBe(true);
+    expect(session.sent[0]?.text).toContain("A newer command exists");
+    // Its sign-in ran out: the product took nothing.
+    session.emit({ type: "cannot_go_on", state: "failed", reason: "sign_in" });
+    await until("the state", () => console.beats.at(-1)?.reason === "sign_in");
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+    expect(saved.some((state) => state.newer === "0.5.2")).toBe(false);
+    expect(saved.some((state) => state.product?.under === "0.5.0")).toBe(false);
+    // A supervisor signs it in and writes: that message carries both.
+    console.signal({ text: "Signed in again." });
+    await until("the second message", () => session.sent.length === 2);
+    const second = session.sent[1]?.text ?? "";
+    expect(second).toContain(words(STARTED_AS, false));
+    expect(second).toContain("A newer command exists: the console runs 0.5.2");
+    expect(second.indexOf("A newer command exists")).toBeLessThan(
+      second.indexOf("Signed in again."),
+    );
+    session.emit(...STARTED, { type: "taken" });
+    await until("both to be kept", () => {
+      const last = saved.at(-1);
+      return last?.newer === "0.5.2" && last.product?.under === "0.5.0";
+    });
   });
 
   it("wakes it again a week after it was told, and not before", async () => {
