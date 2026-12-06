@@ -14055,6 +14055,10 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(await said("task", "12", "--title=Renamed")).toContain(
       "say edit before it: console task edit 12 --title=Renamed\n",
     );
+    // The body from a file changes the task as --body does.
+    expect(await said("task", "12", "--file", "body.md")).toContain(
+      "say edit before it: console task edit 12 --file body.md\n",
+    );
     // Nothing was asked of the console, and what is neither is answered as before.
     expect(calls).toEqual([]);
     expect(await said("task", "12", "--bogus")).toContain(
@@ -15718,10 +15722,14 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     expect(await runCli(["task", "edit", "7", "--reviewer", "bob", "--due", "none"], h.io)).toBe(
       EXIT.ok,
     );
-    expect(h.out().split("\n")[0]).toBe("Changed on #7: due, reviewer.");
+    // The answer names no reviewer among what changed, since nothing of it was kept.
+    expect(h.out().split("\n")[0]).toBe("Changed on #7: due.");
     expect(h.err()).toBe(
       "This console, 0.6.6, is older than the command and names no reviewer on a task: --reviewer changed nothing, and its owner judges it.\n",
     );
+    const alone = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "edit", "7", "--reviewer", "bob"], alone.io)).toBe(EXIT.ok);
+    expect(alone.out().split("\n")[0]).toBe("Nothing changed on #7.");
     // Nothing is said where the flag was not given.
     const plain = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["task", "edit", "7", "--due", "none"], plain.io)).toBe(EXIT.ok);

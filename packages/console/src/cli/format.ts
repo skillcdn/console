@@ -729,14 +729,19 @@ export function formatTaskWritten(task: RestTask, page?: string): string {
 /**
  * What `console task edit` answers (ADR-0218): which fields it sent, by the words of their
  * flags, then the task's head as it stands now. The fields are the ones sent, which is what
- * the command knows without a second read; the head shows what became of them.
+ * the command knows without a second read; the head shows what became of them. With none,
+ * where the console kept nothing of what was sent, nothing changed.
  */
 export function formatTaskChanged(
   task: RestTask,
   fields: readonly string[],
   page?: string,
 ): string {
-  return `Changed on #${task.number}: ${fields.join(", ")}.\n${formatTaskHead(task, page)}`;
+  const said =
+    fields.length === 0
+      ? `Nothing changed on #${task.number}.`
+      : `Changed on #${task.number}: ${fields.join(", ")}.`;
+  return `${said}\n${formatTaskHead(task, page)}`;
 }
 
 /**

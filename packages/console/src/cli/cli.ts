@@ -4106,10 +4106,12 @@ const editTask: Command = async (args, io) => {
   sayReviewerKept(io, values, changed);
   const page = await taskPage(session, changed.number);
   // The fields sent, and the task's head as it stands now: never its body, which is either
-  // what the caller has just typed or what it did not ask to read (ADR-0218).
-  answer(io, session, changed, () =>
-    formatTaskChanged(changed, Object.keys(patch).map(fieldWord), page),
+  // what the caller has just typed or what it did not ask to read (ADR-0218). A reviewer a
+  // console of before kept nothing of is not among them.
+  const sent = Object.keys(patch).filter(
+    (field) => field !== "reviewerId" || changed.reviewer !== undefined,
   );
+  answer(io, session, changed, () => formatTaskChanged(changed, sent.map(fieldWord), page));
   return EXIT.ok;
 };
 
@@ -4230,7 +4232,7 @@ function formAfterTask(args: readonly string[]): string | undefined {
     const name = /^--([a-z]+)(?:=|$)/.exec(word)?.[1];
     return (
       name !== undefined &&
-      (Object.hasOwn(TASK_FIELDS, name) || name === "title" || name === "body")
+      (Object.hasOwn(TASK_FIELDS, name) || name === "title" || name === "body" || name === "file")
     );
   };
   if (args.slice(1).some(changes)) {
