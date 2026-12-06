@@ -25,7 +25,7 @@
     "@skillcdn/cli": "^0.6.6",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "console-plugin-hello": "workspace:*",
@@ -36,7 +36,7 @@
     "react-dom": "^19.3.1",
     "tsx": "^4.23.15",
     "typescript": "catalog:",
-    "vite": "^8.3.8",
+    "vite": "^8.4.0",
     "vitest": "catalog:"
   },
   "dependencies": {
@@ -48,7 +48,7 @@
     "@skillcdn/indexer": "^0.6.6",
     "@skillcdn/reader": "^0.6.6",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.21",
+    "hono": "^4.13.23",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "zod": "catalog:"
