@@ -624,7 +624,7 @@ describe("the console command", () => {
     // An account's own wake that was mistyped is answered with the options of its own form,
     // wherever `me` stands among them, and never with a supervisor's.
     const ownWake =
-      "Its own are --file, --in, --at, --key, --cancel; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n";
+      "Its own are --file, --in, --at, --on, --key, --cancel; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n";
     expect(await said("agent", "wake", "me", "--bogus")).toBe(
       `Not an option of this command: --bogus. ${ownWake}`,
     );
@@ -6023,6 +6023,17 @@ describe("configuring, as the person", () => {
         },
         { status: 201, body: { signal: null, kept: kept() } },
         {
+          status: 201,
+          body: {
+            signal: null,
+            kept: kept({
+              key: "morning",
+              at: "2026-11-21T00:00:00.000Z",
+              text: "Read the answer.",
+            }),
+          },
+        },
+        {
           status: 429,
           body: {
             error: { code: "signal.too_many", message: "As many within the hour as it may." },
@@ -6076,6 +6087,66 @@ describe("configuring, as the person", () => {
     expect(await runCli(["agent", "wake", "--in", "30", "me"], flagged.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/me/wakes");
     expect(calls.at(-1)?.body).toEqual({ at: "2026-11-20T03:40:20.000Z" });
+    // On a day (ADR-0218), by the workspace's clock as the hour is: nine tomorrow morning in
+    // Seoul is midnight of the world's clock, and the console is asked for that moment.
+    const morning = harness(at);
+    expect(
+      await runCli(
+        [
+          "agent",
+          "wake",
+          "me",
+          "Read the answer.",
+          "--on",
+          "tomorrow",
+          "--at",
+          "09:00",
+          "--key",
+          "morning",
+        ],
+        morning.io,
+      ),
+    ).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({
+      text: "Read the answer.",
+      at: "2026-11-21T00:00:00.000Z",
+      key: "morning",
+    });
+    expect(morning.out()).toContain("Take it away: console agent wake me --cancel --key morning.");
+    const on = (day: string, hour: string, zone = "Asia/Seoul", now: string | number = NOW) =>
+      ownWakeMoment({ on: day, at: hour }, zone, new Date(now))?.toISOString();
+    // Today's hour to come, so many days on, and a date.
+    expect(on("today", "14:30")).toBe("2026-11-20T05:30:00.000Z");
+    expect(on("+3", "09:00")).toBe("2026-11-23T00:00:00.000Z");
+    expect(on("2026-12-01", "08:15")).toBe("2026-11-30T23:15:00.000Z");
+    // Today is the day the workspace's clock says: in New York it is still the nineteenth.
+    expect(on("today", "23:00", "America/New_York")).toBe("2026-11-20T04:00:00.000Z");
+    // The hour is the one the zone's clock says on that day, whichever way it was put since:
+    // forward before the fourteenth of March 2027, back before the first of November 2026.
+    expect(on("2027-03-14", "09:00", "America/New_York", "2027-03-01T12:00:00.000Z")).toBe(
+      "2027-03-14T13:00:00.000Z",
+    );
+    expect(on("2026-11-01", "09:00", "America/New_York", "2026-10-20T12:00:00.000Z")).toBe(
+      "2026-11-01T14:00:00.000Z",
+    );
+    // An hour the clock skips that day is no hour of it: the moment is just past it.
+    expect(on("2027-03-14", "02:30", "America/New_York", "2027-03-13T12:00:00.000Z")).toBe(
+      "2027-03-14T07:30:00.000Z",
+    );
+    // Within the days a kept wake may lie ahead, to the minute, and never a moment that passed.
+    expect(on("+31", "12:10")).toBe("2026-12-21T03:10:00.000Z");
+    expect(() => on("+31", "12:11")).toThrow(
+      "A wake is kept for 31 days ahead at the most, and 2026-12-21 12:11 is further.",
+    );
+    expect(() => on("today", "09:00")).toThrow(
+      "2026-11-20 09:00 has passed: the clock a wake goes by says 2026-11-20 12:10. Say a day and an hour to come; without --on, --at is the next time that clock says the hour.",
+    );
+    expect(() => on("2026-11-19", "23:00")).toThrow("2026-11-19 23:00 has passed");
+    // A day is spelled as a task's --due is, and is a day of the calendar.
+    expect(() => on("someday", "09:00")).toThrow(
+      "Not a day: someday. Say it as 2026-10-24, today, tomorrow, or +7",
+    );
+    expect(() => on("2026-11-31", "09:00")).toThrow("Not a day of the calendar: 2026-11-31.");
     // An hour that has passed today is tomorrow's.
     expect(ownWakeMoment({ at: "09:00" }, "Asia/Seoul", new Date(NOW))?.toISOString()).toBe(
       "2026-11-21T00:00:00.000Z",
@@ -6123,9 +6194,23 @@ describe("configuring, as the person", () => {
       ["agent", "wake", "me", "--in", "5", "--at", "14:00"],
       ["agent", "wake", "me", "--key", "Not A Name"],
       ["agent", "wake", "me", "words", "more"],
+      ["agent", "wake", "me", "--on", "someday", "--at", "09:00"],
+      ["agent", "wake", "me", "--on", "today", "--at", "09:00"],
+      ["agent", "wake", "me", "--on", "2027-01-15", "--at", "09:00"],
     ]) {
       const unsaid = harness(at);
       expect(await runCli(args, unsaid.io), args.join(" ")).toBe(EXIT.usage);
+    }
+    // A day is the day of an hour: by itself, or with minutes, it is answered with what to type.
+    for (const args of [
+      ["agent", "wake", "me", "--on", "tomorrow"],
+      ["agent", "wake", "me", "--on", "tomorrow", "--in", "5"],
+    ]) {
+      const dayAlone = harness(at);
+      expect(await runCli(args, dayAlone.io), args.join(" ")).toBe(EXIT.usage);
+      expect(dayAlone.err()).toBe(
+        'A day is the day of an hour: --on goes with --at, never with --in or by itself: console agent wake me ["<words>"] --on <day> --at <HH:MM>\nIts forms and flags: console help agent wake\n',
+      );
     }
     // --key is read before the console is asked who is asking; the rest before the wake is sent.
     expect(calls.slice(asked).map((call) => call.key)).not.toContain(
@@ -13131,6 +13216,63 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     const missing = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["run", "--task", "99"], missing.io)).toBe(EXIT.failed);
     expect(missing.err()).toContain("not_found");
+  });
+
+  it("answers a form typed after the task with the line to type (ADR-0218)", async () => {
+    const { fetch, calls } = fakeConsole({});
+    const said = async (...args: string[]): Promise<string> => {
+      const ran = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, ran.io), args.join(" ")).toBe(EXIT.usage);
+      expect(ran.out()).toBe("");
+      return ran.err();
+    };
+    // The whole line, with the rest as it was typed, and the page of the form that was meant.
+    expect(await said("task", "12", "edit", "--state", "done")).toBe(
+      "The form goes before the task: console task edit 12 --state done\nIts forms and flags: console help task edit\n",
+    );
+    expect(
+      await said("task", "12", "edit", "--body", "Two words", "--project", "web", "--json"),
+    ).toBe(
+      "The form goes before the task: console task edit 12 --body 'Two words' --project web --json\nIts forms and flags: console help task edit\n",
+    );
+    // Every form the help has a page for under `task`, one added there too.
+    const listed = await said("help", "task", "nonsense");
+    const forms = /Its forms with a page: ([^.]+)\./.exec(listed)?.[1]?.split(", ") ?? [];
+    expect(forms).toEqual(
+      expect.arrayContaining(["new", "edit", "archive", "restore", "follow", "mute"]),
+    );
+    for (const form of forms.filter((word) => word !== "new")) {
+      expect(await said("task", "12", form), form).toBe(
+        `The form goes before the task: console task ${form} 12\nIts forms and flags: console help task ${form}\n`,
+      );
+    }
+    // A task is written by its title: no number goes with the line.
+    expect(await said("task", "12", "new", "Fix the build", "--priority", "high")).toBe(
+      "A task is written by its title, and the console gives it its number: console task new 'Fix the build' --priority high\nIts forms and flags: console help task new\n",
+    );
+    expect(await said("task", "12", "new")).toBe(
+      'A task is written by its title, and the console gives it its number: console task new "<title>"\nIts forms and flags: console help task new\n',
+    );
+    // A word with no spelling every shell takes: a sentence, and no line that one of them
+    // would read as something else.
+    expect(await said("task", "12", "edit", "--title", 'Say "hi"')).toBe(
+      "The form goes before the task: console task edit <number|id>, and the rest as it was typed\nIts forms and flags: console help task edit\n",
+    );
+    // A flag that changes a task, on the form that reads one.
+    expect(await said("task", "12", "--state", "done")).toBe(
+      "console task <number|id> reads a task and changes nothing. To change one, say edit before it: console task edit 12 --state done\nIts forms and flags: console help task edit\n",
+    );
+    expect(await said("task", "12", "--title=Renamed")).toContain(
+      "say edit before it: console task edit 12 --title=Renamed\n",
+    );
+    // Nothing was asked of the console, and what is neither is answered as before.
+    expect(calls).toEqual([]);
+    expect(await said("task", "12", "--bogus")).toContain(
+      "Not an option of this command: --bogus. Its own are --brief;",
+    );
+    expect(await said("task", "12", "13")).toContain(
+      "Say which task: console task <number|id> [--brief]",
+    );
   });
 
   it("says a console of before the notifications is one, on every command of theirs", async () => {

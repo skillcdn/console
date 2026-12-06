@@ -929,15 +929,20 @@ function dayOf(io: CliIo, value: string | undefined, clearable = false): string 
   if (clearable && value === "none") {
     return null;
   }
+  return dayNamed(value, todayOf(io));
+}
+
+/** The day a word names, counted from a today: `2026-10-24`, `today`, `tomorrow`, or `+<n>` days on. */
+function dayNamed(value: string, today: string): string {
   if (value === "today") {
-    return todayOf(io);
+    return today;
   }
   if (value === "tomorrow") {
-    return addDays(todayOf(io), 1);
+    return addDays(today, 1);
   }
   const ahead = /^\+(\d{1,3})$/.exec(value);
   if (ahead !== null) {
-    return addDays(todayOf(io), Number(ahead[1]));
+    return addDays(today, Number(ahead[1]));
   }
   if (!isDay(value)) {
     throw misuse(`Not a day: ${value}. Say it as 2026-10-24, today, tomorrow, or +7`);
@@ -4094,6 +4099,45 @@ const taskRestore: Command = async (args, io) => {
   return EXIT.ok;
 };
 
+/**
+ * What to type, where a form of `task` was typed after the task it is of (`console task 12
+ * edit --state done`), or a flag of `task edit` without the word (`console task 12 --state
+ * done`): the form goes first, and the rest is as it was typed (ADR-0218). Either was answered
+ * as an option the command does not know, which says nothing of what to type. Nothing where the
+ * words are neither. A form is a word the help has a page for under `task`, so that one added
+ * there is known here.
+ */
+function formAfterTask(args: readonly string[]): string | undefined {
+  const [ref, second, ...rest] = args;
+  if (ref === undefined || ref.startsWith("-")) {
+    return undefined;
+  }
+  // The page of the form that was meant, which the line after a mistake cannot tell from here.
+  const page = (form: string): string => `\nIts forms and flags: console help task ${form}`;
+  if (second !== undefined && formTyped("task", [second]) === second) {
+    if (second === "new") {
+      // A task is written by its title, and no number goes with it.
+      const line = rest.length === 0 ? undefined : commandLine("console task new", rest);
+      return `A task is written by its title, and the console gives it its number: ${line ?? 'console task new "<title>"'}${page(second)}`;
+    }
+    const line = commandLine(`console task ${second}`, [ref, ...rest]);
+    return `The form goes before the task: ${line ?? `console task ${second} <number|id>, and the rest as it was typed`}${page(second)}`;
+  }
+  // A flag that changes a task, on the form that reads one.
+  const changes = (word: string): boolean => {
+    const name = /^--([a-z]+)(?:=|$)/.exec(word)?.[1];
+    return (
+      name !== undefined &&
+      (Object.hasOwn(TASK_FIELDS, name) || name === "title" || name === "body")
+    );
+  };
+  if (args.slice(1).some(changes)) {
+    const line = commandLine("console task edit", args);
+    return `console task <number|id> reads a task and changes nothing. To change one, say edit before it: ${line ?? "console task edit <number|id>, and the rest as it was typed"}${page("edit")}`;
+  }
+  return undefined;
+}
+
 const task: Command = async (args, io) => {
   if (args[0] === "new") {
     return newTask(args.slice(1), io);
@@ -4109,6 +4153,10 @@ const task: Command = async (args, io) => {
   }
   if (args[0] === "follow" || args[0] === "mute") {
     return following(args[0] === "follow")(args.slice(1), io);
+  }
+  const misplaced = formAfterTask(args);
+  if (misplaced !== undefined) {
+    throw misuse(misplaced);
   }
   const { values, positionals } = parse(args, { brief: { type: "boolean" } });
   const ref = theOne(positionals, "Say which task: console task <number|id> [--brief]");
@@ -6329,12 +6377,73 @@ const OWN_WAKE_FLAGS: OptionSpec = {
   file: { type: "string" },
   in: { type: "string" },
   at: { type: "string" },
+  on: { type: "string" },
   key: { type: "string" },
   cancel: { type: "boolean" },
 };
 
 const OWN_WAKE_USAGE =
-  'Say when, or nothing for now: console agent wake me ["<words>"] [--in <minutes> | --at <HH:MM>] [--key <name>]  |  agent wake me --cancel [--key <name>]';
+  'Say when, or nothing for now: console agent wake me ["<words>"] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]  |  agent wake me --cancel [--key <name>]';
+
+/**
+ * What a zone's clock says at a moment, the year down to the minute, as the milliseconds of a
+ * clock that knows no zone: two of them are apart by what the zone's clock says between them.
+ * In the machine's own zone where the zone names none.
+ */
+function wallClockIn(zone: string | undefined, at: Date): number {
+  const shape = {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  } as const;
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-GB", {
+      ...shape,
+      ...(zone === undefined ? {} : { timeZone: zone }),
+    }).formatToParts(at);
+  } catch {
+    parts = new Intl.DateTimeFormat("en-GB", shape).formatToParts(at);
+  }
+  const of = (type: string): number =>
+    Number(parts.find((part) => part.type === type)?.value ?? "0");
+  return Date.UTC(of("year"), of("month") - 1, of("day"), of("hour"), of("minute"));
+}
+
+/**
+ * The moment a zone's clock says an hour and a minute on a day (ADR-0218). The zone's clock is
+ * ahead of the world's by so much about then, read twice, since the first reading may lie
+ * across a night the clock is put forward or back. An hour the clock skips that day is no hour
+ * of it: the moment is then the one first counted, just past the hour that is not there.
+ */
+function momentOn(day: string, minutes: number, zone: string | undefined): Date {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const asked = Date.UTC(year, month - 1, date, 0, minutes);
+  const ahead = (at: number): number => wallClockIn(zone, new Date(at)) - at;
+  const first = asked - ahead(asked);
+  const second = asked - ahead(first);
+  return new Date(wallClockIn(zone, new Date(second)) === asked ? second : first);
+}
+
+/**
+ * The day `--on` names, as a task's `--due` takes one, today being what the zone's clock says.
+ * A moment is counted from it, so it is a day of the calendar: the thirtieth of February is
+ * spelled as a day and is none.
+ */
+function wakeDay(value: string, zone: string | undefined, now: Date): string {
+  const day = dayNamed(value, new Date(wallClockIn(zone, now)).toISOString().slice(0, 10));
+  const [year = 0, month = 0, date = 0] = day.split("-").map(Number);
+  const real = new Date(Date.UTC(year, month - 1, date));
+  if (Number.isNaN(real.getTime()) || real.toISOString().slice(0, 10) !== day) {
+    throw misuse(
+      `Not a day of the calendar: ${value}. Say it as 2026-10-24, today, tomorrow, or +7`,
+    );
+  }
+  return day;
+}
 
 /** The hour and the minute it is in a time zone, as minutes of its day; in the machine's own where the zone names none. */
 function minutesOfDayIn(zone: string | undefined, now: Date): number {
@@ -6360,15 +6469,25 @@ function minutesOfDayIn(zone: string | undefined, now: Date): number {
 
 /**
  * When a wake for later is raised, as the flags say it: so many minutes from now, or the next
- * time the workspace's clock says an hour and a minute; nothing where neither flag is given.
+ * time the workspace's clock says an hour and a minute, or that hour of a day `--on` names
+ * (ADR-0218); nothing where no flag is given.
  */
 export function ownWakeMoment(
-  given: { readonly in?: string | undefined; readonly at?: string | undefined },
+  given: {
+    readonly in?: string | undefined;
+    readonly at?: string | undefined;
+    readonly on?: string | undefined;
+  },
   zone: string | undefined,
   now: Date,
 ): Date | undefined {
   if (given.in !== undefined && given.at !== undefined) {
     throw misuse(OWN_WAKE_USAGE);
+  }
+  if (given.on !== undefined && (given.at === undefined || given.in !== undefined)) {
+    throw misuse(
+      'A day is the day of an hour: --on goes with --at, never with --in or by itself: console agent wake me ["<words>"] --on <day> --at <HH:MM>',
+    );
   }
   if (given.in !== undefined) {
     const minutes = Number(given.in);
@@ -6385,6 +6504,24 @@ export function ownWakeMoment(
       throw misuse(`Not an hour and a minute, as 14:30: ${given.at}`);
     }
     const wanted = Number(clock[1]) * 60 + Number(clock[2]);
+    if (given.on !== undefined) {
+      // That hour of the day named, by the workspace's clock: a moment to come, within the
+      // days a kept wake may lie ahead, each said here before the console is asked.
+      const on = wakeDay(given.on, zone, now);
+      const named = momentOn(on, wanted, zone);
+      if (named.getTime() <= now.getTime()) {
+        const clockNow = new Date(wallClockIn(zone, now)).toISOString();
+        throw misuse(
+          `${on} ${given.at} has passed: the clock a wake goes by says ${clockNow.slice(0, 10)} ${clockNow.slice(11, 16)}. Say a day and an hour to come; without --on, --at is the next time that clock says the hour.`,
+        );
+      }
+      if (named.getTime() - now.getTime() > MAX_OWN_WAKE_DAYS * 24 * 60 * 60_000) {
+        throw misuse(
+          `A wake is kept for ${MAX_OWN_WAKE_DAYS} days ahead at the most, and ${on} ${given.at} is further.`,
+        );
+      }
+      return named;
+    }
     // The next time the clock says so: later today, or tomorrow where that hour has passed.
     const day = 24 * 60;
     const ahead = (wanted - minutesOfDayIn(zone, now) + day) % day || day;
@@ -6428,7 +6565,7 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   const said = ((await bodyOf(io, values, words)) ?? "").trim();
   const me = await session.client.me();
   const at = ownWakeMoment(
-    { in: text(values, "in"), at: text(values, "at") },
+    { in: text(values, "in"), at: text(values, "at"), on: text(values, "on") },
     me.workspace.timeZone ?? undefined,
     new Date(io.now()),
   );

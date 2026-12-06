@@ -619,12 +619,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       wake: {
         usage:
-          'agent wake <handle> ["<words>"|--file <path>]  |  agent wake me ["<words>"|--file <path>] [--in <minutes> | --at <HH:MM>] [--key <name>]  |  agent wake me --cancel [--key <name>]',
+          'agent wake <handle> ["<words>"|--file <path>]  |  agent wake me ["<words>"|--file <path>] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]  |  agent wake me --cancel [--key <name>]',
         synopsis:
           "Says there is something to do: a supervisor's wake, or the account's own, now or later.",
         about: [
           "wake <handle>: a supervisor says there is something to do, in words where it helps.",
-          "wake me: the account's own (ADR-0145), on the command signed in as the account: a wake it raises for itself, which its runner takes as any wake, for whoever prepared its machine or signed something in there to say so, and for the agent to come back to something. --in <minutes> or --at <HH:MM>, the next time the workspace's clock says so, keeps it for later instead, one under a name (--key, wake where none is said), a second taking the first one's place; --cancel takes one away.",
+          "wake me: the account's own (ADR-0145), on the command signed in as the account: a wake it raises for itself, which its runner takes as any wake, for whoever prepared its machine or signed something in there to say so, and for the agent to come back to something. --in <minutes> or --at <HH:MM>, the next time the workspace's clock says so, keeps it for later instead, one under a name (--key, wake where none is said), a second taking the first one's place; --cancel takes one away. --on <day> with --at names the day of that hour, as a task's --due names one: a date, today, tomorrow or +<n> days on.",
           "A wake and a new conversation (console agent reset me), and nothing else, are an account's own: what tells, stops or starts an agent stays its supervisors'.",
         ].join("\n\n"),
         limits: [
