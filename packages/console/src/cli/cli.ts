@@ -2086,6 +2086,7 @@ async function readThrough(
     readonly browseFolder?: ((path: string) => string) | undefined;
     readonly readFile?: ((path: string) => string) | undefined;
     readonly loadFound?: string | undefined;
+    readonly searchKind?: string | undefined;
     readonly data?: boolean | undefined;
     readonly beside?: readonly (string | undefined)[] | undefined;
   },
@@ -2098,6 +2099,7 @@ async function readThrough(
       browseFolder: options.browseFolder,
       readFile: options.readFile,
       loadFound: options.loadFound,
+      searchKind: options.searchKind,
       room: roomFor(reads, owner, options.beside ?? []),
     });
   } catch (error) {
@@ -2200,7 +2202,7 @@ const SKILL_OPTIONS: OptionSpec = {
   cursor: { type: "string" },
 };
 
-/** The search of a kind's folder as the kinds' closing sentence says it, after the command that reads the pack (ADR-0197). */
+/** The search of a kind's folder as the kinds end with it, after the command that reads the pack: the words, the folder as --path and a few results (ADR-0197, ADR-0202). */
 const SEARCH_OF_A_KIND = `--search "<words>" --path <the kind's folder> --limit 5`;
 
 /** The line `console skills` ends with: where the plugins' own skills are. */
@@ -2250,7 +2252,8 @@ async function readSkills(
   const loading = `A skill is loaded, its rules first, with ${skillCommand} <the path of its SKILL.md>, a long one in parts; --file reads a file of the pack as it is, without the rules.`;
   const words = searchTyped(parsed);
   // A folder is taken as the pack prints it, `design/`, and as it is named, `design`, as a
-  // folder of the documents is: the deployment refuses a path that ends with a slash.
+  // folder of the documents is: a console before SkillCDN 0.6.6 refuses a path that ends with
+  // a slash, and the command works with every console of its line.
   const within = folderOf(text(values, "path"));
   const full = on(values, "full");
   const limit = text(values, "limit");
@@ -2383,10 +2386,11 @@ async function readSkills(
     // names are asked where this read was: without --project a desk reads the organization's
     // pack, which may be another than the one these kinds are of.
     const where = again.length === 0 ? "" : commandLine("", again);
-    // The search the kinds end with is said as the line to type (ADR-0197): the words, the
-    // kind's folder as --path and a few results. Named as a flag alone, the search left its
-    // reader to find how a folder is given, and a folder typed after the words is one of them.
-    const search = `${extras.command} ${SEARCH_OF_A_KIND}`;
+    // The kinds end with the lines a job of one of them goes on with, each to type as it
+    // stands (ADR-0202): the search, with its words, the kind's folder as --path and a few
+    // results, and the load, both handed to the library as the lines they are (`searchKind`,
+    // `loadFound`), which words the rest as the skillcdn command does. Where a word of where
+    // the pack is read has no spelling every shell takes, a sentence stands in place of each.
     const told = await readThrough(
       reads,
       io,
@@ -2395,17 +2399,18 @@ async function readSkills(
       pack,
       { read: "kinds" },
       {
-        words:
+        words: toolWords,
+        searchKind:
           where === undefined
-            ? {
-                ...toolWords,
-                search: `${search}, asked with ${flagNamesOf(again)} as this read was and quoted for your shell,`,
-                load: `${skillCommand}, asked so too,`,
-              }
-            : {
-                ...reads.packWords(`${extras.command}${where}`, `${skillCommand}${where}`),
-                search: `${search}${where}`,
-              },
+            ? lineWithout(
+                `${extras.command} --search`,
+                "the words, the kind's folder after --path and where this pack is read, each",
+              )
+            : `${extras.command} ${SEARCH_OF_A_KIND}${where}`,
+        loadFound:
+          where === undefined
+            ? lineWithout(skillCommand, "its path and where this pack is read, each")
+            : `${skillCommand} <its path>${where}`,
       },
     );
     say(session.json ? JSON.parse(told.text) : undefined, () => told.text);

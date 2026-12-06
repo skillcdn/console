@@ -1737,14 +1737,16 @@ describe("the console command", () => {
         "design/: Decks and card news, each rendered and checked",
         "product/: Markets to enter, an idea reviewed in depth",
         "review/SKILL.md: Reviews a change",
-        `A job of one of these kinds begins with its skill: console skills --search "<words>" --path <the kind's folder> --limit 5 finds it by two or three nouns of the job, kept to the kind's folder, and console skill loads it by the path of its SKILL.md. A job of none of them needs no search.`,
+        `A job of one of these kinds begins with its skill. Find it by two or three nouns of the job, kept to the kind's folder: console skills --search "<words>" --path <the kind's folder> --limit 5`,
+        "Load it by the path of its SKILL.md: console skill <its path>",
+        "A job of none of these kinds needs no search.",
         "",
       ].join("\n"),
     );
     // The lines, their bound and the sentences are the library's own, made of the mount's
     // answer: nothing of them is worded here, so that the two commands say one thing. What is
-    // the console's is how its reads are called, and the search is called by the line to type
-    // (ADR-0197): the words, the kind's folder as --path, and a few results.
+    // the console's is the two lines a job goes on with, handed over as lines (ADR-0202): the
+    // search with the words, the kind's folder as --path and a few results, and the load.
     const state = catalogStateOf(restMountSchema.parse(described.mount));
     if (state.status !== "ready") {
       throw new Error("the invented index is ready");
@@ -1752,7 +1754,8 @@ describe("the console command", () => {
     expect(h.out()).toBe(
       `${renderKinds(kindsOf(state.catalog), {
         ...CONSOLE_WORDS,
-        search: `console skills --search "<words>" --path <the kind's folder> --limit 5`,
+        searchKind: `console skills --search "<words>" --path <the kind's folder> --limit 5`,
+        loadFound: "console skill <its path>",
       })}\n`,
     );
     // One answer of the console, the one a listing is made of: nothing is searched.
@@ -1763,17 +1766,18 @@ describe("the console command", () => {
     const named = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skills", "--kinds", "--project", "web"], named.io)).toBe(EXIT.ok);
     expect(named.out()).toContain(
-      `\nA job of one of these kinds begins with its skill: console skills --search "<words>" --path <the kind's folder> --limit 5 --project web finds it by two or three nouns of the job, kept to the kind's folder, and console skill --project web loads it by the path of its SKILL.md. A job of none of them needs no search.\n`,
+      `\nA job of one of these kinds begins with its skill. Find it by two or three nouns of the job, kept to the kind's folder: console skills --search "<words>" --path <the kind's folder> --limit 5 --project web\nLoad it by the path of its SKILL.md: console skill <its path> --project web\nA job of none of these kinds needs no search.\n`,
     );
-    // A plugin's own pack is searched by the plugin's command, and a word of where the pack is
-    // read that no shell spelling serves is named in words, with the same search.
+    // A word of where the pack is read that no shell spelling serves: a sentence stands in
+    // place of each line, the skillcdn command's own, which says what to give the command.
     const unspelled = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skills", "--kinds", "--account", "it's $me"], unspelled.io)).toBe(
       EXIT.ok,
     );
     expect(unspelled.out()).toContain(
-      `console skills --search "<words>" --path <the kind's folder> --limit 5, asked with --account as this read was and quoted for your shell, finds it by two or three nouns of the job`,
+      `kept to the kind's folder: ${lineWithout("console skills --search", "the words, the kind's folder after --path and where this pack is read, each")}\nLoad it by the path of its SKILL.md: ${lineWithout("console skill", "its path and where this pack is read, each")}\n`,
     );
+    expect(unspelled.out()).not.toContain("--limit 5");
     // --json is the kinds as that command prints them as data.
     const asJson = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["skills", "--kinds", "--json"], asJson.io)).toBe(EXIT.ok);
@@ -1791,7 +1795,7 @@ describe("the console command", () => {
     const f = harness({ fetch: flat.fetch, env: SIGNED_IN });
     expect(await runCli(["skills", "--kinds"], f.io)).toBe(EXIT.ok);
     expect(f.out()).toBe(
-      `The pack has skills for these kinds of work (1 skill); read once, the kinds hold for the conversation:\nreview/SKILL.md: Reviews a change\nA job of one of these kinds begins with its skill: console skills --search "<words>" --path <the kind's folder> --limit 5 finds it by two or three nouns of the job, kept to the kind's folder, and console skill loads it by the path of its SKILL.md. A job of none of them needs no search.\n`,
+      `The pack has skills for these kinds of work (1 skill); read once, the kinds hold for the conversation:\nreview/SKILL.md: Reviews a change\nA job of one of these kinds begins with its skill. Find it by two or three nouns of the job, kept to the kind's folder: console skills --search "<words>" --path <the kind's folder> --limit 5\nLoad it by the path of its SKILL.md: console skill <its path>\nA job of none of these kinds needs no search.\n`,
     );
     // An index that is not there to read is said as that, never as a pack with no skill.
     const indexing = fakeConsole({

@@ -1443,15 +1443,16 @@ describe("the command line", () => {
       for (const [line, read] of typed) {
         expect(await through(line), line.join(" ")).toBe(`${await command(read)}\n`);
       }
-      // The kinds are that command's too, lines, bound and sentence. What the console says in
-      // them is how its search is called, which is the line to type (ADR-0197): the words, the
-      // kind's folder as --path, and a few results.
+      // The kinds are that command's too, lines, bound and sentences. What the console gives
+      // them is the two lines a job goes on with (ADR-0202): the search with the words, the
+      // kind's folder as --path and a few results, and the load.
       expect(await through(["skills", "--kinds"])).toBe(
         `${await command(
           { read: "kinds" },
           {
             ...words,
-            search: `console skills --search "<words>" --path <the kind's folder> --limit 5`,
+            searchKind: `console skills --search "<words>" --path <the kind's folder> --limit 5`,
+            loadFound: "console skill <its path>",
           },
         )}\n`,
       );

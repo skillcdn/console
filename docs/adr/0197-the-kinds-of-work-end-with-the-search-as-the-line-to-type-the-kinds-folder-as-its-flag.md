@@ -1,6 +1,6 @@
 # ADR-0197: The kinds of work end with the search as the line to type, the kind's folder as its flag
 
-- Status: Accepted
+- Status: Accepted; how the line reaches its reader (points 1 and 2) is amended by [ADR-0202](0202-the-kinds-of-work-end-with-two-lines-to-run-handed-to-the-library-as-lines.md): the search and the load are handed to the library as lines, and each ends a line of its own
 - Date: 2026-12-04
 - Amends [ADR-0179](0179-a-read-of-a-pack-is-asked-for-by-the-skillcdn-commands-own-arguments-its-search-and-its-kinds-are-that-commands-and-its-library-is-loaded-where-a-pack-is-read.md), point 3, in one thing: the closing sentence of the kinds names the search by the flags that keep it to a kind's folder, beside those that say where the pack was read.
 
