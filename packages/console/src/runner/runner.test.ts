@@ -5389,6 +5389,106 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(product.sessions).toHaveLength(1);
   });
 
+  it("tries the wake again once the cool-down is over, where the session it began could not be begun at the console", async () => {
+    const { console, product } = setup({
+      consoleVersion: () => "0.5.2",
+      updateCommand: () => INSTALL,
+      before: (at) => {
+        at.says.full.sessions = true;
+      },
+    });
+    await until("a session to be asked for", () => console.says.asked.sessions >= 1);
+    // The console takes sessions again, and nothing else arrives.
+    console.says.full.sessions = false;
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text.endsWith(WOKEN)).toBe(true);
+  });
+
+  it("wakes no agent while sub-agents of its work on in the background after its turn, and does once they are done", async () => {
+    let version = "0.5.0";
+    const { console, product } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => INSTALL,
+      reportMs: 50,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "background", agents: 1 },
+      { type: "turn_completed" },
+    );
+    version = "0.5.2";
+    await sleep(200);
+    expect(session.sent).toHaveLength(1);
+    session.emit({ type: "background", agents: 0 });
+    await until("the agent to be woken", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(WOKEN);
+  });
+
+  it("wakes no agent that could not go on, the cool-down over or not, and tells it with the next message", async () => {
+    let version = "0.5.0";
+    const { console, product } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => INSTALL,
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "cannot_go_on", state: "refused", reason: "model_refused" },
+    );
+    await until("the state", () => console.beats.at(-1)?.reason === "model_refused");
+    version = "0.5.2";
+    // Past the first cool-down, which a test has short.
+    await sleep(300);
+    expect(session.sent).toHaveLength(1);
+    console.signal({ text: "Try it once more." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(TOLD);
+  });
+
+  it("hands no word of its own to an agent whose session is about to end: for its own reset, a runner.json that changed, or an update of its command", async () => {
+    for (const about of ["reset", "runner.json", "update"] as const) {
+      let changed = false;
+      const { console, product, done } = setup({
+        account: MIRA.id,
+        productEveryMs: 300,
+        consoleVersion: () => "0.5.2",
+        updateCommand: () => INSTALL,
+        installed: async () => (about === "update" && changed ? "0.5.1" : "0.5.0"),
+        reconfigured: async () => (about === "runner.json" && changed ? "changed" : "same"),
+      });
+      console.signal({ text: "Begin." });
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      // The newer command is told with this one: what is owed after it is the product's word.
+      session.emit(...STARTED, { type: "taken" });
+      if (about === "reset") {
+        console.signal({ kind: "reset", by: MIRA, text: "Anew, for the release." });
+      }
+      changed = true;
+      // The word to keep the product current falls due while the agent works.
+      await sleep(400);
+      session.emit({ type: "turn_completed" });
+      await sleep(200);
+      expect(session.sent, about).toHaveLength(1);
+      if (about === "reset") {
+        const next = await sessionOf(product, 2);
+        await until("the new conversation", () => next.sent.length === 1);
+        expect(next.sent[0]?.text).toContain("Anew, for the release.");
+      } else {
+        expect(await done, about).toBe(about === "update" ? "updated" : "changed");
+        expect(product.sessions, about).toHaveLength(1);
+      }
+    }
+  });
+
   it("wakes an agent whose turn ended, where no message came while it was at work", async () => {
     let version = "0.5.0";
     const { console, product } = setup({

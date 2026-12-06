@@ -798,6 +798,12 @@ export function createRunner(options: RunnerOptions): Runner {
   /** The agent could not go on: how many tries ended so, and when what arrives by itself goes next. */
   let waits: { tries: number; until: number } | undefined;
   /**
+   * A wake of the runner's own (ADR-0204, ADR-0206) whose session could not be begun, at the
+   * console or in the desk: owed still, and tried again once the cool-down is over, as what a
+   * signal brought is.
+   */
+  let wakeOwed = false;
+  /**
    * The product's usage limit stopped the agent (ADR-0150): since when, until when where the
    * product said, and whether the agent was handed word of it since the product last refused,
    * and whether the product said that it took the message with that word: a turn that
@@ -1732,7 +1738,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * Whether the agent rests (ADR-0204): no turn is under way and nothing goes on in its
    * session, nothing waits to be handed to it but what begins no turn (ADR-0214), nobody
    * stopped it, no usage limit and no cool-down holds it, and the runner is about to end its
-   * session for nothing. Only then is it woken for a word of the runner's own.
+   * session for nothing. Only then is it woken for a word of the runner's own. The cool-down
+   * after a wake whose session could not be begun holds it until it is over.
    */
   const rests = (): boolean =>
     !held &&
@@ -1741,7 +1748,7 @@ export function createRunner(options: RunnerOptions): Runner {
     !renew &&
     ownReset === undefined &&
     limited === undefined &&
-    waits === undefined &&
+    (waits === undefined || (wakeOwed && options.now() >= waits.until)) &&
     !pending.some((signal) => !signalWaits(signal)) &&
     deliverAt === undefined &&
     (reread.size === 0 || options.now() >= rereadBy) &&
@@ -1855,11 +1862,14 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     const target = session ?? (await begin());
     if (target === undefined) {
-      // Tried again when the cool-down ends, or when a supervisor says something.
+      // Tried again when the cool-down ends, or when a supervisor says something: a wake of
+      // the runner's own too, which nothing pending brings back.
       waits = cooled(waits);
+      wakeOwed ||= woken;
       scheduleDeliver(waits.until);
       return;
     }
+    wakeOwed = false;
     // Under a usage limit, before the runner's own try, a supervisor's signals alone are tried:
     // what else is kept stays kept, and undelivered, for a product that most likely refuses.
     // The runner's own try is the one its timer rings for, which may be a moment before the
