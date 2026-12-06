@@ -9,6 +9,7 @@ import { accountsOfAgent } from "../db/queries/agents.js";
 import {
   accountsToBrief,
   type BoardTelling,
+  begunKey,
   boardTellingsOf,
   boardWakesOf,
   moveWakeCursor,
@@ -91,10 +92,11 @@ class AlreadyTold extends Error {}
  * not at all. One pass at a time, in whatever process: the place in the feed is the pass's
  * lock. An event is told before the place moves past it, and the place is kept a batch at a
  * time: a pass that ends halfway reads again the batch it was in and tells nobody of the board
- * twice, since a member is told of an event once, and never loses one. What the console wakes
- * every account for of its own accord, a change of the workspace's services, has no
- * notification to be told once by: a pass that failed in the middle of it sends it again to
- * those it had reached, which an agent reads as one. A pass reads no
+ * twice, since a member is told of an event once, and never loses one. Within a batch a member
+ * is told once that a task is theirs to begin, however many of its events would say so. What
+ * the console wakes every account for of its own accord, a change of the workspace's services,
+ * has no notification to be told once by: a pass that failed in the middle of it sends it
+ * again to those it had reached, which an agent reads as one. A pass reads no
  * further than the feed's settled end (ADR-0125): an event numbered before another and
  * committed after it is read when it is there, never passed over. An event whose wakes fail
  * pass after pass is passed over after `WAKE_TRIES` of them, with an error in the log that
@@ -190,11 +192,22 @@ export class BoardWakes {
             ? []
             : await listAllEventsAfter(database, workspaceId, after, BATCH, through);
         let at: EventRecord | undefined;
+        // Whom this batch told that a task is theirs to begin, or that it was given to them.
+        // Every event of the batch was written before any of it is read, and a task is read as
+        // it stands: the first telling had every later change of the batch in it, so a later
+        // event of the same task says the same to the same member, and is not said again.
+        const begun = new Set<string>();
         try {
           for (const event of events) {
             at = event;
-            for (const telling of await boardTellingsOf(database, event, today)) {
+            for (const telling of await boardTellingsOf(database, event, today, begun)) {
               woke += await this.#tell(event, telling, now);
+              if (
+                telling.taskId !== undefined &&
+                (telling.kind === "ready" || telling.kind === "assigned")
+              ) {
+                begun.add(begunKey(telling.person.id, telling.taskId));
+              }
             }
             // What the console says of its own accord: no notification, and nobody's to turn off.
             for (const wake of await boardWakesOf(database, event)) {

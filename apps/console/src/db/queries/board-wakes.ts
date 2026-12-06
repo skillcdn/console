@@ -277,11 +277,21 @@ function tellingsOf(
   return tellings;
 }
 
-/** What a task's event tells: by the task as it stands now, which is what whoever is told will find. */
+/** What a batch of the feed keeps of whom it told that a task is theirs: `<member's id>:<task's id>`. */
+export const begunKey = (personId: string, taskId: string): string => `${personId}:${taskId}`;
+
+/**
+ * What a task's event tells: by the task as it stands now, which is what whoever is told will
+ * find. So an event read in one batch with a later one of the same task is read with the later
+ * one's change in it already: whoever an earlier event of the batch told that the task is
+ * theirs to begin, or that it was given to them (`begun`), is told neither again by this one.
+ * A task written and changed in one moment is one act, told once.
+ */
 async function taskTellings(
   database: Database,
   event: EventRecord,
   today: string,
+  begun: ReadonlySet<string>,
 ): Promise<BoardTelling[]> {
   if (event.taskId === undefined) {
     return [];
@@ -326,15 +336,18 @@ async function taskTellings(
   const fields = event.data.fields ?? [];
   // Work to begin: a ready task that is not planned for a later day.
   const begins = task.state === "ready" && (task.dueOn === null || task.dueOn <= today);
+  /** Those of some members no earlier event of the batch told that the task is theirs. */
+  const untold = (ids: readonly string[]): string[] =>
+    ids.filter((id) => !begun.has(begunKey(id, task.id)));
   const concerned = new Concerned();
   /** What the event is to whoever follows the task and is nothing else to it. */
   let followed: NotificationKind | undefined;
   switch (event.kind) {
     case "task.created":
       if (begins) {
-        concerned.add(workers, "ready");
+        concerned.add(untold(workers), "ready");
       }
-      concerned.add([task.ownerId, ...workers], "assigned");
+      concerned.add(untold([task.ownerId, ...workers]), "assigned");
       break;
     case "task.updated": {
       // Made a worker of it: those the change added, and nobody who was at it already.
@@ -342,13 +355,13 @@ async function taskTellings(
         ? (event.data.workersAdded ?? []).filter((id) => workers.includes(id))
         : [];
       if (begins) {
-        concerned.add(added, "ready");
+        concerned.add(untold(added), "ready");
         // Its day moved to today or before, or taken away: everyone at work on it.
         if (fields.includes("dueOn")) {
-          concerned.add(workers, "ready");
+          concerned.add(untold(workers), "ready");
         }
       }
-      concerned.add(added, "assigned");
+      concerned.add(untold(added), "assigned");
       if (fields.some((field) => TOLD_OF_FIELDS.includes(field))) {
         concerned.add([task.ownerId, ...workers], "changed");
       }
@@ -357,7 +370,7 @@ async function taskTellings(
     }
     case "task.moved":
       if (begins && event.data.to === "ready") {
-        concerned.add(workers, "ready");
+        concerned.add(untold(workers), "ready");
       }
       concerned.add([task.ownerId], "moved");
       followed = "moved";
@@ -582,12 +595,15 @@ async function inProjectInUse(database: Database, event: EventRecord): Promise<b
  * Whom an event of the feed is told to, each under the kind that says why. `today` is the day
  * in the workspace's time zone: a task due later than it is ready to begin for nobody. What
  * happened in a project that is archived by the time the feed is read is told to nobody
- * (ADR-0193): no notification, and so no wake of an agent account.
+ * (ADR-0193): no notification, and so no wake of an agent account. `begun` is whom the batch
+ * the event is read in told already that a task is theirs to begin or was given to them, by
+ * `begunKey`: nobody where left out.
  */
 export async function boardTellingsOf(
   database: Database,
   event: EventRecord,
   today: string,
+  begun: ReadonlySet<string> = new Set(),
 ): Promise<BoardTelling[]> {
   if (!(await inProjectInUse(database, event))) {
     return [];
@@ -598,7 +614,7 @@ export async function boardTellingsOf(
     case "task.updated":
     case "task.commented":
     case "task.archived":
-      return taskTellings(database, event, today);
+      return taskTellings(database, event, today, begun);
     case "decision.raised":
     case "decision.addressed":
     case "decision.answered":

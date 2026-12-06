@@ -215,6 +215,34 @@ describe("the board's wakes (ADR-0085)", () => {
     ).toHaveLength(1);
   });
 
+  it("tells a member once that a task is theirs where it was written and changed before the board read either", async () => {
+    const keys = async () => (await sent("mira")).map((signal) => signal.key);
+    // Written ready, then its day and its workers changed at once. The job reads a task as it
+    // stands, so the first of the three events is read with the others' changes in it, and
+    // the worker is told by it alone that the task is theirs to begin.
+    const written = await task(alice, {
+      title: "Draft the notice",
+      state: "ready",
+      workerIds: [miraId],
+    });
+    await change(alice, written.id, { dueOn: TODAY });
+    await change(alice, written.id, { workerIds: [miraId, bobId] });
+    expect(await keys()).toEqual([`ops#${written.number}`]);
+    // Written with nobody on it, and given at once.
+    const given = await task(alice, { title: "Check the links", state: "ready" });
+    await change(alice, given.id, { workerIds: [miraId] });
+    expect(await keys()).toEqual([`ops#${given.number}`]);
+    // Written as an idea, and made ready at once.
+    const idea = await task(alice, { title: "Sort the folders", workerIds: [miraId] });
+    await change(alice, idea.id, { state: "ready" });
+    expect(await keys()).toEqual([`ops#${idea.number}`]);
+    // What the board reads at another time is another act, told as it always was.
+    await change(alice, written.id, { dueOn: TOMORROW });
+    expect(await keys()).toEqual([]);
+    await change(alice, written.id, { dueOn: TODAY });
+    expect(await keys()).toEqual([`ops#${written.number}`]);
+  });
+
   it("wakes nobody for what they did themselves", async () => {
     // The agent writes a ready task for itself, moves one, and comments on its own.
     const own = await task(mira, { title: "Tidy the desk", state: "ready", workerIds: [miraId] });
