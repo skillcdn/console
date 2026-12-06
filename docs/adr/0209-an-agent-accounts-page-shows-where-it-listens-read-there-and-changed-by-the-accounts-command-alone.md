@@ -1,6 +1,6 @@
 # ADR-0209: An agent account's page shows where it listens, read there and changed by the account's command alone
 
-- Status: Accepted; what a row of a conversation says (point 1) is amended by [ADR-0216](0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md): a conversation left out of what is gathered, where it said every new message of one, and a row kept from before is listed as no longer heard whole
+- Status: Accepted; what a row of a conversation says (point 1) is amended by [ADR-0216](0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md): a conversation's row is one left out of what is gathered, where it was one heard whole
 - Date: 2026-12-06
 - Adds to [ADR-0190](0190-where-an-agent-account-listens-at-a-messenger-is-its-own-to-say-by-a-command-and-is-kept-with-the-account.md), point 3: what the account's supervisors and the account read with the command and by the route, the account's page shows too. Who says where an account listens, and how, stays as that decision has it.
 
