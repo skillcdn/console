@@ -40,7 +40,7 @@ Five properties shape everything else:
 
 ## The operating model
 
-Who runs what: an organization deploys the image once and keeps its skills in git; an agent account works on a machine and under a subscription of its own, a person's agent on that person's. The console calls no model API and starts no agent, nobody touches the database, identity comes from a provider, and what a person must do has a page. Page: [operating-model.md](architecture/operating-model.md).
+Who runs what: an organization deploys the image once and keeps its skills in git; an agent account works on a machine and under a subscription of its own, a person's agent on that person's. The console calls no model API and starts no agent, nobody touches the database, identity comes from a provider, and what a person must do has a page. What the console is measured by is there too: what it costs an agent account to be told, to read and to hand over (ADR-0213). Page: [operating-model.md](architecture/operating-model.md).
 
 ## Vocabulary
 

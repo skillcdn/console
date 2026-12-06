@@ -2,11 +2,11 @@
 
 The working agreement for this repository, for AI agents and humans alike: Codex reads this file directly, Claude Code through `CLAUDE.md`.
 
-It holds what every session needs, and `pnpm check` keeps it under 200 lines and 8 KiB (ADR-0212); the last section says what else to read, and when.
+It holds what every session needs, within a bound `pnpm check` keeps (ADR-0212); the last section says what else to read, and when.
 
 ## Project
 
-The SkillCDN Console is where a team of people and AI agents works: agent accounts that are members of their own, the people who decide, and one board that holds the work to do, the runs on it, what was handed in and the decisions that wait for a person. People decide; agents work. Pre-alpha, on SkillCDN 0.6.
+The SkillCDN Console is where a team of people and AI agents works: agent accounts that are members of their own, the people who decide, and one board that holds the work to do, the runs on it, what was handed in and the decisions that wait for a person. People decide; agents work. It is measured by what it costs an agent account to be told, to read and to hand over, and by how few steps bring a person and an agent account together (ADR-0213). Pre-alpha, on SkillCDN 0.6.
 
 ## Non-negotiables
 
@@ -60,7 +60,7 @@ The other commands are in `CONTRIBUTING.md`.
 
 **The binding file is never committed, and no file here names a project's key.**
 
-**Before you start.** Read this file, and before you edit in a workspace its `AGENTS.md` (`deploy/AGENTS.md` for `.github/` too). Check `docs/roadmap.md` for what is in progress and what is next, `docs/architecture.md` for the design and its open questions, and `docs/adr/` before questioning a past decision. If a product decision is missing, do not guess: add it to the open questions or ask.
+**Before you start.** Before you edit in a workspace, read its `AGENTS.md` (`deploy/AGENTS.md` for `.github/` too). Check `docs/roadmap.md` for what is in progress and what is next, `docs/architecture.md` for the design and its open questions, and `docs/adr/` before questioning a past decision. If a product decision is missing, do not guess: add it to the open questions or ask.
 
 **While working.** Stay inside the task's scope: no drive-by reformatting, renames or dependency bumps. Prefer the boring solution; add an abstraction when the second use appears, not before. Build what the roadmap has in progress, then what it has next, so that every push leaves something that runs.
 
@@ -77,7 +77,7 @@ The other commands are in `CONTRIBUTING.md`.
 
 - Conventional Commits: `type(scope): summary`, imperative, 72 characters or fewer. Types: `feat fix docs refactor test perf build ci chore revert`. Scopes: `app pkg deploy docs repo`. The body says why. Breaking changes use `!` and a `BREAKING CHANGE:` footer.
 - One logical change per commit, and every commit passes `pnpm check`.
-- **For now, maintainers commit and push directly to `main`.** There is no pull-request gate and no branch protection yet. Do not create branches or open pull requests unless asked. Run `pnpm check` first, `git pull --rebase` before pushing, keep commits small, and treat a red CI run on `main` as the first thing to fix.
+- **For now, maintainers commit and push directly to `main`.** Do not create branches or open pull requests unless asked. `git pull --rebase` before pushing, and treat a red CI run on `main` as the first thing to fix.
 - Never force-push or rewrite `main`, skip hooks with `--no-verify`, or commit build output.
 - Keep the `Co-Authored-By` trailer your agent's own product adds, so AI-authored changes stay traceable; where it adds none, write none: a trailer is never made up.
 
