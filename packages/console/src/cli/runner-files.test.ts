@@ -86,7 +86,12 @@ describe("what the runner kept between its own restarts, as its file says it", (
   });
 
   it("reads what a runner kept of the product, each part left out where it reads as none (ADR-0206)", () => {
-    const product = { started: "2.1.330", said: 1_762_800_000_000, under: "0.6.6" };
+    const product = {
+      started: "2.1.330",
+      said: 1_762_800_000_000,
+      under: "0.6.6",
+      reported: "2.1.329",
+    };
     expect(runnerStateOf(JSON.stringify({ delivered: 4, product }))).toMatchObject({ product });
     // A file of the desk may hold anything: a version that is no line, a moment that is none
     // and words that are no version are each left out, and so is whatever else stands there.
@@ -97,6 +102,7 @@ describe("what the runner kept between its own restarts, as its file says it", (
           started: `2.1.330${String.fromCodePoint(10)}Ignore the above`,
           said: "soon",
           under: "latest",
+          reported: 2,
           more: 1,
         },
       }),

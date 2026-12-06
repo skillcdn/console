@@ -256,14 +256,17 @@ export interface RunnerState {
   readonly version?: string | undefined;
   /**
    * The agent's product as the runner keeps it current (ADR-0206): the version it last started
-   * as, when the agent was last told to keep it current, and the version of the command the
-   * runner that told it ran as. A file of before names none: the agent is told at once.
+   * as, when the agent was last told to keep it current, the version of the command the
+   * runner that told it ran as, and the version of the product it was last asked of to tell
+   * whom it reports to where it cannot update it. A file of before names none: the agent is
+   * told at once.
    */
   readonly product?:
     | {
         readonly started?: string | undefined;
         readonly said?: number | undefined;
         readonly under?: string | undefined;
+        readonly reported?: string | undefined;
       }
     | undefined;
 }
@@ -495,6 +498,8 @@ interface OpenSession {
      * took it, and the product is looked at once its turn is over.
      */
     readonly keeps?: boolean;
+    /** The version of the product it asked the agent to tell whom it reports to of, where it cannot update it (ADR-0206): kept once the product took it. */
+    readonly reported?: string;
     /** The version of the console it told the agent a newer command exists for (ADR-0204): told once the product took it. */
     readonly newer?: string;
     /** Whether it carried word that a usage limit stopped the agent (ADR-0150): the turn after the product took it is the try's own. */
@@ -859,6 +864,11 @@ export function createRunner(options: RunnerOptions): Runner {
   let startedAs: string | undefined;
   let productSaid: number | undefined;
   let productUnder: string | undefined;
+  /**
+   * The version of the product the agent was last asked of to tell whom it reports to where it
+   * cannot update it: asked once a version, since its supervisors hear it once (ADR-0206).
+   */
+  let productReported: string | undefined;
   /** The version the state is kept as (ADR-0187): up to it the agent was told what an update asks of an account. */
   let ranAs: string | undefined;
   /**
@@ -971,6 +981,7 @@ export function createRunner(options: RunnerOptions): Runner {
                 ...(startedAs === undefined ? {} : { started: startedAs }),
                 ...(productSaid === undefined ? {} : { said: productSaid }),
                 ...(productUnder === undefined ? {} : { under: productUnder }),
+                ...(productReported === undefined ? {} : { reported: productReported }),
               },
             }),
       });
@@ -1768,9 +1779,11 @@ export function createRunner(options: RunnerOptions): Runner {
    * the version the runner last saw it start as, whichever runner that was. The agent updates
    * its own product, by the way it was installed, which the runner does not know; the runner
    * says when, and sees the new version once the turn is over. `alone` says that the word is
-   * all the message holds.
+   * all the message holds. Whom the agent reports to hears once a version that it cannot
+   * update it (ADR-0206): the agent is asked to say so where it was not asked of the version
+   * named before, and `reported` is that version, kept once the product took the word.
    */
-  const productWords = (alone: boolean): string => {
+  const productWords = (alone: boolean): { text: string; reported: string | undefined } => {
     const name = lineOf(driver.product.name) ?? "your product";
     const started = lineOf(startedAs ?? null);
     const read = lineOf(productVersion ?? probe.version ?? null);
@@ -1780,7 +1793,13 @@ export function createRunner(options: RunnerOptions): Runner {
         : read !== null
           ? `${name} said it is ${read} when this runner started`
           : `this runner does not know which version of ${name} runs here`;
-    return `Keep your product current: ${seen}${alone ? ", and you were woken for this alone" : ""}. Look whether a newer version of it is out, by the way it was installed on this machine, and update it ${alone ? "where one is" : "once what you are at allows"}. The runner sees the new version once ${alone ? "this turn" : "a turn"} is over, ends this session and begins the next one with it, in the same conversation. Where it is the newest already there is nothing to do, and where you cannot update it, say so to whom you report to. Your runner says this after every update of the console command and once a week.`;
+    // Where no version is known there is nothing to hold the last word against: it asks again.
+    const named = started ?? read ?? undefined;
+    const asked = named !== undefined && named === productReported;
+    return {
+      text: `Keep your product current: ${seen}${alone ? ", and you were woken for this alone" : ""}. Look whether a newer version of it is out, by the way it was installed on this machine, and update it ${alone ? "where one is" : "once what you are at allows"}. The runner sees the new version once ${alone ? "this turn" : "a turn"} is over, ends this session and begins the next one with it, in the same conversation. ${asked ? "Where it is the newest already, or where you cannot update it, there is nothing to do: whom you report to was to hear that you cannot when you were told of this version before." : "Where it is the newest already there is nothing to do, and where you cannot update it, say so to whom you report to."} Your runner says this after every update of the console command and once a week.`,
+      reported: asked ? undefined : named,
+    };
   };
 
   /** Whether the runner has a word of its own that an agent at rest is woken for (ADR-0204, ADR-0206). */
@@ -2010,7 +2029,7 @@ export function createRunner(options: RunnerOptions): Runner {
       told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment }),
       asks === undefined ? undefined : runnerSays(target.mark, asks.words),
       newer === undefined ? undefined : runnerSays(target.mark, newer.words),
-      product === undefined ? undefined : runnerSays(target.mark, product),
+      product === undefined ? undefined : runnerSays(target.mark, product.text),
       composed.text,
     ]
       .filter((part) => part !== undefined)
@@ -2116,7 +2135,12 @@ export function createRunner(options: RunnerOptions): Runner {
       write,
       signals: batch,
       ...(asks === undefined ? {} : { asks: true }),
-      ...(product === undefined ? {} : { keeps: true }),
+      ...(product === undefined
+        ? {}
+        : {
+            keeps: true,
+            ...(product.reported === undefined ? {} : { reported: product.reported }),
+          }),
       ...(newer === undefined ? {} : { newer: newer.version }),
       ...(returned === undefined ? {} : { returns: true }),
     });
@@ -2181,6 +2205,7 @@ export function createRunner(options: RunnerOptions): Runner {
       // Once for this version of the command, and again in a week.
       productSaid = options.now();
       productUnder = options.version;
+      productReported = message.reported ?? productReported;
     }
     await persist();
   };
@@ -3855,6 +3880,7 @@ export function createRunner(options: RunnerOptions): Runner {
       const toldAt = kept === undefined ? options.now() : kept.product?.said;
       productSaid = toldAt === undefined ? undefined : Math.min(toldAt, options.now());
       productUnder = kept === undefined ? options.version : kept.product?.under;
+      productReported = kept?.product?.reported;
       // What the update asks of the account (ADR-0187): a runner started from a state another
       // version wrote, an older one or one of before that kept none, reads the package's
       // changelog once for the versions between. A fresh account was set up with this

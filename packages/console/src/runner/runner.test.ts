@@ -5928,20 +5928,25 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
 
 describe("the runner, of keeping its product current (ADR-0206)", () => {
   const DAY = 24 * 3_600_000;
-  /** The word as an agent reads it: of a product seen so, woken for it alone or told with something else. */
-  const words = (seen: string, alone: boolean): string =>
-    `Keep your product current: ${seen}${alone ? ", and you were woken for this alone" : ""}. Look whether a newer version of it is out, by the way it was installed on this machine, and update it ${alone ? "where one is" : "once what you are at allows"}. The runner sees the new version once ${alone ? "this turn" : "a turn"} is over, ends this session and begins the next one with it, in the same conversation. Where it is the newest already there is nothing to do, and where you cannot update it, say so to whom you report to. Your runner says this after every update of the console command and once a week.`;
+  /**
+   * The word as an agent reads it: of a product seen so, woken for it alone or told with
+   * something else, and asked to tell whom it reports to where it cannot update it, unless it
+   * was asked so of this version before.
+   */
+  const words = (seen: string, alone: boolean, reported = false): string =>
+    `Keep your product current: ${seen}${alone ? ", and you were woken for this alone" : ""}. Look whether a newer version of it is out, by the way it was installed on this machine, and update it ${alone ? "where one is" : "once what you are at allows"}. The runner sees the new version once ${alone ? "this turn" : "a turn"} is over, ends this session and begins the next one with it, in the same conversation. ${reported ? "Where it is the newest already, or where you cannot update it, there is nothing to do: whom you report to was to hear that you cannot when you were told of this version before." : "Where it is the newest already there is nothing to do, and where you cannot update it, say so to whom you report to."} Your runner says this after every update of the console command and once a week.`;
   const STARTED_AS = "this runner last saw Claude Code start as 2.1.0";
   const says = (text: string | undefined): boolean =>
     text?.includes("Keep your product current") === true;
   /** A state as a runner wrote it: the product started as 2.1.0, and the agent was told a day ago, under this version where nothing else is said. */
-  const told = (over: { said?: number; under?: string } = {}): RunnerState => ({
+  const told = (over: { said?: number; under?: string; reported?: string } = {}): RunnerState => ({
     delivered: 0,
     conversation: undefined,
     product: {
       started: "2.1.0",
       said: over.said ?? Date.now() - DAY,
       under: over.under ?? "0.5.0",
+      ...(over.reported === undefined ? {} : { reported: over.reported }),
     },
   });
 
@@ -6018,6 +6023,26 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     const session = await sessionOf(due.product);
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain(words(STARTED_AS, true));
+  });
+
+  it("asks the agent to tell whom it reports to where it cannot update its product once for a version, and again once the product started as another", async () => {
+    // Told of 2.1.0 a week ago and asked to tell whom it reports to: it is not asked again.
+    const again = setup({ state: told({ said: Date.now() - 8 * DAY, reported: "2.1.0" }) });
+    const session = await sessionOf(again.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(words(STARTED_AS, true, true));
+    session.emit(...STARTED, { type: "taken" });
+    await until("it to be told", () => (again.saved.at(-1)?.product?.said ?? 0) > Date.now() - DAY);
+    expect(again.saved.at(-1)?.product?.reported).toBe("2.1.0");
+    // Asked of 2.0.9, and the product started as 2.1.0 since: it is asked of this one, once
+    // the product took the word.
+    const changed = setup({ state: told({ said: Date.now() - 8 * DAY, reported: "2.0.9" }) });
+    const next = await sessionOf(changed.product);
+    await until("the message", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain(words(STARTED_AS, true));
+    expect(changed.saved.some((state) => state.product?.reported === "2.1.0")).toBe(false);
+    next.emit(...STARTED, { type: "taken" });
+    await until("it to be kept", () => changed.saved.at(-1)?.product?.reported === "2.1.0");
   });
 
   it("holds a moment it was told at that is ahead of the clock to now, so that a clock set back silences no week", async () => {

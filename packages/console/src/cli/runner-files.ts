@@ -8,6 +8,20 @@ import { hasForbiddenCodePoint } from "../text.js";
 // source keeps. A file of the desk may hold anything, whatever wrote it: what is read of one is
 // data, bounded, and nothing where it does not read.
 
+/**
+ * A version of the product as the runner writes one (ADR-0206), a line as the console takes it:
+ * an agent over the protocol may say a long one, or one in letters past ASCII. Nothing for
+ * anything else.
+ */
+const productLineOf = (value: unknown): string | undefined =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= MAX_RUNNER_LINE_LENGTH &&
+  value === value.trim() &&
+  !hasForbiddenCodePoint(value)
+    ? value
+    : undefined;
+
 /** What the runner keeps between its own restarts, as its file says it; nothing for a file that does not read. */
 export function runnerStateOf(text: string | undefined): RunnerState | undefined {
   if (text === undefined) {
@@ -93,19 +107,14 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // The version up to which the agent was told what an update asks of an account (ADR-0187):
     // a version as the package spells one, or nothing, as a file of before has it.
     ...(typeof version === "string" && parseVersion(version) !== undefined ? { version } : {}),
-    // The product as a runner kept it current (ADR-0206): the version it last started as, a
-    // line as the runner writes one and the console takes it, when the agent was last told, and
-    // the version of the command that told it, each left out where it reads as none.
+    // The product as a runner kept it current (ADR-0206): the version it last started as, when
+    // the agent was last told, the version of the command that told it, and the version it was
+    // last asked of to tell whom it reports to, each left out where it reads as none.
     ...(typeof product === "object" && product !== null && !Array.isArray(product)
       ? {
           product: {
-            ...("started" in product &&
-            typeof product.started === "string" &&
-            product.started.length > 0 &&
-            product.started.length <= MAX_RUNNER_LINE_LENGTH &&
-            product.started === product.started.trim() &&
-            !hasForbiddenCodePoint(product.started)
-              ? { started: product.started }
+            ...("started" in product && productLineOf(product.started) !== undefined
+              ? { started: productLineOf(product.started) }
               : {}),
             ...("said" in product && momentOf(product.said) !== undefined
               ? { said: momentOf(product.said) }
@@ -114,6 +123,9 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
             typeof product.under === "string" &&
             parseVersion(product.under) !== undefined
               ? { under: product.under }
+              : {}),
+            ...("reported" in product && productLineOf(product.reported) !== undefined
+              ? { reported: productLineOf(product.reported) }
               : {}),
           },
         }
