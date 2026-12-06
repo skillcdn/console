@@ -285,7 +285,7 @@ const SECRET_HOST: PageHelp = {
   usage: "secret <name> --host <host|none>",
   synopsis: "Says the host a secret belongs to, the one your browser types it at.",
   about: [
-    "A secret belongs to one host (ADR-0208): the host of the page your browser first typed it into, or kept it from, with the port where the address names one. From then on fill_secret types it into a field of that host's pages, in a frame only where every page around it is of that host too, and refuses any other with a sentence that names both; console secrets says where each belongs. A page that asks for a secret at another host is not its service's: read the address before anything else.",
+    "A secret belongs to one host (ADR-0208): the host of the page your browser first typed it into, or kept it from, with the port where the address names one. From then on fill_secret types it into a field of that host's pages, a frame's own host where the field is in a frame, and refuses any other with a sentence that names both; console secrets says where each belongs. A page that asks for a secret at another host is not its service's: read the address before anything else.",
     "--host says another host yourself, where the service moved its sign-in, or before the first use where you know where it belongs: a host as a page's address has it (github.com, localhost:8080), or a whole address, whose host is taken. --host none takes the host away, and the next use says it again. A new value under the name keeps its host; a secret removed and set again has none.",
   ].join("\n\n"),
   limits: [

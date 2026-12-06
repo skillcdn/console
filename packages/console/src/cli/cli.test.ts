@@ -8332,7 +8332,7 @@ describe("the runner on the command line (ADR-0085)", () => {
             say({ heard: message.method });
           } else if (tool === "evaluate_script") {
             const made: unknown = runInNewContext(`(${String(given.function)})`, {
-              location: { host: pageHost, ancestorOrigins: [] },
+              location: { host: pageHost },
               Array,
               URL,
               TextEncoder,

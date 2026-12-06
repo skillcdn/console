@@ -1,6 +1,6 @@
 # ADR-0208: A secret belongs to the host it was first used at, kept with it at the console, and is typed at no other
 
-- Status: Accepted; point 3 is amended by [ADR-0223](0223-the-relay-types-into-a-frame-only-under-its-hosts-own-pages-writes-no-file-after-a-value-and-keeps-against-an-older-console.md): a field in a frame is typed into only where every page around the frame is at the secret's host, and the first use takes a host only where the secret has none
+- Status: Accepted; point 3 is amended by [ADR-0223](0223-the-relay-types-into-a-frame-only-under-its-hosts-own-pages-writes-no-file-after-a-value-and-keeps-against-an-older-console.md): the first use takes a host only where the secret has none; what it said of a frame is superseded by [ADR-0225](0225-a-field-in-a-frame-is-at-the-frames-host-and-the-page-around-it-is-the-agents-to-judge.md), and a field in a frame is at the frame's host, as point 3 says
 - Date: 2026-12-06
 - Adds to [ADR-0087](0087-an-agent-account-keeps-its-secrets-in-a-store-of-its-own-that-only-it-reads.md), whose secret gets one more thing kept with it, and is the safeguard of [ADR-0207](0207-a-secret-goes-between-an-agent-accounts-store-and-a-page-through-a-relay-before-its-browser-and-is-in-nothing-the-agent-reads.md). The contract is in [specs/rest.md](../specs/rest.md#the-secret-store-apiv1agentsmesecrets-and-apiv1agentshandlesecrets) and [specs/runner.md](../specs/runner.md#the-relay-before-the-browser).
 

@@ -1,6 +1,6 @@
 # ADR-0223: The relay types into a frame only under its host's own pages, has the browser write no file after a value, and keeps a secret against an older console
 
-- Status: Accepted
+- Status: Accepted; point 1 is superseded by [ADR-0225](0225-a-field-in-a-frame-is-at-the-frames-host-and-the-page-around-it-is-the-agents-to-judge.md): a field in a frame is at the frame's host, and the page around it is the agent's to judge
 - Date: 2026-12-07
 - Amends [ADR-0208](0208-a-secret-belongs-to-the-host-it-was-first-used-at-kept-with-it-at-the-console-and-is-typed-at-no-other.md), point 3, in what host a field in a frame is at and how the first use takes a host, and [ADR-0207](0207-a-secret-goes-between-an-agent-accounts-store-and-a-page-through-a-relay-before-its-browser-and-is-in-nothing-the-agent-reads.md), points 3, 4 and 9, in what the program may do once a value went through it, in how an authenticator's address is typed, and in what `keep_secret` does against a console that keeps no host.
 
