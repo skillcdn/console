@@ -458,7 +458,10 @@ function AgentLive(props: {
         : state === "unheard"
           ? "unheard"
           : working === undefined
-            ? "soon"
+            ? // Words that wait begin no turn (ADR-0214): at rest, they are read with what wakes it next.
+              waiting.length > 0 && waiting.every((signal) => signal.waits === true)
+              ? "next"
+              : "soon"
             : anew !== undefined
               ? "turn"
               : agent.runner?.offers?.steer === false

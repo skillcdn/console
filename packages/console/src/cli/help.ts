@@ -207,11 +207,11 @@ const TASK_NOTIFICATIONS: PageHelp = {
 
 const AGENT_SIGNALS: PageHelp = {
   usage:
-    'agent tell <handle> "<words>"|--file <path>  |  agent interrupt|stop|restart <handle> ["<words>"|--file <path>]  |  agent set <handle> [--model <name|none>] [--effort <level|none>]',
+    'agent tell <handle> "<words>"|--file <path> [--waits]  |  agent interrupt|stop|restart <handle> ["<words>"|--file <path>]  |  agent set <handle> [--model <name|none>] [--effort <level|none>]',
   synopsis: "A supervisor's signals to the account's runner.",
   about: [
     "A supervisor's signals to the account's runner (ADR-0085), sent in the supervisor's own name and kept on the account's record. The words are an argument, --file, or - on standard input.",
-    "tell says something to the agent, which reads it after the tool call it is at.\ninterrupt stops what it is doing first; without words, it has the agent read now what it was told and has not come to.\nstop ends its session, and nothing reaches it until it is started again.\nrestart starts it with the conversation it had, for a product that hung or a sign-in that was mended.\nset chooses the model and the level of effort it runs with, among those its product offers; none for the product's own.",
+    "tell says something to the agent, which reads it after the tool call it is at; --waits is for a word that changes nothing it does now (ADR-0214): an agent at rest is not woken for it, and reads it with whatever wakes it next.\ninterrupt stops what it is doing first; without words, it has the agent read now what it was told and has not come to.\nstop ends its session, and nothing reaches it until it is started again.\nrestart starts it with the conversation it had, for a product that hung or a sign-in that was mended.\nset chooses the model and the level of effort it runs with, among those its product offers; none for the product's own.",
     "An agent the model refused, or whose product failed, waits: what a supervisor sends is tried at once, in the same conversation, so another model, another effort or other words are the first things to try. A new conversation is console agent reset, a wake console agent wake.",
   ].join("\n\n"),
   refusals: [

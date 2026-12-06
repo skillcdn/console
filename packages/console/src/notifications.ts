@@ -183,6 +183,40 @@ export function notificationKindFor(input: {
 }
 
 /**
+ * Whether what an agent account is told under a kind waits (ADR-0214): it is put on the
+ * account's record as a signal that begins no turn, and read with whatever wakes the account
+ * next. A turn reads the account's whole conversation again, so one is begun only by what asks
+ * something of the account; the rest is news, true when it is read and as true an hour later.
+ *
+ * - `ready`, `commented`, `decision` and `answered` ask: work to begin, words to read and
+ *   maybe answer, a question that waits, the answer to one the account waits on.
+ * - `moved`, `changed` and `archived` are news of a task the account goes on with or is done with.
+ * - `assigned` is news but where the task is also the account's to begin now (`toBegin`): told
+ *   so to whoever has `ready` off.
+ * - `agent` asks, but where it says what the account under one will get over by itself
+ *   (`asksNothing`): it runs again, or stopped at a limit its runner waits out.
+ *
+ * A person's notification is the same whichever: nothing wakes a person.
+ */
+export function notificationWaits(
+  kind: NotificationKind,
+  of: { readonly toBegin?: boolean | undefined; readonly asksNothing?: boolean | undefined } = {},
+): boolean {
+  switch (kind) {
+    case "moved":
+    case "changed":
+    case "archived":
+      return true;
+    case "assigned":
+      return of.toBegin !== true;
+    case "agent":
+      return of.asksNothing === true;
+    default:
+      return false;
+  }
+}
+
+/**
  * The moment from which a member's list shows what is new, kept from one opening of it to the
  * next until its rows were shown: the moment the first of them read something at. An opening
  * whose answer never arrived, the list closed and opened again before it or the listing

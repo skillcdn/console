@@ -176,6 +176,8 @@ export interface SignalRecord {
   readonly key: string | undefined;
   readonly text: string;
   readonly set: { model: string | null; effort: string | null } | undefined;
+  /** Whether it waits for the next signal that wakes the account (ADR-0214). */
+  readonly waits: boolean;
   /** The pictures sent with it. */
   readonly attachments: readonly SignalFileRecord[];
   readonly at: Date;
@@ -199,6 +201,7 @@ const signalColumns = {
   key: agentSignals.key,
   text: agentSignals.text,
   set: agentSignals.set,
+  waits: agentSignals.waits,
   createdAt: agentSignals.createdAt,
   by: personColumns(people),
 };
@@ -212,6 +215,7 @@ type SignalRow = {
   readonly key: string | null;
   readonly text: string;
   readonly set: { model: string | null; effort: string | null } | null;
+  readonly waits: boolean;
   readonly createdAt: Date;
   readonly by: Parameters<typeof toPerson>[0] | null;
 };
@@ -227,6 +231,7 @@ const toSignal = (row: SignalRow, attachments: readonly SignalFileRecord[] = [])
   key: row.key ?? undefined,
   text: row.text,
   set: row.set ?? undefined,
+  waits: row.waits,
   at: row.createdAt,
 });
 
@@ -546,6 +551,11 @@ export interface SignalInput {
   /** The pictures sent with it, their bytes kept already. */
   readonly files?: readonly Omit<SignalFileRecord, "id">[] | undefined;
   /**
+   * Whether it waits (ADR-0214): said by whoever raises it, of a `wake` or a `tell` alone.
+   * Whatever else is sent changes what the account does, and never waits.
+   */
+  readonly waits?: boolean | undefined;
+  /**
    * For a reset the account sends itself (ADR-0154), which a supervisor's stop that stands
    * refuses, `agent.stopped`, and which takes no stop away.
    */
@@ -645,6 +655,7 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
     key: input.key ?? null,
     text: input.text,
     set: chosen ?? null,
+    waits: input.waits === true && (kind === "wake" || kind === "tell"),
     createdAt: now,
   });
   if (input.files !== undefined && input.files.length > 0) {

@@ -3835,6 +3835,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       ["stopped", "Delivered once it is started again."],
       ["unheard", "Delivered once its runner is heard from."],
       ["soon", "On its way to the agent."],
+      // Words that wait for an agent at rest (ADR-0214): no turn is begun for them.
+      ["next", "Read with whatever wakes the agent next."],
     ] as const) {
       const still = renderToStaticMarkup(
         <ol>

@@ -1732,9 +1732,10 @@ export interface TalkWaitingProps {
    * Why they wait, which says when they are handed over: a turn under way that the product
    * takes a message in (`call`) or takes none in (`turn`), which is also what the account's
    * own reset waits for whatever its product takes in a turn; an agent that is stopped, a
-   * runner not heard from, or nothing but the moment it takes to hand them over (`soon`).
+   * runner not heard from, or nothing but the moment it takes to hand them over (`soon`);
+   * or, of words that wait (ADR-0214) for an agent at rest, whatever wakes it next (`next`).
    */
-  readonly why: "call" | "turn" | "stopped" | "unheard" | "soon";
+  readonly why: "call" | "turn" | "stopped" | "unheard" | "soon" | "next";
   /** Where the bytes of a file of a signal are read. */
   readonly fileHref?: ((number: number, fileId: string) => string) | undefined;
   readonly busy?: boolean | undefined;

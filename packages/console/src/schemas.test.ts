@@ -41,6 +41,9 @@ import {
   restProjectInputSchema,
   restProjectPatchSchema,
   restProjectSchema,
+  restRunnerWakeSchema,
+  restSignalInputSchema,
+  restSignalSchema,
   restTaskInputSchema,
   restTaskPatchSchema,
   restTaskSchema,
@@ -709,6 +712,60 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
     ]) {
       expect(restOwnResetInputSchema.safeParse(input).success, JSON.stringify(input)).toBe(false);
     }
+  });
+});
+
+describe("a signal that waits for what wakes the account next (ADR-0214)", () => {
+  const signal = {
+    number: 4,
+    kind: "wake",
+    by: null,
+    agent: null,
+    plugin: null,
+    source: "board",
+    key: "ops#412",
+    text: "",
+    set: null,
+    attachments: [],
+    at: "2026-11-10T09:00:00.000Z",
+  };
+
+  it("is read of a signal that says so, and of none a console of before sent", () => {
+    expect(restSignalSchema.parse({ ...signal, waits: true }).waits).toBe(true);
+    expect(restSignalSchema.parse({ ...signal, waits: false }).waits).toBe(false);
+    // The field left out is a signal that wakes, as every signal was.
+    const before = restSignalSchema.parse(signal);
+    expect(before.waits).toBeUndefined();
+    expect(before.waits === true).toBe(false);
+    for (const waits of ["yes", 1, null]) {
+      expect(restSignalSchema.safeParse({ ...signal, waits }).success, String(waits)).toBe(false);
+    }
+  });
+
+  it("is said by a supervisor of a tell alone", () => {
+    expect(
+      restSignalInputSchema.parse({ kind: "tell", text: "It went out.", waits: true }),
+    ).toEqual({ kind: "tell", text: "It went out.", waits: true });
+    for (const kind of ["wake", "interrupt", "stop", "restart", "reset"]) {
+      expect(restSignalInputSchema.safeParse({ kind, waits: true }).success, kind).toBe(false);
+      // Said false, it is what the signal is anyway.
+      expect(restSignalInputSchema.safeParse({ kind, waits: false }).success, kind).toBe(true);
+    }
+    expect(
+      restSignalInputSchema.safeParse({ kind: "set", set: { effort: null }, waits: true }).success,
+    ).toBe(false);
+    expect(restSignalInputSchema.safeParse({ kind: "tell", text: "x", waits: "yes" }).success).toBe(
+      false,
+    );
+  });
+
+  it("is said by a runner of a wake its own source raised, and dropped unread by a schema of before", () => {
+    const wake = { kind: "wake", source: "messenger", key: "thread:1", text: "A word." };
+    expect(restRunnerWakeSchema.parse({ ...wake, waits: true })).toEqual({ ...wake, waits: true });
+    expect(restRunnerWakeSchema.parse(wake)).toEqual(wake);
+    // A key the schema does not name is dropped, never refused: which is how a console of
+    // before reads a wake sent with `waits`, as a wake that wakes.
+    expect(restRunnerWakeSchema.parse({ ...wake, later: true })).toEqual(wake);
   });
 });
 

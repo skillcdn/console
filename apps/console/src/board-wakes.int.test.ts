@@ -803,4 +803,106 @@ describe("the board's wakes (ADR-0085)", () => {
     await wakes.sweep();
     expect(await texts()).toHaveLength(2);
   });
+
+  it("puts what asks nothing of an account on its record as a signal that waits (ADR-0214)", async () => {
+    await wakes.sweep();
+    // An account of its own, which nothing before this took out or put to work.
+    const otisId = restAgentSchema.parse(
+      await (
+        await send(alice, "POST", REST_ROUTES.agents, {
+          host: "gh",
+          login: "gus",
+          handle: "otis",
+          name: "otis",
+        })
+      ).json(),
+    ).person.id;
+    const otis = await h.signIn("gus");
+    const SETTINGS = `${REST_ROUTES.notifications}/settings`;
+    const signalsOf = async (handle: string) =>
+      restSignalsSchema.parse(
+        await (await get({ cookie: alice }, `${agentPath(handle, "signals")}?limit=200`)).json(),
+      ).items;
+    /** What the next pass sends an account, the oldest first: what each is about, and whether it waits. */
+    const passed = async (handle: string) => {
+      const before = (await signalsOf(handle))[0]?.number ?? 0;
+      await wakes.sweep();
+      return (await signalsOf(handle))
+        .filter((signal) => signal.number > before)
+        .reverse()
+        .map((signal) => [signal.kind, signal.key, signal.waits === true]);
+    };
+    // An account that asked to be told of everything on its tasks: the news is on its record,
+    // and begins no turn.
+    expect(
+      (
+        await send(otis, "PUT", SETTINGS, {
+          kinds: { assigned: true, moved: true, changed: true, archived: true },
+        })
+      ).status,
+    ).toBe(200);
+    const own = await task(otis, { title: "Plan the audit", state: "ready", workerIds: [bobId] });
+    const key = `ops#${own.number}`;
+    await change(bob, own.id, { state: "in_progress" });
+    expect(await passed("otis")).toEqual([["wake", key, true]]);
+    await change(alice, own.id, { body: "The staging cluster first." });
+    expect(await passed("otis")).toEqual([["wake", key, true]]);
+    // What someone wrote on it asks to be read: it wakes, as it did.
+    await comment(alice, own.id, "Which week?");
+    expect(await passed("otis")).toEqual([["wake", key, false]]);
+    expect((await send(alice, "POST", `${TASKS}/${own.id}/archive`)).status).toBe(200);
+    expect(await passed("otis")).toEqual([["wake", key, true]]);
+    // A task given waits while it is no work to begin, and wakes where it is: for whoever
+    // has `ready` on under that kind, and for whoever turned it off under this one.
+    const idea = await task(alice, { title: "Sketch the dashboard", workerIds: [otisId] });
+    expect(await passed("otis")).toEqual([["wake", `ops#${idea.number}`, true]]);
+    const ready = await task(alice, {
+      title: "Check the backups",
+      state: "ready",
+      workerIds: [otisId],
+    });
+    expect(await passed("otis")).toEqual([["wake", `ops#${ready.number}`, false]]);
+    expect((await send(otis, "PUT", SETTINGS, { kinds: { ready: false } })).status).toBe(200);
+    const given = await task(alice, {
+      title: "Renew the certificate",
+      state: "ready",
+      workerIds: [otisId],
+    });
+    expect(await passed("otis")).toEqual([["wake", `ops#${given.number}`, false]]);
+
+    // How an account under one stands: what it gets over by itself is news, and the rest asks
+    // its manager to look.
+    expect(
+      (await send(alice, "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId: otisId })).status,
+    ).toBe(200);
+    await passed("otis");
+    const [account] = await drizzleOf(testDatabase.database)
+      .select({ login: people.login, workspaceId: people.workspaceId })
+      .from(people)
+      .where(eq(people.id, miraId));
+    const stands = (
+      state: "running" | "stopped" | "refused" | "failed" | "unheard",
+      detail: string,
+    ) =>
+      drizzleOf(testDatabase.database).transaction((tx) =>
+        recordEvent(tx, {
+          workspaceId: account?.workspaceId ?? "",
+          kind: "agent.state_changed",
+          actor: undefined,
+          data: { login: account?.login ?? "", handle: "mira", state, was: "running", detail },
+          now,
+        }),
+      );
+    for (const [state, detail, waits] of [
+      ["failed", "usage_limit", true],
+      ["running", "resumed", true],
+      ["failed", "crashed", false],
+      ["refused", "model_refused", false],
+      ["unheard", "no_heartbeat", false],
+      ["stopped", "stop", false],
+    ] as const) {
+      await stands(state, detail);
+      expect(await passed("otis"), `${state}, ${detail}`).toEqual([["wake", "agent:mira", waits]]);
+    }
+  });
 });

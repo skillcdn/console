@@ -3,6 +3,7 @@ import {
   NOTIFICATION_KINDS,
   type NotificationKind,
   notificationSettingsOf,
+  notificationWaits,
   TASK_KINDS_OF,
   taskFollowToKeep,
   taskTold,
@@ -64,6 +65,28 @@ describe("whether a task tells a member anything where they chose nothing of it"
     expect(usual(person, { owner: true, worker: true })).toBe(false);
     expect(usual(account, { worker: true })).toBe(true);
     expect(usual(account, { owner: true })).toBe(true);
+  });
+});
+
+describe("whether what an agent account is told waits for what wakes it next (ADR-0214)", () => {
+  it("wakes for what asks something of the account, and waits for news of a task", () => {
+    const waits = NOTIFICATION_KINDS.filter((kind) => notificationWaits(kind));
+    expect(waits).toEqual(["assigned", "moved", "changed", "archived"]);
+  });
+
+  it("wakes for a task given that is also the account's to begin now", () => {
+    expect(notificationWaits("assigned", { toBegin: true })).toBe(false);
+    expect(notificationWaits("assigned", { toBegin: false })).toBe(true);
+    // What makes a task work to begin says nothing of the other kinds.
+    expect(notificationWaits("changed", { toBegin: true })).toBe(true);
+    expect(notificationWaits("ready", { toBegin: false })).toBe(false);
+  });
+
+  it("waits for news of an account under one that it gets over by itself, and for no other", () => {
+    expect(notificationWaits("agent")).toBe(false);
+    expect(notificationWaits("agent", { asksNothing: true })).toBe(true);
+    expect(notificationWaits("commented", { asksNothing: true })).toBe(false);
+    expect(notificationWaits("decision", { asksNothing: true })).toBe(false);
   });
 });
 

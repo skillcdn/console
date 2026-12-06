@@ -4,6 +4,7 @@ import {
   type NotificationKind,
   notificationKindFor,
   notificationSettingsOf,
+  notificationWaits,
   parseVersion,
   type TaskFollowState,
   wakeTextOf,
@@ -56,6 +57,12 @@ export interface BoardTelling {
   readonly key: string;
   /** What an agent account is told, in a line with the command that reads the thing. */
   readonly text: string;
+  /**
+   * Whether an agent account's signal for it waits (ADR-0214): news that asks nothing of the
+   * account begins no turn, and is read with what wakes it next. A person's notification is
+   * the same whichever.
+   */
+  readonly waits: boolean;
   readonly projectId: string | undefined;
   readonly taskId: string | undefined;
   readonly decisionId: string | undefined;
@@ -224,6 +231,8 @@ function tellingsOf(
     readonly key: string;
     /** What they are told, by why and by who is told: an account's runner may read less than another's. */
     readonly words: (kind: NotificationKind, member: MemberToTell) => string;
+    /** Whether it waits, by why and by who is told (ADR-0214); by the kind alone where left out. */
+    readonly waits?: ((kind: NotificationKind, member: MemberToTell) => boolean) | undefined;
     readonly projectId?: string | undefined;
     readonly taskId?: string | undefined;
     readonly decisionId?: string | undefined;
@@ -258,6 +267,7 @@ function tellingsOf(
         }) === undefined,
       key: thing.key,
       text: thing.words(kind, member),
+      waits: thing.waits === undefined ? notificationWaits(kind) : thing.waits(kind, member),
       projectId: thing.projectId,
       taskId: thing.taskId,
       decisionId: thing.decisionId,
@@ -402,6 +412,9 @@ async function taskTellings(
   return tellingsOf(event, members, concerned, follows, {
     key: `${task.project}#${task.number}`,
     words,
+    // A task given is news, but where it is also the member's to begin now.
+    waits: (kind, member) =>
+      notificationWaits(kind, { toBegin: begins && workers.includes(member.person.id) }),
     projectId: task.projectId,
     taskId: task.id,
   });
@@ -540,6 +553,13 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
       key: `agent:${account.handle ?? login}`,
       words: () =>
         `The agent account ${called}, which reports to you, ${stands}${detail}. See how it stands: console agent ${account.handle ?? login}`,
+      // What the account gets over by itself asks nothing of its manager: it runs again, or
+      // it stopped at its product's limit, which its runner waits out (ADR-0150).
+      waits: (kind) =>
+        notificationWaits(kind, {
+          asksNothing:
+            state === "running" || (state === "failed" && event.data.detail === "usage_limit"),
+        }),
       aboutId: account.id,
     },
   );

@@ -252,6 +252,7 @@ export {
   type NotificationSettings,
   notificationKindFor,
   notificationSettingsOf,
+  notificationWaits,
   TASK_FOLLOW_STATES,
   TASK_KINDS_OF,
   type TaskFollowState,

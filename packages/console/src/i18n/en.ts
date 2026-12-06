@@ -2432,6 +2432,7 @@ export const en = {
           stopped: "Delivered once it is started again.",
           unheard: "Delivered once its runner is heard from.",
           soon: "On its way to the agent.",
+          next: "Read with whatever wakes the agent next.",
           interrupt: "Interrupt",
           interruptHint: "Stops the turn under way so that this is read now.",
         },

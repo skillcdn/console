@@ -137,6 +137,8 @@ export const restSignal = (signal: SignalRecord): RestSignal => ({
     size: file.size,
     contentType: file.contentType,
   })),
+  // Said only of a signal that waits (ADR-0214): one that wakes reads as it always did.
+  ...(signal.waits ? { waits: true } : {}),
   at: signal.at.toISOString(),
 });
 
@@ -430,6 +432,8 @@ export function registerAgentRunnerRest(
         key: parsed.data.key,
         text: parsed.data.text ?? "",
         set: undefined,
+        // The source that raised it says whether it waits (ADR-0214).
+        waits: parsed.data.waits,
         perHour: quotas.runnerWakesPerHour,
         now: clock.now(),
       });
@@ -820,6 +824,7 @@ export function registerAgentRunnerRest(
       key: undefined,
       text: (input.text ?? "").trim(),
       set: input.kind === "set" ? input.set : undefined,
+      waits: input.waits,
       files,
       now: clock.now(),
     });

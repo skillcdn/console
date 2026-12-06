@@ -352,8 +352,9 @@ export function formatAgentState(agent: RestAgent): string {
 }
 
 /**
- * One signal of an agent account's record (ADR-0085): its number, its kind, who sent it or where
- * it came from, when, and the first words of what it says.
+ * One signal of an agent account's record (ADR-0085): its number, its kind, with a word where
+ * it waits for what wakes the account next (ADR-0214), who sent it or where it came from, when,
+ * and the first words of what it says.
  */
 export function formatSignalLine(signal: RestSignal, delivered?: number): string {
   const who =
@@ -372,7 +373,8 @@ export function formatSignalLine(signal: RestSignal, delivered?: number): string
   // say, the one to a signal just sent, has nothing said here.
   const state =
     delivered === undefined ? "" : signal.number <= delivered ? "delivered  " : "waiting  ";
-  return `#${signal.number}  ${signal.kind}  ${state}${who}  ${moment(signal.at)}${set}${said}`;
+  const kind = signal.waits === true ? `${signal.kind} (waits)` : signal.kind;
+  return `#${signal.number}  ${kind}  ${state}${who}  ${moment(signal.at)}${set}${said}`;
 }
 
 /** One secret of an agent account's store (ADR-0087): its name, when it was set and by which side, and the day it ends on where one is known. Never its value. */

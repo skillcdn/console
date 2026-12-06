@@ -999,6 +999,80 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect(await errorOf(silent)).toBe("request.invalid");
   });
 
+  it("keeps whether a signal waits as whoever raised it said: a supervisor of a tell, its runner of a wake (ADR-0214)", async () => {
+    // A supervisor's word that changes nothing of what the agent does now.
+    const quiet = await send(fromPages(alice), "POST", SIGNALS, {
+      kind: "tell",
+      text: "The release went out.",
+      waits: true,
+    });
+    expect(quiet.status).toBe(201);
+    const told = restSignalSchema.parse(await quiet.json());
+    expect(told).toMatchObject({ kind: "tell", text: "The release went out.", waits: true });
+    // Left out or said false it wakes, and reads as a signal always did.
+    for (const body of [
+      { kind: "tell", text: "Look at this." },
+      { kind: "tell", text: "Look at this.", waits: false },
+    ]) {
+      const plain = await send(fromPages(alice), "POST", SIGNALS, body);
+      expect(plain.status).toBe(201);
+      expect(restSignalSchema.parse(await plain.json()).waits).toBeUndefined();
+    }
+    // The runner's own source says so of a wake it raises.
+    const raised = await send(bearer(command), "POST", OWN_SIGNALS, {
+      kind: "wake",
+      source: "messenger",
+      key: "slack:C0OPS:1762800000.000200",
+      text: "Said in a channel the account listens to:\nThe build is green again.",
+      waits: true,
+    });
+    expect(raised.status).toBe(201);
+    const heard = restSignalSchema.parse(await raised.json());
+    expect(heard).toMatchObject({ kind: "wake", source: "messenger", waits: true });
+    // No other kind may wait: what changes what the agent does is never held back. Refused
+    // as input that is not valid, and nothing is sent.
+    const before = restSignalsSchema.parse(
+      await (await get({ cookie: alice }, `${SIGNALS}?limit=1`)).json(),
+    ).items[0]?.number;
+    for (const body of [
+      { kind: "wake", waits: true },
+      { kind: "interrupt", text: "Stop.", waits: true },
+      { kind: "stop", waits: true },
+      { kind: "restart", waits: true },
+      { kind: "reset", waits: true },
+      { kind: "set", set: { effort: null }, waits: true },
+      { kind: "tell", text: "Hello.", waits: "yes" },
+    ]) {
+      const refused = await send(fromPages(alice), "POST", SIGNALS, body);
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+      expect(await errorOf(refused)).toBe("request.invalid");
+    }
+    // The record says it of each that waits and of no other, to a supervisor and to the account.
+    for (const [headers, path] of [
+      [{ cookie: alice }, SIGNALS],
+      [bearer(command), OWN_SIGNALS],
+    ] as const) {
+      const record = restSignalsSchema.parse(await (await get(headers, `${path}?limit=4`)).json());
+      expect(record.items[0]?.number).toBe(before);
+      expect(
+        record.items.filter((signal) => signal.waits === true).map((signal) => signal.number),
+      ).toEqual([heard.number, told.number]);
+    }
+    // And so does the stream its runner reads them from, which is where the runner learns it.
+    const stream = await h.request(`${STREAM}?after=${told.number - 1}`, {
+      headers: { ...bearer(command), accept: "text/event-stream" },
+    });
+    const reading = tail(stream);
+    const seen = signalsOf(await reading.until((text) => text.includes(`id: ${heard.number}`)));
+    expect(seen.map((entry) => [entry.signal.number, entry.signal.waits === true])).toEqual([
+      [told.number, true],
+      [told.number + 1, false],
+      [told.number + 2, false],
+      [heard.number, true],
+    ]);
+    await reading.cancel();
+  });
+
   it("keeps until when a usage limit stops the agent, as its runner said, and tells the feed (ADR-0150)", async () => {
     const until = "2026-11-20T18:30:00.000Z";
     await heartbeat({ reason: "resumed" });

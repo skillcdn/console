@@ -5227,6 +5227,76 @@ describe("configuring, as the person", () => {
     expect(mine.out()).toBe("No signal yet.\n");
   });
 
+  it("tells an account a word that waits, and marks a signal that waits in the record (ADR-0214)", async () => {
+    const signal = (over: Record<string, unknown>) => ({
+      number: 7,
+      kind: "tell",
+      by: BOB,
+      agent: null,
+      plugin: null,
+      source: "person",
+      key: null,
+      text: "The release went out.",
+      set: null,
+      attachments: [],
+      at: WHEN,
+      ...over,
+    });
+    const { fetch, calls } = fakeConsole({
+      ...accounts("mira"),
+      "POST /api/v1/agents/mira/signals": { status: 201, body: signal({ waits: true }) },
+      "GET /api/v1/agents/mira/signals": {
+        body: {
+          items: [
+            signal({ number: 9, by: null, source: "board", key: "ops#4", kind: "wake", text: "" }),
+            signal({
+              number: 8,
+              by: null,
+              source: "board",
+              key: "ops#3",
+              kind: "wake",
+              text: "",
+              waits: true,
+            }),
+            signal({ waits: true }),
+          ],
+          more: false,
+          delivered: 7,
+        },
+      },
+    });
+    const told = harness({ fetch, env: SIGNED_IN });
+    expect(
+      await runCli(["agent", "tell", "mira", "The release went out.", "--waits"], told.io),
+    ).toBe(EXIT.ok);
+    expect(calls.at(-1)?.body).toEqual({
+      kind: "tell",
+      text: "The release went out.",
+      waits: true,
+    });
+    expect(told.out()).toBe(
+      `Sent to @mira: #7  tell (waits)  bob  ${WHEN}  The release went out.\n`,
+    );
+    // A signal that wakes reads as it always did, and a console of before says of none that it waits.
+    const record = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "signals", "mira"], record.io)).toBe(EXIT.ok);
+    expect(record.out()).toBe(
+      [
+        `#9  wake  waiting  board: ops#4  ${WHEN}`,
+        `#8  wake (waits)  waiting  board: ops#3  ${WHEN}`,
+        `#7  tell (waits)  delivered  bob  ${WHEN}  The release went out.`,
+        "",
+      ].join("\n"),
+    );
+    // Only a tell may wait: the flag is no other signal's, and nothing is sent.
+    const asked = calls.length;
+    for (const kind of ["interrupt", "stop", "restart", "wake", "reset"]) {
+      const refused = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(["agent", kind, "mira", "--waits"], refused.io), kind).toBe(EXIT.usage);
+    }
+    expect(calls.length).toBe(asked);
+  });
+
   it("tells an account that nobody supervises themselves, before anything is sent and where the console refuses (ADR-0180)", async () => {
     const mira = {
       ...ME,

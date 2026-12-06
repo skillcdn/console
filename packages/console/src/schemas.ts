@@ -1194,6 +1194,12 @@ export const restSignalSchema = z.object({
   attachments: z.array(
     z.object({ id: uuid, name: z.string(), size: count, contentType: z.string() }),
   ),
+  /**
+   * Whether it waits (ADR-0214): it begins no turn by itself, and is handed to the agent with
+   * the next signal that wakes it, or joins a turn under way as any other does. Left out by a
+   * console of before, which is read as a signal that wakes.
+   */
+  waits: z.optional(z.boolean()),
   at: instant,
 });
 export type RestSignal = z.infer<typeof restSignalSchema>;
@@ -1216,12 +1222,14 @@ export type RestSignals = z.infer<typeof restSignalsSchema>;
  * the agent, and for `set` the model or the effort. A `tell` needs words; an `interrupt` takes
  * them, and without any stops the turn under way so that what the agent was sent and has not
  * taken is read now; `set` needs one of its two, a field left out staying as it is and `null`
- * meaning the product's own.
+ * meaning the product's own. A `tell` may wait (`waits`, ADR-0214): a word that changes nothing
+ * of what the account does now, read with whatever wakes it next; no other kind may.
  */
 export const restSignalInputSchema = z
   .object({
     kind: z.enum(SIGNAL_KINDS),
     text: z.optional(paragraphs(MAX_SIGNAL_LENGTH)),
+    waits: z.optional(z.boolean()),
     set: z.optional(
       z.object({
         model: z.optional(z.nullable(runnerChoice)),
@@ -1241,6 +1249,7 @@ export const restSignalInputSchema = z
           (input.set.model !== undefined || input.set.effort !== undefined)),
       "a set names a model or an effort",
     ),
+    z.refine((input) => input.waits !== true || input.kind === "tell", "only a tell may wait"),
   );
 export type RestSignalInput = z.infer<typeof restSignalInputSchema>;
 
@@ -1248,13 +1257,16 @@ export type RestSignalInput = z.infer<typeof restSignalInputSchema>;
  * What `POST /api/v1/agents/me/signals` is sent, by an account's own runner (ADR-0085): a wake
  * one of its wake sources raised on the machine, from the messenger, with what it is about as
  * its `key`, a thread say, and someone else's words as its `text`. Nothing else is raised this
- * way: a runner tells its own agent nothing in anyone's name.
+ * way: a runner tells its own agent nothing in anyone's name. The source says whether what it
+ * raises waits (`waits`, ADR-0214); a console of before drops the word and records a wake that
+ * wakes, as it always did.
  */
 export const restRunnerWakeSchema = z.object({
   kind: z.literal("wake"),
   source: z.literal("messenger"),
   key: line(MAX_SIGNAL_KEY_LENGTH),
   text: z.optional(paragraphs(MAX_SIGNAL_LENGTH)),
+  waits: z.optional(z.boolean()),
 });
 export type RestRunnerWake = z.infer<typeof restRunnerWakeSchema>;
 

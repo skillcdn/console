@@ -302,6 +302,8 @@ export class BoardWakes {
         key: telling.key,
         text: telling.text,
         set: undefined,
+        // News that asks nothing of the account begins no turn (ADR-0214).
+        waits: telling.waits,
         within: async (tx) => {
           if (!(await make(tx, true))) {
             throw new AlreadyTold();

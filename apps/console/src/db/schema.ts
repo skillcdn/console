@@ -536,6 +536,11 @@ export const agentSignals = pgTable(
     text: text().notNull().default(""),
     /** For `set`: the model and the effort to run with. */
     set: jsonb().$type<{ model: string | null; effort: string | null }>(),
+    /**
+     * Whether it waits (ADR-0214): handed to the agent with the next signal that wakes it,
+     * and the beginning of no turn by itself. Said by whoever raises the signal.
+     */
+    waits: boolean().notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [
@@ -1073,6 +1078,11 @@ export const tasks = pgTable(
       .references(() => people.id),
     /** The agent the task was written through (ADR-0056), or null when a person wrote it themselves; the owner may have changed since. */
     agent: text(),
+    /**
+     * The member who judges the task when it is up for review (ADR-0215), or null where none is
+     * named, which leaves the verdict with its owner.
+     */
+    reviewerId: uuid().references(() => people.id),
     /** The task this one is part of, for a breakdown. */
     parentId: uuid().references((): AnyPgColumn => tasks.id),
     /** The category the task is sorted into, or none; a category in use cannot be removed. */

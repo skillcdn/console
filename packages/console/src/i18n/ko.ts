@@ -2302,6 +2302,7 @@ export const ko: Messages = {
           stopped: "다시 시작하면 전달됩니다.",
           unheard: "러너가 연결되면 전달됩니다.",
           soon: "에이전트에게 전달하는 중입니다.",
+          next: "에이전트가 다음에 깨어날 때 함께 전달됩니다.",
           interrupt: "끼어들기",
           interruptHint: "하던 일을 멈추고 지금 읽게 합니다.",
         },

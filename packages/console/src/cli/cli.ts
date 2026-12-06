@@ -6562,10 +6562,14 @@ const agentSignal = async (
   if (kind === "reset" && isOwnForm(args, { file: { type: "string" } })) {
     return ownReset(args, io);
   }
-  const { values, positionals } = parse(args, { file: { type: "string" } });
+  // A tell alone may wait (ADR-0214): the flag is no other signal's, and is refused there.
+  const { values, positionals } = parse(args, {
+    file: { type: "string" },
+    ...(kind === "tell" ? { waits: { type: "boolean" } } : {}),
+  });
   const [given, words, ...rest] = positionals;
   const needs = WORDED_SIGNALS[kind]?.needs === true;
-  const usage = `Say whom${needs ? " and what" : ""}: console agent ${kind} <handle> ${needs ? '"<words>"' : '["<words>"]'} [--file <path>]`;
+  const usage = `Say whom${needs ? " and what" : ""}: console agent ${kind} <handle> ${needs ? '"<words>"' : '["<words>"]'} [--file <path>]${kind === "tell" ? " [--waits]" : ""}`;
   if (namesItself(given)) {
     throw misuse(NOBODY_SUPERVISES_THEMSELVES);
   }
@@ -6582,6 +6586,7 @@ const agentSignal = async (
     session.client.sendSignal(handle, {
       kind,
       ...(said.length === 0 ? {} : { text: said }),
+      ...(values.waits === true ? { waits: true } : {}),
     }),
   );
   answer(io, session, sent, () => `Sent to @${handle}: ${formatSignalLine(sent)}`);
