@@ -3189,7 +3189,7 @@ describe("the console command", () => {
     expect(calls.every((call) => !call.key.includes("/projects/"))).toBe(true);
   });
 
-  it("writes a person's answer on a decision in their name, an option or their own words (ADR-0042)", async () => {
+  it("writes a person's answer on a decision in their name, an option or an answer of their own (ADR-0042)", async () => {
     const { fetch, calls } = fakeConsole({
       [`POST ${IN}/decisions/${DECISION.id}/answer`]: { status: 200, body: ANSWERED },
     });
@@ -3810,7 +3810,7 @@ describe("the console command", () => {
     expect(nowhere.err()).not.toContain("Say which project");
   });
 
-  it("reads an answer in the person's own words as one more option, marked as theirs", async () => {
+  it("reads an answer of the person's own as one more option, marked as theirs", async () => {
     const own = {
       ...DECISION,
       options: [...DECISION.options, { id: "3", label: "Keep it, but warn", own: true }],
@@ -3820,7 +3820,7 @@ describe("the console command", () => {
     const h = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["decision", DECISION.id], h.io)).toBe(EXIT.ok);
     expect(h.out()).toContain("  3) Keep it, but warn  (the person's own answer, not one given)");
-    expect(h.out()).toContain("Answered: 3) Keep it, but warn, in their own words, by bob");
+    expect(h.out()).toContain("Answered: 3) Keep it, but warn, their own answer, by bob");
   });
 
   it("says what the console refused, with its code, and hints at what to do", async () => {

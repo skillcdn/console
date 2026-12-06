@@ -826,7 +826,7 @@ describe("decisions", () => {
     expect(log).not.toContain("<a ");
   });
 
-  it("mark an answer in the person's own words, and turn the record by pages", () => {
+  it("mark an answer of the person's own, and turn the record by pages", () => {
     const own = decision({
       options: [
         { id: "1", label: "The first" },
@@ -837,8 +837,8 @@ describe("decisions", () => {
     });
     const card = renderToStaticMarkup(<DecisionCard decision={own} />);
     expect(card).toContain("Neither: both");
-    expect(card).toContain("in their own words");
-    expect(renderToStaticMarkup(<DecisionLog decisions={[own]} />)).toContain("in their own words");
+    expect(card).toContain("their own answer");
+    expect(renderToStaticMarkup(<DecisionLog decisions={[own]} />)).toContain("their own answer");
     // Twenty-one rows are two pages: the page named is shown, and the steps lead to the others.
     const many = Array.from({ length: 21 }, (_, index) =>
       decision({

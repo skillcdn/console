@@ -2344,7 +2344,7 @@ export const restDecisionOptionSchema = z.object({
    */
   key: z.optional(z.string()),
   /**
-   * On the one option a person's own answer became, when they answered in their own words
+   * On the one option a person's own answer became, when they gave an answer of their own
    * instead of choosing (`POST .../answer` with `own`): added then, after the options given,
    * which carry no `own`.
    */

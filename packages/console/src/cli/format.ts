@@ -1051,7 +1051,11 @@ export function formatOptions(decision: RestDecision): string {
     .join("\n");
 }
 
-/** The answer, with who gave it, and that it is in their own words when it is; or that there is none yet. */
+/**
+ * The answer, with who gave it, and that it is an answer of their own when it is; or that there
+ * is none yet. An answer written for a person by their agent says what they chose and is no
+ * copy of what they said (ADR-0210), so the line does not call it their words.
+ */
 export function formatAnswer(decision: RestDecision): string {
   const { answer } = decision;
   if (answer === null) {
@@ -1059,7 +1063,7 @@ export function formatAnswer(decision: RestDecision): string {
   }
   const chosen = decision.options.find((option) => option.id === answer.option);
   const lines = [
-    `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", in their own words" : ""}, by ${calledOf(answer.by)}${through(answer.agent)} at ${moment(answer.at)}`,
+    `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", their own answer" : ""}, by ${calledOf(answer.by)}${through(answer.agent)} at ${moment(answer.at)}`,
   ];
   if (answer.note !== null && answer.note.length > 0) {
     lines.push(`Note: ${answer.note}`);

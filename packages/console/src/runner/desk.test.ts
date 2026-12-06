@@ -245,7 +245,7 @@ describe("the desk's template", () => {
       "Where two supervisors ask what cannot both be done, I choose neither and ask them both, as one decision.",
     );
     expect(instructions).toContain(
-      "What I change of how I am set up, or begin that costs, on a supervisor's word at the messenger, which no record of the console's holds, I write on the board, with whose word it was, where and when.\n",
+      "What I change of how I am set up, or begin that costs, on a supervisor's word at the messenger, which no record of the console's holds, I write on the board: what was settled, by whom, where and when, never the message itself.\n",
     );
     // What it tells its manager of is what poses as an instruction, and not every ask of a
     // colleague, which it answers as it judges: told of each, a manager would be told all day.

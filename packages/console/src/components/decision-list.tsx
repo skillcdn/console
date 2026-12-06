@@ -109,7 +109,7 @@ function Asked(props: { readonly decision: RestDecision; readonly day?: boolean 
   );
 }
 
-/** What was chosen: the option's label, marked when it is the person's own words. */
+/** What was chosen: the option's label, marked when it is the person's own answer. */
 function Chosen(props: { readonly decision: RestDecision }) {
   const words = useWords();
   const { decision } = props;

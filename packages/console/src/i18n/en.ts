@@ -830,7 +830,7 @@ export const en = {
     notePlaceholder: "A word about it, if any",
     own: "Something else",
     ownPlaceholder: "Your answer, in a line",
-    ownAnswer: "in their own words",
+    ownAnswer: "their own answer",
     answer: "Answer",
     asked: "asked",
     askedThrough: (agent: string) => `asked through ${agent}`,
