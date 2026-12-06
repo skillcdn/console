@@ -818,8 +818,8 @@ async function currentRun(
   if (items.length === 0) {
     // A run is its person's, and `mine` is this token's: a run begun through another of the
     // person's agents, or before the command was signed in again, is open all the same, and
-    // goes on by its id. It is named before any word of taking, since taking its task again
-    // would end it, a run that waits for a decision included.
+    // goes on by its id. It is named before any word of taking, since a take of its task with
+    // --over would end it, a run that waits for a decision included.
     const theirs = await openRunsOfThePerson(session, project);
     if (theirs.length > 0) {
       const one = theirs.length === 1;
@@ -827,7 +827,7 @@ async function currentRun(
         [
           `run.none: no run begun through this agent is open in this project; ${theirs.length} of yours begun through another agent, or before a new sign-in, ${one ? "is" : "are"} open:`,
           ...theirs.map((run) => `  ${formatRunLine(run)}`),
-          `Go on with ${one ? "it" : "one of them"}: add --run <id> to the command. A run is its person's, whichever of their agents began it; taking its task again would end it and begin another.`,
+          `Go on with ${one ? "it" : "one of them"}: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.`,
         ].join("\n"),
       );
     }
@@ -1702,11 +1702,11 @@ async function rememberZone(io: CliIo, session: Session, zone: string | undefine
 
 /**
  * How a task is worked, as `whoami` says it to an agent that begins with nothing: by taking it,
- * and from what a take prints (ADR-0217). That a take ends a run open on the task is said
- * with it, since nothing else says so before the take is run.
+ * and from what a take prints (ADR-0217). A run open on the task is the take's to say, which
+ * goes on with one of this sign-in's and ends another only with `--over`.
  */
 const WORKED_BY_TAKING =
-  "A task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run.";
+  "A task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run.";
 
 const whoami: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
@@ -4642,6 +4642,8 @@ async function taking(
   values: Values,
   /** Left out where this command has just written the task (`task new --take`, ADR-0218). */
   body: "whole" | "left out" = "whole",
+  /** Whether the run began now, or was open already, begun through this sign-in, and goes on. */
+  went: "began" | "goes on" = "began",
 ): Promise<Taking> {
   // The rules come with the run, as they read for the person: everything from here acts
   // within them (ADR-0023); the task is read again, as it stands now that it is taken.
@@ -4652,9 +4654,10 @@ async function taking(
     project.comments(found.id),
     project.runBriefs({ open: true, mine: true }),
   ]);
-  // Taking a task with a run open on it ends that run (ADR-0020): said when it happened.
+  // Taking a task with a run open on it ends that run (ADR-0020), where the take was told to
+  // (`--over`): said when it happened.
   const tookOver =
-    found.openRuns > 0
+    went === "began" && found.openRuns > 0
       ? " A run that was open on it is over now: the board cannot know whether its agent still ran, so taking it was deciding."
       : "";
   // Another run of this token open in the project makes every command on a run ask which
@@ -4688,7 +4691,9 @@ async function taking(
     value: { run, task: taken, comments: comments.items, rules: { ...rules, mark } },
     words: () =>
       [
-        `Run ${run.id} began on #${found.number} ${found.title}, as "${run.agent}" for ${calledOf(run.person)}. The task is in progress and theirs.${tookOver}${elsewhere}`,
+        went === "began"
+          ? `Run ${run.id} began on #${found.number} ${found.title}, as "${run.agent}" for ${calledOf(run.person)}. The task is in progress and theirs.${tookOver}${elsewhere}`
+          : `Run ${run.id} on #${found.number} ${found.title} goes on: it was open, begun through this sign-in at ${moment(run.startedAt)} as "${run.agent}" for ${calledOf(run.person)}, and no run began.${run.waitingFor === null ? "" : ` It waits for decision ${run.waitingFor}: console decision ${run.waitingFor} reads it.`}${elsewhere}`,
         // The ids on a line of their own, each named: a run's and a task's begin alike, and a
         // task has a number for people as well.
         `run id: ${run.id}  task id: ${found.id}  (task #${found.number})`,
@@ -4704,17 +4709,80 @@ async function taking(
   };
 }
 
+/**
+ * The run open on a task that a take goes on with, where every run open on it was begun
+ * through this sign-in; else a refusal that says whose each is, since when, and the line that
+ * ends them all the same (`--over`). A take begins with nothing read, and a run open on the task
+ * may be another member's agent at work, another agent of the person's, or the run an earlier
+ * session of this sign-in left waiting on a decision: none is ended unasked (ADR-0020 has a take
+ * end it, which the board cannot tell from a mistake). Nothing where no run is open on it.
+ */
+async function openRunGoesOn(
+  session: Session,
+  project: ProjectClient,
+  found: RestTask,
+  args: readonly string[],
+  values: Values,
+): Promise<RestRun | undefined> {
+  if (found.openRuns === 0 || on(values, "over")) {
+    return undefined;
+  }
+  const [onTask, mine, me] = await Promise.all([
+    project.runBriefs({ task: found.id, open: true }),
+    project.runBriefs({ task: found.id, open: true, mine: true }),
+    session.client.me(),
+  ]);
+  if (onTask.items.length === 0) {
+    return undefined;
+  }
+  const ours = new Set(mine.items.map((item) => item.id));
+  const others = onTask.items.filter((item) => !ours.has(item.id));
+  const [goesOn] = mine.items;
+  if (others.length === 0 && goesOn !== undefined) {
+    return project.run(goesOn.id);
+  }
+  const yours = others.filter((item) => item.person.id === me.person?.id);
+  const over =
+    commandLine("console take", [...args, "--over"]) ??
+    lineToRun(`console take ${found.number} --over`, values);
+  throw failed(
+    [
+      `run.open: a run this sign-in did not begin is open on #${found.number}, and a take would end it:`,
+      ...others.map((item) => `  ${formatRunLine(item)}, begun ${moment(item.startedAt)}`),
+      ...yours.map(
+        (item) =>
+          `It is yours, begun through another of your agents or before a new sign-in: go on with it by its id, --run ${item.id} on each command on it; console run ${item.id} reads it.`,
+      ),
+      ...(yours.length < others.length
+        ? ["Another member's agent may still be at it, which the board cannot tell."]
+        : []),
+      `To end it and begin yours all the same: ${over}`,
+    ].join("\n"),
+  );
+}
+
 const take: Command = async (args, io) => {
   const { values, positionals } = parse(args, {
     agent: { type: "string" },
     rules: { type: "string" },
+    over: { type: "boolean" },
   });
   const ref = theOne(positionals, "Say which task: console take <number|id> [--rules <mark>]");
   const session = await open(io, values);
   const project = await session.project();
   const found = await project.task(ref);
-  const run = await runOn(project, found, values);
-  const took = await taking(session, project, found, ref, run, values);
+  const going = await openRunGoesOn(session, project, found, args, values);
+  const run = going ?? (await runOn(project, found, values));
+  const took = await taking(
+    session,
+    project,
+    found,
+    ref,
+    run,
+    values,
+    "whole",
+    going === undefined ? "began" : "goes on",
+  );
   answer(io, session, took.value, took.words);
   return EXIT.ok;
 };

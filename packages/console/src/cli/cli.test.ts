@@ -1382,7 +1382,7 @@ describe("the console command", () => {
     );
     // Its desk names no project, and the help sends an agent here for where the skill is.
     expect(who.out()).toContain(
-      "A task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.",
+      "A task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.",
     );
     // A login without --self asks for nothing in particular: an agent's token, as it always was.
     const plain = harness({ fetch, store: memoryStore().store, hostname: "laptop" });
@@ -1557,7 +1557,7 @@ describe("the console command", () => {
     });
     expect(await runCli(["whoami"], who.io)).toBe(EXIT.ok);
     expect(who.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
     );
   });
 
@@ -2178,18 +2178,64 @@ describe("the console command", () => {
     expect(elsewhere.out()).toContain(
       "\nFirst, the job's skill: console skill <path> --project web for the one the task names; else console skills --kinds --project web says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
     );
-    // A run open on the task is taken over, and that is said.
-    const busy = fakeConsole({
-      [`GET ${IN}/tasks/7`]: { body: { ...TASK, openRuns: 1 } },
-      [`POST ${IN}/runs`]: { status: 201, body: RUN },
-      [`GET ${IN}/rules`]: { body: RULES },
-      "GET /api/v1/me": { body: ME },
-      [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
-    });
-    const over = harness({ fetch: busy.fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], over.io)).toBe(EXIT.ok);
+    // A run open on the task is ended by no take unasked: the board cannot know whether its
+    // agent still runs, and a fresh context told a number has read nothing of it. Begun through
+    // this sign-in, in an earlier session say, the take goes on with it, and begins nothing: the
+    // task, the rules and the commands of a run as any take prints them, the run's own id, and
+    // the decision it waits for.
+    const ON_TASK = `GET ${IN}/runs?task=${TASK.id}&open=true&brief=true`;
+    const MINE_ON_TASK = `GET ${IN}/runs?task=${TASK.id}&open=true&mine=true&brief=true`;
+    const BOB = COMMENT.author;
+    const waiting = { ...RUN, startedAt: "2026-10-08T09:00:00.000Z", waitingFor: DECISION.id };
+    const busy = (open: unknown[], mine: unknown[]) =>
+      fakeConsole({
+        [`GET ${IN}/tasks/7`]: { body: { ...TASK, state: "in_progress", openRuns: open.length } },
+        [ON_TASK]: { body: { more: false, items: open } },
+        [MINE_ON_TASK]: { body: { more: false, items: mine } },
+        [`GET ${IN}/runs/${RUN.id}`]: { body: waiting },
+        [`POST ${IN}/runs`]: { status: 201, body: RUN },
+        [`GET ${IN}/rules`]: { body: RULES },
+        "GET /api/v1/me": { body: ME },
+        [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
+        [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      });
+    const own = busy([waiting], [waiting]);
+    const goesOn = harness({ fetch: own.fetch, env: SIGNED_IN });
+    expect(await runCli(["take", "7"], goesOn.io), goesOn.err()).toBe(EXIT.ok);
+    expect(own.calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);
+    expect(goesOn.out()).toMatch(
+      new RegExp(
+        `^Run ${RUN.id} on #7 Fix the parser goes on: it was open, begun through this sign-in at 2026-10-08T09:00:00\\.000Z as "Claude Code" for alice, and no run began\\. It waits for decision ${DECISION.id}: console decision ${DECISION.id} reads it\\.\\n`,
+      ),
+    );
+    expect(goesOn.out()).toContain(`\nrun id: ${RUN.id}  task id: ${TASK.id}  (task #7)\n`);
+    expect(goesOn.out()).toContain("Ask before pushing.");
+    expect(goesOn.out()).toContain("\nSay how it goes: ");
+    expect(goesOn.out()).not.toContain("is over now");
+    // Begun by another member, or through another of the person's agents: refused, with whose
+    // it is, since when, and the whole line that takes the task all the same.
+    const theirs = { ...RUN, person: BOB, agent: "Codex on the laptop" };
+    const others = busy([theirs], []);
+    const refused = harness({ fetch: others.fetch, env: SIGNED_IN });
+    expect(await runCli(["take", "7", "--project", "web"], refused.io)).toBe(EXIT.failed);
+    expect(refused.out()).toBe("");
+    expect(refused.err()).toContain(
+      `run.open: a run this sign-in did not begin is open on #7, and a take would end it:\n  ${RUN.id}  running  Codex on the laptop for bob  task #7  (0 reports, 0 artifacts, last heard ${WHEN}), begun ${WHEN}\nAnother member's agent may still be at it, which the board cannot tell.\nTo end it and begin yours all the same: console take 7 --project web --over\n`,
+    );
+    expect(others.calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);
+    const ownAway = busy([{ ...RUN, agent: "Codex on the desk" }], []);
+    const mineElsewhere = harness({ fetch: ownAway.fetch, env: SIGNED_IN });
+    expect(await runCli(["take", "7"], mineElsewhere.io)).toBe(EXIT.failed);
+    expect(mineElsewhere.err()).toContain(
+      `\nIt is yours, begun through another of your agents or before a new sign-in: go on with it by its id, --run ${RUN.id} on each command on it; console run ${RUN.id} reads it.\nTo end it and begin yours all the same: console take 7 --over\n`,
+    );
+    // --over takes the task as a take did before: the run open on it ends, and that is said.
+    const overTaken = busy([theirs], []);
+    const over = harness({ fetch: overTaken.fetch, env: SIGNED_IN });
+    expect(await runCli(["take", "7", "--over"], over.io)).toBe(EXIT.ok);
     expect(over.out()).toContain("A run that was open on it is over now");
+    expect(overTaken.calls.map((call) => call.key)).toContain(`POST ${IN}/runs`);
+    expect(overTaken.calls.map((call) => call.key)).not.toContain(ON_TASK);
     // Another run of the token open in the project: said, with the id to say from here on,
     // before the first report meets the refusal.
     const beside = fakeConsole({
@@ -2561,7 +2607,7 @@ describe("the console command", () => {
       ).toBe(true);
       expect(
         err.endsWith(
-          ")\nGo on with it: add --run <id> to the command. A run is its person's, whichever of their agents began it; taking its task again would end it and begin another.\n",
+          ")\nGo on with it: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.\n",
         ),
         args.join(" "),
       ).toBe(true);
@@ -10730,7 +10776,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
     expect(new Headers(calls[0]?.init?.headers).get("user-agent")).toBe(userAgent);
     expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
     );
     expect(h.err()).toBe("");
     // Where the skill working-the-board is, as the machine writes paths, when the command knows.
@@ -10744,7 +10790,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     });
     expect(await runCli(["whoami"], located.io)).toBe(EXIT.ok);
     expect(located.out()).toContain(
-      "\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board is for what a take does not make plain, console help <command> for one command's flags. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
+      "\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board is for what a take does not make plain, console help <command> for one command's flags. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
     );
     // The line names nothing to read before a task (ADR-0217): no rules, which a take prints,
     // no skill to read first and no whole help. It is held to a size, the path apart: three
@@ -10919,7 +10965,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     });
     expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
     expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18; the console does not say its version, so it is older than 0.1.18.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is 0.1.18; the console does not say its version, so it is older than 0.1.18.\n`,
     );
     expect(h.err()).toBe("");
   });
@@ -11204,7 +11250,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
 
   it("asks the console for the project a directory names, and says where its key came from (ADR-0112)", async () => {
     const LINES =
-      "A task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
+      "A task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
     const table = { "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } };
     const pair = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" };
     // Named by the directory's file: the directory that holds it is said, since a file of a

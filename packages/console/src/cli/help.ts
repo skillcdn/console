@@ -1174,10 +1174,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     },
   },
   take: {
-    usage: "take <number|id> [--agent <name>] [--rules <mark>]",
+    usage: "take <number|id> [--agent <name>] [--rules <mark>] [--over]",
     synopsis: "Takes a task: a run begins, and the task is in progress and the person's.",
     about:
-      "Takes a task: a run begins, and the task is in progress and the person's; the run's id and the task's id are printed on a line of their own, then the task, then the rules of the board as console rules prints them: a first line with their mark that says which parts follow and how long each is, what the project adds, a section Plugins where plugins are bound to the project, a line per plugin you may use there, which console plugin <key> then says how to use, then what the organization adds and the console's rules. --rules <mark> is for a take in this session, once the rules are read (ADR-0119): given the mark the rules have, the take leaves them out and says so in a line; given another, since a rule changed or it is of another project's, it prints them whole and says that they changed. Either line stands directly after the run's ids, before the task, so that the first lines of a take say how the rules stand. Without it the rules are printed whole. A run still open on the task is taken over, since the board cannot know whether its agent still runs: it ends as abandoned, the feed says who took over, and that agent is refused on its next command; console task <number> shows the runs on a task, with when each was last heard from, before it is taken. --agent is what people see at work; left out, it is what the person called the token.",
+      "Takes a task: a run begins, and the task is in progress and the person's; the run's id and the task's id are printed on a line of their own, then the task, then the rules of the board as console rules prints them: a first line with their mark that says which parts follow and how long each is, what the project adds, a section Plugins where plugins are bound to the project, a line per plugin you may use there, which console plugin <key> then says how to use, then what the organization adds and the console's rules. --rules <mark> is for a take in this session, once the rules are read (ADR-0119): given the mark the rules have, the take leaves them out and says so in a line; given another, since a rule changed or it is of another project's, it prints them whole and says that they changed. Either line stands directly after the run's ids, before the task, so that the first lines of a take say how the rules stand. Without it the rules are printed whole. A run open on the task is ended by no take unasked. One begun through this sign-in, in an earlier session say, goes on: no run begins, and the take prints that run's id and what a take prints. One begun otherwise, another member's or another agent's of the person's, is refused with whose it is and since when. --over takes the task all the same, since the board cannot know whether that agent still runs: the run ends as abandoned, the feed says who took over, and its agent is refused on its next command. --agent is what people see at work; left out, it is what the person called the token.",
     limits: [
       `agent: one line, up to ${MAX_AGENT_LENGTH} characters`,
       `at most ${MAX_RUNS_PER_TASK} runs on one task`,
@@ -1185,6 +1185,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     refusals: [
       "task.not_found: no task has that number or id",
       "run.task_closed: the task is done or dropped",
+      "run.open: a run this sign-in did not begin is open on the task; go on with it by its id where it is yours, else take the task with --over where that is meant",
       "run.too_many: the task has been taken as many times as one may; write a new task for what is left",
     ],
   },

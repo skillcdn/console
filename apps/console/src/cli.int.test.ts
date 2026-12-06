@@ -411,7 +411,7 @@ describe("the command line", () => {
     expect(unbound.out).toContain("; no project named here\n");
     const who = await console_(["whoami"]);
     expect(who.out).toBe(
-      `Alice (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
+      `Alice (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
     );
   });
 
@@ -668,9 +668,39 @@ describe("the command line", () => {
     const found = await console_(["report", "Still at it.", "--run", runId], again);
     expect(found.code, found.err).toBe(EXIT.ok);
     expect(found.out).toContain(`Reported on run ${runId}`);
+    // A take ends no run open on the task unasked. Bob's agent, told the number, is refused,
+    // with whose the run is and since when, and the line that takes the task all the same; so
+    // is Alice's second agent, which is told to go on with it by its id. Nothing is ended.
+    const crossing = await console_(["take", String(task.number)], bobToken);
+    expect(crossing.code).toBe(EXIT.failed);
+    expect(crossing.err).toContain(
+      `run.open: a run this sign-in did not begin is open on #${task.number}, and a take would end it:\n  ${runId}  running  Codex for Alice  task #${task.number}`,
+    );
+    expect(crossing.err).toContain("Another member's agent may still be at it");
+    expect(crossing.err).toContain(
+      `To end it and begin yours all the same: console take ${task.number} --over\n`,
+    );
+    const second = await console_(["take", String(task.number)], again);
+    expect(second.code).toBe(EXIT.failed);
+    expect(second.err).toContain(`It is yours, begun through another of your agents`);
+    expect(second.err).toContain(`--run ${runId} on each command on it`);
+    // The agent that began it, in a new conversation, goes on with it: no run begins.
+    const resumed = await console_(["take", String(task.number)]);
+    expect(resumed.code, resumed.err).toBe(EXIT.ok);
+    expect(resumed.out).toMatch(
+      new RegExp(`^Run ${runId} on #${task.number} Write the docs goes on: it was open, `),
+    );
+    const runsNow = JSON.parse(
+      (await console_(["runs", "--task", String(task.number), "--json"])).out,
+    ) as { items: { id: string; endedAt: string | null }[] };
+    expect(runsNow.items.map((run) => [run.id, run.endedAt])).toEqual([[runId, null]]);
+    // Told to, Bob's agent takes it: Alice's run ends as taken over, and that is said.
+    const over = await console_(["take", String(task.number), "--over"], bobToken);
+    expect(over.code, over.err).toBe(EXIT.ok);
+    expect(over.out).toContain("A run that was open on it is over now");
     const whoami = await console_(["whoami"], bobToken);
     expect(whoami.out).toBe(
-      `bob (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> ends a run open on it, begins yours and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
+      `bob (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it: console take <number> begins your run and prints the task, the board's rules and the commands of a run. Nothing is read before it: the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take does not make plain, console help <command> for one command's flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.6.0 on.\n`,
     );
   });
 

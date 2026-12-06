@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person. Nothing else; the command needs no key of its own and the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.52"
+  version: "1.53"
 skillcdn:
   translations:
     ko:
@@ -47,7 +47,7 @@ Every phase from the second ends with something on the board. Only phase 4 waits
 
 ### Phase 1: Read
 
-Told which task to take, look only for a run open on it, `console runs --task <number> --open`, and let the take print the task: a run open on it would be ended by the take, whoever's it is, so the task is not taken yet ([an-open-run.md](references/an-open-run.md)). A task that is not plainly `ready` and this checkout's, one up for review, an idea, a closed one, one of another repository, is read before it is taken, `console task <number>`: [reading-a-task.md](references/reading-a-task.md) says what each state means for taking it, what a task links and how one is read in brief.
+Told which task to take, read nothing first: the take prints the task, and ends no run open on it unasked. One this sign-in began goes on, which the take says; one begun otherwise refuses the take, with whose it is ([an-open-run.md](references/an-open-run.md)). A task that is not plainly `ready` and this checkout's, one up for review, an idea, a closed one, one of another repository, is read before it is taken, `console task <number>`: [reading-a-task.md](references/reading-a-task.md) says what each state means for taking it, what a task links and how one is read in brief.
 
 ### Phase 2: Take
 
