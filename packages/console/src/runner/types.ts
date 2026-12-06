@@ -418,10 +418,7 @@ export interface WakeListen {
   readonly conversation: string;
   /** The thread the word is of; left out, the word is of the conversation whole. */
   readonly thread?: string | undefined;
-  /**
-   * Whether the word lets the thread go, or leaves the conversation out. A conversation said
-   * without it, as an account said one it heard whole before ADR-0216, says nothing any more.
-   */
+  /** Whether the word lets the thread go, or leaves the conversation out. */
   readonly off: boolean;
   /** When it was said, in milliseconds since the epoch; `0` where nothing says. */
   readonly at: number;

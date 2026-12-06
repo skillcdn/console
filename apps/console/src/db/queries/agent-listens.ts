@@ -15,10 +15,7 @@ import type { PersonRecord } from "./people.js";
 export interface ListenRecord {
   readonly source: string;
   readonly place: string;
-  /**
-   * Whether the word lets a thread go, or leaves a conversation out. A conversation without it
-   * is a word of before ADR-0216, when one was heard whole: it says nothing any more.
-   */
+  /** Whether the word lets a thread go; a conversation's row is always one left out. */
   readonly off: boolean;
   readonly at: Date;
 }
@@ -65,9 +62,8 @@ export async function listensOf(database: Database, personId: string): Promise<L
 /**
  * Keeps what an account says of where it listens, all of it or none (ADR-0190, ADR-0216). A
  * conversation said with `off` is kept as left out of what is gathered for the account; one
- * more than an account may leave out is refused. Said without, it is kept no more: that puts
- * back one that was left out, and takes away a word of before, when a conversation was said to
- * be heard whole, which no conversation is any more. A thread is kept as followed or, with
+ * more than an account may leave out is refused. Said without, it is kept no more, which puts
+ * back one that was left out: no conversation is heard whole. A thread is kept as followed or, with
  * `off`, as let go, which is a word of its own since the account's runner follows a thread by
  * itself too; the word of so many threads is kept, the oldest let go of where one more is
  * said. What is already so writes nothing, but for a thread, whose word counts from when it

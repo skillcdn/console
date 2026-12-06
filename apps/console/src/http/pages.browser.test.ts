@@ -510,7 +510,8 @@ describe("where an agent account listens (ADR-0209)", () => {
     expect(seen).toContain("Thread followed");
     expect(seen).toContain("slack:C0456EFGH:1762800111.000200");
     expect(seen).toContain("Thread let go");
-    expect(seen).toContain("console agent listen");
+    expect(seen).toContain("Read here.");
+    expect(seen).not.toContain("console agent");
     // Read, and changed nowhere here.
     expect(await admin.locator(`${block} button, ${block} input, ${block} form`).count()).toBe(0);
 

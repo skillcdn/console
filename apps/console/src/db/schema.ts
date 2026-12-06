@@ -617,9 +617,9 @@ export const agentAccounts = pgTable(
  * conversation it left out of what is gathered for it, or a thread of one it follows or let
  * go, by the name of the wake source and the place as that source's keys spell it,
  * `<conversation>` or `<conversation>:<thread>`. Said by the account, read by its runner and
- * its supervisors. A conversation put back is kept no more; a thread let go is kept as such
- * (`off`), since the account's runner follows a thread by itself too. A conversation's row
- * without `off` is of before ADR-0216, when one was heard whole, and says nothing any more.
+ * its supervisors. A conversation's row is one left out (`off`), and one put back is kept no
+ * more; a thread let go is kept as such (`off`), since the account's runner follows a thread
+ * by itself too.
  */
 export const agentListens = pgTable(
   "agent_listens",

@@ -2585,11 +2585,10 @@ export const en = {
           empty: "Nowhere by its own word.",
           loading: "Reading where it listens",
           couldNotLoad: "Where it listens could not be read.",
-          intro: (command: string) =>
-            `The threads it follows or let go, and the conversations it leaves out of what its runner gathers for it. The account says so itself, with ${command}; here it is read.`,
+          intro:
+            "The threads it follows or let go, and the conversations left out of what is gathered for it. Read here.",
           kinds: {
             leftOut: "Left out of what is gathered",
-            whole: "No longer heard whole",
             followed: "Thread followed",
             letGo: "Thread let go",
           },

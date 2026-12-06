@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import {
   agentPath,
   CLAIM_PATH,
@@ -254,30 +255,29 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
     }
   });
 
-  it("lists a conversation said before one was no longer heard whole as it was kept, takes the word away where it is said without off, and makes it one left out with off (ADR-0216)", async () => {
+  it("takes away with its migration every row of a conversation said to be heard whole before, and nothing else (ADR-0216)", async () => {
     // Kept by a console of before, where an account said that it hears a conversation whole:
-    // written as that console wrote it, since no saying keeps one any more.
+    // written as that console wrote it, beside a thread followed, which has no off either.
     await drizzleOf(testDatabase.database).execute(sql`
       insert into agent_listens (person_id, source, place, off, set_at)
       select agent_listens.person_id, 'slack', said.place, false, now()
-      from agent_listens, (values ('C0WHOLE'), ('C0WAS')) as said(place)
+      from agent_listens, (values ('C0WHOLE'), ('C0WAS'), ('C0MINE:1762800000.000100')) as said(place)
       where agent_listens.source = 'slack' and agent_listens.place = 'C0MINE'`);
-    const read = await kept({ cookie: otis });
-    expect(placesOf(read)).toEqual(["slack:C0MINE off", "slack:C0WAS", "slack:C0WHOLE"]);
-    // Said without off, the word is taken away, as one left out is put back.
-    const away = restListensSchema.parse(
-      await (await say(fromPages(otis), { listens: [{ source: "slack", place: "C0WAS" }] })).json(),
+    expect(placesOf(await kept({ cookie: otis }))).toEqual([
+      "slack:C0MINE off",
+      "slack:C0MINE:1762800000.000100",
+      "slack:C0WAS",
+      "slack:C0WHOLE",
+    ]);
+    const migration = await readFile(
+      new URL("../migrations/0078_agent_listens_heard_whole.sql", import.meta.url),
+      "utf8",
     );
-    expect(placesOf(away)).toEqual(["slack:C0MINE off", "slack:C0WHOLE"]);
-    expect(away.revision).toBe(read.revision + 1);
-    // Said with off, it is a conversation left out.
-    const out = restListensSchema.parse(
-      await (
-        await say(fromPages(otis), { listens: [{ source: "slack", place: "C0WHOLE", off: true }] })
-      ).json(),
-    );
-    expect(placesOf(out)).toEqual(["slack:C0MINE off", "slack:C0WHOLE off"]);
-    expect(out.revision).toBe(read.revision + 2);
+    await drizzleOf(testDatabase.database).execute(sql.raw(migration));
+    expect(placesOf(await kept({ cookie: otis }))).toEqual([
+      "slack:C0MINE off",
+      "slack:C0MINE:1762800000.000100",
+    ]);
   });
 
   it("refuses one conversation more than an account leaves out, whole, and lets the oldest thread go for one more", async () => {

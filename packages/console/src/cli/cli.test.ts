@@ -6105,7 +6105,7 @@ describe("configuring, as the person", () => {
       ],
       "GET /api/v1/agents/me/listens": {
         body: {
-          items: [kept("C0OLD"), kept("C0OPS", true), kept("C0OPS:1762800000.000100", true)],
+          items: [kept("C0OPS", true), kept("C0OPS:1762800000.000100", true)],
           revision: 3,
         },
       },
@@ -6164,13 +6164,11 @@ describe("configuring, as the person", () => {
     const full = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen", "slack:C0MORE", "--off"], full.io)).toBe(EXIT.failed);
     expect(full.err()).toContain("agent.too_many_listens");
-    // Alone, what the account said: a line each, named as the command takes it. A word of
-    // before, of a conversation heard whole, is listed as what says nothing any more.
+    // Alone, what the account said: a line each, named as the command takes it.
     const listed = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen"], listed.io)).toBe(EXIT.ok);
     expect(listed.out()).toBe(
       [
-        `slack:C0OLD  said to be heard whole, which no conversation is any more, since ${WHEN}`,
         `slack:C0OPS  left out of what is gathered, since ${WHEN}`,
         `slack:C0OPS:1762800000.000100  the thread let go, since ${WHEN}`,
         "",

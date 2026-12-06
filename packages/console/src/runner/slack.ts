@@ -1506,9 +1506,8 @@ function keep(kept: Map<string, string>, name: string, value: string): void {
  * replies of a thread it follows, by its word, or because it began the thread, answered in it
  * or was named in it, which the source keeps by itself; and a conversation it left out of what
  * is gathered for it. A thread the account let go by its word is followed again by what it
- * does there or is called to there after that word, and by nothing of before it. A
- * conversation said without `off`, as an account said one it heard whole before, says nothing
- * any more: every conversation its member is in is gathered.
+ * does there or is called to there after that word, and by nothing of before it. Every other
+ * conversation its member is in is gathered.
  */
 interface Hears {
   readonly leftOut: (channel: string) => boolean;

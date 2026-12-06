@@ -547,6 +547,13 @@
       "when": 1796571278427,
       "tag": "0077_agent_secret_hosts",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796598228679,
+      "tag": "0078_agent_listens_heard_whole",
+      "breakpoints": true
     }
   ]
 }

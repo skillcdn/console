@@ -313,8 +313,7 @@ export function formatWakeSource(source: NonNullable<RestAgentRunner["sources"]>
 /**
  * Where an agent account listens by its own word (ADR-0190, ADR-0216), a line each as the
  * command names one: a thread followed, a thread let go, a conversation left out of what is
- * gathered for the account. A conversation said before one was no longer heard whole says
- * nothing any more, and its line says so.
+ * gathered for the account.
  */
 export function formatListenLine(listen: RestListen): string {
   const thread = listen.place.includes(":");
@@ -323,9 +322,7 @@ export function formatListenLine(listen: RestListen): string {
       ? listen.off
         ? "the thread let go"
         : "the thread followed"
-      : listen.off
-        ? "left out of what is gathered"
-        : "said to be heard whole, which no conversation is any more"
+      : "left out of what is gathered"
   }, since ${moment(listen.at)}`;
 }
 
