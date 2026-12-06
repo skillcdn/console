@@ -650,24 +650,25 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     // The plate lists what is up for the reader's verdict, between the tasks and the decisions,
     // each leading to its task.
     await page.goto(`${console_.origin}/work`);
-    const waiting = page.locator('section[aria-label="Up for your verdict"]');
+    const waiting = page.locator('section[aria-label="Up for your review"]');
     await waiting.waitFor();
     expect(await waiting.locator(".sc-task-row").count()).toBe(2);
     await waiting.locator("a.sc-task-row-title >> text=Check the figures").click();
     await page.waitForURL((url) => url.pathname === `/projects/judge/tasks/${figures.number}`);
 
-    // A return without words is refused on the page: said at the words, and the console not asked.
-    const verdict = page.locator('form[aria-label="Verdict"]');
+    // A request for changes waits for its words, and the form says so before anything is pressed.
+    const verdict = page.locator('form[aria-label="Review"]');
     await verdict.waitFor();
-    await verdict.locator("button:text-is('Send back')").click();
-    await verdict.locator("text=Say what is wanted before sending it back.").waitFor();
+    const changes = verdict.locator("button:text-is('Request changes')");
+    expect(await changes.isDisabled()).toBe(true);
+    await verdict.locator("text=Requesting changes needs a comment").waitFor();
     expect(asked).toEqual([]);
     await verdict.locator("textarea").fill("The totals are off by a row.");
-    expect(await verdict.locator("text=Say what is wanted").count()).toBe(0);
+    expect(await changes.isDisabled()).toBe(false);
 
     // What the console refuses is said in the verdict's place, and the words stay to be sent again.
     const back = await answering(page, verdictOf(figures), refused(409, "task.not_in_review"));
-    await verdict.locator("button:text-is('Send back')").click();
+    await changes.click();
     await verdict.locator('[role="alert"] >> text=The task is not up for review.').waitFor();
     expect(await verdict.locator("textarea").inputValue()).toBe("The totals are off by a row.");
     expect(asked).toHaveLength(1);
@@ -675,9 +676,9 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
 
     // Sent back: the task stands ready, its verdict is gone from the page, and the words are a
     // comment in its discussion, by the one request.
-    await verdict.locator("button:text-is('Send back')").click();
+    await changes.click();
     await page.waitForSelector(".sc-comment >> text=The totals are off by a row.");
-    await expect.poll(() => page.locator('form[aria-label="Verdict"]').count()).toBe(0);
+    await expect.poll(() => page.locator('form[aria-label="Review"]').count()).toBe(0);
     expect(await page.locator('select[aria-label="State"]').inputValue()).toBe("ready");
     expect(asked).toHaveLength(2);
     expect(JSON.parse(asked[1] ?? "{}")).toEqual({
@@ -688,8 +689,8 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     // A pass needs no words: one press, and the task is done.
     await page.goto(`${console_.origin}/projects/judge/tasks/${stock.number}`);
     await verdict.waitFor();
-    await verdict.locator("button:text-is('Pass')").click();
-    await expect.poll(() => page.locator('form[aria-label="Verdict"]').count()).toBe(0);
+    await verdict.locator("button:text-is('Approve')").click();
+    await expect.poll(() => page.locator('form[aria-label="Review"]').count()).toBe(0);
     expect(await page.locator('select[aria-label="State"]').inputValue()).toBe("done");
     expect(JSON.parse(asked[2] ?? "{}")).toEqual({ verdict: "pass" });
 
@@ -701,12 +702,12 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
       .or(page.getByText("Nothing is on your plate"))
       .first()
       .waitFor();
-    expect(await page.locator('section[aria-label="Up for your verdict"]').count()).toBe(0);
+    expect(await page.locator('section[aria-label="Up for your review"]').count()).toBe(0);
 
     // A task that is not up for review has no verdict on its page.
     await page.goto(`${console_.origin}/projects/judge/tasks/${figures.number}`);
     await page.waitForSelector('form[aria-label="Write a comment"]');
-    expect(await page.locator('form[aria-label="Verdict"]').count()).toBe(0);
+    expect(await page.locator('form[aria-label="Review"]').count()).toBe(0);
     await page.context().close();
   });
 
@@ -718,19 +719,22 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
       state: "in_review",
     })) as Made;
     await page.goto(`${console_.origin}/projects/moved/tasks/${task.number}`);
-    const verdict = page.locator('form[aria-label="Verdict"]');
+    const verdict = page.locator('form[aria-label="Review"]');
     await verdict.waitFor();
     const box = verdict.locator("textarea");
-    const focused = () => page.evaluate("document.activeElement?.getAttribute('aria-label')");
+    const changes = verdict.locator("button:text-is('Request changes')");
+    const focused = () => page.evaluate("document.activeElement?.labels?.[0]?.textContent ?? null");
+    const said = async (ids: string | null) =>
+      Promise.all((ids ?? "").split(" ").map((id) => page.locator(`[id="${id}"]`).textContent()));
 
-    // A return without words: said at them, which are marked and take the focus.
-    await verdict.locator("button:text-is('Send back')").click();
-    await expect.poll(focused).toBe("Words with the verdict");
-    expect(await box.getAttribute("aria-invalid")).toBe("true");
-    const tied = await box.getAttribute("aria-describedby");
-    expect(await page.locator(`[id="${tied}"]`).textContent()).toBe(
-      "Say what is wanted before sending it back.",
-    );
+    // What a verdict asks of the words is read with them, and with the button that waits for
+    // them, before anything is pressed; nothing is marked wrong yet.
+    const hint =
+      "Requesting changes needs a comment that says what should change. Approving needs none.";
+    expect(await said(await box.getAttribute("aria-describedby"))).toEqual([hint]);
+    expect(await said(await changes.getAttribute("aria-describedby"))).toEqual([hint]);
+    expect(await changes.isDisabled()).toBe(true);
+    expect(await box.getAttribute("aria-invalid")).toBeNull();
     await box.fill("The rota misses the weekend.");
 
     // While the verdict is on its way, nothing else on the page changes the task.
@@ -744,16 +748,21 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     };
     const verdictAt = `**/api/v1/projects/moved/tasks/${task.id}/verdict`;
     await page.route(verdictAt, hold);
-    await verdict.locator("button:text-is('Send back')").click();
+    await changes.click();
     await expect.poll(() => page.locator('select[aria-label="State"]').isDisabled()).toBe(true);
     expect(await page.locator(".sc-task-actions button:text-is('Put away')").isDisabled()).toBe(
       true,
     );
     release();
-    // Refused: said at the words, which are kept and take the focus back.
+    // Refused: said at the words, which are kept, marked and take the focus back.
     await verdict.locator('[role="alert"] >> text=The task is not up for review.').waitFor();
     await page.unroute(verdictAt, hold);
-    await expect.poll(focused).toBe("Words with the verdict");
+    await expect.poll(focused).toBe("Comment");
+    expect(await box.getAttribute("aria-invalid")).toBe("true");
+    expect(await said(await box.getAttribute("aria-describedby"))).toEqual([
+      hint,
+      "The task is not up for review.",
+    ]);
     expect(await page.locator('select[aria-label="State"]').isDisabled()).toBe(false);
 
     // Someone moves the task out of review meanwhile: the verdict's place stays, with the words
@@ -764,7 +773,7 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     expect(await box.inputValue()).toBe("The rota misses the weekend.");
     expect(await verdict.locator("text=The task is not up for review.").count()).toBe(1);
     expect(
-      await verdict.locator("button:text-is('Send back'), button:text-is('Pass')").count(),
+      await verdict.locator("button:text-is('Request changes'), button:text-is('Approve')").count(),
     ).toBe(0);
 
     // Posted as a comment: the words are in the discussion, and the verdict's place is gone.
@@ -778,7 +787,7 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     await box.fill("Never mind.");
     await sent(page, "PATCH", `/api/v1/projects/moved/tasks/${task.id}`, { state: "done" });
     await verdict.locator("text=The task is no longer up for review").waitFor();
-    await verdict.locator("button:text-is('Let them go')").click();
+    await verdict.locator("button:text-is('Discard')").click();
     await expect.poll(() => verdict.count()).toBe(0);
     await page.context().close();
   });

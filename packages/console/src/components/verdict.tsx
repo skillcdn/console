@@ -53,19 +53,20 @@ export function VerdictForm(props: VerdictFormProps) {
   const pack = useWords();
   const words = pack.task.verdict;
   const [text, setText] = useState("");
-  // Whether a return was pressed with no words: said at the words until some are written.
-  const [wanted, setWanted] = useState(false);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const box = useRefocus<HTMLTextAreaElement>();
+  const boxId = useId();
+  const hintId = useId();
   const errorId = useId();
   const busy = sending || props.busy === true;
+  const blank = text.trim() === "";
   const inReview = props.inReview !== false;
   // Out of review, and not by this form's own verdict, which is on its way: what the form holds
   // stays, with nothing that would be refused.
   const left = !inReview && !sending;
 
-  if (left && text.trim() === "" && refused === undefined) {
+  if (left && blank && refused === undefined) {
     return null;
   }
 
@@ -90,18 +91,18 @@ export function VerdictForm(props: VerdictFormProps) {
 
   const give = (verdict: TaskVerdict) => {
     const input = verdictToGive(verdict, text);
-    setRefused(undefined);
-    if (input === undefined) {
-      setWanted(true);
-      box.focus();
-      return;
+    // A return without words is not offered: its button waits for them, and says so.
+    if (input !== undefined) {
+      send(() => props.onVerdict(input));
     }
-    setWanted(false);
-    send(() => props.onVerdict(input));
   };
 
-  const said = wanted ? words.wordsWanted : refused;
   const { onComment } = props;
+  // What the words are read with: what a verdict asks of them while one is offered, and what the
+  // console refused of them.
+  const describedBy = [left ? undefined : hintId, refused === undefined ? undefined : errorId]
+    .filter((id) => id !== undefined)
+    .join(" ");
   return (
     <section className="sc-task-section" aria-label={words.title}>
       <h2 className="sc-section-title">{words.title}</h2>
@@ -117,37 +118,36 @@ export function VerdictForm(props: VerdictFormProps) {
       >
         {left && <Callout tone="warning">{words.left}</Callout>}
         <div className="sc-field">
+          <label className="sc-field-label" htmlFor={boxId}>
+            {words.words}
+          </label>
           <textarea
             ref={box.ref}
+            id={boxId}
             className="sc-input sc-textarea"
-            aria-label={words.words}
-            aria-invalid={said === undefined ? undefined : true}
-            aria-describedby={said === undefined ? undefined : errorId}
+            aria-invalid={refused === undefined ? undefined : true}
+            aria-describedby={describedBy === "" ? undefined : describedBy}
             placeholder={words.placeholder}
             maxLength={MAX_BODY_LENGTH}
             rows={3}
             value={text}
             disabled={busy}
-            onChange={(event) => {
-              setText(event.target.value);
-              if (event.target.value.trim() !== "") {
-                setWanted(false);
-              }
-            }}
+            onChange={(event) => setText(event.target.value)}
           />
-          {said !== undefined && (
+          {!left && (
+            <p id={hintId} className="sc-field-hint">
+              {words.hint}
+            </p>
+          )}
+          {refused !== undefined && (
             <p id={errorId} className="sc-form-error" role="alert">
-              {said}
+              {refused}
             </p>
           )}
         </div>
+        {/* At the right, as the discussion's own form has its buttons, the main act last. */}
         {left ? (
-          <div className="sc-form-actions">
-            {onComment !== undefined && text.trim() !== "" && (
-              <Button variant="primary" disabled={busy} onClick={() => send(() => onComment(text))}>
-                {words.asComment}
-              </Button>
-            )}
+          <div className="sc-form-actions sc-verdict-actions">
             <Button
               variant="secondary"
               disabled={busy}
@@ -158,14 +158,24 @@ export function VerdictForm(props: VerdictFormProps) {
             >
               {words.letGo}
             </Button>
+            {onComment !== undefined && !blank && (
+              <Button variant="primary" disabled={busy} onClick={() => send(() => onComment(text))}>
+                {words.asComment}
+              </Button>
+            )}
           </div>
         ) : (
-          <div className="sc-form-actions">
+          <div className="sc-form-actions sc-verdict-actions">
+            <Button
+              variant="secondary"
+              disabled={busy || blank}
+              aria-describedby={hintId}
+              onClick={() => give("back")}
+            >
+              {words.back}
+            </Button>
             <Button type="submit" variant="primary" disabled={busy}>
               {words.pass}
-            </Button>
-            <Button variant="secondary" disabled={busy} onClick={() => give("back")}>
-              {words.back}
             </Button>
           </div>
         )}

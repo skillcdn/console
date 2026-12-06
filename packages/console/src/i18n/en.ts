@@ -791,17 +791,19 @@ export const en = {
     restore: "Bring back",
     /** The verdict on a task that is up for review, given on its page in one act (ADR-0215, ADR-0219). */
     verdict: {
-      title: "Verdict",
-      words: "Words with the verdict",
-      placeholder: "What is wanted, or a word on what was done.",
-      pass: "Pass",
-      back: "Send back",
-      /** Where a task is sent back with no words, said at the words before the console is asked. */
-      wordsWanted: "Say what is wanted before sending it back.",
+      title: "Review",
+      words: "Comment",
+      placeholder: "What should change, or a word on the work.",
+      /** The verdict that passes the task, the command's `pass`. */
+      pass: "Approve",
+      /** The verdict that sends the task back to be worked again, the command's `back`. */
+      back: "Request changes",
+      /** Under the words, before anything is pressed: what each verdict asks of them. */
+      hint: "Requesting changes needs a comment that says what should change. Approving needs none.",
       /** Over words written for a verdict, where the task left review while they were written. */
-      left: "The task is no longer up for review, and these words were not sent. Post them as a comment, or let them go.",
+      left: "The task is no longer up for review, and this comment was not sent. Post it to the discussion, or discard it.",
       asComment: "Post as a comment",
-      letGo: "Let them go",
+      letGo: "Discard",
     },
     form: {
       title: "Title",
@@ -1085,7 +1087,7 @@ export const en = {
     later: "Later",
     noDay: "No day set",
     /** The tasks in review that the reader judges (ADR-0215), over the decisions. */
-    reviews: "Up for your verdict",
+    reviews: "Up for your review",
     decisions: "Decisions waiting for you",
     noDecisions: "No decision waits for your answer.",
     inProject: (project: string) => `in ${project}`,

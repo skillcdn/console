@@ -43,7 +43,7 @@ import { VerdictForm } from "./verdict.js";
 // came (ADR-0024), the tasks that are part of it, everything that happened to it, and the ways
 // to change it. Takes its data as props and nothing from the network; which of its forms is
 // open is told by the page, since each form has an address of its own (ADR-0010). A task that
-// is up for review has its verdict over the discussion, where the page says the reader may give
+// is up for review has its verdict after the discussion, where the page says the reader may give
 // it (ADR-0219): the page, by what the console's policy says, never this view. The facts
 // beside the text say only what is set: a plan, a category or a goal the task has none of is
 // not a row.
@@ -255,19 +255,6 @@ export function TaskView(props: TaskViewProps) {
               </ul>
             </section>
           )}
-          {props.onVerdict !== undefined && (
-            // Keyed by the task, so that words written on one are never offered on the next. Out
-            // of review it shows nothing, unless the task left review under words written for it.
-            <VerdictForm
-              key={task.id}
-              inReview={task.state === "in_review"}
-              onVerdict={props.onVerdict}
-              onComment={
-                onComment === undefined ? undefined : (body) => onComment({ body, files: [] })
-              }
-              busy={props.busy}
-            />
-          )}
           {props.form === "ask" && (
             <section className="sc-task-section" aria-label={words.task.raiseDecision}>
               <h2 className="sc-section-title">{words.task.raiseDecision}</h2>
@@ -302,6 +289,20 @@ export function TaskView(props: TaskViewProps) {
                 empty={<p className="sc-muted">{words.comments.empty}</p>}
               />
             </section>
+          )}
+          {props.onVerdict !== undefined && (
+            // After the discussion, which is read before a review is given. Keyed by the task, so
+            // that words written on one are never offered on the next. Out of review it shows
+            // nothing, unless the task left review under words written for it.
+            <VerdictForm
+              key={task.id}
+              inReview={task.state === "in_review"}
+              onVerdict={props.onVerdict}
+              onComment={
+                onComment === undefined ? undefined : (body) => onComment({ body, files: [] })
+              }
+              busy={props.busy}
+            />
           )}
           {props.history !== undefined && props.history.length > 0 && (
             <section className="sc-task-section" aria-label={words.task.history}>

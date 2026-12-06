@@ -1,4 +1,10 @@
-/* Sources: components/task-view.tsx, components/task-list.tsx, components/task-form.tsx */
+/* Sources: components/task-view.tsx, components/task-list.tsx, components/task-form.tsx, components/verdict.tsx */
+
+/* The review's buttons stand at the right, as the discussion's form above has its own, the act
+   that approves last. */
+.sc-verdict-actions {
+  justify-content: flex-end;
+}
 
 .sc-links {
   gap: var(--sc-space-2);

@@ -108,7 +108,7 @@ Ask once what the first task should be: something small of their own, or the def
 - one decision the person answers on the board and the run waits for (`console ask` with two options): for the default task, whether the page is written for developers or for everyone;
 - what was made handed in as a file (`console hand-in`).
 
-Tell the person where to watch: `http://127.0.0.1:11199/projects/trial`. The task moves to in progress under their name with this agent beside it, the reports and the file stand on the task's page, the decision waits under Decisions until they answer, and the finished task is up for their review: the verdict is theirs, Pass or Send back on the task's page, `http://127.0.0.1:11199/projects/trial/tasks/<number>`, which `http://127.0.0.1:11199/work` lists under what is up for their verdict.
+Tell the person where to watch: `http://127.0.0.1:11199/projects/trial`. The task moves to in progress under their name with this agent beside it, the reports and the file stand on the task's page, the decision waits under Decisions until they answer, and the finished task is up for their review: the verdict is theirs, Approve or Request changes on the task's page, `http://127.0.0.1:11199/projects/trial/tasks/<number>`, which `http://127.0.0.1:11199/work` lists under what is up for their review.
 
 ### 8. What comes next
 

@@ -8991,20 +8991,30 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     expect(verdictToGive("back", " \n\t")).toBeUndefined();
   });
 
-  it("gives the verdict on a task that is up for review, in one act, over the discussion", () => {
+  it("gives the verdict on a task that is up for review, in one act, after the discussion", () => {
     const given = async () => undefined;
     const html = view(task({ state: "in_review" }), given);
-    expect(html).toContain('<section class="sc-task-section" aria-label="Verdict">');
+    expect(html).toContain('<section class="sc-task-section" aria-label="Review">');
+    // The words have a label of their own, and what a verdict asks of them is read before a press.
+    const box =
+      /<label class="sc-field-label" for="([^"]+)">Comment<\/label><textarea([^>]*)>/.exec(html);
+    expect(box).not.toBeNull();
+    expect(box?.[2]).toContain(`id="${box?.[1]}"`);
+    const hint = /<p id="([^"]+)" class="sc-field-hint">Requesting changes needs a comment/.exec(
+      html,
+    )?.[1];
+    expect(hint).toBeDefined();
+    expect(box?.[2]).toContain(`aria-describedby="${hint}"`);
+    // At the right, the approval last; a request for changes waits for its words, and says why.
     expect(html).toMatch(
-      /<form class="sc-form" aria-label="Verdict"><div class="sc-field"><textarea[^>]*aria-label="Words with the verdict"/,
-    );
-    expect(html).toMatch(
-      /<div class="sc-form-actions"><button type="submit" class="sc-button sc-button-primary">Pass<\/button><button type="button" class="sc-button sc-button-secondary">Send back<\/button><\/div>/,
+      new RegExp(
+        `<div class="sc-form-actions sc-verdict-actions"><button disabled="" aria-describedby="${hint}" type="button" class="sc-button sc-button-secondary">Request changes</button><button type="submit" class="sc-button sc-button-primary">Approve</button></div>`,
+      ),
     );
     // Nothing is said to be wrong before anything was pressed.
-    expect(html).not.toContain("Say what is wanted");
     expect(html).not.toContain('role="alert"');
-    expect(html.indexOf('aria-label="Verdict"')).toBeLessThan(
+    expect(html).not.toContain("aria-invalid");
+    expect(html.indexOf('aria-label="Review"')).toBeGreaterThan(
       html.indexOf('aria-label="Discussion"'),
     );
     const korean = renderToStaticMarkup(
@@ -9012,23 +9022,25 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
         <VerdictForm onVerdict={given} />
       </LanguageContext.Provider>,
     );
-    expect(korean).toContain('aria-label="검토 결과"');
-    expect(korean).toContain(">통과</button>");
-    expect(korean).toContain(">돌려보내기</button>");
-    // While a change of the page's is under way, neither is pressed.
+    expect(korean).toContain('aria-label="검토"');
+    expect(korean).toContain(">의견</label>");
+    expect(korean).toContain(">승인</button>");
+    expect(korean).toContain(">수정 요청</button>");
+    // While a change of the page's is under way, neither is pressed, nor the words changed.
     const busy = renderToStaticMarkup(<VerdictForm onVerdict={given} busy />);
     expect(busy.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+    expect(busy).toMatch(/<textarea[^>]*disabled=""/);
   });
 
   it("shows nothing of a verdict where the task is not up for review, or the page gives none", () => {
     const given = async () => undefined;
     for (const state of ["idea", "ready", "in_progress", "done", "dropped"] as const) {
-      expect(view(task({ state }), given)).not.toContain("Verdict");
+      expect(view(task({ state }), given)).not.toContain("Request changes");
     }
     // Whoever may not change the task's state is handed no way to: the page leaves it out.
     const read = view(task({ state: "in_review" }));
-    expect(read).not.toContain("Verdict");
-    expect(read).not.toContain("Send back");
+    expect(read).not.toContain('aria-label="Review"');
+    expect(read).not.toContain("Request changes");
     // Out of review with nothing written in it, the verdict's place holds nothing at all.
     expect(renderToStaticMarkup(<VerdictForm onVerdict={given} inReview={false} />)).toBe("");
   });
@@ -9082,23 +9094,25 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
       );
     const html = plate({ tasks: [mine], reviews: [judged], decisions: [] });
     expect(html).toContain(
-      '<section class="sc-task-section" aria-label="Up for your verdict"><h2 class="sc-section-title">Up for your verdict <span class="sc-column-count">1</span></h2>',
+      '<section class="sc-task-section" aria-label="Up for your review"><h2 class="sc-section-title">Up for your review <span class="sc-column-count">1</span></h2>',
     );
     // Each leads to its task, in its own project, where the verdict is given.
     expect(html).toMatch(
-      /aria-label="Up for your verdict">[\s\S]*?<a class="sc-task-row-title" href="\/projects\/docs\/tasks\/12">[\s\S]*?Check the figures/,
+      /aria-label="Up for your review">[\s\S]*?<a class="sc-task-row-title" href="\/projects\/docs\/tasks\/12">[\s\S]*?Check the figures/,
     );
-    expect(html).toMatch(/aria-label="Up for your verdict">[\s\S]*?The docs/);
+    expect(html).toMatch(/aria-label="Up for your review">[\s\S]*?The docs/);
     const at = (label: string) => html.indexOf(`aria-label="${label}"`);
-    expect(at("Due this week")).toBeLessThan(at("Up for your verdict"));
-    expect(at("Up for your verdict")).toBeLessThan(at("Decisions waiting for you"));
+    expect(at("Due this week")).toBeLessThan(at("Up for your review"));
+    expect(at("Up for your review")).toBeLessThan(at("Decisions waiting for you"));
     // What waits for a verdict is no day of the week's: the week is the member's own work.
     expect(html.split("Check the figures").length - 1).toBe(1);
     // Nothing is said of it where there is none, and where a plate carries none: another
     // member's, or a console of before.
-    expect(plate({ tasks: [mine], reviews: [], decisions: [] })).not.toContain("verdict");
-    expect(plate({ tasks: [mine], decisions: [] })).not.toContain("verdict");
-    expect(plate({ tasks: [mine] })).not.toContain("verdict");
+    expect(plate({ tasks: [mine], reviews: [], decisions: [] })).not.toContain(
+      "Up for your review",
+    );
+    expect(plate({ tasks: [mine], decisions: [] })).not.toContain("Up for your review");
+    expect(plate({ tasks: [mine] })).not.toContain("Up for your review");
     const korean = renderToStaticMarkup(
       <LanguageContext.Provider value={KOREAN}>
         <WorkList

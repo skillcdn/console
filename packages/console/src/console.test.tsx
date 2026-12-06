@@ -1064,19 +1064,19 @@ describe("the pages of an archived project (ADR-0193)", () => {
     const used = at(inUse);
     expect(used).toContain('aria-label="Write a comment"');
     expect(used).toContain('<select class="sc-input" aria-label="State"');
-    expect(used).toContain('aria-label="Verdict"');
+    expect(used).toContain('aria-label="Review"');
     expect(used).toContain(">Put away</button>");
     const read = at(archived);
     expect(read).toContain("Write the notes");
     expect(read).not.toContain('aria-label="Write a comment"');
     expect(read).not.toContain("<select");
     expect(read).toContain("<dd>In review</dd>");
-    expect(read).not.toContain('aria-label="Verdict"');
+    expect(read).not.toContain('aria-label="Review"');
     expect(read).not.toContain(">Put away</button>");
     // At a console of before, which names nobody to judge a task, there is no verdict to give,
     // while the rest of the page is as it was.
     const older = at(inUse, [{ ...open, state: "in_review" }]);
-    expect(older).not.toContain('aria-label="Verdict"');
+    expect(older).not.toContain('aria-label="Review"');
     expect(older).toContain('aria-label="Write a comment"');
   });
 
