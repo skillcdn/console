@@ -6945,6 +6945,51 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
       "the command the runner runs from was updated from 0.4.8 to 0.5.0: what that asks of an agent account could not be written to work/update-0.4.8-to-0.5.0.md (Error), and the next message carries all of it, 11 from the changelog",
     );
   });
+
+  it("tells, after the runner's own install of a newer command (ADR-0220), what the versions between ask, from the version it kept", async () => {
+    // A runner of 0.5.0 that told its agent of everything up to 0.5.0, at a console that moves on.
+    let disk = "0.5.0";
+    let version = "0.5.0";
+    const installs: string[] = [];
+    const before = setup({
+      changelog: read().changelog,
+      state: { delivered: 0, conversation: undefined, version: "0.5.0" },
+      consoleVersion: () => version,
+      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
+      installed: async () => disk,
+      install: async (to: string) => {
+        installs.push(to);
+        disk = to;
+        return { ok: true as const };
+      },
+    });
+    await until("the first heartbeat", () => before.console.beats.length >= 1);
+    version = "0.5.1";
+    // The runner installs it itself, sees the package on the machine change, and ends for it.
+    expect(await before.done).toBe("updated");
+    expect(installs).toEqual(["0.5.1"]);
+    expect(before.saved.every((state) => state.version === "0.5.0")).toBe(true);
+    // Started again by its service on the new command, from the version that runner kept.
+    const { asked, changelog } = read();
+    const after = setup({
+      version: "0.5.1",
+      changelog,
+      state: {
+        delivered: 0,
+        conversation: undefined,
+        version: before.saved.at(-1)?.version ?? "0.5.0",
+      },
+    });
+    after.console.signal({ text: "Begin." });
+    const session = await sessionOf(after.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(
+      'was updated, from 0.5.0 to 0.5.1. What an agent account set up before does itself for that, as the package\'s changelog says under each version, its words behind ">":\n\n0.5.1\n> of a version this runner does not run from yet.\n\nDo each once',
+    );
+    expect(asked.times).toBe(1);
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await until("the version to be kept", () => after.saved.at(-1)?.version === "0.5.1");
+  });
 });
 
 describe("what a session's product is told is the account's own (ADR-0188)", () => {
