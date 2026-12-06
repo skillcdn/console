@@ -1,6 +1,6 @@
 # ADR-0187: What an update asks of an agent account is marked in its changeset, and said by the account's runner after the update, from the changelog the package carries
 
-- Status: Accepted
+- Status: Accepted; what a writer is asked (point 1) and how an item is held to its bounds (point 6) are amended by [ADR-0205](0205-of-what-an-update-asks-of-an-agent-account-what-is-to-be-done-is-said-first-and-whole-and-what-is-cut-is-the-explanation.md): what is to be done is said first and whole, and what is cut is the explanation
 - Date: 2026-12-04
 - Adds to [ADR-0182](0182-a-runner-says-of-a-version-what-can-be-acted-on-when-it-can-be-a-newer-command-with-the-next-message-and-an-untried-product-where-something-went-wrong.md), which has a runner tell its agent that a newer command exists and what installs it, and to [ADR-0034](0034-the-package-is-versioned-on-skillcdns-line-one-line-at-a-time-with-a-patch-of-its-own.md), which has an entry say `Breaking:` first where it changes what exists. Both stand.
 
