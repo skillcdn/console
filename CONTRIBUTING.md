@@ -2,7 +2,7 @@
 
 Thanks for your interest. The console is pre-alpha and moving quickly, so please open an issue before starting anything larger than a small fix: the design may already be changing under you.
 
-The rules for working in this codebase (conventions, testing, commits, documentation) are in [`AGENTS.md`](AGENTS.md). They apply to people and AI agents alike. This file covers setup and the contribution process.
+The rules for working in this codebase are in [`AGENTS.md`](AGENTS.md), which names the pages that say the rest ([conventions, testing and dependencies](docs/agreement/code.md), [documentation](docs/agreement/docs.md)), and those of a workspace under "Rules" in its `README.md`. They apply to people and AI agents alike. This file covers setup, the commands and the contribution process.
 
 ## Setup
 
@@ -19,9 +19,31 @@ cp .env.example .env
 pnpm check                                          # lint, build, typecheck, test: must pass before every commit
 ```
 
+## Commands
+
+Run everything from the repository root through pnpm. The everyday ones, `pnpm check`, the local PostgreSQL and the tests of one workspace, are in [`AGENTS.md`](AGENTS.md#commands); the rest:
+
+| Task | Command |
+|---|---|
+| Install | `pnpm install` |
+| Build / typecheck / test | `pnpm build` · `pnpm typecheck` · `pnpm test` |
+| Lint and format | `pnpm lint` · `pnpm lint:fix` |
+| Record what a change means to the published package | `pnpm changeset` (writes `.changeset/<name>.md`; a file written by hand does the same) |
+| No control or invisible characters in tracked files, new files included (part of `pnpm check`) | `pnpm check:text` |
+| The skills and the manifest are in the SkillCDN Format as the indexer reads it, and name commands, routes and files that exist; the README's table of skills is what `skillcdn catalog` writes of them; the image's copy of the pack carries every file a page of it links to (part of `pnpm check`) | `pnpm check:skills` |
+| The pages are built from the parts: a colour written in the tokens alone, a look in a part alone, a page's file placing its parts and no more, every class a component names in the stylesheet and every class there named, what the pages still draw themselves on a list that only gets shorter (part of `pnpm check`; [ADR-0106](docs/adr/0106-a-look-is-a-part-with-a-file-and-a-row-and-a-page-places-its-parts.md)) | `pnpm check:styles` |
+| The icon pack is what its folder gives: every glyph of `packages/console/icons` on the grid and of the allowed shapes, and the generated `src/icons/glyphs.ts` equal to them (part of `pnpm check`; [ADR-0142](docs/adr/0142-the-console-has-one-icon-pack-drawn-on-one-grid-and-used-by-name.md)) | `pnpm check:icons`; `pnpm icons` writes the generated file again, after a glyph was added or redrawn |
+| The package's version is on SkillCDN's line, and every `@skillcdn` package is taken at that one version (part of `pnpm check`) | `pnpm check:version` |
+| The REST schemas as built break nothing of the snapshot taken at the floors: a field removed, made required or narrowed on what the command sends, widened on what it reads, or required in an answer where a console at the floor leaves it out, fails unless the floors moved (part of `pnpm check`, after the build, with the comparison's own test; [ADR-0043](docs/adr/0043-the-rest-contract-is-held-to-a-snapshot-taken-at-the-floors.md), [ADR-0130](docs/adr/0130-the-rest-check-holds-an-answer-to-what-a-console-of-before-sends.md)) | `pnpm check:rest`; `pnpm snapshot:rest` takes the snapshot again, in the change that moves a floor |
+| The plugins' frame in a real browser: what only a browser enforces of its policy and its sandbox, seen enforced (apart from `pnpm check`; CI runs it as a job of its own) | `pnpm test:browser`, once `pnpm --filter @skillcdn/console-app exec playwright install chromium` has put a Chromium on the machine |
+| The console on this machine with the pages changing as their sources do, for changing how a page looks: the console of `pnpm dev:plugins` behind Vite's development server at one origin, `http://127.0.0.1:11200`, with the work of an invented organization on every page (sign in as `alice`) and the tokens and every part by itself at `/parts`, a plugin's frame reading the stylesheet from its sources too; Claude Code's preview starts it from `.claude/launch.json` | `pnpm dev`; `--port`, `--plugin` and `--keep` as `pnpm dev:plugins` takes them, no `--public-url` |
+| The console on this machine for a person to look at the plugins' pages: the default UI, the example plugin enabled, the fixtures `leave` and `gate` installed for the settings pages to have a plugin to enable, the plugins' hooks and jobs running in the process, the fixture's people signing in from the browser, a database of its own that goes with it; a built plugin of another checkout installed beside them, to enable on the settings page | `pnpm dev:plugins`, then the addresses it prints; `pnpm dev:plugins --plugin <dir>` for the plugin; `--public-url <origin>` to be reached through a tunnel and `--keep` to keep the database between runs, as `apps/console/README.md` says |
+
+Packages compile to `dist/` and consume each other's compiled output. Going through `turbo` builds upstream packages first; calling a package script directly can test against a stale `dist/`.
+
 ## Process
 
-1. Make one logical change. Add tests. Update the docs listed in the "Documentation protocol" table in `AGENTS.md`. A change to the published package (`packages/console`) also adds a changeset: `pnpm changeset`.
+1. Make one logical change. Add tests. Update the docs the table in [`docs/agreement/docs.md`](docs/agreement/docs.md) lists. A change to the published package (`packages/console`) also adds a changeset: `pnpm changeset`.
 2. Commit with [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`.
 3. Run `pnpm check`.
 4. **Maintainers** currently push directly to `main` (`git pull --rebase` first); a pull-request flow will replace this later. **Everyone else:** fork, open a pull request against `main` and fill in the checklist.

@@ -10,7 +10,7 @@
 //   5. the manifest's document directories and exclusions exist;
 //   6. a reference page that quotes files of the repository quotes them as they are.
 // A changed meaning is not caught here: a change to the command or the API updates its spec
-// and re-reads the skills that name it (AGENTS.md, documentation protocol).
+// and re-reads the skills that name it (docs/agreement/docs.md).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";

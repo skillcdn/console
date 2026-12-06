@@ -1,6 +1,6 @@
 # Documentation
 
-The map of the documents: what each one is for and when it changes. The rules for when to update them are in the root [`AGENTS.md`](../AGENTS.md) under "Documentation protocol".
+The map of the documents: what each one is for and when it changes. The rules for when to update them are in [`agreement/docs.md`](agreement/docs.md).
 
 | Document | Purpose | Lifecycle |
 |---|---|---|
@@ -17,9 +17,10 @@ The map of the documents: what each one is for and when it changes. The rules fo
 | `apps/console/README.md`, `packages/console/README.md` | What the workspace is for, how to work on it, and under "Rules" the rules for changing it; the app's with its layout and the data model, the package's with its entry points and what each is for. Not a list of every export: those are described where they are declared. | Living. |
 | [`../packages/console/src/styles/README.md`](../packages/console/src/styles/README.md) | The rules for the pages and the catalogue of the parts they are built from. | Living. A part added, changed or taken out changes its row. |
 | [`../packages/console/icons/README.md`](../packages/console/icons/README.md) | For whoever draws the icon pack: the grid's rules, how a glyph is changed or added, and where it is looked at. | Living. A rule of the grid changed changes it. |
-| [`../AGENTS.md`](../AGENTS.md) | The working agreement: the rules for changing the code, for agents and people. | Living. Short. |
+| [`../AGENTS.md`](../AGENTS.md) | The working agreement, for agents and people: what every session needs, and what to read when the work calls for it. | Living. Short. |
+| [`agreement/`](agreement/) | The rest of the working agreement, a page by when it is read: conventions, testing and dependencies ([`code.md`](agreement/code.md)); which document changes with what ([`docs.md`](agreement/docs.md)); changesets, other agents, Dependabot's pull requests and releases ([`sharing-main.md`](agreement/sharing-main.md)); the binding to a console and a job's skill ([`console.md`](agreement/console.md)); the repository's gotchas ([`gotchas.md`](agreement/gotchas.md)). | Living. A rule has one home, and `AGENTS.md` names each page with when to read it. |
 | `CLAUDE.md` at the root | Imports `AGENTS.md` for Claude Code, and holds nothing else; `.claude/rules/` points it at the rules of a workspace and of the pages when it opens a file there. | Fixed. |
-| [`../CONTRIBUTING.md`](../CONTRIBUTING.md), [`../SECURITY.md`](../SECURITY.md) | How to contribute, and how to report a vulnerability. | Living. |
+| [`../CONTRIBUTING.md`](../CONTRIBUTING.md), [`../SECURITY.md`](../SECURITY.md) | How to contribute, with the setup and the commands, and how to report a vulnerability. | Living. |
 | `packages/console/CHANGELOG.md` | What each release of the package changed, from the changesets, for whoever installs it. The package carries it, and a runner reads from it what an update asks of an agent account, the items a changeset begins with `Agent accounts:` ([ADR-0187](adr/0187-what-an-update-asks-of-an-agent-account-is-marked-in-its-changeset-and-said-by-the-accounts-runner-after-the-update-from-the-changelog-the-package-carries.md)). | Written by the release workflow, never by hand. |
 
 ## Principles

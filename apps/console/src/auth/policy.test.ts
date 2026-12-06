@@ -248,9 +248,9 @@ describe("the policy", () => {
     expect(above.params).toEqual([member.id]);
   });
 
-  // The relation whole, a case each (AGENTS.md, "Relations between members"): the line, by
-  // what was read of it, and the administrators, out of the line and in it; and of an agent
-  // account that administers, another account and itself.
+  // The relation whole, a case each (docs/agreement/code.md, "Relations between members"): the
+  // line, by what was read of it, and the administrators, out of the line and in it; and of an
+  // agent account that administers, another account and itself.
   const mira: PersonRecord = { ...member, id: "id-mira", kind: "agent", handle: "mira" };
   const otis: PersonRecord = { ...member, id: "id-otis", kind: "agent", handle: "otis" };
   /** The member as one who reports to `manager`. */

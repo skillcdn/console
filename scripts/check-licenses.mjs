@@ -1,5 +1,5 @@
 // Every production dependency ships in the image or the web build, so its license must allow
-// that: permissive only, no copyleft and nothing source-available (AGENTS.md, Dependencies). The
+// that: permissive only, no copyleft and nothing source-available (docs/agreement/code.md). The
 // exceptions are the main repository's own packages: @skillcdn/*, which come under its license,
 // FSL-1.1-ALv2, and are what the console is built on (ADR-0003), and @skillcdn/brand, the marks
 // of SkillCDN as files, which are trademarks under its trademark policy and not open source at

@@ -317,8 +317,8 @@ export interface AccountWriter {
  * `supervises` says: an administrator, or whoever is above the account in the reporting line,
  * and never the account itself (ADR-0180).
  *
- * The relation is read whole, both ways (AGENTS.md, "Conventions"): the direct link, every
- * level of the line, and administrators. Above the account its manager and everyone above
+ * The relation is read whole, both ways (docs/agreement/code.md, "Conventions"): the direct
+ * link, every level of the line, and administrators. Above the account its manager and everyone above
  * them; below it whoever reports to it and everyone below them; and an administrator, who
  * supervises from outside the line and may stand anywhere in it as well.
  *

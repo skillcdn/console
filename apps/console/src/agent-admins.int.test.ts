@@ -21,8 +21,8 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 // An agent account that administers the workspace (ADR-0180): made an administrator as a person
 // is, under an administrator's rules whole, a supervisor of the other agent accounts and never
 // of itself; and the workspace keeps a person who administers, however many accounts do. Each
-// relation between members has a case of its own (AGENTS.md, "Relations between members"). On a
-// database of its own.
+// relation between members has a case of its own (docs/agreement/code.md, "Relations between
+// members"). On a database of its own.
 
 let testDatabase: TestDatabase;
 let h: Harness;
