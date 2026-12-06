@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type {
-  ConsoleClient,
-  ProjectClient,
-  RestGoal,
-  RestMe,
-  RestPerson,
-  RestProject,
-  RestTask,
+import {
+  ApiError,
+  type ConsoleClient,
+  type ProjectClient,
+  type RestGoal,
+  type RestMe,
+  type RestPerson,
+  type RestProject,
+  type RestTask,
 } from "./api.js";
 import {
   ArchivedProjects,
@@ -20,6 +21,7 @@ import {
   onlyOnOwnPages,
   ProjectPages,
   ReadPart,
+  TaskMissing,
   TaskPartsUnread,
 } from "./console.js";
 import type { ConsoleActions, ConsoleData } from "./data.js";
@@ -58,6 +60,8 @@ import {
   withoutSignInParam,
   workHref,
 } from "./router.js";
+
+import { saysGone } from "./use-action.js";
 
 const ID = "0199c4d8-0000-7000-8000-000000000010";
 
@@ -1095,6 +1099,46 @@ describe("what a page reads by itself", () => {
       </LanguageContext.Provider>,
     );
     expect(korean).toContain("이 작업의 일부를 불러오지 못했습니다: 논의, 일어난 일.");
+  });
+});
+
+describe("a task opened by its address that is not shown", () => {
+  const missing = (gone: boolean): string =>
+    renderToStaticMarkup(
+      <TaskMissing gone={gone} boardHref={projectHref("web")} onAgain={() => undefined} />,
+    );
+
+  it("is said to be none only where the console said so, and not to have been read where the read failed", () => {
+    const none = missing(true);
+    expect(none).toContain("No such task");
+    expect(none).toContain(`href="${projectHref("web")}"`);
+    expect(none).not.toContain("could not be read");
+    // A read that failed says nothing of whether there is such a task: said as that, with the
+    // way to read it again, and never as a task that is not there.
+    const unread = missing(false);
+    expect(unread).toContain('class="sc-callout sc-callout-danger" role="alert"');
+    expect(unread).toContain("The task could not be read.");
+    expect(unread).toContain(">Try again</button>");
+    expect(unread).not.toContain("No such task");
+    expect(unread).not.toContain("sc-spinner");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <TaskMissing gone={false} boardHref={projectHref("web")} onAgain={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("작업을 불러오지 못했습니다.");
+    expect(korean).not.toContain("그런 작업이 없습니다");
+  });
+
+  it("is told apart by what the console answered: that there is none, or anything else", () => {
+    expect(saysGone(new ApiError(404, "task.not_found", "The task was not found."))).toBe(true);
+    // A console that could not answer, one that refused, a connection that failed: none of
+    // them says that what was asked for is not there.
+    expect(saysGone(new ApiError(500, "internal", "The console failed."))).toBe(false);
+    expect(saysGone(new ApiError(403, "forbidden", "Not allowed."))).toBe(false);
+    expect(saysGone(new ApiError(0, "network", "No answer."))).toBe(false);
+    expect(saysGone(new TypeError("Failed to fetch"))).toBe(false);
+    expect(saysGone(undefined)).toBe(false);
   });
 });
 

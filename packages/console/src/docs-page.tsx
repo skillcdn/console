@@ -30,7 +30,7 @@ import {
   taskHref,
 } from "./router.js";
 import { projectPath } from "./routes.js";
-import { errorWords, useAction } from "./use-action.js";
+import { errorWords, saysGone, useAction } from "./use-action.js";
 
 // The Docs page of a project (ADR-0009): the folder or the page the path names, read on its
 // own since the tree may be large, and read again whenever the project's feed grows; and the
@@ -86,8 +86,23 @@ export function DocsPage(props: DocsPageProps) {
   const { project, path, view, data, navigation } = props;
   const [listing, setListing] = useState<RestDocuments | undefined>(undefined);
   const [document, setDocument] = useState<Found>(undefined);
-  const [versions, setVersions] = useState<readonly RestVersionSummary[] | undefined>(undefined);
+  // The versions of a page as last asked for, held with the path they are of, so that one
+  // page's are never shown under another: the list, and whether the last read of it failed,
+  // which is said over what was read before.
+  const [versions, setVersions] = useState<
+    | {
+        readonly of: string;
+        readonly items: readonly RestVersionSummary[] | undefined;
+        readonly failed: boolean;
+      }
+    | undefined
+  >(undefined);
   const [version, setVersion] = useState<RestVersion | undefined>(undefined);
+  // The earlier version the address asks for that is not shown, by its number: whether the
+  // page has none of that number, or the read of it failed, which is another thing.
+  const [unread, setUnread] = useState<
+    { readonly number: number; readonly gone: boolean } | undefined
+  >(undefined);
   const [results, setResults] = useState<RestDocuments | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const { busy, error, act } = useAction();
@@ -129,10 +144,18 @@ export function DocsPage(props: DocsPageProps) {
           .documentVersions(path, signal)
           .then((answer) => {
             if (!signal.aborted) {
-              setVersions(answer.items);
+              setVersions({ of: path, items: answer.items, failed: false });
             }
           })
-          .catch(() => undefined);
+          .catch(() => {
+            if (!signal.aborted) {
+              setVersions((held) => ({
+                of: path,
+                items: held?.of === path ? held.items : undefined,
+                failed: true,
+              }));
+            }
+          });
       } else {
         setVersions(undefined);
       }
@@ -147,6 +170,7 @@ export function DocsPage(props: DocsPageProps) {
 
   // The earlier version the address asks for, once the page is known.
   useEffect(() => {
+    setUnread(undefined);
     if (wanted === undefined || latest === undefined) {
       setVersion(undefined);
       return;
@@ -159,7 +183,11 @@ export function DocsPage(props: DocsPageProps) {
           setVersion(answer);
         }
       })
-      .catch(() => undefined);
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setUnread({ number: wanted, gone: saysGone(failure) });
+        }
+      });
     return () => controller.abort();
   }, [actions, path, wanted, latest]);
 
@@ -280,12 +308,15 @@ export function DocsPage(props: DocsPageProps) {
   }
 
   if (document === undefined && listing === undefined) {
+    // A read that failed is said in the head, and nothing waits under it.
     return (
       <>
         {head}
-        <div className="sc-loading">
-          <Spinner label={words.loading} />
-        </div>
+        {problem === undefined && (
+          <div className="sc-loading">
+            <Spinner label={words.loading} />
+          </div>
+        )}
       </>
     );
   }
@@ -317,13 +348,16 @@ export function DocsPage(props: DocsPageProps) {
       );
     }
     const archived = page.archivedAt !== null;
+    const listed = versions?.of === path ? versions : undefined;
     return (
       <>
         {head}
         <DocumentView
           document={page}
           version={wanted !== undefined && version?.number === wanted ? version : undefined}
-          versions={versions}
+          unread={wanted !== undefined && unread?.number === wanted ? unread : undefined}
+          versions={listed?.items}
+          versionsUnread={listed?.failed === true}
           docHref={toDoc}
           folderHref={toFolder}
           fileHref={toFile}

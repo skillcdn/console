@@ -27,6 +27,15 @@ export function errorWords(
 }
 
 /**
+ * Whether a read that failed says that what was asked for is not there: the console answered
+ * so. Anything else, a lost connection or a console that could not answer among it, says
+ * nothing of whether it is there, and a page says of it that the read failed.
+ */
+export function saysGone(failure: unknown): boolean {
+  return failure instanceof ApiError && failure.status === 404;
+}
+
+/**
  * Runs a change, keeps what went wrong for the page, and says when it is busy. `act` answers
  * whether the change went through, for a form that keeps what was written in it where it did not.
  */

@@ -196,7 +196,7 @@ import {
 import { projectPath } from "./routes.js";
 import { SetupPage } from "./setup-page.js";
 import { currentTab, tabTitle } from "./tab-title.js";
-import { errorWords, useAction } from "./use-action.js";
+import { errorWords, saysGone, useAction } from "./use-action.js";
 
 // The composition of the default console: the pages assembled from the components, with the
 // places a team may replace named. The UI the image serves is this, with the default config.
@@ -989,6 +989,38 @@ export function TaskPartsUnread(props: {
   return named.length === 0 ? null : <Callout tone="danger">{words.notRead(named)}</Callout>;
 }
 
+/**
+ * In a task's place, where none is shown: that there is no such task, with the way back to the
+ * board, or that the task could not be read, which is another thing, with the way to read it
+ * again.
+ */
+export function TaskMissing(props: {
+  /** Whether the console said there is none; else the read failed. */
+  readonly gone: boolean;
+  readonly boardHref: string;
+  readonly onAgain: () => void;
+}) {
+  const words = useWords();
+  return props.gone ? (
+    <EmptyState
+      title={words.task.noSuch.title}
+      body={words.task.noSuch.body}
+      action={<LinkButton href={props.boardHref}>{words.nav.board}</LinkButton>}
+    />
+  ) : (
+    <Callout
+      tone="danger"
+      action={
+        <Button size="sm" onClick={props.onAgain}>
+          {words.common.tryAgain}
+        </Button>
+      }
+    >
+      {words.task.couldNotLoad}
+    </Callout>
+  );
+}
+
 function TaskPage(props: {
   readonly route: Extract<Route, { name: "task" }>;
   readonly project: RestProject;
@@ -1008,7 +1040,12 @@ function TaskPage(props: {
       : data.tasks.find((candidate) => candidate.number === route.number);
   // A task put away is not among the board's (ADR-0029): it is asked for by itself.
   const [fetched, setFetched] = useState<RestTask | undefined>(undefined);
-  const [missing, setMissing] = useState<string | undefined>(undefined);
+  // The task asked for by itself that was not shown, by what was asked for: whether the console
+  // said there is none, or the read failed, which is said as that and is asked again.
+  const [missing, setMissing] = useState<
+    { readonly wanted: string; readonly gone: boolean } | undefined
+  >(undefined);
+  const [asked, setAsked] = useState(0);
   const { fetchTask } = data.actions;
   const wanted =
     current === undefined && data.projectLoaded
@@ -1016,6 +1053,7 @@ function TaskPage(props: {
         ? route.id
         : String(route.number)
       : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` is the trigger
   useEffect(() => {
     if (wanted === undefined) {
       return;
@@ -1027,13 +1065,13 @@ function TaskPage(props: {
           setFetched(found);
         }
       })
-      .catch(() => {
+      .catch((failure: unknown) => {
         if (!controller.signal.aborted) {
-          setMissing(wanted);
+          setMissing({ wanted, gone: saysGone(failure) });
         }
       });
     return () => controller.abort();
-  }, [wanted, fetchTask]);
+  }, [wanted, fetchTask, asked]);
   const task =
     current ??
     (fetched !== undefined && (fetched.id === route.id || fetched.number === route.number)
@@ -1150,14 +1188,17 @@ function TaskPage(props: {
     return () => controller.abort();
   }, [taskId, taskHistory, taskComments, feedLength, settle]);
   if (task === undefined) {
-    if (wanted !== undefined && missing !== wanted) {
+    if (wanted !== undefined && missing?.wanted !== wanted) {
       return <Spinner label={words.common.loading} />;
     }
     return (
-      <EmptyState
-        title={words.task.noSuch.title}
-        body={words.task.noSuch.body}
-        action={<LinkButton href={projectHref(key)}>{words.nav.board}</LinkButton>}
+      <TaskMissing
+        gone={missing === undefined || missing.gone}
+        boardHref={projectHref(key)}
+        onAgain={() => {
+          setMissing(undefined);
+          setAsked((count) => count + 1);
+        }}
       />
     );
   }

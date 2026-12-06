@@ -677,6 +677,7 @@ export const ko: Messages = {
       title: "그런 작업이 없습니다",
       body: "다른 프로젝트의 것이거나, 링크가 잘못됐습니다.",
     },
+    couldNotLoad: "작업을 불러오지 못했습니다.",
     notRead: (parts) => `이 작업의 일부를 불러오지 못했습니다: ${parts.join(", ")}.`,
     parts: {
       follow: "알림 설정",
@@ -1008,6 +1009,9 @@ export const ko: Messages = {
     },
     records: {
       loading: "기록을 읽는 중",
+      couldNotLoad: "기록을 불러오지 못했습니다.",
+      collectionsUnread: "기록에 어떤 컬렉션이 있는지 불러오지 못했습니다.",
+      itemsUnread: "항목을 불러오지 못했습니다.",
       none: {
         title: "아직 기록이 없습니다",
         body: "기록은 내가 만든 것과 그 뒤의 일입니다. 항목을 모은 컬렉션이 있고, 항목마다 파일, 쓰인 곳, 성과가 붙습니다. 기록은 데스크의 records/ 아래 파일이며, 데스크에서 일하는 에이전트가 씁니다. 첫 기록이 쓰이면 여기에 나타납니다.",
@@ -1721,6 +1725,9 @@ export const ko: Messages = {
     author: "작성",
     versionOf: (n, of) => `버전 ${n} / ${of}`,
     showLatest: "최신 버전 보기",
+    versionCouldNotLoad: (n) => `v${n} 버전을 불러오지 못했습니다. 최신 버전을 표시합니다.`,
+    noSuchVersion: (n) => `이 페이지에는 v${n} 버전이 없습니다. 최신 버전을 표시합니다.`,
+    versionsCouldNotLoad: "버전 목록을 불러오지 못했습니다.",
     archivedNotice: "이 페이지는 보관됐습니다. 폴더와 검색에서 빠지고, 쓸 수 없습니다.",
     archive: "보관",
     restore: "복원",

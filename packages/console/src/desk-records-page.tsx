@@ -9,6 +9,7 @@ import {
   DeskNoRecords,
   DeskRecordCrumbs,
   DeskRecordProblems,
+  DeskRecordsUnread,
 } from "./components/desk-records.js";
 import { EmptyState, LinkButton, Spinner } from "./components/ui.js";
 import { deviceLanguage, firstDayOfWeek, today as todayOf } from "./dates.js";
@@ -37,6 +38,8 @@ import type { Navigation } from "./router.js";
 // pages serves beside them. The address says what is shown (ADR-0010): the collections, one
 // collection with its items narrowed by status, one item, or a collection's results. Every
 // file is read again each time its view is come to, so that what an agent just wrote is there.
+// A read that failed is said, with the way to read again: it is never left as a wait without
+// end, and never shown as a desk, a collection or an item that is not there.
 
 /** The reader of a page in a browser: the page's own `fetch`, at the place the records are served. */
 function ownReader(): RecordsReader {
@@ -76,29 +79,42 @@ export function DeskRecords(props: DeskRecordsProps) {
   const [probed, setProbed] = useState<
     { readonly of: string; readonly states: readonly RecordFileState[] } | undefined
   >(undefined);
+  // The view whose read failed, by the collection it is of, the list of them having none; and
+  // how often a person asked for a read again, which is what reads again.
+  const [unread, setUnread] = useState<{ readonly of: string | undefined } | undefined>(undefined);
+  const [asked, setAsked] = useState(0);
+  const again = () => setAsked((count) => count + 1);
 
   // The collections, read each time the list is come to.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` is the trigger
   useEffect(() => {
     if (key !== undefined) {
       return;
     }
     const controller = new AbortController();
+    setUnread(undefined);
     readDeskRecords(reader, controller.signal)
       .then((read) => {
         if (!controller.signal.aborted) {
           setOverview(read);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setUnread({ of: undefined });
+        }
+      });
     return () => controller.abort();
-  }, [reader, key]);
+  }, [reader, key, asked]);
 
   // One collection, read each time it is come to: its items, its uses and its metrics.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` is the trigger
   useEffect(() => {
     if (key === undefined) {
       return;
     }
     const controller = new AbortController();
+    setUnread(undefined);
     setRecords((held) => (held?.key === key ? held : undefined));
     readCollection(reader, key, controller.signal)
       .then((read) => {
@@ -106,9 +122,13 @@ export function DeskRecords(props: DeskRecordsProps) {
           setRecords(read);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setUnread({ of: key });
+        }
+      });
     return () => controller.abort();
-  }, [reader, key]);
+  }, [reader, key, asked]);
 
   const held = records?.key === key ? records : undefined;
   const item =
@@ -129,7 +149,12 @@ export function DeskRecords(props: DeskRecordsProps) {
           setProbed({ of, states });
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // A check that failed ends the wait: each file is said not to have been read.
+        if (!controller.signal.aborted) {
+          setProbed({ of, states: named.map(() => ({ kind: "unreadable" })) });
+        }
+      });
     return () => controller.abort();
   }, [reader, key, itemId, named]);
 
@@ -139,18 +164,22 @@ export function DeskRecords(props: DeskRecordsProps) {
     </div>
   );
 
+  // The read of the view shown failed: said in its place, or over what was read of it before.
+  const failed = unread !== undefined && unread.of === key;
   if (key === undefined) {
     if (overview === undefined) {
-      return loading;
+      return failed ? <DeskRecordsUnread onAgain={again} /> : loading;
     }
     if (overview.kind === "none") {
-      return <DeskNoRecords />;
+      return failed ? <DeskRecordsUnread onAgain={again} /> : <DeskNoRecords />;
     }
     return (
       <div className="sc-desk-records">
+        {failed && <DeskRecordsUnread onAgain={again} />}
         <DeskRecordProblems problems={overview.problems} />
         <DeskCollections
           collections={overview.collections}
+          indexed={overview.indexed}
           collectionHref={(collection) => at({ collection })}
         />
       </div>
@@ -158,7 +187,14 @@ export function DeskRecords(props: DeskRecordsProps) {
   }
 
   if (held === undefined) {
-    return loading;
+    return failed ? (
+      <div className="sc-desk-records">
+        <DeskRecordCrumbs steps={[{ label: words.crumb, href: at({}) }, { label: key }]} />
+        <DeskRecordsUnread onAgain={again} />
+      </div>
+    ) : (
+      loading
+    );
   }
   const title = held.collection?.title ?? key;
   if (!held.found) {
@@ -185,9 +221,15 @@ export function DeskRecords(props: DeskRecordsProps) {
             { label: item?.title ?? address.item },
           ]}
         />
+        {failed && <DeskRecordsUnread onAgain={again} />}
         <DeskRecordProblems problems={held.problems} />
         {item === undefined ? (
-          <EmptyState title={words.noSuchItem.title} body={words.noSuchItem.body} />
+          held.itemsRead === false ? (
+            // The items could not be read: whether there is such an item is not known.
+            <p className="sc-muted">{words.itemsUnread}</p>
+          ) : (
+            <EmptyState title={words.noSuchItem.title} body={words.noSuchItem.body} />
+          )
         ) : (
           <DeskItemView
             collectionKey={key}
@@ -219,6 +261,7 @@ export function DeskRecords(props: DeskRecordsProps) {
       {held.collection?.description !== undefined && held.collection.description.length > 0 && (
         <p className="sc-lead">{held.collection.description}</p>
       )}
+      {failed && <DeskRecordsUnread onAgain={again} />}
       <DeskRecordProblems problems={held.problems} />
       {results ? (
         <DeskCollectionResults
@@ -245,6 +288,7 @@ export function DeskRecords(props: DeskRecordsProps) {
           collectionKey={key}
           collection={held.collection}
           items={held.items}
+          itemsRead={held.itemsRead}
           status={address.status}
           onStatus={(status) => navigation.go(at({ collection: key, status }))}
           itemHref={(id) => at({ collection: key, item: id })}

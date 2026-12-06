@@ -137,6 +137,7 @@ describe("the records of a desk, read", () => {
     const overview = await readDeskRecords(reader);
     expect(overview).toEqual({
       kind: "read",
+      indexed: true,
       problems: [],
       collections: [
         {
@@ -145,6 +146,7 @@ describe("the records of a desk, read", () => {
           title: "Ad creatives",
           description: "What was made for the ads, and how each did.",
           items: 4,
+          itemsRead: true,
           statuses: [
             { key: "used", label: "Used", count: 2 },
             { key: "not-used", label: "Not used", count: 1 },
@@ -156,6 +158,7 @@ describe("the records of a desk, read", () => {
           title: "Documents",
           description: undefined,
           items: 0,
+          itemsRead: true,
           statuses: [],
           lastMadeOn: undefined,
         },
@@ -214,14 +217,18 @@ describe("the records of a desk, read", () => {
 
   it("say so of an index that is wrong, and read no collection by it", async () => {
     const broken = readerOf({ "index.json": { body: "[" } });
+    // An index that could not be read as one says nothing of what the desk keeps: no
+    // collection listed, and not known to be none.
     expect(await readDeskRecords(broken.reader)).toEqual({
       kind: "read",
+      indexed: false,
       collections: [],
       problems: [{ file: "index.json", kind: "not_json" }],
     });
     const wrong = readerOf({ "index.json": { collections: [{ key: "Up/../Out", title: "x" }] } });
     expect(await readDeskRecords(wrong.reader)).toEqual({
       kind: "read",
+      indexed: false,
       collections: [],
       problems: [{ file: "index.json", kind: "not_as_format", at: "collections[0].key" }],
     });
@@ -244,6 +251,7 @@ describe("the records of a desk, read", () => {
     });
     expect(await readDeskRecords(declared.reader)).toEqual({
       kind: "read",
+      indexed: false,
       collections: [],
       problems: [{ file: "index.json", kind: "too_large" }],
     });
@@ -252,6 +260,7 @@ describe("the records of a desk, read", () => {
     });
     expect(await readDeskRecords(long.reader)).toEqual({
       kind: "read",
+      indexed: false,
       collections: [],
       problems: [{ file: "index.json", kind: "too_large" }],
     });
@@ -265,9 +274,53 @@ describe("the records of a desk, read", () => {
     };
     expect(await readDeskRecords(reader)).toEqual({
       kind: "read",
+      indexed: false,
       collections: [],
       problems: [{ file: "index.json", kind: "unreadable" }],
     });
+  });
+
+  it("call a file unreadable where its answer began and the rest did not come, and wait for nothing", async () => {
+    // The connection is lost while the body is read: the read of the file fails, and the
+    // records are read all the same, with the file named.
+    const cut = (): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.error(new TypeError("network error"));
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    expect(await readDeskRecords({ fetch: async () => cut() })).toEqual({
+      kind: "read",
+      indexed: false,
+      collections: [],
+      problems: [{ file: "index.json", kind: "unreadable" }],
+    });
+    const { reader } = readerOf({ "notes/collection.json": { title: "Notes" } });
+    const records = await readCollection(
+      {
+        fetch: (path, init) =>
+          path.endsWith("/items.json") ? Promise.resolve(cut()) : reader.fetch(path, init),
+      },
+      "notes",
+    );
+    expect(records.problems).toEqual([{ file: "notes/items.json", kind: "unreadable" }]);
+    expect([records.found, records.items, records.itemsRead]).toEqual([true, [], false]);
+    // A read given up is given up: nothing is said of a file nobody waits for.
+    const gone = new AbortController();
+    gone.abort();
+    await expect(
+      readDeskRecords(
+        {
+          fetch: async () => {
+            throw new DOMException("aborted", "AbortError");
+          },
+        },
+        gone.signal,
+      ),
+    ).rejects.toThrow();
   });
 });
 
@@ -322,6 +375,38 @@ describe("one collection, read", () => {
       [],
     ]);
     expect((await readCollection(reader, "nothing-here")).found).toBe(false);
+  });
+
+  it("says whether its items are known, apart from holding none", async () => {
+    const known = async (files: Parameters<typeof readerOf>[0]) =>
+      (await readCollection(readerOf(files).reader, "notes")).itemsRead;
+    const own = { "notes/collection.json": { title: "Notes" } };
+    // No file of items, or an empty one: the collection holds none, which is known.
+    expect(await known(own)).toBe(true);
+    expect(await known({ ...own, "notes/items.json": [] })).toBe(true);
+    // Some entries wrong: the rest is read, and what was left out is named among the problems.
+    expect(await known({ ...own, "notes/items.json": [item({ id: "a" }), { id: 7 }] })).toBe(true);
+    // A file that could not be had, is too large, is no JSON or no list: what the collection
+    // holds is not known, and it is not empty for it.
+    expect(await known({ ...own, "notes/items.json": { body: "no", status: 500 } })).toBe(false);
+    expect(await known({ ...own, "notes/items.json": { body: "[" } })).toBe(false);
+    expect(await known({ ...own, "notes/items.json": { items: [] } })).toBe(false);
+    expect(
+      await known({
+        ...own,
+        "notes/items.json": { body: "[]", length: String(MAX_RECORD_FILE_BYTES + 1) },
+      }),
+    ).toBe(false);
+    // The list of collections carries it, so that a row says no number it does not know.
+    const overview = await readDeskRecords(
+      readerOf({
+        "index.json": { collections: [{ key: "notes", title: "Notes" }] },
+        ...own,
+        "notes/items.json": { body: "no", status: 500 },
+      }).reader,
+    );
+    expect(overview.kind === "read" && overview.collections[0]?.itemsRead).toBe(false);
+    expect(overview.kind === "read" && overview.indexed).toBe(true);
   });
 
   it("asks nothing for a key that could be none", async () => {

@@ -741,6 +741,8 @@ export const en = {
       title: "No such task",
       body: "It may belong to another project, or the link is wrong.",
     },
+    /** In the task's place, where the read of it failed: which says nothing of whether there is one. */
+    couldNotLoad: "The task could not be read.",
     /** Over a task whose page read some of what it shows apart from the task, and could not: the parts, named. */
     notRead: (parts: readonly string[]) =>
       `Some of this task could not be read: ${parts.join(", ")}.`,
@@ -1083,6 +1085,12 @@ export const en = {
     /** What a desk keeps (ADR-0117): what its member made and what became of it. */
     records: {
       loading: "Reading your records",
+      /** In the records' place, where the read of them failed: which is no desk without records. */
+      couldNotLoad: "The records could not be read.",
+      /** In the collections' place, where the file that names them could not be read. */
+      collectionsUnread: "Which collections the records hold could not be read.",
+      /** In the items' place, and for an item asked for, where the file that holds them could not be read. */
+      itemsUnread: "Its items could not be read.",
       none: {
         title: "No records here yet",
         body: "A record is what you made and what became of it: a collection of items, each with its files, where it was used and how it did. Records are files under records/ in your desk, which an agent working there writes; the first one shows up here.",
@@ -1812,6 +1820,12 @@ export const en = {
     author: "Written by",
     versionOf: (n: number, of: number) => `Version ${n} of ${of}`,
     showLatest: "Show the latest",
+    /** Over the latest version, shown where an earlier one the address asks for could not be read. */
+    versionCouldNotLoad: (n: number) => `Version ${n} could not be read. The latest is shown.`,
+    /** The same, where the page has no version of that number. */
+    noSuchVersion: (n: number) => `This page has no version ${n}. The latest is shown.`,
+    /** Under Versions, where the list of them could not be read. */
+    versionsCouldNotLoad: "The versions could not be read.",
     archivedNotice: "This page is archived: out of the folders and the search, and not written to.",
     archive: "Archive",
     restore: "Restore",

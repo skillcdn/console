@@ -1317,6 +1317,71 @@ describe("documents", () => {
     expect(archived).not.toContain(">Edit<");
   });
 
+  it("say a read of the versions that failed in their place, and of an earlier version over the latest", () => {
+    const view = (more: Partial<Parameters<typeof DocumentView>[0]>): string =>
+      renderToStaticMarkup(
+        <DocumentView
+          document={document()}
+          docHref={docHref}
+          folderHref={folderHref}
+          fileHref={() => "#"}
+          {...more}
+        />,
+      );
+    const second = {
+      number: 2,
+      title: "Onboarding",
+      author: alice,
+      agent: null,
+      createdAt: "2026-10-10T10:30:00.000Z",
+    };
+    // Until they are read the versions leave no section; a read that failed says so there.
+    expect(view({})).not.toContain('aria-label="Versions"');
+    const unread = view({ versionsUnread: true });
+    expect(unread).toContain('<section class="sc-task-section" aria-label="Versions">');
+    expect(unread).toContain(
+      '<p class="sc-field-hint" role="alert">The versions could not be read.</p>',
+    );
+    expect(unread).not.toContain("sc-versions");
+    // A later read that failed is said over the list read before, which stays.
+    const stale = view({ versionsUnread: true, versions: [second] });
+    expect(stale).toContain("The versions could not be read.");
+    expect(stale).toContain('<ol class="sc-divided sc-versions">');
+    expect(view({ versions: [second] })).not.toContain("could not be read");
+    // An earlier version the address asks for and the page does not show: the page has none of
+    // that number, or its read failed, which is another thing. The latest stands under either.
+    const gone = view({ unread: { number: 9, gone: true } });
+    expect(gone).toContain('class="sc-callout sc-callout-warning" role="status"');
+    expect(gone).toContain("This page has no version 9. The latest is shown.");
+    expect(gone).not.toContain("could not be read");
+    const failed = view({ unread: { number: 2, gone: false } });
+    expect(failed).toContain('class="sc-callout sc-callout-danger" role="alert"');
+    expect(failed).toContain("Version 2 could not be read. The latest is shown.");
+    expect(failed).not.toContain("has no version");
+    expect(failed).toContain("<h1>Welcome</h1>");
+    // Shown, an earlier version has nothing said over it.
+    const shown = view({
+      unread: { number: 2, gone: false },
+      version: { ...second, body: "# Before" },
+    });
+    expect(shown).toContain("<h1>Before</h1>");
+    expect(shown).not.toContain("sc-callout");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <DocumentView
+          document={document()}
+          docHref={docHref}
+          folderHref={folderHref}
+          fileHref={() => "#"}
+          versionsUnread
+          unread={{ number: 9, gone: true }}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("버전 목록을 불러오지 못했습니다.");
+    expect(korean).toContain("이 페이지에는 v9 버전이 없습니다. 최신 버전을 표시합니다.");
+  });
+
   it("show a picture attached to the page where the body names it, as the text has it", () => {
     const html = renderToStaticMarkup(
       <DocumentView

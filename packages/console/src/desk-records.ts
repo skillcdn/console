@@ -129,7 +129,17 @@ async function readFile(
   if (!(response.headers.get("content-type") ?? "").toLowerCase().includes("json")) {
     return { kind: "missing" };
   }
-  const text = await boundedText(response, MAX_RECORD_FILE_BYTES);
+  let text: string | undefined;
+  try {
+    text = await boundedText(response, MAX_RECORD_FILE_BYTES);
+  } catch (failure) {
+    // The answer began and the rest of it did not come: the file could not be had, as where
+    // the request itself failed.
+    if (signal?.aborted === true) {
+      throw failure;
+    }
+    return problem("unreadable");
+  }
   if (text === undefined) {
     return problem("too_large");
   }
@@ -209,6 +219,11 @@ export interface CollectionSummary {
   readonly description: string | undefined;
   /** How many items it holds. */
   readonly items: number;
+  /**
+   * Whether its items could be read; taken as read where left out. Where they could not, how
+   * many it holds is not known, and is not none.
+   */
+  readonly itemsRead?: boolean | undefined;
   /** The items by status, in the collection's order; none where it names no statuses. */
   readonly statuses: readonly StatusCount[];
   /** The day its last item was made on, or nothing where it holds none. */
@@ -241,6 +256,12 @@ export type RecordsOverview =
   | { readonly kind: "none" }
   | {
       readonly kind: "read";
+      /**
+       * Whether the index was read as the format says; taken as read where left out. Where it
+       * was not, the collections the desk keeps are not known: none listed is no desk that
+       * keeps none.
+       */
+      readonly indexed?: boolean | undefined;
       readonly collections: readonly CollectionSummary[];
       readonly problems: readonly RecordProblem[];
     };
@@ -258,12 +279,13 @@ export async function readDeskRecords(
     return { kind: "none" };
   }
   if (index.kind === "problem") {
-    return { kind: "read", collections: [], problems: [index.problem] };
+    return { kind: "read", indexed: false, collections: [], problems: [index.problem] };
   }
   const parsed = parseOne(recordsIndexSchema, index.value);
   if (!("value" in parsed)) {
     return {
       kind: "read",
+      indexed: false,
       collections: [],
       problems: [{ file: "index.json", kind: "not_as_format", at: parsed.at }],
     };
@@ -278,6 +300,7 @@ export async function readDeskRecords(
           title: records.collection?.title ?? one.title,
           description: records.collection?.description,
           items: records.items.length,
+          itemsRead: records.itemsRead,
           statuses: statusCounts(records.collection, records.items),
           lastMadeOn: lastMadeOn(records.items),
         } satisfies CollectionSummary,
@@ -287,6 +310,7 @@ export async function readDeskRecords(
   );
   return {
     kind: "read",
+    indexed: true,
     collections: read.map((one) => one.summary),
     problems: read.flatMap((one) => one.problems),
   };
@@ -299,6 +323,12 @@ export interface CollectionRecords {
   readonly collection: RecordsCollection | undefined;
   /** What was made, the last made first. */
   readonly items: readonly RecordsItem[];
+  /**
+   * Whether the items are known: their file read as a list, or not there; taken as known
+   * where left out. Where the file could not be had or is no list, the collection is not empty
+   * for it, and an item not found is not said to be none.
+   */
+  readonly itemsRead?: boolean | undefined;
   /** Where an item was used, the last first; of items the collection holds. */
   readonly uses: readonly RecordsUse[];
   /** How an item did, by day; of items the collection holds. */
@@ -324,6 +354,7 @@ export async function readCollection(
       key,
       collection: undefined,
       items: [],
+      itemsRead: true,
       uses: [],
       metrics: [],
       problems: [],
@@ -382,6 +413,8 @@ export async function readCollection(
     key,
     collection,
     items,
+    itemsRead:
+      itemsFile.kind === "missing" || (itemsFile.kind === "read" && Array.isArray(itemsFile.value)),
     uses: list(usesFile, "uses.json", recordsUseSchema, MAX_RECORD_USES)
       .filter(held)
       .sort((a, b) => b.on.localeCompare(a.on)),

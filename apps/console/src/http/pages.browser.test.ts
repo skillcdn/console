@@ -197,6 +197,77 @@ describe("a read of a page's own that failed", () => {
   });
 });
 
+describe("a read that failed, and what is not there", () => {
+  it("are said apart: a task, a page's versions, an earlier version, the documents", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "reads", name: "Reads" });
+    const task = (await sent(page, "POST", "/api/v1/projects/reads/tasks", {
+      title: "Put away the notes",
+    })) as { readonly id: string; readonly number: number };
+    // A task put away is not among the board's: its page asks for it by itself.
+    await sent(page, "POST", `/api/v1/projects/reads/tasks/${task.id}/archive`);
+
+    // The task: a read that failed is said as that, and read again at a press.
+    let back = await answering(page, readOf(`/api/v1/projects/reads/tasks/${task.number}`), FAILED);
+    await page.goto(`${console_.origin}/projects/reads/tasks/${task.number}`);
+    await page.waitForSelector("text=The task could not be read.");
+    expect(await mainOf(page)).not.toContain("No such task");
+    expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
+    await back();
+    await page.locator(".sc-main button:text-is('Try again')").click();
+    await page.waitForSelector(".sc-main >> text=Put away the notes");
+    expect(await mainOf(page)).not.toContain("could not be read");
+    // A number no task has: the console says so, and so does the page.
+    await page.goto(`${console_.origin}/projects/reads/tasks/9999`);
+    await page.waitForSelector("text=No such task");
+    expect(await mainOf(page)).not.toContain("could not be read");
+
+    // A page's versions: said under Versions, where the list left the page without a word.
+    const doc = "/api/v1/projects/reads/docs/notes";
+    await sent(page, "PUT", doc, { title: "Notes", body: "The first words." });
+    await sent(page, "PUT", doc, { title: "Notes", body: "The second words.", baseVersion: 1 });
+    const versions = 'section[aria-label="Versions"]';
+    back = await answering(page, readOf(`${doc}/versions`), FAILED);
+    await page.goto(`${console_.origin}/projects/reads/docs/notes`);
+    await page.waitForSelector(`${versions} >> text=The versions could not be read.`);
+    expect(await page.locator(`${versions} .sc-versions`).count()).toBe(0);
+    expect(await mainOf(page)).toContain("The second words.");
+    await back();
+    await page.reload();
+    await page.waitForSelector(`${versions} .sc-versions`);
+    expect(await page.textContent(versions)).not.toContain("could not be read");
+
+    // An earlier version by its address: its read that failed is said over the latest, which
+    // is shown in its place and is no longer taken for the one asked for.
+    back = await answering(page, readOf(`${doc}/versions/1`), FAILED);
+    await page.goto(`${console_.origin}/projects/reads/docs/notes?version=1`);
+    await page.waitForSelector("text=Version 1 could not be read. The latest is shown.");
+    expect(await mainOf(page)).toContain("The second words.");
+    await back();
+    await page.reload();
+    await page.waitForSelector(".sc-main >> text=The first words.");
+    expect(await mainOf(page)).not.toContain("could not be read");
+    // A version the page has not: the console says so, and the page says that.
+    await page.goto(`${console_.origin}/projects/reads/docs/notes?version=9`);
+    await page.waitForSelector("text=This page has no version 9. The latest is shown.");
+    expect(await mainOf(page)).toContain("The second words.");
+    expect(await mainOf(page)).not.toContain("could not be read");
+
+    // The documents themselves: the failure is said, and nothing waits under it.
+    back = await answering(page, readOf("/api/v1/projects/reads/docs"), FAILED);
+    await page.goto(`${console_.origin}/projects/reads/docs`);
+    await page.waitForSelector("text=The documents could not be loaded.");
+    expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
+    expect(await mainOf(page)).not.toContain("No pages yet");
+    await back();
+    await page.reload();
+    await page.waitForSelector(".sc-main a:text-is('Notes')");
+    expect(await mainOf(page)).not.toContain("could not be loaded");
+
+    await page.context().close();
+  });
+});
+
 describe("a form the console refused", () => {
   /** The console's refusal of a secret, as it answers one too many. */
   const REFUSED = {

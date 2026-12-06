@@ -119,6 +119,7 @@ export {
   DeskNoRecords,
   DeskRecordCrumbs,
   DeskRecordProblems,
+  DeskRecordsUnread,
   metricWords,
   ratioWords,
 } from "./components/desk-records.js";
@@ -536,4 +537,4 @@ export {
   workHref,
 } from "./router.js";
 export { CONSOLE_TOKENS } from "./tokens.js";
-export { errorWords, useAction, wordsForFailure } from "./use-action.js";
+export { errorWords, saysGone, useAction, wordsForFailure } from "./use-action.js";

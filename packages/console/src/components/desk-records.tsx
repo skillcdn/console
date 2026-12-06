@@ -18,7 +18,7 @@ import type { RecordsCollection, RecordsItem, RecordsMetricRow, RecordsUse } fro
 import { BarList, Chart, FigureTable, Stat, Stats } from "./charts.js";
 import { weekStartLabel } from "./desk.js";
 import { ShowMore, usePaged } from "./paged.js";
-import { Badge, Callout, Day, EmptyState } from "./ui.js";
+import { Badge, Button, Callout, Day, EmptyState } from "./ui.js";
 
 // The records' views of a desk's pages (ADR-0117): the collections a desk keeps, one collection
 // with its items, one item with its files, where it was used and how it did, and a collection's
@@ -87,6 +87,26 @@ export function DeskRecordProblems(props: { readonly problems: readonly RecordPr
   );
 }
 
+/**
+ * In the records' place, or over what was read of them before, where a read of them failed:
+ * said, which is no desk without records, with the way to read them again.
+ */
+export function DeskRecordsUnread(props: { readonly onAgain: () => void }) {
+  const words = useWords();
+  return (
+    <Callout
+      tone="danger"
+      action={
+        <Button size="sm" onClick={props.onAgain}>
+          {words.common.tryAgain}
+        </Button>
+      }
+    >
+      {words.desk.records.couldNotLoad}
+    </Callout>
+  );
+}
+
 /** Where no records are served: what a record is, and where the first comes from. */
 export function DeskNoRecords() {
   const words = useWords().desk.records;
@@ -133,13 +153,22 @@ function StatusCounts(props: { readonly counts: CollectionSummary["statuses"] })
 export interface DeskCollectionsProps {
   readonly collections: readonly CollectionSummary[];
   readonly collectionHref: (key: string) => string;
+  /**
+   * Whether the index that names the collections was read; taken as read where left out.
+   * Where it was not, no collection listed is not said to be none kept.
+   */
+  readonly indexed?: boolean | undefined;
 }
 
 /** The collections a desk keeps: a row each, with how many items it holds by status and when the last was made. */
 export function DeskCollections(props: DeskCollectionsProps) {
   const words = useWords().desk.records;
   if (props.collections.length === 0) {
-    return <p className="sc-muted">{words.noCollections}</p>;
+    return (
+      <p className="sc-muted">
+        {props.indexed === false ? words.collectionsUnread : words.noCollections}
+      </p>
+    );
   }
   return (
     <ul className="sc-task-rows" aria-label={words.collections}>
@@ -153,7 +182,9 @@ export function DeskCollections(props: DeskCollectionsProps) {
           )}
           <span className="sc-task-row-meta">
             <StatusCounts counts={collection.statuses} />
-            <span className="sc-muted">{words.items(collection.items)}</span>
+            <span className="sc-muted">
+              {collection.itemsRead === false ? words.itemsUnread : words.items(collection.items)}
+            </span>
             {collection.lastMadeOn !== undefined && (
               <span className="sc-muted">
                 {words.lastMade} <Day day={collection.lastMadeOn} />
@@ -220,6 +251,11 @@ export interface DeskCollectionViewProps {
   readonly collection: RecordsCollection | undefined;
   /** The collection's items, the last made first. */
   readonly items: readonly RecordsItem[];
+  /**
+   * Whether the items could be read; taken as read where left out. Where they could not, a
+   * collection that shows none is not said to hold none.
+   */
+  readonly itemsRead?: boolean | undefined;
   /** The status the items are narrowed to, by its key. */
   readonly status?: string | undefined;
   readonly onStatus: (status: string | undefined) => void;
@@ -236,7 +272,10 @@ export function DeskCollectionView(props: DeskCollectionViewProps) {
   const words = useWords().desk.records;
   const { collection, items } = props;
   const base = props.base ?? RECORDS_BASE;
-  const counts = statusCounts(collection, items);
+  // Items that could not be read are counted by no status: a count of none would say that
+  // the collection holds none.
+  const unread = props.itemsRead === false;
+  const counts = unread ? [] : statusCounts(collection, items);
   const narrowed =
     props.status === undefined ? items : items.filter((item) => item.status === props.status);
   const { shown, rest, more } = usePaged(narrowed);
@@ -270,7 +309,9 @@ export function DeskCollectionView(props: DeskCollectionViewProps) {
         </div>
       )}
       {narrowed.length === 0 ? (
-        <p className="sc-muted">{items.length === 0 ? words.noItems : words.noneOfStatus}</p>
+        <p className="sc-muted">
+          {items.length > 0 ? words.noneOfStatus : unread ? words.itemsUnread : words.noItems}
+        </p>
       ) : pictured ? (
         <ul className="sc-desk-cards" aria-label={words.showItems}>
           {shown.map((item) => {

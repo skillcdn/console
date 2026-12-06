@@ -12,6 +12,7 @@ import {
   DeskNoRecords,
   DeskRecordCrumbs,
   DeskRecordProblems,
+  DeskRecordsUnread,
   metricWords,
   ratioWords,
 } from "./desk-records.js";
@@ -112,6 +113,22 @@ describe("where no records are, and where a file is wrong", () => {
     expect(html).toContain("console desk check");
     expect(renderToStaticMarkup(<DeskRecordProblems problems={[]} />)).toBe("");
   });
+
+  it("says a read of the records that failed, which is no desk without records, with the way to read again", () => {
+    const html = renderToStaticMarkup(<DeskRecordsUnread onAgain={() => undefined} />);
+    expect(html).toContain('class="sc-callout sc-callout-danger" role="alert"');
+    expect(html).toContain("The records could not be read.");
+    expect(html).toContain(">Try again</button>");
+    expect(html).not.toContain("No records here yet");
+    expect(html).not.toContain("sc-spinner");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <DeskRecordsUnread onAgain={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("기록을 불러오지 못했습니다.");
+    expect(korean).toContain(">다시 시도</button>");
+  });
 });
 
 describe("the collections of a desk", () => {
@@ -155,6 +172,41 @@ describe("the collections of a desk", () => {
     expect(
       renderToStaticMarkup(<DeskCollections collections={[]} collectionHref={() => "/"} />),
     ).toContain("The records name no collection yet.");
+  });
+
+  it("say that they could not be read where the index could not, and never that there is none", () => {
+    const unread = renderToStaticMarkup(
+      <DeskCollections collections={[]} indexed={false} collectionHref={() => "/"} />,
+    );
+    expect(unread).toContain("Which collections the records hold could not be read.");
+    expect(unread).not.toContain("no collection yet");
+    // A collection whose items could not be read is a row still, with no number it does not know.
+    const row = renderToStaticMarkup(
+      <DeskCollections
+        collections={[
+          {
+            key: "documents",
+            title: "Documents",
+            description: undefined,
+            items: 0,
+            itemsRead: false,
+            statuses: [],
+            lastMadeOn: undefined,
+          },
+        ]}
+        collectionHref={(key) => `/pages/desk?collection=${key}`}
+      />,
+    );
+    expect(row).toContain('href="/pages/desk?collection=documents"');
+    expect(row).toContain("Its items could not be read.");
+    expect(row).not.toContain("0 items");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <DeskCollections collections={[]} indexed={false} collectionHref={() => "/"} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("기록에 어떤 컬렉션이 있는지 불러오지 못했습니다.");
+    expect(korean).not.toContain("아직");
   });
 
   it("say the way down to where the view is", () => {
@@ -268,6 +320,22 @@ describe("one collection", () => {
         />,
       ),
     ).toContain("Nothing is recorded here yet.");
+    // Items that could not be read are not none recorded: said as that, in the list's place.
+    const unread = renderToStaticMarkup(
+      <DeskCollectionView
+        collectionKey="ad-creatives"
+        collection={ads}
+        items={[]}
+        itemsRead={false}
+        onStatus={() => undefined}
+        itemHref={itemHref}
+      />,
+    );
+    expect(unread).toContain("Its items could not be read.");
+    expect(unread).not.toContain("Nothing is recorded here yet.");
+    // Nor counted by status, where a count of none would say the same.
+    expect(unread).not.toContain("<select");
+    expect(unread).not.toContain("0 of 0");
   });
 });
 

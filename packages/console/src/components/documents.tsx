@@ -22,7 +22,7 @@ import { useWords } from "../i18n/index.js";
 import { isPicture, namedFile, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { afterRecorded, takenBy } from "./taken.js";
-import { Badge, Button, cx, formatBytes, PersonChip, Time } from "./ui.js";
+import { Badge, Button, Callout, cx, formatBytes, PersonChip, Time } from "./ui.js";
 
 // The documents of a project (ADR-0009): a folder with its pages and its folders, the way to
 // find pages by their words, one page with its versions, what it links to, what refers to it
@@ -494,8 +494,15 @@ export interface DocumentViewProps {
   readonly document: RestDocument;
   /** An earlier version shown in place of the latest, when a person asked for one. */
   readonly version?: RestVersion | undefined;
+  /**
+   * The earlier version asked for that is not shown, by its number: one the page has not
+   * (`gone`), or one whose read failed. Said over the latest, which is shown in its place.
+   */
+  readonly unread?: { readonly number: number; readonly gone: boolean } | undefined;
   /** The versions, newest first, when the page has read them. */
   readonly versions?: readonly RestVersionSummary[] | undefined;
+  /** Whether the read of the versions failed: said in their place, or over those read before. */
+  readonly versionsUnread?: boolean | undefined;
   readonly docHref: (path: string) => string;
   readonly folderHref: (folder: string) => string;
   readonly fileHref: (file: RestDocumentFile) => string;
@@ -520,6 +527,7 @@ export function DocumentView(props: DocumentViewProps) {
   const words = useWords();
   const docs = words.docs;
   const { document, version } = props;
+  const versions = props.versions ?? [];
   const archived = document.archivedAt !== null;
   // A picture attached to the page is shown where the body names it by its file name, as it is.
   const named = (source: string): string | undefined => {
@@ -556,6 +564,13 @@ export function DocumentView(props: DocumentViewProps) {
             <p className="sc-form-error" role="alert">
               {props.error}
             </p>
+          )}
+          {version === undefined && props.unread !== undefined && (
+            <Callout tone={props.unread.gone ? "warning" : "danger"}>
+              {props.unread.gone
+                ? docs.noSuchVersion(props.unread.number)
+                : docs.versionCouldNotLoad(props.unread.number)}
+            </Callout>
           )}
           {shown.body.trim().length > 0 ? (
             <Markdown source={shown.body} docHref={props.docHref} fileSrc={named} />
@@ -653,32 +668,39 @@ export function DocumentView(props: DocumentViewProps) {
               busy={props.busy}
             />
           )}
-          {props.versions !== undefined && props.versions.length > 0 && (
+          {(versions.length > 0 || props.versionsUnread === true) && (
             <section className="sc-task-section" aria-label={docs.versions}>
               <h2 className="sc-section-title">{docs.versions}</h2>
-              <ol className="sc-divided sc-versions">
-                {props.versions.map((entry) => (
-                  <li key={entry.number} className="sc-small sc-version">
-                    {props.versionHref === undefined || entry.number === shown.number ? (
-                      <span className="sc-version-number">{docs.version(entry.number)}</span>
-                    ) : (
-                      <a
-                        className="sc-version-number"
-                        href={props.versionHref(
-                          entry.number === document.version ? undefined : entry.number,
-                        )}
-                      >
-                        {docs.version(entry.number)}
-                      </a>
-                    )}
-                    <span className="sc-version-title sc-name">{entry.title}</span>
-                    <span className="sc-version-meta sc-fine">
-                      <Writer by={entry.author} agent={entry.agent} />{" "}
-                      <Time iso={entry.createdAt} />
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              {props.versionsUnread === true && (
+                <p className="sc-field-hint" role="alert">
+                  {docs.versionsCouldNotLoad}
+                </p>
+              )}
+              {versions.length > 0 && (
+                <ol className="sc-divided sc-versions">
+                  {versions.map((entry) => (
+                    <li key={entry.number} className="sc-small sc-version">
+                      {props.versionHref === undefined || entry.number === shown.number ? (
+                        <span className="sc-version-number">{docs.version(entry.number)}</span>
+                      ) : (
+                        <a
+                          className="sc-version-number"
+                          href={props.versionHref(
+                            entry.number === document.version ? undefined : entry.number,
+                          )}
+                        >
+                          {docs.version(entry.number)}
+                        </a>
+                      )}
+                      <span className="sc-version-title sc-name">{entry.title}</span>
+                      <span className="sc-version-meta sc-fine">
+                        <Writer by={entry.author} agent={entry.agent} />{" "}
+                        <Time iso={entry.createdAt} />
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </section>
           )}
         </aside>
