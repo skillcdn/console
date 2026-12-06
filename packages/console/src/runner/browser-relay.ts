@@ -35,9 +35,10 @@ export interface RelayStore {
   keep(name: string, value: string): Promise<void>;
   /**
    * Says a first use's host, which is taken only where the secret has none yet; answers the
-   * host it belongs to afterwards, which is another where another session's first use came first.
+   * host it belongs to afterwards, which is another where another session's first use came
+   * first, and `undefined` where the console keeps no host, being one of before.
    */
-  bind(name: string, host: string): Promise<string | null>;
+  bind(name: string, host: string): Promise<string | null | undefined>;
 }
 
 /** Why a tool of the relay's did nothing, in a sentence for the agent. It never holds a value. */
@@ -255,6 +256,9 @@ export const RELAY_DONE = {
     `${code ? `The one-time code of ${name} was typed` : `The secret ${name} was typed`} into the field, at ${host}.${first ? ` It belongs to ${host} from now on, and is typed at no other host.` : ""}`,
   kept: (name: string, length: number, host: string, replaced: boolean): string =>
     `Kept as ${name}: ${length} characters, from ${host}, where it belongs.${replaced ? " It took the place of the value you kept under that name." : ""}`,
+  /** A new secret kept at a console that keeps no host: what was kept, and what it lacks. */
+  keptNoHost: (name: string, length: number, host: string): string =>
+    `Kept as ${name}: ${length} characters, from ${host}. This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Say so to your manager.`,
 } as const;
 
 export interface RelayOptions {
@@ -546,7 +550,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       const belongs = await store.bind(name, here);
       if (belongs !== here) {
         throw new RelayRefusal(
-          belongs === null ? RELAY_WORDS.olderConsole : RELAY_WORDS.elsewhere(name, belongs, here),
+          typeof belongs === "string"
+            ? RELAY_WORDS.elsewhere(name, belongs, here)
+            : RELAY_WORDS.olderConsole,
         );
       }
     }
@@ -634,15 +640,19 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       const belongs = await store.bind(name, here);
       if (belongs !== here) {
         throw new RelayRefusal(
-          belongs === null
-            ? RELAY_WORDS.olderConsole
-            : RELAY_WORDS.keptElsewhere(name, belongs, here),
+          typeof belongs === "string"
+            ? RELAY_WORDS.keptElsewhere(name, belongs, here)
+            : RELAY_WORDS.olderConsole,
         );
       }
     }
     await store.keep(name, value);
     if (kept === undefined) {
       const belongs = await store.bind(name, here);
+      // A console of before keeps the value and no host: it is said, since it was kept.
+      if (belongs === undefined) {
+        return RELAY_DONE.keptNoHost(name, value.length, here);
+      }
       if (belongs !== here) {
         throw new RelayRefusal(
           belongs === null

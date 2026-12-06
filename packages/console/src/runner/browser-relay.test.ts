@@ -340,6 +340,10 @@ function stage(
     },
     async bind(name, host) {
       storeCalls.push(`bind ${name} ${host}`);
+      if (options.olderConsole) {
+        // A console of before has no such route.
+        return undefined;
+      }
       const kept = store.get(name);
       if (kept === undefined) {
         throw new RelayRefusal(`You keep no secret named ${name}.`);
@@ -856,7 +860,20 @@ describe("the relay before an agent's browser", () => {
       RELAY_WORDS.olderConsole,
     );
     expect(handed(older, PLAIN)).toBe(false);
+    // There keep_secret keeps nothing over a secret kept before, and of a new one says what
+    // it kept, which no host goes with.
+    older.elements.set("4_2", { page: { host: "accounts.example.com" }, words: VALUE });
+    expect((await older.call("keep_secret", { uid: "4_2", name: "site.password" })).text).toBe(
+      RELAY_WORDS.olderConsole,
+    );
+    expect(older.store.get("site.password")?.value).toBe(PLAIN);
+    expect(await older.call("keep_secret", { uid: "4_2", name: "site.token" })).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.keptNoHost("site.token", VALUE.length, "accounts.example.com"),
+    });
+    expect(older.store.get("site.token")?.value).toBe(VALUE);
     await older.end();
+    expect(leaked(older, VALUE)).toEqual([]);
   });
 
   it("types into a page with no host nothing, and through a program without the tools it needs nothing", async () => {

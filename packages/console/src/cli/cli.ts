@@ -65,12 +65,7 @@ import {
   toolEnvironment,
   WINDOW_WORDS,
 } from "../runner/browser.js";
-import {
-  RELAY_WORDS,
-  RelayRefusal,
-  type RelayStore,
-  relayBrowser,
-} from "../runner/browser-relay.js";
+import { RelayRefusal, type RelayStore, relayBrowser } from "../runner/browser-relay.js";
 import {
   DEFAULT_RUNNER_CONFIG,
   parseRunnerConfig,
@@ -5902,9 +5897,14 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
         return (await (await client()).bindSecret(name, { host: at, first: true })).host ?? null;
       } catch (error) {
         // A console of before has no such route, and answers that nothing is there.
-        throw error instanceof ApiError && error.status === 404 && error.code !== "secret.not_found"
-          ? new RelayRefusal(RELAY_WORDS.olderConsole)
-          : relayWords(error, name);
+        if (
+          error instanceof ApiError &&
+          error.status === 404 &&
+          error.code !== "secret.not_found"
+        ) {
+          return undefined;
+        }
+        throw relayWords(error, name);
       }
     },
   };

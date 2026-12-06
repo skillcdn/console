@@ -8177,9 +8177,10 @@ describe("the runner on the command line (ADR-0085)", () => {
 
   /**
    * The program that drives a browser, played: it lists its tools, runs a script in a page of
-   * one host, fills a field, and shows what the field holds to whoever takes a snapshot.
+   * one host, about an element that shows some words, fills a field, and shows what the field
+   * holds to whoever takes a snapshot.
    */
-  const browser = (pageHost: string, ends?: { code: number; error?: string }) => {
+  const browser = (pageHost: string, ends?: { code: number; error?: string }, shows = "") => {
     const said = feed();
     const sent: string[] = [];
     const started: { command: string; args: readonly string[]; cwd: string; env: object }[] = [];
@@ -8227,8 +8228,10 @@ describe("the runner on the command line (ADR-0085)", () => {
               location: { host: pageHost, ancestorOrigins: [] },
               Array,
               URL,
+              TextEncoder,
             });
-            const answered = typeof made === "function" ? JSON.stringify(made({})) : "null";
+            const answered =
+              typeof made === "function" ? JSON.stringify(made({ textContent: shows })) : "null";
             say(words(`Script ran on page and returned:\n\`\`\`json\n${answered}\n\`\`\``));
           } else if (tool === "fill") {
             field = String(given.value);
@@ -8418,6 +8421,35 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(alone.answer(2)?.isError).toBe(true);
     expect(alone.answer(2)?.content?.[0]?.text).toContain("Nothing was done.");
     expect(unsigned.field()).toBe("");
+  });
+
+  it("says what keep_secret kept against a console that keeps no host with a secret (ADR-0207)", async () => {
+    const value = ["kept", "before", "the", "update"].join("-");
+    const kept = { name: "site.token", setAt: WHEN, seeded: false, expiresOn: null };
+    // A console of before: the listing and the value answered without a host, and no route
+    // for one.
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "PUT /api/v1/agents/me/secrets/site.token": { body: kept },
+    });
+    const done = await relayed({ fetch }, browser("git.example", undefined, value), [
+      call(1, "keep_secret", { uid: "1_2", name: "site.token" }),
+    ]);
+    expect(done.exit).toBe(EXIT.ok);
+    expect(done.answer(1)).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `Kept as site.token: ${value.length} characters, from git.example. This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Say so to your manager.`,
+        },
+      ],
+    });
+    expect(calls.map((made) => made.key)).toEqual([
+      "GET /api/v1/agents/me/secrets",
+      "PUT /api/v1/agents/me/secrets/site.token",
+      "PUT /api/v1/agents/me/secrets/site.token/host",
+    ]);
+    expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
   });
 
   it("says what installs the browser's program where it is not there to start, on standard error alone", async () => {
