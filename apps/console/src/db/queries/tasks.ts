@@ -27,6 +27,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   categories,
   decisions,
+  events,
   goals,
   people,
   pluginLinks,
@@ -969,8 +970,12 @@ export async function listReviewsFor(
         projectInUse(),
       ),
     )
-    // A task is changed when it goes up for review, and seldom while it waits there.
-    .orderBy(tasks.updatedAt, tasks.number)
+    // Since when it is there: the last move up the feed records, or its writing where it was
+    // written there. What changed on it while it waited, its reviewer named say, moves it not.
+    .orderBy(
+      sql`coalesce((select max(${events.createdAt}) from ${events} where ${events.taskId} = ${tasks.id} and ${events.kind} = 'task.moved' and ${events.data}->>'to' = 'in_review'), ${tasks.createdAt})`,
+      tasks.number,
+    )
     .limit(limit);
   return rows.map(toTask);
 }

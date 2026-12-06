@@ -861,4 +861,19 @@ describe("what is up for a member's verdict, on their plate (ADR-0215)", () => {
       before - 1,
     );
   });
+
+  it("lists the longest in review first, whatever was changed on one while it waited", async () => {
+    const first = await task(alice, { title: "Plate: up first", reviewerId: noorId });
+    const second = await task(alice, { title: "Plate: up second", reviewerId: noorId });
+    await change(alice, first.id, { state: "in_review" });
+    later();
+    await change(alice, second.id, { state: "in_review" });
+    later();
+    await change(alice, first.id, { title: "Plate: up first, retitled" });
+    later();
+    expect((await titlesOf(noor)).filter((one) => one.startsWith("ops Plate: up"))).toEqual([
+      "ops Plate: up first, retitled",
+      "ops Plate: up second",
+    ]);
+  });
 });
