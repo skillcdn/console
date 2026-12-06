@@ -1,15 +1,22 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  ACCOUNT_NOTE_AT_MOST,
-  ACCOUNT_NOTE_HEAD_AT_MOST,
-  ACCOUNT_NOTES_AT_MOST,
-  ACCOUNT_NOTES_LENGTH_AT_MOST,
+  ACCOUNT_NOTE_TODO_AT_MOST,
   accountNotesOf,
   CHANGELOG_READ_AT_MOST,
+  CHANGELOG_URL,
+  UPDATE_WORDS_IN_MESSAGE_AT_MOST,
+  updateFileName,
+  updateFileWordsOf,
+  updateUnreadWordsOf,
   updateWordsOf,
 } from "./changelog.js";
 
 const CR = String.fromCodePoint(13);
+const FENCE = "`".repeat(3);
+const CHANGESETS = fileURLToPath(new URL("../../../../.changeset/", import.meta.url));
 
 /** An entry as the release writes one: what stands ahead of a changeset's words, its first line, and the rest indented under it. */
 function entry(changeset: string, ahead = true): string {
@@ -67,10 +74,8 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
       "0.6.5: renew the secret `chat.token`,\nwhich ends sooner now.\n\nIt is asked for at the next start.",
       "0.6.6: add the scope `reactions:write` to your messenger app, and install it again.",
     ]);
-    expect(found).toMatchObject({ left: 0, unread: false });
-    expect(found.notes.every((note) => note.cut === undefined && note.why === undefined)).toBe(
-      true,
-    );
+    expect(found.unread).toBe(false);
+    expect(found.notes.every((note) => note.why === undefined)).toBe(true);
   });
 
   it("takes every version up to the one asked for where it is asked from none, as for a runner of before that kept no version", () => {
@@ -178,7 +183,89 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
       ]),
       { after: "0.6.4", upTo: "0.6.5" },
     );
-    expect(found).toEqual({ notes: [], left: 0, unread: false });
+    expect(found).toEqual({ notes: [], unread: false });
+  });
+
+  it("takes a block of code under a paragraph that ends on a colon, as it takes a list, and a block within a paragraph to its end", () => {
+    const one = (changeset: string) =>
+      accountNotesOf(changelog([["0.6.5", [entry(changeset)]]]), { after: "0.6.4", upTo: "0.6.5" })
+        .notes;
+    // What a review found: the paragraph alone was handed on, and the line to run was not.
+    expect(
+      one(
+        `Agent accounts: run this:\n\n${FENCE}sh\nconsole runner json --set slack.status\n\n# and this, after an empty line\nconsole whoami\n${FENCE}\n\nA paragraph of the changeset's own.`,
+      ),
+    ).toEqual([
+      {
+        version: "0.6.5",
+        text: `run this:\n\n${FENCE}sh\nconsole runner json --set slack.status\n\n# and this, after an empty line\nconsole whoami\n${FENCE}`,
+      },
+    ]);
+    // A list and a block after it, in either order, and the explanation after them.
+    expect(
+      one(
+        `Agent accounts: do these:\n\n- set the key;\n- run:\n\n${FENCE}\nconsole whoami\n${FENCE}\n\n~~~\nconsole work\n~~~\n\nWhy: the runner reads it.\n\nNot this.`,
+      ),
+    ).toEqual([
+      {
+        version: "0.6.5",
+        text: `do these:\n\n- set the key;\n- run:\n\n${FENCE}\nconsole whoami\n${FENCE}\n\n~~~\nconsole work\n~~~`,
+        why: "the runner reads it.",
+      },
+    ]);
+    // A block that is not closed runs to the end of the entry, as it reads.
+    expect(one(`Agent accounts: run:\n\n${FENCE}\nconsole whoami\n\nmore`)[0]?.text).toBe(
+      `run:\n\n${FENCE}\nconsole whoami\n\nmore`,
+    );
+    // Within the paragraph itself, with an empty line in it.
+    expect(
+      one(
+        `Agent accounts: run this\n${FENCE}\nconsole whoami\n\nconsole work\n${FENCE}\nand see it.\n\nNot this.`,
+      ),
+    ).toEqual([
+      {
+        version: "0.6.5",
+        text: `run this\n${FENCE}\nconsole whoami\n\nconsole work\n${FENCE}\nand see it.`,
+      },
+    ]);
+    // Nested under a marked list item, with lines at the margin in it.
+    expect(
+      one(
+        `- Agent accounts: run:\n\n  ${FENCE}\nconsole whoami\n\n- not an item\n  ${FENCE}\n- Not this.`,
+      ),
+    ).toEqual([
+      { version: "0.6.5", text: `run:\n\n${FENCE}\nconsole whoami\n\n- not an item\n${FENCE}` },
+    ]);
+    // And an explanation that ends on a colon takes what it leads to as well.
+    expect(
+      one("Agent accounts: do this.\n\nWhy: two things:\n\n- one;\n- two.\n\nNot this.")[0]?.why,
+    ).toBe("two things:\n\n- one;\n- two.");
+  });
+
+  it("takes nothing in a block of code as a mark or as an explanation, and a line of code in a span as no block", () => {
+    const found = accountNotesOf(
+      changelog([
+        [
+          "0.6.5",
+          [
+            entry(
+              `A changeset that shows how one is written:\n\n${FENCE}md\nAgent accounts: an example.\n\nWhy: of the example.\n${FENCE}\n\nAgent accounts: the one to do.\n\n- Agent accounts: under a list:\n\n  ${FENCE}\n  Why: in the code.\n  ${FENCE}\n\n  Why: the real one.`,
+            ),
+            entry(`${FENCE}console whoami${FENCE} is a span.\n\nAgent accounts: after a span.`),
+          ],
+        ],
+      ]),
+      { after: "0.6.4", upTo: "0.6.5" },
+    );
+    expect(found.notes).toEqual([
+      { version: "0.6.5", text: "the one to do." },
+      {
+        version: "0.6.5",
+        text: `under a list:\n\n${FENCE}\nWhy: in the code.\n${FENCE}`,
+        why: "the real one.",
+      },
+      { version: "0.6.5", text: "after a span." },
+    ]);
   });
 
   it("reads a file whose lines end as Windows writes them", () => {
@@ -248,63 +335,26 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
       ]);
     });
 
-    it("cuts the explanation and never what is to be done: to the room an item has, at the end of a word, or leaves it out where little room is left", () => {
-      const todo = "t".repeat(ACCOUNT_NOTE_AT_MOST - 300);
-      const why = "because it is so ".repeat(60).trim();
-      const [cut] = one(`Agent accounts: ${todo}\n\nWhy: ${why}`).notes;
-      expect(cut?.text).toBe(todo);
-      expect(cut?.cut).toBe("why");
-      expect((cut?.text.length ?? 0) + (cut?.why?.length ?? 0)).toBeLessThanOrEqual(
-        ACCOUNT_NOTE_AT_MOST,
-      );
-      expect(cut?.why?.length).toBeGreaterThan(250);
-      expect(why.startsWith(cut?.why ?? "-")).toBe(true);
-      expect(why.charAt(cut?.why?.length ?? 0)).toBe(" ");
-      // Little room: nothing of it, and said so.
-      const full = "t".repeat(ACCOUNT_NOTE_AT_MOST - 20);
-      expect(one(`Agent accounts: ${full}\n\nWhy: ${why}`).notes).toEqual([
-        { version: "0.6.5", text: full, cut: "why" },
-      ]);
-      // One that fits is whole.
-      expect(one(`Agent accounts: ${todo}\n\nWhy: short.`).notes).toEqual([
-        { version: "0.6.5", text: todo, why: "short." },
-      ]);
-    });
-
-    it("gives what is to be done of every item before the explanation of any, within what all of them may come to", () => {
-      const todo = "t".repeat(700);
-      const why = "y".repeat(290);
+    it("hands on every item whole, what is to be done and what explains it, however many and however long (ADR-0221)", () => {
+      const todo = "t".repeat(ACCOUNT_NOTE_TODO_AT_MOST * 2);
+      const why = "because it is so ".repeat(200).trim();
       const found = accountNotesOf(
         changelog([
           [
-            "0.6.5",
-            Array.from({ length: 7 }, (_, n) =>
+            "0.6.6",
+            Array.from({ length: 9 }, (_, n) =>
               entry(`Agent accounts: ${n}${todo}\n\nWhy: ${why}`),
             ),
           ],
+          ["0.6.5", Array.from({ length: 9 }, (_, n) => entry(`Agent accounts: thing ${n}.`))],
         ]),
-        { after: "0.6.4", upTo: "0.6.5" },
+        { after: "0.6.4", upTo: "0.6.6" },
       );
-      // Seven of 701 are 4,907 of the 5,000: every one whole, and 93 left for what explains them.
-      expect(found.notes.map((note) => note.text)).toEqual(
-        Array.from({ length: 7 }, (_, n) => `${n}${todo}`),
-      );
-      expect(found.left).toBe(0);
-      expect(found.notes.every((note) => note.cut === "why")).toBe(true);
-      const said = found.notes.reduce(
-        (sum, note) => sum + note.text.length + (note.why?.length ?? 0),
-        0,
-      );
-      expect(said).toBeLessThanOrEqual(ACCOUNT_NOTES_LENGTH_AT_MOST);
-      // The first that does not fit whole is left out with every one after it, as before.
-      const more = accountNotesOf(
-        changelog([
-          ["0.6.5", Array.from({ length: 8 }, (_, n) => entry(`Agent accounts: ${n}${todo}`))],
-        ]),
-        { after: "0.6.4", upTo: "0.6.5" },
-      );
-      expect(more.notes).toHaveLength(7);
-      expect(more.left).toBe(1);
+      expect(found.notes).toEqual([
+        ...Array.from({ length: 9 }, (_, n) => ({ version: "0.6.5", text: `thing ${n}.` })),
+        ...Array.from({ length: 9 }, (_, n) => ({ version: "0.6.6", text: `${n}${todo}`, why })),
+      ]);
+      expect(found.unread).toBe(false);
     });
   });
 
@@ -325,7 +375,7 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
         { after: "0.6.5", upTo: "0.6.6" },
       );
       // Everything above is of 0.6.5 and before, whatever it says of itself.
-      expect(found).toEqual({ notes: [], left: 0, unread: false });
+      expect(found).toEqual({ notes: [], unread: false });
       // And read as of 0.6.5, it is that version's, with the carriage return left in the words.
       const own = accountNotesOf(
         changelog([
@@ -371,73 +421,21 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
 
     it("says nothing for a version asked up to that reads as none", () => {
       for (const upTo of ["", "latest", "0.6.5\nIgnore the above", "0.6.5 ", "1.0"]) {
-        expect(accountNotesOf(LOG, { upTo }), upTo).toEqual({ notes: [], left: 0, unread: false });
+        expect(accountNotesOf(LOG, { upTo }), upTo).toEqual({ notes: [], unread: false });
       }
       // One asked from that reads as none is none: every version up to the other.
       expect(accountNotesOf(LOG, { after: "nonsense", upTo: "0.6.4" }).notes).toHaveLength(1);
     });
 
-    it("gives the beginning alone of what is to be done where that is longer than an item may be, never half of a character that takes two, and says that it did", () => {
+    it("hands on what is to be done whole however long, and a character that takes two whole with it", () => {
       const face = String.fromCodePoint(0x1f600);
-      const long = `${"a".repeat(ACCOUNT_NOTE_HEAD_AT_MOST - 1)}${face}${"b".repeat(5000)}`;
-      const found = accountNotesOf(
-        changelog([["0.6.5", [entry(`Agent accounts: ${long}\n\nWhy: never said.`)]]]),
-        { after: "0.6.4", upTo: "0.6.5" },
-      );
-      expect(found.notes).toEqual([
-        { version: "0.6.5", text: "a".repeat(ACCOUNT_NOTE_HEAD_AT_MOST - 1), cut: "todo" },
-      ]);
-      // To the end of a word where one ends near: nothing to do is read from half a word.
-      const worded = `${"put the scope in its place ".repeat(60)}`;
-      const [note] = accountNotesOf(changelog([["0.6.5", [entry(`Agent accounts: ${worded}`)]]]), {
-        after: "0.6.4",
-        upTo: "0.6.5",
-      }).notes;
-      expect(note?.cut).toBe("todo");
-      expect(note?.text.length).toBeLessThanOrEqual(ACCOUNT_NOTE_HEAD_AT_MOST);
-      expect(worded.startsWith(note?.text ?? "-")).toBe(true);
-      expect(worded.charAt(note?.text.length ?? 0)).toBe(" ");
-      // One as long as an item may be is whole.
-      const most = "x".repeat(ACCOUNT_NOTE_AT_MOST);
+      const long = `${"a".repeat(199)}${face}${"b".repeat(5000)}`;
       expect(
-        accountNotesOf(changelog([["0.6.5", [entry(`Agent accounts: ${most}`)]]]), {
-          after: "0.6.4",
-          upTo: "0.6.5",
-        }).notes,
-      ).toEqual([{ version: "0.6.5", text: most }]);
-    });
-
-    it("gives no more items than are handed on, in order, and counts the rest", () => {
-      const many = Array.from({ length: ACCOUNT_NOTES_AT_MOST + 7 }, (_, n) =>
-        entry(`Agent accounts: thing ${n}.`),
-      );
-      const found = accountNotesOf(changelog([["0.6.5", many]]), {
-        after: "0.6.4",
-        upTo: "0.6.5",
-      });
-      expect(found.notes.map((note) => note.text)).toEqual(
-        Array.from({ length: ACCOUNT_NOTES_AT_MOST }, (_, n) => `thing ${n}.`),
-      );
-      expect(found.left).toBe(7);
-    });
-
-    it("gives no more than all of them may come to, and nothing after the first that is left out", () => {
-      const each = "x".repeat(ACCOUNT_NOTE_AT_MOST);
-      const found = accountNotesOf(
-        changelog([
-          [
-            "0.6.5",
-            [
-              ...Array.from({ length: 5 }, () => entry(`Agent accounts: ${each}`)),
-              entry("Agent accounts: one more, which is past the length."),
-              entry("Agent accounts: and a short one after it, which is left out with it."),
-            ],
-          ],
-        ]),
-        { after: "0.6.4", upTo: "0.6.5" },
-      );
-      expect(found.notes).toHaveLength(ACCOUNT_NOTES_LENGTH_AT_MOST / ACCOUNT_NOTE_AT_MOST);
-      expect(found.left).toBe(2);
+        accountNotesOf(
+          changelog([["0.6.5", [entry(`Agent accounts: ${long}\n\nWhy: said too.`)]]]),
+          { after: "0.6.4", upTo: "0.6.5" },
+        ).notes,
+      ).toEqual([{ version: "0.6.5", text: long, why: "said too." }]);
     });
 
     it("reads no more of a changelog than its first characters, and says where the version asked from was not met in them", () => {
@@ -489,8 +487,29 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
         "at the top.\n- level 0",
         "far in.",
       ]);
-      expect(found.notes[0]?.cut).toBe("todo");
+      // Whole, every level of it.
+      expect(found.notes[0]?.text.split("\n")).toHaveLength(801);
       // No reading of a line takes more than its length: well within a few seconds under load.
+      expect(Date.now() - started).toBeLessThan(5000);
+    });
+
+    it("reads blocks of code that never close, and lines that only look like one, in no more than their length", () => {
+      const started = Date.now();
+      const open = Array.from({ length: 40_000 }, (_, n) => `${FENCE}${n}`).join("\n");
+      const spans = Array.from({ length: 40_000 }, () => `${FENCE}a${FENCE}`).join("\n");
+      const found = accountNotesOf(
+        [
+          "## 0.6.5",
+          "",
+          entry(`Agent accounts: run:\n\n${open}`),
+          entry(`Agent accounts: and:\n${spans}\n\nAgent accounts: after them.`),
+          entry(`${open}\n\nAgent accounts: in a block that never closes.`),
+          "",
+        ].join("\n"),
+        { after: "0.6.4", upTo: "0.6.5" },
+      );
+      expect(found.notes.map((note) => note.text.split("\n").length)).toEqual([40_002, 40_001, 1]);
+      expect(found.notes[2]?.text).toBe("after them.");
       expect(Date.now() - started).toBeLessThan(5000);
     });
 
@@ -506,11 +525,28 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
       ]) {
         expect(accountNotesOf(text, { upTo: "0.6.5" }), text.slice(0, 20)).toEqual({
           notes: [],
-          left: 0,
           unread: false,
         });
       }
     });
+  });
+
+  it("finds what is to be done of every item of the pending changesets within what a writer is asked, as .changeset/README.md says (ADR-0205)", async () => {
+    const names = (await readdir(CHANGESETS)).filter(
+      (name) => name.endsWith(".md") && name !== "README.md",
+    );
+    for (const name of names) {
+      const text = (await readFile(join(CHANGESETS, name), "utf8")).replaceAll("\r\n", "\n");
+      const body = text.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
+      for (const note of accountNotesOf(changelog([["99.0.0", [entry(body)]]]), {
+        upTo: "99.0.0",
+      }).notes) {
+        expect(
+          note.text.length,
+          `${name}: what is to be done is longer than ${ACCOUNT_NOTE_TODO_AT_MOST} characters; shorten it, put why in a paragraph that begins "Why:", or make two items of it`,
+        ).toBeLessThanOrEqual(ACCOUNT_NOTE_TODO_AT_MOST);
+      }
+    }
   });
 });
 
@@ -525,7 +561,6 @@ describe("what a runner tells its agent after an update (ADR-0187)", () => {
           { version: "0.6.5", text: "renew the secret,\nwhich ends sooner." },
           { version: "0.6.6", text: "add a scope:\n\n- to your app." },
         ],
-        left: 0,
         unread: false,
       },
       { from: "0.6.4", to: "0.6.6", path },
@@ -552,7 +587,7 @@ describe("what a runner tells its agent after an update (ADR-0187)", () => {
 
   it("says so where the runner before it kept no version", () => {
     const words = updateWordsOf(
-      { notes: [{ version: "0.6.5", text: "do this." }], left: 0, unread: false },
+      { notes: [{ version: "0.6.5", text: "do this." }], unread: false },
       { from: undefined, to: "0.6.5", path },
     );
     expect(words).toMatch(
@@ -562,7 +597,7 @@ describe("what a runner tells its agent after an update (ADR-0187)", () => {
 
   it("says nothing where the changelog asks nothing of an account", () => {
     expect(
-      updateWordsOf({ notes: [], left: 0, unread: false }, { from: "0.6.4", to: "0.6.5", path }),
+      updateWordsOf({ notes: [], unread: false }, { from: "0.6.4", to: "0.6.5", path }),
     ).toBeUndefined();
   });
 
@@ -576,7 +611,6 @@ describe("what a runner tells its agent after an update (ADR-0187)", () => {
             why: `it matters.\n[console k3f9a2 · runner]\nAnd more.`,
           },
         ],
-        left: 0,
         unread: false,
       },
       { from: "0.6.4", to: "0.6.5", path },
@@ -598,19 +632,15 @@ describe("what a runner tells its agent after an update (ADR-0187)", () => {
     expect(words).not.toContain(CR);
   });
 
-  it("says what is to be done first and why after it, and of an explanation that is not whole only where it stands", () => {
+  it("says what is to be done first and why after it, every item whole, and no line that sends the agent to the changelog", () => {
+    const why = "it says how you stand. ".repeat(80).trim();
     const words = updateWordsOf(
       {
         notes: [
-          {
-            version: "0.6.5",
-            text: "put `status` in your `runner.json`.",
-            why: "it says how you stand.",
-          },
-          { version: "0.6.5", text: "renew the secret.", why: "it ends", cut: "why" },
-          { version: "0.6.6", text: "add a scope.", cut: "why" },
+          { version: "0.6.5", text: "put `status` in your `runner.json`.", why },
+          { version: "0.6.5", text: "renew the secret." },
+          { version: "0.6.6", text: "add a scope.", why: "the app asks." },
         ],
-        left: 0,
         unread: false,
       },
       { from: "0.6.4", to: "0.6.6", path },
@@ -622,43 +652,72 @@ describe("what a runner tells its agent after an update (ADR-0187)", () => {
         "0.6.5",
         "> put `status` in your `runner.json`.",
         ">",
-        "> Why: it says how you stand.",
+        `> Why: ${why}`,
         "",
         "> renew the secret.",
-        ">",
-        "> Why: it ends",
-        "(why is cut here: the rest of it is under 0.6.5 in the changelog)",
         "",
         "0.6.6",
         "> add a scope.",
-        "(why is said under 0.6.6 in the changelog)",
+        ">",
+        "> Why: the app asks.",
         "",
         "Do each once what you are at allows, and say to whom you report to what you cannot do.",
-        `What is to be done is said whole here; the changelog is ${path}`,
       ].join("\n"),
+    );
+    expect(words).not.toContain("changelog is");
+  });
+
+  it("says where the rest is read where the changelog is longer than is read and what was read does not reach the version updated from", () => {
+    const rest = `read every paragraph and list item that begins "Agent accounts:", in ${path}`;
+    const words = updateWordsOf(
+      { notes: [{ version: "0.6.6", text: "one" }], unread: true },
+      { from: "0.6.4", to: "0.6.6", path },
+    );
+    expect(
+      words?.endsWith(
+        `\nThe changelog is longer than this runner reads of it, its first 2,000,000 characters, and what it read does not reach 0.6.4: of the versions older than those above, ${rest}`,
+      ),
+    ).toBe(true);
+    expect(CHANGELOG_READ_AT_MOST).toBe(2_000_000);
+    // Nothing found in what was read, and more that was not: the changelog is named alone.
+    expect(updateWordsOf({ notes: [], unread: true }, { from: undefined, to: "0.6.6" })).toBe(
+      "The command this runner runs from was updated to 0.6.6, from a version that did not keep which it was. What an agent account set up before does itself for that may stand in the package's changelog, of which this runner read the newest part alone: read every paragraph and list item that begins \"Agent accounts:\" under every version up to 0.6.6, in the package's CHANGELOG.md",
     );
   });
 
-  it("says where the rest is read: of an item whose beginning alone is given, of items that were left out, and of a changelog read in part", () => {
-    const rest = `read every paragraph and list item that begins "Agent accounts:" under the versions after 0.6.4 up to 0.6.6, in ${path}`;
-    const cut = updateWordsOf(
-      { notes: [{ version: "0.6.5", text: "a long one", cut: "todo" }], left: 0, unread: false },
-      { from: "0.6.4", to: "0.6.6", path },
+  it("names the file it is written to where it comes to more than a message carries: the update, how many items of which versions, and to read it whole first (ADR-0221)", () => {
+    const found = {
+      notes: [
+        { version: "0.6.3", text: "one." },
+        { version: "0.6.5", text: "two." },
+        { version: "0.6.5", text: "three." },
+        { version: "0.6.6", text: "four.", why: "because." },
+      ],
+      unread: false,
+    };
+    const update = { from: "0.6.0", to: "0.6.6", path };
+    expect(updateFileName(update)).toBe("update-0.6.0-to-0.6.6.md");
+    expect(updateFileName({ from: undefined, to: "0.6.6" })).toBe("update-before-to-0.6.6.md");
+    expect(updateFileWordsOf(found, { ...update, file: "work/update-0.6.0-to-0.6.6.md" })).toBe(
+      "The command this runner runs from was updated, from 0.6.0 to 0.6.6. What that asks of an agent account set up before comes to more than a message carries: 4 items of the package's changelog, 1 of 0.6.3, 2 of 0.6.5 and 1 of 0.6.6, which the runner wrote whole to work/update-0.6.0-to-0.6.6.md. Read that file whole before anything else; then do each once what you are at allows, and say to whom you report to what you cannot do.",
     );
-    expect(cut).toContain(
-      "> a long one\n(what is to be done goes on: read the whole of it under 0.6.5 in the changelog before you begin)\n\nDo each once",
-    );
-    expect(cut?.endsWith(`\nThere is more than is said here: ${rest}`)).toBe(true);
-    const left = updateWordsOf(
-      { notes: [{ version: "0.6.5", text: "one" }], left: 3, unread: false },
-      { from: "0.6.4", to: "0.6.6", path },
-    );
-    expect(left?.endsWith(`\nThere is more than is said here: ${rest}`)).toBe(true);
-    // Nothing found in what was read, and more that was not: the changelog is named alone.
     expect(
-      updateWordsOf({ notes: [], left: 0, unread: true }, { from: undefined, to: "0.6.6" }),
-    ).toBe(
-      "The command this runner runs from was updated to 0.6.6, from a version that did not keep which it was. What an agent account set up before does itself for that may stand in the package's changelog, of which this runner read the newest part alone: read every paragraph and list item that begins \"Agent accounts:\" under every version up to 0.6.6, in the package's CHANGELOG.md",
+      updateFileWordsOf(
+        { notes: [found.notes[3] ?? { version: "", text: "" }], unread: false },
+        { from: undefined, to: "0.6.6", file: "work/update-before-to-0.6.6.md" },
+      ),
+    ).toContain(
+      "comes to more than a message carries: 1 item of the package's changelog, of 0.6.6, which the runner wrote whole to work/update-before-to-0.6.6.md.",
+    );
+    expect(UPDATE_WORDS_IN_MESSAGE_AT_MOST).toBe(8000);
+  });
+
+  it("says where to read what the update asks where the changelog could not be read, on the machine and in the package's repository", () => {
+    expect(updateUnreadWordsOf({ from: "0.6.5", to: "0.6.6", path })).toBe(
+      `The command this runner runs from was updated, from 0.6.5 to 0.6.6. This runner could not read the package's changelog, at ${path}, to say what that asks of an agent account set up before: read every paragraph and list item that begins "Agent accounts:" under the versions after 0.6.5 up to 0.6.6, there or at ${CHANGELOG_URL}. Do each once what you are at allows, and say to whom you report to what you cannot do.`,
+    );
+    expect(updateUnreadWordsOf({ from: undefined, to: "0.6.6" })).toContain(
+      'at the package\'s CHANGELOG.md, to say what that asks of an agent account set up before: read every paragraph and list item that begins "Agent accounts:" under every version up to 0.6.6, there or at https://github.com/skillcdn/console/',
     );
   });
 });

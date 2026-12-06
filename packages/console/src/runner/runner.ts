@@ -19,7 +19,14 @@ import {
 } from "../schemas.js";
 import { hasForbiddenCodePoint } from "../text.js";
 import type { AgentStateReason, TranscriptKind } from "../vocabulary.js";
-import { accountNotesOf, updateWordsOf } from "./changelog.js";
+import {
+  accountNotesOf,
+  UPDATE_WORDS_IN_MESSAGE_AT_MOST,
+  updateFileName,
+  updateFileWordsOf,
+  updateUnreadWordsOf,
+  updateWordsOf,
+} from "./changelog.js";
 import { type RunnerConfig, STATUS_AFTER } from "./config.js";
 import {
   type Attached,
@@ -313,11 +320,14 @@ export interface RunnerOptions {
   /**
    * The changelog of the package the runner runs from, as it stands on the machine, with where
    * it is: read once, by a runner started from a state another version wrote, for what the
-   * update asks of an agent account (ADR-0187); nothing where it cannot be read. Left out, the
-   * runner says nothing of an update and keeps no version.
+   * update asks of an agent account (ADR-0187); no text where it cannot be read, and the agent is
+   * told where it is all the same (ADR-0221). Left out, the runner says nothing of an update and
+   * keeps no version.
    */
   readonly changelog?:
-    | (() => Promise<{ readonly text: string; readonly path?: string | undefined } | undefined>)
+    | (() => Promise<
+        { readonly text?: string | undefined; readonly path?: string | undefined } | undefined
+      >)
     | undefined;
   readonly now: () => number;
   readonly random: () => number;
@@ -874,10 +884,17 @@ export function createRunner(options: RunnerOptions): Runner {
   /**
    * What the agent is owed of an update (ADR-0187), until the product took a message that
    * said it: the words, the version the runner before this one kept, and how many items of
-   * the changelog they hold.
+   * the changelog they hold; the file that holds them where the words name one, and whether
+   * the changelog could not be read (ADR-0221).
    */
   let updateAsks:
-    | { readonly words: string; readonly from: string | undefined; readonly count: number }
+    | {
+        readonly words: string;
+        readonly from: string | undefined;
+        readonly count: number;
+        readonly file?: string | undefined;
+        readonly unread?: true | undefined;
+      }
     | undefined;
   /** The console took as many wakes of this runner's as an hour takes: until when none is raised, and how long that was. */
   let wakesHeld: { readonly until: number; readonly pause: number } | undefined;
@@ -2177,11 +2194,21 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     updateAsks = undefined;
     ranAs = options.version;
+    const across = `${told.from === undefined ? "" : `from ${told.from} `}to ${options.version}`;
     record(
       target,
       "status",
-      `The runner told the agent what the update of its command ${told.from === undefined ? "" : `from ${told.from} `}to ${options.version} asks of an agent account, as the package's changelog says it.`,
-      { update: "told", from: told.from ?? null, to: options.version, notes: told.count },
+      told.unread === true
+        ? `The runner told the agent that its command was updated ${across}, and where what that asks of an agent account is read: it could not read the package's changelog.`
+        : `The runner told the agent what the update of its command ${across} asks of an agent account, as the package's changelog says it${told.file === undefined ? "" : `, in ${told.file}, which it wrote for it`}.`,
+      {
+        update: "told",
+        from: told.from ?? null,
+        to: options.version,
+        notes: told.count,
+        ...(told.file === undefined ? {} : { file: told.file }),
+        ...(told.unread === true ? { unread: true } : {}),
+      },
     );
     log(`the agent was told what the update to ${options.version} asks of an agent account`);
     await persist();
@@ -3897,22 +3924,55 @@ export function createRunner(options: RunnerOptions): Runner {
           keepsVersion = true;
         } else if (before === undefined || compareVersions(before, own) < 0) {
           const across = `${from === undefined ? "" : `from ${from} `}to ${options.version}`;
+          const update = { from, to: options.version };
           const read = await options.changelog().catch(() => undefined);
-          if (read === undefined) {
+          if (read?.text === undefined) {
+            // Not silent (ADR-0221): the agent is told that its command was updated, and where
+            // what that asks of it is read.
+            updateAsks = {
+              words: updateUnreadWordsOf({ ...update, path: read?.path }),
+              from,
+              count: 0,
+              unread: true,
+            };
             log(
-              `the package's changelog could not be read: what the update ${across} asks of an agent account is not said, and is looked for again at the next start`,
+              `the package's changelog could not be read: the agent is told with the next message that the command was updated ${across}, and where what that asks of an agent account is read`,
             );
           } else {
             const found = accountNotesOf(read.text, { after: from, upTo: options.version });
-            const words = updateWordsOf(found, { from, to: options.version, path: read.path });
+            const words = updateWordsOf(found, { ...update, path: read.path });
+            const count = found.notes.length;
             if (words === undefined) {
               ranAs = options.version;
               keepsVersion = true;
-            } else {
-              updateAsks = { words, from, count: found.notes.length };
+            } else if (words.length <= UPDATE_WORDS_IN_MESSAGE_AT_MOST) {
+              updateAsks = { words, from, count };
               log(
-                `the command the runner runs from was updated ${across}: the agent is told with the next message what that asks of an agent account, ${found.notes.length} from the changelog`,
+                `the command the runner runs from was updated ${across}: the agent is told with the next message what that asks of an agent account, ${count} from the changelog`,
               );
+            } else {
+              // More than a message carries: all of it whole in a file of the runner's own,
+              // which the message names (ADR-0221), or, where none can be written, in the
+              // message all the same.
+              const name = updateFileName(update);
+              const file = `work/${name}`;
+              try {
+                await options.files.write(name, `${words}\n`);
+                updateAsks = {
+                  words: updateFileWordsOf(found, { ...update, file }),
+                  from,
+                  count,
+                  file,
+                };
+                log(
+                  `the command the runner runs from was updated ${across}: the agent is told with the next message to read what that asks of an agent account, ${count} from the changelog, in ${file}`,
+                );
+              } catch (error) {
+                updateAsks = { words, from, count };
+                log(
+                  `the command the runner runs from was updated ${across}: what that asks of an agent account could not be written to ${file} (${codeOf(error)}), and the next message carries all of it, ${count} from the changelog`,
+                );
+              }
             }
           }
         }

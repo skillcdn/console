@@ -107,7 +107,8 @@ process.exitCode = await runCli(process.argv.slice(2), {
     }
   },
   // The changelog the package carries beside its manifest (ADR-0187): its beginning, where
-  // the newest versions stand, and no more bytes than hold what a runner reads of it.
+  // the newest versions stand, and no more bytes than hold what a runner reads of it. Where it
+  // does not read, where it is all the same, which the agent is told (ADR-0221).
   changelog: async () => {
     const path = join(packageDir, "CHANGELOG.md");
     try {
@@ -121,7 +122,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
         await file.close();
       }
     } catch {
-      return undefined;
+      return { path };
     }
   },
   locale: Intl.DateTimeFormat().resolvedOptions().locale,

@@ -1,6 +1,6 @@
 # ADR-0205: Of what an update asks of an agent account, what is to be done is said first and whole, and what is cut is the explanation
 
-- Status: Accepted
+- Status: Accepted; what the bounds cut and leave out (points 2 to 4) is amended by [ADR-0221](0221-what-an-update-asks-of-an-agent-account-is-handed-whole-in-the-message-where-it-fits-and-else-in-a-file-the-message-names.md): nothing is cut or left out, and the bounds decide whether the words are in the message or in a file it names; the writer's rule stands
 - Date: 2026-12-06
 - Amends [ADR-0187](0187-what-an-update-asks-of-an-agent-account-is-marked-in-its-changeset-and-said-by-the-accounts-runner-after-the-update-from-the-changelog-the-package-carries.md) in what a changeset's writer is asked (point 1) and in how an item is held to its bounds (point 6). The bounds themselves stand, and so does the rest. The contract is in [specs/runner.md](../specs/runner.md#a-sessions-life).
 

@@ -387,10 +387,11 @@ export interface CliIo {
   /**
    * The changelog the package carries, as it stands on this machine, with where it is: what a
    * runner started after an update reads for what the update asks of an agent account
-   * (ADR-0187); nothing where it cannot be read. Left out, a runner says nothing of an update.
+   * (ADR-0187); where it is with no text where it cannot be read, which the agent is told
+   * (ADR-0221). Left out, a runner says nothing of an update.
    */
   readonly changelog?:
-    | (() => Promise<{ readonly text: string; readonly path: string } | undefined>)
+    | (() => Promise<{ readonly text?: string | undefined; readonly path: string } | undefined>)
     | undefined;
   /** What the command last said of the versions; left out, it says it every time. */
   readonly notices?: NoticeStore | undefined;
