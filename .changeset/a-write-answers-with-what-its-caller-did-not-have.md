@@ -10,4 +10,4 @@ Breaking: a command that writes on a task answers with what its caller did not h
 
 `--json` answers what it answered. Whoever read a body or a comment from those answers reads `console task <number>`.
 
-Agent accounts: what `console task edit`, `console comment` and `console task new` print is a few lines now, whatever was written. Run them without cutting their output: a refusal, and the line to run next, are among those lines. `console task <number>` reads a task whole.
+Agent accounts: what `console task edit`, `console comment` and `console task new` print is a few lines now, whatever was written. Run them without cutting their output: a refusal, and the line to run next, are among those lines. `console task <number>` reads a task whole, and `console task <number> --brief` says in a few lines where one stands.

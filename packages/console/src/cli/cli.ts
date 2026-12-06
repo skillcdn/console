@@ -203,6 +203,7 @@ import {
   formatSecretOffer,
   formatSignalLine,
   formatTask,
+  formatTaskBrief,
   formatTaskChanged,
   formatTaskFollow,
   formatTaskLine,
@@ -2064,6 +2065,19 @@ function whereGiven(values: Readonly<Record<string, unknown>>): readonly string[
     const value = values[name];
     return typeof value === "string" ? [`--${name}`, value] : [];
   });
+}
+
+/**
+ * A command printed for the reader to run next, as a whole line: with `--project`, `--url` and
+ * `--account` as this one was given them; where a word of them has no spelling every shell
+ * takes, the command without them, and the flags it wants named.
+ */
+function lineToRun(command: string, values: Readonly<Record<string, unknown>>): string {
+  const given = whereGiven(values);
+  return (
+    commandLine(command, given) ??
+    `${command}, with ${flagNamesOf(given)} as this command was given, quoted for your shell`
+  );
 }
 
 /**
@@ -4083,11 +4097,31 @@ const task: Command = async (args, io) => {
   if (args[0] === "follow" || args[0] === "mute") {
     return following(args[0] === "follow")(args.slice(1), io);
   }
-  const { values, positionals } = parse(args, {});
-  const ref = theOne(positionals, "Say which task: console task <number|id>");
+  const { values, positionals } = parse(args, { brief: { type: "boolean" } });
+  const ref = theOne(positionals, "Say which task: console task <number|id> [--brief]");
   const session = await open(io, values);
   const project = await session.project();
   const found = await project.task(ref);
+  // In brief (ADR-0218), for a reader whose question is where the task stands: its head, what
+  // waits on it, its latest run and how much was said, within a bound. Of the words printed
+  // alone: --json is the console's answer, whole with the flag as without it.
+  if (on(values, "brief") && !session.json) {
+    const [waiting, runs, comments] = await Promise.all([
+      project.decisions({ task: found.id, open: true }),
+      project.runBriefs({ task: found.id, limit: 1 }),
+      project.comments(found.id),
+    ]);
+    const page = await taskPage(session, found.number);
+    const brief = formatTaskBrief(found, {
+      waiting: waiting.items,
+      run: runs.items[0],
+      comments: comments.items,
+      page,
+      whole: lineToRun(`console task ${found.number}`, values),
+    });
+    io.stdout(`${brief}\n`);
+    return EXIT.ok;
+  }
   const [decisions, runs, comments, follow] = await Promise.all([
     project.decisions({ task: found.id }),
     // The runs are a line each, with their reports counted: the brief form, unless --json asks
@@ -5408,12 +5442,31 @@ async function tokenNameOf(session: Session): Promise<string | undefined> {
   }
 }
 
+const RUN_USAGE =
+  "Say which run: console run <id>, or console run --task <number|id> for the latest run on a task";
+
 const run: Command = async (args, io) => {
-  const { values, positionals } = parse(args, {});
-  const id = theOne(positionals, "Say which run: console run <id>");
+  const { values, positionals } = parse(args, { task: { type: "string" } });
+  const ofTask = text(values, "task");
+  if (positionals.length > 1 || (positionals.length === 0) === (ofTask === undefined)) {
+    throw misuse(RUN_USAGE);
+  }
   const session = await open(io, values);
   const project = await session.project();
-  const found = await project.run(id);
+  let found: RestRun;
+  if (ofTask === undefined) {
+    found = await project.run(positionals[0] ?? "");
+  } else {
+    // The latest run on a task, in place of an id (ADR-0218): what a reader of the task asks
+    // next, without a listing between. The runs are listed newest first, and the first is
+    // whole, its reports with it.
+    const task = await project.task(ofTask);
+    const latest = (await project.runs({ task: task.id, limit: 1 })).items[0];
+    if (latest === undefined) {
+      throw failed(`No run ever began on #${task.number} ${task.title}: there is none to read.`);
+    }
+    found = latest;
+  }
   answer(io, session, found, () => formatRun(found, (artifactId) => project.fileUrl(artifactId)));
   return EXIT.ok;
 };

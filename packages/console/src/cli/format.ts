@@ -1111,6 +1111,76 @@ export function formatDecisionLine(decision: RestDecision): string {
   return `${decision.id}  ${state}  ${decision.question}  (asked by ${asker(decision)}${addressed(decision)}, at ${moment(decision.createdAt)})`;
 }
 
+/**
+ * The most characters `console task <number> --brief` prints, whatever the task carries
+ * (ADR-0218), which a test holds it to: what is past it is cut and counted here, never the
+ * bound raised to fit.
+ */
+export const TASK_BRIEF_AT_MOST = 2_400;
+/** The most decisions a task's brief names, and the most characters it prints of a question and of a run's summary. */
+const BRIEF_DECISIONS_AT_MOST = 3;
+const BRIEF_QUESTION_AT_MOST = 120;
+const BRIEF_SUMMARY_AT_MOST = 200;
+
+/** Words on one line, no longer than so many characters: what is past them is an ellipsis. */
+function cut(words: string, atMost: number): string {
+  const flat = words.replaceAll(/\s+/g, " ").trim();
+  return flat.length > atMost ? `${flat.slice(0, atMost - 1)}…` : flat;
+}
+
+/** What a task's brief is made of, beside the task: what waits on it, its latest run, its discussion. */
+export interface TaskBrief {
+  /** The decisions about the task that wait, the first of them. */
+  readonly waiting: readonly RestDecision[];
+  /** The latest run on it, or nothing where none ever began. */
+  readonly run: RestRunBrief | undefined;
+  readonly comments: readonly RestComment[];
+  /** The address of the task's page, where the command knows it. */
+  readonly page: string | undefined;
+  /** The command that reads the task whole, as a line to run. */
+  readonly whole: string;
+}
+
+/**
+ * A task in brief (ADR-0218), for a reader whose question is where it stands: its head, the
+ * decisions that wait on it, its latest run with how it stands or ended, how many comments it
+ * has and when the last was written, and the command that reads it whole. Never the body, a
+ * comment's words or a report; a question and a summary are a line each, cut.
+ */
+export function formatTaskBrief(task: RestTask, brief: TaskBrief): string {
+  const lines = [formatTaskHead(task, brief.page)];
+  const waiting = Math.max(task.openDecisions, brief.waiting.length);
+  lines.push(waiting === 0 ? "decisions waiting: none" : `decisions waiting: ${waiting}`);
+  const named = brief.waiting.slice(0, BRIEF_DECISIONS_AT_MOST);
+  for (const decision of named) {
+    lines.push(
+      `  ${decision.id}  ${cut(decision.question, BRIEF_QUESTION_AT_MOST)}  (asked by ${asker(decision)}${addressed(decision)}, at ${moment(decision.createdAt)})`,
+    );
+  }
+  if (waiting > named.length) {
+    lines.push(`  ... ${waiting - named.length} more`);
+  }
+  const { run } = brief;
+  if (run === undefined) {
+    lines.push("runs: none");
+  } else {
+    lines.push(`latest run: ${formatRunLine(run)}`);
+    if (run.endedAt !== null) {
+      lines.push(
+        `  ended: ${moment(run.endedAt)}${run.summary === null ? "" : `  summary: ${cut(run.summary, BRIEF_SUMMARY_AT_MOST)}`}`,
+      );
+    }
+  }
+  const last = brief.comments.at(-1);
+  lines.push(
+    last === undefined
+      ? "comments: none"
+      : `comments: ${brief.comments.length}, the last by ${calledOf(last.author)} at ${moment(last.createdAt)}`,
+  );
+  lines.push(`Whole, with its body, its discussion and every run: ${brief.whole}`);
+  return lines.join("\n");
+}
+
 /** The options, one a line; the person's own answer, when they wrote one, is the last and says so. */
 export function formatOptions(decision: RestDecision): string {
   return decision.options

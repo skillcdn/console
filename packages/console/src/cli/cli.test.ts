@@ -4,10 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_OPTION_LABEL_LENGTH, MAX_QUESTION_LENGTH, MAX_SUMMARY_LENGTH } from "../limits.js";
+import {
+  MAX_BODY_LENGTH,
+  MAX_OPTION_LABEL_LENGTH,
+  MAX_QUESTION_LENGTH,
+  MAX_SUMMARY_LENGTH,
+  MAX_TITLE_LENGTH,
+} from "../limits.js";
 import { type CliIo, COMMAND_WORDS, EXIT, keepRunning, ownWakeMoment, runCli } from "./cli.js";
 import { type CredentialStore, type Credentials, CredentialsError } from "./credentials.js";
 import type { DirectorySettings, DirectoryStore } from "./directory.js";
+import { TASK_BRIEF_AT_MOST } from "./format.js";
 import { COMMAND_ALIASES, COMMAND_HELP, HELP_BOUNDS } from "./help.js";
 import type { Install } from "./install.js";
 import { lineWithout, readOnWithoutLine } from "./line.js";
@@ -12666,6 +12673,186 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     });
     expect(await runCli(["task", "7"], refused.io)).toBe(EXIT.failed);
     expect(refused.err()).toContain("auth.forbidden: Not yours to read.");
+  });
+
+  it("reads a task in brief: its head, what waits on it, its latest run and how much was said, within a bound (ADR-0218)", async () => {
+    const ENDED = {
+      ...RUN,
+      status: "finished",
+      endedAt: WHEN,
+      summary: "The parser refuses an empty file now.\n\nLeft: the import of a folder.",
+      reportCount: 3,
+    };
+    const routes = {
+      [`GET ${IN}/tasks/7`]: { body: { ...TASK, state: "in_review", openDecisions: 1 } },
+      [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: {
+        body: { more: false, items: [DECISION] },
+      },
+      [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: {
+        body: { more: true, items: [ENDED] },
+      },
+      [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [COMMENT, COMMENT] } },
+    };
+    const { fetch, calls } = fakeConsole(routes);
+    const h = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "7", "--brief"], h.io)).toBe(EXIT.ok);
+    expect(h.out()).toBe(
+      [
+        "#7 Fix the parser",
+        "state: in_review  priority: high  owner: alice  workers: nobody",
+        `id: ${TASK.id}`,
+        "page: https://console.test/projects/web/tasks/7",
+        "decisions waiting: 1",
+        `  ${DECISION.id}  Keep the old behaviour?  (asked by Claude Code for alice, at ${WHEN})`,
+        `latest run: ${RUN.id}  finished  Claude Code for alice  task #7  (3 reports, 0 artifacts)`,
+        `  ended: ${WHEN}  summary: The parser refuses an empty file now. Left: the import of a folder.`,
+        `comments: 2, the last by bob at ${WHEN}`,
+        "Whole, with its body, its discussion and every run: console task 7",
+        "",
+      ].join("\n"),
+    );
+    // Never the body, nor a comment's words; and nothing is asked of its notifications.
+    expect(h.out()).not.toContain("It fails on empty input.");
+    expect(h.out()).not.toContain("Which screen");
+    expect(calls.map((call) => call.key)).not.toContain(`GET ${IN}/tasks/${TASK.id}/follow`);
+    // A task nothing happened on says so, a line each; the line to read it whole carries where
+    // this command was told to read.
+    const quiet = harness({
+      fetch: fakeConsole({
+        ...routes,
+        [`GET ${IN}/tasks/7`]: { body: TASK },
+        [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: { body: { more: false, items: [] } },
+        [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: {
+          body: { more: false, items: [] },
+        },
+        [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
+      }).fetch,
+      env: { ...SIGNED_IN, CONSOLE_PROJECT: undefined },
+    });
+    expect(await runCli(["task", "7", "--brief", "--project", "web"], quiet.io)).toBe(EXIT.ok);
+    expect(quiet.out()).toContain(
+      "\ndecisions waiting: none\nruns: none\ncomments: none\nWhole, with its body, its discussion and every run: console task 7 --project web\n",
+    );
+    // Whatever the task carries, the brief stays within its bound: a body, a discussion and a
+    // summary as long as each may be, a title as long as one may be, more decisions than it
+    // names, each with a question as long as one may be.
+    const long = (length: number) => "word ".repeat(length / 5);
+    const heavy = harness({
+      fetch: fakeConsole({
+        [`GET ${IN}/tasks/7`]: {
+          body: {
+            ...TASK,
+            title: long(MAX_TITLE_LENGTH).trim(),
+            body: long(MAX_BODY_LENGTH),
+            workers: [PERSON, COMMENT.author],
+            parentId: "0199c4d8-0000-7000-8000-000000000011",
+            category: CATEGORY,
+            goalId: GOAL.id,
+            startsOn: "2026-10-01",
+            dueOn: "2026-10-24",
+            startedAt: WHEN,
+            doneAt: WHEN,
+            openDecisions: 12,
+          },
+        },
+        [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: {
+          body: {
+            more: false,
+            items: Array.from({ length: 12 }, (_, at) => ({
+              ...DECISION,
+              id: `0199c4d8-0000-7000-8000-0000000003${String(at).padStart(2, "0")}`,
+              question: long(MAX_QUESTION_LENGTH),
+              decider: COMMENT.author,
+            })),
+          },
+        },
+        [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: {
+          body: {
+            more: true,
+            items: [{ ...ENDED, summary: long(MAX_SUMMARY_LENGTH), waitingFor: DECISION.id }],
+          },
+        },
+        [`GET ${IN}/tasks/${TASK.id}/comments`]: {
+          body: {
+            items: Array.from({ length: 200 }, () => ({ ...COMMENT, body: long(MAX_BODY_LENGTH) })),
+          },
+        },
+      }).fetch,
+      env: SIGNED_IN,
+    });
+    expect(await runCli(["task", "7", "--brief"], heavy.io)).toBe(EXIT.ok);
+    expect(heavy.out().length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
+    expect(heavy.out()).toContain("\ndecisions waiting: 12\n");
+    expect(heavy.out()).toContain("\n  ... 9 more\n");
+    expect(heavy.out()).toContain("\ncomments: 200, the last by bob at ");
+    expect(heavy.out().split("\n").length).toBeLessThanOrEqual(16);
+    // --json is the console's answer, whole with the flag as without it.
+    const whole = {
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`GET ${IN}/decisions?task=${TASK.id}`]: { body: { more: false, items: [DECISION] } },
+      [`GET ${IN}/runs?task=${TASK.id}`]: { body: { more: false, items: [RUN] } },
+      [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [COMMENT] } },
+      [`GET ${IN}/tasks/${TASK.id}/follow`]: { body: { on: true, usual: true, all: false } },
+    };
+    const outs: string[] = [];
+    for (const args of [
+      ["task", "7", "--json"],
+      ["task", "7", "--brief", "--json"],
+    ]) {
+      const asJson = harness({ fetch: fakeConsole(whole).fetch, env: SIGNED_IN });
+      expect(await runCli(args, asJson.io)).toBe(EXIT.ok);
+      outs.push(asJson.out());
+    }
+    expect(outs[1]).toBe(outs[0]);
+    expect(JSON.parse(outs[1] ?? "")).toMatchObject({ task: { body: TASK.body } });
+    // A form of the task takes no --brief: it is of the read alone.
+    const edited = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "edit", "7", "--state", "done", "--brief"], edited.io)).toBe(
+      EXIT.usage,
+    );
+    expect(edited.err()).toContain("Not an option of this command: --brief.");
+  });
+
+  it("reads the latest run on a task in place of an id, with --task (ADR-0218)", async () => {
+    const LATEST = { ...RUN, reports: [{ id: RUN.id, body: "Found the cause.", createdAt: WHEN }] };
+    const { fetch, calls } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`GET ${IN}/runs?task=${TASK.id}&limit=1`]: { body: { more: true, items: [LATEST] } },
+      [`GET ${IN}/runs/${RUN.id}`]: { body: LATEST },
+      [`GET ${IN}/tasks/8`]: { body: { ...TASK, id: GOAL.id, number: 8, title: "Untouched" } },
+      [`GET ${IN}/runs?task=${GOAL.id}&limit=1`]: { body: { more: false, items: [] } },
+    });
+    const byTask = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["run", "--task", "7"], byTask.io)).toBe(EXIT.ok);
+    // What run <id> prints of that run, to the letter, and one read of the runs for it.
+    const byId = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["run", RUN.id], byId.io)).toBe(EXIT.ok);
+    expect(byTask.out()).toBe(byId.out());
+    expect(byTask.out()).toContain("Found the cause.");
+    expect(calls.map((call) => call.key).slice(0, 2)).toEqual([
+      `GET ${IN}/tasks/7`,
+      `GET ${IN}/runs?task=${TASK.id}&limit=1`,
+    ]);
+    const asJson = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["run", "--task", "7", "--json"], asJson.io)).toBe(EXIT.ok);
+    expect(JSON.parse(asJson.out())).toEqual(LATEST);
+    // A task no run ever began on has none to read: said, and the command ends with 1.
+    const none = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["run", "--task", "8"], none.io)).toBe(EXIT.failed);
+    expect(none.out()).toBe("");
+    expect(none.err()).toBe("No run ever began on #8 Untouched: there is none to read.\n");
+    // An id and a task together, and neither, are not understood; a task the console has not
+    // is its own refusal.
+    for (const args of [["run"], ["run", RUN.id, "--task", "7"], ["run", RUN.id, "other"]]) {
+      const unclear = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, unclear.io), args.join(" ")).toBe(EXIT.usage);
+      expect(unclear.err()).toContain(
+        "Say which run: console run <id>, or console run --task <number|id> for the latest run on a task",
+      );
+    }
+    const missing = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["run", "--task", "99"], missing.io)).toBe(EXIT.failed);
+    expect(missing.err()).toContain("not_found");
   });
 
   it("says a console of before the notifications is one, on every command of theirs", async () => {

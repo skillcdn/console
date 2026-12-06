@@ -64,7 +64,9 @@ describe("the help of the command (ADR-0167)", () => {
     if (!("page" in task)) {
       throw new Error("task has a page");
     }
-    expect(task.page.startsWith("console task <number|id>\n\n")).toBe(true);
+    expect(task.page.startsWith("console task <number|id> [--brief]\n\n")).toBe(true);
+    // What the brief read is for is said in a sentence (ADR-0218).
+    expect(task.page).toContain("--brief is for when the question is where the task stands");
     expect(task.page).toContain("Its other forms, each in full with console help task <form>:");
     // Words that open one page stand on one line, with what the page is of.
     expect(task.page).toContain("\n  new: Writes a task down");

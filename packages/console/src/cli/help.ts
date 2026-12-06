@@ -462,11 +462,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     limits: [`search: 1 to ${MAX_SEARCH_LENGTH} characters`],
   },
   task: {
-    usage: "task <number|id>",
+    usage: "task <number|id> [--brief]",
     synopsis:
-      "One task in full; or one written, changed, put away, brought back, or its notifications turned on or off.",
+      "One task in full, or in brief; or one written, changed, put away, brought back, or its notifications turned on or off.",
     about:
-      "One task in full: its plan (category, goal, start and due days), what happened to it, the decisions about it, the runs on it, each with when its agent was last heard from, and the discussion on it, each comment whole with its files; with the address of its page, which a person told of the task is given to open, and whether its notifications are on for you.",
+      "One task in full: its plan (category, goal, start and due days), what happened to it, the decisions about it, the runs on it, each with when its agent was last heard from, and the discussion on it, each comment whole with its files; with the address of its page, which a person told of the task is given to open, and whether its notifications are on for you.\n\n--brief is for when the question is where the task stands: its head, the decisions that wait on it, its latest run and how it ended, how many comments it has and when the last was written, within a bound whatever the task carries, and never its body or a comment's words.",
     refusals: ["task.not_found: no task has that number or id"],
     forms: {
       new: {
@@ -1235,10 +1235,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     about: `The runs, newest first, each with when its agent was last heard from: --open keeps the ones not over, --mine those begun with this token, which is one agent's: a run of the same person begun through another agent, or before a new sign-in, is listed without --mine, and the listing says so. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on.`,
   },
   run: {
-    usage: "run <id>",
+    usage: "run <id>  |  run --task <number|id>",
     synopsis: "One run in full: its reports, what it handed in, how it ended.",
-    about: "One run in full: its reports, what it handed in, what it waits for, how it ended.",
-    refusals: ["run.not_found: no run has that id"],
+    about:
+      "One run in full: its reports, what it handed in, what it waits for, how it ended. --task reads the latest run on a task, in place of an id; where no run ever began on it, the command says so and ends with 1.",
+    refusals: [
+      "run.not_found: no run has that id",
+      "task.not_found: no task has that number or id",
+    ],
   },
   comment: {
     usage:
