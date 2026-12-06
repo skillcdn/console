@@ -25,4 +25,11 @@ Documentation is part of the change, not a follow-up. A future session starts wi
 
 One topic, one file. Link to where something is documented instead of restating it. Keep docs lean: current facts and decisions, not history or essays. Git history is the changelog. Anything the team needs must live in the repo, not in chat or an agent's private memory; business reasoning, comparisons with other products and operations details belong in private notes, never here (rules 8 and 9).
 
-Keep the agreement short and true: when a rule turns out to be wrong or stale, fix it in the same change.
+## What an agent is handed stays short
+
+A file an agent is given without asking, `AGENTS.md` at the root and in a workspace, `CLAUDE.md` and the rules under `.claude/rules/`, holds what every session there needs and no more ([ADR-0212](../adr/0212-what-the-repository-hands-an-agent-is-short-and-a-workspaces-rules-are-an-agents-md-of-its-own.md)). `pnpm check` warns above 8 KiB and fails above 12 KiB or 200 lines (`scripts/check-agent-files.mjs`), fails too where the `AGENTS.md` of the folders from the root down to one pass 32 KiB together, and holds the index `docs/architecture.md` to the same.
+
+- Keep the agreement short and true: when a rule turns out to be wrong or stale, fix it in the same change.
+- When a file passes the warning, move a part to a page beside it and say in the file when that page is read: gotchas first, then the rules of one part of the work. Do not leave a summary behind; a rule has one home.
+- Link, never import. `CLAUDE.md` imports `AGENTS.md` and nothing else: an imported file costs every session what it would cost in the file itself.
+- A link says when to follow it ("before you edit in a workspace", "before you write code"), so that a page is read when its work begins and not otherwise.

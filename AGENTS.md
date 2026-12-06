@@ -2,7 +2,7 @@
 
 The working agreement for this repository, for AI agents and humans alike: Codex reads this file directly, Claude Code through `CLAUDE.md`.
 
-It holds what every session needs; the last section says what else to read, and when.
+It holds what every session needs, and `pnpm check` keeps it under 200 lines and 8 KiB (ADR-0212); the last section says what else to read, and when.
 
 ## Project
 
