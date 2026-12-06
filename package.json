@@ -39,7 +39,7 @@
     "snapshot:rest": "turbo run build --filter=@skillcdn/console && node scripts/check-rest-compat.mjs --write"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.1.0",
     "@skillcdn/cli": "^0.6.6",
