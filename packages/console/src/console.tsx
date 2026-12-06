@@ -1023,6 +1023,37 @@ export function TaskMissing(props: {
   );
 }
 
+/**
+ * In a project's place, where it was not loaded: that there is no such project, which the
+ * console answers alike for one the reader may not see, with the way to the projects; or that it
+ * could not be read, which says nothing of whether it is there, with the way to read it again.
+ */
+export function ProjectMissing(props: {
+  /** Whether the console said there is none; else a read of the project's failed. */
+  readonly gone: boolean;
+  readonly onAgain: () => void;
+}) {
+  const words = useWords();
+  return props.gone ? (
+    <EmptyState
+      title={words.common.noSuchProject.title}
+      body={words.common.noSuchProject.body}
+      action={<LinkButton href={PATHS.projects}>{words.nav.projects}</LinkButton>}
+    />
+  ) : (
+    <Callout
+      tone="danger"
+      action={
+        <Button size="sm" onClick={props.onAgain}>
+          {words.common.tryAgain}
+        </Button>
+      }
+    >
+      {words.common.couldNotReadProject}
+    </Callout>
+  );
+}
+
 function TaskPage(props: {
   readonly route: Extract<Route, { name: "task" }>;
   readonly project: RestProject;
@@ -4866,10 +4897,9 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         );
       } else if (data.projectError !== undefined) {
         page = (
-          <EmptyState
-            title={words.common.noSuchProject.title}
-            body={words.common.noSuchProject.body}
-            action={<LinkButton href={PATHS.projects}>{words.nav.projects}</LinkButton>}
+          <ProjectMissing
+            gone={data.projectFailure === undefined || saysGone(data.projectFailure)}
+            onAgain={data.reload}
           />
         );
       } else if (!data.projectLoaded || project === undefined) {

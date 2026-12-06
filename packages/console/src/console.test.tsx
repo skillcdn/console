@@ -20,6 +20,7 @@ import {
   languageToKeep,
   namesReviewers,
   onlyOnOwnPages,
+  ProjectMissing,
   ProjectPages,
   ReadPart,
   reviewersOf,
@@ -1177,6 +1178,32 @@ describe("a task opened by its address that is not shown", () => {
     expect(saysGone(new ApiError(0, "network", "No answer."))).toBe(false);
     expect(saysGone(new TypeError("Failed to fetch"))).toBe(false);
     expect(saysGone(undefined)).toBe(false);
+  });
+});
+
+describe("a project that was not loaded", () => {
+  const missing = (gone: boolean): string =>
+    renderToStaticMarkup(<ProjectMissing gone={gone} onAgain={() => undefined} />);
+
+  it("is said to be none only where the console said so, and not to have been read where a read failed", () => {
+    const none = missing(true);
+    expect(none).toContain("No such project");
+    expect(none).toContain('href="/"');
+    expect(none).not.toContain("could not be read");
+    // A read of the project's that failed, the console out of reach or one of its lists
+    // unanswered, says nothing of whether there is one: said as that, with the way to read again.
+    const unread = missing(false);
+    expect(unread).toContain('class="sc-callout sc-callout-danger" role="alert"');
+    expect(unread).toContain("The project could not be read.");
+    expect(unread).toContain(">Try again</button>");
+    expect(unread).not.toContain("No such project");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <ProjectMissing gone={false} onAgain={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("프로젝트를 불러오지 못했습니다.");
+    expect(korean).not.toContain("그런 프로젝트가 없습니다");
   });
 });
 

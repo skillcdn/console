@@ -222,6 +222,22 @@ describe("a read that failed, and what is not there", () => {
     await page.waitForSelector("text=No such task");
     expect(await mainOf(page)).not.toContain("could not be read");
 
+    // The project itself, one of whose reads failed: said as that, with the way to read it
+    // again, and never as a project that is not there.
+    back = await answering(page, readOf("/api/v1/projects/reads/runs"), FAILED);
+    await page.goto(`${console_.origin}/projects/reads/tasks/${task.number}`);
+    await page.waitForSelector("text=The project could not be read.");
+    expect(await mainOf(page)).not.toContain("No such project");
+    expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
+    await back();
+    await page.locator(".sc-main button:text-is('Try again')").click();
+    await page.waitForSelector(".sc-main >> text=Put away the notes");
+    expect(await mainOf(page)).not.toContain("could not be read");
+    // A project there is not: the console says so, and so does the page.
+    await page.goto(`${console_.origin}/projects/nowhere/tasks/1`);
+    await page.waitForSelector("text=No such project");
+    expect(await mainOf(page)).not.toContain("could not be read");
+
     // A page's versions: said under Versions, where the list left the page without a word.
     const doc = "/api/v1/projects/reads/docs/notes";
     await sent(page, "PUT", doc, { title: "Notes", body: "The first words." });

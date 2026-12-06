@@ -348,6 +348,11 @@ export interface ConsoleData {
   readonly projectLoaded: boolean;
   /** Why the project could not be loaded: not one the person may see, for instance. */
   readonly projectError: string | undefined;
+  /**
+   * The failure itself, for a page to tell a project that is not there, or not the person's to
+   * see, which the console answers as none (`saysGone`), from one that could not be read.
+   */
+  readonly projectFailure?: unknown;
   /** Whether the project's stream of events is connected. */
   readonly live: boolean;
   readonly tasks: readonly RestTask[];
@@ -485,6 +490,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   const [project, setProject] = useState<RestProject | undefined>(undefined);
   const [projectLoaded, setProjectLoaded] = useState(false);
   const [projectError, setProjectError] = useState<string | undefined>(undefined);
+  const [projectFailure, setProjectFailure] = useState<unknown>(undefined);
   const [live, setLive] = useState(false);
   const [tasks, setTasks] = useState<readonly RestTask[]>([]);
   const [decisions, setDecisions] = useState<readonly RestDecision[]>([]);
@@ -652,6 +658,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     setProject(undefined);
     setProjectLoaded(false);
     setProjectError(undefined);
+    setProjectFailure(undefined);
     setTasks([]);
     setDecisions([]);
     setGoals([]);
@@ -684,6 +691,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         setProjectLoaded(true);
       } catch (failure) {
         if (!signal.aborted) {
+          setProjectFailure(failure);
           setProjectError(wordsOf(failure, "The project could not be loaded."));
         }
         return;
@@ -1128,6 +1136,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     project,
     projectLoaded,
     projectError,
+    projectFailure,
     live,
     tasks,
     decisions,

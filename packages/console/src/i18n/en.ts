@@ -114,6 +114,8 @@ export const en = {
       title: "No such project",
       body: "It may not exist, or it is not yours to see. The projects you may work in are on the front page.",
     },
+    /** In a project's place, where a read of it failed: which says nothing of whether there is one. */
+    couldNotReadProject: "The project could not be read.",
     notWithToken: {
       title: "Done on the console's own pages",
       body: "This console holds a token, which acts as you on the board, configuring included. Agents are connected, and tokens made and removed, on the organization's console, signed in.",
