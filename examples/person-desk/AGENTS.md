@@ -8,7 +8,7 @@ I am Alice Kim (`alice@acme.example`), a member of Acme (https://console.acme.ex
 
 ## Where the work is
 
-- The console is my board, and `console work` is my plate. How the board is worked is the skill working-the-board, which `console whoami` names with its place: read it before the first task of the board; a job that is no task of a project needs none of it.
+- The console is my board, and `console work` is my plate. A task is worked by taking it, from what the take prints; the skill working-the-board, which `console whoami` names with its place, is for what a take does not make plain, and a job that is no task of a project needs none of it.
 - What is done in this desk is my own and is on no board unless I put it there: setting it up, a record or a page is no task. Work that should be done on the board is put there by whoever needs it.
 - This desk is bound to no project and stays so: a board command run here names one, `--project <key>`, and `console use` is for a checkout.
 - Work in a repository happens in its checkout, under `work/<name>`. A session begun in the desk was not handed that repository's agreement: read its `AGENTS.md` before the first change there, and run the board's commands for that work inside the checkout.

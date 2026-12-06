@@ -264,11 +264,13 @@ describe("the desk's template", () => {
     expect(instructions).toContain(
       "Nobody is at this terminal, so I do everything I can myself. What I cannot do, what needs someone's judgment, or what cannot be undone, I ask as a decision on the board (`console ask`), of whoever can do or decide it, and of my manager when I do not know who;",
     );
-    // The skill of the board is for the board's tasks: a job that is none needs none of it.
-    // Its place is asked of whoami, two lines, and not of the help read whole.
+    // A task is worked from what its take prints, and the skill of the board is read before
+    // none (ADR-0217): it is for what a take does not make plain, and a job that is no task
+    // needs none of it. Its place is asked of whoami, two lines, and not of the help read whole.
     expect(instructions).toContain(
-      "the skill working-the-board, which `console whoami` names with its place: I read it before the first task of the board, and a job that is no task of a project needs none of it.",
+      "- The console is my board. A task is worked by taking it, from what the take prints; the skill working-the-board, which `console whoami` names with its place, is for what a take does not make plain, and a job that is no task of a project needs none of it.",
     );
+    expect(instructions).not.toContain("before the first task of the board");
     expect(instructions).not.toContain("`console help` names");
     // The structure, and no kind of thing to keep (ADR-0122): the three places, each there once
     // it is used, what the desk keeps and shows said in this file, and the skill that shapes it.
@@ -483,11 +485,12 @@ describe("a person's desk", () => {
     expect(instructions).toContain(
       "acts as me on that console, through the `console` command I signed in, and no further",
     );
-    // The board, the plate, and where the rest is said: nothing of it is said again.
-    expect(instructions).toContain("The console is my board, and `console work` is my plate.");
+    // The board, the plate, and where the rest is said: nothing of it is said again. A task is
+    // worked from what its take prints, and the skill is read before none (ADR-0217).
     expect(instructions).toContain(
-      "the skill working-the-board, which `console whoami` names with its place: read it before the first task of the board; a job that is no task of a project needs none of it.",
+      "- The console is my board, and `console work` is my plate. A task is worked by taking it, from what the take prints; the skill working-the-board, which `console whoami` names with its place, is for what a take does not make plain, and a job that is no task of a project needs none of it.",
     );
+    expect(instructions).not.toContain("before the first task of the board");
     // Its place is asked of whoami, two lines, and not of the help read whole.
     expect(instructions).not.toContain("`console help` names");
     // What is done in the desk is the person's own, and on no board unless they put it there.
