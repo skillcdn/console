@@ -719,6 +719,15 @@ describe("what the board tells of a review (ADR-0215)", () => {
       expect((await plateOf(testDatabase.database, workspace?.id ?? "", account)).reviews).toBe(
         (plate.reviews ?? []).length,
       );
+      // A change that names nobody, as the task is read, keeps who was named, as the task's
+      // form sends its reviewer with every change; and writes nothing. Named anew, Bob is
+      // refused.
+      const events = (await feedOf(left.id)).length;
+      expect((await change(alice, left.id, { reviewerId: null })).status).toBe(200);
+      expect(await feedOf(left.id)).toHaveLength(events);
+      const refused = await change(alice, left.id, { reviewerId: bobId });
+      expect(refused.status).toBe(400);
+      expect(await errorOf(refused)).toBe("task.invalid_reviewer");
     } finally {
       await handle
         .update(people)

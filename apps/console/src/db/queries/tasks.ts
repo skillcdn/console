@@ -194,15 +194,20 @@ const lastRunEndedOf = sql<Date | null>`(select max(${runs.endedAt}) from ${runs
  */
 const workersOf = sql<unknown>`(select coalesce(json_agg(${personJson(people)} order by ${taskWorkers.addedAt}, ${people.login}), '[]'::json) from ${taskWorkers} join ${people} on ${people.id} = ${taskWorkers.personId} where ${taskWorkers.taskId} = ${tasks.id})`;
 
+/** The reviewer of the task being read as it is read (`judgeOfTask`): `null` where it names none who may judge it. */
+const reviewerAsRead = sql<
+  string | null
+>`case when ${mayWorkIn(tasks.projectId, tasks.reviewerId)} then ${tasks.reviewerId} end`;
+
 /**
  * Who judges the task being read (ADR-0215): the reviewer it names while that member may work
  * in its project, and its owner where it names none, or names one who may not, deactivated or
  * taken off a private project. A verdict asked of a member who can no longer read the task
  * would wait for nobody, on nobody's plate. The task keeps who was named, as it keeps its
  * workers: a member who may work there again judges it again. The board's tellings, the
- * plate, the briefing and a task as it is read (`reviewer`) all ask it so.
+ * plate, the briefing, a task as it is read (`reviewer`) and a change of it all ask it so.
  */
-export const judgeOfTask = sql<string>`coalesce(case when ${mayWorkIn(tasks.projectId, tasks.reviewerId)} then ${tasks.reviewerId} end, ${tasks.ownerId})`;
+export const judgeOfTask = sql<string>`coalesce(${reviewerAsRead}, ${tasks.ownerId})`;
 
 const taskColumns = {
   id: tasks.id,
@@ -604,6 +609,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
       state: tasks.state,
       priority: tasks.priority,
       reviewerId: tasks.reviewerId,
+      reviewerAsRead,
       parentId: tasks.parentId,
       categoryId: tasks.categoryId,
       goalId: tasks.goalId,
@@ -620,6 +626,13 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
   if (current === undefined) {
     throw new TaskError("task.not_found");
   }
+  // The reviewer the patch names, against the task as it is read: a member named who may judge
+  // it no more is read as none, so a patch that names none, as the task's form sends with every
+  // change, keeps them, and one that names them again is asked of as anyone new is.
+  const reviewerId =
+    patch.reviewerId === undefined || patch.reviewerId === current.reviewerAsRead
+      ? undefined
+      : patch.reviewerId;
   const currentWorkers = await workerIdsOf(tx, taskId);
   const nextWorkers = patch.workerIds === undefined ? currentWorkers : unique(patch.workerIds);
   await checkWorkers(
@@ -627,11 +640,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
     scope,
     nextWorkers.filter((id) => !currentWorkers.includes(id)),
   );
-  await checkReviewer(
-    tx,
-    scope,
-    patch.reviewerId === current.reviewerId ? undefined : patch.reviewerId,
-  );
+  await checkReviewer(tx, scope, reviewerId);
   await checkParent(tx, scope, taskId, patch.parentId);
   const categoryId = await categoryIdOf(tx, scope, patch.category);
   await checkGoal(tx, scope, patch.goalId);
@@ -642,7 +651,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
     body: patch.body ?? current.body,
     state: patch.state ?? current.state,
     priority: patch.priority ?? current.priority,
-    reviewerId: patch.reviewerId === undefined ? current.reviewerId : patch.reviewerId,
+    reviewerId: reviewerId === undefined ? current.reviewerId : reviewerId,
     parentId: patch.parentId === undefined ? current.parentId : patch.parentId,
     categoryId: categoryId === undefined ? current.categoryId : categoryId,
     goalId: patch.goalId === undefined ? current.goalId : patch.goalId,
