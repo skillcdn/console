@@ -1,6 +1,6 @@
 # ADR-0188: The claude driver tells the product's classifier what is the agent account's own
 
-- Status: Accepted
+- Status: Accepted; point 7, a secret typed into a page's field from the clipboard in a browser with a window, is superseded by [ADR-0207](0207-a-secret-goes-between-an-agent-accounts-store-and-a-page-through-a-relay-before-its-browser-and-is-in-nothing-the-agent-reads.md): the command stands before the browser's program as a relay, whose tools type a secret into a field and keep one a page shows, and the value is in nothing the agent reads
 - Date: 2026-12-04
 - Adds to [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), which has a driver start its product, and to [ADR-0089](0089-a-workspace-names-the-services-its-agents-work-with.md), whose record of an account's accounts elsewhere gets a second reader. It keeps what [ADR-0151](0151-an-agents-browser-is-a-chrome-with-no-window-unless-its-desk-names-the-products-own.md) says of the product's settings: no file of them is written.
 
