@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { keptBySourceOf, keptFileOf, MAX_KEPT_NAMES, runnerStateOf } from "./runner-files.js";
 
 // What the runner reads back of its own files under the desk's work/ (ADR-0166): anything may
@@ -101,10 +102,25 @@ describe("what the runner kept between its own restarts, as its file says it", (
       }),
     );
     expect(read?.product).toEqual({});
-    expect(
-      runnerStateOf(JSON.stringify({ delivered: 4, product: { started: "x".repeat(41) } }))
-        ?.product,
-    ).toEqual({});
+    // A version is read back as the runner writes one, a line as the console takes it: an
+    // agent over the protocol may say a long one, or one in letters past ASCII.
+    for (const started of ["x".repeat(MAX_RUNNER_LINE_LENGTH), "0.9.1 (édition nocturne)"]) {
+      expect(
+        runnerStateOf(JSON.stringify({ delivered: 4, product: { started } }))?.product,
+        started,
+      ).toEqual({ started });
+    }
+    for (const started of [
+      "x".repeat(MAX_RUNNER_LINE_LENGTH + 1),
+      " 2.1.330",
+      "",
+      `2.1.330${String.fromCodePoint(0x202e)}`,
+    ]) {
+      expect(
+        runnerStateOf(JSON.stringify({ delivered: 4, product: { started } }))?.product,
+        JSON.stringify(started),
+      ).toEqual({});
+    }
     for (const none of ["2.1.330", 7, null, ["2.1.330"]]) {
       expect(
         runnerStateOf(JSON.stringify({ delivered: 4, product: none })),

@@ -1,5 +1,7 @@
 import { parseVersion } from "../compat.js";
+import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
+import { hasForbiddenCodePoint } from "../text.js";
 
 // The runner's own files under the desk's `work/`, as `console runner` reads them back and
 // writes them (ADR-0085, ADR-0166): its state between its own restarts, and what each wake
@@ -92,14 +94,17 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // a version as the package spells one, or nothing, as a file of before has it.
     ...(typeof version === "string" && parseVersion(version) !== undefined ? { version } : {}),
     // The product as a runner kept it current (ADR-0206): the version it last started as, a
-    // line of printable ASCII as a product says one, when the agent was last told, and the
-    // version of the command that told it, each left out where it reads as none.
+    // line as the runner writes one and the console takes it, when the agent was last told, and
+    // the version of the command that told it, each left out where it reads as none.
     ...(typeof product === "object" && product !== null && !Array.isArray(product)
       ? {
           product: {
             ...("started" in product &&
             typeof product.started === "string" &&
-            /^[!-~][ -~]{0,39}$/.test(product.started)
+            product.started.length > 0 &&
+            product.started.length <= MAX_RUNNER_LINE_LENGTH &&
+            product.started === product.started.trim() &&
+            !hasForbiddenCodePoint(product.started)
               ? { started: product.started }
               : {}),
             ...("said" in product && momentOf(product.said) !== undefined
