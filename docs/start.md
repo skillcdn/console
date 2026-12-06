@@ -17,7 +17,7 @@ At the step they need, not at the first:
 
 ## Which skill
 
-Load the one the request names, and read it to its end before acting on it. A skill's description says which neighbour does a job that looks alike.
+Load the one the request names, and read it to its end before acting on it. A task of the board is the exception: it is worked from what `console take <number>` prints, and `working-the-board` is opened for what a take leaves unsaid. A skill's description says which neighbour does a job that looks alike.
 
 | The person says | Skill | What comes out |
 |---|---|---|

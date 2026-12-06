@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell that runs bash (on Windows, Git Bash), Docker with its compose plugin, running, git, Node.js 24 or newer with npm, network access to GitHub, its container registry and npm, a GitHub account, and a browser on this computer signed in to it.
 metadata:
   author: skillcdn
-  version: "1.2"
+  version: "1.3"
 skillcdn:
   translations:
     ko:
@@ -102,7 +102,7 @@ mkdir first-project && cd first-project && console use trial --url http://127.0.
 
 ### 7. One task, to its end
 
-Ask once what the first task should be: something small of their own, or the default, a one-page introduction of this console for a teammate. Then load the skill working-the-board, whose file `console whoami` names (`skills/working-the-board/SKILL.md` of the package), and work the task by it, from writing it on the board (`console task new ... --take`) to `console finish`. For a trial the run shows each thing a board is for, so see that it holds:
+Ask once what the first task should be: something small of their own, or the default, a one-page introduction of this console for a teammate. Then write it on the board and take it in one command (`console task new ... --take`), and work it from what the take prints to `console finish`; the skill working-the-board, whose file `console whoami` names (`skills/working-the-board/SKILL.md` of the package), is opened for what the take leaves unsaid. For a trial the run shows each thing a board is for, so see that it holds:
 
 - a report at a milestone (`console report`);
 - one decision the person answers on the board and the run waits for (`console ask` with two options): for the default task, whether the page is written for developers or for everyone;
