@@ -924,6 +924,36 @@ export async function listClosedTasksOf(
   return rows.map(toTask);
 }
 
+/**
+ * The tasks that are up for a member's verdict (ADR-0215): in review, and theirs to judge as
+ * the reviewer a task names or, where it names none, as its owner; within the projects
+ * `viewer` may see, the longest in review first, since that one has waited longest.
+ */
+export async function listReviewsFor(
+  database: Database,
+  workspaceId: string,
+  judge: { readonly id: string },
+  viewer: PersonRecord,
+  limit: number,
+): Promise<TaskRecord[]> {
+  const rows = await selectTasks(drizzleOf(database))
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(
+      and(
+        eq(tasks.workspaceId, workspaceId),
+        eq(tasks.state, "in_review"),
+        sql`coalesce(${tasks.reviewerId}, ${tasks.ownerId}) = ${judge.id}`,
+        isNull(tasks.archivedAt),
+        visibleTo(viewer),
+        projectInUse(),
+      ),
+    )
+    // A task is changed when it goes up for review, and seldom while it waits there.
+    .orderBy(tasks.updatedAt, tasks.number)
+    .limit(limit);
+  return rows.map(toTask);
+}
+
 /** The tasks that are part of one, oldest first. */
 export async function listSubtasks(
   database: Database,

@@ -139,7 +139,7 @@ describe("the briefings of an agent account (ADR-0085)", () => {
           `Planned for today: 1 (#${planned.number} "Cut the release" in ops).`,
           // The task that has no day: counted, and named by its plate.
           "Open with no day: 1.",
-          "Your whole plate, with the decisions: console work",
+          "Your whole plate: console work",
         ].join("\n"),
       },
     ]);
@@ -445,7 +445,7 @@ describe("a secret offered to an agent account, in the worker's pass (ADR-0169)"
 });
 
 describe("the accounts an agent account holds elsewhere, in its day's briefing (ADR-0211)", () => {
-  const PLATE = "Your whole plate, with the decisions: console work";
+  const PLATE = "Your whole plate: console work";
   /** The briefing a day begins with, at nine where the workspace is. */
   const briefingOn = async (day: string) => {
     const sent = (await at(`${day}T00:00:00.000Z`)).filter((signal) => signal.key === "day");

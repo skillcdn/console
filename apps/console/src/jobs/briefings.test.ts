@@ -104,6 +104,7 @@ describe("the words of a briefing", () => {
         task(430, "2026-11-12"),
       ],
       decisions: 2,
+      reviews: 3,
     });
     expect(text.split("\n")).toEqual([
       "Your day's briefing, Tuesday 2026-11-10.",
@@ -112,7 +113,9 @@ describe("the words of a briefing", () => {
       // Work with no day is counted: the plate names it.
       "Open with no day: 1.",
       "Decisions waiting for you: 2.",
-      "Your whole plate, with the decisions: console work",
+      // What is up for the account's verdict is counted too (ADR-0215): the plate names it.
+      "Up for your verdict: 3.",
+      "Your whole plate: console work",
     ]);
   });
 
@@ -125,13 +128,13 @@ describe("the words of a briefing", () => {
     expect(text.split("\n")).toEqual([
       "Your week's briefing, Monday 2026-11-09.",
       'Planned for the six days after today: 2 (#430 "Task 430" in ops; #431 "Task 431" in ops).',
-      "Your whole plate, with the decisions: console work",
+      "Your whole plate: console work",
     ]);
     // A day's briefing says nothing of the week, and a day with nothing says so in a line.
     expect(
       briefingOf("day", { today: "2026-11-09", tasks: [task(430, "2026-11-12")], decisions: 0 }),
     ).toBe(
-      "Your day's briefing, Monday 2026-11-09.\nNothing is planned, and nothing waits for you.\nYour whole plate, with the decisions: console work",
+      "Your day's briefing, Monday 2026-11-09.\nNothing is planned, and nothing waits for you.\nYour whole plate: console work",
     );
   });
 
@@ -172,6 +175,7 @@ describe("the words of a briefing", () => {
         ...full(500, undefined, 3000),
       ],
       decisions: 1_000_000,
+      reviews: 1_000_000,
       // As many accounts elsewhere as one may record, each named as long as a service may be,
       // by the account with the longest handle.
       elsewhere: {
@@ -179,7 +183,7 @@ describe("the words of a briefing", () => {
         services: Array.from({ length: 20 }, (_, index) => `${"s".repeat(38)}${10 + index}`),
       },
     });
-    expect(most.split("\n")).toHaveLength(8);
+    expect(most.split("\n")).toHaveLength(9);
     expect(most.length).toBeLessThanOrEqual(MAX_BRIEFING_LENGTH);
     // Five of today's by name, three of those carried over and three of the week's: eleven in all.
     expect(most.match(/#\d+ "/g)).toHaveLength(11);
@@ -212,7 +216,7 @@ describe("the words of a briefing", () => {
     expect(of("day", ["github", "google", "slack"]).split("\n")).toEqual([
       "Your day's briefing, Tuesday 2026-11-10.",
       'Planned for today: 1 (#412 "Task 412" in ops).',
-      "Your whole plate, with the decisions: console work",
+      "Your whole plate: console work",
       `Look today at what your accounts elsewhere were sent (github, google, slack): ${LOOK}`,
     ]);
     // The week's briefing stands in the day's place, and says it too.

@@ -13,13 +13,17 @@ import {
   restSignalsSchema,
   restTaskSchema,
   restVerdictSchema,
+  restWorkBriefSchema,
+  restWorkSchema,
   wakePartsOf,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { plateOf } from "./db/queries/board-wakes.js";
 import { CommentError } from "./db/queries/comments.js";
+import { findPerson } from "./db/queries/people.js";
 import { giveVerdict } from "./db/queries/verdicts.js";
 import { agentRunners, projects, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
@@ -656,5 +660,56 @@ describe("what the board tells of a review (ADR-0215)", () => {
     ]);
     await send(bob, "PUT", SETTINGS, { reset: true });
     await send(eli, "PUT", SETTINGS, { reset: true });
+  });
+});
+
+describe("what is up for a member's verdict, on their plate (ADR-0215)", () => {
+  const reviewsOf = async (cookie: string) =>
+    restWorkSchema.parse(await (await get(cookie, REST_ROUTES.work)).json()).reviews ?? [];
+  const titlesOf = async (cookie: string) =>
+    (await reviewsOf(cookie)).map((one) => `${one.project.key} ${one.task.title}`);
+
+  it("lists the tasks in review that the member judges, as their reviewer or as their owner, and no other", async () => {
+    const named = await task(alice, {
+      title: "Plate: judged by a reviewer",
+      body: "The whole of it.",
+      reviewerId: miraId,
+    });
+    const owned = await task(noor, { title: "Plate: judged by its owner" });
+    const waiting = await task(alice, { title: "Plate: not up yet", reviewerId: miraId });
+    await change(alice, named.id, { state: "in_review" });
+    await change(alice, owned.id, { state: "in_review" });
+    // Its reviewer is asked, and its owner, who does not judge it, is not.
+    expect(await titlesOf(mira)).toContain("ops Plate: judged by a reviewer");
+    expect(await titlesOf(alice)).not.toContain("ops Plate: judged by a reviewer");
+    // A task that names nobody is its owner's to judge.
+    expect(await titlesOf(noor)).toContain("ops Plate: judged by its owner");
+    expect(await titlesOf(mira)).not.toContain("ops Plate: judged by its owner");
+    // One that is not up for review is on no such list, whoever it names.
+    expect(await titlesOf(mira)).not.toContain("ops Plate: not up yet");
+    expect(waiting.reviewer?.id).toBe(miraId);
+    // The pages read the plate without the bodies, the command with them.
+    const whole = (await reviewsOf(mira)).find((one) => one.task.id === named.id);
+    expect(whole?.task.body).toBe("The whole of it.");
+    const brief = (
+      restWorkBriefSchema.parse(await (await get(mira, `${REST_ROUTES.work}?brief=true`)).json())
+        .reviews ?? []
+    ).find((one) => one.task.id === named.id);
+    expect(brief?.task.title).toBe("Plate: judged by a reviewer");
+    expect(brief?.task).not.toHaveProperty("body");
+    // A briefing counts what the plate lists.
+    const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
+    const account = await findPerson(testDatabase.database, workspace?.id ?? "", miraId);
+    if (account === undefined) {
+      throw new Error("the account is not there");
+    }
+    const before = (await plateOf(testDatabase.database, workspace?.id ?? "", account)).reviews;
+    expect(before).toBe((await reviewsOf(mira)).length);
+    // A verdict takes it off the plate.
+    expect((await verdict(mira, named.id, { verdict: "pass" })).status).toBe(200);
+    expect(await titlesOf(mira)).not.toContain("ops Plate: judged by a reviewer");
+    expect((await plateOf(testDatabase.database, workspace?.id ?? "", account)).reviews).toBe(
+      before - 1,
+    );
   });
 });

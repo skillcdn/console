@@ -39,7 +39,7 @@ export const REST_ROUTES = {
   connect: "/api/v1/connect",
   /** The categories tasks are sorted into (ADR-0019): the workspace's vocabulary, kept by an administrator. */
   categories: "/api/v1/categories",
-  /** What is on the asker's plate across the projects they may see: their open tasks, and the decisions waiting for them. */
+  /** What is on the asker's plate across the projects they may see: their open tasks, the tasks up for their verdict, and the decisions waiting for them. */
   work: "/api/v1/work",
   /** The decisions addressed to the asker (ADR-0042) across the projects they may see: the waiting first, then the record. */
   decisions: "/api/v1/decisions",

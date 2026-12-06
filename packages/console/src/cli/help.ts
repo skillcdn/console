@@ -479,9 +479,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   work: {
     usage: "work [--person <member>]",
     synopsis:
-      "What is on your plate across your projects: your open tasks, and the decisions waiting for you.",
+      "What is on your plate across your projects: your open tasks, what is up for your verdict, and the decisions waiting for you.",
     about:
-      "What is on your plate across the projects you may see: the open tasks you work on, the sooner due first, each with its project; and the decisions waiting for your answer (ADR-0042), each with who asked it and when, which is since when it waits. Needs no project. --person <member> shows another person's plate, for an administrator or for an owner of a project they are in: the open tasks they work on within the projects you may see, without the decisions.",
+      "What is on your plate across the projects you may see: the open tasks you work on, the sooner due first, each with its project; the tasks that are up for your verdict (ADR-0215), in review and yours to judge as their reviewer or, where they name none, as their owner, the longest in review first, where there are any; and the decisions waiting for your answer (ADR-0042), each with who asked it and when, which is since when it waits. Needs no project. --person <member> shows another person's plate, for an administrator or for an owner of a project they are in: the open tasks they work on within the projects you may see, without the decisions.",
   },
   notifications: {
     usage:

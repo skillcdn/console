@@ -2481,11 +2481,15 @@ const projectRef = z.object({
  * `GET /api/v1/work`: what is on the asker's plate across the projects they may see (ADR-0019):
  * the open tasks they work on, and the decisions that wait for their answer (ADR-0042), each
  * with its project; and, for the week on the plate, `closed`, the tasks they work on that are
- * done or dropped and not yet put away. Left out by a console older than it.
+ * done or dropped and not yet put away. Left out by a console older than it. `reviews` is the
+ * tasks that are up for the asker's verdict (ADR-0215): in review, and theirs to judge as the
+ * reviewer a task names or, where it names none, as its owner; the longest in review first.
+ * Left out by a console older than it too.
  */
 export const restWorkSchema = z.object({
   tasks: z.array(z.object({ project: projectRef, task: restTaskSchema })),
   closed: z.optional(z.array(z.object({ project: projectRef, task: restTaskSchema }))),
+  reviews: z.optional(z.array(z.object({ project: projectRef, task: restTaskSchema }))),
   decisions: z.array(z.object({ project: projectRef, decision: restDecisionSchema })),
 });
 export type RestWork = z.infer<typeof restWorkSchema>;
@@ -2552,6 +2556,7 @@ export type RestDecisionBrief = z.infer<typeof restDecisionBriefSchema>;
 export const restWorkBriefSchema = z.object({
   tasks: z.array(z.object({ project: projectRef, task: restTaskBriefSchema })),
   closed: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
+  reviews: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
   decisions: z.array(z.object({ project: projectRef, decision: restDecisionBriefSchema })),
 });
 export type RestWorkBrief = z.infer<typeof restWorkBriefSchema>;

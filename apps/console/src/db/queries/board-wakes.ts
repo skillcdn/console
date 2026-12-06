@@ -30,7 +30,7 @@ import type { EventRecord } from "./events.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 import { excerptOf } from "./runs.js";
-import { listTasksOf } from "./tasks.js";
+import { listReviewsFor, listTasksOf } from "./tasks.js";
 
 // Whom the board tells of what happens on it (ADR-0157, and ADR-0085, point 10, for the wakes):
 // what an event of the feed means to the members it concerns, a person and an agent account by
@@ -902,7 +902,7 @@ export async function noteBriefed(
 /** How many open tasks and waiting decisions a briefing reads at most: it names a few and counts the rest. */
 const BRIEFING_LIMIT = 200;
 
-/** What a briefing is made from: the open tasks the account is at work on, as it may see them, and how many decisions wait for it. */
+/** What a briefing is made from: the open tasks the account is at work on, as it may see them, how many decisions wait for it and how many tasks are up for its verdict (ADR-0215). */
 export async function plateOf(
   database: Database,
   workspaceId: string,
@@ -916,11 +916,13 @@ export async function plateOf(
     readonly dueOn: string | undefined;
   }[];
   readonly decisions: number;
+  readonly reviews: number;
 }> {
-  // Both leave out what is in an archived project (ADR-0193): a briefing names work to do.
-  const [open, waiting, keys] = await Promise.all([
+  // All leave out what is in an archived project (ADR-0193): a briefing names work to do.
+  const [open, waiting, reviews, keys] = await Promise.all([
     listTasksOf(database, workspaceId, account, account, BRIEFING_LIMIT),
     listWaitingDecisionsFor(database, workspaceId, account, BRIEFING_LIMIT),
+    listReviewsFor(database, workspaceId, account, account, BRIEFING_LIMIT),
     drizzleOf(database)
       .select({ id: projects.id, key: projects.key })
       .from(projects)
@@ -936,6 +938,7 @@ export async function plateOf(
       dueOn: task.dueOn,
     })),
     decisions: waiting.length,
+    reviews: reviews.length,
   };
 }
 

@@ -4267,6 +4267,18 @@ describe("the plan on the command line", () => {
               },
             },
           ],
+          reviews: [
+            {
+              project: { key: "ops", name: "Operations", color: null, symbol: null, icon: null },
+              task: {
+                ...TASK,
+                id: "0199c4d8-0000-7000-8000-000000000032",
+                number: 9,
+                state: "in_review",
+                title: "Ship the release",
+              },
+            },
+          ],
           decisions: [],
         },
       },
@@ -4280,6 +4292,16 @@ describe("the plan on the command line", () => {
     expect(plate.out()).toContain("tasks you work on:");
     expect(plate.out()).toContain("  web  #7  ready  high  Fix the parser");
     expect(plate.out()).toContain("decisions waiting for you: none");
+    // What is up for their verdict, between the two (ADR-0215), with the commands that give one.
+    expect(plate.out()).toContain(
+      "\n\nup for your verdict, given with console task pass or console task back:\n  ops  #9  in_review  high  Ship the release",
+    );
+    expect(plate.out().indexOf("up for your verdict")).toBeGreaterThan(
+      plate.out().indexOf("tasks you work on:"),
+    );
+    expect(plate.out().indexOf("up for your verdict")).toBeLessThan(
+      plate.out().indexOf("decisions waiting for you"),
+    );
     // What was closed is for the week on the plate's page: the words keep to the open tasks, the JSON carries it.
     expect(plate.out()).not.toContain("#6");
     const asJson = harness({ fetch, env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" } });

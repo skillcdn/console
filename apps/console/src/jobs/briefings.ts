@@ -74,13 +74,18 @@ export interface BriefedTask {
   readonly dueOn: string | undefined;
 }
 
-/** What a briefing is made from: the account's open tasks, and how many decisions wait for it. */
+/** What a briefing is made from: the account's open tasks, how many decisions wait for it, and how many tasks are up for its verdict. */
 export interface BriefingInput {
   readonly today: string;
   /** The open tasks the account is at work on. */
   readonly tasks: readonly BriefedTask[];
   /** The decisions addressed to it that nobody has answered. */
   readonly decisions: number;
+  /**
+   * The tasks that are up for its verdict (ADR-0215): in review, and its to judge as their
+   * reviewer or, where they name none, as their owner. Nothing where there is none.
+   */
+  readonly reviews?: number | undefined;
   /**
    * The accounts it holds elsewhere, as its record names them (ADR-0089): its handle, and the
    * services by their short names. Left out, or with no service, where it records none.
@@ -132,7 +137,8 @@ export function elsewhereLine(elsewhere: {
 /**
  * The words of a `day` briefing, and of a `week` briefing, which adds the week: the tasks
  * planned for today and those carried over, a few by name; how many are open with no day; how
- * many decisions wait; and the command that reads the whole plate. A line for what there is
+ * many decisions wait, and how many tasks are up for the account's verdict (ADR-0215), which
+ * no wake says twice; and the command that reads the whole plate. A line for what there is
  * and none for what there is not; a task's title on one line; nothing else of the board.
  * Where the account records accounts it holds elsewhere, a last line says to look at what
  * they were sent (ADR-0211): the day's briefing is where its day begins.
@@ -157,11 +163,12 @@ export function briefingOf(kind: "day" | "week", input: BriefingInput): string {
     // Work with no day is not the day's plan: counted, and read with the plate.
     ...(unplanned.length > 0 ? [`Open with no day: ${unplanned.length}.`] : []),
     ...(input.decisions > 0 ? [`Decisions waiting for you: ${input.decisions}.`] : []),
+    ...((input.reviews ?? 0) > 0 ? [`Up for your verdict: ${input.reviews}.`] : []),
   ];
   return [
     `Your ${kind === "week" ? "week's" : "day's"} briefing, ${weekdayOf(today)} ${today}.`,
     ...(lines.length > 0 ? lines : ["Nothing is planned, and nothing waits for you."]),
-    "Your whole plate, with the decisions: console work",
+    "Your whole plate: console work",
     ...(input.elsewhere !== undefined && input.elsewhere.services.length > 0
       ? [elsewhereLine(input.elsewhere)]
       : []),

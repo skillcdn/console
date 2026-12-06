@@ -390,6 +390,7 @@ describe("archiving a project (ADR-0193)", () => {
     const work = restWorkSchema.parse(await (await get(eli, REST_ROUTES.work)).json());
     expect(work.tasks).toEqual([]);
     expect(work.closed).toEqual([]);
+    expect(work.reviews).toEqual([]);
     expect(work.decisions).toEqual([]);
     const mine = restMyDecisionsSchema.parse(await (await get(eli, REST_ROUTES.decisions)).json());
     expect(mine.items).toEqual([]);
@@ -411,6 +412,7 @@ describe("archiving a project (ADR-0193)", () => {
     expect(await plateOf(testDatabase.database, workspaceId, account)).toEqual({
       tasks: [],
       decisions: 0,
+      reviews: 0,
     });
   });
 

@@ -253,6 +253,9 @@ describe("the moments of a decision", () => {
     expect(plate).toContain(
       `  web  ${waiting.id}  waiting  ${waiting.question}  (asked by ${AGENT} for alice, at 2026-11-06T17:00:00+09:00)`,
     );
+    // Nothing is said of a verdict where none is asked, or where the console answers none.
+    expect(plate).not.toContain("verdict");
+    expect(formatWork({ tasks: [], reviews: [], decisions: [] })).not.toContain("verdict");
   });
 
   it("prints the moment of an answer, and of what followed, in the workspace's zone as the others are", () => {

@@ -1037,7 +1037,7 @@ export interface ConsoleClient {
   updateCategory(key: string, patch: RestCategoryPatch): Promise<RestCategory>;
   /** Removes a category no task uses; for an administrator signed in. */
   removeCategory(key: string): Promise<void>;
-  /** What is on the asker's plate across the projects they may see: their open tasks, and the decisions waiting for them. */
+  /** What is on the asker's plate across the projects they may see: their open tasks, the tasks up for their verdict, and the decisions waiting for them. */
   work(signal?: AbortSignal): Promise<RestWork>;
   /** The plate as its page shows it: the same without the bodies of the tasks and the decisions, which weigh more than the rest of the plate together. */
   plate(signal?: AbortSignal): Promise<RestWorkBrief>;

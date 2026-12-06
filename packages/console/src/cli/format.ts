@@ -1070,7 +1070,11 @@ export function formatCategoryLine(category: RestCategory): string {
   return `${category.key}  ${category.name}  (${category.color})`;
 }
 
-/** What is on a person's plate: their open tasks by project, and the decisions waiting. */
+/**
+ * What is on a person's plate: their open tasks by project, the tasks that are up for their
+ * verdict where there are any (ADR-0215), and the decisions waiting. A console older than the
+ * reviews answers none, and nothing is said of them then.
+ */
 export function formatWork(work: RestWork): string {
   const lines: string[] = [];
   if (work.tasks.length === 0) {
@@ -1078,6 +1082,13 @@ export function formatWork(work: RestWork): string {
   } else {
     lines.push("tasks you work on:");
     for (const { project, task } of work.tasks) {
+      lines.push(`  ${project.key}  ${formatTaskLine(task)}`);
+    }
+  }
+  const reviews = work.reviews ?? [];
+  if (reviews.length > 0) {
+    lines.push("", "up for your verdict, given with console task pass or console task back:");
+    for (const { project, task } of reviews) {
       lines.push(`  ${project.key}  ${formatTaskLine(task)}`);
     }
   }

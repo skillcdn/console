@@ -284,6 +284,7 @@ import {
   getTask,
   listClosedTasksOf,
   listGlanceTasks,
+  listReviewsFor,
   listTasks,
   listTasksOf,
   restoreTask,
@@ -2229,10 +2230,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (person instanceof Response) {
       return person;
     }
-    const [projects, tasks, closed, decisions] = await Promise.all([
+    const [projects, tasks, closed, reviews, decisions] = await Promise.all([
       listProjectsFor(database, person.workspaceId, person),
       listTasksOf(database, person.workspaceId, person, person, LIST_LIMIT),
       listClosedTasksOf(database, person.workspaceId, person, person, LIST_LIMIT),
+      listReviewsFor(database, person.workspaceId, person, person, LIST_LIMIT),
       listWaitingDecisionsFor(database, person.workspaceId, person, LIST_LIMIT),
     ]);
     const projectOf = await projectsOfDecisions(person, projects, decisions);
@@ -2248,6 +2250,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     const body: RestWorkBrief = {
       tasks: tasks.flatMap(withProject),
       closed: closed.flatMap(withProject),
+      reviews: reviews.flatMap(withProject),
       decisions: decisions.flatMap((decision) => {
         const project = projectOf(decision.projectId);
         return project === undefined ? [] : [{ project, decision: decisionOf(decision) }];
