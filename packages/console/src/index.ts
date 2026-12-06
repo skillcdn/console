@@ -352,6 +352,7 @@ export {
   Time,
   Workers,
 } from "./components/ui.js";
+export { VerdictForm, type VerdictFormProps } from "./components/verdict.js";
 export { WorkList, type WorkListProps } from "./components/work.js";
 export {
   DEFAULT_PEOPLE_VISIBILITY,

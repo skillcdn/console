@@ -74,6 +74,8 @@ import {
   type RestTokenCreated,
   type RestTokenInput,
   type RestTokens,
+  type RestVerdict,
+  type RestVerdictInput,
   type RestVersion,
   type RestVersions,
   type RestWork,
@@ -137,6 +139,11 @@ export interface ConsoleActions {
   removeMember(personId: string): Promise<void>;
   createTask(input: RestTaskInput): Promise<RestTask>;
   updateTask(id: string, patch: RestTaskPatch): Promise<RestTask>;
+  /**
+   * Gives the verdict on a task that is up for review (ADR-0215): its words written as a comment
+   * and the task moved, in one act. The task of the board is the one answered, as it now stands.
+   */
+  giveVerdict(id: string, input: RestVerdictInput): Promise<RestVerdict>;
   /** One task by its id or its number, asked for by itself: a task put away is not among the board's. */
   fetchTask(ref: string, signal?: AbortSignal): Promise<RestTask>;
   /** What the person made of a task of the project the page is on (ADR-0157): told of everything on it, of nothing, or as their settings say. */
@@ -847,6 +854,13 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         const task = await scope().updateTask(id, patch);
         setTasks((current) => current.map((candidate) => (candidate.id === id ? task : candidate)));
         return task;
+      },
+      async giveVerdict(id, input) {
+        const given = await scope().giveVerdict(id, input);
+        setTasks((current) =>
+          current.map((candidate) => (candidate.id === id ? given.task : candidate)),
+        );
+        return given;
       },
       fetchTask: (ref, signal) => scope().task(ref, signal),
       taskFollow: (ref, signal) => scope().taskFollow(ref, signal),

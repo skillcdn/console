@@ -785,6 +785,16 @@ export const en = {
     archivedAt: "Put away",
     archive: "Put away",
     restore: "Bring back",
+    /** The verdict on a task that is up for review, given on its page in one act (ADR-0215, ADR-0219). */
+    verdict: {
+      title: "Verdict",
+      words: "Words with the verdict",
+      placeholder: "What is wanted, or a word on what was done.",
+      pass: "Pass",
+      back: "Send back",
+      /** Where a task is sent back with no words, said at the words before the console is asked. */
+      wordsWanted: "Say what is wanted before sending it back.",
+    },
     form: {
       title: "Title",
       titlePlaceholder: "What is to be done, in plain words that stand on their own.",
@@ -794,6 +804,8 @@ export const en = {
       priority: "Priority",
       workers: "Workers",
       addWorker: "Add a worker",
+      reviewer: "Reviewer",
+      chooseReviewer: "Choose a reviewer",
       partOf: "Part of",
       searchTasks: "Search by number or title",
       searchGoals: "Search by title",
@@ -1064,6 +1076,8 @@ export const en = {
     thisWeek: "Due this week",
     later: "Later",
     noDay: "No day set",
+    /** The tasks in review that the reader judges (ADR-0215), over the decisions. */
+    reviews: "Up for your verdict",
     decisions: "Decisions waiting for you",
     noDecisions: "No decision waits for your answer.",
     inProject: (project: string) => `in ${project}`,

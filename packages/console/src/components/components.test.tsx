@@ -135,7 +135,7 @@ import { Shell } from "./shell.js";
 import { SignIn } from "./sign-in.js";
 import { SkillKeeperLine, SkillList, SkillNoteList } from "./skills.js";
 import { afterRecorded, afterSent, afterSet, afterTold, takenBy } from "./taken.js";
-import { TaskForm } from "./task-form.js";
+import { refusesReviewer, TaskForm } from "./task-form.js";
 import { TaskList } from "./task-list.js";
 import { TaskView } from "./task-view.js";
 import { NewToken, TokenForm, TokenList } from "./tokens.js";
@@ -152,6 +152,7 @@ import {
   Time,
   Workers,
 } from "./ui.js";
+import { VerdictForm, verdictToGive } from "./verdict.js";
 import { WorkList } from "./work.js";
 import {
   deviceTimeZone,
@@ -8829,5 +8830,197 @@ describe("raising a decision about a task found by search (ADR-0037)", () => {
     const bare = renderToStaticMarkup(<DecisionForm onSubmit={() => undefined} />);
     expect(bare).not.toContain('role="combobox"');
     expect(bare).toContain("Raise the decision");
+  });
+});
+
+describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", () => {
+  const carol: RestPerson = {
+    ...bob,
+    id: "0199c4d8-0000-7000-8000-000000000003",
+    login: "carol",
+    name: "Carol",
+  };
+  const form = (props: Partial<Parameters<typeof TaskForm>[0]> = {}) =>
+    renderToStaticMarkup(<TaskForm people={[alice, bob]} onSubmit={() => undefined} {...props} />);
+  const view = (item: RestTask, onVerdict?: (() => Promise<unknown>) | undefined) =>
+    renderToStaticMarkup(
+      <TaskView
+        task={item}
+        people={[alice, bob]}
+        tasks={[]}
+        decisions={[]}
+        history={[]}
+        taskHref={href}
+        onChange={() => undefined}
+        onMove={() => undefined}
+        onRaiseDecision={() => undefined}
+        onAnswer={() => undefined}
+        onComment={() => undefined}
+        onVerdict={onVerdict}
+      />,
+    );
+
+  it("offers a reviewer in the form, one member or nobody, among those the page says may be named", () => {
+    // Nobody yet: the field is searched for, beside the workers' own.
+    const fresh = form({ reviewers: [alice, carol] });
+    expect(fresh).toContain('<span class="sc-field-label">Reviewer</span>');
+    expect(fresh).toMatch(/<input[^>]*aria-label="Reviewer"/);
+    expect(fresh).toContain('placeholder="Choose a reviewer"');
+    expect(fresh.match(/role="combobox"/g)).toHaveLength(2);
+    // The one a task names stands in the field's place, to be changed or cleared by a press.
+    const named = form({ reviewers: [alice, carol], task: task({ reviewer: carol }) });
+    expect(named).toMatch(/Reviewer<\/span><div class="sc-picker[^"]*">[\s\S]{0,400}?Carol/);
+    expect(named).toContain("sc-picker-chosen");
+    // One the task named who may no longer be named is shown as they are, not dropped.
+    const gone = form({ reviewers: [alice], task: task({ reviewer: carol }) });
+    expect(gone).toContain("Carol");
+    // Where the page names nobody who may be, a console of before, the form offers no reviewer.
+    const before = form({ task: task({ reviewer: carol }) });
+    expect(before).not.toContain("Reviewer");
+    expect(before.match(/role="combobox"/g)).toHaveLength(1);
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <TaskForm people={[alice]} reviewers={[alice]} onSubmit={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain('<span class="sc-field-label">검토자</span>');
+    expect(korean).toContain('placeholder="검토자 선택"');
+  });
+
+  it("says the console's refusal of a reviewer at the reviewer's field, and any other under the form", () => {
+    const refusal = en.errors["task.invalid_reviewer"];
+    expect(refusesReviewer(refusal, en)).toBe(true);
+    expect(refusesReviewer("The title is too long.", en)).toBe(false);
+    expect(refusesReviewer(undefined, en)).toBe(false);
+    const refused = form({ reviewers: [alice], error: refusal });
+    // Once, in the field, before the next field of the row; not with the buttons.
+    expect(refused.split(refusal).length - 1).toBe(1);
+    expect(refused).toMatch(
+      /Reviewer<\/span>[\s\S]*?<p class="sc-form-error" role="alert">A reviewer must be someone who can work in the project\.<\/p><\/div><label class="sc-field"><span class="sc-field-label">Starts on/,
+    );
+    // Anything else the console refused is said where it was, over the buttons.
+    const other = form({ reviewers: [alice], error: "The title is too long." });
+    expect(other).toMatch(
+      /<p class="sc-form-error" role="alert">The title is too long\.<\/p><div class="sc-form-actions">/,
+    );
+    // A form that offers no reviewer has no field to say it at.
+    expect(form({ error: refusal })).toMatch(
+      /<p class="sc-form-error" role="alert">A reviewer must[^<]*<\/p><div class="sc-form-actions">/,
+    );
+  });
+
+  it("sends a verdict with its words, and none where a task would go back without a word", () => {
+    expect(verdictToGive("pass", "")).toEqual({ verdict: "pass" });
+    expect(verdictToGive("pass", "  \n ")).toEqual({ verdict: "pass" });
+    expect(verdictToGive("pass", "Well done.")).toEqual({ verdict: "pass", words: "Well done." });
+    expect(verdictToGive("back", "The totals are off.")).toEqual({
+      verdict: "back",
+      words: "The totals are off.",
+    });
+    // A task sent back says what is wanted: refused on the page, before the console is asked.
+    expect(verdictToGive("back", "")).toBeUndefined();
+    expect(verdictToGive("back", " \n\t")).toBeUndefined();
+  });
+
+  it("gives the verdict on a task that is up for review, in one act, over the discussion", () => {
+    const given = async () => undefined;
+    const html = view(task({ state: "in_review" }), given);
+    expect(html).toContain('<section class="sc-task-section" aria-label="Verdict">');
+    expect(html).toMatch(
+      /<form class="sc-form" aria-label="Verdict"><div class="sc-field"><textarea[^>]*aria-label="Words with the verdict"/,
+    );
+    expect(html).toMatch(
+      /<div class="sc-form-actions"><button type="submit" class="sc-button sc-button-primary">Pass<\/button><button type="button" class="sc-button sc-button-secondary">Send back<\/button><\/div>/,
+    );
+    // Nothing is said to be wrong before anything was pressed.
+    expect(html).not.toContain("Say what is wanted");
+    expect(html).not.toContain('role="alert"');
+    expect(html.indexOf('aria-label="Verdict"')).toBeLessThan(
+      html.indexOf('aria-label="Discussion"'),
+    );
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <VerdictForm onVerdict={given} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain('aria-label="검토 결과"');
+    expect(korean).toContain(">통과</button>");
+    expect(korean).toContain(">돌려보내기</button>");
+    // While a change of the page's is under way, neither is pressed.
+    const busy = renderToStaticMarkup(<VerdictForm onVerdict={given} busy />);
+    expect(busy.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+  });
+
+  it("shows nothing of a verdict where the task is not up for review, or the page gives none", () => {
+    const given = async () => undefined;
+    for (const state of ["idea", "ready", "in_progress", "done", "dropped"] as const) {
+      expect(view(task({ state }), given)).not.toContain("Verdict");
+    }
+    // Whoever may not change the task's state is handed no way to: the page leaves it out.
+    const read = view(task({ state: "in_review" }));
+    expect(read).not.toContain("Verdict");
+    expect(read).not.toContain("Send back");
+  });
+
+  it("lists what is up for the member's verdict on their plate, between the tasks and the decisions", () => {
+    const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+    const docs = {
+      key: "docs",
+      name: "The docs",
+      color: "green" as const,
+      symbol: "D",
+      icon: null,
+    };
+    const mine = { project: web, task: task({ dueOn: TODAY, title: "Mine to do" }) };
+    const judged = {
+      project: docs,
+      task: task({
+        id: "0199c4d8-0000-7000-8000-000000000016",
+        number: 12,
+        title: "Check the figures",
+        state: "in_review",
+      }),
+    };
+    const plate = (work: Parameters<typeof WorkList>[0]["work"]) =>
+      renderToStaticMarkup(
+        <WorkList
+          work={work}
+          today={TODAY}
+          taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
+          decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
+          weekHref={(day) => `/work?week=${day}`}
+        />,
+      );
+    const html = plate({ tasks: [mine], reviews: [judged], decisions: [] });
+    expect(html).toContain(
+      '<section class="sc-task-section" aria-label="Up for your verdict"><h2 class="sc-section-title">Up for your verdict <span class="sc-column-count">1</span></h2>',
+    );
+    // Each leads to its task, in its own project, where the verdict is given.
+    expect(html).toMatch(
+      /aria-label="Up for your verdict">[\s\S]*?<a class="sc-task-row-title" href="\/projects\/docs\/tasks\/12">[\s\S]*?Check the figures/,
+    );
+    expect(html).toMatch(/aria-label="Up for your verdict">[\s\S]*?The docs/);
+    const at = (label: string) => html.indexOf(`aria-label="${label}"`);
+    expect(at("Due this week")).toBeLessThan(at("Up for your verdict"));
+    expect(at("Up for your verdict")).toBeLessThan(at("Decisions waiting for you"));
+    // What waits for a verdict is no day of the week's: the week is the member's own work.
+    expect(html.split("Check the figures").length - 1).toBe(1);
+    // Nothing is said of it where there is none, and where a plate carries none: another
+    // member's, or a console of before.
+    expect(plate({ tasks: [mine], reviews: [], decisions: [] })).not.toContain("verdict");
+    expect(plate({ tasks: [mine], decisions: [] })).not.toContain("verdict");
+    expect(plate({ tasks: [mine] })).not.toContain("verdict");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <WorkList
+          work={{ tasks: [], reviews: [judged], decisions: [] }}
+          today={TODAY}
+          taskHref={() => "#"}
+          decisionHref={() => "#"}
+          weekHref={() => "#"}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain('aria-label="내 검토를 기다리는 작업"');
   });
 });

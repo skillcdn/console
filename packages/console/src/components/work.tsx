@@ -9,8 +9,9 @@ import { PersonChip, Time } from "./ui.js";
 // What is on a person's plate (ADR-0019), across the projects they may see: the week at the
 // top, with the open tasks they work on on its days, and what of theirs was done or
 // dropped on them, as a project's calendar shows it; below, the open tasks by when they are
-// due, and the decisions that wait for a person. Takes its data as props and nothing from the
-// network; the week shown is the address's (ADR-0010).
+// due, the tasks that are up for the person's verdict (ADR-0215), and the decisions that wait
+// for a person. Takes its data as props and nothing from the network; the week shown is the
+// address's (ADR-0010).
 
 export interface WorkListProps {
   /** The tasks on the plate; and the decisions waiting on the person's own plate, left out on another's. */
@@ -18,6 +19,12 @@ export interface WorkListProps {
     readonly tasks: RestWorkBrief["tasks"];
     /** The person's tasks done or dropped and not yet put away: on the week, not in the lists. */
     readonly closed?: RestWorkBrief["closed"] | undefined;
+    /**
+     * The tasks in review that the person judges, the longest there first, each leading to its
+     * task, where the verdict is given: on the person's own plate, left out on another's and by
+     * a console of before. Nothing is shown of them where there is none.
+     */
+    readonly reviews?: RestWorkBrief["reviews"] | undefined;
     readonly decisions?: RestWorkBrief["decisions"] | undefined;
   };
   /** The day to count from; the browser's today when left out. */
@@ -41,7 +48,10 @@ export function WorkList(props: WorkListProps) {
   const weekEnd = weekOf(now, firstDayOfWeek(deviceLanguage(tag), props.weekStart)).at(-1) ?? now;
   const { tasks, decisions } = props.work;
   const closed = props.work.closed ?? [];
-  const projectOf = new Map([...tasks, ...closed].map((item) => [item.task.id, item.project]));
+  const reviews = props.work.reviews ?? [];
+  const projectOf = new Map(
+    [...tasks, ...closed, ...reviews].map((item) => [item.task.id, item.project]),
+  );
   const hrefOf = (task: RestTaskBrief) => props.taskHref(projectOf.get(task.id)?.key ?? "", task);
   const markOf = (task: RestTaskBrief) => {
     const project = projectOf.get(task.id);
@@ -93,6 +103,19 @@ export function WorkList(props: WorkListProps) {
               />
             </section>
           ))}
+        {reviews.length > 0 && (
+          <section className="sc-task-section" aria-label={work.reviews}>
+            <h2 className="sc-section-title">
+              {work.reviews} <span className="sc-column-count">{reviews.length}</span>
+            </h2>
+            <TaskList
+              tasks={reviews.map((item) => item.task)}
+              taskHref={hrefOf}
+              projectOf={nameOf}
+              today={now}
+            />
+          </section>
+        )}
         {decisions !== undefined && (
           <section className="sc-task-section" aria-label={work.decisions}>
             <h2 className="sc-section-title">

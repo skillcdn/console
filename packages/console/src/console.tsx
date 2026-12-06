@@ -26,12 +26,14 @@ import {
   type RestDecisionPatch,
   type RestEvent,
   type RestMe,
+  type RestMember,
   type RestMyDecisions,
   type RestNotification,
   type RestNotificationSettings,
   type RestNotifications,
   type RestPackNote,
   type RestPackNotes,
+  type RestPerson,
   type RestPluginDetail,
   type RestProject,
   type RestProjectInput,
@@ -114,7 +116,7 @@ import {
   type SkillListProps,
   SkillNoteList,
 } from "./components/skills.js";
-import { TaskForm } from "./components/task-form.js";
+import { refusesReviewer, TaskForm } from "./components/task-form.js";
 import { TaskList } from "./components/task-list.js";
 import { TaskView, type TaskViewProps } from "./components/task-view.js";
 import { NewToken, TokenForm, TokenList, type TokenListProps } from "./components/tokens.js";
@@ -1216,6 +1218,7 @@ function TaskPage(props: {
       <components.TaskView
         task={task}
         people={data.people.filter(inWorkspace)}
+        reviewers={namesReviewers([task]) ? reviewersOf(data.members, data.people) : undefined}
         tasks={data.tasks}
         parent={parent}
         findTasks={data.actions.findTasks}
@@ -1291,6 +1294,24 @@ function TaskPage(props: {
           void act(async () => {
             setFetched(await data.actions.restoreTask(target.id));
           })
+        }
+        // The verdict is given by whoever may change the task's state (ADR-0215), which the
+        // console says is anyone who sees the project while it is in use: nobody in an archived
+        // one (ADR-0193), and nobody at a console of before, which has no verdict to take. The
+        // task as it now stands is the board's; the discussion is read again for the words.
+        onVerdict={
+          isArchived(project) || !namesReviewers([task])
+            ? undefined
+            : async (input) => {
+                await data.actions.giveVerdict(task.id, input);
+                await taskComments(task.id).then(
+                  (items) => {
+                    setComments(items);
+                    settle("comments", undefined);
+                  },
+                  () => settle("comments", task.id),
+                );
+              }
         }
         // Answered with whether the console took it: the form keeps what was written where not.
         onComment={(draft) =>
@@ -1435,10 +1456,17 @@ function ProjectPage(props: {
         <div className="sc-page-head">
           <h1 className="sc-page-title">{words.task.newTitle}</h1>
         </div>
-        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {error !== undefined && !refusesReviewer(error, words) && (
+          <Callout tone="danger">{error}</Callout>
+        )}
         <section className="sc-panel sc-panel-form" aria-label={words.task.newAria}>
           <TaskForm
             people={data.people.filter(inWorkspace)}
+            reviewers={
+              namesReviewers(data.tasks) ? reviewersOf(data.members, data.people) : undefined
+            }
+            // What the console refused of the reviewer is said at its field, by the form.
+            error={refusesReviewer(error, words) ? error : undefined}
             findTasks={data.actions.findTasks}
             categories={data.categories}
             findGoals={data.actions.findGoals}
@@ -3101,6 +3129,37 @@ function WorkspaceSettingsPage(props: {
 const inWorkspace = (person: { readonly status: "active" | "deactivated" }): boolean =>
   person.status === "active";
 
+/**
+ * Who may be named to judge a task of the project the page is on (ADR-0215), as the console
+ * holds a reviewer to it: whoever may work in the project, which is its members who are in and
+ * the administrators. What the form offers is what the console takes; one it refuses all the
+ * same, a member taken out meanwhile, is said at the field.
+ */
+export function reviewersOf(
+  members: readonly RestMember[],
+  people: readonly RestPerson[],
+): readonly RestPerson[] {
+  const listed = members.map((member) => member.person).filter(inWorkspace);
+  const among = new Set(listed.map((person) => person.id));
+  return [
+    ...listed,
+    ...people.filter(
+      (person) => person.role === "admin" && inWorkspace(person) && !among.has(person.id),
+    ),
+  ];
+}
+
+/**
+ * Whether the console names who judges a task (ADR-0215): it answers a task with `reviewer`,
+ * `null` where the task names nobody, and a console of before leaves the field out. Such a one
+ * takes no reviewer and has no verdict to give, so a page offers neither there, where the one
+ * would be dropped without a word and the other would fail at every press. Where there is no
+ * task to read it from, a board with none yet, the console is taken to be this page's own.
+ */
+export function namesReviewers(tasks: readonly Pick<RestTask, "reviewer">[]): boolean {
+  return tasks.every((task) => task.reviewer !== undefined);
+}
+
 const uploadOf = (file: File): FileUpload => ({
   name: file.name,
   bytes: file,
@@ -3206,6 +3265,8 @@ function PersonAgentsPage(props: {
 interface Plate {
   readonly tasks: RestWorkBrief["tasks"];
   readonly closed?: RestWorkBrief["closed"] | undefined;
+  /** What is up for the member's verdict (ADR-0215): on their own plate, where the console answers it. */
+  readonly reviews?: RestWorkBrief["reviews"] | undefined;
   readonly decisions?: RestWorkBrief["decisions"] | undefined;
 }
 
@@ -3336,6 +3397,7 @@ function PlatePage(props: {
         )
       ) : plate.tasks.length === 0 &&
         (plate.closed?.length ?? 0) === 0 &&
+        (plate.reviews?.length ?? 0) === 0 &&
         (plate.decisions?.length ?? 0) === 0 ? (
         <EmptyState title={props.empty.title} body={props.empty.body} />
       ) : (

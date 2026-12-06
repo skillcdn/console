@@ -12,6 +12,7 @@ import type {
   RestRun,
   RestTask,
   RestTaskInput,
+  RestVerdictInput,
   TaskState,
 } from "../api.js";
 import { formatDay } from "../dates.js";
@@ -35,18 +36,23 @@ import {
   StateBadge,
   Time,
 } from "./ui.js";
+import { VerdictForm } from "./verdict.js";
 
 // One task: what it is, who it is on, what it links to, the discussion on it, which is what was
 // said about it with the agents at work on it and the decisions about it in the order they
 // came (ADR-0024), the tasks that are part of it, everything that happened to it, and the ways
 // to change it. Takes its data as props and nothing from the network; which of its forms is
-// open is told by the page, since each form has an address of its own (ADR-0010). The facts
+// open is told by the page, since each form has an address of its own (ADR-0010). A task that
+// is up for review has its verdict over the discussion, where the page says the reader may give
+// it (ADR-0219): the page, by what the console's policy says, never this view. The facts
 // beside the text say only what is set: a plan, a category or a goal the task has none of is
 // not a row.
 
 export interface TaskViewProps {
   readonly task: RestTask;
   readonly people: readonly RestPerson[];
+  /** Who may be named to judge the task, for the form (ADR-0215); left out, the form offers no reviewer. */
+  readonly reviewers?: readonly RestPerson[] | undefined;
   /** The current tasks of the board, for the breakdown and for naming what this one is part of. */
   readonly tasks: readonly RestTask[];
   /** The task this one is part of, when the page has it: one put away is not among `tasks`. Left out, it is looked for among them. */
@@ -106,6 +112,13 @@ export interface TaskViewProps {
    */
   readonly onComment?: ((draft: CommentDraft) => unknown) | undefined;
   /**
+   * Called with the verdict on the task (ADR-0215), where it is up for review: it answers once
+   * the console took it and fails with what the console refused, which is said at the verdict
+   * with its words kept. Left out, no verdict is given here: the reader may not change the
+   * task's state, or the console has no verdict to take.
+   */
+  readonly onVerdict?: ((input: RestVerdictInput) => Promise<unknown>) | undefined;
+  /**
    * What the reader is told of this task (ADR-0157), and the way to change it: everything, as
    * their settings say, or nothing. Left out, it is not offered: a console that keeps none.
    */
@@ -139,6 +152,7 @@ export function TaskView(props: TaskViewProps) {
         </h1>
         <TaskForm
           people={props.people}
+          reviewers={props.reviewers}
           task={task}
           parent={parent}
           findTasks={props.findTasks}
@@ -237,6 +251,13 @@ export function TaskView(props: TaskViewProps) {
                   </li>
                 ))}
               </ul>
+            </section>
+          )}
+          {task.state === "in_review" && props.onVerdict !== undefined && (
+            <section className="sc-task-section" aria-label={words.task.verdict.title}>
+              <h2 className="sc-section-title">{words.task.verdict.title}</h2>
+              {/* Keyed by the task, so that words written on one are never offered on the next. */}
+              <VerdictForm key={task.id} onVerdict={props.onVerdict} busy={props.busy} />
             </section>
           )}
           {props.form === "ask" && (

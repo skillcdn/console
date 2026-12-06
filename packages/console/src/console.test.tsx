@@ -18,9 +18,11 @@ import {
   customPageLabel,
   DEFAULT_COMPONENTS,
   languageToKeep,
+  namesReviewers,
   onlyOnOwnPages,
   ProjectPages,
   ReadPart,
+  reviewersOf,
   TaskMissing,
   TaskPartsUnread,
 } from "./console.js";
@@ -1152,5 +1154,57 @@ describe("the archived projects on the workspace's settings (ADR-0193)", () => {
     expect(unread).toContain("Archived projects");
     expect(unread).toContain('role="alert"');
     expect(unread).toContain(failed);
+  });
+});
+
+describe("who may be named to judge a task, as the page offers it (ADR-0215, ADR-0219)", () => {
+  const person = (login: string, overrides: Partial<RestPerson> = {}): RestPerson => ({
+    id: `0199c4d8-0000-7000-8000-0000000000${String(login.length).padStart(2, "0")}${login.charCodeAt(0)}`,
+    login,
+    name: null,
+    avatar: null,
+    role: "member",
+    status: "active",
+    source: "listed",
+    deactivatedAt: null,
+    ...overrides,
+  });
+  const member = (one: RestPerson) => ({
+    person: one,
+    role: "member" as const,
+    addedAt: "2026-10-09T10:00:00.000Z",
+  });
+
+  it("is whoever may work in the project: its members who are in, and the administrators", () => {
+    const alice = person("alice", { role: "admin" });
+    const bob = person("bob");
+    const carol = person("carol");
+    const dana = person("dana", { status: "deactivated" });
+    const erin = person("erin", { role: "admin", status: "deactivated" });
+    const frank = person("frank");
+    const everyone = [alice, bob, carol, dana, erin, frank];
+    // A private project lists bob and dana: bob, and the administrator who is listed in none.
+    expect(reviewersOf([member(bob), member(dana)], everyone).map((one) => one.login)).toEqual([
+      "bob",
+      "alice",
+    ]);
+    // An administrator who is a member too is named once, where the members stand.
+    expect(reviewersOf([member(alice), member(carol)], everyone).map((one) => one.login)).toEqual([
+      "alice",
+      "carol",
+    ]);
+    // A project nobody is listed in still has its administrators; a workspace read as nobody, none.
+    expect(reviewersOf([], everyone).map((one) => one.login)).toEqual(["alice"]);
+    expect(reviewersOf([], [])).toEqual([]);
+  });
+
+  it("is offered where the console names who judges a task, and not at a console of before", () => {
+    // `null` is a task that names nobody; a field left out is a console that names none at all.
+    expect(namesReviewers([{ reviewer: null }])).toBe(true);
+    expect(namesReviewers([{ reviewer: person("bob") }, { reviewer: null }])).toBe(true);
+    expect(namesReviewers([{}])).toBe(false);
+    expect(namesReviewers([{ reviewer: undefined }, { reviewer: undefined }])).toBe(false);
+    // A board with no task yet says nothing either way: taken to be this page's own console.
+    expect(namesReviewers([])).toBe(true);
   });
 });

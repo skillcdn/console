@@ -549,3 +549,156 @@ describe("where an agent account listens (ADR-0209)", () => {
     await member.context().close();
   });
 });
+
+describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)", () => {
+  /** A refusal of the console's own, by its code and its status. */
+  const refused = (status: number, code: string) => ({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify({ error: { code, message: "Refused." } }),
+  });
+  type Made = { readonly id: string; readonly number: number };
+
+  it("gives a pass and a return in one act each, from the plate, and keeps the words the console refused", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "judge", name: "Judged" });
+    const figures = (await sent(page, "POST", "/api/v1/projects/judge/tasks", {
+      title: "Check the figures",
+      state: "in_review",
+    })) as Made;
+    const stock = (await sent(page, "POST", "/api/v1/projects/judge/tasks", {
+      title: "Count the stock",
+      state: "in_review",
+    })) as Made;
+    const verdictOf = (task: Made) => (method: string, url: URL) =>
+      method === "POST" && url.pathname === `/api/v1/projects/judge/tasks/${task.id}/verdict`;
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith("/verdict")) {
+        asked.push(request.postData() ?? "");
+      }
+    });
+
+    // The plate lists what is up for the reader's verdict, between the tasks and the decisions,
+    // each leading to its task.
+    await page.goto(`${console_.origin}/work`);
+    const waiting = page.locator('section[aria-label="Up for your verdict"]');
+    await waiting.waitFor();
+    expect(await waiting.locator(".sc-task-row").count()).toBe(2);
+    await waiting.locator("a.sc-task-row-title >> text=Check the figures").click();
+    await page.waitForURL((url) => url.pathname === `/projects/judge/tasks/${figures.number}`);
+
+    // A return without words is refused on the page: said at the words, and the console not asked.
+    const verdict = page.locator('form[aria-label="Verdict"]');
+    await verdict.waitFor();
+    await verdict.locator("button:text-is('Send back')").click();
+    await verdict.locator("text=Say what is wanted before sending it back.").waitFor();
+    expect(asked).toEqual([]);
+    await verdict.locator("textarea").fill("The totals are off by a row.");
+    expect(await verdict.locator("text=Say what is wanted").count()).toBe(0);
+
+    // What the console refuses is said in the verdict's place, and the words stay to be sent again.
+    const back = await answering(page, verdictOf(figures), refused(409, "task.not_in_review"));
+    await verdict.locator("button:text-is('Send back')").click();
+    await verdict.locator('[role="alert"] >> text=The task is not up for review.').waitFor();
+    expect(await verdict.locator("textarea").inputValue()).toBe("The totals are off by a row.");
+    expect(asked).toHaveLength(1);
+    await back();
+
+    // Sent back: the task stands ready, its verdict is gone from the page, and the words are a
+    // comment in its discussion, by the one request.
+    await verdict.locator("button:text-is('Send back')").click();
+    await page.waitForSelector(".sc-comment >> text=The totals are off by a row.");
+    await expect.poll(() => page.locator('form[aria-label="Verdict"]').count()).toBe(0);
+    expect(await page.locator('select[aria-label="State"]').inputValue()).toBe("ready");
+    expect(asked).toHaveLength(2);
+    expect(JSON.parse(asked[1] ?? "{}")).toEqual({
+      verdict: "back",
+      words: "The totals are off by a row.",
+    });
+
+    // A pass needs no words: one press, and the task is done.
+    await page.goto(`${console_.origin}/projects/judge/tasks/${stock.number}`);
+    await verdict.waitFor();
+    await verdict.locator("button:text-is('Pass')").click();
+    await expect.poll(() => page.locator('form[aria-label="Verdict"]').count()).toBe(0);
+    expect(await page.locator('select[aria-label="State"]').inputValue()).toBe("done");
+    expect(JSON.parse(asked[2] ?? "{}")).toEqual({ verdict: "pass" });
+
+    // Nothing waits any more, and the plate says nothing of verdicts: once it is read, whether
+    // it lists anything else or nothing at all.
+    await page.goto(`${console_.origin}/work`);
+    await page
+      .locator(".sc-main .sc-work")
+      .or(page.getByText("Nothing is on your plate"))
+      .first()
+      .waitFor();
+    expect(await page.locator('section[aria-label="Up for your verdict"]').count()).toBe(0);
+
+    // A task that is not up for review has no verdict on its page.
+    await page.goto(`${console_.origin}/projects/judge/tasks/${figures.number}`);
+    await page.waitForSelector('form[aria-label="Write a comment"]');
+    expect(await page.locator('form[aria-label="Verdict"]').count()).toBe(0);
+    await page.context().close();
+  });
+
+  it("names a reviewer in the task's form, and says the console's refusal of one at the field with the form kept", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "named", name: "Named" });
+    const task = (await sent(page, "POST", "/api/v1/projects/named/tasks", {
+      title: "Close the month",
+    })) as Made;
+
+    await page.goto(`${console_.origin}/projects/named/tasks/${task.number}?edit`);
+    const form = page.locator(".sc-task-editing form.sc-form");
+    await form.waitFor();
+    const field = form.locator(".sc-field", {
+      has: page.locator(".sc-field-label:text-is('Reviewer')"),
+    });
+    await form.locator("input.sc-input").first().fill("Close the month of May");
+    await field.locator('input[aria-label="Reviewer"]').fill(BROWSER_ADMIN);
+    await page.locator('[role="option"]').first().click();
+    await field.locator(".sc-picker-chosen").waitFor();
+
+    // Refused: the console's words stand in the reviewer's field, once, and nothing typed is lost.
+    const back = await answering(
+      page,
+      (method, url) =>
+        method === "PATCH" && url.pathname === `/api/v1/projects/named/tasks/${task.id}`,
+      refused(400, "task.invalid_reviewer"),
+    );
+    await form.locator('button[type="submit"]').click();
+    const said = "A reviewer must be someone who can work in the project.";
+    await field.locator(`[role="alert"] >> text=${said}`).waitFor();
+    expect(await form.locator(`text=${said}`).count()).toBe(1);
+    expect(await form.locator("input.sc-input").first().inputValue()).toBe(
+      "Close the month of May",
+    );
+    expect(await field.locator(".sc-picker-chosen").count()).toBe(1);
+    await back();
+
+    // Taken: the task's page names the reviewer, under its new title.
+    await form.locator('button[type="submit"]').click();
+    await page.waitForSelector(".sc-task-title >> text=Close the month of May");
+    await page.waitForSelector(".sc-facts dt:text-is('Reviewer')");
+    const read = (await sent(page, "GET", `/api/v1/projects/named/tasks/${task.number}`)) as {
+      readonly reviewer: { readonly id: string } | null;
+    };
+    const me = (await sent(page, "GET", "/api/v1/me")) as {
+      readonly person: { readonly id: string };
+    };
+    expect(read.reviewer?.id).toBe(me.person.id);
+
+    // A new task is written with one too.
+    await page.goto(`${console_.origin}/projects/named/tasks/new`);
+    const fresh = page.locator('section[aria-label="Write a task"] form.sc-form');
+    await fresh.waitFor();
+    await fresh.locator("input.sc-input").first().fill("Count the till");
+    await fresh.locator('input[aria-label="Reviewer"]').fill(BROWSER_ADMIN);
+    await page.locator('[role="option"]').first().click();
+    await fresh.locator('button[type="submit"]').click();
+    await page.waitForSelector(".sc-task-title >> text=Count the till");
+    await page.waitForSelector(".sc-facts dt:text-is('Reviewer')");
+    await page.context().close();
+  });
+});

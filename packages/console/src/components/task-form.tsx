@@ -31,6 +31,8 @@ import {
 // The plan is two days (ADR-0019); what happened to the task is the board's to keep, not a
 // field here. The workers are any number of the people (ADR-0037); the task this one is part of
 // and the goal it works towards are found by searching, a page at a time, never offered whole.
+// Who judges it once it is up for review is one member or nobody (ADR-0215, ADR-0219), chosen
+// among those the page says may work in the project, which is whom the console holds it to.
 
 /** What words find among the tasks of the project, a page at a time. */
 export type TaskSearch = PickerSearch<RestTask>;
@@ -39,6 +41,11 @@ export type GoalSearch = PickerSearch<RestGoal>;
 
 export interface TaskFormProps {
   readonly people: readonly RestPerson[];
+  /**
+   * Who may be named to judge the task (ADR-0215): the members who may work in the project.
+   * Left out, no reviewer is offered and none is sent, for a console that names none on a task.
+   */
+  readonly reviewers?: readonly RestPerson[] | undefined;
   /** The task to change; left out, the form writes a new one. */
   readonly task?: RestTask | undefined;
   /** The task this one is part of, as it stands, for the form to show it; the search finds another. */
@@ -81,6 +88,17 @@ export function goalLabel(goal: RestGoal): ReactNode {
   );
 }
 
+/**
+ * Whether what went wrong is the console's refusal of the reviewer named (`task.invalid_reviewer`):
+ * said at the reviewer's field, where it is put right, and not with the rest under the form.
+ */
+export function refusesReviewer(
+  error: string | undefined,
+  words: { readonly errors: { readonly "task.invalid_reviewer": string } },
+): boolean {
+  return error !== undefined && error === words.errors["task.invalid_reviewer"];
+}
+
 export function TaskForm(props: TaskFormProps) {
   const words = useWords();
   const form = words.task.form;
@@ -98,6 +116,9 @@ export function TaskForm(props: TaskFormProps) {
   const [parentChosen, setParentChosen] = useState<RestTask | undefined>(undefined);
   const [goalId, setGoalId] = useState<string | null>(task?.goalId ?? null);
   const [goalChosen, setGoalChosen] = useState<RestGoal | undefined>(undefined);
+  // The reviewer is kept whole: one the task had who may no longer work in the project is
+  // shown as they are, and is refused by the console only where they are named anew.
+  const [reviewer, setReviewer] = useState<RestPerson | undefined>(task?.reviewer ?? undefined);
   const [category, setCategory] = useState(task?.category?.key ?? "");
   const [startsOn, setStartsOn] = useState(task?.startsOn ?? "");
   const [dueOn, setDueOn] = useState(task?.dueOn ?? "");
@@ -113,6 +134,7 @@ export function TaskForm(props: TaskFormProps) {
       state,
       priority,
       workerIds: [...workerIds],
+      ...(props.reviewers === undefined ? {} : { reviewerId: reviewer?.id ?? null }),
       parentId,
       category: category === "" ? null : category,
       goalId,
@@ -155,6 +177,9 @@ export function TaskForm(props: TaskFormProps) {
   const held = <span className="sc-muted">&hellip;</span>;
   const categories = props.categories ?? [];
   const datesInOrder = startsOn === "" || dueOn === "" || startsOn <= dueOn;
+  // What the console refused of the reviewer is said at the reviewer's field, where it is
+  // put right, and what it refused of anything else under the form as before.
+  const reviewerRefused = props.reviewers !== undefined && refusesReviewer(props.error, words);
 
   return (
     <form className="sc-form" onSubmit={submit}>
@@ -261,6 +286,27 @@ export function TaskForm(props: TaskFormProps) {
         </div>
       </fieldset>
       <div className="sc-field-row">
+        {props.reviewers !== undefined && (
+          <div className="sc-field">
+            <span className="sc-field-label">{form.reviewer}</span>
+            <Picker
+              value={reviewer}
+              search={peopleSearch(props.reviewers)}
+              keyOf={(person) => person.id}
+              render={(person) => <PersonChip person={person} size="sm" />}
+              renderOption={(person) => <PersonOption person={person} />}
+              label={form.reviewer}
+              placeholder={form.chooseReviewer}
+              disabled={props.busy}
+              onChange={setReviewer}
+            />
+            {reviewerRefused && (
+              <p className="sc-form-error" role="alert">
+                {props.error}
+              </p>
+            )}
+          </div>
+        )}
         <label className="sc-field">
           <span className="sc-field-label">{form.startsOn}</span>
           <input
@@ -373,7 +419,7 @@ export function TaskForm(props: TaskFormProps) {
           </Button>
         )}
       </fieldset>
-      {props.error !== undefined && (
+      {props.error !== undefined && !reviewerRefused && (
         <p className="sc-form-error" role="alert">
           {props.error}
         </p>
