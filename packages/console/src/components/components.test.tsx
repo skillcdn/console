@@ -72,6 +72,7 @@ import {
   tellsWith,
   turnStarts,
   waitingOf,
+  waitingWhyOf,
   wholeOf,
   withChosen,
   withEarlier,
@@ -3785,6 +3786,57 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       6,
     );
     expect(takenOf([call])).toBeUndefined();
+  });
+
+  it("says when the words sent are read: words that all wait (ADR-0214) with whatever wakes the agent next, unless a tool call it hands them into is under way", () => {
+    const word = (waits: boolean): RestSignal => ({
+      number: 3,
+      kind: "tell",
+      by: alice,
+      agent: null,
+      plugin: null,
+      source: "person",
+      key: null,
+      text: "The release went out.",
+      set: null,
+      attachments: [],
+      at: WHEN,
+      ...(waits ? { waits: true } : {}),
+    });
+    const at = (
+      working: Parameters<typeof waitingWhyOf>[0]["working"],
+      waits: boolean,
+      steers: boolean | undefined,
+    ) => waitingWhyOf({ state: "running", working, waiting: [word(waits)], anew: false, steers });
+    const tool = { at: "tool", tool: "Bash" } as const;
+    // At rest.
+    expect(at(undefined, true, true)).toBe("next");
+    expect(at(undefined, false, true)).toBe("soon");
+    // In a turn, under a product that takes no message within one: what waits is held past the
+    // turn's end, until something wakes the agent.
+    expect(at(tool, true, false)).toBe("next");
+    expect(at({ at: "working" }, true, false)).toBe("next");
+    expect(at(tool, false, false)).toBe("turn");
+    // Under one that does: handed over while a tool call is under way, and held otherwise.
+    expect(at(tool, true, true)).toBe("call");
+    expect(at({ at: "thinking" }, true, true)).toBe("next");
+    expect(at({ at: "working" }, false, true)).toBe("call");
+    expect(at(tool, true, undefined)).toBe("call");
+    // The account's own reset waits for the turn; a stop and a runner not heard from, for themselves.
+    expect(
+      waitingWhyOf({ state: "running", working: tool, waiting: [], anew: true, steers: true }),
+    ).toBe("turn");
+    for (const state of ["stopped", "unheard"] as const) {
+      expect(
+        waitingWhyOf({
+          state,
+          working: undefined,
+          waiting: [word(true)],
+          anew: false,
+          steers: true,
+        }),
+      ).toBe(state);
+    }
   });
 
   it("knows which of the words sent still wait: a supervisor's, after the last signal the agent took", () => {

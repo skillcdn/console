@@ -42,6 +42,7 @@ import {
   TranscriptView,
   takenOf,
   waitingOf,
+  waitingWhyOf,
   withEarlier,
   wordOf,
   workingOf,
@@ -452,21 +453,13 @@ function AgentLive(props: {
       ),
       ...(anew === undefined ? [] : [anew]),
     ];
-    const why =
-      state === "stopped"
-        ? "stopped"
-        : state === "unheard"
-          ? "unheard"
-          : working === undefined
-            ? // Words that wait begin no turn (ADR-0214): at rest, they are read with what wakes it next.
-              waiting.length > 0 && waiting.every((signal) => signal.waits === true)
-              ? "next"
-              : "soon"
-            : anew !== undefined
-              ? "turn"
-              : agent.runner?.offers?.steer === false
-                ? "turn"
-                : "call";
+    const why = waitingWhyOf({
+      state,
+      working,
+      waiting,
+      anew: anew !== undefined,
+      steers: agent.runner?.offers?.steer,
+    });
     return (
       <>
         <TalkWorking working={working} agent={agent.person} agents={agents} />

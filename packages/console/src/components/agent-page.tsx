@@ -809,6 +809,39 @@ export function waitingOf(signals: readonly RestSignal[], taken: number): readon
     .sort((a, b) => a.number - b.number);
 }
 
+/**
+ * Why the words sent and not taken wait, as `TalkWaiting` says it: by how the agent stands,
+ * what it is at (`workingOf`), whether the account's own reset is among them, and whether its
+ * product takes a message within a turn. Words that all wait (ADR-0214) begin no turn: at
+ * rest, under a product that takes none within a turn, and in a turn with no tool call under
+ * way, which the runner hands them over in no sooner than the next, they are read with whatever
+ * wakes the agent next.
+ */
+export function waitingWhyOf(at: {
+  readonly state: string | undefined;
+  readonly working: Working | undefined;
+  readonly waiting: readonly RestSignal[];
+  /** Whether the account's own reset is among what waits, which waits for the turn to end. */
+  readonly anew: boolean;
+  /** Whether the product takes a message within a turn, as its runner said; nothing where it said nothing. */
+  readonly steers: boolean | undefined;
+}): TalkWaitingProps["why"] {
+  if (at.state === "stopped" || at.state === "unheard") {
+    return at.state;
+  }
+  const held = at.waiting.length > 0 && at.waiting.every((signal) => signal.waits === true);
+  if (at.working === undefined) {
+    return held ? "next" : "soon";
+  }
+  if (at.anew) {
+    return "turn";
+  }
+  if (held && (at.steers === false || at.working.at !== "tool")) {
+    return "next";
+  }
+  return at.steers === false ? "turn" : "call";
+}
+
 /** Whether a signal is a reset the account itself sent (ADR-0154): who sent it tells it from a supervisor's. */
 export const isOwnReset = (signal: RestSignal, account: string): boolean =>
   signal.kind === "reset" && signal.source === "person" && signal.by?.id === account;
@@ -1734,7 +1767,8 @@ export interface TalkWaitingProps {
    * takes a message in (`call`) or takes none in (`turn`), which is also what the account's
    * own reset waits for whatever its product takes in a turn; an agent that is stopped, a
    * runner not heard from, or nothing but the moment it takes to hand them over (`soon`);
-   * or, of words that wait (ADR-0214) for an agent at rest, whatever wakes it next (`next`).
+   * or, of words that wait (ADR-0214) and no tool call they are handed into, whatever wakes
+   * the agent next (`next`): `waitingWhyOf` says which.
    */
   readonly why: "call" | "turn" | "stopped" | "unheard" | "soon" | "next";
   /** Where the bytes of a file of a signal are read. */
