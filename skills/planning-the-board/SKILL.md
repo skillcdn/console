@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person who works in the project, owns it, or administers the workspace, as the step needs. Nothing else; the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.16"
+  version: "1.17"
 skillcdn:
   translations:
     ko:
@@ -79,7 +79,7 @@ Produces the **account**: the table of phase 2 as it stands on the board, with t
 ## Hard rules
 
 - The plan is the person's: nothing on the board is changed that they did not ask for, and a task's days, category, goal and workers are set from their words by the rules of the Inputs, never from the agent's own view of what should come first.
-- The board writes its moments itself: when a task was started and done is never typed. The state is set by hand only as the plan or a person's verdict says (`idea`, `ready`; `done` for work that passed its review or was done elsewhere; `dropped` for work given up), and never around a run: taking a task, finishing, failing and abandoning move it themselves.
+- The board writes its moments itself: when a task was started and done is never typed. The state is set by hand only as the plan or a person says (`idea`, `ready`; `done` for work done elsewhere; `dropped` for work given up), and never around a run: taking a task, finishing, failing and abandoning move it themselves, and a review is passed or sent back by its verdict, `console task pass` or `console task back`.
 - A number or an id is read from what the command printed, never assumed; a task whose number is not known is found with `console tasks --search "<words>"`, a goal's id with `console goals --search "<words>"`.
 - Nothing is deleted: a task, a page and the rules are put away, and come back.
 - A project is made by an administrator, and a private one tells a member nothing of itself; a key does not change once made, so it is chosen with the person, and a key the console says is taken (`project.key_taken`) is not guessed around.

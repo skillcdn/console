@@ -5558,8 +5558,10 @@ function verdictWaited(task: RestTask, run: RestRun, values: Values): string {
   if (judge.id !== run.person.id) {
     return `, and waits for ${calledOf(judge)}'s verdict.`;
   }
+  // Whether a member passes work they did is a team's own, said in its rules (ADR-0213, point
+  // 10): the console asks nobody, and says where the answer is and what is done without one.
   const name = lineToRun(`console task edit ${task.number} --reviewer <member>`, values);
-  return `. Its verdict is yours, so nobody is asked for one. To have another member judge it: ${name}`;
+  return `. Nobody is asked for its verdict, since you judge it and did the work. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: ${name}`;
 }
 
 /**

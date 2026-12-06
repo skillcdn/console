@@ -15835,12 +15835,16 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     expect(await ended(["fail"], { ...UP, owner: BOB }, "failed")).toBe(
       `Run ${RUN.id} failed; task #7 is in_review now, and waits for bob's verdict.\n`,
     );
-    // The run was the judge's own: nobody is asked, and the line that names another is whole.
-    expect(await ended(["finish"], UP)).toBe(
-      `Run ${RUN.id} finished; task #7 is in_review now. Its verdict is yours, so nobody is asked for one. To have another member judge it: console task edit 7 --reviewer <member>\n`,
+    // The run was the judge's own: nobody is asked. Whether a member passes work they did is
+    // the project's rules' to say (ADR-0213, point 10), and where they say nothing a reviewer
+    // is named, one they name or else the manager, by the line that is whole.
+    const own = await ended(["finish"], UP);
+    expect(own).toBe(
+      `Run ${RUN.id} finished; task #7 is in_review now. Nobody is asked for its verdict, since you judge it and did the work. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: console task edit 7 --reviewer <member>\n`,
     );
+    expect(own.length).toBeLessThanOrEqual(700);
     expect(await ended(["finish", "--project", "web"], { ...UP, reviewer: PERSON })).toContain(
-      "To have another member judge it: console task edit 7 --reviewer <member> --project web\n",
+      "or else your manager: console task edit 7 --reviewer <member> --project web\n",
     );
     // Not up for review, or a console of before that names no reviewer: the line as it was.
     expect(await ended(["finish"], { ...UP, state: "in_progress", reviewer: NOOR })).toBe(

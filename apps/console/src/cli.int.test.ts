@@ -554,7 +554,7 @@ describe("the command line", () => {
     expect(failed.code, failed.err).toBe(EXIT.ok);
     expect(failed.out).toMatch(
       new RegExp(
-        `^Run [0-9a-f-]{36} failed; task #${task.number} is in_review now\\. Its verdict is yours, so nobody is asked for one\\. To have another member judge it: console task edit ${task.number} --reviewer <member>\\n$`,
+        `^Run [0-9a-f-]{36} failed; task #${task.number} is in_review now\\. Nobody is asked for its verdict, since you judge it and did the work\\. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: console task edit ${task.number} --reviewer <member>\\n$`,
       ),
     );
     // A member's agent may not write them; the workspace's take an administrator, which nobody here is.
