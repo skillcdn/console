@@ -360,8 +360,14 @@ export interface WakeKind {
  * and where say, beside what was written; `text` where all of it is someone else's words. And
  * why it is raised, where the hour's bound counts it apart (`WakeKind`).
  */
-export type RaisedWake = WakeKind &
-  (
+export type RaisedWake = WakeKind & {
+  /**
+   * Whether the wake waits (ADR-0214): it begins no turn, and the agent reads it with whatever
+   * wakes it next, or in a turn under way. Left out, the wake wakes. A console of before records
+   * a wake that wakes whatever is said here.
+   */
+  readonly waits?: boolean | undefined;
+} & (
     | { readonly key: string; readonly parts: readonly WakePart[] }
     | { readonly key: string; readonly text: string }
   );

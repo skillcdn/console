@@ -36,6 +36,7 @@ export {
   MAX_GROUP_LENGTH,
   MAX_GROUP_SIGNALS,
   makeMark,
+  signalWaits,
   wakePartsOf,
   wakeTextOf,
 } from "./runner/message.js";

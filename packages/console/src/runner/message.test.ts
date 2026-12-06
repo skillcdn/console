@@ -54,6 +54,48 @@ describe("a session's mark", () => {
   });
 });
 
+describe("a signal that waits, in a message (ADR-0214)", () => {
+  const news = (number: number, over: Partial<RestSignal> = {}): RestSignal =>
+    signal(number, { text: `News ${number}.`, waits: true, ...over });
+
+  it("says in its header that it asks nothing now, of a wake and of a tell alone", () => {
+    expect(headerOf(news(7), options)).toBe(
+      "[console k3f9a2 #7 · tell · Jane · 14:02 · asks nothing now]",
+    );
+    expect(
+      headerOf(news(7, { kind: "wake", by: null, source: "board", key: "task:7" }), options, 3),
+    ).toBe("[console k3f9a2 #7 · wake · board: task:7 · 14:02 · 3 times · asks nothing now]");
+    // Every other kind changes what the account does, whatever it says of itself.
+    expect(headerOf(news(7, { kind: "interrupt" }), options)).toBe(
+      "[console k3f9a2 #7 · interrupt · Jane · 14:02]",
+    );
+    expect(headerOf(signal(7, { waits: false }), options)).toBe(
+      "[console k3f9a2 #7 · tell · Jane · 14:02]",
+    );
+  });
+
+  it("carries what wakes before what waits where a message has no room for all, each in its place by number", () => {
+    const held = Array.from({ length: MAX_GROUP_SIGNALS + 4 }, (_, index) => news(index + 1));
+    const woke = signal(MAX_GROUP_SIGNALS + 5, { text: "Begin the review." });
+    const composed = composeSignals([...held, woke], options);
+    const text = composed.text ?? "";
+    // The word that began the turn is read, and of the news the oldest that fit beside it.
+    expect(text).toContain("Begin the review.");
+    expect(text).toContain("News 1.");
+    expect(text).toContain(`News ${MAX_GROUP_SIGNALS - 1}.`);
+    expect(text).not.toContain(`News ${MAX_GROUP_SIGNALS}.`);
+    expect(text.indexOf("News 1.")).toBeLessThan(text.indexOf("Begin the review."));
+    expect(composed.more).toBe(5);
+    expect(text).toContain("5 more signals, not shown here: console agent signals me]");
+    // With nothing that waits, a message is as it was.
+    const plain = Array.from({ length: MAX_GROUP_SIGNALS + 2 }, (_, index) =>
+      signal(index + 1, { text: `Word ${index + 1}.` }),
+    );
+    expect(composeSignals(plain, options).text).toContain("Word 1.");
+    expect(composeSignals(plain, options).text).not.toContain(`Word ${MAX_GROUP_SIGNALS + 1}.`);
+  });
+});
+
 describe("the header of a signal", () => {
   it("says the mark, the number, the kind, who sent it and through what, and when", () => {
     expect(headerOf(signal(8812, { agent: "Claude Code" }), options)).toBe(

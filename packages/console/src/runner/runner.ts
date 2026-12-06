@@ -33,6 +33,7 @@ import {
   letGoParts,
   makeMark,
   type Slept,
+  signalWaits,
   sleptOf,
   wakeTextOf,
 } from "./message.js";
@@ -788,8 +789,18 @@ export function createRunner(options: RunnerOptions): Runner {
   /** The kinds of output the driver had no reading for that a record says already (ADR-0182). */
   const unknownSaid = new Set<string>();
   let session: OpenSession | undefined;
-  /** What was received and not handed to the product yet, in order. */
+  /**
+   * What was received and not handed to the product yet, in order. One that waits (ADR-0214)
+   * stays here, held, while no turn is under way: nothing past it is counted as delivered, so a
+   * runner started after is sent it again and holds it again.
+   */
   let pending: RestSignal[] = [];
+  /**
+   * A supervisor's act has the agent read what it was sent, an interruption, a restart or a
+   * reset with no words of its own: what is held is handed over with the next delivery, though
+   * nothing in it wakes (ADR-0214).
+   */
+  let carry = false;
   /** A supervisor's stop stands: nothing is delivered until a restart or a reset. */
   let held = false;
   /** The agent could not go on: how many tries ended so, and when what arrives by itself goes next. */
@@ -1828,9 +1839,9 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /**
    * Whether the agent rests (ADR-0204): no turn is under way and nothing goes on in its
-   * session, nothing waits to be handed to it, nobody stopped it, no usage limit and no
-   * cool-down holds it, and the runner is about to end its session for nothing. Only then is it
-   * woken for a word of the runner's own.
+   * session, nothing waits to be handed to it but what begins no turn (ADR-0214), nobody
+   * stopped it, no usage limit and no cool-down holds it, and the runner is about to end its
+   * session for nothing. Only then is it woken for a word of the runner's own.
    */
   const rests = (): boolean =>
     !held &&
@@ -1840,7 +1851,7 @@ export function createRunner(options: RunnerOptions): Runner {
     ownReset === undefined &&
     limited === undefined &&
     waits === undefined &&
-    pending.length === 0 &&
+    !pending.some((signal) => !signalWaits(signal)) &&
     deliverAt === undefined &&
     (reread.size === 0 || options.now() >= rereadBy) &&
     (session === undefined || (!session.turn && !goesOn(session)));
@@ -1898,7 +1909,19 @@ export function createRunner(options: RunnerOptions): Runner {
       scheduleDeliver(rereadBy);
       return;
     }
-    if (pending.length === 0 && !back && !(woken && wakes())) {
+    // What waits begins no turn (ADR-0214): it is held until something that wakes goes with
+    // it, a word of the runner's own among that, or a supervisor's act has the agent read what
+    // it was sent. A turn under way takes it as any signal, where the product takes a message
+    // within a turn: handed to one that takes it when the turn is over, it would begin the next.
+    const joins = pending.length > 0 && session?.turn === true && driver.can.steer;
+    const carries = pending.length > 0 && carry;
+    if (
+      !pending.some((signal) => !signalWaits(signal)) &&
+      !joins &&
+      !carries &&
+      !back &&
+      !(woken && wakes())
+    ) {
       return;
     }
     // An agent that could not go on is tried at once for a supervisor, and after the cool-down
@@ -1906,7 +1929,9 @@ export function createRunner(options: RunnerOptions): Runner {
     // a supervisor's signal is tried so once: one the product refused waits with the rest, or
     // everything that arrived afterwards would hand it to a product that refuses again.
     const ahead = (signal: RestSignal): boolean =>
-      signal.source === "person" && limited?.tried.has(signal.number) !== true;
+      signal.source === "person" &&
+      !signalWaits(signal) &&
+      limited?.tried.has(signal.number) !== true;
     if (waits !== undefined && !pending.some(ahead)) {
       if (options.now() < waits.until) {
         scheduleDeliver(waits.until);
@@ -1950,6 +1975,9 @@ export function createRunner(options: RunnerOptions): Runner {
       limited !== undefined && waits !== undefined && options.now() < waits.until - TIMER_EARLY_MS;
     const batch = early ? pending.filter(ahead) : pending;
     pending = early ? pending.filter((signal) => !ahead(signal)) : [];
+    if (!early) {
+      carry = false;
+    }
     if (early) {
       for (const signal of batch) {
         limited?.tried.add(signal.number);
@@ -2038,14 +2066,20 @@ export function createRunner(options: RunnerOptions): Runner {
     // What an update asks of the account (ADR-0187), until the product took a message that
     // said it: not again while one that did is handed over and not taken yet.
     const asks = target.handed.some((message) => message.asks === true) ? undefined : updateAsks;
-    // Whether nothing a signal brought, nor the end of a usage limit, is in the message: the
+    // Whether nothing a signal brought, nor the end of a usage limit, began this message: the
     // agent was woken for a word of the runner's own (ADR-0204). It is told so where that word
-    // is all the message holds, and the record says why a turn began with nothing sent.
-    const unsent = batch.length === 0 && returned === undefined;
+    // is all that woke it, and the record says why a turn began with nothing sent. What waited
+    // (ADR-0214) is in the message and began nothing.
+    const unsent =
+      returned === undefined &&
+      !batch.some((signal) => !signalWaits(signal)) &&
+      !(batch.length > 0 && (joins || carries));
     // To keep its product current (ADR-0206), until a message that said so is handed over.
     const keeps = productDue() && !target.handed.some((message) => message.keeps === true);
     if (unsent && !keeps && newerCommand() === undefined) {
-      // What the agent was to be woken for holds no more: nothing is left to say.
+      // What the agent was to be woken for holds no more: nothing is left to say, and what
+      // waited is held on.
+      pending = [...batch, ...pending].sort((one, other) => one.number - other.number);
       return;
     }
     const newer = newerCommand(unsent && asks === undefined && !keeps);
@@ -2543,6 +2577,10 @@ export function createRunner(options: RunnerOptions): Runner {
         await persist();
         setState("running", signal.kind === "reset" ? "reset" : "resumed");
         if (pending.length > 0) {
+          // What was held is read in the session a supervisor's act begins (ADR-0214): left
+          // held, it would keep the act itself from being counted, and a runner started after
+          // would restart the agent, or reset it, a second time.
+          carry = true;
           scheduleDeliver();
         }
         return;
@@ -2575,6 +2613,8 @@ export function createRunner(options: RunnerOptions): Runner {
           // Nothing is handed over once the runner is to end for an update: the turn is
           // stopped all the same, and what waits is sent again to the runner started after.
           if (pending.length > 0 && !closing()) {
+            // Read now, what waited among it (ADR-0214).
+            carry = true;
             if (stops) {
               await deliver("now");
             } else {
@@ -2600,7 +2640,10 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       default: {
         pending.push(signal);
-        if (waits !== undefined && signal.source === "person") {
+        if (signalWaits(signal)) {
+          // Held, or handed into a turn under way: the delivery says which (ADR-0214).
+          scheduleDeliver();
+        } else if (waits !== undefined && signal.source === "person") {
           await deliver("next");
         } else {
           scheduleDeliver();
@@ -3248,7 +3291,8 @@ export function createRunner(options: RunnerOptions): Runner {
         raised?.delete(one);
       }
     }
-    return (raised?.size ?? 0) > 0 || pending.some(own);
+    // What is held for the agent (ADR-0214) it does not think over.
+    return (raised?.size ?? 0) > 0 || pending.some((signal) => own(signal) && !signalWaits(signal));
   };
 
   /**
@@ -3776,8 +3820,11 @@ export function createRunner(options: RunnerOptions): Runner {
           number: undefined,
         };
         const others = raising.get(source.name) ?? new Set();
-        raising.set(source.name, others.add(underWay));
-        push({ t: "shown" });
+        // One that waits is on its way to nobody's turn (ADR-0214): nothing is shown for it.
+        if (raised.waits !== true) {
+          raising.set(source.name, others.add(underWay));
+          push({ t: "shown" });
+        }
         // Counted before the console is asked, so that two raised at once are counted one after
         // the other, and counted no more where the console did not take it.
         const listened = raised.listened === true ? underWay.at : undefined;
@@ -3786,7 +3833,14 @@ export function createRunner(options: RunnerOptions): Runner {
         }
         try {
           underWay.number = (
-            await client.raiseWake({ source: "messenger", key: raised.key, text })
+            await client.raiseWake({
+              source: "messenger",
+              key: raised.key,
+              text,
+              // Said to whatever console this is: one of before drops the word, and records a
+              // wake that wakes (ADR-0214).
+              ...(raised.waits === true ? { waits: true } : {}),
+            })
           ).number;
         } catch (error) {
           others.delete(underWay);

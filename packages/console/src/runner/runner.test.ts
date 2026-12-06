@@ -137,6 +137,8 @@ function fakeDriver(
     holdsTaken?: boolean;
     /** The version the product says it is when asked, each time it is; the one the driver was tried with where nothing is said. */
     version?: string | (() => string);
+    /** Whether the product takes a message within a turn; one that does where nothing is said. */
+    steer?: boolean;
   } = {},
 ) {
   const sessions: ReturnType<typeof fakeSession>[] = [];
@@ -144,7 +146,7 @@ function fakeDriver(
     name: "claude",
     product: { name: "Claude Code", tried: ["2.1.0"] },
     can: {
-      steer: true,
+      steer: over.steer ?? true,
       images: over.images ?? true,
       resume: over.resume ?? true,
       set: over.set ?? false,
@@ -176,7 +178,12 @@ function fakeConsole() {
   const uploads: string[] = [];
   const signals: RestSignal[] = [];
   /** The wakes the runner raised itself, from a wake source. */
-  const raised: { source: string; key: string; text?: string | undefined }[] = [];
+  const raised: {
+    source: string;
+    key: string;
+    text?: string | undefined;
+    waits?: boolean | undefined;
+  }[] = [];
   const secrets = new Map<string, string>();
   const read: string[] = [];
   /** The pictures of signals the runner asked for, as number and id. */
@@ -299,6 +306,8 @@ function fakeConsole() {
         set: null,
         attachments: [],
         at: new Date().toISOString(),
+        // As the console does: the word is kept with the signal, and sent back with it.
+        ...(input.waits === true ? { waits: true } : {}),
       };
       signals.push(signal);
       for (const listener of [...listeners]) {
@@ -5875,6 +5884,216 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
         "A newer command exists",
       );
     }
+  });
+});
+
+describe("the runner, of a signal that waits (ADR-0214)", () => {
+  /** News of the board that waits: a wake by nobody, which asks nothing of the account now. */
+  const news = (text: string, key = "task:7"): Partial<RestSignal> => ({
+    kind: "wake",
+    by: null,
+    source: "board",
+    key,
+    text,
+    waits: true,
+  });
+  const MOVED = "Task 7 was moved to done.";
+
+  it("holds one while the agent rests: no session begins, nothing is delivered, and the next signal that wakes carries what was held in one message, the oldest first", async () => {
+    const { console, product, saved } = setup();
+    console.signal(news(MOVED));
+    console.signal({ text: "The release went out.", waits: true });
+    await sleep(150);
+    expect(product.sessions).toHaveLength(0);
+    expect(console.begun).toEqual([]);
+    expect(console.says.delivered).toBe(0);
+    console.signal({ text: "Begin the review." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const text = session.sent[0]?.text ?? "";
+    const places = [MOVED, "The release went out.", "Begin the review."].map((words) =>
+      text.indexOf(words),
+    );
+    expect(places.every((at) => at !== -1)).toBe(true);
+    expect(places).toEqual([...places].sort((one, other) => one - other));
+    // One that waits says so in its header, so that the agent reads which began the turn.
+    expect(text).toContain("#1 · wake · board: task:7 · 14:02 · asks nothing now]");
+    expect(text).toContain("#2 · tell · Jane · 14:02 · asks nothing now]");
+    expect(text).toContain("#3 · tell · Jane · 14:02]");
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await until("all three to be delivered", () => console.says.delivered === 3);
+    expect(saved.at(-1)?.delivered).toBe(3);
+  });
+
+  it("wakes for a signal that says nothing of it, as a console of before sends every one", async () => {
+    const { console, product } = setup();
+    console.signal({ kind: "wake", by: null, source: "board", key: "task:7", text: MOVED });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("#1 · wake · board: task:7 · 14:02]");
+  });
+
+  it("hands one over as any other while a turn is under way, where the product takes a message within a turn", async () => {
+    const { console, product } = setup();
+    console.signal({ text: "Begin the review." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "taken" });
+    console.signal(news(MOVED));
+    await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(MOVED);
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    await until("both to be delivered", () => console.says.delivered === 2);
+  });
+
+  it("holds one through the turn of a product that takes a message only when the turn is over, and begins no turn for it after", async () => {
+    const { console, product } = setup({ driver: { steer: false } });
+    const sent = (): string[] =>
+      product.sessions.flatMap((one) => one.sent.map((message) => message.text));
+    console.signal({ text: "Begin the review." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "taken" });
+    console.signal(news(MOVED));
+    await sleep(150);
+    expect(sent()).toHaveLength(1);
+    session.emit({ type: "turn_completed" });
+    await sleep(150);
+    expect(sent()).toHaveLength(1);
+    // What was taken is counted, and nothing past the one that is held.
+    expect(console.says.delivered).toBe(1);
+    console.signal({ text: "And the next one." });
+    await until("the second message", () => sent().length === 2);
+    expect(sent()[1]).toContain(MOVED);
+    expect(sent()[1]).toContain("And the next one.");
+  });
+
+  it("counts nothing past one it holds, is sent it again when it is started again, and holds it again", async () => {
+    const first = setup();
+    first.console.signal(news(MOVED));
+    // A choice of model, which the runner acts on itself, is not counted ahead of what is held.
+    first.console.signal({ kind: "set", text: "", set: { model: "sonnet", effort: null } });
+    await sleep(150);
+    expect(first.product.sessions).toHaveLength(0);
+    first.runner.stop();
+    await first.done;
+    expect(first.console.says.delivered).toBe(0);
+    expect(first.saved.every((state) => state.delivered === 0)).toBe(true);
+    const second = setup({
+      state: first.saved.at(-1) ?? { delivered: 0, conversation: undefined },
+      before: (at) => {
+        at.signal(news(MOVED));
+        at.signal({ kind: "set", text: "", set: { model: "sonnet", effort: null } });
+      },
+    });
+    await until("the stream to be asked for", () => second.console.streams.length === 1);
+    expect(second.console.streams).toEqual([0]);
+    await sleep(150);
+    expect(second.product.sessions).toHaveLength(0);
+    second.console.signal({ text: "Begin the review." });
+    const session = await sessionOf(second.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(MOVED);
+    // The choice was acted on again, which changes nothing: the session starts with it.
+    expect(session.options.model).toBe("sonnet");
+    session.emit(...STARTED, { type: "taken" });
+    await until("all of it to be delivered", () => second.console.says.delivered === 3);
+  });
+
+  it("holds no other kind, whatever it says of itself, and hands what it held over with a supervisor's interruption or restart that has no words", async () => {
+    // Only a wake and a tell may wait: an interruption that said so is handed over at once.
+    const said = setup();
+    said.console.signal({ kind: "interrupt", text: "Read this now.", waits: true });
+    const read = await sessionOf(said.product);
+    await until("the message", () => read.sent.length === 1);
+    expect(read.sent[0]?.text).toContain("Read this now.");
+    // An interruption with no words has the agent read now what it was sent.
+    const stopped = setup();
+    stopped.console.signal(news(MOVED));
+    await sleep(120);
+    expect(stopped.product.sessions).toHaveLength(0);
+    stopped.console.signal({ kind: "interrupt", text: "" });
+    const first = await sessionOf(stopped.product);
+    await until("the message", () => first.sent.length === 1);
+    expect(first.sent[0]?.text).toContain(MOVED);
+    first.emit(...STARTED, { type: "taken" });
+    await until("both to be delivered", () => stopped.console.says.delivered === 2);
+    // A restart with no words begins the session with what was held, so that the restart is
+    // counted, and a runner started after acts on it no second time.
+    const restarted = setup();
+    restarted.console.signal(news(MOVED));
+    await sleep(120);
+    restarted.console.signal({ kind: "restart", text: "" });
+    const second = await sessionOf(restarted.product);
+    await until("the message", () => second.sent.length === 1);
+    expect(second.sent[0]?.text).toContain(MOVED);
+    second.emit(...STARTED, { type: "taken" });
+    await until("both to be delivered", () => restarted.console.says.delivered === 2);
+  });
+
+  it("hands what it held over where the runner wakes the agent for a word of its own, which says that it woke for that alone, and the record says why the turn began", async () => {
+    let version = "0.5.0";
+    const { console, product } = setup({
+      consoleVersion: () => version,
+      updateCommand: () => "npm install -g @skillcdn/console@0.5.2",
+    });
+    console.signal(news(MOVED));
+    await sleep(150);
+    expect(product.sessions).toHaveLength(0);
+    version = "0.5.2";
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const text = session.sent[0]?.text ?? "";
+    expect(text).toContain("A newer command exists: ");
+    expect(text).toContain("and you were woken for this alone");
+    expect(text.indexOf("A newer command exists")).toBeLessThan(text.indexOf(MOVED));
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await until("it to be delivered", () => console.says.delivered === 1);
+    expect(console.events().map(([, kind, words]) => `${kind}: ${words}`)).toContain(
+      "status: The runner woke the agent to say that a newer command exists: the console runs 0.5.2, and the runner runs from 0.5.0.",
+    );
+  });
+
+  it("raises a wake of a wake source's that waits with the word, holds it as any other, and shows no agent thinking over it while it is held", async () => {
+    const shown: string[] = [];
+    const source: WakeSource = {
+      name: "chat",
+      async run(host, signal) {
+        await host.raise({ key: "chat:ops:17", text: "Posted by an app.", waits: true });
+        await host.wait(60_000, signal);
+      },
+      show: async (_host, status) => {
+        shown.push(status.state);
+      },
+    };
+    const { console, product } = setup({ sources: [source] });
+    await until("the wake to be raised", () => console.raised.length === 1);
+    expect(console.raised[0]).toMatchObject({ source: "messenger", waits: true });
+    await sleep(200);
+    expect(product.sessions).toHaveLength(0);
+    expect(shown.at(-1) ?? "idle").toBe("idle");
+    console.signal({ text: "Begin the review." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("Posted by an app.");
+    expect(session.sent[0]?.text).toContain("Begin the review.");
+  });
+
+  it("tries no product its usage limit stopped for a supervisor's word that waits", async () => {
+    const { console, product } = setup();
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
+    );
+    await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
+    const before = session.sent.length;
+    console.signal({ text: "The release went out.", waits: true });
+    await sleep(120);
+    expect(product.sessions.flatMap((one) => one.sent)).toHaveLength(before);
   });
 });
 

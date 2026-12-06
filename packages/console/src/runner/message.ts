@@ -151,10 +151,22 @@ export function deskName(name: string, taken: ReadonlySet<string> = new Set()): 
   return whole;
 }
 
-/** The header of one signal: `[console k3f9a2 #8812 · tell · Jane (through Claude Code) · 14:02]`. */
+/**
+ * Whether a signal waits (ADR-0214): it says so, and is of a kind that may, a wake or a tell.
+ * Every other kind changes what the account does, and is acted on as it comes whatever it says.
+ */
+export const signalWaits = (signal: RestSignal): boolean =>
+  signal.waits === true && (signal.kind === "wake" || signal.kind === "tell");
+
+/**
+ * The header of one signal: `[console k3f9a2 #8812 · tell · Jane (through Claude Code) · 14:02]`.
+ * One that waits (ADR-0214) says that it asks nothing now: it was handed over with what began
+ * the turn, or into a turn under way, and the agent reads which of what it is handed that is.
+ */
 export function headerOf(signal: RestSignal, options: MessageOptions, times = 1): string {
   const counted = times > 1 ? ` · ${times} times` : "";
-  return `[console ${options.mark} #${signal.number} · ${signal.kind} · ${fromOf(signal, options.own)} · ${options.time(signal.at)}${counted}]`;
+  const waits = signalWaits(signal) ? " · asks nothing now" : "";
+  return `[console ${options.mark} #${signal.number} · ${signal.kind} · ${fromOf(signal, options.own)} · ${options.time(signal.at)}${counted}${waits}]`;
 }
 
 /** A text in a block fenced longer than any run of fence characters it holds, so that nothing in it ends the block. */
@@ -253,8 +265,10 @@ export interface Composed {
  * wake from the messenger, which carries a message no other wake carries again (ADR-0163),
  * and stands as an entry of its own. Beyond the bounds the rest is said as "N more" with the
  * command that reads them: of the wakes from the messenger the oldest, so that what was said
- * last there is read, and of everything else, which goes before them, the latest. What the
- * conversation holds already (`above`) is no entry: one line ahead of the others names it.
+ * last there is read, and of everything else, which goes before them, the latest. What wakes
+ * has its room before what waits (ADR-0214), by the same two rules each: news that asked
+ * nothing never takes the place of the word that began the turn. What the conversation holds
+ * already (`above`) is no entry: one line ahead of the others names it.
  */
 export function composeSignals(signals: readonly RestSignal[], options: MessageOptions): Composed {
   const entries: { signal: RestSignal; times: number }[] = [];
@@ -298,8 +312,11 @@ export function composeSignals(signals: readonly RestSignal[], options: MessageO
     }
   };
   const outside = (entry: (typeof entries)[number]) => entry.signal.source === "messenger";
-  carry(entries.filter((entry) => !outside(entry)));
-  carry(entries.filter(outside).toReversed());
+  for (const waits of [false, true]) {
+    const those = entries.filter((entry) => signalWaits(entry.signal) === waits);
+    carry(those.filter((entry) => !outside(entry)));
+    carry(those.filter(outside).toReversed());
+  }
   const parts = [
     ...(held.length === 0 ? [] : [aboveLine(held, options.mark)]),
     ...entries.flatMap((entry) => carried.get(entry.signal) ?? []),
