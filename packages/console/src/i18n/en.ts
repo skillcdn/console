@@ -1794,6 +1794,11 @@ export const en = {
       title: "No pages yet",
       body: "Write the first one: what the project rests on, in Markdown, at a path of its own.",
     },
+    /** The same place in an archived project, which is written in by nobody (ADR-0193). */
+    emptyArchived: {
+      title: "No pages",
+      body: "No page was written in this project before it was archived.",
+    },
     emptyPath: {
       title: "No page at this path",
       body: "Nothing is written here yet, and no folder of that name holds a page.",

@@ -391,6 +391,24 @@ describe("a form the console refused", () => {
   });
 });
 
+describe("the documents of an archived project that has none (ADR-0193)", () => {
+  it("say that it has none, and invite nobody to write the first page", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await sent(admin, "POST", "/api/v1/projects", { key: "shelf", name: "Shelf" });
+    await admin.goto(`${console_.origin}/projects/shelf/docs`);
+    await admin.waitForSelector("text=No pages yet");
+    expect(await mainOf(admin)).toContain("Write the first one");
+    await sent(admin, "POST", "/api/v1/projects/shelf/archive");
+    await admin.goto(`${console_.origin}/projects/shelf/docs`);
+    await admin.waitForSelector("text=No page was written in this project before it was archived.");
+    const said = await mainOf(admin);
+    expect(said).not.toContain("No pages yet");
+    expect(said).not.toContain("Write the first one");
+    expect(await admin.locator(".sc-main a:text-is('New page')").count()).toBe(0);
+    await admin.context().close();
+  });
+});
+
 describe("where an agent account listens (ADR-0209)", () => {
   it("is read on its page by a supervisor and by the account, and changed by neither there", async () => {
     const admin = await signedIn(BROWSER_ADMIN);

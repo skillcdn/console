@@ -1704,6 +1704,10 @@ export const ko: Messages = {
       title: "아직 페이지가 없습니다",
       body: "첫 페이지를 쓰세요. 프로젝트의 바탕이 되는 것을, Markdown으로, 고유한 경로에.",
     },
+    emptyArchived: {
+      title: "페이지가 없습니다",
+      body: "이 프로젝트는 보관되기 전에 작성된 페이지가 없습니다.",
+    },
     emptyPath: {
       title: "이 경로에 페이지가 없습니다",
       body: "아직 여기에 적힌 것이 없고, 이 이름의 폴더에 페이지도 없습니다.",

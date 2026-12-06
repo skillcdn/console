@@ -23,6 +23,7 @@ import {
   TaskPartsUnread,
 } from "./console.js";
 import type { ConsoleActions, ConsoleData } from "./data.js";
+import { NoPages } from "./docs-page.js";
 import { ENGLISH, KOREAN, LanguageContext } from "./i18n/index.js";
 import {
   agentHref,
@@ -1005,6 +1006,35 @@ describe("the pages of an archived project (ADR-0193)", () => {
     }
     // The task is read still, under the notice.
     expect(pageAt(taskHref("web", open.number), archived)).toContain("Write the notes");
+  });
+
+  it("invite nobody to write the first page where the project has none", () => {
+    const write = docHref("web", "", { kind: "new" });
+    const used = renderToStaticMarkup(<NoPages root writeHref={write} />);
+    expect(used).toContain("No pages yet");
+    expect(used).toContain("Write the first one");
+    expect(used).toContain(`href="${write}"`);
+    // Archived, the documents with no page say that: nothing is yet to come, and nothing leads on.
+    const read = renderToStaticMarkup(<NoPages root />);
+    expect(read).toContain("No pages");
+    expect(read).toContain("No page was written in this project before it was archived.");
+    expect(read).not.toContain("yet");
+    expect(read).not.toContain("Write the first one");
+    expect(read).not.toContain("<a");
+    // A path that holds nothing says so in both, with the way to write it where a page is written.
+    const at = docHref("web", "guides/setup", { kind: "new" });
+    expect(renderToStaticMarkup(<NoPages root={false} writeHref={at} />)).toContain(`href="${at}"`);
+    const nothing = renderToStaticMarkup(<NoPages root={false} />);
+    expect(nothing).toContain("No page at this path");
+    expect(nothing).not.toContain("<a");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <NoPages root />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("보관되기 전에 작성된 페이지가 없습니다");
+    expect(korean).not.toContain("아직");
+    expect(korean).not.toContain("첫 페이지를 쓰세요");
   });
 
   it("bring no task back from the board's archive, which is read still", () => {

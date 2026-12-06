@@ -50,6 +50,36 @@ export interface DocsPageProps {
 /** A document the server has no page for, as the page remembers it. */
 type Found = RestDocument | null | undefined;
 
+/**
+ * In the folder's place, where the path holds no page and no folder: that nothing is here, with
+ * the way to write it. A project that takes no writing, an archived one (ADR-0193), is given no
+ * way and invited to none: its documents with no page say that, and nothing of a first one.
+ */
+export function NoPages(props: {
+  /** Whether the path is the documents' root. */
+  readonly root: boolean;
+  /** Where a page is written here; left out where the project takes no writing. */
+  readonly writeHref?: string | undefined;
+}) {
+  const words = useWords().docs;
+  if (props.writeHref === undefined) {
+    const none = props.root ? words.emptyArchived : words.emptyPath;
+    return <EmptyState title={none.title} body={none.body} />;
+  }
+  const none = props.root ? words.emptyRoot : words.emptyPath;
+  return (
+    <EmptyState
+      title={none.title}
+      body={none.body}
+      action={
+        <a className="sc-button sc-button-secondary" href={props.writeHref}>
+          {props.root ? words.newPage : words.writeIt}
+        </a>
+      }
+    />
+  );
+}
+
 export function DocsPage(props: DocsPageProps) {
   const pack = useWords();
   const words = pack.docs;
@@ -335,21 +365,17 @@ export function DocsPage(props: DocsPageProps) {
 
   const something =
     listing !== undefined && (listing.folders.length > 0 || listing.items.length > 0);
-  const write = written ? (
-    <a className="sc-button sc-button-secondary" href={docHref(key, path, { kind: "new" })}>
-      {path === "" ? words.newPage : words.writeIt}
-    </a>
-  ) : undefined;
   return (
     <>
       {head}
       {path !== "" && <DocumentCrumbs path={path} folderHref={toFolder} />}
       {something && listing !== undefined ? (
         <FolderView listing={listing} docHref={toDoc} folderHref={toFolder} />
-      ) : path === "" ? (
-        <EmptyState title={words.emptyRoot.title} body={words.emptyRoot.body} action={write} />
       ) : (
-        <EmptyState title={words.emptyPath.title} body={words.emptyPath.body} action={write} />
+        <NoPages
+          root={path === ""}
+          writeHref={written ? docHref(key, path, { kind: "new" }) : undefined}
+        />
       )}
     </>
   );
