@@ -117,6 +117,10 @@
   max-width: var(--sc-width-prose);
 }
 
+.sc-categories > .sc-panel {
+  margin: 0;
+}
+
 .sc-category-list {
   display: grid;
   gap: var(--sc-space-2);

@@ -134,74 +134,79 @@ export function CategoryList(props: CategoryListProps) {
       }
     });
   };
+  // The list and the way to add one, each a pane under its title, as the settings' other views
+  // have theirs; the list's rows are sheets laid on its pane.
   return (
     <div className="sc-categories">
       {props.categories.length === 0 ? (
         (props.empty ?? null)
       ) : (
-        <ul className="sc-category-list" aria-label={words.categories.list}>
-          {props.categories.map((category) => (
-            <CategoryRow
-              key={category.key}
-              category={category}
-              busy={props.busy}
-              onChange={props.onChange}
-              onRemove={props.onRemove}
-            />
-          ))}
-        </ul>
+        <div className="sc-panel">
+          <h2 className="sc-section-title">{words.categories.list}</h2>
+          <ul className="sc-category-list" aria-label={words.categories.list}>
+            {props.categories.map((category) => (
+              <CategoryRow
+                key={category.key}
+                category={category}
+                busy={props.busy}
+                onChange={props.onChange}
+                onRemove={props.onRemove}
+              />
+            ))}
+          </ul>
+        </div>
       )}
       {props.onAdd !== undefined && (
-        <form
-          className="sc-form sc-member-form"
-          aria-label={words.categories.addAria}
-          onSubmit={add}
-        >
-          <div className="sc-field-row">
-            <label className="sc-field">
-              <span className="sc-field-label">{form.name}</span>
-              <input
-                className="sc-input"
-                value={name}
-                maxLength={MAX_CATEGORY_NAME_LENGTH}
-                required
-                onChange={(event) => {
-                  setName(event.target.value);
-                  if (!keyTouched) {
-                    setKey(keyOf(event.target.value).slice(0, MAX_CATEGORY_KEY_LENGTH));
-                  }
-                }}
-              />
-            </label>
-            <label className="sc-field">
-              <span className="sc-field-label">{form.key}</span>
-              <input
-                className="sc-input"
-                value={key}
-                maxLength={MAX_CATEGORY_KEY_LENGTH}
-                pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
-                required
-                title={form.keyHint}
-                onChange={(event) => {
-                  setKeyTouched(true);
-                  setKey(event.target.value);
-                }}
-              />
-            </label>
-            <label className="sc-field">
-              <span className="sc-field-label">{form.color}</span>
-              <select
-                className="sc-input"
-                value={color}
-                onChange={(event) => setColor(event.target.value as CategoryColor)}
-              >
-                {CATEGORY_COLORS.map((candidate) => (
-                  <option key={candidate} value={candidate}>
-                    {words.vocabulary.categoryColor[candidate]}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <div className="sc-panel">
+          <h2 className="sc-section-title">{words.categories.add}</h2>
+          <form className="sc-form" aria-label={words.categories.addAria} onSubmit={add}>
+            <div className="sc-field-row">
+              <label className="sc-field">
+                <span className="sc-field-label">{form.name}</span>
+                <input
+                  className="sc-input"
+                  value={name}
+                  maxLength={MAX_CATEGORY_NAME_LENGTH}
+                  required
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    if (!keyTouched) {
+                      setKey(keyOf(event.target.value).slice(0, MAX_CATEGORY_KEY_LENGTH));
+                    }
+                  }}
+                />
+              </label>
+              <label className="sc-field">
+                <span className="sc-field-label">{form.key}</span>
+                <input
+                  className="sc-input"
+                  value={key}
+                  maxLength={MAX_CATEGORY_KEY_LENGTH}
+                  pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
+                  required
+                  title={form.keyHint}
+                  onChange={(event) => {
+                    setKeyTouched(true);
+                    setKey(event.target.value);
+                  }}
+                />
+              </label>
+              <label className="sc-field">
+                <span className="sc-field-label">{form.color}</span>
+                <select
+                  className="sc-input"
+                  value={color}
+                  onChange={(event) => setColor(event.target.value as CategoryColor)}
+                >
+                  {CATEGORY_COLORS.map((candidate) => (
+                    <option key={candidate} value={candidate}>
+                      {words.vocabulary.categoryColor[candidate]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="sc-field-hint">{form.keyHint}</p>
             <div className="sc-form-actions">
               <Button
                 type="submit"
@@ -211,8 +216,8 @@ export function CategoryList(props: CategoryListProps) {
                 {form.add}
               </Button>
             </div>
-          </div>
-        </form>
+          </form>
+        </div>
       )}
     </div>
   );
