@@ -7,6 +7,7 @@ import {
   type BrowserConsole,
   startBrowserConsole,
 } from "../testing/browser-console.js";
+import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 
 // What a page does once the console answered, which a drawing of its markup cannot show: a read
 // that failed is said where what was read would stand, and a form the console refused keeps what
@@ -20,6 +21,8 @@ beforeAll(async () => {
   console_ = await startBrowserConsole({
     databaseUrl: process.env.TEST_DATABASE_URL,
     env: process.env,
+    // The fixture whose secret keeps a value per key, for the form of such a secret.
+    plugins: [{ name: "console-plugin-chat", dir: CHAT_PLUGIN_DIR }],
   });
   browser = await chromium.launch();
 }, 180_000);
@@ -496,6 +499,51 @@ describe("a form the console refused", () => {
       .poll(() => attach.locator(".sc-doc-attach-chosen").textContent())
       .toBe("No file chosen");
     expect(await attach.locator("input.sc-input").inputValue()).toBe("");
+    await admin.context().close();
+  });
+
+  it("keeps the key and the value of a secret kept by key until the console took them", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await sent(admin, "POST", "/api/v1/plugins/chat/enable", {
+      consent: ["outbound:chat.example.test"],
+      board: null,
+      projects: "all",
+    });
+    // The secret keeps two keys at the most, and holds two. Values of the moment: nothing
+    // shaped like a credential stands in the source.
+    for (const key of ["T-one", "T-two"]) {
+      await sent(admin, "PUT", `/api/v1/plugins/chat/secrets/tokens/keys/${key}`, {
+        value: randomBytes(12).toString("hex"),
+      });
+    }
+    await admin.goto(`${console_.origin}/settings/plugins/chat`);
+    const row = admin.locator('section[aria-label="Settings"] .sc-settings-row', {
+      has: admin.locator("label:text-is('Bot tokens')"),
+    });
+    await row.locator("text=2 of 2 keys hold a value.").waitFor();
+    const key = row.locator('input[aria-label="Key"]');
+    const value = row.locator('input[aria-label="New value"]');
+    const third = randomBytes(12).toString("hex");
+    await key.fill("T-three");
+    await value.fill(third);
+
+    // A third key is the console's own refusal: the key and the value stay to be sent again.
+    await row.locator("button:text-is('Save')").click();
+    await admin.waitForSelector("text=The plugin has reached a limit.");
+    expect(await key.inputValue()).toBe("T-three");
+    expect(await value.inputValue()).toBe(third);
+    expect(await row.locator("code:text-is('T-three')").count()).toBe(0);
+
+    // A key let go makes room, and the same press is taken: the key is listed, and the fields
+    // hold nothing.
+    await row.locator('button[aria-label="Remove the value under T-one"]').click();
+    await row.locator("code:text-is('T-one')").waitFor({ state: "detached" });
+    expect(await key.inputValue()).toBe("T-three");
+    await row.locator("button:text-is('Save')").click();
+    await row.locator("code:text-is('T-three')").waitFor();
+    await expect.poll(() => key.inputValue()).toBe("");
+    expect(await value.inputValue()).toBe("");
+    await row.locator("text=2 of 2 keys hold a value.").waitFor();
     await admin.context().close();
   });
 
