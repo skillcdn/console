@@ -81,8 +81,8 @@ export function NoPages(props: {
 }
 
 /**
- * Over the folder and the page, where the read of them failed: said, which is no path without
- * a page, with the way to read them again.
+ * Over the folder and the page, or a search, where the read of them failed: said, which is no
+ * path without a page and no search that found nothing, with the way to read them again.
  */
 export function DocumentsUnread(props: {
   /** What the failure is said as. */
@@ -127,12 +127,17 @@ export function DocsPage(props: DocsPageProps) {
   const [unread, setUnread] = useState<
     { readonly number: number; readonly gone: boolean } | undefined
   >(undefined);
-  const [results, setResults] = useState<RestDocuments | undefined>(undefined);
+  // What a search found, by the words it was for, so that no list stands under other words.
+  const [results, setResults] = useState<
+    { readonly of: string; readonly found: RestDocuments } | undefined
+  >(undefined);
   // What a read of the folder and the page failed with, and how often a person asked for it
-  // again, which is what reads again; what a search failed with is said apart, as its own.
+  // again, which is what reads again; what a search failed with is said apart, as its own, and
+  // searched again by a press of its own.
   const [unreadAs, setUnreadAs] = useState<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [searched, setSearched] = useState(0);
   const { busy, error, act } = useAction();
   const { actions } = data;
   const key = project.key;
@@ -220,7 +225,9 @@ export function DocsPage(props: DocsPageProps) {
     return () => controller.abort();
   }, [actions, path, wanted, latest]);
 
-  // The search the address asks for, over all the project's pages.
+  // The search the address asks for, over all the project's pages, and asked for again when a
+  // person asks after one that failed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `searched` is the trigger
   useEffect(() => {
     setProblem(undefined);
     if (query === undefined) {
@@ -232,7 +239,7 @@ export function DocsPage(props: DocsPageProps) {
       .documents({ q: query }, controller.signal)
       .then((answer) => {
         if (!controller.signal.aborted) {
-          setResults(answer);
+          setResults({ of: query, found: answer });
         }
       })
       .catch((failure: unknown) => {
@@ -241,7 +248,7 @@ export function DocsPage(props: DocsPageProps) {
         }
       });
     return () => controller.abort();
-  }, [actions, pack, query, words]);
+  }, [actions, pack, query, words, searched]);
 
   const toDoc = (target: string) => docHref(key, target);
   const toFolder = (folder: string) => docHref(key, folder);
@@ -288,24 +295,30 @@ export function DocsPage(props: DocsPageProps) {
       {unreadAs !== undefined && (
         <DocumentsUnread said={unreadAs} onAgain={() => setAsked((count) => count + 1)} />
       )}
-      {problem !== undefined && <Callout tone="danger">{problem}</Callout>}
+      {problem !== undefined && (
+        <DocumentsUnread said={problem} onAgain={() => setSearched((count) => count + 1)} />
+      )}
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
     </>
   );
 
   if (view.kind === "search") {
+    const found = results?.of === view.q ? results.found : undefined;
     return (
       <>
         {head}
         <section aria-label={words.found}>
           <h2 className="sc-section-title">{words.pagesWith(view.q)}</h2>
-          {results === undefined ? (
-            <div className="sc-loading">
-              <Spinner label={words.searching} />
-            </div>
+          {found === undefined ? (
+            // A search that failed is said in the head, and nothing waits under it.
+            problem === undefined && (
+              <div className="sc-loading">
+                <Spinner label={words.searching} />
+              </div>
+            )
           ) : (
             <DocumentList
-              items={results.items}
+              items={found.items}
               docHref={toDoc}
               empty={<EmptyState title={words.noPageHasWords} />}
             />

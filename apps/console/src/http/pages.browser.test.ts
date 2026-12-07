@@ -294,6 +294,21 @@ describe("a read that failed, and what is not there", () => {
     await page.locator(".sc-main button:text-is('Try again')").click();
     await page.waitForSelector(".sc-main >> text=The second words.");
     expect(await mainOf(page)).not.toContain("could not be loaded");
+    // A search that failed: said, nothing waits under it, and it is searched again at a press.
+    back = await answering(
+      page,
+      readOf("/api/v1/projects/reads/docs", (url) => url.searchParams.has("q")),
+      FAILED,
+    );
+    await page.goto(`${console_.origin}/projects/reads/docs?q=Notes`);
+    await page.waitForSelector("text=The search did not go.");
+    expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
+    expect(await mainOf(page)).not.toContain("No page has these words");
+    await back();
+    await page.locator(".sc-main button:text-is('Try again')").click();
+    await page.waitForSelector(".sc-main a:text-is('Notes')");
+    expect(await mainOf(page)).not.toContain("did not go");
+    expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
 
     await page.context().close();
   });
