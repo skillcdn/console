@@ -269,15 +269,27 @@ describe("a read that failed, and what is not there", () => {
     expect(await mainOf(page)).toContain("The second words.");
     expect(await mainOf(page)).not.toContain("could not be read");
 
-    // The documents themselves: the failure is said, and nothing waits under it.
+    // The documents themselves: the failure is said, nothing waits under it, and they are read
+    // again at a press.
     back = await answering(page, readOf("/api/v1/projects/reads/docs"), FAILED);
     await page.goto(`${console_.origin}/projects/reads/docs`);
     await page.waitForSelector("text=The documents could not be loaded.");
     expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
     expect(await mainOf(page)).not.toContain("No pages yet");
     await back();
-    await page.reload();
+    await page.locator(".sc-main button:text-is('Try again')").click();
     await page.waitForSelector(".sc-main a:text-is('Notes')");
+    expect(await mainOf(page)).not.toContain("could not be loaded");
+    expect(await page.locator(".sc-main button:text-is('Try again')").count()).toBe(0);
+    // A page by its address, whose read failed: the same, and the page once it is read.
+    back = await answering(page, readOf(doc), FAILED);
+    await page.goto(`${console_.origin}/projects/reads/docs/notes`);
+    await page.waitForSelector("text=The documents could not be loaded.");
+    expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
+    expect(await mainOf(page)).not.toContain("No page at this path");
+    await back();
+    await page.locator(".sc-main button:text-is('Try again')").click();
+    await page.waitForSelector(".sc-main >> text=The second words.");
     expect(await mainOf(page)).not.toContain("could not be loaded");
 
     await page.context().close();

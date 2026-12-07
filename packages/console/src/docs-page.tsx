@@ -18,7 +18,7 @@ import {
   DocumentView,
   FolderView,
 } from "./components/documents.js";
-import { Callout, EmptyState, Spinner } from "./components/ui.js";
+import { Button, Callout, EmptyState, Spinner } from "./components/ui.js";
 import type { ConsoleData } from "./data.js";
 import { useWords } from "./i18n/index.js";
 import {
@@ -80,6 +80,30 @@ export function NoPages(props: {
   );
 }
 
+/**
+ * Over the folder and the page, where the read of them failed: said, which is no path without
+ * a page, with the way to read them again.
+ */
+export function DocumentsUnread(props: {
+  /** What the failure is said as. */
+  readonly said: string;
+  readonly onAgain: () => void;
+}) {
+  const words = useWords();
+  return (
+    <Callout
+      tone="danger"
+      action={
+        <Button size="sm" onClick={props.onAgain}>
+          {words.common.tryAgain}
+        </Button>
+      }
+    >
+      {props.said}
+    </Callout>
+  );
+}
+
 export function DocsPage(props: DocsPageProps) {
   const pack = useWords();
   const words = pack.docs;
@@ -104,6 +128,10 @@ export function DocsPage(props: DocsPageProps) {
     { readonly number: number; readonly gone: boolean } | undefined
   >(undefined);
   const [results, setResults] = useState<RestDocuments | undefined>(undefined);
+  // What a read of the folder and the page failed with, and how often a person asked for it
+  // again, which is what reads again; what a search failed with is said apart, as its own.
+  const [unreadAs, setUnreadAs] = useState<string | undefined>(undefined);
+  const [asked, setAsked] = useState(0);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const { busy, error, act } = useAction();
   const { actions } = data;
@@ -116,12 +144,13 @@ export function DocsPage(props: DocsPageProps) {
   const query = view.kind === "search" ? view.q : undefined;
   const latest = document?.version;
 
-  // The folder and the page at the path, asked for again whenever the project's feed grows.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's length is the trigger
+  // The folder and the page at the path, asked for again whenever the project's feed grows,
+  // and when a person asks after a read that failed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's length and `asked` are the triggers
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setProblem(undefined);
+    setUnreadAs(undefined);
     const load = async () => {
       const [folder, found] = await Promise.all([
         actions.documents({ folder: path }, signal),
@@ -162,11 +191,11 @@ export function DocsPage(props: DocsPageProps) {
     };
     load().catch((failure: unknown) => {
       if (!signal.aborted) {
-        setProblem(errorWords(failure, words.couldNotLoad, pack));
+        setUnreadAs(errorWords(failure, words.couldNotLoad, pack));
       }
     });
     return () => controller.abort();
-  }, [actions, path, feedLength]);
+  }, [actions, path, feedLength, asked]);
 
   // The earlier version the address asks for, once the page is known.
   useEffect(() => {
@@ -193,6 +222,7 @@ export function DocsPage(props: DocsPageProps) {
 
   // The search the address asks for, over all the project's pages.
   useEffect(() => {
+    setProblem(undefined);
     if (query === undefined) {
       setResults(undefined);
       return;
@@ -255,6 +285,9 @@ export function DocsPage(props: DocsPageProps) {
         )}
       </div>
       <DocumentSearch key={query ?? ""} query={query} busy={busy} onSearch={search} />
+      {unreadAs !== undefined && (
+        <DocumentsUnread said={unreadAs} onAgain={() => setAsked((count) => count + 1)} />
+      )}
       {problem !== undefined && <Callout tone="danger">{problem}</Callout>}
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
     </>
@@ -312,7 +345,7 @@ export function DocsPage(props: DocsPageProps) {
     return (
       <>
         {head}
-        {problem === undefined && (
+        {unreadAs === undefined && (
           <div className="sc-loading">
             <Spinner label={words.loading} />
           </div>

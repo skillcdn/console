@@ -28,7 +28,7 @@ import {
   TaskPartsUnread,
 } from "./console.js";
 import type { ConsoleActions, ConsoleData } from "./data.js";
-import { NoPages } from "./docs-page.js";
+import { DocumentsUnread, NoPages } from "./docs-page.js";
 import { ENGLISH, KOREAN, LanguageContext } from "./i18n/index.js";
 import {
   agentHref,
@@ -1043,6 +1043,23 @@ describe("the pages of an archived project (ADR-0193)", () => {
     expect(korean).toContain("보관되기 전에 작성된 페이지가 없습니다");
     expect(korean).not.toContain("아직");
     expect(korean).not.toContain("첫 페이지를 쓰세요");
+  });
+
+  it("say a read of the folder or the page that failed with the way to read it again, never as no page", () => {
+    const unread = renderToStaticMarkup(
+      <DocumentsUnread said="The documents could not be loaded." onAgain={() => undefined} />,
+    );
+    expect(unread).toContain('class="sc-callout sc-callout-danger" role="alert"');
+    expect(unread).toContain("The documents could not be loaded.");
+    expect(unread).toContain(">Try again</button>");
+    expect(unread).not.toContain("No pages");
+    expect(unread).not.toContain("sc-spinner");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <DocumentsUnread said="문서를 불러올 수 없습니다." onAgain={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain(">다시 시도</button>");
   });
 
   it("offer nothing on a task's page that changes it: no word in its discussion, no state, no verdict", () => {
