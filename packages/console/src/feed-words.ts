@@ -1,3 +1,4 @@
+import { usageWindowName } from "./agent-usage.js";
 import { en, type Messages } from "./i18n/en.js";
 import type { RestEvent } from "./schemas.js";
 import type { AgentState, AgentStateReason } from "./vocabulary.js";
@@ -109,9 +110,15 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       if (data.detail === undefined || data.detail === SAID_BY_THE_STATE[data.state ?? "running"]) {
         return said;
       }
-      // Why, in the language's words; one the list has no word for is said as it came.
+      // Why, in the language's words; one the list has no word for is said as it came. A usage
+      // limit says the window it stands in, where the console said which (ADR-0232).
       const reasons: Readonly<Record<string, string>> = words.agents.page.state.reasons;
-      const why = Object.hasOwn(reasons, data.detail) ? reasons[data.detail] : data.detail;
+      const why =
+        data.detail === "usage_limit" && data.window !== undefined
+          ? words.agents.page.state.usageLimitIn(usageWindowName(words.agents.usage, data.window))
+          : Object.hasOwn(reasons, data.detail)
+            ? reasons[data.detail]
+            : data.detail;
       return `${said}: ${why}`;
     }
     case "team.created":

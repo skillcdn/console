@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { reasonMoment } from "../agent-state.js";
-import { usageNear, usageSaidTogether, usageStanding, usedHundredths } from "../agent-usage.js";
+import {
+  usageLimitWindow,
+  usageNear,
+  usageSaidTogether,
+  usageStanding,
+  usedHundredths,
+} from "../agent-usage.js";
 import { describeEvent } from "../feed-words.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
 import { argUsage } from "../plugin/args.js";
@@ -335,8 +341,9 @@ export function formatOwnWakeLine(wake: RestOwnWake): string {
 
 /**
  * How an agent account stands (ADR-0085), in a few words: the state, since when, until when
- * where its runner said, as when a usage limit resets (ADR-0150), why, and when its runner was
- * last heard from. The moment after `since` is the state's alone, and the reason stands apart
+ * where its runner said, as when a usage limit resets (ADR-0150), why, with the window a usage
+ * limit stands in where its product said which (ADR-0232), and when its runner was last heard
+ * from. The moment after `since` is the state's alone, and the reason stands apart
  * from it, after `why:`: with when it was said where that is another moment than the state's,
  * a turn that completed or a new conversation under a state that stayed, and with none where
  * it came with the state or the console keeps no moment for it.
@@ -349,10 +356,13 @@ export function formatAgentState(agent: RestAgent): string {
   const said = reasonMoment(state);
   const until =
     state.until === undefined || state.until === null ? "" : `, until ${moment(state.until)}`;
+  // Which window a usage limit stands in, where its product said (ADR-0232): a few hours, or the week.
+  const window =
+    state.reason === "usage_limit" ? usageLimitWindow(agent.usage, state.until) : undefined;
   const why =
     state.reason === null
       ? ""
-      : `; why: ${state.reason.replaceAll("_", " ")}${said === undefined ? "" : `, said ${moment(said)}`}`;
+      : `; why: ${state.reason.replaceAll("_", " ")}${window === undefined ? "" : `, in its ${window} window`}${said === undefined ? "" : `, said ${moment(said)}`}`;
   const heard =
     state.heardAt === null ? "" : `; its runner was last heard from ${moment(state.heardAt)}`;
   return `${state.state} since ${moment(state.since)}${until}${why}${heard}`;

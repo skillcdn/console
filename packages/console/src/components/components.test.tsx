@@ -1048,6 +1048,21 @@ describe("the feed", () => {
     expect(state({ state: "failed", detail: "usage_limit" }, mira, KOREAN.messages)).toBe(
       "시작하지 못해 기다리고 있습니다: 제품의 사용량 한도에 닿았습니다",
     );
+    // With the window it stands in, where the console said which (ADR-0232): a few hours, or
+    // the week, by the names the usage shows them under.
+    expect(state({ state: "failed", detail: "usage_limit", window: "5-hour" })).toBe(
+      "could not start, and waits: its product's usage limit is reached (5 hours)",
+    );
+    expect(
+      state({ state: "failed", detail: "usage_limit", window: "weekly" }, mira, KOREAN.messages),
+    ).toBe("시작하지 못해 기다리고 있습니다: 제품의 사용량 한도에 닿았습니다 (주간)");
+    // A name the pack has no word for is said as it came, and another reason names no window.
+    expect(state({ state: "failed", detail: "usage_limit", window: "primary" })).toBe(
+      "could not start, and waits: its product's usage limit is reached (primary)",
+    );
+    expect(state({ state: "failed", detail: "crashed", window: "5-hour" })).toBe(
+      "could not start, and waits: its product crashed",
+    );
     expect(state({ state: "running", detail: "reset" }, mira, KOREAN.messages)).toBe(
       "실행 중입니다: 새 대화를 시작했습니다",
     );
@@ -1939,6 +1954,44 @@ describe("the agent accounts (ADR-0084)", () => {
       '<span>its product&#x27;s usage limit is reached</span><span class="sc-muted">failed since <time',
     );
     expect(together.match(/<time /g)).toHaveLength(2);
+    // Which window the limit stands in, where its product said which (ADR-0232): the card and
+    // the badge's title say it by the name the usage below shows it under.
+    const limited: RestAgent = {
+      ...later,
+      state: {
+        state: "failed",
+        reason: "usage_limit",
+        since: "2026-11-10T14:12:00.000Z",
+        heardAt: null,
+        until: "2026-11-10T19:00:00.000Z",
+      },
+      usage: [
+        {
+          name: "5-hour",
+          used: 1,
+          resetsAt: "2026-11-10T19:00:00.000Z",
+          at: "2026-11-10T14:11:58.000Z",
+        },
+        {
+          name: "weekly",
+          used: 0.4,
+          resetsAt: "2026-11-14T05:00:00.000Z",
+          at: "2026-11-10T14:11:58.000Z",
+        },
+      ],
+    };
+    const inWindow = renderToStaticMarkup(
+      <AgentAccountList agents={[limited]} now={Date.parse("2026-11-10T15:00:00.000Z")} />,
+    );
+    expect(inWindow).toContain("<span>its product&#x27;s usage limit is reached (5 hours)</span>");
+    expect(inWindow).toContain('title="its product&#x27;s usage limit is reached (5 hours)"');
+    expect(
+      renderToStaticMarkup(
+        <LanguageContext.Provider value={KOREAN}>
+          <AgentStateBadge state={limited.state} usage={limited.usage} full />
+        </LanguageContext.Provider>,
+      ),
+    ).toContain(" · 제품의 사용량 한도에 닿았습니다 (5시간)");
     expect(running).toContain("<dt>Runs</dt><dd>Claude Code 2.1.321 · opus</dd>");
     expect(running).toContain('<a class="sc-agent-card-link" href="/agents/mira">Mira</a>');
     expect(seen).toContain(

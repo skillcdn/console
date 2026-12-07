@@ -2386,6 +2386,8 @@ export const en = {
           usage_limit: "its product's usage limit is reached",
           no_heartbeat: "its runner is not heard from",
         },
+        /** The reason `usage_limit` where its product said which window the limit stands in, by the name the usage shows (ADR-0232): "its product's usage limit is reached (5 hours)". */
+        usageLimitIn: (window: string) => `its product's usage limit is reached (${window})`,
       },
       live: {
         transcript: "What the agent is doing",

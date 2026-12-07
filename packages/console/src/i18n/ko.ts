@@ -2247,6 +2247,7 @@ export const ko: Messages = {
           usage_limit: "제품의 사용량 한도에 닿았습니다",
           no_heartbeat: "러너가 응답하지 않습니다",
         },
+        usageLimitIn: (window: string) => `제품의 사용량 한도에 닿았습니다 (${window})`,
       },
       live: {
         transcript: "에이전트가 하고 있는 일",

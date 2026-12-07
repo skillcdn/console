@@ -6,12 +6,15 @@
 export { agentLabel } from "./agent-name.js";
 export {
   USAGE_KEPT_MS,
+  USAGE_LIMIT_WINDOW_MS,
   USAGE_NEAR,
   USAGE_SAID_TOGETHER_MS,
   type UsageReading,
+  usageLimitWindow,
   usageNear,
   usageSaidTogether,
   usageStanding,
+  usageWindowName,
   usedHundredths,
 } from "./agent-usage.js";
 export {

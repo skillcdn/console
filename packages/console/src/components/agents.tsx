@@ -23,7 +23,7 @@ import {
   MAX_PERSON_TITLE_LENGTH,
 } from "../limits.js";
 import { agentLoginOf } from "../services.js";
-import { AgentStateBadge, AgentUsage } from "./agent-page.js";
+import { AgentStateBadge, AgentUsage, stateReasonWords } from "./agent-page.js";
 import { supervisedBy } from "./people.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
@@ -135,7 +135,6 @@ export function AgentAccountList(props: AgentAccountListProps) {
   if (props.agents.length === 0) {
     return <>{props.empty ?? null}</>;
   }
-  const reasons: Readonly<Record<string, string>> = states.reasons;
   return (
     <ul className="sc-people" aria-label={accounts.list}>
       {props.agents.map((agent) => {
@@ -180,7 +179,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
                 {out ? (
                   <Badge>{words.people.deactivated}</Badge>
                 ) : state !== null ? (
-                  <AgentStateBadge state={state} />
+                  <AgentStateBadge state={state} usage={agent.usage} />
                 ) : (
                   <Badge tone={invited ? "warning" : "neutral"}>
                     {invited ? accounts.invited : states.unset}
@@ -198,7 +197,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
                     <span className="sc-agent-card-now">
                       {state.reason !== null && (
                         <span>
-                          {reasons[state.reason] ?? state.reason}
+                          {stateReasonWords(words.agents, state, agent.usage)}
                           {said !== undefined && (
                             <span className="sc-muted">
                               {states.reasonAt.before}

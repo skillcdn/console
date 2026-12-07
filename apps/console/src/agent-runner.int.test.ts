@@ -1122,6 +1122,55 @@ describe("an agent account's runner (ADR-0085)", () => {
       until: null,
     });
   });
+
+  it("tells the feed which window a usage limit stands in, as its product said (ADR-0232)", async () => {
+    const said = new Date().toISOString();
+    const soon = new Date(Date.now() + 3_600_000).toISOString();
+    const week = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    const lastTold = async () =>
+      restEventsSchema
+        .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
+        .items.filter((event) => event.kind === "agent.state_changed")
+        .at(-1)?.data;
+    await heartbeat({ reason: "resumed" });
+    // The short window, used up, ends when the limit does.
+    await heartbeat({
+      state: "failed",
+      reason: "usage_limit",
+      until: soon,
+      usage: [
+        { name: "5-hour", used: 1, resetsAt: soon, at: said },
+        { name: "weekly", used: 0.64, resetsAt: week, at: said },
+      ],
+    });
+    expect(await lastTold()).toMatchObject({
+      state: "failed",
+      detail: "usage_limit",
+      until: soon,
+      window: "5-hour",
+    });
+    // The week refuses at the short window's reset: the moment moves, and the window with it.
+    await heartbeat({
+      state: "failed",
+      reason: "usage_limit",
+      until: week,
+      usage: [{ name: "weekly", used: 1, resetsAt: week, at: said }],
+    });
+    expect(await lastTold()).toMatchObject({ until: week, window: "weekly" });
+    // Another product, which says nothing of its windows: none is named, and none of before.
+    await heartbeat({ reason: "resumed" });
+    await heartbeat({
+      state: "failed",
+      reason: "usage_limit",
+      product: { driver: "codex", name: "Codex", version: "0.1.0", tried: true },
+    });
+    const codex = await lastTold();
+    expect(codex).toMatchObject({ state: "failed", detail: "usage_limit" });
+    expect(codex?.window).toBeUndefined();
+    // Nor does any other state name one.
+    await heartbeat({ reason: "resumed" });
+    expect((await lastTold())?.window).toBeUndefined();
+  });
 });
 
 describe("a new conversation an agent account begins for itself (ADR-0154)", () => {

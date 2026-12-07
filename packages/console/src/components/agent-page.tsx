@@ -40,12 +40,14 @@ import {
   SECRET_OFFER_DAYS,
   type SecretFileRefusal,
   secretOfFile,
+  usageLimitWindow,
   usageNear,
   usageSaidTogether,
+  usageWindowName,
   usedHundredths,
 } from "../api.js";
 import { today } from "../dates.js";
-import { useWords } from "../i18n/index.js";
+import { type Messages, useWords } from "../i18n/index.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, type PictureState, PictureThumb, usePicture } from "./pictures.js";
@@ -153,6 +155,26 @@ export function AgentUsage(props: {
 }
 
 /**
+ * Why an agent account stands as it does, in the page's words: of a usage limit, with the window
+ * it stands in where its product said which (ADR-0232), by the name the usage shows it under.
+ */
+export function stateReasonWords(
+  words: Messages["agents"],
+  state: NonNullable<RestAgent["state"]>,
+  usage: RestAgent["usage"],
+): string | undefined {
+  if (state.reason === null) {
+    return undefined;
+  }
+  const reasons: Readonly<Record<string, string>> = words.page.state.reasons;
+  const reason = reasons[state.reason] ?? state.reason;
+  const window = state.reason === "usage_limit" ? usageLimitWindow(usage, state.until) : undefined;
+  return window === undefined
+    ? reason
+    : words.page.state.usageLimitIn(usageWindowName(words.usage, window));
+}
+
+/**
  * The state of an agent account as a badge: the word, and where there is room since when it
  * stands so, right after the word it is the moment of, then why, with when that was said where
  * it is another moment than the state's.
@@ -161,8 +183,11 @@ export function AgentStateBadge(props: {
   readonly state: RestAgent["state"];
   /** With since when it stands so, why, and when its runner was last heard from. */
   readonly full?: boolean | undefined;
+  /** What its product last said of its allowance: names the window a usage limit stands in. */
+  readonly usage?: RestAgent["usage"];
 }) {
-  const words = useWords().agents.page.state;
+  const agents = useWords().agents;
+  const words = agents.page.state;
   const state = props.state ?? null;
   if (state === null) {
     // Where there is room, an account no runner has spoken for says so as the others say how they
@@ -176,8 +201,7 @@ export function AgentStateBadge(props: {
       </span>
     ) : null;
   }
-  const reasons: Readonly<Record<string, string>> = words.reasons;
-  const reason = state.reason === null ? undefined : (reasons[state.reason] ?? state.reason);
+  const reason = stateReasonWords(agents, state, props.usage);
   const said = reasonMoment(state);
   const badge = (
     <Badge
@@ -968,30 +992,6 @@ export function saidLine(text: string): string {
 /** A fact of an event as a word, or nothing where it is none. */
 const word = (value: unknown): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
-
-/**
- * A window of an allowance by the words a person has for it (ADR-0156): the plan's two by the
- * pack's words, and a window of a part of the allowance, which a driver names by the plan's
- * window with what it is of after it (`weekly fable`), as that window's word with the rest
- * beside it, "Week (Fable)". Any other name is what a runner sent, and is shown as it came.
- */
-export function usageWindowName(
-  words: {
-    readonly windows: Readonly<Record<string, string>>;
-    readonly windowOf: (window: string, of: string) => string;
-  },
-  name: string,
-): string {
-  if (Object.hasOwn(words.windows, name)) {
-    return words.windows[name] ?? name;
-  }
-  const space = name.indexOf(" ");
-  const window = space > 0 ? name.slice(0, space) : "";
-  const of = space > 0 ? name.slice(space + 1).trim() : "";
-  return Object.hasOwn(words.windows, window) && of !== ""
-    ? words.windowOf(words.windows[window] ?? window, `${of.charAt(0).toUpperCase()}${of.slice(1)}`)
-    : name;
-}
 
 /**
  * What the record names in a word of its own, a signal's kind, an answer, a fact's name, in the

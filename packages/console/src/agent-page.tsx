@@ -1191,7 +1191,7 @@ export function AgentPage(props: AgentPageProps) {
               <span className="sc-muted">@{person.handle}</span>
             </div>
             {(person.title ?? "") !== "" && <p className="sc-lead">{person.title}</p>}
-            <AgentStateBadge state={agent.state} full />
+            <AgentStateBadge state={agent.state} usage={agent.usage} full />
           </div>
           <dl className="sc-facts-row sc-agent-head-facts">
             {usage.length > 0 && (
@@ -1323,7 +1323,7 @@ export function AgentsNeedingYou(props: {
               <Avatar person={agent.person} size="sm" />
               {personName(agent.person)}
             </a>
-            <AgentStateBadge state={agent.state} full />
+            <AgentStateBadge state={agent.state} usage={agent.usage} full />
           </li>
         ))}
       </ul>

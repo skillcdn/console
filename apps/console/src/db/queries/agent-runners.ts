@@ -5,6 +5,7 @@ import {
   type RestRunnerHeartbeatInput,
   type SignalKind,
   type SignalSource,
+  usageLimitWindow,
 } from "@skillcdn/console/api";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
@@ -264,6 +265,8 @@ async function tellState(
     readonly reason: string;
     /** Until when it stands so, where its runner said: a plugin that tells people says when the agent is back. */
     readonly until?: Date | undefined;
+    /** The window a usage limit stands in, where its product said which (ADR-0232): a few hours, or the week. */
+    readonly window?: string | undefined;
     readonly now: Date;
   },
 ): Promise<void> {
@@ -278,6 +281,7 @@ async function tellState(
       was: change.was,
       detail: change.reason,
       ...(change.until === undefined ? {} : { until: change.until.toISOString() }),
+      ...(change.window === undefined ? {} : { window: change.window }),
     },
     now: change.now,
   });
@@ -453,6 +457,12 @@ export async function recordHeartbeat(
     if (row === undefined) {
       throw new Error("agent runner update returned no row");
     }
+    // Which window a usage limit stands in, from what the product said of its windows with this
+    // heartbeat or before it (ADR-0232): whoever is told reads a few hours apart from the week.
+    const window =
+      reason === "usage_limit"
+        ? usageLimitWindow(row.usage, until === undefined ? null : until.toISOString())
+        : undefined;
     if (input.changesPerHour === undefined) {
       if (tell) {
         await tellState(tx, {
@@ -462,6 +472,7 @@ export async function recordHeartbeat(
           was: before.state,
           reason,
           until,
+          window,
           now,
         });
       }
@@ -482,6 +493,7 @@ export async function recordHeartbeat(
           was: tell ? before.state : ((told.last as AgentState | undefined) ?? before.state),
           reason,
           until,
+          window,
           now,
         });
       }

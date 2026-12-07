@@ -111,3 +111,69 @@ export const usageNear = (window: {
   readonly used: number | null;
   readonly near?: boolean | undefined;
 }): boolean => window.near === true || (window.used !== null && window.used >= USAGE_NEAR);
+
+/**
+ * How far apart the end of a usage limit and the reset of a window may be and still be one
+ * moment: the product names both from one answer, and a runner of another clock rounds them.
+ */
+export const USAGE_LIMIT_WINDOW_MS = 60_000;
+
+/**
+ * The window a usage limit stands in (ADR-0232), by the name its product gave it: of the windows
+ * the product last said, the one that resets when the limit ends; where the limit names no end,
+ * or several windows reset then, the one of them used up. Nothing where that is not one window:
+ * a product that says nothing of its windows (Codex and a product over `acp`, as their drivers
+ * read them) is named no window, and none is guessed between two.
+ */
+export function usageLimitWindow(
+  usage:
+    | readonly {
+        readonly name: string;
+        readonly used: number | null;
+        readonly resetsAt: string | null;
+      }[]
+    | null
+    | undefined,
+  until: string | null | undefined,
+): string | undefined {
+  const windows = usage ?? [];
+  const end = until === null || until === undefined ? Number.NaN : Date.parse(until);
+  const ending = Number.isFinite(end)
+    ? windows.filter(
+        (window) =>
+          window.resetsAt !== null &&
+          Math.abs(Date.parse(window.resetsAt) - end) <= USAGE_LIMIT_WINDOW_MS,
+      )
+    : [];
+  if (ending.length === 1) {
+    return ending[0]?.name;
+  }
+  const usedUp = (ending.length > 1 ? ending : windows).filter(
+    (window) => window.used !== null && window.used >= 1,
+  );
+  return usedUp.length === 1 ? usedUp[0]?.name : undefined;
+}
+
+/**
+ * A window of an allowance by the words a person has for it (ADR-0156): the plan's two by the
+ * pack's words, and a window of a part of the allowance, which a driver names by the plan's
+ * window with what it is of after it (`weekly fable`), as that window's word with the rest
+ * beside it, "Week (Fable)". Any other name is what a runner sent, and is shown as it came.
+ */
+export function usageWindowName(
+  words: {
+    readonly windows: Readonly<Record<string, string>>;
+    readonly windowOf: (window: string, of: string) => string;
+  },
+  name: string,
+): string {
+  if (Object.hasOwn(words.windows, name)) {
+    return words.windows[name] ?? name;
+  }
+  const space = name.indexOf(" ");
+  const window = space > 0 ? name.slice(0, space) : "";
+  const of = space > 0 ? name.slice(space + 1).trim() : "";
+  return Object.hasOwn(words.windows, window) && of !== ""
+    ? words.windowOf(words.windows[window] ?? window, `${of.charAt(0).toUpperCase()}${of.slice(1)}`)
+    : name;
+}

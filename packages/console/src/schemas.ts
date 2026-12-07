@@ -2718,6 +2718,11 @@ export const restEventDataSchema = z.object({
   detail: z.optional(z.string()),
   /** For `agent.state_changed`: until when the account stands so, where its runner said, as when a usage limit resets (ADR-0150). */
   until: z.optional(instant),
+  /**
+   * For `agent.state_changed` of a usage limit (ADR-0232): the window it stands in, by the name
+   * its product gave it (`5-hour`, `weekly`), where the product said which; left out where not.
+   */
+  window: z.optional(z.string()),
   /** For the events about a project: its key and its name. */
   key: z.optional(z.string()),
   name: z.optional(z.string()),

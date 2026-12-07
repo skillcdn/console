@@ -762,7 +762,16 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   const concerned = new Concerned();
   concerned.add([account.managerId], "agent");
   const called = account.handle === null ? login : `@${account.handle}`;
-  const detail = event.data.detail === undefined ? "" : ` (${said(event.data.detail, 120)})`;
+  // A usage limit says in its own words which window it stands in and until when, where the
+  // console knows (ADR-0232): a manager who reads the week where a few hours stand plans again.
+  const limited = state === "failed" && event.data.detail === "usage_limit";
+  const limit = [
+    "stopped at its product's usage limit",
+    ...(event.data.window === undefined ? [] : [`in its ${said(event.data.window, 40)} window`]),
+    ...(event.data.until === undefined ? [] : [`until ${event.data.until}`]),
+  ].join(", ");
+  const detail =
+    limited || event.data.detail === undefined ? "" : ` (${said(event.data.detail, 120)})`;
   const stands =
     state === "running"
       ? "runs again"
@@ -770,7 +779,9 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
         ? "is not heard from"
         : state === "refused"
           ? "was refused"
-          : state;
+          : limited
+            ? `${limit}; its runner brings it back by itself`
+            : state;
   return tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),

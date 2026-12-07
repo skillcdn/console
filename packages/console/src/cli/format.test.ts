@@ -564,6 +564,46 @@ describe("how an agent account stands, in a line", () => {
     ).toBe(`running since ${SINCE}`);
     expect(formatAgentState(mira)).toBe("no runner has been heard from yet");
   });
+
+  it("says which window a usage limit stands in, where its product said which (ADR-0232)", () => {
+    const until = "2026-11-23T13:00:00.000Z";
+    const limited = {
+      state: "failed",
+      reason: "usage_limit",
+      since: SINCE,
+      heardAt: null,
+      until,
+    } as const;
+    const at = "2026-11-23T08:40:58.000Z";
+    const usage = [
+      { name: "5-hour", used: 1, resetsAt: until, at },
+      { name: "weekly", used: 0.64, resetsAt: "2026-11-27T05:00:00.000Z", at },
+    ];
+    expect(formatAgentState({ ...mira, state: limited, usage })).toBe(
+      `failed since ${SINCE}, until ${until}; why: usage limit, in its 5-hour window`,
+    );
+    // The week's: the account is back in days, not hours.
+    expect(
+      formatAgentState({
+        ...mira,
+        state: { ...limited, until: "2026-11-27T05:00:00.000Z" },
+        usage: [
+          { name: "5-hour", used: 0.2, resetsAt: "2026-11-23T18:00:00.000Z", at },
+          { name: "weekly", used: 1, resetsAt: "2026-11-27T05:00:00.000Z", at },
+        ],
+      }),
+    ).toBe(
+      `failed since ${SINCE}, until 2026-11-27T05:00:00.000Z; why: usage limit, in its weekly window`,
+    );
+    // A product that said nothing of its windows: nothing is guessed.
+    expect(formatAgentState({ ...mira, state: limited })).toBe(
+      `failed since ${SINCE}, until ${until}; why: usage limit`,
+    );
+    // Another reason names no window, whatever the usage says.
+    expect(formatAgentState({ ...mira, state: { ...limited, reason: "crashed" }, usage })).toBe(
+      `failed since ${SINCE}, until ${until}; why: crashed`,
+    );
+  });
 });
 
 // A command that writes answers with what its caller did not have (ADR-0218): the head of the

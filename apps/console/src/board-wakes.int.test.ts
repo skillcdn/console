@@ -936,13 +936,21 @@ describe("the board's wakes (ADR-0085)", () => {
     const stands = (
       state: "running" | "stopped" | "refused" | "failed" | "unheard",
       detail: string,
+      more: { readonly until?: string; readonly window?: string } = {},
     ) =>
       drizzleOf(testDatabase.database).transaction((tx) =>
         recordEvent(tx, {
           workspaceId: account?.workspaceId ?? "",
           kind: "agent.state_changed",
           actor: undefined,
-          data: { login: account?.login ?? "", handle: "mira", state, was: "running", detail },
+          data: {
+            login: account?.login ?? "",
+            handle: "mira",
+            state,
+            was: "running",
+            detail,
+            ...more,
+          },
           now,
         }),
       );
@@ -957,5 +965,35 @@ describe("the board's wakes (ADR-0085)", () => {
       await stands(state, detail);
       expect(await passed("otis"), `${state}, ${detail}`).toEqual([["wake", "agent:mira", waits]]);
     }
+
+    // A usage limit says in words which window it stands in and until when, where the console
+    // knows (ADR-0232): a manager reads a few hours apart from the week, and plans by it.
+    const told = async (more: { readonly until?: string; readonly window?: string }) => {
+      const before = (await signalsOf("otis"))[0]?.number ?? 0;
+      await stands("failed", "usage_limit", more);
+      await wakes.sweep();
+      return (await signalsOf("otis"))
+        .filter((signal) => signal.number > before)
+        .map((signal) => [signal.text, signal.waits === true]);
+    };
+    expect(await told({ until: "2026-11-24T06:00:00.000Z", window: "5-hour" })).toEqual([
+      [
+        "The agent account @mira, which reports to you, stopped at its product's usage limit, in its 5-hour window, until 2026-11-24T06:00:00.000Z; its runner brings it back by itself. See how it stands: console agent mira",
+        true,
+      ],
+    ]);
+    // A product that names no window, or neither: what is known is said, and nothing in its place.
+    expect(await told({ until: "2026-11-24T06:00:00.000Z" })).toEqual([
+      [
+        "The agent account @mira, which reports to you, stopped at its product's usage limit, until 2026-11-24T06:00:00.000Z; its runner brings it back by itself. See how it stands: console agent mira",
+        true,
+      ],
+    ]);
+    expect(await told({})).toEqual([
+      [
+        "The agent account @mira, which reports to you, stopped at its product's usage limit; its runner brings it back by itself. See how it stands: console agent mira",
+        true,
+      ],
+    ]);
   });
 });

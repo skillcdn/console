@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   USAGE_NEAR,
+  usageLimitWindow,
   usageNear,
   usageSaidTogether,
   usageStanding,
+  usageWindowName,
   usedHundredths,
 } from "./agent-usage.js";
 
@@ -154,5 +156,57 @@ describe("a share of a window", () => {
     expect(usageNear({ used: null })).toBe(false);
     expect(usageNear({ used: null, near: true })).toBe(true);
     expect(usageNear({ used: 0.1, near: true })).toBe(true);
+  });
+});
+
+describe("the window a usage limit stands in (ADR-0232)", () => {
+  const SHORT = { name: "5-hour", used: 1, resetsAt: "2026-11-24T06:00:00.000Z" };
+  const WEEK = { name: "weekly", used: 0.64, resetsAt: "2026-11-27T05:00:00.000Z" };
+  const MODEL = { name: "weekly fable", used: 1, resetsAt: "2026-11-27T05:00:00.000Z" };
+
+  it("is the window that resets when the limit ends, whatever the others say", () => {
+    expect(usageLimitWindow([WEEK, SHORT], SHORT.resetsAt)).toBe("5-hour");
+    // The week refuses at the reset of the short window: its own end names it, used up or not.
+    expect(usageLimitWindow([SHORT, WEEK], WEEK.resetsAt)).toBe("weekly");
+    // A runner of another clock, or a moment rounded: within a minute is the one moment.
+    const short = { ...SHORT, used: 0.97 };
+    expect(usageLimitWindow([WEEK, short], "2026-11-24T06:00:42.000Z")).toBe("5-hour");
+    expect(usageLimitWindow([WEEK, short], "2026-11-24T06:01:30.000Z")).toBeUndefined();
+  });
+
+  it("is the one window used up where the limit names no end, or several end with it", () => {
+    expect(usageLimitWindow([WEEK, SHORT], null)).toBe("5-hour");
+    expect(usageLimitWindow([WEEK, SHORT], undefined)).toBe("5-hour");
+    expect(usageLimitWindow([WEEK, MODEL], WEEK.resetsAt)).toBe("weekly fable");
+    expect(usageLimitWindow([WEEK, SHORT], "not a moment")).toBe("5-hour");
+  });
+
+  it("names none where the product did not say which, and guesses none between two", () => {
+    // A product that says nothing of its windows: Codex, a product over acp.
+    expect(usageLimitWindow(undefined, SHORT.resetsAt)).toBeUndefined();
+    expect(usageLimitWindow(null, null)).toBeUndefined();
+    expect(usageLimitWindow([], SHORT.resetsAt)).toBeUndefined();
+    // Nothing ends then and nothing is used up: the windows said are of before the limit.
+    expect(
+      usageLimitWindow([{ ...SHORT, used: 0.97 }, WEEK], "2026-11-25T00:00:00.000Z"),
+    ).toBeUndefined();
+    // Two used up and no end, or two that end then and both used up: not one window.
+    expect(usageLimitWindow([SHORT, MODEL], null)).toBeUndefined();
+    expect(usageLimitWindow([{ ...WEEK, used: 1 }, MODEL], WEEK.resetsAt)).toBeUndefined();
+    // A share the product did not say is not used up.
+    expect(usageLimitWindow([{ ...SHORT, used: null }], null)).toBeUndefined();
+  });
+});
+
+describe("a window by the words a person has for it (ADR-0156)", () => {
+  const words = {
+    windows: { "5-hour": "5 hours", weekly: "Week" },
+    windowOf: (window: string, of: string) => `${window} (${of})`,
+  };
+  it("says the plan's two by the pack's words, a part of the allowance beside its window, and the rest as it came", () => {
+    expect(usageWindowName(words, "5-hour")).toBe("5 hours");
+    expect(usageWindowName(words, "weekly fable")).toBe("Week (Fable)");
+    expect(usageWindowName(words, "primary")).toBe("primary");
+    expect(usageWindowName(words, "constructor")).toBe("constructor");
   });
 });
