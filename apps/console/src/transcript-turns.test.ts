@@ -203,4 +203,43 @@ describe("an account's turns", () => {
     const kept = readTurns([resumed], true);
     expect(kept.conversation).toMatchObject({ since: at(60), from: "kept", size: 50 });
   });
+
+  it("reads from a turn's boundary inside a session as the whole read does, and past the last turn only what a sub-agent called", () => {
+    const all = events(
+      ["wake"],
+      ["tool_call", { call: "c1" }],
+      // A sub-agent at work in the background of the first turn after it completed.
+      ["tool_call", { parent: "c1", call: "c2" }],
+      done(10),
+      ["wake"],
+      ["tool_call", { parent: "c1", call: "c3" }],
+      ["tool_call", { parent: "c3" }],
+      ["tool_call", { call: "c4" }],
+      done(20, 9),
+      ["wake"],
+      ["tool_call", { parent: "c4" }],
+      ["tool_call", { parent: "c1" }],
+      ["assistant"],
+    );
+    const whole = readTurns([{ session: session("s1"), events: all }]);
+    // From after the first turn's end, with the conversation as it stood there and the calls
+    // above it that a call below names.
+    const midway = readTurns([{ session: session("s1"), events: all.slice(4) }], false, {
+      conversation: { since: at(0), from: "begun", size: 200, sessions: 1 },
+      calls: ["c1"],
+    });
+    expect(midway.turns).toEqual(whole.turns.slice(1));
+    expect(midway.conversation).toEqual(whole.conversation);
+    // To the second turn's end, the rest read for a sub-agent's calls alone: those in the
+    // background of the turns read count to them, and the turn they were made in is none.
+    const upTo = readTurns([
+      { session: session("s1"), events: all.slice(0, 9), after: all.slice(9) },
+    ]);
+    expect(upTo.turns).toEqual(whole.turns.slice(0, 2));
+    expect(whole.turns.map((turn) => [turn.tools, turn.subagentTools])).toEqual([
+      [1, 4],
+      [1, 1],
+      [0, 0],
+    ]);
+  });
 });

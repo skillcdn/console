@@ -20,6 +20,7 @@ Almost all of it is in the transcript already ([ADR-0086](0086-a-session-leaves-
 ## Consequences
 
 - **A supervisor reads where an account's turns went** in one command, a person or an account that supervises, and a day splits into the turns that called a tool and the turns that called none. The review that took a download is the console's own read.
+- **The read costs what is asked of it.** The events of the turns a page asks for are read, from the turn's boundary before the first of them to the end of the turn under way where the page ends; what the conversation came to before and after them, its size and what was last counted, is summed in the database. The account's line reads the turn under way alone, where a conversation of a month without a compaction would otherwise be read whole every time a supervisor reads the account. A sub-agent's call in the background of a turn before the boundary counts to that turn, as the whole read counts it.
 - **A runner before 0.6.7 says no tokens**, and its turns read in bytes; its compactions are known by the words of its `status`, which the console reads as the fact.
 - **The page shows none of it yet.** A turn's line and a day's sums need a table of their own on the account's page, which is a design asked of the designer.
 - **Rejected:**

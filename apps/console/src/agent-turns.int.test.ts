@@ -268,4 +268,122 @@ describe("an agent account's turns (ADR-0233)", () => {
     const none = await turnsOf({ cookie: alice }, "", agentPath("noor", "turns"));
     expect(none).toMatchObject({ items: [], more: false, conversation: null });
   });
+
+  it("reads a page from the turns' boundaries around it, and answers as the whole conversation read does", async () => {
+    // Noor's conversation, a turn to a batch, so that each was received at a moment of its own.
+    const as = bearer(noorCommand);
+    const PATH = agentPath("noor", "turns");
+    const open = async (resumed: boolean) =>
+      restAgentSessionSchema.parse(
+        await (
+          await send(as, "POST", agentPath("me", "sessions"), {
+            product: { driver: "codex", name: "Codex", version: "0.174.0", tried: true },
+            model: null,
+            effort: null,
+            resumed,
+            machine: { name: "box", os: "Linux", user: "noor" },
+          })
+        ).json(),
+      ).id;
+    let n = 0;
+    const batch = async (
+      session: string,
+      events: readonly (readonly [string, string, Record<string, unknown>?])[],
+    ) => {
+      const answered = await send(as, "POST", agentPath("me", "sessions", session, "events"), {
+        events: events.map(([kind, text, data]) => {
+          n += 1;
+          return {
+            n,
+            kind,
+            at: new Date(Date.UTC(2031, 2, 3, 9, 0, n)).toISOString(),
+            text,
+            ...(data === undefined ? {} : { data }),
+          };
+        }),
+      });
+      expect(answered.status).toBe(200);
+    };
+    const woken = { signal: null, kind: "tell", source: "person", key: null };
+    const done = (read: number) =>
+      ["status", "The turn completed.", { turn: "completed", read }] as const;
+    const one = await open(false);
+    // A sub-agent of the first turn goes on in the background of the two after it.
+    await batch(one, [
+      ["wake", "Look.", woken],
+      ["tool_call", "Explore", { tool: "Agent", id: "c1" }],
+      ["tool_call", "src/", { tool: "Glob", id: "s1", parent: "c1" }],
+      done(100),
+    ] as const);
+    await batch(one, [
+      ["wake", "Two.", woken],
+      ["tool_call", "lib/", { tool: "Glob", id: "s2", parent: "c1" }],
+      ["assistant", "Two."],
+      done(200),
+    ] as const);
+    await batch(one, [["status", "Compacted.", { compacted: true, before: 1_000 }]]);
+    await batch(one, [
+      ["wake", "Three.", woken],
+      ["tool_call", "test/", { tool: "Glob", id: "s3", parent: "c1" }],
+      ["assistant", "Three."],
+      ["error", "It broke."],
+    ]);
+    await batch(one, [
+      ["wake", "Four.", woken],
+      ["tool_call", "README.md", { tool: "Read", id: "c4" }],
+      done(300),
+    ] as const);
+    expect(
+      (await send(as, "POST", agentPath("me", "sessions", one, "end"), { how: "stopped" })).status,
+    ).toBe(200);
+    const two = await open(true);
+    n = 0;
+    await batch(two, [
+      ["wake", "Five.", woken],
+      ["tool_call", "Plan", { tool: "Agent", id: "c5" }],
+      ["tool_call", "docs/", { tool: "Glob", id: "s5", parent: "c5" }],
+      done(400),
+    ] as const);
+    await batch(two, [
+      ["wake", "Six.", woken],
+      ["assistant", "Six."],
+    ]);
+
+    const whole = await turnsOf({ cookie: alice }, "?limit=200", PATH);
+    expect(whole.items.map((turn) => [turn.how, turn.tools, turn.subagentTools])).toEqual([
+      ["under_way", 0, 0],
+      ["completed", 1, 1],
+      ["completed", 1, 0],
+      ["failed", 0, 0],
+      ["completed", 0, 0],
+      ["completed", 1, 3],
+    ]);
+    expect(whole.conversation).toMatchObject({ from: "compacted", sessions: 2 });
+    expect(whole.conversation?.last?.read).toBe(400);
+    // Every page from and before each turn's moment, a turn or two of it or all: as the whole
+    // read filtered, though it reads from the boundary before it and to the turn's end after it.
+    const moments = [undefined, ...whole.items.map((turn) => turn.received)];
+    for (const since of moments) {
+      for (const before of moments) {
+        for (const limit of [1, 2, 200]) {
+          const query = [
+            since === undefined ? "" : `since=${encodeURIComponent(since)}`,
+            before === undefined ? "" : `before=${encodeURIComponent(before)}`,
+            `limit=${limit}`,
+          ]
+            .filter((part) => part !== "")
+            .join("&");
+          const read = await turnsOf({ cookie: alice }, `?${query}`, PATH);
+          const asked = whole.items.filter(
+            (turn) =>
+              (since === undefined || turn.received >= since) &&
+              (before === undefined || turn.received < before),
+          );
+          expect(read.items, query).toEqual(asked.slice(0, limit));
+          expect(read.more, query).toBe(asked.length > limit);
+          expect(read.conversation, query).toEqual(whole.conversation);
+        }
+      }
+    }
+  });
 });
