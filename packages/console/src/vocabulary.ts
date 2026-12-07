@@ -221,6 +221,14 @@ export const TRANSCRIPT_KINDS = [
 
 export type TranscriptKind = (typeof TRANSCRIPT_KINDS)[number];
 
+/**
+ * The words of the `status` event a runner writes where its product compacted the conversation
+ * (ADR-0166). From 0.6.7 the event says so in a fact as well, `compacted: true`; a runner of
+ * before said it in these words alone, which the console reads a turn's conversation by
+ * (ADR-0233).
+ */
+export const TRANSCRIPT_COMPACTED_WORDS = "The product compacted the conversation.";
+
 /** The kinds of picture a transcript keeps: what an agent's tools returned, shown in place and never run. */
 export const TRANSCRIPT_PICTURE_TYPES = [
   "image/png",

@@ -50,6 +50,7 @@ import type {
   Own,
   Picture,
   Probe,
+  TurnTokens,
   WakeHost,
   WakeListen,
   WakeSource,
@@ -683,6 +684,16 @@ const lineOf = (value: string | null | undefined): string | null => {
   const line = (value ?? "").trim().slice(0, MAX_RUNNER_LINE_LENGTH).trim();
   return line.length === 0 || hasForbiddenCodePoint(line) ? null : line;
 };
+
+/**
+ * The facts of the `status` a turn ends with: that it completed, and what it read where the
+ * product counted it (ADR-0233), `read` over its requests and `context` at the last of them.
+ */
+const turnFacts = (tokens: TurnTokens | undefined): Record<string, Fact> => ({
+  turn: "completed",
+  ...(tokens === undefined ? {} : { read: tokens.read }),
+  ...(tokens?.context === undefined ? {} : { context: tokens.context }),
+});
 
 /** What a wake source keeps, which says whether it changed since it was last written down. */
 class Kept extends Map<string, string> {
@@ -2365,7 +2376,7 @@ export function createRunner(options: RunnerOptions): Runner {
         await take(target);
       } else if (event.type === "turn_completed") {
         await settle(target);
-        record(target, "status", "The turn completed.", { turn: "completed" });
+        record(target, "status", "The turn completed.", turnFacts(event.tokens));
       }
     }
     if (named) {
@@ -3009,8 +3020,9 @@ export function createRunner(options: RunnerOptions): Runner {
         const tried = limited === undefined || (limited.handed && limited.taken);
         // The agent is done with everything it was sent: what a product did not say it took is taken.
         await settle(target);
-        // The record says where a turn ends, so that whoever reads it live knows the agent is done.
-        record(target, "status", "The turn completed.", { turn: "completed" });
+        // The record says where a turn ends, so that whoever reads it live knows the agent is
+        // done, and what the turn read where the product counted it (ADR-0233).
+        record(target, "status", "The turn completed.", turnFacts(event.tokens));
         target.turn = false;
         for (const signal of target.sent) {
           sentBefore.delete(signal.number);

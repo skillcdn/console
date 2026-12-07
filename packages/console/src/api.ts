@@ -895,6 +895,7 @@ export {
   type TaskPriority,
   type TaskState,
   type TaskVerdict,
+  TRANSCRIPT_COMPACTED_WORDS,
   TRANSCRIPT_KINDS,
   TRANSCRIPT_PICTURE_TYPES,
   type TranscriptKind,

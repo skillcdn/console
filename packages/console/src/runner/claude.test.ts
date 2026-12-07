@@ -590,7 +590,12 @@ describe("the claude driver", () => {
           { name: "tool-2-1.png", contentType: "image/png", bytes: Buffer.from([1, 2, 3]) },
         ],
       },
-      { type: "event", kind: "status", text: "The product compacted the conversation." },
+      {
+        type: "event",
+        kind: "status",
+        text: "The product compacted the conversation.",
+        data: { compacted: true },
+      },
       // Said to the runner too (ADR-0166): what the agent was handed before is a summary now.
       { type: "compacted" },
       {
@@ -1936,6 +1941,126 @@ describe("the claude driver", () => {
       { type: "taken" },
       { type: "event", kind: "assistant", text: "halted" },
       { type: "turn_completed" },
+      { type: "ended", how: "exited" },
+    ]);
+  });
+
+  it("says what a turn read, by the product's own counts: its results summed, and the conversation at its last request (ADR-0233)", async () => {
+    // Written down from what 2.1.337 printed for a turn of one command (2026-12-07): each
+    // answer of the model carries what its request read, and the turn's result the sum over
+    // the session's own requests. What a sub-agent read is in neither.
+    const usage = (input: number, written: number, cached: number) => ({
+      input_tokens: input,
+      cache_creation_input_tokens: written,
+      cache_read_input_tokens: cached,
+      output_tokens: 16,
+      service_tier: "standard",
+    });
+    const answer = (content: unknown[], read: ReturnType<typeof usage>, parent?: string) => ({
+      type: "assistant",
+      message: { id: "msg_01", role: "assistant", content, usage: read },
+      parent_tool_use_id: parent ?? null,
+      session_id: CONVERSATION,
+    });
+    const turn = started();
+    turn.says(INIT);
+    await turn.session.send(message("List the files."));
+    turn.says(taken("m1", "List the files."));
+    turn.says(
+      answer(
+        [{ type: "tool_use", id: "toolu_01", name: "Bash", input: { command: "ls" } }],
+        usage(2, 22866, 20137),
+      ),
+    );
+    turn.says({
+      type: "user",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "toolu_01", content: "a.txt\nb.txt" }],
+      },
+      parent_tool_use_id: null,
+    });
+    turn.says(answer([{ type: "text", text: "2" }], usage(2, 88, 43003)));
+    turn.says({ ...RESULT, usage: usage(4, 22954, 63140) });
+    turn.exits(0);
+    expect((await collect(turn.session.events)).at(-2)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 4 + 22954 + 63140, context: 2 + 88 + 43003 },
+    });
+
+    // A message written as a turn was ending has a result of its own: the two are one turn,
+    // and so is what they read. A sub-agent's answer is not the conversation's.
+    const two = started();
+    await two.session.send(message("One."));
+    await two.session.send(message("Two."));
+    two.says(INIT);
+    two.says(taken("m1", "One."));
+    two.says(answer([{ type: "text", text: "one" }], usage(2, 100, 1000)));
+    two.says({ ...RESULT, usage: usage(2, 100, 1000) });
+    two.says(became("m1", "completed"));
+    two.says(INIT);
+    two.says(taken("m2", "Two."));
+    two.says(answer([{ type: "text", text: "two" }], usage(3, 10, 1100)));
+    two.says(answer([{ type: "text", text: "theirs" }], usage(1, 50000, 0), "toolu_09"));
+    two.says({ ...RESULT, usage: usage(3, 10, 1100) });
+    two.exits(0);
+    expect((await collect(two.session.events)).at(-2)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 1102 + 1113, context: 1113 },
+    });
+
+    // A build whose result counts nothing says nothing of it, whatever its answers carried.
+    const silent = started();
+    silent.says(INIT);
+    await silent.session.send(message("Hello."));
+    silent.says(taken("m1", "Hello."));
+    silent.says(answer([{ type: "text", text: "hi" }], usage(1, 2, 3)));
+    silent.says(RESULT);
+    silent.exits(0);
+    expect((await collect(silent.session.events)).at(-2)).toEqual({ type: "turn_completed" });
+
+    // A turn that could not go on read nothing the next turn is counted with.
+    const cut = started();
+    cut.says(INIT);
+    await cut.session.send(message("Go on."));
+    cut.says(taken("m1", "Go on."));
+    cut.says({ ...RESULT, stop_reason: "refusal", usage: usage(5, 5, 5) });
+    await cut.session.send(message("Back."));
+    cut.says(INIT);
+    cut.says(taken("m2", "Back."));
+    cut.says({ ...RESULT, usage: usage(1, 1, 1) });
+    cut.exits(0);
+    expect((await collect(cut.session.events)).at(-2)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 3, context: undefined },
+    });
+  });
+
+  it("says a compaction as a fact too, with the size before it where the product says so (ADR-0233)", async () => {
+    const { session, says, exits } = started();
+    says(INIT);
+    says({
+      type: "system",
+      subtype: "compact_boundary",
+      compact_metadata: { trigger: "auto", pre_tokens: 167000 },
+    });
+    says({ type: "system", subtype: "compact_boundary", compact_metadata: { pre_tokens: "many" } });
+    exits(0);
+    expect((await collect(session.events)).slice(3)).toEqual([
+      {
+        type: "event",
+        kind: "status",
+        text: "The product compacted the conversation.",
+        data: { compacted: true, before: 167000 },
+      },
+      { type: "compacted" },
+      {
+        type: "event",
+        kind: "status",
+        text: "The product compacted the conversation.",
+        data: { compacted: true },
+      },
+      { type: "compacted" },
       { type: "ended", how: "exited" },
     ]);
   });

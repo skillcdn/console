@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { MAX_FILE_BYTES } from "../limits.js";
-import { TRANSCRIPT_PICTURE_TYPES } from "../vocabulary.js";
+import {
+  TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS,
+  TRANSCRIPT_PICTURE_TYPES,
+} from "../vocabulary.js";
 import { HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
 import type { DriverHost } from "./registry.js";
@@ -111,6 +114,30 @@ function momentOf(value: unknown): number | undefined {
   }
   const ms = value < 1e11 ? value * 1000 : value;
   return ms < 1e14 ? Math.floor(ms) : undefined;
+}
+
+/** A count of tokens as the product gives one: a whole number, not below 0. */
+const countOf = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/**
+ * How many tokens a request read, as a `usage` of the product's says (ADR-0233): what it was
+ * sent that was not cached, what it cached and what it read from the cache, which is its
+ * conversation whole. Nothing where the object says no input at all.
+ */
+function readOf(usage: unknown): number | undefined {
+  if (!isObject(usage)) {
+    return undefined;
+  }
+  const input = countOf(usage.input_tokens);
+  if (input === undefined) {
+    return undefined;
+  }
+  return (
+    input +
+    (countOf(usage.cache_creation_input_tokens) ?? 0) +
+    (countOf(usage.cache_read_input_tokens) ?? 0)
+  );
 }
 
 /** A share used, from 0 to 1, or nothing for anything that is no such number. */
@@ -354,6 +381,12 @@ interface Read {
   limit: { until: number | undefined; said: string | undefined } | undefined;
   /** When the limit resets that a request of the turn under way was refused by, where the product said so of the request. */
   resets: number | undefined;
+  /**
+   * What the turn under way read so far (ADR-0233): the tokens its results counted, summed until
+   * the turn completes, since a message written as a turn ended has a result of its own; and
+   * the conversation as the last request of the session's own read it.
+   */
+  tokens: { read: number | undefined; context: number | undefined } | undefined;
   /** The kinds of line the driver had no reading for and said so of, a few at the most. */
   readonly unknown: Set<string>;
   /** What cuts a text to what is shown of it. */
@@ -611,10 +644,15 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         state.runs = runs;
         state.conversation = conversation ?? state.conversation;
       } else if (line.subtype === "compact_boundary") {
+        // Said as a fact as well as in words (ADR-0233): the console counts a conversation from
+        // here, and the size it had before where the product says it.
+        const metadata = isObject(line.compact_metadata) ? line.compact_metadata : undefined;
+        const before = countOf(metadata?.pre_tokens);
         events.push({
           type: "event",
           kind: "status",
-          text: "The product compacted the conversation.",
+          text: COMPACTED_WORDS,
+          data: before === undefined ? { compacted: true } : { compacted: true, before },
         });
         // The runner's to know too: what the agent was handed before is a summary at best.
         events.push({ type: "compacted" });
@@ -678,6 +716,12 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
       const whose = whoseOf(line, state);
       // A fact is said only where there is one: a line of the session's own carries none.
       const said = Object.keys(whose).length === 0 ? {} : { data: whose };
+      // The conversation as this request of the session's own read it (ADR-0233): each line of
+      // one answer says the same, so the last request of the turn is what stands.
+      const context = Object.keys(whose).length === 0 ? readOf(message?.usage) : undefined;
+      if (context !== undefined) {
+        state.tokens = { read: state.tokens?.read, context };
+      }
       // An error of the product's own, which it writes in the model's place: where it says the
       // usage limit is reached, in the session's own turn, it is the product's word and no
       // answer of the agent's, and the turn's result is read by it.
@@ -790,8 +834,17 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
       }
       state.denied.clear();
       const said = textOf(line.result) ?? "";
+      // What the requests of the session's own read, summed until the turn completes (ADR-0233).
+      const counted = readOf(line.usage);
+      if (counted !== undefined) {
+        state.tokens = {
+          read: (state.tokens?.read ?? 0) + counted,
+          context: state.tokens?.context,
+        };
+      }
       // The model's own word for an answer it would not give.
       if (line.stop_reason === "refusal") {
+        state.tokens = undefined;
         events.push({
           type: "event",
           kind: "error",
@@ -817,6 +870,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         if (!state.acknowledges) {
           state.waiting.clear();
         }
+        state.tokens = undefined;
         if (met?.said === undefined || (said.length > 0 && said !== met.said)) {
           events.push({
             type: "event",
@@ -841,6 +895,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
           data: { subtype: textOf(line.subtype) ?? null },
         });
         if (SIGN_IN.test(said)) {
+          state.tokens = undefined;
           events.push({ type: "cannot_go_on", state: "failed", reason: "sign_in" });
           return events;
         }
@@ -868,7 +923,15 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
       if (stopped) {
         events.push({ type: "event", kind: "status", text: "The turn was stopped." });
       }
-      events.push({ type: "turn_completed" });
+      // Said where a result counted what was read; a build that counts nothing says none.
+      const read = state.tokens?.read;
+      const context = state.tokens?.context;
+      state.tokens = undefined;
+      events.push(
+        read === undefined
+          ? { type: "turn_completed" }
+          : { type: "turn_completed", tokens: { read, context } },
+      );
       return events;
     }
     case "rate_limit_event": {
@@ -979,6 +1042,7 @@ function sessionOf(
     background: undefined,
     limit: undefined,
     resets: undefined,
+    tokens: undefined,
     unknown: new Set(),
     cut,
   };

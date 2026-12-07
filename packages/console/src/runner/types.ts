@@ -53,8 +53,11 @@ export type DriverEvent =
    * on the record where the agent came to it and not where it was written.
    */
   | { readonly type: "taken" }
-  /** A turn completed: the agent is done with what it was sent, and waits for more. */
-  | { readonly type: "turn_completed" }
+  /**
+   * A turn completed: the agent is done with what it was sent, and waits for more. With what the
+   * turn read, where the product counts it (ADR-0233).
+   */
+  | { readonly type: "turn_completed"; readonly tokens?: TurnTokens | undefined }
   /**
    * The product put the conversation so far in fewer words of its own, as one does whose
    * conversation grew long (ADR-0166): what the agent was handed before, it holds as a summary
@@ -98,6 +101,17 @@ export type DriverEvent =
   | { readonly type: "unknown"; readonly what: string }
   /** The product's process is gone: by itself, or mid-turn. Always the last. */
   | { readonly type: "ended"; readonly how: "exited" | "crashed" };
+
+/**
+ * What a turn of the session's own read, in tokens as its product counted them (ADR-0233):
+ * every request of the turn read its conversation whole, so `read` is the sum over them, and
+ * `context` is the conversation as the turn's last request read it, where the product said.
+ * A sub-agent's requests are its own conversation's and are in neither.
+ */
+export interface TurnTokens {
+  readonly read: number;
+  readonly context: number | undefined;
+}
 
 /**
  * A window of what a product's subscription allows, which resets: the short one and the week
