@@ -66,6 +66,29 @@ async function until(what: string, predicate: () => boolean, ms = 3000): Promise
   }
 }
 
+/**
+ * A clock that runs as the machine's until the test holds it, and runs on from the moment the
+ * test names: what the runner holds back until a moment, a usage limit say, is then decided by
+ * the clock alone, however slowly the test runs, and not by how long its pauses last.
+ */
+function heldClock() {
+  let held: number | undefined;
+  let ahead = 0;
+  return {
+    now: (): number => held ?? Date.now() + ahead,
+    /** Stops the clock where it is, or at the moment named, and says where. */
+    hold(at?: number): number {
+      held = at ?? held ?? Date.now() + ahead;
+      return held;
+    },
+    /** Sets it running again from a moment. */
+    runFrom(at: number): void {
+      ahead = at - Date.now();
+      held = undefined;
+    },
+  };
+}
+
 /** A session of a product the test speaks for. */
 function fakeSession(options: StartOptions, can: { set: boolean }) {
   const sent: DriverMessage[] = [];
@@ -491,6 +514,8 @@ function setup(
     reportMs?: number;
     /** How long after the agent was told to keep its product current it is told again; a week where left out. */
     productEveryMs?: number;
+    /** How long the first cool-down lasts; 200 milliseconds where left out. */
+    coolDownMs?: number;
   } = {},
 ) {
   const console = fakeConsole();
@@ -572,8 +597,8 @@ function setup(
       heartbeatMs: over.heartbeatMs ?? 40,
       batchMs: 10,
       groupWindowMs: 25,
-      coolDownMs: 200,
-      maxCoolDownMs: 500,
+      coolDownMs: over.coolDownMs ?? 200,
+      maxCoolDownMs: Math.max(500, over.coolDownMs ?? 0),
       reconnectMs: 10,
       holdMs: 150,
       maxHoldMs: 300,
@@ -1238,31 +1263,41 @@ describe("the runner", () => {
   });
 
   it("waits when the agent cannot go on: a supervisor's word is tried at once, the rest after a cool-down", async () => {
-    const { console, product } = setup();
+    // The clock stands where the test holds it, so that the cool-down is over when the test
+    // says and not when a slow run's pauses outlast it.
+    const time = heldClock();
+    const { console, product } = setup({ now: time.now });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
+    const refused = time.hold();
     session.emit(...STARTED, { type: "cannot_go_on", state: "refused", reason: "model_refused" });
     await until("the state", () => console.beats.at(-1)?.state === "refused");
     expect(console.beats.at(-1)).toMatchObject({ state: "refused", reason: "model_refused" });
-    // Nothing is restarted, and what arrives by itself waits.
-    const asked = Date.now();
+    // Nothing is restarted, and what arrives by itself waits: the pauses give a handover its
+    // chance to come early, short of the cool-down's 200 milliseconds and then a few short of
+    // its end, and none does.
     console.signal({ kind: "wake", by: null, source: "board", key: "#7" });
     await sleep(80);
     expect(session.sent).toHaveLength(1);
     expect(product.sessions).toHaveLength(1);
+    time.hold(refused + 170);
+    await sleep(60);
+    expect(session.sent).toHaveLength(1);
+    time.runFrom(refused + 210);
     await until("the cool-down to end", () => session.sent.length === 2);
-    // The cool-down is 150 milliseconds; a timer fires a few short of it by the clock read here.
-    expect(Date.now() - asked).toBeGreaterThanOrEqual(120);
     expect(session.sent[1]?.text).toContain("#2 · wake · board: #7");
 
     // Refused again: the wait is twice as long, and a supervisor's word does not wait for it.
+    const again = time.hold();
     session.emit({ type: "cannot_go_on", state: "refused", reason: "model_refused" });
     await sleep(20);
     console.signal({ kind: "wake", by: null, source: "board", key: "#8" });
     await sleep(60);
     expect(session.sent).toHaveLength(2);
     console.signal({ text: "Try this instead." });
+    // The moment the runner groups a word in passes, and the cool-down does not.
+    time.hold(again + 50);
     await until("the supervisor's word", () => session.sent.length === 3);
     expect(session.sent[2]?.text).toContain("#3 · wake · board: #8");
     expect(session.sent[2]?.text).toContain("#4 · tell · Jane · 14:02]\nTry this instead.");
@@ -1305,12 +1340,14 @@ describe("the runner", () => {
   });
 
   it("waits out a usage limit: says until when, keeps what arrives, and brings the agent back by itself", async () => {
-    const { console, product, saved, log } = setup();
+    const time = heldClock();
+    const { console, product, saved, log } = setup({ now: time.now });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    // The agent read it and worked, and then a request was refused: the limit resets in a moment.
-    const resets = Date.now() + 250;
+    // The agent read it and worked, and then a request was refused: the limit resets in a moment,
+    // which the clock does not reach until the test moves it there.
+    const resets = time.hold() + 250;
     session.emit(
       ...STARTED,
       { type: "taken" },
@@ -1335,12 +1372,13 @@ describe("the runner", () => {
       text: "Are you there?",
     });
     console.signal({ kind: "wake", by: null, source: "board", key: "#7" });
+    // The pause gives a handover before the reset its chance to come: none does.
     await sleep(120);
     expect(session.sent).toHaveLength(1);
     expect(console.says.delivered).toBe(1);
     // At the reset, a little after, the runner hands it all over by itself, under its own header.
+    time.runFrom(resets + 100);
     await until("the agent to be brought back", () => session.sent.length === 2);
-    expect(Date.now()).toBeGreaterThanOrEqual(resets);
     const back = session.sent[1]?.text ?? "";
     expect(back).toMatch(/^\[console \w{6} · runner\]\nYour product's usage limit stopped you at /);
     expect(back).toContain(`The limit reset ${new Date(resets).toISOString()}`);
@@ -3506,23 +3544,30 @@ describe("the runner", () => {
   });
 
   it("holds back the events of a session the console takes no more of within the hour, and sends them once it does (ADR-0132)", async () => {
-    const { console, product, log } = setup();
+    // The clock stands where the test holds it: how long the runner holds back is decided by
+    // the clock alone, however slowly the test runs.
+    const time = heldClock();
+    const { console, product, log } = setup({ now: time.now });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the first event", () => console.events().length === 1);
     // The console took as many events of the session as an hour takes.
     console.says.full.events = true;
     const before = console.says.asked.events;
+    const refused = time.hold();
     session.emit(...STARTED, { type: "event", kind: "assistant", text: "One." });
     await until("the refusal", () => console.says.asked.events === before + 1);
-    // A batch is put together every ten milliseconds: held back, the console is asked no more.
+    // A batch is put together every ten milliseconds: held back for 150 milliseconds, the
+    // console is asked no more. The pause gives an early try its chance: none comes.
     session.emit({ type: "event", kind: "assistant", text: "Two." });
     await sleep(80);
     expect(console.says.asked.events).toBe(before + 1);
     expect(console.events()).toHaveLength(1);
     // Asked again once the hold is over, refused again, and held twice as long.
+    time.hold(refused + 160);
     await until("the second try", () => console.says.asked.events === before + 2);
-    await sleep(200);
+    time.hold(refused + 160 + 290);
+    await sleep(80);
     expect(console.says.asked.events).toBe(before + 2);
     // Said once, for as long as it lasts.
     const line =
@@ -3530,6 +3575,7 @@ describe("the runner", () => {
     expect(log.filter((one) => one === line)).toHaveLength(1);
     // The hour has room: everything kept is sent, in order, and the runner says so.
     console.says.full.events = false;
+    time.runFrom(refused + 160 + 310);
     await until("the transcript", () => console.events().length === 4, 2000);
     expect(console.events().map(([, , text]) => text)).toEqual([
       "Begin.",
@@ -3600,7 +3646,12 @@ describe("the runner", () => {
   });
 
   it("tries a session the console would not begin within the hour again after the cool-down, and loses nothing it was to hand over", async () => {
+    // A cool-down far longer than any pause of the test's, which the test passes by moving the
+    // clock: what is tried before it ends is decided by the clock alone.
+    const time = heldClock();
     const { console, product, log, saved } = setup({
+      now: time.now,
+      coolDownMs: 20_000,
       before: (at) => {
         at.says.full.sessions = true;
       },
@@ -3610,12 +3661,14 @@ describe("the runner", () => {
     expect(log).toContain(
       "the console begins no more sessions of this account within the hour (transcript.too_many_sessions); tried again after the cool-down",
     );
-    // Not at once: after the cool-down, as for an agent that could not go on.
+    // Not at once: after the cool-down, as for an agent that could not go on. The pause gives an
+    // early try its chance to come: none does.
     await sleep(100);
     expect(console.says.asked.sessions).toBe(1);
     expect(product.sessions).toHaveLength(0);
     expect(saved.every((state) => state.delivered === 0)).toBe(true);
     console.says.full.sessions = false;
+    time.runFrom(time.now() + 21_000);
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain("#1 · tell · Jane · 14:02]\nBegin.");
@@ -4165,12 +4218,16 @@ describe("the runner, with sub-agents at work in the background", () => {
   });
 
   it("holds the account's own reset for its sub-agents, and no longer than it waits: the session then ends with them at work, and the record says so", async () => {
-    const made = setup({ account: MIRA.id, subagentsMs: 150, reportMs: 20 });
+    // A wait far longer than any pause of the test's, which the test passes by moving the clock.
+    const time = heldClock();
+    const made = setup({ account: MIRA.id, subagentsMs: 20_000, reportMs: 20, now: time.now });
     const { console, product, log } = made;
     await atWork(made);
     console.signal({ kind: "reset", by: MIRA, text: "The work is handed over. Begin anew." });
+    // The pause gives an early end its chance to come: none does.
     await sleep(80);
     expect(console.ended).toEqual([]);
+    time.runFrom(time.now() + 21_000);
     const second = await sessionOf(product, 2);
     await until("the message", () => second.sent.length === 1);
     expect(console.ended).toEqual(["reset"]);
@@ -4231,13 +4288,22 @@ describe("the runner, with sub-agents at work in the background", () => {
 
   it("holds a runner.json that changed for its sub-agents, and counts anew where the file was put back meanwhile", async () => {
     let now: "same" | "changed" = "same";
-    const made = setup({ reconfigured: async () => now, subagentsMs: 400, reportMs: 20 });
+    // A wait far longer than any pause of the test's, which the test passes by moving the clock:
+    // how long the runner has waited is decided by the clock alone, however slowly the test runs.
+    const time = heldClock();
+    const made = setup({
+      reconfigured: async () => now,
+      subagentsMs: 20_000,
+      reportMs: 20,
+      now: time.now,
+    });
     const { console, done, log } = made;
     const session = await atWork(made);
     now = "changed";
     await until("the change to be seen", () =>
       log.some((line) => line.startsWith("runner.json changed since the runner started")),
     );
+    // The pauses give an early end its chance to come: none does.
     await sleep(60);
     expect(console.ended).toEqual([]);
     // Put back: nothing is to end the session, and what it waited is not counted on.
@@ -4245,14 +4311,17 @@ describe("the runner, with sub-agents at work in the background", () => {
     await until("the file to be seen as before", () =>
       log.some((line) => line.startsWith("runner.json is as the runner was started with it")),
     );
-    await sleep(400);
+    time.runFrom(time.now() + 15_000);
+    await sleep(60);
     expect(console.ended).toEqual([]);
     now = "changed";
     await until(
       "the change to be seen again",
       () => log.filter((line) => line.startsWith("runner.json changed since")).length === 2,
     );
-    await sleep(100);
+    // Counted from the second change, short of what the runner waits: from the first, past it.
+    time.runFrom(time.now() + 10_000);
+    await sleep(60);
     expect(console.ended).toEqual([]);
     session.emit(background(0));
     expect(await done).toBe("changed");
@@ -4800,19 +4869,25 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
 
   it("shows nothing of a message whose wake the console takes none of for a while, which is let go", async () => {
     const at = chat();
-    const { console } = setup({ sources: [at.source] });
+    // The clock stands still, so that the while the runner holds the rest back for is not over
+    // before the test is: however slowly the test runs, the hold is decided by the clock alone.
+    const { console } = setup({ sources: [at.source], now: () => 1_762_800_000_000 });
     await until("the first word", () => at.shown.length > 0);
     // As many as an hour takes: the console refuses the next, and the runner holds the rest.
     console.says.full.wakes = true;
     expect(await at.raise()).toBe(false);
-    await sleep(100);
+    expect(console.says.asked.wakes).toBe(1);
+    // Nothing is on its way to the agent from here: whatever is shown is that it is idle.
     const from = at.shown.length;
-    // The source takes a message: its wake will be let go, and nobody is shown a thought.
+    // The source takes a message: its wake will be let go, and nobody is shown a thought. The
+    // pause gives a wrong show its chance to come; nothing that should come waits on it.
     const over = await at.hear();
-    await sleep(100);
+    await sleep(60);
     expect(at.shown.slice(from).map((status) => status.state)).not.toContain("thinking");
     over();
+    // Let go here, while the hold lasts: the console is not asked again.
     expect(await at.raise("chat:ops:18")).toBe(false);
+    expect(console.says.asked.wakes).toBe(1);
   });
 
   it("shows that the agent thinks over what the source raised, from when it reached the runner until the turn it began is over", async () => {
@@ -5543,14 +5618,17 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
 
   it("says it with the word that the agent is back where a usage limit holds it, and wakes nothing for it meanwhile", async () => {
     let version = "0.5.0";
+    const time = heldClock();
     const { console, product } = setup({
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
+      now: time.now,
     });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    const resets = Date.now() + 400;
+    // The clock stands until the test moves it past the reset.
+    const resets = time.hold() + 400;
     session.emit(
       ...STARTED,
       { type: "taken" },
@@ -5559,10 +5637,11 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     version = "0.5.2";
+    // The pause gives a wake for the newer version its chance to come under the limit: none does.
     await sleep(100);
     expect(session.sent).toHaveLength(1);
+    time.runFrom(resets + 100);
     await until("the agent to be brought back", () => session.sent.length === 2);
-    expect(Date.now()).toBeGreaterThanOrEqual(resets);
     const back = session.sent[1]?.text ?? "";
     expect(back).toMatch(/^\[console \w{6} · runner\]\nYour product's usage limit stopped you at /);
     expect(back).toContain(TOLD);
@@ -5943,7 +6022,8 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
   });
 
   it("tries no product its usage limit stopped for a supervisor's word that waits", async () => {
-    const { console, product } = setup();
+    // A limit that names no reset is tried again after the cool-down, here longer than the test.
+    const { console, product } = setup({ coolDownMs: 20_000 });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
