@@ -113,6 +113,10 @@ export interface TurnTokens {
   readonly context: number | undefined;
 }
 
+/** A count of tokens as a product gives one: a whole number, not below 0. */
+export const countOf = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
 /**
  * A window of what a product's subscription allows, which resets: the short one and the week
  * of Claude Code, say. Everything signed in with the subscription draws on it, a session and

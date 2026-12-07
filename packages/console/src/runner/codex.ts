@@ -4,6 +4,7 @@ import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
   type Child,
   type Cut,
+  countOf,
   type Driver,
   type DriverEvent,
   type DriverMessage,
@@ -14,6 +15,7 @@ import {
   plainCut,
   plainCutEnd,
   type StartOptions,
+  type TurnTokens,
   type UsageWindow,
 } from "./types.js";
 import { saysUsageLimit } from "./usage.js";
@@ -241,7 +243,7 @@ function modeSettings(mode: string): Json {
 
 /**
  * What the product is asked to keep to itself: a block as it grows, a piece at a time, where
- * the driver reads whole blocks, and counts nobody asked for.
+ * the driver reads whole blocks.
  */
 const UNREAD = [
   "thread/started",
@@ -252,7 +254,6 @@ const UNREAD = [
   "item/commandExecution/outputDelta",
   "item/fileChange/outputDelta",
   "item/plan/delta",
-  "thread/tokenUsage/updated",
 ] as const;
 
 /** What the runner says of itself when it begins: nothing of the product's that is still an experiment is asked for. */
@@ -491,6 +492,11 @@ function sessionOf(
   let saysBack = false;
   /** The windows of the allowance as the product last said them, by name: an update says some of them. */
   const allowance = new Map<string, UsageWindow>();
+  /**
+   * What the turn under way read so far (ADR-0233): each request's input as the product counted
+   * it, summed until the agent is done, and the last of them, the conversation as it read it.
+   */
+  let tokens: TurnTokens | undefined;
 
   const taken = (count: number): DriverEvent[] =>
     Array.from({ length: count }, (): DriverEvent => ({ type: "taken" }));
@@ -576,6 +582,7 @@ function sessionOf(
         // Nothing was taken: the runner sends again what it sent.
         waiting = [];
         handed = [];
+        tokens = undefined;
         emit({ type: "cannot_go_on", state: "failed", reason: "sign_in" });
         return;
       }
@@ -649,8 +656,34 @@ function sessionOf(
     if (waiting.length > 0) {
       pump();
     } else {
-      emit({ type: "turn_completed" });
+      // Said where the product counted what was read; a turn of none says none.
+      const counted = tokens;
+      tokens = undefined;
+      emit(
+        counted === undefined
+          ? { type: "turn_completed" }
+          : { type: "turn_completed", tokens: counted },
+      );
     }
+  };
+
+  /**
+   * The product counted a request of the conversation's (seen with 0.174.0-alpha.17, once after
+   * each): `last` is that request, whose input counts what it read from the cache in it, and
+   * `total` the thread's since the process began. Summed by `last`, the turn under way's alone.
+   */
+  const onTokens = (params: Json): void => {
+    const counted = isObject(params.tokenUsage) ? params.tokenUsage : undefined;
+    const input = countOf(isObject(counted?.last) ? counted.last.inputTokens : undefined);
+    const of = textOf(params.turnId);
+    if (
+      input === undefined ||
+      turn === undefined ||
+      (turn.id !== undefined && of !== undefined && of !== turn.id)
+    ) {
+      return;
+    }
+    tokens = { read: (tokens?.read ?? 0) + input, context: input };
   };
 
   /** The product said a message back: it read it, and the message is taken. */
@@ -766,6 +799,7 @@ function sessionOf(
       if (signedOut(ended.error)) {
         // The runner sends again what it sent, once the product is signed in.
         waiting = [];
+        tokens = undefined;
         emit({ type: "cannot_go_on", state: "failed", reason: "sign_in" });
         return;
       }
@@ -777,6 +811,7 @@ function sessionOf(
           .filter((window) => window.used !== undefined && window.used >= 1)
           .flatMap((window) => (window.resetsAt === undefined ? [] : [window.resetsAt]));
         waiting = [];
+        tokens = undefined;
         emit({
           type: "cannot_go_on",
           state: "failed",
@@ -834,6 +869,9 @@ function sessionOf(
       }
       case "turn/completed":
         onTurnCompleted(params);
+        return;
+      case "thread/tokenUsage/updated":
+        onTokens(params);
         return;
       case "item/started":
         onItem(params, false);

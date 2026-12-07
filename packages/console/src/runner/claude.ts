@@ -10,6 +10,7 @@ import type { DriverHost } from "./registry.js";
 import {
   type Child,
   type Cut,
+  countOf,
   type Driver,
   type DriverEvent,
   type DriverMessage,
@@ -115,10 +116,6 @@ function momentOf(value: unknown): number | undefined {
   const ms = value < 1e11 ? value * 1000 : value;
   return ms < 1e14 ? Math.floor(ms) : undefined;
 }
-
-/** A count of tokens as the product gives one: a whole number, not below 0. */
-const countOf = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
 /**
  * How many tokens a request read, as a `usage` of the product's says (ADR-0233): what it was

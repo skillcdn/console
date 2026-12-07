@@ -169,6 +169,77 @@ const saidBack = (clientId: string, text: string, turn = TURN): Json[] => {
 const answer = (id: string, text: string): Json =>
   itemOf("item/completed", { type: "agentMessage", id, text, phase: null });
 
+/**
+ * What a signed-in product counted of the conversation's requests over two turns of a harmless
+ * prompt (0.174.0-alpha.17, on Windows, 2026-12-07), its numbers alone: a turn that ran one
+ * command and answered, two requests, then a turn of one word, one. `last` is a request, its
+ * input counting what was read from the cache in it, and `total` the thread's so far.
+ */
+const COUNTED = [
+  {
+    total: {
+      totalTokens: 14723,
+      inputTokens: 14493,
+      cachedInputTokens: 11648,
+      cacheWriteInputTokens: 0,
+      outputTokens: 230,
+      reasoningOutputTokens: 144,
+    },
+    last: {
+      totalTokens: 14723,
+      inputTokens: 14493,
+      cachedInputTokens: 11648,
+      cacheWriteInputTokens: 0,
+      outputTokens: 230,
+      reasoningOutputTokens: 144,
+    },
+  },
+  {
+    total: {
+      totalTokens: 29514,
+      inputTokens: 29245,
+      cachedInputTokens: 25984,
+      cacheWriteInputTokens: 0,
+      outputTokens: 269,
+      reasoningOutputTokens: 171,
+    },
+    last: {
+      totalTokens: 14791,
+      inputTokens: 14752,
+      cachedInputTokens: 14336,
+      cacheWriteInputTokens: 0,
+      outputTokens: 39,
+      reasoningOutputTokens: 27,
+    },
+  },
+  {
+    total: {
+      totalTokens: 47051,
+      inputTokens: 46777,
+      cachedInputTokens: 37632,
+      cacheWriteInputTokens: 0,
+      outputTokens: 274,
+      reasoningOutputTokens: 171,
+    },
+    last: {
+      totalTokens: 17537,
+      inputTokens: 17532,
+      cachedInputTokens: 11648,
+      cacheWriteInputTokens: 0,
+      outputTokens: 5,
+      reasoningOutputTokens: 0,
+    },
+  },
+] as const;
+const counted = (turn: string, which: 0 | 1 | 2, thread = THREAD): Json => ({
+  method: "thread/tokenUsage/updated",
+  params: {
+    threadId: thread,
+    turnId: turn,
+    tokenUsage: { ...COUNTED[which], modelContextWindow: 258400 },
+  },
+});
+
 const message = (text: string, priority: "now" | "next" = "next"): DriverMessage => ({
   text,
   images: [],
@@ -499,6 +570,59 @@ describe("the codex driver", () => {
     ]);
     // Said back at its beginning and at its end: taken once.
     expect(taken.count).toBe(1);
+  });
+
+  it("says what a turn read with its end, as the product counted each request of the conversation's", async () => {
+    const { session, product, opens, answers, said, sent } = started();
+    await opens();
+    // The product is not asked to keep its counts to itself.
+    expect(JSON.stringify(sent()[0])).not.toContain("tokenUsage");
+    // A count said with no turn under way, as a thread that is gone on with may say one, is no
+    // turn's. (The allowance after it says when it was read.)
+    product.says(counted(TURN, 0), {
+      method: "account/rateLimits/updated",
+      params: {
+        rateLimits: {
+          limitId: "codex",
+          primary: { usedPercent: 4, windowDurationMins: 10080, resetsAt: 1795927747 },
+          secondary: null,
+        },
+      },
+    });
+    expect((await said(4)).at(3)).toMatchObject({ type: "usage" });
+    await session.send(message("List the files."));
+    await answers("turn/start", { turn: turnOf(TURN) });
+    product.says(
+      turnStarted(TURN),
+      ...saidBack("m-1", "List the files."),
+      counted(TURN, 0),
+      // An agent the product started counts its own thread's requests, none of the conversation's.
+      counted(TURN, 1, "0199c4d8-0000-7000-8000-0000000000c2"),
+      answer("item-1", "There are two."),
+      counted(TURN, 1),
+      turnCompleted(TURN),
+    );
+    expect((await said(6)).slice(4)).toEqual([
+      { type: "event", kind: "assistant", text: "There are two." },
+      // Each request read the conversation whole: the turn read the sum, and the last of them
+      // read the conversation as it stands.
+      { type: "turn_completed", tokens: { read: 14493 + 14752, context: 14752 } },
+    ]);
+    await session.send(message("Say done."));
+    await answers("turn/start", { turn: turnOf(NEXT_TURN) });
+    product.says(
+      turnStarted(NEXT_TURN),
+      ...saidBack("m-2", "Say done.", NEXT_TURN),
+      // A count of a turn that ended is none of this one's.
+      counted(TURN, 1),
+      counted(NEXT_TURN, 2),
+      answer("item-2", "done"),
+      turnCompleted(NEXT_TURN),
+    );
+    expect((await said(8)).slice(6)).toEqual([
+      { type: "event", kind: "assistant", text: "done" },
+      { type: "turn_completed", tokens: { read: 17532, context: 17532 } },
+    ]);
   });
 
   it("hands a message its pictures as files of the desk, by the paths the runner wrote them at", async () => {
