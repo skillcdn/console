@@ -9,9 +9,11 @@ import {
   MAX_SESSIONS_PAGE_LIMIT,
   MAX_TRANSCRIPT_BATCH_BYTES,
   MAX_TRANSCRIPT_PAGE_LIMIT,
+  MAX_TURNS_PAGE_LIMIT,
   REST_ROUTES,
   type RestAgentSession,
   type RestAgentSessions,
+  type RestAgentTurns,
   type RestTranscriptBatch,
   type RestTranscriptEvent,
   type RestTranscriptEvents,
@@ -25,6 +27,7 @@ import {
   SESSIONS_PAGE_LIMIT,
   TRANSCRIPT_PAGE_LIMIT,
   TRANSCRIPT_PICTURE_TYPES,
+  TURNS_PAGE_LIMIT,
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -55,6 +58,7 @@ import {
   type TranscriptFileRecord,
   wholeTextOf,
 } from "../db/queries/transcript.js";
+import { readAccountTurns } from "../db/queries/transcript-turns.js";
 import type { Logger } from "../logger.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
@@ -500,6 +504,87 @@ export function registerAgentTranscriptRest(
         return restAgentSession(session, attached, read);
       }),
       more: listed.more,
+    };
+    return c.json(body);
+  });
+
+  // What the account's turns cost, read off its transcript without its content (ADR-0233): for
+  // its supervisors and for the account, the turns begun from as far back as the asker reads
+  // its events on (ADR-0230), and its conversation as it stands, whose size counts what the
+  // database keeps of it, a number that says nothing of what was in it.
+  app.get(`${REST_ROUTES.agents}/:handle/turns`, async (c) => {
+    const found = await reading(c);
+    if (found instanceof Response) {
+      return found;
+    }
+    const since = c.req.query("since");
+    const before = c.req.query("before");
+    const limit = c.req.query("limit");
+    const now = clock.now();
+    const reach = transcriptReadFrom(found.caller.person, now);
+    const page = {
+      since: since === undefined ? reach : new Date(since),
+      before: before === undefined ? undefined : new Date(before),
+      limit: limit === undefined ? TURNS_PAGE_LIMIT : (wholeOf(limit, 1) ?? 0),
+    };
+    if (
+      Number.isNaN(page.since.getTime()) ||
+      (page.before !== undefined && Number.isNaN(page.before.getTime())) ||
+      page.limit < 1 ||
+      page.limit > MAX_TURNS_PAGE_LIMIT
+    ) {
+      return invalid(
+        c,
+        `since and before: moments a turn began after and before; limit: from 1 to ${MAX_TURNS_PAGE_LIMIT}.`,
+      );
+    }
+    const from = new Date(Math.max(page.since.getTime(), reach.getTime()));
+    const read = await readAccountTurns(database, found.agent.id, {
+      ...page,
+      since: from,
+      reach,
+    });
+    const last = read.conversation?.last;
+    const body: RestAgentTurns = {
+      items: read.turns.map((turn) => ({
+        session: turn.session,
+        n: turn.n,
+        begun: turn.begun.toISOString(),
+        last: turn.last.toISOString(),
+        received: turn.received.toISOString(),
+        how: turn.how,
+        woke: turn.woke.map((signal) => ({
+          number: signal.number ?? null,
+          source: signal.source ?? null,
+          kind: signal.kind ?? null,
+          key: signal.key ?? null,
+          waited: signal.waited,
+        })),
+        tools: turn.tools,
+        subagentTools: turn.subagentTools,
+        size: turn.size,
+        read: turn.read ?? null,
+        context: turn.context ?? null,
+      })),
+      more: read.more,
+      since: from.toISOString(),
+      conversation:
+        read.conversation === undefined
+          ? null
+          : {
+              since: read.conversation.since.toISOString(),
+              from: read.conversation.from,
+              size: read.conversation.size,
+              sessions: read.conversation.sessions,
+              last:
+                last === undefined
+                  ? null
+                  : {
+                      at: last.at.toISOString(),
+                      read: last.read,
+                      context: last.context ?? null,
+                    },
+            },
     };
     return c.json(body);
   });

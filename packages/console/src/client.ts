@@ -37,6 +37,7 @@ import {
   type RestAgentSessions,
   type RestAgentSetup,
   type RestAgents,
+  type RestAgentTurns,
   type RestAnswerInput,
   type RestArchivedTasks,
   type RestArtifactInput,
@@ -186,6 +187,7 @@ import {
   restAgentSessionsSchema,
   restAgentSetupSchema,
   restAgentsSchema,
+  restAgentTurnsSchema,
   restArchivedTasksSchema,
   restCategoriesSchema,
   restCategorySchema,
@@ -949,6 +951,20 @@ export interface ConsoleClient {
     signal?: AbortSignal,
   ): Promise<RestAgentSessions>;
   agentSession(handle: string, sessionId: string, signal?: AbortSignal): Promise<RestAgentSession>;
+  /**
+   * The turns of an agent account that began from a moment on, the newest first, read off its
+   * transcript without its content, and its conversation as it stands (ADR-0233); for whoever
+   * reads its transcript, and as `me` for the account itself.
+   */
+  agentTurns(
+    handle: string,
+    query?: {
+      readonly since?: string | undefined;
+      readonly before?: string | undefined;
+      readonly limit?: number | undefined;
+    },
+    signal?: AbortSignal,
+  ): Promise<RestAgentTurns>;
   /** The events of a session after a number, in order, a page at a time. */
   transcript(
     handle: string,
@@ -2071,6 +2087,18 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         `${base}${agentPath(handle, "sessions", sessionId)}`,
         undefined,
         restAgentSessionSchema,
+        signal,
+      ),
+    agentTurns: (handle, query, signal) =>
+      request(
+        "GET",
+        withQuery(agentPath(handle, "turns"), {
+          since: query?.since,
+          before: query?.before,
+          limit: query?.limit === undefined ? undefined : String(query.limit),
+        }),
+        undefined,
+        restAgentTurnsSchema,
         signal,
       ),
     transcript: (handle, sessionId, query, signal) =>

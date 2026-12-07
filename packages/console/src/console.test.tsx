@@ -654,6 +654,7 @@ describe("createConsole", () => {
     endAgentSession: never,
     agentSessions: never,
     agentSession: never,
+    agentTurns: never,
     transcript: never,
     transcriptStreamUrl: () => "",
     transcriptText: never,

@@ -43,6 +43,7 @@ import {
   MAX_QUESTION_LENGTH,
   MAX_RUNNER_LINE_LENGTH,
   MAX_SIGNALS_PAGE_LIMIT,
+  MAX_TURNS_PAGE_LIMIT,
   MIN_OPTIONS,
   OWN_WAKE_KEY,
   PACK_NOTES_PAGE_LIMIT,
@@ -231,6 +232,7 @@ import {
   formatTaskNumbered,
   formatTaskWritten,
   formatTeamLine,
+  formatTurns,
   formatVerdict,
   formatVersion,
   formatVersionLine,
@@ -7270,6 +7272,81 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
   return EXIT.ok;
 };
 
+const AGENT_TURNS_USAGE =
+  "Say whose: console agent turns <handle|me> [--since <day>] [--before <moment>] [--limit <n>]";
+
+/**
+ * The day `--since` names, back from today on the zone's clock: a date, today, yesterday or -<n>
+ * days back. A day of the calendar, as a task's `--due` takes one.
+ */
+function pastDay(value: string, zone: string | undefined, now: Date): string {
+  const today = new Date(wallClockIn(zone, now)).toISOString().slice(0, 10);
+  const back = /^-(\d{1,3})$/.exec(value);
+  const day =
+    value === "today"
+      ? today
+      : value === "yesterday"
+        ? addDays(today, -1)
+        : back === null
+          ? value
+          : addDays(today, -Number(back[1]));
+  const [year = 0, month = 0, date = 0] = day.split("-").map(Number);
+  if (!isDay(day) || new Date(Date.UTC(year, month - 1, date)).toISOString().slice(0, 10) !== day) {
+    throw misuse(
+      `Not a day: ${value}. Say it as 2026-10-24, today, yesterday, or --since=-7 for days back`,
+    );
+  }
+  return day;
+}
+
+// What an account's turns cost, read off its transcript without its content (ADR-0233): a line
+// each, the newest first, under the day it began on in the workspace's time zone with what the
+// day came to, after the conversation as it stands. For its supervisors and for the account.
+const agentTurns = async (args: readonly string[], io: CliIo): Promise<number> => {
+  const { values, positionals } = parse(args, {
+    since: { type: "string" },
+    before: { type: "string" },
+    limit: { type: "string" },
+  });
+  const given = theOne(positionals, AGENT_TURNS_USAGE);
+  const limit = text(values, "limit");
+  const before = text(values, "before");
+  const since = text(values, "since") ?? "yesterday";
+  if (
+    limit !== undefined &&
+    !(
+      Number.isInteger(Number(limit)) &&
+      Number(limit) >= 1 &&
+      Number(limit) <= MAX_TURNS_PAGE_LIMIT
+    )
+  ) {
+    throw misuse(`Not a number of turns, 1 to ${MAX_TURNS_PAGE_LIMIT}: ${limit}`);
+  }
+  if (before !== undefined && Number.isNaN(Date.parse(before))) {
+    throw misuse(`Not a moment: ${before}. Say it as a More before: line names it.`);
+  }
+  const session = await open(io, values);
+  // The days are those the moments are printed in (ADR-0035): the workspace's, as the login
+  // kept its zone, and UTC's where the moments are printed as the API gives them.
+  const zone =
+    (session.via === "login"
+      ? session.credentials?.logins.find(
+          (kept) => kept.url === session.url && kept.account === session.account,
+        )?.timeZone
+      : undefined) ?? "UTC";
+  const day = pastDay(since, zone, new Date(io.now()));
+  const handle = await accountOf(session, given);
+  const found = await session.client.agentTurns(handle, {
+    since: momentOn(day, 0, zone).toISOString(),
+    ...(before === undefined ? {} : { before }),
+    ...(limit === undefined ? {} : { limit: Number(limit) }),
+  });
+  answer(io, session, found, () =>
+    formatTurns(found, `console agent turns ${handle} --since ${day}`),
+  );
+  return EXIT.ok;
+};
+
 const AGENT_MESSAGES_USAGE =
   "Say where, as a wake's header names it after messenger: console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]";
 
@@ -8755,6 +8832,9 @@ const agent: Command = async (args, io) => {
   if (args[0] === "signals") {
     return agentSignals(args.slice(1), io);
   }
+  if (args[0] === "turns") {
+    return agentTurns(args.slice(1), io);
+  }
   if (args[0] === "messages") {
     return agentMessages(args.slice(1), io);
   }
@@ -8831,12 +8911,29 @@ const agent: Command = async (args, io) => {
   if (file === undefined) {
     // Where it listens by its own word (ADR-0190), for its supervisors and for the account:
     // nothing where the asker is neither, and at a console of before, which keeps none.
-    const listens = await session.client
-      .listens(handle)
-      .then((kept) => kept.items)
-      .catch(() => []);
-    answer(io, session, listens.length === 0 ? found : { ...found, listens }, () =>
-      formatAgent(found, io.now(), listens),
+    // How large its conversation is (ADR-0233), for whoever reads its transcript: read beside
+    // where it listens, and left out where the asker does not, or at a console of before.
+    const [listens, conversation] = await Promise.all([
+      session.client
+        .listens(handle)
+        .then((kept) => kept.items)
+        .catch(() => []),
+      found.supervised || found.hours !== undefined
+        ? session.client
+            .agentTurns(handle, { since: new Date(io.now()).toISOString(), limit: 1 })
+            .then((read) => read.conversation ?? undefined)
+            .catch(() => undefined)
+        : undefined,
+    ]);
+    answer(
+      io,
+      session,
+      {
+        ...found,
+        ...(listens.length === 0 ? {} : { listens }),
+        ...(conversation === undefined ? {} : { conversation }),
+      },
+      () => formatAgent(found, io.now(), listens, conversation),
     );
     return EXIT.ok;
   }

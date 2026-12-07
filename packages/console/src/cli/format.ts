@@ -12,9 +12,12 @@ import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
 import { argUsage } from "../plugin/args.js";
 import type {
   RestAgent,
+  RestAgentConversation,
   RestAgentRunner,
   RestAgentSecret,
   RestAgentSecretOffer,
+  RestAgentTurn,
+  RestAgentTurns,
   RestArtifact,
   RestCategory,
   RestComment,
@@ -241,12 +244,15 @@ export function formatAgent(
   now: number,
   /** Where it listens at a messenger by its own word (ADR-0190), where the asker reads that. */
   listens: readonly RestListen[] = [],
+  /** How large its conversation is (ADR-0233), where the asker reads its transcript. */
+  conversation?: RestAgentConversation | undefined,
 ): string {
   const runner = agent.runner ?? null;
   return [
     formatAgentLine(agent),
     `state: ${formatAgentState(agent)}`,
     ...formatAgentUsage(agent.usage, now),
+    ...(conversation === undefined ? [] : [`conversation: ${formatConversation(conversation)}`]),
     ...(runner === null
       ? []
       : [
@@ -408,6 +414,107 @@ export function formatSignalLine(signal: RestSignal, delivered?: number): string
     delivered === undefined ? "" : signal.number <= delivered ? "delivered  " : "waiting  ";
   const kind = signal.waits === true ? `${signal.kind} (waits)` : signal.kind;
   return `#${signal.number}  ${kind}  ${state}${who}  ${moment(signal.at)}${set}${said}`;
+}
+
+/** A count as a person reads one, its thousands set apart. */
+const grouped = (count: number): string => count.toLocaleString("en-US");
+
+/** What a turn read, where the product counted it: the tokens of its requests, and the conversation as its last read it. */
+const tokensRead = (read: number, context: number | null): string =>
+  `${grouped(read)} tokens${context === null ? "" : `, ${grouped(context)} at its last request`}`;
+
+/**
+ * An agent account's conversation as it stands (ADR-0233): its size in bytes of text, since
+ * when and why from then, through how many sessions, and what the last turn the product
+ * counted read.
+ */
+export function formatConversation(conversation: RestAgentConversation): string {
+  const why =
+    conversation.from === "compacted"
+      ? "when the product compacted it"
+      : conversation.from === "kept"
+        ? "the oldest of it the console keeps"
+        : "when it began";
+  const sessions = conversation.sessions === 1 ? "" : `, through ${conversation.sessions} sessions`;
+  const last =
+    conversation.last === null
+      ? ""
+      : `; the last turn the product counted, done ${moment(conversation.last.at)}, read ${tokensRead(conversation.last.read, conversation.last.context)}`;
+  return `${grouped(conversation.size)} bytes since ${moment(conversation.since)}, ${why}${sessions}${last}`;
+}
+
+/** How long a turn ran, from its first event to its last. */
+function lasted(from: string, to: string): string {
+  const seconds = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60
+    ? `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`
+    : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+/**
+ * One turn of an agent account (ADR-0233), a line: when it began, how long it ran and how it
+ * ended, what woke it, the tools called in it, how large the conversation was when it began,
+ * and what it read where the product counted.
+ */
+export function formatTurnLine(turn: RestAgentTurn): string {
+  const woke =
+    turn.woke.length === 0
+      ? "begun by the product itself"
+      : `woken by ${turn.woke
+          .map((signal) => {
+            const facts = [
+              ...(signal.source === null ? [] : [signal.source]),
+              ...(signal.key === null ? [] : [signal.key]),
+            ].join(": ");
+            const said = [facts, ...(signal.waited ? ["waited"] : [])].filter(
+              (part) => part.length > 0,
+            );
+            return `${signal.number === null ? "a signal" : `#${signal.number}`}${signal.kind === null ? "" : ` ${signal.kind}`}${said.length === 0 ? "" : ` (${said.join(", ")})`}`;
+          })
+          .join(", ")}`;
+  const tools =
+    turn.tools + turn.subagentTools === 0
+      ? "no tool"
+      : `${plural(turn.tools, "tool call")}${turn.subagentTools === 0 ? "" : `, ${turn.subagentTools} more by sub-agents`}`;
+  const read = turn.read === null ? "" : `  read ${tokensRead(turn.read, turn.context)}`;
+  return `${moment(turn.begun).slice(11, 19)}  ${lasted(turn.begun, turn.last)}  ${turn.how.replace("_", " ")}  ${woke}  ${tools}  began at ${grouped(turn.size)} bytes${read}`;
+}
+
+/**
+ * The turns of an agent account (ADR-0233), the newest first: the conversation as it stands,
+ * then under each day, in the workspace's time zone, what the day came to, the turns that
+ * called no tool among them, and a line for each turn. `again` is the command that read them,
+ * which the line for the turns before goes on from.
+ */
+export function formatTurns(read: RestAgentTurns, again: string): string {
+  const days = new Map<string, RestAgentTurn[]>();
+  for (const turn of read.items) {
+    const day = moment(turn.begun).slice(0, 10);
+    days.set(day, [...(days.get(day) ?? []), turn]);
+  }
+  const oldest = read.items.at(-1);
+  return [
+    ...(read.conversation === null
+      ? []
+      : [`conversation: ${formatConversation(read.conversation)}`]),
+    ...(read.items.length === 0 ? [`No turn since ${moment(read.since)}.`] : []),
+    ...[...days].flatMap(([day, turns]) => {
+      const idle = turns.filter((turn) => turn.tools + turn.subagentTools === 0).length;
+      const counted = turns.filter((turn) => turn.read !== null);
+      const tokens = counted.reduce((sum, turn) => sum + (turn.read ?? 0), 0);
+      return [
+        `${day}: ${plural(turns.length, "turn")}${idle === 0 ? "" : `, ${idle} calling no tool`}${counted.length === 0 ? "" : `; ${grouped(tokens)} tokens read by ${plural(counted.length, "turn")} the product counted`}`,
+        ...turns.map((turn) => `  ${formatTurnLine(turn)}`),
+      ];
+    }),
+    ...(read.more && oldest !== undefined
+      ? [`More before: ${again} --before ${oldest.received}`]
+      : []),
+  ].join("\n");
 }
 
 /** One secret of an agent account's store (ADR-0087): its name, when it was set and by which side, and the day it ends on where one is known. Never its value. */

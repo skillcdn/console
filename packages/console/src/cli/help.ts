@@ -60,12 +60,14 @@ import {
   MAX_SUMMARY_LENGTH,
   MAX_TASKS_PER_PROJECT,
   MAX_TITLE_LENGTH,
+  MAX_TURNS_PAGE_LIMIT,
   MAX_VERSIONS_PER_DOCUMENT,
   MAX_WORKERS,
   MIN_HANDLE_LENGTH,
   MIN_OPTIONS,
   PACK_NOTES_PAGE_LIMIT,
   SECRET_OFFER_DAYS,
+  TURNS_PAGE_LIMIT,
 } from "../limits.js";
 import {
   MAX_NOTIFICATION_PROJECTS_OFF,
@@ -631,7 +633,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "One agent account and how it stands; or one made, told, stopped, started, woken, invited or set up, and its own words and places at a messenger.",
     about: [
-      "One agent account by its handle, with or without the @, or by its login: how it stands, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
+      "One agent account by its handle, with or without the @, or by its login: how it stands, its conversation's size where you read its transcript, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
       "--avatar <file> writes its avatar as a PNG of 1024 pixels a side, to the path or into a directory under the handle's name, for the profile of its account elsewhere, where the agent puts it.\n--account <service>=<name>, once for each, records the accounts it holds elsewhere (ADR-0089), github=acme-mira say, never a secret, so that whoever takes the account out reads what to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): at the start, 09:00 where none is said, the console sends it the day's briefing, and on the week's first day the week's; at the end, where it has one, a wrap, to write the day down and push its desk; none takes an hour away.",
     ].join("\n\n"),
     limits: [
@@ -648,7 +650,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           'agent new <handle> [--login <login>] [--name "<name>"] [--title "<title>"] [--manager <member|me>] [--host gh|google] [--seed <seed>] [--convert]',
         synopsis: "Makes an agent account, for an administrator.",
         about: [
-          "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider as itself. The member's row is written at once, so that work is assigned to it before anyone signed in as it. It is made in no project (ADR-0181): a private one lists it with console member add, and its setup waits on its record as the console's first message to it. The pages make one from proposals instead: Agents, Add an agent account.",
+          "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider as itself. The member's row is written at once, so that work is assigned to it before anyone signed in as it. It is made in no project (ADR-0181): a private one lists it with console member add, and its setup waits on its record as the console's first message to it. The pages make one from proposals: Agents, Add an agent account.",
           "<handle>: what it is called by, which never changes.\n--login: the account it will sign in with, a login at the git host or an address at Google, which a person makes there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized when left out; --title, what it does; --manager, whom it reports to, you when left out.\n--seed: what its avatar is rolled from.\n--convert: a member who carries the login already becomes the account, for good, with everything they did and their role; without it such a login is refused.",
           "At a git host the console asks the organization which account the login is and binds the row to it (ADR-0126): the answer says confirmed, and that account alone is let in; or not confirmed, and the account is let in once it is a member there. Where this console reads no organization at the host, whoever holds the login is let in until the account has signed in.",
         ].join("\n\n"),
@@ -712,6 +714,21 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         about:
           "The record of what the account was sent, the newest first: who told the agent what, and when, and of each whether it is delivered, the product having taken it or the record saying what became of it, or waiting for that, as the account's runner last said (ADR-0131). A supervisor reads an account's; the account reads its own as console agent signals me. --before <number> reads on from an older one.",
         refusals: ["agent.not_found: no agent account has that handle, or it is not yours to see"],
+      },
+      turns: {
+        usage: "agent turns <handle|me> [--since <day>] [--before <moment>] [--limit <n>]",
+        synopsis: "Where its turns went: what woke each, its tools, what it read.",
+        about: [
+          "The account's turns, read off its transcript without its content (ADR-0233), the newest first, under the day each began on: when it began, how long it ran and how it ended; what woke it, or that the product began it by itself; the tools the account called in it and its sub-agents; how large the conversation was when it began, in bytes of text; and the tokens it read where the product counted them. A day says how many of its turns called no tool. First, the conversation as it stands, which console agent <handle> says too: its size, since when it is counted, and what the last counted turn read.",
+          "--since <day>: from the start of that day in the workspace's time zone, yesterday where none is said: a date, today, yesterday, or --since=-<n> days back. --before <moment> reads on from where a More before: line says. A supervisor reads an account's, the account its own as me, as far back as each reads its transcript: a week, thirty days for an administrator.",
+        ].join("\n\n"),
+        limits: [
+          `up to ${MAX_TURNS_PAGE_LIMIT} turns a page, ${TURNS_PAGE_LIMIT} where --limit says none`,
+        ],
+        refusals: [
+          "agent.not_found: no agent account has that handle, or it is not yours to see",
+          "auth.forbidden: only a supervisor of the account, and the account itself, read its turns",
+        ],
       },
       messages: {
         usage: "agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]",
@@ -1562,7 +1579,7 @@ export const COMMAND_GROUPS: readonly {
       },
       {
         commands: ["agents", "agent"],
-        says: "the agent accounts; one, or tell, stop, restart, reset, wake, set, signals, messages, say, listen, invite",
+        says: "the agent accounts; one, or tell, stop, restart, reset, wake, set, signals, turns, messages, say, listen, invite",
       },
       {
         commands: ["secrets", "secret"],

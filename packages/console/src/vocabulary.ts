@@ -229,6 +229,16 @@ export type TranscriptKind = (typeof TRANSCRIPT_KINDS)[number];
  */
 export const TRANSCRIPT_COMPACTED_WORDS = "The product compacted the conversation.";
 
+/**
+ * How a turn of an agent account ended, as its transcript says (ADR-0233): `completed`, the
+ * agent done with what it was handed; `failed`, ended by an error of the product's with no word
+ * that it completed, a refusal or a usage limit say; `ended`, its session ended first;
+ * `under_way`, not over yet.
+ */
+export const TURN_ENDS = ["completed", "failed", "ended", "under_way"] as const;
+
+export type TurnEnd = (typeof TURN_ENDS)[number];
+
 /** The kinds of picture a transcript keeps: what an agent's tools returned, shown in place and never run. */
 export const TRANSCRIPT_PICTURE_TYPES = [
   "image/png",

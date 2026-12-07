@@ -127,6 +127,7 @@ import {
   TASK_STATES,
   TASK_VERDICTS,
   TRANSCRIPT_KINDS,
+  TURN_ENDS,
   WAKE_SOURCE_STATES,
   WEEK_STARTS,
 } from "./vocabulary.js";
@@ -809,6 +810,7 @@ export const RESERVED_HANDLES: readonly string[] = [
   "secret",
   "secrets",
   "signals",
+  "turns",
   "messages",
   "say",
   "listen",
@@ -1400,6 +1402,88 @@ export const restAgentSessionsSchema = z.object({
   more: z.boolean(),
 });
 export type RestAgentSessions = z.infer<typeof restAgentSessionsSchema>;
+
+/**
+ * A signal a turn of an agent account was handed (ADR-0233), as its transcript names it beside
+ * its words, which are not read for it: its number, where it came from, its kind and its key,
+ * each `null` where the transcript names none, and whether it waited to be handed with the
+ * next signal that woke the agent (ADR-0214).
+ */
+export const restTurnSignalSchema = z.object({
+  number: z.nullable(count),
+  source: z.nullable(z.string()),
+  kind: z.nullable(z.string()),
+  key: z.nullable(z.string()),
+  waited: z.boolean(),
+});
+export type RestTurnSignal = z.infer<typeof restTurnSignalSchema>;
+
+/**
+ * A turn of an agent account, read off its transcript without its content (ADR-0233): from what
+ * it was handed, or from what the product began by itself, to the `status` that says it
+ * completed. Sizes are bytes of text, as the transcript keeps it; tokens are the product's own.
+ */
+export const restAgentTurnSchema = z.object({
+  /** The session it is of, and the number of its first event there. */
+  session: uuid,
+  n: count,
+  /** When its first event was and when its last was, as the runner said them. */
+  begun: instant,
+  last: instant,
+  /** When the console received its first event: what `since` and `before` are held to. */
+  received: instant,
+  how: z.enum(TURN_ENDS),
+  /** What it was handed, in the order the agent took it; none where the product began it by itself. */
+  woke: z.array(restTurnSignalSchema),
+  /** The tools the account called in it, and the tools its sub-agents called for it. */
+  tools: count,
+  subagentTools: count,
+  /** How large the conversation was when it began: the bytes of what the agent reads again. */
+  size: count,
+  /** The tokens its requests read over it, and the conversation as the last of them read it; `null` where the product counted none. */
+  read: z.nullable(count),
+  context: z.nullable(count),
+});
+export type RestAgentTurn = z.infer<typeof restAgentTurnSchema>;
+
+/**
+ * An agent account's conversation as it stands (ADR-0233): its size, since when it is counted
+ * and why from then, through how many sessions, and the last turn the product counted.
+ */
+export const restAgentConversationSchema = z.object({
+  /**
+   * Since when it is counted: `begun`, from the session that began it; `compacted`, from the
+   * product's last compaction of it; `kept`, from the oldest of it the database keeps, where
+   * what began it is put away.
+   */
+  since: instant,
+  from: z.enum(["begun", "compacted", "kept"]),
+  /** Its size now, in bytes of text: what the agent was handed, said, called and was answered, its sub-agents' and its thoughts left out. */
+  size: count,
+  /** The sessions it went on through, the one it is counted from among them. */
+  sessions: count,
+  /**
+   * The last turn the product counted, of this conversation or one before: when it completed,
+   * the tokens it read, and the conversation as its last request read it. `null` where none
+   * was counted, or none the asker reads that far back.
+   */
+  last: z.nullable(z.object({ at: instant, read: count, context: z.nullable(count) })),
+});
+export type RestAgentConversation = z.infer<typeof restAgentConversationSchema>;
+
+/**
+ * `GET /api/v1/agents/<handle>/turns?since=&before=&limit=`: the turns that began from `since`
+ * on, the newest first, whether there are more before, and the conversation as it stands; for
+ * whoever reads the account's transcript, as far back as they read it (ADR-0230).
+ */
+export const restAgentTurnsSchema = z.object({
+  items: z.array(restAgentTurnSchema),
+  more: z.boolean(),
+  /** Where the turns were read from: `since`, or as far back as the asker reads where that is later. */
+  since: instant,
+  conversation: z.nullable(restAgentConversationSchema),
+});
+export type RestAgentTurns = z.infer<typeof restAgentTurnsSchema>;
 
 /** What `POST /api/v1/agents/me/sessions/<id>/end` is sent: how the session ended, as the runner saw it. */
 export const restAgentSessionEndInputSchema = z.object({

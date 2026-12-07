@@ -5624,6 +5624,118 @@ describe("configuring, as the person", () => {
     expect(calls.length).toBe(asked);
   });
 
+  it("reads where an account's turns went, a day at a time, and says its conversation where the account is read (ADR-0233)", async () => {
+    const NOW = Date.parse("2031-03-03T01:00:00.000Z");
+    const turn = (over: Record<string, unknown>) => ({
+      session: "0199c4d8-0000-7000-8000-00000000a001",
+      n: 2,
+      begun: "2031-03-03T00:10:00.000Z",
+      last: "2031-03-03T00:14:12.000Z",
+      received: "2031-03-03T00:10:00.500Z",
+      how: "completed",
+      woke: [{ number: 812, source: "person", kind: "tell", key: null, waited: false }],
+      tools: 9,
+      subagentTools: 3,
+      size: 402_118,
+      read: 512_331,
+      context: 43_093,
+      ...over,
+    });
+    const conversation = {
+      since: "2031-03-01T08:00:00.000Z",
+      from: "compacted",
+      size: 412_018,
+      sessions: 2,
+      last: { at: "2031-03-03T00:14:12.000Z", read: 512_331, context: 43_093 },
+    };
+    const { fetch, calls } = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira/turns?since=2031-03-02T00%3A00%3A00.000Z&limit=3": {
+        body: {
+          items: [
+            turn({}),
+            turn({
+              n: 1,
+              begun: "2031-03-03T00:02:00.000Z",
+              last: "2031-03-03T00:02:12.000Z",
+              woke: [],
+              tools: 0,
+              subagentTools: 0,
+              size: 401_000,
+              read: null,
+              context: null,
+            }),
+            turn({
+              begun: "2031-03-02T23:50:00.000Z",
+              last: "2031-03-03T00:55:00.000Z",
+              received: "2031-03-02T23:50:00.500Z",
+              how: "failed",
+              woke: [{ number: 811, source: "board", kind: "wake", key: "ops#4", waited: true }],
+              tools: 1,
+              subagentTools: 0,
+              size: 1_000,
+              read: null,
+              context: null,
+            }),
+          ],
+          more: true,
+          since: "2031-03-02T00:00:00.000Z",
+          conversation,
+        },
+      },
+      "GET /api/v1/agents/mira/turns?since=2031-03-03T01%3A00%3A00.000Z&limit=1": {
+        body: { items: [], more: false, since: "2031-03-03T01:00:00.000Z", conversation },
+      },
+      "GET /api/v1/agents/mira": {
+        body: {
+          ...accounts("mira")["GET /api/v1/agents"].body.items[0],
+          hours: { dayStart: "09:00", dayEnd: null },
+        },
+      },
+    });
+    const read = harness({ fetch, env: SIGNED_IN, now: () => NOW });
+    expect(await runCli(["agent", "turns", "mira", "--limit", "3"], read.io)).toBe(EXIT.ok);
+    const said =
+      "412,018 bytes since 2031-03-01T08:00:00.000Z, when the product compacted it, through 2 sessions; the last turn the product counted, done 2031-03-03T00:14:12.000Z, read 512,331 tokens, 43,093 at its last request";
+    expect(read.out()).toBe(
+      [
+        `conversation: ${said}`,
+        "2031-03-03: 2 turns, 1 calling no tool; 512,331 tokens read by 1 turn the product counted",
+        "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  began at 402,118 bytes  read 512,331 tokens, 43,093 at its last request",
+        "  00:02:00  12s  completed  begun by the product itself  no tool  began at 401,000 bytes",
+        "2031-03-02: 1 turn",
+        "  23:50:00  1h 05m  failed  woken by #811 wake (board: ops#4, waited)  1 tool call  began at 1,000 bytes",
+        "More before: console agent turns mira --since 2031-03-02 --before 2031-03-02T23:50:00.500Z",
+        "",
+      ].join("\n"),
+    );
+    // How large the conversation is, where the account is read.
+    const one = harness({ fetch, env: SIGNED_IN, now: () => NOW });
+    expect(await runCli(["agent", "mira"], one.io)).toBe(EXIT.ok);
+    expect(one.out()).toContain(`\nconversation: ${said}\n`);
+
+    // A day is a date, today, yesterday or some days back; nothing else is sent.
+    const asked = calls.length;
+    for (const args of [
+      ["agent", "turns"],
+      ["agent", "turns", "mira", "--since", "tomorrow"],
+      ["agent", "turns", "mira", "--since", "2031-02-30"],
+      ["agent", "turns", "mira", "--limit", "0"],
+      ["agent", "turns", "mira", "--limit", "201"],
+      ["agent", "turns", "mira", "--before", "soon"],
+    ]) {
+      const unsaid = harness({ fetch, env: SIGNED_IN, now: () => NOW });
+      expect(await runCli(args, unsaid.io), args.join(" ")).toBe(EXIT.usage);
+    }
+    expect(calls.length).toBe(asked);
+    const back = harness({ fetch, env: SIGNED_IN, now: () => NOW });
+    // Some days back, the flag and its value as one word, which a value that begins with - needs.
+    await runCli(["agent", "turns", "mira", "--since=-7"], back.io);
+    expect(calls.at(-1)?.key).toBe(
+      "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z",
+    );
+  });
+
   it("tells an account that nobody supervises themselves, before anything is sent and where the console refuses (ADR-0180)", async () => {
     const mira = {
       ...ME,

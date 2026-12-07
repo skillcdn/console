@@ -1,0 +1,203 @@
+import type { TranscriptKind, TurnEnd } from "@skillcdn/console/api";
+
+// The turns of an agent account, read off its transcript without its content (ADR-0233): what
+// each was handed or that the product began it by itself, how many tools the account and its
+// sub-agents called in it, how large the conversation was when it began, and what it read where
+// the product counted. Pure: the events come in as kinds, facts, moments and sizes, a session's
+// in order and the sessions in the order they began, and nothing they said is read here.
+
+/** A session as its turns are read: when it began, whether it is over, and whether it went on with the conversation of the one before. */
+export interface TurnSession {
+  readonly id: string;
+  readonly startedAt: Date;
+  readonly ended: boolean;
+  readonly resumed: boolean;
+}
+
+/** A signal as an event of the transcript names it, beside its words, which are not read. */
+export interface TurnSignal {
+  readonly number: number | undefined;
+  readonly source: string | undefined;
+  readonly kind: string | undefined;
+  readonly key: string | undefined;
+}
+
+/** One event as a turn is read off it: never its words. */
+export interface TurnEvent {
+  readonly n: number;
+  readonly kind: TranscriptKind;
+  readonly at: Date;
+  readonly receivedAt: Date;
+  /** The bytes of its whole text. */
+  readonly size: number;
+  /** The call that started the sub-agent whose event it is; nothing for one of the session's own. */
+  readonly parent: string | undefined;
+  /** The id of a tool call, which a sub-agent it starts names as its `parent`. */
+  readonly call: string | undefined;
+  /** A signal the session ended on before the product took it. */
+  readonly unread: boolean;
+  /** A `status` that says a turn completed, and what that turn read where the product counted it. */
+  readonly completed: boolean;
+  readonly read: number | undefined;
+  readonly context: number | undefined;
+  /** A `status` that says the product compacted the conversation. */
+  readonly compacted: boolean;
+  /** What a `wake` or a `person` names of its signal. */
+  readonly signal: TurnSignal | undefined;
+}
+
+export interface ReadTurn {
+  readonly session: string;
+  readonly n: number;
+  readonly begun: Date;
+  last: Date;
+  readonly received: Date;
+  how: TurnEnd;
+  readonly woke: TurnSignal[];
+  tools: number;
+  subagentTools: number;
+  readonly size: number;
+  read: number | undefined;
+  context: number | undefined;
+}
+
+export interface CountedTurn {
+  readonly at: Date;
+  readonly received: Date;
+  readonly read: number;
+  readonly context: number | undefined;
+}
+
+export interface ReadConversation {
+  since: Date;
+  from: "begun" | "compacted" | "kept";
+  size: number;
+  sessions: number;
+  /** The last turn the product counted: when it completed, and what it read. */
+  last: CountedTurn | undefined;
+}
+
+/** What the agent reads again of the session's own: what it was handed, said, called and was answered. */
+const CONVERSED: ReadonlySet<TranscriptKind> = new Set([
+  "wake",
+  "person",
+  "assistant",
+  "tool_call",
+  "tool_result",
+]);
+/** What of the session's own begins a turn where none is under way: the product at work by itself. */
+const AT_WORK: ReadonlySet<TranscriptKind> = new Set([
+  "assistant",
+  "thinking",
+  "tool_call",
+  "tool_result",
+]);
+const handed = (event: TurnEvent): boolean =>
+  (event.kind === "wake" || event.kind === "person") && !event.unread;
+
+/**
+ * The turns of sessions that follow one another, in the order they began, and the conversation
+ * as the last of them leaves it. The first session's events are read from a turn's boundary:
+ * from its beginning, or from after a `status` that said a turn completed. `kept` says that what
+ * began the conversation of the first is not among them, put away with its month.
+ */
+export function readTurns(
+  sessions: readonly { readonly session: TurnSession; readonly events: readonly TurnEvent[] }[],
+  kept = false,
+): { readonly turns: ReadTurn[]; readonly conversation: ReadConversation | undefined } {
+  const turns: ReadTurn[] = [];
+  let conversation: ReadConversation | undefined;
+  for (const { session, events } of sessions) {
+    if (conversation === undefined || !session.resumed) {
+      conversation = {
+        since: session.startedAt,
+        from: conversation === undefined && kept ? "kept" : "begun",
+        size: 0,
+        sessions: 1,
+        last: conversation?.last,
+      };
+    } else {
+      conversation.sessions += 1;
+    }
+    let open: ReadTurn | undefined;
+    // An error of the product's own under way: a turn that says no completion ends with it.
+    let failed = false;
+    // The turn each tool call was made in, by its id: a sub-agent's calls are counted to it.
+    const calls = new Map<string, ReadTurn>();
+    for (const event of events) {
+      const own = event.parent === undefined;
+      if (own && event.compacted) {
+        conversation.since = event.at;
+        conversation.from = "compacted";
+        conversation.size = 0;
+        conversation.sessions = 1;
+      }
+      if (open !== undefined && failed && own && handed(event)) {
+        open.how = "failed";
+        open = undefined;
+        failed = false;
+      }
+      if (open === undefined && own && (handed(event) || AT_WORK.has(event.kind))) {
+        open = {
+          session: session.id,
+          n: event.n,
+          begun: event.at,
+          last: event.at,
+          received: event.receivedAt,
+          how: "under_way",
+          woke: [],
+          tools: 0,
+          subagentTools: 0,
+          size: conversation.size,
+          read: undefined,
+          context: undefined,
+        };
+        turns.push(open);
+      }
+      if (open !== undefined) {
+        open.last = event.at;
+      }
+      if (own && handed(event) && open !== undefined && event.signal !== undefined) {
+        open.woke.push(event.signal);
+      }
+      if (event.kind === "tool_call") {
+        const turn = own ? open : (calls.get(event.parent ?? "") ?? open);
+        if (turn !== undefined) {
+          if (own) {
+            turn.tools += 1;
+          } else {
+            turn.subagentTools += 1;
+          }
+          if (event.call !== undefined) {
+            calls.set(event.call, turn);
+          }
+        }
+      }
+      if (own && event.kind === "error" && open !== undefined) {
+        failed = true;
+      }
+      if (own && event.completed && open !== undefined) {
+        open.how = "completed";
+        open.read = event.read;
+        open.context = event.context;
+        if (event.read !== undefined) {
+          conversation.last = {
+            at: event.at,
+            received: event.receivedAt,
+            read: event.read,
+            context: event.context,
+          };
+        }
+        open = undefined;
+        failed = false;
+      }
+      if (own && CONVERSED.has(event.kind) && !event.unread) {
+        conversation.size += event.size;
+      }
+    }
+    if (open !== undefined) {
+      open.how = failed ? "failed" : session.ended ? "ended" : "under_way";
+    }
+  }
+  return { turns, conversation };
+}
