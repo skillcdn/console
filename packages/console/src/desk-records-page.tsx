@@ -180,6 +180,7 @@ export function DeskRecords(props: DeskRecordsProps) {
         <DeskCollections
           collections={overview.collections}
           indexed={overview.indexed}
+          onAgain={again}
           collectionHref={(collection) => at({ collection })}
         />
       </div>

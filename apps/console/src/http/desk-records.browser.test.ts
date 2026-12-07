@@ -165,7 +165,8 @@ describe("a desk's records that could not be read", () => {
     await page.waitForSelector(".sc-main a:text-is('Posts')");
     expect(await mainOf(page)).toContain("1 item");
 
-    // The file that names the collections: named, and no collection said to be none.
+    // The file that names the collections: named, no collection said to be none, and the
+    // collections read again at a press.
     let back = await failing(page, "**/records/index.json", "refused");
     await page.reload();
     await page.waitForSelector("text=Which collections the records hold could not be read.");
@@ -174,9 +175,10 @@ describe("a desk's records that could not be read", () => {
     expect(await mainOf(page)).not.toContain("No records here yet");
     expect(await spinners()).toBe(0);
     await back();
-    await page.reload();
+    await page.locator(".sc-main button:text-is('Try again')").click();
     await page.waitForSelector(".sc-main a:text-is('Posts')");
     expect(await mainOf(page)).not.toContain("could not be read");
+    expect(await page.locator(".sc-main button:text-is('Try again')").count()).toBe(0);
 
     // The file of a collection's items, its connection lost: the row counts nothing it does
     // not know, and the collection holds no "nothing".

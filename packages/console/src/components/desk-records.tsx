@@ -158,17 +158,34 @@ export interface DeskCollectionsProps {
    * Where it was not, no collection listed is not said to be none kept.
    */
   readonly indexed?: boolean | undefined;
+  /** Reads the collections again, offered where the index could not be read. */
+  readonly onAgain?: (() => void) | undefined;
 }
 
 /** The collections a desk keeps: a row each, with how many items it holds by status and when the last was made. */
 export function DeskCollections(props: DeskCollectionsProps) {
-  const words = useWords().desk.records;
+  const all = useWords();
+  const words = all.desk.records;
   if (props.collections.length === 0) {
-    return (
-      <p className="sc-muted">
-        {props.indexed === false ? words.collectionsUnread : words.noCollections}
-      </p>
-    );
+    if (props.indexed === false) {
+      // Said as another read that failed is, with the way to read the collections again.
+      const again = props.onAgain;
+      return (
+        <Callout
+          tone="danger"
+          action={
+            again === undefined ? undefined : (
+              <Button size="sm" onClick={again}>
+                {all.common.tryAgain}
+              </Button>
+            )
+          }
+        >
+          {words.collectionsUnread}
+        </Callout>
+      );
+    }
+    return <p className="sc-muted">{words.noCollections}</p>;
   }
   return (
     <ul className="sc-task-rows" aria-label={words.collections}>

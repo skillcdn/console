@@ -209,6 +209,38 @@ describe("the collections of a desk", () => {
     expect(korean).not.toContain("아직");
   });
 
+  it("are read again at a press where the index could not be read, as other reads that failed are", () => {
+    const html = renderToStaticMarkup(
+      <DeskCollections
+        collections={[]}
+        indexed={false}
+        collectionHref={() => "/"}
+        onAgain={() => undefined}
+      />,
+    );
+    expect(html).toContain('class="sc-callout sc-callout-danger" role="alert"');
+    expect(html).toContain("Which collections the records hold could not be read.");
+    expect(html).toContain(">Try again</button>");
+    expect(html).not.toContain("sc-spinner");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <DeskCollections
+          collections={[]}
+          indexed={false}
+          collectionHref={() => "/"}
+          onAgain={() => undefined}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain(">다시 시도</button>");
+    // An index that was read and names no collection is nothing to read again.
+    expect(
+      renderToStaticMarkup(
+        <DeskCollections collections={[]} collectionHref={() => "/"} onAgain={() => undefined} />,
+      ),
+    ).not.toContain("Try again");
+  });
+
   it("say the way down to where the view is", () => {
     const html = renderToStaticMarkup(
       <DeskRecordCrumbs
