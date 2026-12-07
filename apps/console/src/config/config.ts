@@ -167,6 +167,12 @@ const environmentSchema = z.object({
   WORKER_IN_PROCESS: flag(false),
   TASK_ARCHIVE_AFTER_DAYS: integer(30, 0, 3650),
   RUN_ENDED_AFTER_HOURS: integer(12, 0, 8760),
+  // Never sooner than the thirty days an administrator reads a transcript through the console
+  // (ADR-0230): what is put away is read there no more.
+  TRANSCRIPT_PUT_AWAY_AFTER_DAYS: integer(30, 0, 3650).refine(
+    (days) => days === 0 || days >= 30,
+    "must be 0, which puts no month away, or 30 or more",
+  ),
   PROJECT_FILE_BYTES_AT_MOST: z.coerce
     .number()
     .int()
@@ -401,6 +407,8 @@ export interface Config {
     readonly archiveAfterDays: number;
     /** How many hours a run goes unheard, and not waiting for an answer, before the console ends it (ADR-0041); 0 never. */
     readonly endRunsAfterHours: number;
+    /** How many days after a month's last session ended the console puts the month of the transcript away (ADR-0230); 0 never. */
+    readonly transcriptAwayAfterDays: number;
   };
   /** The bounds the deployment sets beyond the package's own; each nothing where it set none. */
   readonly quotas: {
@@ -808,6 +816,7 @@ export function loadConfig(
       inProcess: env.WORKER_IN_PROCESS,
       archiveAfterDays: env.TASK_ARCHIVE_AFTER_DAYS,
       endRunsAfterHours: env.RUN_ENDED_AFTER_HOURS,
+      transcriptAwayAfterDays: env.TRANSCRIPT_PUT_AWAY_AFTER_DAYS,
     },
     quotas: { fileBytesPerProject: env.PROJECT_FILE_BYTES_AT_MOST },
     auth,

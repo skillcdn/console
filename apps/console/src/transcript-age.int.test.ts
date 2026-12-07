@@ -16,20 +16,25 @@ import {
   restTranscriptEventsSchema,
   restTranscriptFileSchema,
 } from "@skillcdn/console/api";
+import { sql } from "drizzle-orm";
+import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
+import { drizzleOf } from "./db/client.js";
+import { attachedMonths, putAwayMonths } from "./db/queries/transcript.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { TranscriptArchivist } from "./jobs/transcript-archivist.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // How old an event of a transcript is, and who reads it then (ADR-0230): whoever reads the
 // account's transcript reads its last week, an administrator its last thirty days, and nobody
-// what is older through the console, which answers it as a month put away. The console's clock
-// is the test's, from a day of its own, and moves: the events are received a month back, a week
-// back and today. Each relation between members has its case (docs/agreement/code.md): the
-// manager, the manager's manager, an administrator in the line and one out of it, the account
-// itself, and an account that administers, reading another's and its own. On a database of its
-// own.
+// what is older through the console, which answers it as a month put away; and the worker puts
+// a month away once every session of it is past thirty days. The console's clock is the test's,
+// from a day of its own, and moves: the events are received a month back, a week back and
+// today. Each relation between members has its case (docs/agreement/code.md): the manager, the
+// manager's manager, an administrator in the line and one out of it, the account itself, and an
+// account that administers, reading another's and its own. On a database of its own.
 
 const DAY = 86_400_000;
 /** The day the test calls today: far from the machine's, so that its months are the test's own. */
@@ -79,6 +84,7 @@ const errorOf = async (response: Response) =>
 const idOf = async (cookie: string) =>
   restMeSchema.parse(await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json()).person
     ?.id ?? "";
+const raw = (statement: string) => drizzleOf(testDatabase.database).execute(sql.raw(statement));
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 /** A long text, whose whole is read apart from its event. */
@@ -386,5 +392,75 @@ describe("who reads an event of a transcript, by its age (ADR-0230)", () => {
       upTo: 2,
       kept: "administrators",
     });
+  });
+});
+
+describe("the worker's putting away of a month past (ADR-0230)", () => {
+  const counted = async (table: string) =>
+    Number(
+      (await raw(`select count(*)::int as n from transcript.${table}`)).rows[0]?.n ?? Number.NaN,
+    );
+
+  it("detaches a month whose every session is past thirty days, not one an open session holds, and deletes nothing", async () => {
+    // Two months on: Mira begins a session of August; Noor's of May is still open.
+    on(60);
+    const august = await begin(miraCommand);
+    await append(miraCommand, august, 1);
+    const archivist = new TranscriptArchivist({
+      database: testDatabase.database,
+      clock,
+      logger: pino({ level: "silent" }),
+      afterDays: 30,
+    });
+    await archivist.sweep();
+    const attached = await attachedMonths(testDatabase.database);
+    expect(attached.has("2031-04")).toBe(false);
+    expect(attached.has("2031-05")).toBe(true);
+    expect(attached.has("2031-08")).toBe(true);
+    // The tables stay in the database, every row of them.
+    expect(await counted("events_2031_04")).toBe(2);
+    expect(await counted("files_2031_04")).toBe(1);
+    expect(await counted("blobs_2031_04")).toBe(2);
+    const partitions = await raw(
+      `select child.relname from pg_inherits join pg_class child on child.oid = pg_inherits.inhrelid where child.relname like '%_2031_04'`,
+    );
+    expect(partitions.rows).toEqual([]);
+    // The console's reads answer it as put away.
+    const read = await readOf({ cookie: cookies.alice }, "mira", april);
+    expect(read.session).toMatchObject({ events: 2, away: true });
+    expect(read.events).toEqual([]);
+    // A second pass changes nothing.
+    expect(
+      await putAwayMonths(testDatabase.database, {
+        before: new Date(clock.now().getTime() - 30 * DAY),
+      }),
+    ).toEqual([]);
+    expect(await attachedMonths(testDatabase.database)).toEqual(attached);
+    await archivist.close();
+  });
+
+  it("puts away the month of a session that went on only once that session is past thirty days", async () => {
+    const before = () => new Date(clock.now().getTime() - 30 * DAY);
+    // Noor's session of May ends now: the month waits thirty days more.
+    expect((await end(noorCommand, noors)).status).toBe(200);
+    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual([]);
+    on(95);
+    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual(["2031-05"]);
+    expect((await readOf({ cookie: cookies.alice }, "mira", going)).session.away).toBe(true);
+    expect(await counted("events_2031_05")).toBe(8);
+  });
+
+  it("reads a month brought back by the rules of its age, and puts it away again", async () => {
+    await raw(
+      "alter table transcript.events attach partition transcript.events_2031_04 for values in ('2031-04')",
+    );
+    const read = await readOf({ cookie: cookies.alice }, "mira", april);
+    expect(read.session).toMatchObject({ away: true, older: { upTo: 2, kept: "away" } });
+    expect(read.events).toEqual([]);
+    expect(
+      await putAwayMonths(testDatabase.database, {
+        before: new Date(clock.now().getTime() - 30 * DAY),
+      }),
+    ).toEqual(["2031-04"]);
   });
 });

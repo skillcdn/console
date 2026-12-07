@@ -38,6 +38,7 @@ import { Janitor } from "../jobs/janitor.js";
 import { OrganizationSync } from "../jobs/organization-sync.js";
 import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
+import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
 import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
@@ -505,6 +506,16 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
         })
       : undefined;
   archivist?.start(ARCHIVE_INTERVAL_MS);
+  const transcriptArchivist =
+    config.worker.inProcess && config.worker.transcriptAwayAfterDays > 0
+      ? new TranscriptArchivist({
+          database,
+          clock: systemClock,
+          logger,
+          afterDays: config.worker.transcriptAwayAfterDays,
+        })
+      : undefined;
+  transcriptArchivist?.start(ARCHIVE_INTERVAL_MS);
   const runCloser =
     config.worker.inProcess && config.worker.endRunsAfterHours > 0
       ? new RunCloser({
@@ -573,6 +584,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
   await listener.close();
   await janitor?.close();
   await archivist?.close();
+  await transcriptArchivist?.close();
   await runCloser?.close();
   await runnerWatch?.close();
   await boardWakes?.close();

@@ -36,7 +36,12 @@ describe("loadConfig", () => {
       },
       database: { url: DATABASE_URL, poolMax: 10, ca: undefined },
       workspace: { name: "Console" },
-      worker: { inProcess: false, archiveAfterDays: 30, endRunsAfterHours: 12 },
+      worker: {
+        inProcess: false,
+        archiveAfterDays: 30,
+        endRunsAfterHours: 12,
+        transcriptAwayAfterDays: 30,
+      },
       quotas: { fileBytesPerProject: undefined },
       auth: undefined,
       web: { root: undefined },
@@ -73,6 +78,20 @@ describe("loadConfig", () => {
     expect(loadConfig({ DATABASE_URL, SKILLS_DIR: "/app/packs" }, noFiles).skills.directory).toBe(
       "/app/packs",
     );
+  });
+
+  it("puts a month of the transcript away after thirty days or more, or never, and never sooner (ADR-0230)", () => {
+    const daysOf = (value: string) =>
+      loadConfig({ DATABASE_URL, TRANSCRIPT_PUT_AWAY_AFTER_DAYS: value }, noFiles).worker
+        .transcriptAwayAfterDays;
+    expect(daysOf("0")).toBe(0);
+    expect(daysOf("30")).toBe(30);
+    expect(daysOf("400")).toBe(400);
+    for (const value of ["1", "29", "-1", "1.5", "a month"]) {
+      expect(
+        problemsOf({ DATABASE_URL, TRANSCRIPT_PUT_AWAY_AFTER_DAYS: value }).problems[0],
+      ).toContain("TRANSCRIPT_PUT_AWAY_AFTER_DAYS");
+    }
   });
 
   it("reads the bound on a project's files in bytes, and refuses what is not a count of them", () => {

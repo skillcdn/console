@@ -6,7 +6,7 @@ import {
   TRANSCRIPT_INLINE_BYTES,
   type TranscriptKind,
 } from "@skillcdn/console/api";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type BlobStore, isMonth } from "../../ports/blob-store.js";
 import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
@@ -182,8 +182,8 @@ const made = new WeakMap<Database, Set<string>>();
  * role among the callers, and which queues every read and write of the transcript behind it while
  * it waits. The new table is empty and nobody else can know it yet: the attach's check of its rows
  * reads none and waits on nobody. Under a lock, since two processes begin a month at the same
- * moment: the second finds the tables there. A month whose table is there and detached is left as
- * its operator left it.
+ * moment: the second finds the tables there. A month whose table is there and detached is left
+ * as it was left, put away by the console or by its operator.
  */
 export async function ensureMonths(database: Database, months: readonly string[]): Promise<void> {
   const seen = made.get(database) ?? new Set<string>();
@@ -230,24 +230,127 @@ export async function ensureMonths(database: Database, months: readonly string[]
   }
 }
 
-/** The months whose events are with the database now: attached to the events' table, whatever they are called. */
-export async function attachedMonths(database: Database): Promise<Set<string>> {
-  const found = await drizzleOf(database).execute<{ bound: string | null }>(sql`
-    select pg_get_expr(child.relpartbound, child.oid) as bound
+/** The partitions attached to the transcript's monthly tables, each with the months its bound names; one being detached is none. */
+async function attachedPartitions(
+  database: Database,
+): Promise<{ readonly table: string; readonly name: string; readonly months: string[] }[]> {
+  const found = await drizzleOf(database).execute<{
+    table: string;
+    name: string;
+    bound: string | null;
+  }>(sql`
+    select parent.relname as table, child.relname as name,
+           pg_get_expr(child.relpartbound, child.oid) as bound
     from pg_inherits
     join pg_class child on child.oid = pg_inherits.inhrelid
     join pg_class parent on parent.oid = pg_inherits.inhparent
     join pg_namespace on pg_namespace.oid = parent.relnamespace
-    where pg_namespace.nspname = 'transcript' and parent.relname = 'events'`);
+    where pg_namespace.nspname = 'transcript' and not pg_inherits.inhdetachpending
+      and parent.relname in (${sql.join(
+        MONTHLY_TABLES.map((table) => sql`${table}`),
+        sql`, `,
+      )})`);
+  return found.rows.map((row) => ({
+    table: row.table,
+    name: row.name,
+    months: [...(row.bound ?? "").matchAll(/'([0-9]{4}-[0-9]{2})'/g)].flatMap((match) =>
+      match[1] === undefined ? [] : [match[1]],
+    ),
+  }));
+}
+
+/** The months whose events are with the database now: attached to the events' table, whatever they are called. */
+export async function attachedMonths(database: Database): Promise<Set<string>> {
   const months = new Set<string>();
-  for (const row of found.rows) {
-    for (const match of (row.bound ?? "").matchAll(/'([0-9]{4}-[0-9]{2})'/g)) {
-      if (match[1] !== undefined) {
-        months.add(match[1]);
+  for (const partition of await attachedPartitions(database)) {
+    if (partition.table === "events") {
+      for (const month of partition.months) {
+        months.add(month);
       }
     }
   }
   return months;
+}
+
+/**
+ * Puts away the months of the transcript whose every session is past `before` (ADR-0230), as
+ * deploy/README.md has an operator do by hand: a month that ended before that moment, whose
+ * sessions all ended before it, and before which no session is open, has its partitions of the
+ * events, the pictures' records and the bytes the database keeps detached, the events first, so
+ * that its sessions say at once that they are put away. The tables stay in the database, every
+ * row of them, for whoever keeps it to read, dump or move; nothing is deleted, and a bucket's
+ * objects stay under the month's prefix. Each is detached `CONCURRENTLY`, which no read or write
+ * of the console waits behind; one left half detached by a pass that was cut short is finished
+ * first. A month brought back by its operator is put away again by the same rule. Answers the
+ * months put away by this pass; a pass that finds none changes nothing.
+ */
+export async function putAwayMonths(
+  database: Database,
+  input: { readonly before: Date },
+): Promise<string[]> {
+  const handle = drizzleOf(database);
+  // A detach cut short between its two transactions leaves the partition pending: finished
+  // before anything else, since the table takes no other detach while it is so.
+  const pending = await handle.execute<{ table: string; name: string }>(sql`
+    select parent.relname as table, child.relname as name
+    from pg_inherits
+    join pg_class child on child.oid = pg_inherits.inhrelid
+    join pg_class parent on parent.oid = pg_inherits.inhparent
+    join pg_namespace on pg_namespace.oid = parent.relnamespace
+    where pg_namespace.nspname = 'transcript' and pg_inherits.inhdetachpending`);
+  for (const { table, name } of pending.rows) {
+    await handle.execute(
+      sql`alter table ${sql.identifier("transcript")}.${sql.identifier(
+        table,
+      )} detach partition ${sql.identifier("transcript")}.${sql.identifier(name)} finalize`,
+    );
+  }
+  // The months that ended before the moment, each with its partitions still attached.
+  const ended = monthOf(input.before);
+  const byMonth = new Map<string, { readonly table: string; readonly name: string }[]>();
+  for (const partition of await attachedPartitions(database)) {
+    // A partition that holds several months is an operator's own: left as they made it.
+    const [month] = partition.months;
+    if (partition.months.length !== 1 || month === undefined || monthAfter(month) > ended) {
+      continue;
+    }
+    byMonth.set(month, [...(byMonth.get(month) ?? []), partition]);
+  }
+  const done: string[] = [];
+  for (const month of [...byMonth.keys()].sort()) {
+    // Not while a session of the month or of one before it is open, nor while one of the month
+    // ended after the moment: what it said last is not past it yet.
+    const [kept] = await handle
+      .select({ id: transcriptSessions.id })
+      .from(transcriptSessions)
+      .where(
+        and(
+          lte(transcriptSessions.month, month),
+          or(
+            isNull(transcriptSessions.endedAt),
+            and(eq(transcriptSessions.month, month), gte(transcriptSessions.endedAt, input.before)),
+          ),
+        ),
+      )
+      .limit(1);
+    if (kept !== undefined) {
+      continue;
+    }
+    const tables: readonly string[] = MONTHLY_TABLES;
+    const order = (table: string): number => tables.indexOf(table);
+    const partitions = [...(byMonth.get(month) ?? [])].sort(
+      (a, b) => order(a.table) - order(b.table),
+    );
+    for (const { table, name } of partitions) {
+      await handle.execute(
+        sql`alter table ${sql.identifier("transcript")}.${sql.identifier(
+          table,
+        )} detach partition ${sql.identifier("transcript")}.${sql.identifier(name)} concurrently`,
+      );
+    }
+    done.push(month);
+  }
+  return done;
 }
 
 /**

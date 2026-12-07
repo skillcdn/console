@@ -44,6 +44,7 @@ The console is configured only through environment variables. [`.env.example`](.
 | `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin host, else in a host the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. |
 | `TASK_ARCHIVE_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after a task was done or dropped, and last touched, the console puts it away ([ADR-0029](../docs/adr/0029-a-task-done-or-dropped-is-put-away-out-of-the-board-and-open-by-its-number.md)): out of the board and the lists, open by its number. `0` never puts a task away. |
 | `RUN_ENDED_AFTER_HOURS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `12`. How many hours a run goes unheard, and not waiting for an answer, before the console ends it as abandoned ([ADR-0041](../docs/adr/0041-a-run-not-heard-from-for-twelve-hours-is-ended-by-the-console.md)), so that an agent closed with its terminal leaves no run open for ever. `0` never ends a run. |
+| `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after the last session of a month of the transcript ended, and the month itself, the console puts the month away ([ADR-0230](../docs/adr/0230-what-is-older-than-a-week-of-a-transcript-is-read-by-administrators-alone-and-older-than-thirty-days-in-the-database.md); [The transcript of a month that is past](#the-transcript-of-a-month-that-is-past)): its partitions detached and kept in the database. `0` never puts a month away; otherwise `30` or more, since an administrator reads thirty days of a transcript through the console. |
 | `PROJECT_FILE_BYTES_AT_MOST` | `api` | no | no | The most bytes the files of one project may hold together, handed in by runs, put in comments and on decisions and attached to pages, each counted by its size: one more is refused (`project.too_many_bytes`) before any byte is kept, and nothing is deleted on its own. Unset: no bound. For [a shared console](#a-shared-console). |
 | `PUBLIC_URL` | `api` | no | no | The origin people use, such as `https://console.example.com`, without a path. Required for signing in: it is where a provider sends people back, what the session cookie is bound to, and what requests that change something must come from. See [Signing in](#signing-in). |
 | `GITHUB_CLIENT_ID` | `api` | no | no | The client id of the GitHub OAuth app (or GitHub App) people sign in through. With `GITHUB_CLIENT_SECRET`: both or neither. |
@@ -236,6 +237,8 @@ A console that kept files in PostgreSQL before it was given a bucket loses none 
 
 An agent account's sessions leave a transcript that the console keeps for good and never deletes ([ADR-0086](../docs/adr/0086-a-session-leaves-a-transcript-that-is-kept-for-good.md)). It grows with the work, and what becomes of the old part is yours: the console lays it out so that a month is moved alone, with the database's and the bucket's own tools, and keeps working while a month is away.
 
+Through the console an event is read for thirty days after it arrived, and no longer ([ADR-0230](../docs/adr/0230-what-is-older-than-a-week-of-a-transcript-is-read-by-administrators-alone-and-older-than-thirty-days-in-the-database.md)): for a week by the account's supervisors and the account itself, then by the workspace's administrators alone, then by nobody; what is older is read in the database, by whoever keeps it. This holds of a month that is attached as of one brought back.
+
 Everything of a session is under the month it began in, by UTC, in the schema `transcript`, which references nothing outside itself:
 
 | What | Where, for the month `2026-11` |
@@ -245,7 +248,9 @@ Everything of a session is under the month it began in, by UTC, in the schema `t
 | The bytes of long texts and pictures | with a bucket, the objects under `<S3_KEY_PREFIX>transcript/2026-11/`; without one, the partition `transcript.blobs_2026_11` of `transcript.blobs` |
 | The sessions themselves | rows of `transcript.sessions`, which stay |
 
-A month is ready to be put away when no session that began in it, or before it, is open:
+**The console puts a month away itself.** Every hour the `worker` (the `api` with `WORKER_IN_PROCESS`) looks for a month that ended `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` ago (default `30`), whose sessions all ended as long ago, and before which no session is open, and detaches its partitions, the events first, each `concurrently`, so that no read or write of the console waits behind it; it logs `months of the transcript were put away` with the months. A detach of PostgreSQL's that was cut short is finished by the next pass. The detached tables stay in the database, every row of them, under the names above: read them there, dump them, move them to other storage, as your procedure says. Nothing is deleted, and the objects under the month's prefix in a bucket stay where they are, for the bucket's own tools to move, a lifecycle rule to a colder class say. A detach takes the lock that an `analyze` of the three tables takes, as attaching does: one that waits past the database's lock timeout is tried again by the next pass. `TRANSCRIPT_PUT_AWAY_AFTER_DAYS=0` turns it off, and a month is then put away by hand.
+
+By hand, a month is ready to be put away when no session that began in it, or before it, is open:
 
 ```sql
 select count(*) from transcript.sessions where ended_at is null and month <= '2026-11';
@@ -254,9 +259,9 @@ select count(*) from transcript.sessions where ended_at is null and month <= '20
 Then detach its partitions, and do with the tables what your procedure says: dump them, move them to other storage, keep them where they are.
 
 ```sql
-alter table transcript.events detach partition transcript.events_2026_11;
-alter table transcript.files detach partition transcript.files_2026_11;
-alter table transcript.blobs detach partition transcript.blobs_2026_11;
+alter table transcript.events detach partition transcript.events_2026_11 concurrently;
+alter table transcript.files detach partition transcript.files_2026_11 concurrently;
+alter table transcript.blobs detach partition transcript.blobs_2026_11 concurrently;
 ```
 
 The objects under the month's prefix are moved with the bucket's own tools. From then on the sessions of that month are still listed, and say that their events are put away. To read a month again, bring the tables back, attach them, and put the objects back under the prefix:
@@ -267,6 +272,8 @@ alter table transcript.files attach partition transcript.files_2026_11 for value
 alter table transcript.blobs attach partition transcript.blobs_2026_11 for values in ('2026-11');
 ```
 
+A month brought back is read through the console by the rules above, so not at all once it is past thirty days, and the worker puts it away again at its next pass: to keep one attached while you work on it, `verify` say, set `TRANSCRIPT_PUT_AWAY_AFTER_DAYS=0` on the worker meanwhile.
+
 A month that is back is checked against what never left: every session's row keeps the head of a chain over its events ([ADR-0090](../docs/adr/0090-a-sessions-events-are-held-by-a-chain-whose-head-stays-with-the-session.md)), and the image's `verify` role reads the month against it.
 
 ```sh
@@ -275,7 +282,7 @@ docker run --rm --env-file .env skillcdn-console verify 2026-11    # or no month
 
 It writes a line, `transcript session does not hold`, for every session with an event changed, taken out, put in, emptied and marked as sealed, or without its digest, or with an event past the last of a session that is over, naming the session, the event and why; then `transcript verified`, with the months, the sessions, the events, how many of them were sealed, and how many sessions do not hold (`broken`) or have no chain (`unchained`, begun before the chain was kept). It ends with 1 where a session does not hold or a month asked for is away, with 0 otherwise, and changes nothing; it needs `DATABASE_URL` and nothing else. A session's row keeps which of its events were sealed ([ADR-0103](../docs/adr/0103-a-session-says-which-of-its-events-were-sealed-and-the-check-holds-a-month-to-it.md)), which is what a sealed event is held to. The bytes of the long texts and the pictures are held by their names, which are their hashes: the bucket's own tools check an object against its name. A month that was put away before a release that changed the transcript's tables is brought to their shape before it is attached, the columns that release added among it.
 
-The console makes a month's partitions itself, when a session begins in it and ahead of time from the `worker` role, so its database role creates tables in the schema `transcript`: each as a table of its own, attached as above, which waits on none of the console's reads and writes, nor on what a role that may not use the schema holds through the catalog's functions. An `analyze` of `transcript.events`, `transcript.files` or `transcript.blobs` takes the lock attaching takes, so a month is made after it, by the worker's next pass if not by the first. It never drops or detaches one. A deployment with agent accounts is better served by a bucket than by the rows of PostgreSQL: pictures kept for good do not belong in rows. Nothing bounds what a runner writes over time: watch the size of the schema `transcript`, and of `<S3_KEY_PREFIX>transcript/` in the bucket.
+The console makes a month's partitions itself, when a session begins in it and ahead of time from the `worker` role, so its database role creates tables in the schema `transcript`: each as a table of its own, attached as above, which waits on none of the console's reads and writes, nor on what a role that may not use the schema holds through the catalog's functions. An `analyze` of `transcript.events`, `transcript.files` or `transcript.blobs` takes the lock attaching takes, so a month is made after it, by the worker's next pass if not by the first. It never drops a month, and detaches one only as above. A deployment with agent accounts is better served by a bucket than by the rows of PostgreSQL: pictures kept for good do not belong in rows. Nothing bounds what a runner writes over time: watch the size of the schema `transcript`, and of `<S3_KEY_PREFIX>transcript/` in the bucket.
 
 ## Behind a reverse proxy
 
