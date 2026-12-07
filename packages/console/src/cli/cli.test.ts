@@ -5670,7 +5670,11 @@ describe("configuring, as the person", () => {
               last: "2031-03-03T00:55:00.000Z",
               received: "2031-03-02T23:50:00.500Z",
               how: "failed",
-              woke: [{ number: 811, source: "board", kind: "wake", key: "ops#4", waited: true }],
+              woke: [
+                // A word of the runner's own came first (ADR-0237).
+                { number: null, source: "runner", kind: "back", key: null, waited: false },
+                { number: 811, source: "board", kind: "wake", key: "ops#4", waited: true },
+              ],
               tools: 1,
               subagentTools: 0,
               size: 1_000,
@@ -5704,7 +5708,7 @@ describe("configuring, as the person", () => {
         "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  began at 402,118 bytes  read 512,331 tokens, 43,093 at its last request",
         "  00:02:00  12s  completed  begun by the product itself  no tool  began at 401,000 bytes",
         "2031-03-02: 1 turn",
-        "  23:50:00  1h 05m  failed  woken by #811 wake (board: ops#4, waited)  1 tool call  began at 1,000 bytes",
+        "  23:50:00  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, waited)  1 tool call  began at 1,000 bytes",
         "More before: console agent turns mira --since 2031-03-02 --before 2031-03-02T23:50:00.500Z",
         "",
       ].join("\n"),

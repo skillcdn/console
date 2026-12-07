@@ -2602,6 +2602,7 @@ export const en = {
           messenger: "Messenger",
           schedule: "Schedule",
           console: "Console",
+          runner: "Runner",
           itself: "By itself",
           other: "Other",
         },

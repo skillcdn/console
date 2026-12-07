@@ -1,6 +1,11 @@
 import { addDays, dayOf } from "./dates.js";
-import type { RestAgentConversation, RestAgentTurn, RestAgentTurns } from "./schemas.js";
-import { SIGNAL_SOURCES, type SignalSource } from "./vocabulary.js";
+import type {
+  RestAgentConversation,
+  RestAgentTurn,
+  RestAgentTurns,
+  RestTurnSignal,
+} from "./schemas.js";
+import { RUNNER_SOURCE, SIGNAL_SOURCES, type SignalSource } from "./vocabulary.js";
 
 // An agent account's turns as its page counts them (ADR-0236): the turns of a stretch, read a
 // page at a time from what the console answers of its transcript (ADR-0233), and summed here
@@ -63,22 +68,28 @@ export function periodStart(period: TurnPeriod, now: Date): Date {
   return turnSteps(period, now)[0]?.start ?? now;
 }
 
-/** What began a turn, as its page tells them apart: where it was handed something from, the product by itself, or a source this page does not know. */
-export type TurnWaker = SignalSource | "itself" | "other";
+/** What began a turn, as its page tells them apart: where it was handed something from, its runner's own word (ADR-0237), the product by itself, or a source this page does not know. */
+export type TurnWaker = SignalSource | "runner" | "itself" | "other";
 
 const isSignalSource = (value: string | null): value is SignalSource =>
   value !== null && (SIGNAL_SOURCES as readonly string[]).includes(value);
 
+/** Where one thing a turn was handed came from, as the page names it. */
+const wakerFrom = (signal: Pick<RestTurnSignal, "source">): TurnWaker => {
+  if (signal.source === RUNNER_SOURCE) {
+    return "runner";
+  }
+  return isSignalSource(signal.source) ? signal.source : "other";
+};
+
 /**
  * What began a turn: where the first signal it was handed that did not wait came from, the
- * first of any where all waited (ADR-0214), and the product by itself where it was handed none.
+ * first of any where all waited (ADR-0214), its runner where a word of the runner's own came
+ * first (ADR-0237), and the product by itself where it was handed none.
  */
 export function wakerOf(turn: Pick<RestAgentTurn, "woke">): TurnWaker {
   const first = turn.woke.find((signal) => !signal.waited) ?? turn.woke[0];
-  if (first === undefined) {
-    return "itself";
-  }
-  return isSignalSource(first.source) ? first.source : "other";
+  return first === undefined ? "itself" : wakerFrom(first);
 }
 
 /** Where a turn's signals came from, each once, in the order it was handed them; none where the product began it. */
@@ -86,13 +97,7 @@ export function wakersOf(turn: Pick<RestAgentTurn, "woke">): readonly TurnWaker[
   if (turn.woke.length === 0) {
     return ["itself"];
   }
-  return [
-    ...new Set(
-      turn.woke.map(
-        (signal): TurnWaker => (isSignalSource(signal.source) ? signal.source : "other"),
-      ),
-    ),
-  ];
+  return [...new Set(turn.woke.map(wakerFrom))];
 }
 
 /** Whether a turn called no tool, by itself or through a sub-agent: a turn that asked nothing of it. */

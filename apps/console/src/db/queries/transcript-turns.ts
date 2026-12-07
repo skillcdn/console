@@ -1,4 +1,4 @@
-import { TRANSCRIPT_COMPACTED_WORDS } from "@skillcdn/console/api";
+import { RUNNER_WAKES, type RunnerWake, TRANSCRIPT_COMPACTED_WORDS } from "@skillcdn/console/api";
 import { and, asc, desc, eq, gt, inArray, lt, lte, type SQL, sql } from "drizzle-orm";
 import {
   CONVERSED_KINDS,
@@ -42,6 +42,9 @@ const countOf = (value: string | null): number | undefined => {
   return Number(value);
 };
 const wordOf = (value: string | null): string | undefined => value ?? undefined;
+/** What a runner began a turn for, where its `status` says one it is known to say (ADR-0237). */
+const runnerOf = (value: string | null): RunnerWake | undefined =>
+  RUNNER_WAKES.find((wake) => wake === value);
 
 export interface AccountTurns {
   /** The turns that began from `since` on and before `before`, the newest first. */
@@ -108,6 +111,10 @@ const COLUMNS = {
   source: sql<string | null>`case when ${handed} then ${data}->>'source' end`,
   signalKind: sql<string | null>`case when ${handed} then ${data}->>'kind' end`,
   key: sql<string | null>`case when ${handed} then ${data}->>'key' end`,
+  /** A `status` of the session's own that says the runner began a turn with a word of its own (ADR-0237): `woken`, or the end of a usage limit. */
+  runner: sql<
+    string | null
+  >`case when ${kind} = 'status' and ${data}->>'parent' is null then coalesce(${data}->>'woken', case when ${data}->>'limit' = 'back' then 'back' end) end`,
 };
 
 /** The events as rows the query answered, each session's in order. */
@@ -130,6 +137,7 @@ function eventsBySession(
     source: string | null;
     signalKind: string | null;
     key: string | null;
+    runner: string | null;
   }[],
 ): Map<string, TurnEvent[]> {
   const eventsOf = new Map<string, TurnEvent[]>();
@@ -156,6 +164,7 @@ function eventsBySession(
             key: wordOf(row.key),
           }
         : undefined,
+      runner: runnerOf(row.runner),
     };
     const events = eventsOf.get(row.session);
     if (events === undefined) {

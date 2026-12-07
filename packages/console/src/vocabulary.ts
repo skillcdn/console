@@ -239,6 +239,19 @@ export const TURN_ENDS = ["completed", "failed", "ended", "under_way"] as const;
 
 export type TurnEnd = (typeof TURN_ENDS)[number];
 
+/**
+ * What an agent account's runner began a turn for with a word of its own, where no signal began
+ * it (ADR-0237): `newer`, a newer command (ADR-0204); `product`, to keep its product current
+ * (ADR-0206); `back`, the end of a usage limit. The runner's `status` says which, as the fact
+ * `woken` or as `limit: "back"`, and the turn names it among what woke it, from `RUNNER_SOURCE`.
+ */
+export const RUNNER_WAKES = ["newer", "product", "back"] as const;
+
+export type RunnerWake = (typeof RUNNER_WAKES)[number];
+
+/** The source a turn names its runner's own word by (ADR-0237): no signal comes from it. */
+export const RUNNER_SOURCE = "runner";
+
 /** The kinds of picture a transcript keeps: what an agent's tools returned, shown in place and never run. */
 export const TRANSCRIPT_PICTURE_TYPES = [
   "image/png",

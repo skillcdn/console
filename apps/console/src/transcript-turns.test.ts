@@ -27,6 +27,7 @@ function events(...said: (readonly [TranscriptKind, Partial<TurnEvent>?])[]): Tu
       kind === "wake" || kind === "person"
         ? { number: index + 1, source: "board", kind: "tell", key: `ACME-${index + 1}` }
         : undefined,
+    runner: undefined,
     ...more,
   }));
 }
@@ -121,6 +122,53 @@ describe("an account's turns", () => {
       { n: 1, size: 0, woke: [1], tools: 1, sub: 2, how: "completed", read: undefined },
       { n: 7, size: 300, woke: [8], tools: 0, sub: 0, how: "completed", read: 12 },
     ]);
+  });
+
+  it("begins a turn its runner began with a word of its own, names that word among what woke it, and ends a failed turn there (ADR-0237)", () => {
+    const { turns } = readTurns([
+      {
+        session: session("s1"),
+        events: events(
+          ["status", { runner: "product" }],
+          ["assistant"],
+          ["tool_call", { call: "c1" }],
+          ["tool_result"],
+          done(9_000),
+          ["status", { runner: "back" }],
+          ["wake"],
+          ["assistant"],
+          ["error"],
+          ["status", { runner: "newer" }],
+          ["assistant"],
+          done(),
+        ),
+      },
+    ]);
+    expect(turns.map((turn) => ({ n: turn.n, how: turn.how, woke: turn.woke }))).toEqual([
+      {
+        n: 1,
+        how: "completed",
+        woke: [{ number: undefined, source: "runner", kind: "product", key: undefined }],
+      },
+      {
+        n: 6,
+        how: "failed",
+        woke: [
+          { number: undefined, source: "runner", kind: "back", key: undefined },
+          { number: 7, source: "board", kind: "tell", key: "ACME-7" },
+        ],
+      },
+      {
+        n: 10,
+        how: "completed",
+        woke: [{ number: undefined, source: "runner", kind: "newer", key: undefined }],
+      },
+    ]);
+    // A status of the runner's that says nothing of the kind begins nothing.
+    const plain = readTurns([
+      { session: session("s1"), events: events(["status"], ["wake"], ["assistant"], done()) },
+    ]).turns.map((turn) => turn.n);
+    expect(plain).toEqual([2]);
   });
 
   it("ends a turn on the product's error where no completion follows, and says how a turn left open stands", () => {

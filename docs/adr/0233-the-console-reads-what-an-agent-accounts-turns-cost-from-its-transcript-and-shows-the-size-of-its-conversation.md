@@ -1,6 +1,6 @@
 # ADR-0233: The console reads what an agent account's turns cost from its transcript, and shows the size of its conversation
 
-- Status: Accepted; its consequence that the page shows none of it is amended by [ADR-0236](0236-an-agent-accounts-turns-are-shown-on-its-page-as-figures-over-a-stretch-its-reader-chooses.md): the account's page shows its turns as figures, over a stretch its reader chooses
+- Status: Accepted; its consequence that the page shows none of it is amended by [ADR-0236](0236-an-agent-accounts-turns-are-shown-on-its-page-as-figures-over-a-stretch-its-reader-chooses.md): the account's page shows its turns as figures, over a stretch its reader chooses; what a turn was handed (point 1) is amended by [ADR-0237](0237-a-turn-an-agent-accounts-runner-began-with-a-word-of-its-own-is-said-as-the-runners.md): a word of the runner's own that began a turn is named among it, from the source `runner`
 - Date: 2026-12-07
 
 ## Context

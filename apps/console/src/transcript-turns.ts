@@ -1,10 +1,16 @@
-import type { TranscriptKind, TurnEnd } from "@skillcdn/console/api";
+import {
+  RUNNER_SOURCE,
+  type RunnerWake,
+  type TranscriptKind,
+  type TurnEnd,
+} from "@skillcdn/console/api";
 
 // The turns of an agent account, read off its transcript without its content (ADR-0233): what
-// each was handed or that the product began it by itself, how many tools the account and its
-// sub-agents called in it, how large the conversation was when it began, and what it read where
-// the product counted. Pure: the events come in as kinds, facts, moments and sizes, a session's
-// in order and the sessions in the order they began, and nothing they said is read here.
+// each was handed, that its runner began it with a word of its own (ADR-0237), or that the
+// product began it by itself, how many tools the account and its sub-agents called in it, how
+// large the conversation was when it began, and what it read where the product counted. Pure:
+// the events come in as kinds, facts, moments and sizes, a session's in order and the sessions
+// in the order they began, and nothing they said is read here.
 
 /** A session as its turns are read: when it began, whether it is over, and whether it went on with the conversation of the one before. */
 export interface TurnSession {
@@ -44,6 +50,8 @@ export interface TurnEvent {
   readonly compacted: boolean;
   /** What a `wake` or a `person` names of its signal. */
   readonly signal: TurnSignal | undefined;
+  /** A `status` that says the runner began a turn with a word of its own, and what for (ADR-0237). */
+  readonly runner: RunnerWake | undefined;
 }
 
 export interface ReadTurn {
@@ -95,6 +103,8 @@ const AT_WORK: ReadonlySet<TranscriptKind> = new Set([
 ]);
 const handed = (event: TurnEvent): boolean =>
   (event.kind === "wake" || event.kind === "person") && !event.unread;
+/** What begins a turn as something handed does: a signal, or a word of the runner's own (ADR-0237). */
+const begins = (event: TurnEvent): boolean => handed(event) || event.runner !== undefined;
 
 /**
  * Where a read begins inside its first session, after a `status` that said a turn completed:
@@ -177,12 +187,12 @@ export function readTurns(
         conversation.size = 0;
         conversation.sessions = 1;
       }
-      if (open !== undefined && failed && own && handed(event)) {
+      if (open !== undefined && failed && own && begins(event)) {
         open.how = "failed";
         open = undefined;
         failed = false;
       }
-      if (open === undefined && own && (handed(event) || AT_WORK.has(event.kind))) {
+      if (open === undefined && own && (begins(event) || AT_WORK.has(event.kind))) {
         open = {
           session: session.id,
           n: event.n,
@@ -204,6 +214,15 @@ export function readTurns(
       }
       if (own && handed(event) && open !== undefined && event.signal !== undefined) {
         open.woke.push(event.signal);
+      }
+      // The runner's own word is named among what woke the turn, from a source no signal has.
+      if (own && open !== undefined && event.runner !== undefined) {
+        open.woke.push({
+          number: undefined,
+          source: RUNNER_SOURCE,
+          kind: event.runner,
+          key: undefined,
+        });
       }
       if (event.kind === "tool_call") {
         const turn = own ? open : (calls.get(event.parent ?? "") ?? open);

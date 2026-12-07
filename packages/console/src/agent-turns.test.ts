@@ -93,6 +93,13 @@ describe("what began a turn", () => {
     expect(wakerOf(turn({ woke: [signal("pager")] }))).toBe("other");
     expect(wakersOf(turn({ woke: [signal("pager"), signal(null)] }))).toEqual(["other"]);
   });
+
+  it("is its runner where a word of the runner's own came first (ADR-0237)", () => {
+    const runner = { number: null, source: "runner", kind: "back", key: null, waited: false };
+    expect(wakerOf(turn({ woke: [{ ...runner, kind: "product" }] }))).toBe("runner");
+    expect(wakerOf(turn({ woke: [runner, signal("board")] }))).toBe("runner");
+    expect(wakersOf(turn({ woke: [runner, signal("board")] }))).toEqual(["runner", "board"]);
+  });
 });
 
 describe("the figures of a stretch", () => {

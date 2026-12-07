@@ -386,4 +386,33 @@ describe("an agent account's turns (ADR-0233)", () => {
       }
     }
   });
+
+  it("names a word of the runner's own that began a turn among what woke it (ADR-0237)", async () => {
+    const own = await begin(true);
+    await append(own, 30, [
+      [
+        "status",
+        "The runner woke the agent to keep its product current: Claude Code last started as 2.1.330.",
+        { woken: "product", started: "2.1.330" },
+      ],
+      ["assistant", "Up to date."],
+      ["status", "The turn completed.", { turn: "completed" }],
+      [
+        "status",
+        "The runner handed the agent word that its usage limit stopped it.",
+        { limit: "back", kept: 0 },
+      ],
+      ["assistant", "Back."],
+      ["status", "The turn completed.", { turn: "completed" }],
+      // A fact the console does not know begins nothing.
+      ["status", "Something else.", { woken: "elsewhere" }],
+    ]);
+    const read = await turnsOf({ cookie: alice });
+    expect(
+      read.items.filter((turn) => turn.session === own).map((turn) => [turn.n, turn.woke]),
+    ).toEqual([
+      [4, [{ number: null, source: "runner", kind: "back", key: null, waited: false }]],
+      [1, [{ number: null, source: "runner", kind: "product", key: null, waited: false }]],
+    ]);
+  });
 });

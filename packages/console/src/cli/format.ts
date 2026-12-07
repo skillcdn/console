@@ -71,7 +71,7 @@ import type {
   RestWorkspace,
 } from "../schemas.js";
 import { reportCountOf } from "../schemas.js";
-import type { TaskVerdict } from "../vocabulary.js";
+import { RUNNER_SOURCE, type RunnerWake, type TaskVerdict } from "../vocabulary.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
 // Plain text, for an agent to read and a person to skim; ids are given, since the commands take
@@ -455,6 +455,13 @@ function lasted(from: string, to: string): string {
     : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
+/** What a word of the runner's own that began a turn was for (ADR-0237), as a turn's line says it. */
+const RUNNER_SAYS: Readonly<Record<string, string>> = {
+  newer: "of a newer command",
+  product: "to keep its product current",
+  back: "back from a usage limit",
+} satisfies Readonly<Record<RunnerWake, string>>;
+
 /**
  * One turn of an agent account (ADR-0233), a line: when it began, how long it ran and how it
  * ended, what woke it, the tools called in it, how large the conversation was when it began,
@@ -466,6 +473,11 @@ export function formatTurnLine(turn: RestAgentTurn): string {
       ? "begun by the product itself"
       : `woken by ${turn.woke
           .map((signal) => {
+            // A word of the runner's own (ADR-0237): no signal, and what it was for.
+            if (signal.source === RUNNER_SOURCE && signal.number === null) {
+              const said = RUNNER_SAYS[signal.kind ?? ""];
+              return `the runner${said === undefined ? "" : ` (${said})`}`;
+            }
             const facts = [
               ...(signal.source === null ? [] : [signal.source]),
               ...(signal.key === null ? [] : [signal.key]),

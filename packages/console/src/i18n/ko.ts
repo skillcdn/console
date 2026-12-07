@@ -2445,6 +2445,7 @@ export const ko: Messages = {
           messenger: "메신저",
           schedule: "일정",
           console: "콘솔",
+          runner: "러너",
           itself: "스스로",
           other: "기타",
         },

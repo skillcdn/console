@@ -1,6 +1,6 @@
 # ADR-0236: An agent account's turns are shown on its page as figures, over a stretch its reader chooses
 
-- Status: Accepted
+- Status: Accepted; what began a turn (point 4) is amended by [ADR-0237](0237-a-turn-an-agent-accounts-runner-began-with-a-word-of-its-own-is-said-as-the-runners.md): its runner, where a word of the runner's own began it
 - Date: 2026-12-07
 - Amends [ADR-0233](0233-the-console-reads-what-an-agent-accounts-turns-cost-from-its-transcript-and-shows-the-size-of-its-conversation.md), its consequence that the page shows none of it.
 
