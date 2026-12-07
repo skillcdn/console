@@ -5728,12 +5728,35 @@ describe("configuring, as the person", () => {
       expect(await runCli(args, unsaid.io), args.join(" ")).toBe(EXIT.usage);
     }
     expect(calls.length).toBe(asked);
-    const back = harness({ fetch, env: SIGNED_IN, now: () => NOW });
-    // Some days back, the flag and its value as one word, which a value that begins with - needs.
-    await runCli(["agent", "turns", "mira", "--since=-7"], back.io);
-    expect(calls.at(-1)?.key).toBe(
-      "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z",
-    );
+    // Some days back, as typed: a number below zero after the option is its value.
+    for (const args of [
+      ["agent", "turns", "mira", "--since", "-7"],
+      ["agent", "turns", "mira", "--since=-7"],
+    ]) {
+      const back = harness({ fetch, env: SIGNED_IN, now: () => NOW });
+      await runCli(args, back.io);
+      expect(calls.at(-1)?.key, args.join(" ")).toBe(
+        "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z",
+      );
+    }
+  });
+
+  it("reads a number below zero after an option that takes a value as that value, and leaves to the command whether it takes it", async () => {
+    const { fetch, calls } = fakeConsole({});
+    for (const [args, says] of [
+      // Refused in the command's own words, and no longer as a value the parser calls ambiguous.
+      [["agent", "signals", "mira", "--before", "-3"], "Not a signal's number: -3"],
+      [["notifications", "--offset", "-1"], "--offset"],
+      [["agent", "turns", "mira", "--limit", "-5"], "Not a number of turns, 1 to 200: -5"],
+      // After an option that takes no value, it is no value, and is said as no option.
+      [["notifications", "--unread", "-1"], "Not an option of this command: -1."],
+    ] as const) {
+      const h = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli([...args], h.io), args.join(" ")).toBe(EXIT.usage);
+      expect(h.err(), args.join(" ")).toContain(says);
+      expect(h.err(), args.join(" ")).not.toContain("ambiguous");
+    }
+    expect(calls).toHaveLength(0);
   });
 
   it("tells an account that nobody supervises themselves, before anything is sent and where the console refuses (ADR-0180)", async () => {

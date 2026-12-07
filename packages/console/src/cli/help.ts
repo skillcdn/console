@@ -720,7 +720,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis: "Where its turns went: what woke each, its tools, what it read.",
         about: [
           "The account's turns, read off its transcript without its content (ADR-0233), the newest first, under the day each began on: when it began, how long it ran and how it ended; what woke it, or that the product began it by itself; the tools the account called in it and its sub-agents; how large the conversation was when it began, in bytes of text; and the tokens it read where the product counted them. A day says how many of its turns called no tool. First, the conversation as it stands, which console agent <handle> says too: its size, since when it is counted, and what the last counted turn read.",
-          "--since <day>: from the start of that day in the workspace's time zone, yesterday where none is said: a date, today, yesterday, or --since=-<n> days back. --before <moment> reads on from where a More before: line says. A supervisor reads an account's, the account its own as me, as far back as each reads its transcript: a week, thirty days for an administrator.",
+          "--since <day>: from the start of that day in the workspace's time zone, yesterday where none is said: a date, today, yesterday, or -<n> days back (--since -7). --before <moment> reads on from where a More before: line says. A supervisor reads an account's, the account its own as me, as far back as each reads its transcript: a week, thirty days for an administrator.",
         ].join("\n\n"),
         limits: [
           `up to ${MAX_TURNS_PAGE_LIMIT} turns a page, ${TURNS_PAGE_LIMIT} where --limit says none`,

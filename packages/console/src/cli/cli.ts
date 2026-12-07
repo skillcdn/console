@@ -469,10 +469,41 @@ const GLOBAL_OPTIONS: OptionSpec = {
   project: { type: "string" },
 };
 
+/**
+ * The words as the parser is to read them: a number below zero after an option that takes a
+ * value, `--since -7` say, is that value, as `+3` is after `--due`; the parser alone reads it as
+ * an option and refuses it as ambiguous. Whether the number is one the option takes is the
+ * command's to say. A word after `--` is left as it is.
+ */
+function dashedNumbers(args: readonly string[], options: OptionSpec): string[] {
+  const words: string[] = [];
+  for (let at = 0; at < args.length; at += 1) {
+    const word = args[at] ?? "";
+    if (word === "--") {
+      words.push(...args.slice(at));
+      break;
+    }
+    const value = args[at + 1];
+    if (
+      word.startsWith("--") &&
+      Object.hasOwn(options, word.slice(2)) &&
+      options[word.slice(2)]?.type === "string" &&
+      value !== undefined &&
+      /^-\d+$/.test(value)
+    ) {
+      words.push(`${word}=${value}`);
+      at += 1;
+    } else {
+      words.push(word);
+    }
+  }
+  return words;
+}
+
 function parse(args: readonly string[], options: OptionSpec, allowPositionals = true) {
   try {
     return parseArgs({
-      args: [...args],
+      args: dashedNumbers(args, { ...GLOBAL_OPTIONS, ...options }),
       options: { ...GLOBAL_OPTIONS, ...options },
       allowPositionals,
       strict: true,
@@ -7293,7 +7324,7 @@ function pastDay(value: string, zone: string | undefined, now: Date): string {
   const [year = 0, month = 0, date = 0] = day.split("-").map(Number);
   if (!isDay(day) || new Date(Date.UTC(year, month - 1, date)).toISOString().slice(0, 10) !== day) {
     throw misuse(
-      `Not a day: ${value}. Say it as 2026-10-24, today, yesterday, or --since=-7 for days back`,
+      `Not a day: ${value}. Say it as 2026-10-24, today, yesterday, or -7 for days back`,
     );
   }
   return day;
