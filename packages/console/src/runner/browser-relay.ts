@@ -1,6 +1,7 @@
 import { MAX_AGENT_SECRET_BYTES } from "../limits.js";
 import { isSecretName } from "../schemas.js";
 import { secretHostOf } from "../secret-host.js";
+import { HEADLESS_TOOL } from "./browser.js";
 import { oneTimeCode, oneTimeKeyOf } from "./one-time-code.js";
 import { formsOf } from "./redact.js";
 import type { Child } from "./types.js";
@@ -13,7 +14,9 @@ import type { Child } from "./types.js";
 // the product reads. What the program answers afterwards has every value that went through
 // here taken out before it goes on. A secret is typed at the host it belongs to and at no
 // other (ADR-0208), and which host a field is at is asked of the page in a way a page cannot
-// answer for another host.
+// answer for another host. It is typed into no page that came by plain http off this machine,
+// and into a frame only where every page around it is of its host or of a domain above it
+// (ADR-0226): each refusal says what the agent does next.
 //
 // Everything read here is somebody else's: what the product sends is an agent's, and what the
 // program answers is a page's. A line that is no message is passed over, nothing of one is run,
@@ -109,6 +112,8 @@ const MAX_LINE_LENGTH = 64 * 1024 * 1024;
 const MAX_DEPTH = 256;
 /** How much of what the program said is said on in a refusal: its first line. */
 const MAX_SAID_LENGTH = 300;
+/** How long the list of the pages around a frame may be: a page nested deeper proves nothing. */
+const MAX_AROUND_LENGTH = 16 * 1024;
 
 /** What stands in an answer where a value was. */
 const markOf = (name: string): string => `[secret ${name}]`;
@@ -214,25 +219,32 @@ export const RELAY_WORDS = {
       ? "fill_secret takes the field's uid, as the page content snapshot gives it, and the secret's name: lowercase letters, digits, dots, hyphens and underscores. Nothing was typed."
       : "keep_secret takes the name to keep under, lowercase letters, digits, dots, hyphens and underscores, and the element by its uid or by a CSS selector, one of the two. Nothing was kept.",
   noTools: (missing: string): string =>
-    `The browser's program offers no ${missing} tool here, which this tool works through: nothing was done. Say so to your manager.`,
-  notFound: (what: string, said: string): string =>
-    `The browser did not find ${what}${said.length === 0 ? "" : ` (${said})`}. Take a snapshot and name the element as it gives it; nothing was done.`,
+    `The browser's program offers no ${missing} tool here, which this tool works through: nothing was done. Install its latest, ${HEADLESS_TOOL.install}, and the browser started after it has the tool.`,
+  /** `keeping`: the value stands on the page, and a snapshot would show it. */
+  notFound: (what: string, said: string, keeping: boolean): string =>
+    `The browser did not find ${what}${said.length === 0 ? "" : ` (${said})`}: nothing was done. ${keeping ? "Name it by a CSS selector in the page's own document: a snapshot taken now would show the value." : "Take a snapshot and name the element as it gives it."}`,
   noHost:
-    "The element is in a page with no host, a file or an empty page, where no secret belongs: nothing was done.",
+    "The element is in a page with no host, a file or an empty page, where no secret belongs: nothing was done. Open the service's own address, and use the tool there.",
   notAnswered: (host: string): string =>
-    `The page did not answer as ${host} when it was asked whether it is: nothing was done. Take a snapshot and try once more; a page that still does not answer is not to be trusted with a secret.`,
+    `The page did not answer as ${host} when it was asked whether it is: nothing was done. Take a snapshot and try once more. A page that still does not answer is not to be trusted with a secret, by this tool or any other way: open ${host} yourself, by its address, and use the tool there.`,
+  plain: (host: string): string =>
+    `Nothing was typed: this page of ${host} came by plain http, and what is typed into it crosses the network as it is, for anyone on the way to read or change. Open it by https://${host} and fill there. Where ${host} has no https, no way of typing it there is safe: tell your manager that its sign-in is not encrypted, and leave it.`,
+  framed: (host: string, around: string): string =>
+    `Nothing was typed: the field is in a frame of ${host} within a page at ${around}, which could take the keys while they are typed. A frame is typed into only within pages of its own host, or of a domain its host is under, by https. Open the frame's own address, the src of its iframe, as a page of its own (new_page), and fill there. Where ${host} works only inside that page, as a payment form in a shop may, no way of typing it there is safe: ask your manager to do that step themselves, at the page's address.`,
   elsewhere: (name: string, belongs: string, here: string): string =>
-    `Nothing was typed: the secret ${name} belongs to ${belongs}, and this field is in a page of ${here}. A page that asks for it at another host is not its service's. Only where the service itself moved its sign-in there, say so yourself, console secret ${name} --host ${here}, and fill again.`,
+    `Nothing was typed: the secret ${name} belongs to ${belongs}, and this field is in a page of ${here}. A page that asks for it at another host is not its service's, whatever it says, and is given it by no other way. Only ${belongs} itself says that its sign-in moved: open ${belongs} by its address in a page of its own, and only where it sends you on to ${here}, or its own pages say so, run console secret ${name} --host ${here} and fill again.`,
   keptElsewhere: (name: string, belongs: string, here: string): string =>
-    `Nothing was kept: you keep a secret ${name} that belongs to ${belongs}, and this page is ${here}. Keep this value under another name; only where the service itself moved there, say so yourself first, console secret ${name} --host ${here}.`,
+    `Nothing was kept: you keep a secret ${name} that belongs to ${belongs}, and this page is ${here}. Keep this value under another name. Only where ${belongs} itself, opened by its address, sends you on to ${here} or says that it moved, run console secret ${name} --host ${here} first.`,
   keptMeanwhile: (name: string, belongs: string, here: string): string =>
     `The value from ${here} was kept as ${name}, and meanwhile another session of yours used ${name} first at ${belongs}, where it belongs now and is typed. Where the value is ${here}'s, say so yourself: console secret ${name} --host ${here}.`,
   olderConsole:
-    "This console keeps no host with a secret yet: it is older than this command, and a secret goes through the browser's tools once the console is updated. Say so to your manager; nothing was done.",
+    "This console keeps no host with a secret yet: it is older than this command, and a secret goes through the browser's tools once the console is updated. Nothing was done: ask your manager to have the console updated to this command's version, which console --version says.",
   tooShort: (name: string): string =>
-    `The value of ${name} is shorter than ${MIN_RELAYED_LENGTH} characters: it could not be kept out of what the browser answers afterwards, so it goes through no tool. Nothing was done.`,
+    `The value of ${name} is shorter than ${MIN_RELAYED_LENGTH} characters, too short to be taken out of what the browser answers afterwards, so no tool types it: nothing was done. A value this short is typed by you, into this field alone: read it, console secret ${name}, and type it with fill.`,
+  tooShortKept: (name: string): string =>
+    `The element shows fewer than ${MIN_RELAYED_LENGTH} characters, too short to be taken out of what the browser answers afterwards: nothing was kept. A value this short is kept by you: console secret ${name} --set, the value on standard input.`,
   noKey: (name: string): string =>
-    `The secret ${name} does not read as an authenticator key: base32 letters and digits, or an otpauth://totp/ address. Nothing was typed.`,
+    `The secret ${name} does not read as an authenticator key: base32 letters and digits, or an otpauth://totp/ address. Nothing was typed; where it is no key, fill it without code.`,
   codeOnly: (name: string): string =>
     `The secret ${name} is an authenticator's address, and its key is never typed: fill again with code: true, which types its one-time code. Nothing was typed.`,
   notTyped: (said: string): string =>
@@ -240,11 +252,13 @@ export const RELAY_WORDS = {
   noElement: (selector: boolean): string =>
     selector
       ? "No element of the selected page's own document matches the selector: nothing was kept. An element in a frame is named by its uid."
-      : "The element could not be read: nothing was kept.",
-  empty: "The element shows nothing: nothing was kept.",
+      : "The element could not be read: nothing was kept. Name it by a CSS selector in the page's own document, or by a uid you had before the value showed.",
+  empty:
+    "The element shows nothing: nothing was kept. Name the element that shows the value itself, once the page shows it.",
   tooLong: `The element shows more than a secret holds, ${MAX_AGENT_SECRET_BYTES} bytes: nothing was kept. Name the element that holds the value alone.`,
   noFile:
     "A secret went through this browser in this session, and what its program writes to a file is not searched for it: no tool of it is handed a file's path from now until the session ends, a picture's and a file to upload aside. Call the tool again without the path, and its answer comes to you with the secret taken out. Nothing was done.",
+  unanswered: `The browser did not answer within ${DEFAULT_CALL_MS / 60_000} minutes: nothing more was done. A dialog may wait for an answer (handle_dialog), or the page is busy: try again once it is not.`,
   ended: "The browser's program ended before it answered: nothing more was done.",
 } as const;
 
@@ -256,8 +270,75 @@ export const RELAY_DONE = {
     `Kept as ${name}: ${length} characters, from ${host}, where it belongs.${replaced ? " It took the place of the value you kept under that name." : ""}`,
   /** A new secret kept at a console that keeps no host: what was kept, and what it lacks. */
   keptNoHost: (name: string, length: number, host: string): string =>
-    `Kept as ${name}: ${length} characters, from ${host}. This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Say so to your manager.`,
+    `Kept as ${name}: ${length} characters, from ${host}. This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Ask your manager to have it updated to this command's version, which console --version says.`,
 } as const;
+
+/** A host as a browser says one: its name, its port, and whether the name is an address in numbers. */
+function partsOf(host: string): {
+  readonly name: string;
+  readonly port: string;
+  readonly numbered: boolean;
+} {
+  const bracketed = /^(\[[^\]]*\])(?::(\d+))?$/.exec(host);
+  if (bracketed !== null) {
+    return { name: bracketed[1] ?? "", port: bracketed[2] ?? "", numbered: true };
+  }
+  const colon = host.lastIndexOf(":");
+  const name = colon === -1 ? host : host.slice(0, colon);
+  // A browser reads a name whose last part is a number as an address of the fourth version.
+  return {
+    name,
+    port: colon === -1 ? "" : host.slice(colon + 1),
+    numbered: /(?:^|\.)\d+\.?$/.test(name),
+  };
+}
+
+/**
+ * Whether a host is this machine's own, which a browser trusts by plain http as it trusts
+ * https: what is typed there crosses no network.
+ */
+function isLoopbackHost(host: string): boolean {
+  const { name } = partsOf(host);
+  const bare = name.endsWith(".") ? name.slice(0, -1) : name;
+  return (
+    bare === "localhost" ||
+    bare.endsWith(".localhost") ||
+    bare === "[::1]" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(bare)
+  );
+}
+
+/**
+ * Whether a page at `origin`, as the browser's list of the pages around a frame says one, may be
+ * around a frame of `host` while a secret is typed into it: one that came by https, or by http
+ * on this machine, at the frame's own host or at a domain its host is under, whose holder holds
+ * the frame's host's name already. Another of the same site, `www.` beside `login.`, cannot be
+ * told from two parties under one public suffix without the list of those, and is refused.
+ */
+function mayBeAround(origin: string, host: string): boolean {
+  const found = /^(https?):\/\/([^/\s]+)$/.exec(origin);
+  const at = found?.[2];
+  if (
+    found === null ||
+    at === undefined ||
+    secretHostOf(at) !== at ||
+    (found[1] === "http" && !isLoopbackHost(at))
+  ) {
+    return false;
+  }
+  if (at === host) {
+    return true;
+  }
+  const above = partsOf(at);
+  const frame = partsOf(host);
+  return (
+    above.name.length > 0 &&
+    above.port === frame.port &&
+    !above.numbered &&
+    !frame.numbered &&
+    frame.name.endsWith(`.${above.name}`)
+  );
+}
 
 export interface RelayOptions {
   /** What the product writes, a line at a time, until it closes its side. */
@@ -398,7 +479,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     return new Promise<Json>((resolve, reject) => {
       const timer = setTimeout(() => {
         waiting.delete(id);
-        reject(new RelayRefusal(RELAY_WORDS.ended));
+        reject(new RelayRefusal(RELAY_WORDS.unanswered));
       }, options.callMs ?? DEFAULT_CALL_MS);
       const done = (): void => {
         clearTimeout(timer);
@@ -454,10 +535,24 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
    * asked whether it is that host by a script that compares the browser's own word for the
    * address, which no page's script changes, and hands back a word made for this one question
    * only where they are equal. A page elsewhere never sees that word, and has nothing to answer
-   * with. A frame is at its own host, whatever page is around it: whether to type into a frame
-   * within a page of another host is the agent's to judge, as it sees the page.
+   * with.
+   *
+   * Where a value is to be typed, the same script asks two things more, of the browser's own
+   * words too. Whether the page came by https, or by http on this machine: by plain http what is
+   * typed crosses the network as it is, and a page there may be anybody's on the way, so it is
+   * handed another word alone, which only refuses. And which pages are around the frame the
+   * element is in, as the browser's own list of their origins says it, which no page around it
+   * changes: the program types by keys, which go wherever the focus is, and a page around a
+   * frame can take the focus in the middle of what is typed. The list is handed back with the
+   * word, once the page proved to be the host by https, whose own scripts are its service's.
+   * Reading a value types nothing, and a page around a frame cannot read into it: `keep_secret`
+   * asks neither.
    */
-  const hostOf = async (uid: string | undefined, what: string): Promise<string> => {
+  const hostOf = async (
+    uid: string | undefined,
+    what: string,
+    typing: boolean,
+  ): Promise<string> => {
     const element = uid === undefined ? "" : "el";
     const edge = options.nonce();
     const told = await script(
@@ -465,7 +560,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       uid,
     );
     if (told.failed) {
-      throw new RelayRefusal(RELAY_WORDS.notFound(what, saidOf(told)));
+      throw new RelayRefusal(RELAY_WORDS.notFound(what, saidOf(told), !typing));
     }
     const named = new RegExp(`${edge}:([^\\s"'\\\\]{0,400}):${edge}`).exec(told.text)?.[1];
     const host = named === undefined ? undefined : secretHostOf(named);
@@ -473,12 +568,40 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       throw new RelayRefusal(RELAY_WORDS.noHost);
     }
     const proof = options.nonce();
+    if (!typing) {
+      const proved = await script(
+        `(${element}) => { "use strict"; return location.host === ${JSON.stringify(host)} ? ${JSON.stringify(proof)} : ""; }`,
+        uid,
+      );
+      if (proved.failed || !proved.text.includes(proof)) {
+        throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
+      }
+      return host;
+    }
+    const plain = options.nonce();
+    const sealed = JSON.stringify(isLoopbackHost(host) ? "http:" : "https:");
     const proved = await script(
-      `(${element}) => { "use strict"; return location.host === ${JSON.stringify(host)} ? ${JSON.stringify(proof)} : ""; }`,
+      `(${element}) => { "use strict"; if (location.host !== ${JSON.stringify(host)}) { return ""; } if (location.protocol !== "https:" && location.protocol !== ${sealed}) { return ${JSON.stringify(plain)}; } const above = location.ancestorOrigins; if (typeof above !== "object" || above === null) { return ""; } return ${JSON.stringify(`${proof}:`)} + Array.from(above).join(" ") + ${JSON.stringify(`:${proof}`)}; }`,
       uid,
     );
-    if (proved.failed || !proved.text.includes(proof)) {
-      throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
+    const above = proved.failed
+      ? undefined
+      : new RegExp(`${proof}:([^"'\\\\\\n]{0,${MAX_AROUND_LENGTH}}):${proof}`).exec(
+          proved.text,
+        )?.[1];
+    if (above === undefined) {
+      throw new RelayRefusal(
+        !proved.failed && proved.text.includes(plain)
+          ? RELAY_WORDS.plain(host)
+          : RELAY_WORDS.notAnswered(host),
+      );
+    }
+    const around = above
+      .split(" ")
+      .filter((origin) => origin.length > 0)
+      .find((origin) => !mayBeAround(origin, host));
+    if (around !== undefined) {
+      throw new RelayRefusal(RELAY_WORDS.framed(host, around));
     }
     return host;
   };
@@ -494,7 +617,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     ) {
       throw new RelayRefusal(RELAY_WORDS.arguments("fill_secret"));
     }
-    const here = await hostOf(uid, `the field ${uid}`);
+    const here = await hostOf(uid, `the field ${uid}`, true);
     const secret = await store.read(name);
     if (secret.host === undefined) {
       throw new RelayRefusal(RELAY_WORDS.olderConsole);
@@ -563,7 +686,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       throw new RelayRefusal(RELAY_WORDS.arguments("keep_secret"));
     }
     const element = byUid ? String(uid) : undefined;
-    const here = await hostOf(element, byUid ? `the element ${String(uid)}` : "the page");
+    const here = await hostOf(element, byUid ? `the element ${String(uid)}` : "the page", false);
     const kept = await store.look(name);
     if (kept !== undefined && kept.host === undefined) {
       throw new RelayRefusal(RELAY_WORDS.olderConsole);
@@ -614,7 +737,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       throw new RelayRefusal(RELAY_WORDS.tooLong);
     }
     if (value.length < MIN_RELAYED_LENGTH) {
-      throw new RelayRefusal(RELAY_WORDS.tooShort(name));
+      throw new RelayRefusal(RELAY_WORDS.tooShortKept(name));
     }
     scrub.add(value, name);
     // A secret kept with no host yet is said to be this one's before its value is put; a new

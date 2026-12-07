@@ -6602,7 +6602,7 @@ const secret: Command = async (args, io) => {
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && error.code !== "secret.not_found") {
         throw failed(
-          "This console keeps no host with a secret yet: it is older than this command. An administrator updates it.",
+          "This console keeps no host with a secret yet: it is older than this command. Ask your manager to have it updated to this command's version, which console --version says.",
         );
       }
       throw error;
@@ -6624,12 +6624,15 @@ const secret: Command = async (args, io) => {
     } catch (error) {
       throw clipboardWords(error);
     }
+    // No relay stands before this browser to ask a page for its host: the host the secret
+    // belongs to is said with it, for the agent to read the page's address against.
+    const host = typeof found.host === "string" ? found.host : undefined;
     answer(
       io,
       session,
-      { copied: name, seconds: CLIPBOARD_SECONDS },
+      { copied: name, seconds: CLIPBOARD_SECONDS, ...(host === undefined ? {} : { host }) },
       () =>
-        `The secret ${name} is on the clipboard, and is taken off in ${CLIPBOARD_SECONDS} seconds: paste it into its field now.`,
+        `The secret ${name} is on the clipboard, and is taken off in ${CLIPBOARD_SECONDS} seconds: paste it into its field now${host === undefined ? "" : `, in a page of ${host}, where it belongs, and in no other`}.`,
     );
     return EXIT.ok;
   }

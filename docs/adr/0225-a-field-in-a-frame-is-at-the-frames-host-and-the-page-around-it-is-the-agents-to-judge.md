@@ -1,6 +1,6 @@
 # ADR-0225: A field in a frame is at the frame's host, and the page around it is the agent's to judge
 
-- Status: Accepted
+- Status: Superseded by [ADR-0226](0226-the-relay-types-into-no-page-by-plain-http-and-into-a-frame-only-within-pages-of-its-host-or-a-domain-above-it-and-each-refusal-says-what-the-agent-does-next.md): a field in a frame is typed into only where every page around the frame is at its host or at a domain its host is under, by https or on this machine, and the refusal says what the agent does next
 - Date: 2026-12-07
 - Supersedes point 1 of [ADR-0223](0223-the-relay-types-into-a-frame-only-under-its-hosts-own-pages-writes-no-file-after-a-value-and-keeps-against-an-older-console.md), which had the relay refuse a field in a frame below a page of another host. [ADR-0208](0208-a-secret-belongs-to-the-host-it-was-first-used-at-kept-with-it-at-the-console-and-is-typed-at-no-other.md), point 3, stands again as it was written: a field in a frame is at the frame's host.
 

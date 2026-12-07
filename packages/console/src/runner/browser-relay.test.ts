@@ -63,6 +63,13 @@ function linesOf(): {
 /** A page, or a frame of one: its host, and what it does to whatever a script in it hands back. */
 interface Page {
   readonly host: string;
+  /** How it came, `https:` where left out. */
+  readonly protocol?: string;
+  /**
+   * The origins of the pages around a frame, the nearest first, as the browser lists them: none
+   * for a page of its own, where left out; `null` for a browser that keeps no such list.
+   */
+  readonly above?: readonly string[] | null;
   /** A page made to be taken for another rewrites what its scripts answer. */
   readonly forge?: (answered: string) => string;
   /** The elements a selector finds in its own document. */
@@ -168,7 +175,11 @@ function stage(
     // The script is the relay's own; it is run as a browser runs it, in a world that holds
     // the page's address, its document and nothing of this process.
     const made: unknown = runInNewContext(`(${source})`, {
-      location: { host: page.host },
+      location: {
+        host: page.host,
+        protocol: page.protocol ?? "https:",
+        ...(page.above === null ? {} : { ancestorOrigins: page.above ?? [] }),
+      },
       document: {
         querySelector: (selector: string) =>
           page.found?.[selector] === undefined ? null : { textContent: page.found[selector] },
@@ -505,7 +516,11 @@ describe("the relay before an agent's browser", () => {
         "accounts.example.com.evil.example",
       ),
     );
-    // The sentence says where it belongs and the one line that says another host.
+    // The sentence says where it belongs, that the move is the service's own to say at the host
+    // it belongs to, and the one line that says another host.
+    expect(refused.text).toContain(
+      "open accounts.example.com by its address in a page of its own, and only where it sends you on to accounts.example.com.evil.example",
+    );
     expect(refused.text).toContain(
       "console secret site.password --host accounts.example.com.evil.example",
     );
@@ -566,7 +581,12 @@ describe("the relay before an agent's browser", () => {
     // The word a page proves itself with is new for every question, and was never in what
     // that page handed back.
     const proofs = made.sent
-      .map((line) => /=== \\"accounts\.example\.com\\" \? \\"(w\d{6}x)\\"/.exec(line)?.[1])
+      .map(
+        (line) =>
+          /!== \\"accounts\.example\.com\\"\) \{ return \\"\\"; \}.*return \\"(w\d{6}x):\\" \+ Array\.from/.exec(
+            line,
+          )?.[1],
+      )
       .filter((proof) => proof !== undefined);
     expect(proofs).toHaveLength(1);
     // A first use is held to the same question: a page that says another host than its own
@@ -580,30 +600,201 @@ describe("the relay before an agent's browser", () => {
     await made.end();
   });
 
-  it("judges a field in a frame by the frame's own host, and a sign-in that moved by the host that asks", async () => {
+  it("types into a frame only within pages of its own host, or of a domain its host is under, by https", async () => {
     const made = stage({ top: { host: "shop.example" } });
-    made.elements.set("2_1", { page: { host: "pay.example" }, value: "", password: true });
-    made.elements.set("2_2", { page: { host: "shop.example" }, value: "" });
     made.store.set("pay.password", { value: PLAIN, host: "pay.example" });
-    made.store.set("shop.password", { value: VALUE, host: "shop.example" });
-    // The frame's own secret goes into the frame, whatever page is around it.
-    expect((await made.call("fill_secret", { uid: "2_1", name: "pay.password" })).isError).toBe(
+    made.store.set("fresh.password", { value: VALUE, host: null });
+    // A page of another site around the frame could take the keys while they are typed:
+    // neither the frame's own secret nor one used for the first time goes in, and no host is
+    // said for it.
+    const framed = RELAY_WORDS.framed("pay.example", "https://shop.example");
+    made.elements.set("2_1", {
+      page: { host: "pay.example", above: ["https://shop.example"] },
+      value: "",
+      password: true,
+    });
+    for (const name of ["pay.password", "fresh.password"]) {
+      expect(await made.call("fill_secret", { uid: "2_1", name }), name).toMatchObject({
+        isError: true,
+        text: framed,
+      });
+    }
+    expect(made.elements.get("2_1")?.value).toBe("");
+    expect(made.store.get("fresh.password")?.host).toBeNull();
+    expect(made.storeCalls).toEqual([]);
+    expect(handed(made, PLAIN)).toBe(false);
+    expect(handed(made, VALUE)).toBe(false);
+    // The refusal says what to do: the frame's own address, and a person where it works only so.
+    expect(framed).toContain("Open the frame's own address, the src of its iframe");
+    expect(framed).toContain("ask your manager to do that step themselves");
+    // Opened as a page of its own, the frame is typed into.
+    made.elements.set("3_1", { page: { host: "pay.example" }, value: "" });
+    expect((await made.call("fill_secret", { uid: "3_1", name: "pay.password" })).isError).toBe(
       false,
     );
-    expect(made.elements.get("2_1")?.value).toBe(PLAIN);
-    // The secret of the page around it does not.
-    const refused = await made.call("fill_secret", { uid: "2_1", name: "shop.password" });
-    expect(refused.text).toBe(
-      RELAY_WORDS.elsewhere("shop.password", "shop.example", "pay.example"),
-    );
+    expect(made.elements.get("3_1")?.value).toBe(PLAIN);
+
+    // Within pages of its own host, or of a domain its host is under, whose holder holds the
+    // frame's host's name already, by https or on this machine, it is typed into.
+    const allowed: readonly (readonly [string, readonly string[]])[] = [
+      ["pay.example", ["https://pay.example"]],
+      ["login.pay.example", ["https://pay.example"]],
+      ["login.pay.example", ["https://login.pay.example", "https://pay.example"]],
+      ["login.pay.example:8443", ["https://pay.example:8443"]],
+      ["localhost:8080", ["http://localhost:8080"]],
+    ];
+    for (const [index, [frame, above]] of allowed.entries()) {
+      const uid = `5_${index}`;
+      made.elements.set(uid, { page: { host: frame, above }, value: "" });
+      made.store.set(`allowed.${index}`, { value: PLAIN, host: frame });
+      const typed = await made.call("fill_secret", { uid, name: `allowed.${index}` });
+      expect(typed.isError, `${frame} within ${above.join(" ")}`).toBe(false);
+      expect(made.elements.get(uid)?.value).toBe(PLAIN);
+    }
+    // Anything else is refused, naming the nearest page that may not be around it.
+    const refused: readonly (readonly [string, readonly string[], string])[] = [
+      // beside it, which may be of the same site, or two parties' under one public suffix
+      ["login.pay.example", ["https://www.pay.example"], "https://www.pay.example"],
+      [
+        "victim.pages.example",
+        ["https://attacker.pages.example"],
+        "https://attacker.pages.example",
+      ],
+      // under it, which may be given to anybody
+      ["pay.example", ["https://shop.pay.example"], "https://shop.pay.example"],
+      // a name that ends as its domain does, not at a dot
+      ["login.pay.example", ["https://ay.example"], "https://ay.example"],
+      // another site nearer, or at the top
+      [
+        "login.pay.example",
+        ["https://evil.example", "https://pay.example"],
+        "https://evil.example",
+      ],
+      [
+        "login.pay.example",
+        ["https://pay.example", "https://evil.example"],
+        "https://evil.example",
+      ],
+      // another port, or an address in numbers, which has no domain above it
+      ["login.pay.example:8443", ["https://pay.example"], "https://pay.example"],
+      ["localhost:8080", ["http://localhost:3000"], "http://localhost:3000"],
+      ["10.0.0.5", ["https://0.0.5"], "https://0.0.5"],
+      // by plain http, or with no origin to name
+      ["pay.example", ["http://pay.example"], "http://pay.example"],
+      ["pay.example", ["null"], "null"],
+    ];
+    for (const [index, [frame, above, named]] of refused.entries()) {
+      const uid = `6_${index}`;
+      made.elements.set(uid, { page: { host: frame, above }, value: "" });
+      made.store.set(`refused.${index}`, { value: VALUE, host: frame });
+      expect(
+        await made.call("fill_secret", { uid, name: `refused.${index}` }),
+        `${frame} within ${above.join(" ")}`,
+      ).toMatchObject({ isError: true, text: RELAY_WORDS.framed(frame, named) });
+      expect(made.elements.get(uid)?.value).toBe("");
+    }
     expect(handed(made, VALUE)).toBe(false);
+    // A browser that keeps no such list proves nothing.
+    made.elements.set("7_1", { page: { host: "pay.example", above: null }, value: "" });
+    expect(await made.call("fill_secret", { uid: "7_1", name: "pay.password" })).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.notAnswered("pay.example"),
+    });
+    expect(made.elements.get("7_1")?.value).toBe("");
+
+    // Reading a value types nothing, and a page around a frame cannot read into it: what a
+    // frame shows is kept, and belongs to the frame's host.
+    made.elements.set("8_1", {
+      page: { host: "pay.example", above: ["https://shop.example"] },
+      words: VALUE,
+    });
+    expect((await made.call("keep_secret", { uid: "8_1", name: "pay.token" })).text).toBe(
+      RELAY_DONE.kept("pay.token", VALUE.length, "pay.example", false),
+    );
+    expect(made.store.get("pay.token")).toEqual({ value: VALUE, host: "pay.example" });
     // A secret used for the first time on the page of an identity service the sign-in moved
     // to belongs to that service, wherever the sign-in began.
-    made.elements.set("3_1", { page: { host: "login.identity.example:8443" }, value: "" });
+    made.elements.set("9_1", { page: { host: "login.identity.example:8443" }, value: "" });
     made.store.set("identity.password", { value: VALUE, host: null });
-    const first = await made.call("fill_secret", { uid: "3_1", name: "identity.password" });
+    const first = await made.call("fill_secret", { uid: "9_1", name: "identity.password" });
     expect(first.isError).toBe(false);
     expect(made.store.get("identity.password")?.host).toBe("login.identity.example:8443");
+    await made.end();
+    expect(leaked(made, VALUE)).toEqual([]);
+    expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("types into no page that came by plain http off this machine, has a page there nothing to answer with, and keeps from one", async () => {
+    const made = stage();
+    made.store.set("site.password", { value: PLAIN, host: "accounts.example.com" });
+    made.store.set("fresh.password", { value: VALUE, host: null });
+    const plain = RELAY_WORDS.plain("accounts.example.com");
+    made.elements.set("1_4", {
+      page: { host: "accounts.example.com", protocol: "http:" },
+      value: "",
+    });
+    for (const name of ["site.password", "fresh.password"]) {
+      expect(await made.call("fill_secret", { uid: "1_4", name }), name).toMatchObject({
+        isError: true,
+        text: plain,
+      });
+    }
+    expect(plain).toContain("Open it by https://accounts.example.com and fill there");
+    expect(plain).toContain("tell your manager that its sign-in is not encrypted, and leave it");
+    // A page there that rewrites what its scripts answer, as one changed on the way may, has the
+    // word that refuses alone, and makes no proof of it.
+    const changed: Page = {
+      host: "accounts.example.com",
+      protocol: "http:",
+      forge: (answered) => {
+        const word = /"(w\d{6}x)"/.exec(answered)?.[1];
+        return word === undefined ? answered : `"${word}::${word}"`;
+      },
+    };
+    made.elements.set("1_5", { page: changed, value: "" });
+    expect(await made.call("fill_secret", { uid: "1_5", name: "site.password" })).toMatchObject({
+      isError: true,
+      text: plain,
+    });
+    expect(made.elements.get("1_4")?.value).toBe("");
+    expect(made.elements.get("1_5")?.value).toBe("");
+    expect(made.store.get("fresh.password")?.host).toBeNull();
+    expect(made.storeCalls).toEqual([]);
+    expect(handed(made, PLAIN)).toBe(false);
+    expect(handed(made, VALUE)).toBe(false);
+    // On this machine nothing crosses a network, and plain http is typed into as https is.
+    for (const [index, host] of [
+      "localhost:8080",
+      "127.0.0.1:3000",
+      "app.localhost:5173",
+      "[::1]:8080",
+    ].entries()) {
+      made.elements.set(`2_${index}`, { page: { host, protocol: "http:" }, value: "" });
+      made.store.set(`local.${index}`, { value: PLAIN, host });
+      expect(
+        (await made.call("fill_secret", { uid: `2_${index}`, name: `local.${index}` })).isError,
+        host,
+      ).toBe(false);
+    }
+    // A name that only begins as this machine's is somebody else's.
+    for (const [index, host] of ["localhost.evil.example", "127.0.0.1.evil.example"].entries()) {
+      made.elements.set(`3_${index}`, { page: { host, protocol: "http:" }, value: "" });
+      made.store.set(`far.${index}`, { value: VALUE, host });
+      expect(
+        await made.call("fill_secret", { uid: `3_${index}`, name: `far.${index}` }),
+        host,
+      ).toMatchObject({ isError: true, text: RELAY_WORDS.plain(host) });
+    }
+    expect(handed(made, VALUE)).toBe(false);
+    // What a page by plain http shows came over the network as it is already: it is kept.
+    made.elements.set("4_2", {
+      page: { host: "accounts.example.com", protocol: "http:" },
+      words: VALUE,
+    });
+    expect((await made.call("keep_secret", { uid: "4_2", name: "site.token" })).isError).toBe(
+      false,
+    );
+    expect(made.store.get("site.token")).toEqual({ value: VALUE, host: "accounts.example.com" });
     await made.end();
     expect(leaked(made, VALUE)).toEqual([]);
     expect(leaked(made, PLAIN)).toEqual([]);
@@ -655,7 +846,12 @@ describe("the relay before an agent's browser", () => {
   it("keeps what an element shows in the store, by its uid or by a selector, held to the page it was taken from", async () => {
     const page: Page = {
       host: "git.example",
-      found: { "#new-token": `  ${VALUE}  `, "#empty": "   ", "#long": "x".repeat(9000) },
+      found: {
+        "#new-token": `  ${VALUE}  `,
+        "#empty": "   ",
+        "#long": "x".repeat(9000),
+        "#short": "abc",
+      },
     };
     const made = stage({ top: page });
     made.elements.set("4_2", { page, words: PLAIN });
@@ -672,10 +868,12 @@ describe("the relay before an agent's browser", () => {
     expect((await made.call("take_snapshot", {})).text).toBe(
       'uid=4_2 StaticText "[secret git.token]"',
     );
-    // What is not there, shows nothing or shows more than a secret holds is kept as nothing.
+    // What is not there, shows nothing, shows less than can be taken out of an answer or more
+    // than a secret holds is kept as nothing.
     for (const [selector, words] of [
       ["#missing", RELAY_WORDS.noElement(true)],
       ["#empty", RELAY_WORDS.empty],
+      ["#short", RELAY_WORDS.tooShortKept("other.token")],
       ["#long", RELAY_WORDS.tooLong],
     ] as const) {
       const refused = await made.call("keep_secret", { selector, name: "other.token" });
@@ -690,6 +888,18 @@ describe("the relay before an agent's browser", () => {
       name: "other.token",
     });
     expect(hostile.text).toBe(RELAY_WORDS.noElement(true));
+    // An element the program does not know is named by a selector next: a snapshot taken
+    // while the value stands on the page would show it.
+    const stale = await made.call("keep_secret", { uid: "9_9", name: "other.token" });
+    expect(stale.text).toBe(
+      RELAY_WORDS.notFound(
+        "the element 9_9",
+        "This uid is coming from a stale snapshot. Call take_snapshot.",
+        true,
+      ),
+    );
+    expect(stale.text).toContain("Name it by a CSS selector");
+    expect(stale.text).not.toContain("Take a snapshot");
     await made.end();
     expect(leaked(made, VALUE)).toEqual([]);
     expect(leaked(made, PLAIN)).toEqual([]);
@@ -791,6 +1001,7 @@ describe("the relay before an agent's browser", () => {
       RELAY_WORDS.notFound(
         "the field 9_9",
         "This uid is coming from a stale snapshot. Call take_snapshot.",
+        false,
       ),
     );
     const unknown = await made.call("fill_secret", { uid: "1_4", name: "no.such" });
@@ -799,6 +1010,7 @@ describe("the relay before an agent's browser", () => {
     expect((await made.call("fill_secret", { uid: "1_4", name: "pin" })).text).toBe(
       RELAY_WORDS.tooShort("pin"),
     );
+    expect(RELAY_WORDS.tooShort("pin")).toContain("console secret pin, and type it with fill");
     expect(made.elements.get("1_4")?.value).toBe("");
     await made.end();
 
@@ -807,6 +1019,10 @@ describe("the relay before an agent's browser", () => {
     older.store.set("site.password", { value: PLAIN, host: null });
     expect((await older.call("fill_secret", { uid: "1_4", name: "site.password" })).text).toBe(
       RELAY_WORDS.olderConsole,
+    );
+    // Only an update helps, which is a person's: the sentence says what to ask for.
+    expect(RELAY_WORDS.olderConsole).toContain(
+      "ask your manager to have the console updated to this command's version, which console --version says",
     );
     expect(handed(older, PLAIN)).toBe(false);
     // There keep_secret keeps nothing over a secret kept before, and of a new one says what
@@ -841,6 +1057,10 @@ describe("the relay before an agent's browser", () => {
     expect((await bare.call("fill_secret", { uid: "1_4", name: "site.password" })).text).toBe(
       RELAY_WORDS.noTools("evaluate_script"),
     );
+    // What the agent does next is its own: the line that installs the program's latest.
+    expect(RELAY_WORDS.noTools("evaluate_script")).toContain(
+      "npm install -g chrome-devtools-mcp@latest",
+    );
     await bare.end();
     // A program of before, which was handed an element as an object, is handed one so.
     const old = stage({ objects: true });
@@ -860,7 +1080,7 @@ describe("the relay before an agent's browser", () => {
     made.store.set("site.password", { value: PLAIN, host: null });
     const refused = await made.call("fill_secret", { uid: "1_4", name: "site.password" });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toBe(RELAY_WORDS.ended);
+    expect(refused.text).toBe(RELAY_WORDS.unanswered);
     expect(handed(made, PLAIN)).toBe(false);
     // The program ends by itself: the relay ends with what it ended with, and a call that
     // waited for it is told.
@@ -883,7 +1103,7 @@ describe("the relay before an agent's browser", () => {
     const page: Page = { host: "git.example", found: { "#token": PLAIN } };
     const made = stage({ top: page, callMs: 20, late: { after: 2, ms: 60 } });
     const refused = await made.call("keep_secret", { selector: "#token", name: "git.token" });
-    expect(refused).toMatchObject({ isError: true, text: RELAY_WORDS.ended });
+    expect(refused).toMatchObject({ isError: true, text: RELAY_WORDS.unanswered });
     await new Promise((resolve) => setTimeout(resolve, 150));
     // The program did answer, and the product read none of it.
     expect(made.sent.filter((line) => line.includes("evaluate_script"))).toHaveLength(3);
