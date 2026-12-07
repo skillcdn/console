@@ -14,6 +14,8 @@ import {
   seriesClass,
   shareParts,
   sparkPoints,
+  stackedAmounts,
+  stackSegments,
 } from "./charts.js";
 
 describe("the colour a series is drawn in", () => {
@@ -222,6 +224,37 @@ describe("a column", () => {
       down: false,
     });
     expect(columnOf(60.01, 60)).toEqual({ top: 60, height: CHART_MIN_MARK, down: true });
+  });
+});
+
+describe("stacked columns", () => {
+  it("add each series' amounts to those of the series before it", () => {
+    expect(
+      stackedAmounts(
+        [
+          [3, 0, 2],
+          [1, 4, undefined],
+        ],
+        3,
+      ),
+    ).toEqual([
+      [3, 0, 2],
+      [4, 4, 2],
+    ]);
+  });
+
+  it("add nothing for what is no amount or below nothing, and read no more points than there are", () => {
+    expect(stackedAmounts([[Number.NaN, -2, 5, 9]], 3)).toEqual([[0, 0, 5]]);
+    expect(stackedAmounts([[1]], 0)).toEqual([[]]);
+  });
+
+  it("are segments from zero up, the top one last, a series that adds nothing left out", () => {
+    // Zero at 100; the first series up to 70, the second adds nothing, the third up to 40.
+    expect(stackSegments([70, 70, 40], 100)).toEqual([
+      { series: 0, top: 70, height: 30, last: false },
+      { series: 2, top: 40, height: 30, last: true },
+    ]);
+    expect(stackSegments([100, undefined], 100)).toEqual([]);
   });
 });
 

@@ -52,6 +52,12 @@
   text-transform: var(--sc-label-case);
 }
 
+/* A head not shown, where tables one under another share their columns and the first shows
+   them: its cells keep their widths and take no room. */
+.sc-figures .sc-figures-head-unshown th {
+  padding-block: 0;
+}
+
 .sc-figures tbody th {
   color: var(--sc-color-text);
   font-weight: var(--sc-weight-medium);

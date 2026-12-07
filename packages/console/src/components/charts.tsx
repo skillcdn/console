@@ -10,6 +10,8 @@ import {
   seriesClass,
   shareParts,
   sparkPoints,
+  stackedAmounts,
+  stackSegments,
 } from "../charts.js";
 
 // The charts (ADR-0123): a figure, a list of bars, a chart over time, a sparkline, a share, the
@@ -347,6 +349,11 @@ export interface FigureTableProps {
   readonly captionShown?: boolean | undefined;
   /** The columns' heads, the first the head of the rows' names. */
   readonly columns: readonly string[];
+  /**
+   * Whether the columns' heads are shown, or only said to a reader who cannot see them: where
+   * tables one under another share their columns, the first shows them for all.
+   */
+  readonly columnsShown?: boolean | undefined;
   readonly rows: readonly FigureRow[];
   /** What the rows come to, under them. */
   readonly foot?: FigureRow | undefined;
@@ -381,11 +388,17 @@ export function FigureTable(props: FigureTableProps) {
         <caption className={classes(props.captionShown !== true && "sc-visually-hidden")}>
           {props.caption}
         </caption>
-        <thead>
+        {/* A head not shown keeps its cells, which give the columns their widths, and says
+            their names to a reader who cannot see them. */}
+        <thead className={props.columnsShown === false ? "sc-figures-head-unshown" : undefined}>
           <tr>
             {columns.map((column) => (
               <th key={column} scope="col">
-                {column}
+                {props.columnsShown === false ? (
+                  <span className="sc-visually-hidden">{column}</span>
+                ) : (
+                  column
+                )}
               </th>
             ))}
           </tr>
@@ -426,6 +439,11 @@ export interface ChartProps {
   readonly series: readonly ChartSeries[];
   /** Columns, for amounts counted in each point; lines, for an amount followed from point to point. */
   readonly kind?: "columns" | "line" | undefined;
+  /**
+   * Whether columns stand one on another, a point one column as tall as its series together:
+   * for the parts of one count, the first series at the foot. Amounts below zero add nothing.
+   */
+  readonly stacked?: boolean | undefined;
   /** How tall: `short` where it stands among other things, in a tile say. */
   readonly size?: "short" | undefined;
   /** An amount as words, where the page writes it its own way; the language's own way where left out. */
@@ -442,17 +460,24 @@ export interface ChartProps {
 }
 
 /**
- * A chart over time: columns or lines of one to a few series against one scale, with a legend
- * where there are two series or more, the scale's round amounts at the side and the points'
- * names under it, as many as there is room for. Its figures stand under it as a table, for a
- * reader who cannot see it, and a point says its figures to the pointer over it.
+ * A chart over time: columns, side by side or stacked, or lines of one to a few series against
+ * one scale, with a legend where there are two series or more, the scale's round amounts at the
+ * side and the points' names under it, as many as there is room for. Its figures stand under it
+ * as a table, for a reader who cannot see it, and a point says its figures to the pointer over
+ * it.
  */
 export function Chart(props: ChartProps) {
   const kind = props.kind ?? "columns";
+  const stacked = kind === "columns" && props.stacked === true;
   const words = props.format ?? ((value: number) => amountWords(value, props.language));
   const layout = chartLayout(
     props.points.length,
-    props.series.map((one) => one.values),
+    stacked
+      ? stackedAmounts(
+          props.series.map((one) => one.values),
+          props.points.length,
+        )
+      : props.series.map((one) => one.values),
   );
   // A point is its place in the order and a series its place among the series: two may have
   // one name, and neither is ever moved.
@@ -466,7 +491,7 @@ export function Chart(props: ChartProps) {
       return typeof value === "number" && Number.isFinite(value) ? value : undefined;
     }),
   }));
-  if (!series.some((one) => one.places.some((place) => place !== undefined))) {
+  if (!series.some((one) => one.amounts.some((amount) => amount !== undefined))) {
     return (
       <figure className="sc-chart">
         <figcaption className="sc-visually-hidden">{props.title}</figcaption>
@@ -532,7 +557,53 @@ export function Chart(props: ChartProps) {
               />
             ))}
           </svg>
-          {kind === "columns" ? (
+          {stacked ? (
+            <div className="sc-chart-columns">
+              {points.map((point) => {
+                const segments = stackSegments(
+                  series.map((one) => one.places[point.at]),
+                  layout.zero,
+                );
+                return (
+                  <div key={point.at} className="sc-chart-slot">
+                    <svg className="sc-chart-column" aria-hidden="true" focusable="false">
+                      {segments.map((segment) => (
+                        // A segment's own box cuts what is drawn in it, as a column's does: the
+                        // shape runs past both ends, so that it is square where another stands on
+                        // it, and ends with the box at the top only, where it is round.
+                        <svg
+                          key={segment.series}
+                          className={seriesClass(segment.series)}
+                          y={chartMeasure(segment.top)}
+                          width="100%"
+                          height={chartMeasure(segment.height)}
+                          aria-hidden="true"
+                        >
+                          <rect
+                            className="sc-chart-bar"
+                            y={segment.last ? "0" : "-50%"}
+                            width="100%"
+                            height={segment.last ? "150%" : "200%"}
+                          />
+                        </svg>
+                      ))}
+                      {/* Between two segments, a hair of the surface's colour. */}
+                      {segments.slice(1).map((segment) => (
+                        <line
+                          key={segment.series}
+                          className="sc-chart-gap"
+                          x1="0"
+                          x2="100%"
+                          y1={chartMeasure(segment.top + segment.height)}
+                          y2={chartMeasure(segment.top + segment.height)}
+                        />
+                      ))}
+                    </svg>
+                  </div>
+                );
+              })}
+            </div>
+          ) : kind === "columns" ? (
             <div className="sc-chart-columns">
               {points.map((point) => (
                 <div key={point.at} className="sc-chart-slot">

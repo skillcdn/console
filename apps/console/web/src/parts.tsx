@@ -2888,6 +2888,18 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
           ]}
         />
       </Specimen>
+      <Specimen label="Columns of two series, stacked: the parts of one count">
+        <Chart
+          title="Invoices paid and disputed by week, stacked"
+          language="en"
+          points={WEEKS}
+          stacked
+          series={[
+            { name: "Paid", values: INVOICES.paid },
+            { name: "Disputed", values: INVOICES.disputed },
+          ]}
+        />
+      </Specimen>
       <Specimen label="Lines of three series">
         <Chart
           title="Invoices sent, paid and disputed by week"
@@ -3035,6 +3047,22 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
             { label: "Quay Street Print", values: [3, 12.75, "under 1%"] },
             { label: "A supplier with no figure yet", values: [0, undefined, undefined] },
           ]}
+        />
+      </Specimen>
+      <Specimen label="Its heads not shown, where a table above shows them: said, and their cells keep the columns' widths">
+        <FigureTable
+          caption="Invoices by week, the second half"
+          columnsShown={false}
+          language="en"
+          columns={["Week", "Sent", "Paid", "Disputed"]}
+          rows={WEEKS.slice(4).map((week, index) => ({
+            label: week,
+            values: [
+              INVOICES.sent[index + 4],
+              INVOICES.paid[index + 4],
+              INVOICES.disputed[index + 4],
+            ],
+          }))}
         />
       </Specimen>
       <Specimen label="More columns than a narrow box has room for: it scrolls in its box">

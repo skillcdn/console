@@ -323,6 +323,24 @@ describe("a table of figures", () => {
     expect(html).toContain('<caption class="">Shown</caption>');
     expect(html).toContain('<tr><th scope="row">One</th><td>1</td></tr>');
   });
+
+  it("keeps its columns' heads in place and says them alone where the page shows them elsewhere", () => {
+    const html = renderToStaticMarkup(
+      <FigureTable
+        caption="The second day"
+        columnsShown={false}
+        columns={["Began", "Took"]}
+        rows={[{ label: "9:00", values: ["0:12"] }]}
+      />,
+    );
+    // The cells stay, which give the columns their widths; their words are said and not shown.
+    expect(html).toContain(
+      '<thead class="sc-figures-head-unshown"><tr><th scope="col"><span class="sc-visually-hidden">Began</span></th><th scope="col"><span class="sc-visually-hidden">Took</span></th></tr></thead>',
+    );
+    expect(
+      renderToStaticMarkup(<FigureTable caption="Shown" columns={["Began"]} rows={[]} />),
+    ).toContain('<thead><tr><th scope="col">Began</th></tr></thead>');
+  });
 });
 
 describe("a chart over time", () => {
@@ -360,6 +378,35 @@ describe("a chart over time", () => {
     expect(html).toContain(
       '<div class="sc-chart-labels"><span class="sc-chart-label sc-chart-label-start">Jan 19</span><span class="sc-chart-label">Jan 26</span><span class="sc-chart-label">Feb 2</span><span class="sc-chart-label sc-chart-label-end">Feb 9</span></div>',
     );
+  });
+
+  it("stacks its columns where the page asks: a column a point, the first series at its foot", () => {
+    const html = renderToStaticMarkup(
+      <Chart
+        title="Turns by day"
+        language="en"
+        points={["Mon", "Tue", "Wed"]}
+        stacked
+        series={[
+          { name: "Tool called", values: [6, 0, 3] },
+          { name: "No tool called", values: [2, 4, 0] },
+        ]}
+      />,
+    );
+    // The scale holds what the series come to together.
+    expect(html).toContain('<span class="sc-chart-tick">8</span>');
+    // One column a point; each series a segment in its colour, square where another stands on it.
+    expect(count(html, '"sc-chart-column"')).toBe(3);
+    expect(html).toContain(
+      '<svg class="sc-chart-column" aria-hidden="true" focusable="false"><svg class="sc-series-1" y="25%" width="100%" height="75%" aria-hidden="true"><rect class="sc-chart-bar" y="-50%" width="100%" height="200%"></rect></svg><svg class="sc-series-2" y="0%" width="100%" height="25%" aria-hidden="true"><rect class="sc-chart-bar" y="0" width="100%" height="150%"></rect></svg><line class="sc-chart-gap" x1="0" x2="100%" y1="25%" y2="25%"></line></svg>',
+    );
+    // A series that adds nothing has no segment, and the top one is round.
+    expect(html).toContain(
+      '<svg class="sc-chart-column" aria-hidden="true" focusable="false"><svg class="sc-series-2" y="50%" width="100%" height="50%" aria-hidden="true"><rect class="sc-chart-bar" y="0" width="100%" height="150%"></rect></svg></svg>',
+    );
+    // A reader who cannot see it is told each series' own amounts, and the pointer too.
+    expect(html).toContain('<th scope="row">Mon</th><td>6</td><td>2</td>');
+    expect(html).toContain("<title>Mon: Tool called 6, No tool called 2</title>");
   });
 
   it("says its figures to a reader who cannot see it, as a table, and hides the drawing from them", () => {

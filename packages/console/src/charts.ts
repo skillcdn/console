@@ -195,6 +195,56 @@ export function columnOf(at: number | undefined, zero: number): ChartColumn | un
 }
 
 /**
+ * The amounts of series stacked one on another, point by point, for `points` points: each
+ * series' amount added to those of the series before it, the first standing on zero. What is no
+ * amount, or below nothing, adds nothing.
+ */
+export function stackedAmounts(
+  series: readonly (readonly (number | undefined)[])[],
+  points: number,
+): readonly (readonly number[])[] {
+  const count = Math.max(0, Math.floor(amountOf(points) ?? 0));
+  const sums = Array.from({ length: count }, () => 0);
+  return series.map((values) =>
+    sums.map((sum, at) => {
+      sums[at] = sum + Math.max(0, amountOf(values[at]) ?? 0);
+      return sums[at] ?? 0;
+    }),
+  );
+}
+
+/** A series' share of a stacked column: which series, from how far from the top, how tall, and whether it is the column's top. */
+export interface ChartSegment {
+  readonly series: number;
+  readonly top: number;
+  readonly height: number;
+  readonly last: boolean;
+}
+
+/**
+ * The segments of a stacked column, from zero up: `places` are where each series' stacked amount
+ * stands from the top, the first series' lowest. A series that adds nothing has no segment.
+ */
+export function stackSegments(
+  places: readonly (number | undefined)[],
+  zero: number,
+): readonly ChartSegment[] {
+  let below = zero;
+  const segments = places.flatMap((at, series) => {
+    if (at === undefined || at >= below) {
+      return [];
+    }
+    const segment = { series, top: at, height: below - at };
+    below = at;
+    return [segment];
+  });
+  return segments.map((segment, index) => ({
+    ...segment,
+    last: index === segments.length - 1,
+  }));
+}
+
+/**
  * The points of a sparkline, of a hundred each way: from the first amount to the last, the
  * largest near the top and the smallest near the bottom, with room left for the line's own
  * width. One amount is a point in the middle; amounts that are all one are a level line.

@@ -1,8 +1,8 @@
-/* A chart over time: columns, or lines, of one to a few series against one scale. It has the
-   marks and the axis a reader needs and nothing else: the scale's round amounts at the side,
-   a hair of a line across at each, the points' names under it, as many as there is room for.
-   Its box is the stylesheet's and every place in it is a share of that box, so it is as wide
-   as where it is put. */
+/* A chart over time: columns, side by side or stacked, or lines, of one to a few series
+   against one scale. It has the marks and the axis a reader needs and nothing else: the
+   scale's round amounts at the side, a hair of a line across at each, the points' names under
+   it, as many as there is room for. Its box is the stylesheet's and every place in it is a
+   share of that box, so it is as wide as where it is put. */
 .sc-chart {
   display: grid;
   gap: var(--sc-space-3);
@@ -105,6 +105,12 @@
 .sc-chart-bar {
   rx: var(--sc-radius-sm);
   fill: currentcolor;
+}
+
+/* Where columns are stacked, a hair of the surface's colour between one series and the next. */
+.sc-chart-gap {
+  stroke: var(--sc-color-bg-raised);
+  stroke-width: 2px;
 }
 
 .sc-chart-line {
