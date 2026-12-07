@@ -1269,10 +1269,18 @@
   margin-bottom: 0;
 }
 
+/* The turns step by step and, beside them on a wide screen, what began them: the chart the
+   wider. One under the other where there is no room. */
 .sc-agent-turns-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sc-space-5);
+}
+
+@media (min-width: 64rem) {
+  .sc-agent-turns-pair {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
 }
 
 .sc-agent-turns-pair > .sc-agent-turns-panel {

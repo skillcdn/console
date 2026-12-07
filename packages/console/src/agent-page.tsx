@@ -49,7 +49,7 @@ import {
   wordOf,
   workingOf,
 } from "./components/agent-page.js";
-import { AgentTurnsView, TurnPeriodPicker } from "./components/agent-turns.js";
+import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
 import { AgentPictureSave } from "./components/agents.js";
 import { AgentInvitationPanel, AgentStartSteps } from "./components/setup.js";
 import {
@@ -699,7 +699,12 @@ function AgentSessions(props: {
  * of turns one after the other from the stretch's start. The figures of a stretch stand until
  * those of the one chosen after it are read.
  */
-function AgentTurns(props: { readonly client: ConsoleClient; readonly handle: string }) {
+function AgentTurns(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  /** Whether the reader administers the workspace, and reads 30 days back where anyone else reads a week. */
+  readonly administrator: boolean;
+}) {
   const words = useWords().agents.page.turns;
   const { client, handle } = props;
   const [period, setPeriod] = useState<TurnPeriod>("week");
@@ -720,7 +725,11 @@ function AgentTurns(props: { readonly client: ConsoleClient; readonly handle: st
   const value = found.value?.period === period ? found.value : undefined;
   return (
     <div className="sc-agent-turns">
-      <TurnPeriodPicker period={period} onPeriod={setPeriod} />
+      <TurnPeriodPicker
+        period={period}
+        periods={turnPeriodsFor(props.administrator)}
+        onPeriod={setPeriod}
+      />
       {value !== undefined ? (
         <AgentTurnsView
           key={period}
@@ -1181,6 +1190,8 @@ export interface AgentPageProps {
   readonly work: (agent: RestAgent) => ReactNode;
   /** The member who looks at the page, by their id: the account itself is offered no secret of its own. */
   readonly me?: string | undefined;
+  /** Whether that member administers the workspace: they read an account's turns 30 days back (ADR-0230). */
+  readonly administrator?: boolean | undefined;
   /** The console's version, as it says it: where an account listens is asked of one that answers it. */
   readonly consoleVersion?: string | undefined;
 }
@@ -1321,7 +1332,7 @@ export function AgentPage(props: AgentPageProps) {
           onChanged={found.again}
         />
       ) : view === "turns" ? (
-        <AgentTurns client={client} handle={handle} />
+        <AgentTurns client={client} handle={handle} administrator={props.administrator === true} />
       ) : view === "sessions" ? (
         <AgentSessions
           client={client}

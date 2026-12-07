@@ -19,15 +19,25 @@ import { Badge, EmptyState, formatBytes, Time } from "./ui.js";
 // (ADR-0233, ADR-0236): the figures `console agent turns` prints, drawn with the console's
 // charts. Nothing a turn said is read for it: kinds, counts, moments and sizes alone.
 
+/**
+ * The stretches a reader of an account's turns is offered: the last 30 days to an administrator
+ * alone, who reads that far back (ADR-0230); anyone else reads a week.
+ */
+export function turnPeriodsFor(administrator: boolean): readonly TurnPeriod[] {
+  return administrator ? TURN_PERIODS : TURN_PERIODS.filter((period) => period !== "month");
+}
+
 /** The stretch an account's turns are read over: a chip each, the one chosen filled. */
 export function TurnPeriodPicker(props: {
   readonly period: TurnPeriod;
+  /** The stretches offered; all of them where left out. */
+  readonly periods?: readonly TurnPeriod[] | undefined;
   readonly onPeriod: (period: TurnPeriod) => void;
 }) {
   const words = useWords().agents.page.turns;
   return (
     <fieldset className="sc-toggle-chips" aria-label={words.periodsLabel}>
-      {TURN_PERIODS.map((period) => (
+      {(props.periods ?? TURN_PERIODS).map((period) => (
         <label key={period} className="sc-toggle-chip">
           <input
             type="radio"
@@ -87,9 +97,9 @@ export interface AgentTurnsViewProps {
 /**
  * An account's turns over a stretch: the few figures first, how many turns, how many called no
  * tool, what they read and how large the conversation is now, each with its run; the turns
- * step by step as columns, those that called a tool beside those that called none; what began
- * them as one whole in its parts beside the conversation's size turn by turn; and the turns
- * themselves under their days, a row each with the day's sums at its foot.
+ * step by step as stacked columns, those that called no tool on those that called one, beside
+ * what began them as one whole in its parts; the conversation's size turn by turn; and the
+ * turns themselves under their days, a row each with the day's sums at its foot.
  */
 export function AgentTurnsView(props: AgentTurnsViewProps) {
   const words = useWords().agents.page.turns;
@@ -188,22 +198,23 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
     <>
       {stats}
       {noted}
-      <section className="sc-panel" aria-label={words.bySteps[period]}>
-        <h2 className="sc-section-title">{words.bySteps[period]}</h2>
-        <Chart
-          title={words.bySteps[period]}
-          language={tag}
-          points={stepNames}
-          series={[
-            {
-              name: words.worked,
-              values: figures.steps.map((step) => step.turns - step.idle),
-            },
-            { name: words.idleSeries, values: figures.steps.map((step) => step.idle) },
-          ]}
-        />
-      </section>
       <div className="sc-agent-turns-pair">
+        <section className="sc-panel sc-agent-turns-panel" aria-label={words.bySteps[period]}>
+          <h2 className="sc-section-title">{words.bySteps[period]}</h2>
+          <Chart
+            title={words.bySteps[period]}
+            language={tag}
+            points={stepNames}
+            stacked
+            series={[
+              {
+                name: words.worked,
+                values: figures.steps.map((step) => step.turns - step.idle),
+              },
+              { name: words.idleSeries, values: figures.steps.map((step) => step.idle) },
+            ]}
+          />
+        </section>
         <section className="sc-panel sc-agent-turns-panel" aria-label={words.began}>
           <h2 className="sc-section-title">{words.began}</h2>
           <ShareBar
@@ -218,7 +229,7 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
           <FigureTable
             caption={words.began}
             language={tag}
-            columns={[words.columns.begunBy, words.turns, words.idle, words.columns.read]}
+            columns={[words.columns.begunBy, words.turns, words.columns.idle, words.columns.read]}
             rows={figures.wakers.map((one) => ({
               id: one.waker,
               label: words.wakers[one.waker],
@@ -226,29 +237,29 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
             }))}
           />
         </section>
-        <section className="sc-panel sc-agent-turns-panel" aria-label={words.size}>
-          <h2 className="sc-section-title">{words.size}</h2>
-          {conversation !== null && (
-            <p className="sc-muted">
-              {words.since[conversation.from]} <Time iso={conversation.since} precision="clock" />
-              {" · "}
-              {words.sessions(conversation.sessions)}
-            </p>
-          )}
-          <Chart
-            title={words.size}
-            kind="line"
-            language={tag}
-            points={oldestFirst.map(momentOf)}
-            series={[{ name: words.sizeSeries, values: oldestFirst.map((turn) => turn.size) }]}
-            format={formatBytes}
-          />
-        </section>
       </div>
+      <section className="sc-panel sc-agent-turns-panel" aria-label={words.size}>
+        <h2 className="sc-section-title">{words.size}</h2>
+        {conversation !== null && (
+          <p className="sc-muted">
+            {words.since[conversation.from]} <Time iso={conversation.since} precision="clock" />
+            {" · "}
+            {words.sessions(conversation.sessions)}
+          </p>
+        )}
+        <Chart
+          title={words.size}
+          kind="line"
+          language={tag}
+          points={oldestFirst.map(momentOf)}
+          series={[{ name: words.sizeSeries, values: oldestFirst.map((turn) => turn.size) }]}
+          format={formatBytes}
+        />
+      </section>
       <section className="sc-panel" aria-label={words.list}>
         <h2 className="sc-section-title">{words.list}</h2>
         <div className="sc-agent-turns-days">
-          {days.map((day) => (
+          {days.map((day, at) => (
             <div key={day.day} className="sc-agent-turns-day">
               <div className="sc-agent-turns-day-head">
                 <h3 className="sc-subtitle">{formatDay(day.day, tag, now)}</h3>
@@ -257,6 +268,8 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
               <FigureTable
                 caption={`${formatDay(day.day, tag, now)}: ${words.day(day.turns, day.idle)}`}
                 language={tag}
+                // The days' tables share their columns: the first day's heads stand for all.
+                columnsShown={at === 0}
                 columns={[
                   words.columns.began,
                   words.columns.took,

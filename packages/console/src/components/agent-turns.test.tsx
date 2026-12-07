@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { TurnsRead } from "../agent-turns.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import type { RestAgentTurn } from "../schemas.js";
-import { AgentTurnsView, TurnPeriodPicker } from "./agent-turns.js";
+import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./agent-turns.js";
 
 const at = (day: number, hour: number, minute = 0): string =>
   new Date(2026, 11, day, hour, minute).toISOString();
@@ -79,13 +79,13 @@ const html = (props: { read: TurnsRead; korean?: boolean; period?: "day" | "week
 };
 
 describe("an account's turns on its page", () => {
-  it("leads with the figures: the turns, those calling no tool, what they read and the conversation now", () => {
+  it("leads with the figures: the turns, those calling no tool, what they read and the conversation's size", () => {
     const page = html({ read: read() });
     expect(page).toContain('<dl class="sc-stats"');
     expect(page).toMatch(/Turns<\/dt><dd class="sc-stat-value">3</);
-    expect(page).toContain('Calling no tool</dt><dd class="sc-stat-value">2 · 67%');
+    expect(page).toContain('No tool called</dt><dd class="sc-stat-value">2 · 67%');
     expect(page).toContain('Tokens read</dt><dd class="sc-stat-value">1.34M');
-    expect(page).toContain('Conversation now</dt><dd class="sc-stat-value">420 KB');
+    expect(page).toContain('Current conversation size</dt><dd class="sc-stat-value">420 KB');
     // Two of the three turns were counted: the tokens say so.
     expect(page).toContain("Tokens read are those of the 2 turns the product counted.");
   });
@@ -93,17 +93,20 @@ describe("an account's turns on its page", () => {
   it("draws the turns by day, what began them, and the conversation's size turn by turn", () => {
     const page = html({ read: read() });
     expect(page).toContain("Turns by day");
-    expect(page).toContain("Called a tool");
-    expect(page).toContain("Called no tool");
+    expect(page).toContain("Tool called");
+    expect(page).toContain("No tool called");
+    // A day's turns are one column, those that called no tool stacked on those that called one.
+    expect(page).toContain('class="sc-chart-gap"');
     expect(page).toContain('class="sc-share"');
     for (const waker of ["Board", "Messenger", "By itself"]) {
       expect(page).toContain(waker);
     }
     // What each began came to: the messenger's one turn called no tool.
-    expect(page).toContain("Begun by");
+    expect(page).toContain("Started by");
+    expect(page).toContain("Source");
     expect(page).toMatch(/<th scope="row">Messenger<\/th><td>1<\/td><td>1<\/td><td>90,000<\/td>/);
-    expect(page).toContain("Counted since the product compacted it");
-    expect(page).toContain("through 2 sessions");
+    expect(page).toContain("Last compacted");
+    expect(page).toContain("2 sessions");
     expect(page).toContain("sc-chart-lines");
     expect(html({ read: read(), period: "day" })).toContain("Turns by hour");
   });
@@ -116,7 +119,10 @@ describe("an account's turns on its page", () => {
     expect(page).toContain("failed");
     expect(page).toContain("1,250,000");
     expect(page).toContain("2:00");
-    expect(page).toContain("In all");
+    expect(page).toContain("Total");
+    // The days' tables share their columns: the first day's heads are shown, the next day's said.
+    expect(page.match(/sc-figures-head-unshown/g)).toHaveLength(1);
+    expect(page).toContain('<span class="sc-visually-hidden">Duration</span>');
     // The key a signal was handed by is no figure of a turn's, and the page says none.
     expect(page).not.toContain("web#4");
   });
@@ -129,15 +135,18 @@ describe("an account's turns on its page", () => {
 
   it("says there was no turn, and still shows the conversation as it stands", () => {
     const page = html({ read: read({ items: [] }) });
-    expect(page).toContain("No turn in these days");
-    expect(page).toContain("Conversation now");
+    expect(page).toContain("No turns in this period");
+    expect(page).toContain("Current conversation size");
     expect(page).not.toContain("sc-chart");
   });
 
   it("is in Korean for a Korean reader", () => {
     const page = html({ read: read(), korean: true });
     expect(page).toContain("도구를 쓰지 않은 턴");
-    expect(page).toContain("날마다의 턴");
+    expect(page).toContain("일별 턴");
+    expect(page).toContain("턴 시작 계기");
+    expect(page).toContain("현재 대화 크기");
+    expect(page).toContain("턴 목록");
     expect(page).toContain("턴 2개, 도구를 쓰지 않은 턴 1개");
     expect(page).toContain("합계");
   });
@@ -147,5 +156,15 @@ describe("an account's turns on its page", () => {
     expect(page).toContain('class="sc-toggle-chips"');
     expect(page.match(/type="radio"/g)).toHaveLength(3);
     expect(page).toMatch(/checked=""[^>]*\/>24 hours/);
+  });
+
+  it("offers the 30 days to an administrator alone, who reads that far back", () => {
+    expect(turnPeriodsFor(true)).toEqual(["day", "week", "month"]);
+    expect(turnPeriodsFor(false)).toEqual(["day", "week"]);
+    const page = renderToStaticMarkup(
+      <TurnPeriodPicker period="week" periods={turnPeriodsFor(false)} onPeriod={() => {}} />,
+    );
+    expect(page.match(/type="radio"/g)).toHaveLength(2);
+    expect(page).not.toContain("30 days");
   });
 });
