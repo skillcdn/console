@@ -7,8 +7,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * Puts away the months of the transcript that are past (ADR-0230): a month whose sessions all
- * ended `afterDays` ago, a month that ended as long ago, and before which no session is open,
- * has its partitions detached, as deploy/README.md has an operator do by hand. Nothing is
+ * ended `afterDays` ago, or, left open, were last heard from as long ago (ADR-0231), a month
+ * that ended as long ago, has its partitions detached, as deploy/README.md has an operator do by hand. Nothing is
  * deleted: the tables stay in the database and the bucket's objects under the month's prefix,
  * for whoever keeps them. Every process may run it: a month put away is put away once. The
  * worker runs it on a schedule, and so does the `api` role when told to carry the worker's work

@@ -396,15 +396,20 @@ describe("who reads an event of a transcript, by its age (ADR-0230)", () => {
 });
 
 describe("the worker's putting away of a month past (ADR-0230)", () => {
+  /** Mira's session of August, begun two months on. */
+  let august: string;
   const counted = async (table: string) =>
     Number(
       (await raw(`select count(*)::int as n from transcript.${table}`)).rows[0]?.n ?? Number.NaN,
     );
 
   it("detaches a month whose every session is past thirty days, not one an open session holds, and deletes nothing", async () => {
-    // Two months on: Mira begins a session of August; Noor's of May is still open.
+    // Noor's session of May, still open, is heard from again; two months on, Mira begins a
+    // session of August.
+    on(45);
+    await append(noorCommand, noors, 4);
     on(60);
-    const august = await begin(miraCommand);
+    august = await begin(miraCommand);
     await append(miraCommand, august, 1);
     const archivist = new TranscriptArchivist({
       database: testDatabase.database,
@@ -439,15 +444,35 @@ describe("the worker's putting away of a month past (ADR-0230)", () => {
     await archivist.close();
   });
 
-  it("puts away the month of a session that went on only once that session is past thirty days", async () => {
+  it("puts away the month of a session left open once it is not heard from for thirty days", async () => {
     const before = () => new Date(clock.now().getTime() - 30 * DAY);
-    // Noor's session of May ends now: the month waits thirty days more.
-    expect((await end(noorCommand, noors)).status).toBe(200);
+    // Noor's session of May was last heard from on day 45 and is open still: not on day 74.
+    on(74);
     expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual([]);
-    on(95);
+    on(76);
     expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual(["2031-05"]);
     expect((await readOf({ cookie: cookies.alice }, "mira", going)).session.away).toBe(true);
-    expect(await counted("events_2031_05")).toBe(8);
+    expect(await counted("events_2031_05")).toBe(9);
+    // Its runner, come back, is told that the month is put away.
+    const late = await send(
+      bearer(noorCommand),
+      "POST",
+      agentPath("me", "sessions", noors, "events"),
+      {
+        events: [{ n: 5, kind: "assistant", at: "2031-01-01T00:00:00.000Z", text: "Back." }],
+      },
+    );
+    expect(await errorOf(late)).toBe("transcript.away");
+  });
+
+  it("puts away the month of a session that ended once that session is past thirty days", async () => {
+    const before = () => new Date(clock.now().getTime() - 30 * DAY);
+    // Mira's session of August ends now: its month waits thirty days more, and so it waits.
+    on(125);
+    expect((await end(miraCommand, august)).status).toBe(200);
+    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual([]);
+    on(156);
+    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual(["2031-08"]);
   });
 
   it("reads a month brought back by the rules of its age, and puts it away again", async () => {

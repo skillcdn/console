@@ -1,6 +1,6 @@
 # ADR-0230: What is older than a week of a transcript is read by administrators alone, and older than thirty days in the database
 
-- Status: Accepted
+- Status: Accepted; point 4 is amended by [ADR-0231](0231-an-open-session-holds-its-own-month-alone-and-only-while-it-is-heard-from.md): an open session holds its own month alone, and only while it is heard from
 - Date: 2026-12-07
 - Amends [ADR-0086](0086-a-session-leaves-a-transcript-that-is-kept-for-good.md), point 6, where its supervisors and the account read the whole transcript, and point 3, where what becomes of a month that is past is its operator's alone to do.
 

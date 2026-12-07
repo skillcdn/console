@@ -6,7 +6,7 @@ import {
   TRANSCRIPT_INLINE_BYTES,
   type TranscriptKind,
 } from "@skillcdn/console/api";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type BlobStore, isMonth } from "../../ports/blob-store.js";
 import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
@@ -275,7 +275,7 @@ export async function attachedMonths(database: Database): Promise<Set<string>> {
 /**
  * Puts away the months of the transcript whose every session is past `before` (ADR-0230), as
  * deploy/README.md has an operator do by hand: a month that ended before that moment, whose
- * sessions all ended before it, and before which no session is open, has its partitions of the
+ * sessions all ended before it or were last heard from before it (ADR-0231), has its partitions of the
  * events, the pictures' records and the bytes the database keeps detached, the events first, so
  * that its sessions say at once that they are put away. The tables stay in the database, every
  * row of them, for whoever keeps it to read, dump or move; nothing is deleted, and a bucket's
@@ -318,17 +318,24 @@ export async function putAwayMonths(
   }
   const done: string[] = [];
   for (const month of [...byMonth.keys()].sort()) {
-    // Not while a session of the month or of one before it is open, nor while one of the month
-    // ended after the moment: what it said last is not past it yet.
+    // Not while a session of the month ended after the moment, or is open and was heard from
+    // after it: what it said last is not past it yet (ADR-0231). A session writes to its own
+    // month alone, so one of another month holds none of this one; and one left open by a runner
+    // that is gone, last heard from before the moment, holds nothing, or a single account
+    // nobody runs would keep every month with the console. Its runner, should it come back,
+    // is answered that the month is put away, and sends no more of it.
     const [kept] = await handle
       .select({ id: transcriptSessions.id })
       .from(transcriptSessions)
       .where(
         and(
-          lte(transcriptSessions.month, month),
+          eq(transcriptSessions.month, month),
           or(
-            isNull(transcriptSessions.endedAt),
-            and(eq(transcriptSessions.month, month), gte(transcriptSessions.endedAt, input.before)),
+            gte(transcriptSessions.endedAt, input.before),
+            and(
+              isNull(transcriptSessions.endedAt),
+              sql`coalesce(${transcriptSessions.lastEventAt}, ${transcriptSessions.startedAt}) >= ${input.before.toISOString()}::timestamptz`,
+            ),
           ),
         ),
       )
