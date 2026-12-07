@@ -1,5 +1,0 @@
----
-"@skillcdn/console": patch
----
-
-Breaking: the board's notice to the manager of an agent account stopped by its product's usage limit is worded anew, and says which window the limit stands in and until when (ADR-0232). It read "failed (usage_limit)", and now reads "stopped at its product's usage limit, in its 5-hour window, until <moment>; its runner brings it back by itself", each part where it is known. A few hours are read apart from the week. `console agent <handle>` says `why: usage limit, in its 5-hour window`. The account's page, its card and the feed add the window to the reason, "(5 hours)" or "(Week)". `agent.state_changed` carries it as `window`, the name the product gave it, for a plugin that tells people. The console reads it from the windows the product last said and the limit's moment, so a runner of 0.6.6 needs nothing new. A product that says nothing of its windows, Codex or one over `acp`, is named no window, as before. The package exports `usageLimitWindow` and `usageWindowName` from `@skillcdn/console/api`.
