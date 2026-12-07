@@ -96,14 +96,10 @@
   margin: 0;
 }
 
-/* A part's title with something to do beside it: the title's line runs up to it. */
+/* A part's title with something to do beside it. */
 .sc-form-part > .sc-section-head {
   align-items: center;
   margin: 0;
-}
-
-.sc-form-part > .sc-section-head > .sc-section-title {
-  flex: 1 1 auto;
 }
 
 .sc-people-group > .sc-section-title {
@@ -139,6 +135,12 @@
 
 .sc-section-head .sc-section-title {
   margin-bottom: 0;
+}
+
+/* The title's line runs up to what stands beside it, as it runs to the end of a section that has
+   nothing beside its title: every section of a page starts the same. */
+.sc-section-head > .sc-section-title {
+  flex: 1 1 auto;
 }
 
 /* A phone's pages as one design. */
