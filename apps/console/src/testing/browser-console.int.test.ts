@@ -6,6 +6,7 @@ import {
   projectPath,
   REST_ROUTES,
   restAgentsSchema,
+  restAgentTurnsSchema,
   restMeSchema,
   restProjectGlanceSchema,
   restProjectSchema,
@@ -348,8 +349,21 @@ describe("the preview console", () => {
       remy: null,
     });
     const sessions = await read(agentPath("mira", "sessions"));
-    expect(sessions.items).toHaveLength(2);
+    expect(sessions.items).toHaveLength(3);
     expect(Number(sessions.items[0]?.events)).toBeGreaterThan(20);
+    // A week of her turns before them, received as they happened, so that her Turns have days
+    // to show (ADR-0236): woken by several sources, some calling no tool, the tokens counted.
+    const week = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    const turns = restAgentTurnsSchema.parse(
+      await read(`${agentPath("mira", "turns")}?since=${week}&limit=200`),
+    );
+    expect(new Set(turns.items.map((turn) => turn.begun.slice(0, 10))).size).toBeGreaterThanOrEqual(
+      5,
+    );
+    const sources = turns.items.flatMap((turn) => turn.woke.map((signal) => signal.source));
+    expect([...new Set(sources)].sort()).toEqual(["board", "messenger", "person", "schedule"]);
+    expect(turns.items.some((turn) => turn.tools + turn.subagentTools === 0)).toBe(true);
+    expect(turns.items.some((turn) => turn.read !== null)).toBe(true);
     // Where she listens by her own word, so that her Settings have the list to show (ADR-0209).
     expect(await count(agentPath("mira", "listens"))).toBe(3);
     // The administrator's front page: a project at every size it comes in, and the widget.

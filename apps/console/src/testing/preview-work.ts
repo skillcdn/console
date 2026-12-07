@@ -4,6 +4,7 @@ import {
   connectPath,
   createClient,
   type FileUpload,
+  MAX_TRANSCRIPT_BATCH,
   REST_ROUTES,
   type RestHome,
   restClaimSchema,
@@ -54,6 +55,7 @@ import {
   type Who,
 } from "./preview-data.js";
 import { chartPicture, markPicture, pagePicture } from "./preview-pictures.js";
+import { weekOfTurns } from "./preview-turns.js";
 
 // The invented work of `preview-data.ts`, made on the console a person looks at the pages on
 // (`pnpm dev:plugins`), so that every page has something to show: through the REST API, as the
@@ -784,6 +786,23 @@ async function seedAgents(
       ],
     });
 
+    // A week of her turns before the session that was restarted (ADR-0236): the page of
+    // where her turns went has days to show.
+    const week = await runner.beginAgentSession({
+      product,
+      model: "opus",
+      effort: "high",
+      resumed: false,
+      machine,
+    });
+    const weekEvents = weekOfTurns(now, new Date(now.getTime() - 27 * 3_600_000));
+    for (let from = 0; from < weekEvents.length; from += MAX_TRANSCRIPT_BATCH) {
+      await runner.sendTranscript(week.id, {
+        events: weekEvents.slice(from, from + MAX_TRANSCRIPT_BATCH),
+      });
+    }
+    await runner.endAgentSession(week.id, { how: "restarted" });
+
     const before = await runner.beginAgentSession({
       product,
       model: "sonnet",
@@ -931,4 +950,24 @@ async function agePreviewAgents(harness: Harness, now: Date): Promise<void> {
       where person_id = (select id from people where handle = ${agent.handle})
     `);
   }
+  // The transcripts as if each event was received when it happened: an account's turns are read
+  // by when the console received them (ADR-0233), and the preview sent a week of them at once.
+  // Moved by how far the preview's clock is from the console's, so that what is made for a day
+  // gone by is still read as far back as on the day it was made.
+  await handle.execute(sql`
+    update transcript.events
+    set received_at = least(received_at, at + (now() - ${now.toISOString()}::timestamptz))
+  `);
+  await handle.execute(sql`
+    update transcript.sessions as session
+    set started_at = least(session.started_at, kept.first),
+        ended_at = case when session.ended_at is null then null else least(session.ended_at, kept.last) end,
+        last_event_at = kept.last
+    from (
+      select month, session_id, min(received_at) as first, max(received_at) as last
+      from transcript.events
+      group by month, session_id
+    ) as kept
+    where kept.month = session.month and kept.session_id = session.id
+  `);
 }
