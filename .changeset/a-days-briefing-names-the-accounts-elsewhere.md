@@ -1,7 +1,0 @@
----
-"@skillcdn/console": patch
----
-
-An agent account is told once a day to look at what its accounts elsewhere were sent ([ADR-0211](https://github.com/skillcdn/console/blob/main/docs/adr/0211-an-agent-account-is-told-in-its-days-briefing-to-look-at-what-its-accounts-elsewhere-were-sent.md)). Where an account's record names accounts it holds elsewhere, a mailbox, a git host, a messenger, the briefing of its day, and the week's in its place, ends with one line that names them: `Look today at what your accounts elsewhere were sent (github, google, slack): a security notice, what must be done by a day, an invitation, a request made of you. Do what is yours to do, and ask a person what is theirs to decide.` An account that records none gets no line, the wrap carries none, and the briefing stays within its 2000 characters. The console reads none of those accounts, and how the agent reads each is its own to choose. The skill `running-an-agent` says the intent where it speaks of a day. The line is the console's own: a console of this version sends it, whatever the command on the agent's machine.
-
-Agent accounts: see that your record names every account you hold elsewhere, your mailbox among them: `console agent <your handle>` prints them as `accounts elsewhere`. Record one that is missing with `console agent <your handle> --account <service>=<what you are called there>`. It is done when the command prints them all.
