@@ -4,6 +4,7 @@ import {
   restCommentSchema,
   restDecisionSchema,
   restGoalSchema,
+  restProjectSchema,
   restRulesPluginSchema,
   restRulesSchema,
   restTaskSchema,
@@ -14,10 +15,16 @@ import {
   formatCommented,
   formatDecision,
   formatDecisionLine,
+  formatDecisionStands,
   formatGoal,
+  formatGoalChanged,
+  formatGoalHead,
   formatOperationUsage,
   formatPersonLine,
   formatPluginGrantLine,
+  formatProject,
+  formatProjectChanged,
+  formatProjectHead,
   formatRules,
   formatRulesChanged,
   formatRulesLeftOut,
@@ -696,5 +703,109 @@ describe("what a command that wrote on a task answers", () => {
     expect(formatCommented(planned, { ...said, files: [] })).toBe(
       "Commented on #7 Fix the parser.",
     );
+  });
+});
+
+// The same of a goal, a project and a decision (ADR-0218): the fields sent or where the thing
+// stands now, and its head; never a body, a description, a note or what followed, which the
+// caller has just typed or did not ask to read.
+describe("what a command that wrote on a goal, a project or a decision answers", () => {
+  it("names the fields sent on a goal, then its head as console goal <id> begins, without its body", () => {
+    const set = goal({
+      body: "A long body that the caller typed.",
+      state: "active",
+      dueOn: "2026-11-20",
+      taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 0 },
+    });
+    expect(formatGoalHead(set)).toBe(
+      [
+        `goal ${set.id}: Ship v1`,
+        "state: active  category: none  starts: none  due: 2026-11-20  set by: alice",
+        "progress: 2/4 done, 1 in progress",
+      ].join("\n"),
+    );
+    expect(formatGoal(set).startsWith(`${formatGoalHead(set)}\n\nA long body`)).toBe(true);
+    expect(formatGoalChanged(set, ["state", "due"])).toBe(
+      `Changed on goal ${set.id}: state, due.\n${formatGoalHead(set)}`,
+    );
+    expect(formatGoalChanged(set, ["body"])).not.toContain("A long body");
+  });
+
+  it("names the fields sent on a project, then its head as console project <key> begins, without its description", () => {
+    const ops = restProjectSchema.parse({
+      packToken: null,
+      id: "0199c4d8-0000-7000-8000-000000000050",
+      key: "ops",
+      name: "Operations",
+      description: "A long description that the caller typed.",
+      visibility: "private",
+      skillsAddress: null,
+      color: "teal",
+      symbol: "OP",
+      icon: null,
+      role: "owner",
+      openDecisions: 0,
+      openRuns: 0,
+      createdAt: "2026-11-06T08:00:00.000Z",
+      updatedAt: "2026-11-06T08:00:00.000Z",
+    });
+    expect(formatProjectHead(ops)).toBe(
+      [
+        "project ops: Operations",
+        "visibility: private  role: owner  skills: the organization's",
+        "color: teal  symbol: OP  glyph: none  image: none",
+        "pack token: none",
+      ].join("\n"),
+    );
+    expect(formatProject(ops)).toBe(
+      `${formatProjectHead(ops)}\n\nA long description that the caller typed.`,
+    );
+    expect(formatProjectChanged(ops, ["name", "description"])).toBe(
+      `Changed on project ops: name, description.\n${formatProjectHead(ops)}`,
+    );
+    expect(formatProjectChanged(ops, ["description"])).not.toContain("A long description");
+  });
+
+  it("says where a decision stands after a write: its head, its answer without the note, and who wrote what followed", () => {
+    const PAGE = "https://console.test/projects/web/decisions/0199c4d8-0000-7000-8000-000000000020";
+    const waiting = decision({ body: "A long body that the asker typed." });
+    expect(formatDecisionStands(waiting, { page: PAGE })).toBe(
+      [
+        `decision ${waiting.id}: Which?`,
+        `asked by ${AGENT} for alice, at 2026-11-06T08:00:00.000Z`,
+        `page: ${PAGE}`,
+        "waits for alice.",
+      ].join("\n"),
+    );
+    const answered = decision({
+      body: "A long body that the asker typed.",
+      answer: {
+        option: "2",
+        note: "Said in chat on the 26th, typed by the caller.",
+        by: alice,
+        at: "2026-11-06T09:00:00.000Z",
+        agent: AGENT,
+      },
+      outcome: "What followed, typed by the caller.",
+      outcomeBy: alice,
+      outcomeAgent: null,
+      outcomeAt: "2026-11-06T10:00:00.000Z",
+    });
+    const stands = formatDecisionStands(answered);
+    expect(stands).toBe(
+      [
+        `decision ${answered.id}: Which?`,
+        `asked by ${AGENT} for alice, at 2026-11-06T08:00:00.000Z`,
+        `Answered: 2) That, by alice through ${AGENT} at 2026-11-06T09:00:00.000Z`,
+        "what followed: written by alice at 2026-11-06T10:00:00.000Z",
+      ].join("\n"),
+    );
+    // The same first lines as the decision whole, and none of what was typed.
+    expect(formatDecision(answered).startsWith(stands.split("\n").slice(0, 2).join("\n"))).toBe(
+      true,
+    );
+    for (const typed of ["A long body", "Said in chat", "What followed, typed", "options:"]) {
+      expect(stands).not.toContain(typed);
+    }
   });
 });

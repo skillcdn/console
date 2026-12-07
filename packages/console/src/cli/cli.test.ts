@@ -3321,7 +3321,12 @@ describe("the console command", () => {
       ),
     ).toBe(EXIT.ok);
     expect(calls[0]?.body).toEqual({ option: "2", note: "Said in chat on the 26th." });
+    // Where the decision stands now: its head and its answer, never the note or the options,
+    // which the caller has just typed or read (ADR-0218).
+    expect(h.out()).toContain(`decision ${DECISION.id}: Keep the old behaviour?`);
     expect(h.out()).toContain("Answered: 2) Change it, by bob");
+    expect(h.out()).not.toContain("Carefully.");
+    expect(h.out()).not.toContain("options:");
     const own = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["answer", DECISION.id, "--own", "Neither: wait a week"], own.io)).toBe(
       EXIT.ok,
@@ -3838,11 +3843,22 @@ describe("the console command", () => {
       ),
     ).toBe(EXIT.ok);
     expect(calls[0]?.body).toEqual({ outcome: "We changed it; see [the change](changes/parser)." });
+    // That it is written, and where the decision stands: never the words just typed (ADR-0218).
+    expect(h.out()).toBe(
+      [
+        `decision ${DECISION.id}: Keep the old behaviour?`,
+        `asked by Claude Code for ${PERSON.login}, about task #${TASK.number}, at ${WHEN}`,
+        `page: https://console.test/projects/web/decisions/${DECISION.id}`,
+        `Answered: 2) Change it, by bob at ${WHEN}`,
+        "what followed: written",
+        "",
+      ].join("\n"),
+    );
+    // The record read whole has it.
+    expect(await runCli(["decision", DECISION.id], h.io)).toBe(EXIT.ok);
     expect(h.out()).toContain(
       "what followed:\n    We changed it; see [the change](changes/parser).",
     );
-    expect(await runCli(["decision", DECISION.id], h.io)).toBe(EXIT.ok);
-    expect(h.out()).toContain("what followed:");
   });
 
   it("addresses a waiting decision anew with --to, each person once, and refuses to do two things at once", async () => {
@@ -3901,7 +3917,8 @@ describe("the console command", () => {
     expect(
       await runCli(["decision", DECISION.id, "--outcome", "Done as answered."], written.io),
     ).toBe(EXIT.ok);
-    expect(written.out()).toContain("what followed:\n    Done as answered.");
+    expect(written.out()).toContain("what followed: written");
+    expect(written.out()).not.toContain("Done as answered.");
     expect(calls.map((call) => call.key)).toEqual([
       `GET /api/v1/decisions/${DECISION.id}`,
       `PATCH ${HR}/decisions/${DECISION.id}`,
@@ -4287,7 +4304,10 @@ describe("the plan on the command line", () => {
     expect(calls.find((call) => call.key === `PATCH ${IN}/goals/${GOAL.id}`)?.body).toEqual({
       state: "done",
     });
+    // The fields sent and the goal's head as it stands now, never its body (ADR-0218).
+    expect(change.out()).toMatch(new RegExp(`^Changed on goal ${GOAL.id}: state\\.\\ngoal `));
     expect(change.out()).toContain("state: done");
+    expect(change.out()).not.toContain("What it means.");
     const nothing = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["goal", "edit", GOAL.id], nothing.io)).toBe(EXIT.usage);
     const wrong = harness({ fetch, env: SIGNED_IN });
@@ -7261,8 +7281,11 @@ describe("configuring, as the person", () => {
       name: "Ops",
       symbol: null,
     });
-    expect(changed.out()).toContain("project ops: Ops");
+    // The fields sent, by the words of their flags, and the project's head as it stands now,
+    // never its description (ADR-0218).
+    expect(changed.out()).toMatch(/^Changed on project ops: name, symbol\.\nproject ops: Ops\n/);
     expect(changed.out()).toContain("symbol: none");
+    expect(changed.out()).not.toContain("Runs the place.");
     const pictured = harness({
       fetch,
       env: SIGNED_IN,
@@ -7274,6 +7297,7 @@ describe("configuring, as the person", () => {
       calls.find((call) => call.key === "POST /api/v1/projects/ops/icon")?.init?.body,
     ).toBeInstanceOf(FormData);
     expect(pictured.out()).toContain("image: image/png");
+    expect(pictured.out()).not.toContain("Runs the place.");
     const bare = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["project", "icon", "ops", "--remove"], bare.io)).toBe(EXIT.ok);
     expect(bare.out()).toContain("image: none");

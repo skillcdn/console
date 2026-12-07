@@ -181,9 +181,11 @@ import {
   formatCommented,
   formatDecision,
   formatDecisionLine,
+  formatDecisionStands,
   formatDocument,
   formatDocuments,
   formatGoal,
+  formatGoalChanged,
   formatGoalLine,
   formatInvocation,
   formatListenLine,
@@ -210,6 +212,8 @@ import {
   formatPluginSettingLine,
   formatPlugins,
   formatProject,
+  formatProjectChanged,
+  formatProjectHead,
   formatProjectLine,
   formatRules,
   formatRulesChanged,
@@ -5023,7 +5027,8 @@ const answering: Command = async (args, io) => {
     ...(note === undefined ? {} : { note }),
   });
   const page = await decisionPage(session, answered.id, atItsAddress);
-  answer(io, session, answered, () => formatDecision(answered, { atItsAddress, page }));
+  // Where the decision stands now, never the note just typed (ADR-0218).
+  answer(io, session, answered, () => formatDecisionStands(answered, { page }));
   return EXIT.ok;
 };
 
@@ -5163,7 +5168,7 @@ const decision: Command = async (args, io) => {
     }
     const addressed = await project.addressDecision(id, deciderIds);
     const page = await decisionPage(session, addressed.id);
-    answer(io, session, addressed, () => formatDecision(addressed, { page }));
+    answer(io, session, addressed, () => formatDecisionStands(addressed, { page }));
     return EXIT.ok;
   }
   if (outcome !== undefined) {
@@ -5171,7 +5176,7 @@ const decision: Command = async (args, io) => {
     const project = await projectOfDecision(session, id);
     const grown = await project.updateDecision(id, { outcome });
     const page = await decisionPage(session, grown.id);
-    answer(io, session, grown, () => formatDecision(grown, { page }));
+    answer(io, session, grown, () => formatDecisionStands(grown, { page }));
     return EXIT.ok;
   }
   const { decision: found, waiter, atItsAddress } = await reachDecision(session, id);
@@ -5488,7 +5493,8 @@ const editGoal: Command = async (args, io) => {
   const session = await open(io, values);
   const project = await session.project();
   const changed = await project.updateGoal(id, patch);
-  answer(io, session, changed, () => formatGoal(changed));
+  // The fields sent, and the goal's head as it stands now: never its body (ADR-0218).
+  answer(io, session, changed, () => formatGoalChanged(changed, Object.keys(patch).map(fieldWord)));
   return EXIT.ok;
 };
 
@@ -9313,7 +9319,14 @@ const editProject: Command = async (args, io) => {
   }
   const session = await open(io, values);
   const changed = await session.client.project(key).update(patch);
-  answer(io, session, changed, () => formatProject(changed));
+  // The fields sent, by the words of their flags, and the project's head as it stands now:
+  // never its description (ADR-0218).
+  answer(io, session, changed, () =>
+    formatProjectChanged(
+      changed,
+      Object.keys(patch).map((field) => (field === "skillsAddress" ? "skills" : field)),
+    ),
+  );
   return EXIT.ok;
 };
 
@@ -9428,7 +9441,7 @@ const projectPackToken: Command = async (args, io) => {
         return state.status === "connected" ? { status: "connected", held: state.project } : state;
       },
     },
-    formatProject,
+    formatProjectHead,
   );
 };
 
@@ -9451,7 +9464,7 @@ const projectIcon: Command = async (args, io) => {
           bytes: await io.readBytes(file),
           contentType: CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
         });
-  answer(io, session, changed, () => formatProject(changed));
+  answer(io, session, changed, () => formatProjectHead(changed));
   return EXIT.ok;
 };
 

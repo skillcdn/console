@@ -142,8 +142,12 @@ export function formatProjectLine(project: RestProject): string {
   return `${project.key}  ${project.name}  (${notes.join("; ")})`;
 }
 
-/** One project in full: what it is, how it is marked, and what the person is in it. */
-export function formatProject(project: RestProject): string {
+/**
+ * The head of a project, as `console project <key>` begins: what it is, how it is marked, what
+ * the person is in it, and that it is archived where it is; never its description. What a
+ * command that wrote on a project answers with (ADR-0218).
+ */
+export function formatProjectHead(project: RestProject): string {
   const lines = [
     `project ${project.key}: ${project.name}`,
     `visibility: ${project.visibility}  role: ${project.role}  skills: ${project.skillsAddress ?? "the organization's"}`,
@@ -156,11 +160,23 @@ export function formatProject(project: RestProject): string {
       `archived: ${moment(project.archivedAt)}; nothing is written in it until an administrator restores it: console project restore ${project.key}`,
     );
   }
-  if (project.description.trim().length > 0) {
-    lines.push("", project.description.trimEnd());
-  }
   return lines.join("\n");
 }
+
+/** One project in full: its head, and what it is for. */
+export function formatProject(project: RestProject): string {
+  const head = formatProjectHead(project);
+  return project.description.trim().length > 0
+    ? `${head}\n\n${project.description.trimEnd()}`
+    : head;
+}
+
+/**
+ * What `console project edit` answers (ADR-0218): which fields it sent, by the words of their
+ * flags, then the project's head as it stands now, never its description.
+ */
+export const formatProjectChanged = (project: RestProject, fields: readonly string[]): string =>
+  `Changed on project ${project.key}: ${fields.join(", ")}.\n${formatProjectHead(project)}`;
 
 /** One person: their login, their name where the host gives one, what they are in the workspace, that they are out when they are, and whom they report to where known. */
 export function formatPersonLine(person: RestPerson, reportsTo?: string | undefined): string {
@@ -1067,13 +1083,28 @@ export function formatGoalLine(goal: RestGoal): string {
   return `${goal.id}  ${goal.state}  ${goal.title}  (${notes.join("; ")})`;
 }
 
-/** One goal in full; with the tasks that work towards it, when given. */
-export function formatGoal(goal: RestGoal, tasks?: readonly RestTaskBrief[]): string {
-  const lines = [
+/**
+ * The head of a goal, as `console goal <id>` begins: its id and title, its state, category and
+ * days, who set it, and how far it is; never its body. What a command that wrote on a goal
+ * answers with (ADR-0218).
+ */
+export const formatGoalHead = (goal: RestGoal): string =>
+  [
     `goal ${goal.id}: ${goal.title}`,
     `state: ${goal.state}  category: ${goal.category?.key ?? "none"}  starts: ${goal.startsOn ?? "none"}  due: ${goal.dueOn ?? "none"}  set by: ${calledOf(goal.createdBy)}${through(goal.agent)}`,
     `progress: ${progressOf(goal)}`,
-  ];
+  ].join("\n");
+
+/**
+ * What `console goal edit` answers (ADR-0218): which fields it sent, by the words of their
+ * flags, then the goal's head as it stands now, never its body.
+ */
+export const formatGoalChanged = (goal: RestGoal, fields: readonly string[]): string =>
+  `Changed on goal ${goal.id}: ${fields.join(", ")}.\n${formatGoalHead(goal)}`;
+
+/** One goal in full; with the tasks that work towards it, when given. */
+export function formatGoal(goal: RestGoal, tasks?: readonly RestTaskBrief[]): string {
+  const lines = [formatGoalHead(goal)];
   if (goal.body.trim().length > 0) {
     lines.push("", goal.body.trimEnd());
   }
@@ -1272,15 +1303,50 @@ export function formatOptions(decision: RestDecision): string {
  */
 export function formatAnswer(decision: RestDecision): string {
   const { answer } = decision;
+  const lines = [answeredLine(decision)];
+  if (answer !== null && answer.note !== null && answer.note.length > 0) {
+    lines.push(`Note: ${answer.note}`);
+  }
+  return lines.join("\n");
+}
+
+/** The answer on one line, its note left out; or whom the decision waits for. */
+function answeredLine(decision: RestDecision): string {
+  const { answer } = decision;
   if (answer === null) {
     return `waits for ${deciderLogins(decision)}.`;
   }
   const chosen = decision.options.find((option) => option.id === answer.option);
-  const lines = [
-    `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", their own answer" : ""}, by ${calledOf(answer.by)}${through(answer.agent)} at ${moment(answer.at)}`,
-  ];
-  if (answer.note !== null && answer.note.length > 0) {
-    lines.push(`Note: ${answer.note}`);
+  return `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", their own answer" : ""}, by ${calledOf(answer.by)}${through(answer.agent)} at ${moment(answer.at)}`;
+}
+
+/** The first lines of a decision, whole or where it stands: its question, who asked it and when, and its page. */
+const decisionHead = (decision: RestDecision, page: string | undefined): string[] => [
+  `decision ${decision.id}: ${decision.question}`,
+  `asked by ${asker(decision)}${addressed(decision)}${decision.taskNumber === null ? "" : `, about task #${decision.taskNumber}`}, at ${moment(decision.createdAt)}`,
+  ...(page === undefined ? [] : [pageLine(page)]),
+];
+
+/**
+ * What a command that wrote on a decision answers (ADR-0218): `console answer`, and
+ * `console decision <id>` with `--outcome` or `--to`. Its first lines, as the decision whole
+ * begins, then where it stands now: its answer, or whom it waits for, and who wrote what followed
+ * and when. Never its body, its options, an answer's note or what followed, which the caller has
+ * just typed or read before it wrote; `console decision <id>` prints the decision whole.
+ */
+export function formatDecisionStands(
+  decision: RestDecision,
+  options: { readonly page?: string | undefined } = {},
+): string {
+  const lines = [...decisionHead(decision, options.page), answeredLine(decision)];
+  if (decision.outcome !== null && decision.outcome.trim().length > 0) {
+    // Who wrote it and when, where the console says so.
+    const by =
+      decision.outcomeBy == null
+        ? ""
+        : ` by ${calledOf(decision.outcomeBy)}${through(decision.outcomeAgent)}`;
+    const at = decision.outcomeAt == null ? "" : ` at ${moment(decision.outcomeAt)}`;
+    lines.push(`what followed: written${by}${at}`);
   }
   return lines.join("\n");
 }
@@ -1309,11 +1375,7 @@ export function formatDecision(
     options.atItsAddress === true
       ? `console file ${fileId} --decision ${decision.id}`
       : `console file ${fileId}`;
-  const lines = [
-    `decision ${decision.id}: ${decision.question}`,
-    `asked by ${asker(decision)}${addressed(decision)}${decision.taskNumber === null ? "" : `, about task #${decision.taskNumber}`}, at ${moment(decision.createdAt)}`,
-    ...(options.page === undefined ? [] : [pageLine(options.page)]),
-  ];
+  const lines = decisionHead(decision, options.page);
   if (decision.body.trim().length > 0) {
     lines.push("", decision.body.trimEnd());
   }

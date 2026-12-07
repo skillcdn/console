@@ -322,7 +322,13 @@ describe("the command line", () => {
       { project: undefined },
     );
     expect(fromDesk.code, fromDesk.err).toBe(EXIT.ok);
-    expect(fromDesk.out).toContain("what followed:\n    Changed, as answered.");
+    // The write says that what followed is written, never its words back (ADR-0218); the read
+    // prints them.
+    expect(fromDesk.out).toContain("what followed: written");
+    expect(fromDesk.out).not.toContain("Changed, as answered.");
+    expect(
+      (await console_(["decision", decisionId], aliceToken, { project: undefined })).out,
+    ).toContain("what followed:\n    Changed, as answered.");
     const outOfReach = await console_(
       ["decision", "0199c4d8-0000-7000-8000-00000000dead", "--outcome", "Nothing."],
       aliceToken,
