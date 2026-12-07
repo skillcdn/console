@@ -996,4 +996,97 @@ describe("the board's wakes (ADR-0085)", () => {
       ],
     ]);
   });
+
+  it("wakes an account that follows a task on purpose when the work on it ends, with what it ended with (ADR-0234)", async () => {
+    await wakes.sweep();
+    const inesId = restAgentSchema.parse(
+      await (
+        await send(alice, "POST", REST_ROUTES.agents, {
+          host: "gh",
+          login: "eli",
+          handle: "ines",
+          name: "ines",
+        })
+      ).json(),
+    ).person.id;
+    const ines = await h.signIn("eli");
+    await runnerSays(inesId, "0.6.6");
+    const RUNS = projectPath("ops", "runs");
+    /** Mira works the task to its end, with the words a run ends with. */
+    const worked = async (id: string, summary: string) => {
+      const run = restRunSchema.parse(
+        await (await send(mira, "POST", RUNS, { taskId: id })).json(),
+      );
+      expect(
+        (await send(mira, "POST", `${RUNS}/${run.id}/end`, { status: "finished", summary })).status,
+      ).toBe(200);
+    };
+    const signalsOf = async (handle: string) =>
+      restSignalsSchema.parse(
+        await (await get({ cookie: alice }, `${agentPath(handle, "signals")}?limit=200`)).json(),
+      ).items;
+    /** What the next pass sends an account, the oldest first: its key, whether it waits, and its words. */
+    const passed = async (handle: string) => {
+      const before = (await signalsOf(handle))[0]?.number ?? 0;
+      await wakes.sweep();
+      return (await signalsOf(handle))
+        .filter((signal) => signal.number > before)
+        .reverse()
+        .map((signal) => ({ key: signal.key, waits: signal.waits === true, text: signal.text }));
+    };
+    const tried = await task(alice, {
+      title: "Try the sign-in on a phone",
+      state: "ready",
+      workerIds: [miraId],
+    });
+    const key = `ops#${tried.number}`;
+    // Ines is nothing to the task, and follows it on purpose.
+    expect(
+      (await send(ines, "PUT", `${projectPath("ops", "tasks", tried.id)}/follow`, { on: true }))
+        .status,
+    ).toBe(200);
+    await wakes.sweep();
+    // A move that ends nothing is news, read with what wakes it next.
+    await change(mira, tried.id, { state: "in_progress" });
+    expect((await passed("ines")).map(({ waits }) => waits)).toEqual([true]);
+    // The run's end puts it up for review: the end Ines followed it for wakes it, with the words
+    // the run ended with, as the judge is told them.
+    await worked(tried.id, "Signed in on both; the code arrived late once.");
+    const [ended] = await passed("ines");
+    expect(ended).toMatchObject({ key, waits: false });
+    expect(ended?.text.split("\n")).toEqual([
+      `# #${tried.number} "Try the sign-in on a phone" in ops, which you follow, is up for review. Its run finished, and ended with`,
+      "> Signed in on both; the code arrived late once.",
+      `# The task, with its runs and what was handed in: console task ${tried.number} --project ops`,
+    ]);
+    // Sent back to work: news again.
+    await change(alice, tried.id, { state: "in_progress" });
+    expect((await passed("ines")).map(({ waits }) => waits)).toEqual([true]);
+    // Passed: an end, which wakes it.
+    await change(alice, tried.id, { state: "in_review" });
+    await passed("ines");
+    await change(alice, tried.id, { state: "done" });
+    expect(await passed("ines")).toEqual([
+      {
+        key,
+        waits: false,
+        text: `#${tried.number} "Try the sign-in on a phone" in ops, which you follow, passed review, and is done. Read it: console task ${tried.number} --project ops`,
+      },
+    ]);
+    // Dropped where it stood at work: an end too.
+    const dropped = await task(alice, { title: "Try it on a tablet", state: "in_progress" });
+    expect(
+      (await send(ines, "PUT", `${projectPath("ops", "tasks", dropped.id)}/follow`, { on: true }))
+        .status,
+    ).toBe(200);
+    await wakes.sweep();
+    await change(alice, dropped.id, { state: "dropped" });
+    expect(await passed("ines")).toEqual([
+      {
+        key: `ops#${dropped.number}`,
+        waits: false,
+        text: `#${dropped.number} "Try it on a tablet" in ops, which you follow, was dropped. Read it: console task ${dropped.number} --project ops`,
+      },
+    ]);
+  });
 });

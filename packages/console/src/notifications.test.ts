@@ -121,6 +121,14 @@ describe("whether what an agent account is told waits for what wakes it next (AD
     // Passed, or dropped: news, read with whatever wakes the account next.
     expect(notificationWaits("review", { asksNothing: true })).toBe(true);
   });
+
+  it("wakes for the end of the work on a task the account follows on purpose, and for no other move (ADR-0234)", () => {
+    expect(notificationWaits("moved", { ends: true })).toBe(false);
+    expect(notificationWaits("moved", { ends: false })).toBe(true);
+    // What else a follower is told of a task stays news: its changes and its being put away.
+    expect(notificationWaits("changed", { ends: true })).toBe(true);
+    expect(notificationWaits("archived", { ends: true })).toBe(true);
+  });
 });
 
 describe("what is kept when a member turns a task's notifications", () => {

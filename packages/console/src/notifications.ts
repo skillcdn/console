@@ -212,6 +212,9 @@ export function notificationKindFor(input: {
  *   review with nothing left for the member to do (`asksNothing`), passed or dropped, or back
  *   to work that is another's, it is news.
  * - `moved`, `changed` and `archived` are news of a task the account goes on with or is done with.
+ *   But a move that ends the work on a task the account follows on purpose and is nothing else
+ *   to (`ends`: up for review, done or dropped) asks: the end is what it followed the task for
+ *   (ADR-0234).
  * - `assigned` is news but where the task is also the account's to begin now (`toBegin`): told
  *   so to whoever has `ready` off.
  * - `agent` asks, but where it says what the account under one will get over by itself
@@ -221,10 +224,15 @@ export function notificationKindFor(input: {
  */
 export function notificationWaits(
   kind: NotificationKind,
-  of: { readonly toBegin?: boolean | undefined; readonly asksNothing?: boolean | undefined } = {},
+  of: {
+    readonly toBegin?: boolean | undefined;
+    readonly asksNothing?: boolean | undefined;
+    readonly ends?: boolean | undefined;
+  } = {},
 ): boolean {
   switch (kind) {
     case "moved":
+      return of.ends !== true;
     case "changed":
     case "archived":
       return true;

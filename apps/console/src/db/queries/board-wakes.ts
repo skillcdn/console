@@ -343,10 +343,15 @@ function tellingsOf(
   follows: ReadonlyMap<string, TaskFollowState>,
   thing: {
     readonly key: string;
-    /** What they are told, by why and by who is told: an account's runner may read less than another's. */
-    readonly words: (kind: NotificationKind, member: MemberToTell) => string;
-    /** Whether it waits, by why and by who is told (ADR-0214); by the kind alone where left out. */
-    readonly waits?: ((kind: NotificationKind, member: MemberToTell) => boolean) | undefined;
+    /**
+     * What they are told, by why and by who is told: an account's runner may read less than
+     * another's, and one told only because it follows the task (`followed`) is told as such.
+     */
+    readonly words: (kind: NotificationKind, member: MemberToTell, followed: boolean) => string;
+    /** Whether it waits, by why and by who is told (ADR-0214, ADR-0234); by the kind alone where left out. */
+    readonly waits?:
+      | ((kind: NotificationKind, member: MemberToTell, followed: boolean) => boolean)
+      | undefined;
     readonly projectId?: string | undefined;
     readonly taskId?: string | undefined;
     readonly decisionId?: string | undefined;
@@ -368,20 +373,22 @@ function tellingsOf(
     if (kind === undefined) {
       continue;
     }
+    const followed =
+      follow === "following" &&
+      notificationKindFor({
+        candidates,
+        settings,
+        follow: undefined,
+        projectId: thing.projectId,
+      }) === undefined;
     tellings.push({
       person: member.person,
       kind,
-      followed:
-        follow === "following" &&
-        notificationKindFor({
-          candidates,
-          settings,
-          follow: undefined,
-          projectId: thing.projectId,
-        }) === undefined,
+      followed,
       key: thing.key,
-      text: thing.words(kind, member),
-      waits: thing.waits === undefined ? notificationWaits(kind) : thing.waits(kind, member),
+      text: thing.words(kind, member, followed),
+      waits:
+        thing.waits === undefined ? notificationWaits(kind) : thing.waits(kind, member, followed),
       projectId: thing.projectId,
       taskId: thing.taskId,
       decisionId: thing.decisionId,
@@ -481,6 +488,15 @@ async function taskTellings(
       (event.kind === "task.moved" && to === "in_review") ||
       (event.kind === "task.updated" && fields.includes("reviewer"))) &&
     !(await wentUpElsewhere(database, event, task.id));
+  /**
+   * The event ends the work on the task, as it stands: it went up for review, was done or was
+   * dropped, and is there still. To whoever follows the task on purpose it asks (ADR-0234): the
+   * end is what they followed it for. A run given up ends nothing: the task waits to be taken.
+   */
+  const ends =
+    event.kind === "task.moved" &&
+    (to === "in_review" || to === "done" || to === "dropped") &&
+    task.state === to;
   const concerned = new Concerned();
   /** What the event is to whoever follows the task and is nothing else to it. */
   let followed: NotificationKind | undefined;
@@ -611,7 +627,39 @@ async function taskTellings(
         )
       : `${named} ${came}. Read it: ${read}`;
   };
-  const words = (kind: NotificationKind, member: MemberToTell): string => {
+  /**
+   * What whoever follows the task on purpose is told of its end (ADR-0234): what came of it,
+   * with the words it came with, as its judge or its workers are told them (ADR-0215).
+   */
+  const followedEnd = (member: MemberToTell): string => {
+    const parts = inParts?.has(member.person.id) === true;
+    const of = `${named}, which you follow,`;
+    if (to === "in_review" && closing !== undefined && parts) {
+      return wordsWake(
+        `${of} is up for review. Its run ${RUN_ENDED[closing.status] ?? "ended"}, and ended with`,
+        closing.words,
+        () => `The task, with its runs and what was handed in: ${read}`,
+      );
+    }
+    const came =
+      to === "in_review"
+        ? "is up for review"
+        : to === "done"
+          ? out
+            ? "passed review, and is done"
+            : "is done"
+          : out
+            ? "came out of review, and is dropped"
+            : "was dropped";
+    return verdict !== undefined && parts
+      ? wordsWake(
+          `${of} ${came}. What was said`,
+          verdict,
+          (cut) => `The task${cut ? ", with those words whole" : ""}: ${read}`,
+        )
+      : `${of} ${came}. Read it: ${read}`;
+  };
+  const words = (kind: NotificationKind, member: MemberToTell, followed: boolean): string => {
     switch (kind) {
       case "ready":
         return `${named} is ready, and you are at work on it. Read it: ${read}`;
@@ -624,7 +672,9 @@ async function taskTellings(
           ? commentWake(named, read, comment)
           : `A comment on ${named}. Read it: ${read}`;
       case "moved":
-        return `${named} went from ${from ?? "one state"} to ${to ?? "another"}. Read it: ${read}`;
+        return followed && ends
+          ? followedEnd(member)
+          : `${named} went from ${from ?? "one state"} to ${to ?? "another"}. Read it: ${read}`;
       case "archived":
         return `${named} was put away. Read it: ${read}`;
       default:
@@ -637,10 +687,12 @@ async function taskTellings(
     // A task given is news, but where it is also the member's to begin now; and one that came
     // out of review is news but to whoever is at work on it where work came back with it: an
     // owner who neither judges it nor works on it reads a return with what wakes them next.
-    waits: (kind, member) =>
+    // The end of the work wakes whoever follows the task on purpose (ADR-0234).
+    waits: (kind, member, followed) =>
       notificationWaits(kind, {
         toBegin: begins && workers.includes(member.person.id),
         asksNothing: out && !(atWork && workers.includes(member.person.id)),
+        ends: ends && followed,
       }),
     projectId: task.projectId,
     taskId: task.id,

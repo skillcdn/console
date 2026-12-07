@@ -203,7 +203,7 @@ const TASK_NOTIFICATIONS: PageHelp = {
   synopsis: "Turns a task's notifications on for you, or off.",
   about: [
     "follow turns a task's notifications on for you, and mute turns them off (ADR-0157). Either is your own choice of that one task, and changes what nobody else is told; console task <number> says whether they are on.",
-    "A task is on to begin with where it is yours, its owner's, a worker's or its reviewer's, and a kind you have on would tell you of it (console notify), and off otherwise. Turned on where it was off to begin with, it tells you of everything that happens on it, a comment, a move, a change, whatever kinds you have on and in a project you turned off too; turned on again after a mute, where it was on to begin with, it tells you by your kinds as before. Muted, you are told of nothing of it, whatever you are to it, so that an agent account is not woken by it either.",
+    "A task is on to begin with where it is yours, its owner's, a worker's or its reviewer's, and a kind you have on would tell you of it (console notify), and off otherwise. Turned on where it was off to begin with, it tells you of everything that happens on it, a comment, a move, a change, whatever kinds you have on and in a project you turned off too, and an agent account is woken by its end, up for review, done or dropped, and reads the rest with its next wake (ADR-0234); turned on again after a mute, where it was on to begin with, it tells you by your kinds as before. Muted, you are told of nothing of it, whatever you are to it, so that an agent account is not woken by it either.",
   ].join("\n\n"),
   refusals: ["task.not_found: no task has that number or id", NO_NOTIFICATIONS],
 };
