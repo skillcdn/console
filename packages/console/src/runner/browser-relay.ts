@@ -85,7 +85,7 @@ export const SECRET_TOOLS = [
         },
         selector: {
           type: "string",
-          description: "Or the element by a CSS selector, in the selected page's own document",
+          description: "Or the element by a CSS selector, in the page's own document",
         },
       },
       required: ["name"],
@@ -95,6 +95,63 @@ export const SECRET_TOOLS = [
 ] as const;
 
 const SECRET_TOOL_NAMES: readonly string[] = SECRET_TOOLS.map((tool) => tool.name);
+
+/** The program's tools each of the two calls on the page it acts on. */
+const CALLS_ON_A_PAGE: Readonly<Record<string, readonly string[]>> = {
+  fill_secret: ["evaluate_script", "fill"],
+  keep_secret: ["evaluate_script"],
+};
+
+/**
+ * The two tools as a program's list of tools is given them: where the program's tools that
+ * they call take the page they act on by its id, as chrome-devtools-mcp's do from 1.10 on, they
+ * take it too, and must be given it where one of those must.
+ */
+export function secretToolsFor(paged: ReadonlyMap<string, boolean>): readonly unknown[] {
+  return SECRET_TOOLS.map((listed) => {
+    const calls = (CALLS_ON_A_PAGE[listed.name] ?? []).filter((name) => paged.has(name));
+    if (calls.length === 0) {
+      return listed;
+    }
+    return {
+      ...listed,
+      inputSchema: {
+        ...listed.inputSchema,
+        properties: {
+          ...listed.inputSchema.properties,
+          pageId: {
+            type: "number",
+            description:
+              "The page the element is in, by its ID as list_pages gives it: the one its snapshot was taken of",
+          },
+        },
+        required: [
+          ...listed.inputSchema.required,
+          ...(calls.some((name) => paged.get(name) === true) ? ["pageId"] : []),
+        ],
+      },
+    };
+  });
+}
+
+/** The ids of the pages open, as the program's list_pages says them: a line each, its id first. */
+function pagesListed(text: string): number[] {
+  const at = text.indexOf("## Pages");
+  if (at === -1) {
+    return [];
+  }
+  const after = text.slice(at + "## Pages".length);
+  const next = after.search(/^## /m);
+  const lines = (next === -1 ? after : after.slice(0, next)).split(/\r?\n/);
+  return lines.flatMap((line) => {
+    const id = /^(\d{1,9}): /.exec(line)?.[1];
+    return id === undefined ? [] : [Number(id)];
+  });
+}
+
+/** Whether what an agent gave as a page's id is one: a whole number, as the program takes it. */
+const isPageId = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /**
  * A value shorter than this is not taken out of what the program answers: it could not be told
@@ -224,8 +281,10 @@ export function createScrubber(): {
 export const RELAY_WORDS = {
   arguments: (tool: string): string =>
     tool === "fill_secret"
-      ? "fill_secret takes the field's uid, as the page content snapshot gives it, and the secret's name: lowercase letters, digits, dots, hyphens and underscores. Nothing was typed."
-      : "keep_secret takes the name to keep under, lowercase letters, digits, dots, hyphens and underscores, and the element by its uid or by a CSS selector, one of the two. Nothing was kept.",
+      ? "fill_secret takes the field's uid, as the page content snapshot gives it, and the secret's name: lowercase letters, digits, dots, hyphens and underscores; and the page's pageId, a number, where the browser's tools take one. Nothing was typed."
+      : "keep_secret takes the name to keep under, lowercase letters, digits, dots, hyphens and underscores, and the element by its uid or by a CSS selector, one of the two; and the page's pageId, a number, where the browser's tools take one. Nothing was kept.",
+  whichPage: (tool: string): string =>
+    `Several pages are open, and this browser's tools act on the page their pageId names: call ${tool} again with the pageId of the page, as list_pages lists them. Nothing was done.`,
   noTools: (missing: string): string =>
     `The browser's program offers no ${missing} tool here, which this tool works through: nothing was done. Install its latest, ${HEADLESS_TOOL.install}, and the browser started after it has the tool.`,
   /** `keeping`: the value stands on the page, and a snapshot would show it. */
@@ -388,6 +447,11 @@ interface Offered {
   readonly tools: ReadonlySet<string>;
   readonly plain: boolean;
   readonly settles: boolean;
+  /**
+   * The tools that take the page they act on by its id, each with whether it must be given
+   * one: chrome-devtools-mcp's from 1.10 on, unless started with --no-page-id-routing.
+   */
+  readonly paged: ReadonlyMap<string, boolean>;
 }
 
 /** What the program answered to a call of the relay's own. */
@@ -472,13 +536,31 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     const schema = named.get("evaluate_script")?.inputSchema;
     const properties = isObject(schema) && isObject(schema.properties) ? schema.properties : {};
     const args = isObject(properties.args) ? properties.args : {};
+    const paged = new Map<string, boolean>();
+    for (const [name, listed] of named) {
+      const its = listed.inputSchema;
+      if (isObject(its) && isObject(its.properties) && its.properties.pageId !== undefined) {
+        paged.set(name, Array.isArray(its.required) && its.required.includes("pageId"));
+      }
+    }
     return {
       tools: new Set(named.keys()),
       // An element was once handed as `{ uid }`, and is its uid alone since.
       plain: !(isObject(args.items) && args.items.type === "object"),
       settles: properties.waitForStableDom !== undefined,
+      paged,
     };
   };
+
+  /** What the program offers, asked of it where the product has not had it say yet. */
+  const offers = async (): Promise<Offered> => {
+    offered ??= offeredOf((await ask("tools/list", {})).result);
+    return offered;
+  };
+
+  /** A page's id among a tool's arguments, where the program's tool takes one and there is one. */
+  const onPage = (name: string, page: number | undefined): Json =>
+    page !== undefined && offered?.paged.has(name) === true ? { pageId: page } : {};
 
   const ask = (method: string, params: Json): Promise<Json> => {
     const id = `${mine}-${next}`;
@@ -510,22 +592,52 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   };
 
   const tool = async (name: string, args: Json): Promise<Answered> => {
-    offered ??= offeredOf((await ask("tools/list", {})).result);
-    if (!offered.tools.has(name)) {
+    const { tools } = await offers();
+    if (!tools.has(name)) {
       throw new RelayRefusal(RELAY_WORDS.noTools(name));
     }
     return answeredOf(await ask("tools/call", { name, arguments: args }));
   };
 
-  /** A script in the page of an element, or in the selected page's own document where none is named. */
-  const script = async (source: string, uid: string | undefined): Promise<Answered> => {
-    offered ??= offeredOf((await ask("tools/list", {})).result);
+  /**
+   * A script in the page of an element, or in the page's own document where none is named: the
+   * page named by its id where the program takes one, its selected page where it does not.
+   */
+  const script = async (
+    source: string,
+    uid: string | undefined,
+    page: number | undefined,
+  ): Promise<Answered> => {
+    const { plain, settles } = await offers();
     return tool("evaluate_script", {
+      ...onPage("evaluate_script", page),
       function: source,
-      ...(uid === undefined ? {} : { args: [offered.plain ? uid : { uid }] }),
+      ...(uid === undefined ? {} : { args: [plain ? uid : { uid }] }),
       // A script that only reads waits for nothing.
-      ...(offered.settles ? { waitForStableDom: false } : {}),
+      ...(settles ? { waitForStableDom: false } : {}),
     });
+  };
+
+  /**
+   * The page one of the two tools acts on: the one the agent named, as it is, since the program
+   * gave it that id; else, where the program must be given one, the one page open. Of several,
+   * the one the agent took the element from cannot be told, and none is guessed.
+   */
+  const pageOf = async (given: unknown, name: string): Promise<number | undefined> => {
+    if (isPageId(given)) {
+      return given;
+    }
+    const { paged } = await offers();
+    if (!(CALLS_ON_A_PAGE[name] ?? []).some((call) => paged.get(call) === true)) {
+      return undefined;
+    }
+    const listed = await tool("list_pages", {});
+    const open = listed.failed ? [] : pagesListed(listed.text);
+    const only = open.length === 1 ? open[0] : undefined;
+    if (only === undefined) {
+      throw new RelayRefusal(RELAY_WORDS.whichPage(name));
+    }
+    return only;
   };
 
   /** What the program said, as much of it as is said on: its first line, with no value in it. */
@@ -557,6 +669,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
    */
   const hostOf = async (
     uid: string | undefined,
+    page: number | undefined,
     what: string,
     typing: boolean,
   ): Promise<string> => {
@@ -565,6 +678,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     const told = await script(
       `(${element}) => { "use strict"; return ${JSON.stringify(`${edge}:`)} + location.host + ${JSON.stringify(`:${edge}`)}; }`,
       uid,
+      page,
     );
     if (told.failed) {
       throw new RelayRefusal(RELAY_WORDS.notFound(what, saidOf(told), !typing));
@@ -579,6 +693,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       const proved = await script(
         `(${element}) => { "use strict"; return location.host === ${JSON.stringify(host)} ? ${JSON.stringify(proof)} : ""; }`,
         uid,
+        page,
       );
       if (proved.failed || !proved.text.includes(proof)) {
         throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
@@ -590,6 +705,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     const proved = await script(
       `(${element}) => { "use strict"; if (location.host !== ${JSON.stringify(host)}) { return ""; } if (location.protocol !== "https:" && location.protocol !== ${sealed}) { return ${JSON.stringify(plain)}; } const above = location.ancestorOrigins; if (typeof above !== "object" || above === null) { return ""; } return ${JSON.stringify(`${proof}:`)} + Array.from(above).join(" ") + ${JSON.stringify(`:${proof}`)}; }`,
       uid,
+      page,
     );
     const above = proved.failed
       ? undefined
@@ -614,17 +730,19 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   };
 
   const fill = async (given: Json): Promise<string> => {
-    const { uid, name, code } = given;
+    const { uid, name, code, pageId } = given;
     if (
       typeof uid !== "string" ||
       !UID.test(uid) ||
       typeof name !== "string" ||
       !isSecretName(name) ||
-      (code !== undefined && typeof code !== "boolean")
+      (code !== undefined && typeof code !== "boolean") ||
+      (pageId !== undefined && !isPageId(pageId))
     ) {
       throw new RelayRefusal(RELAY_WORDS.arguments("fill_secret"));
     }
-    const here = await hostOf(uid, `the field ${uid}`, true);
+    const page = await pageOf(pageId, "fill_secret");
+    const here = await hostOf(uid, page, `the field ${uid}`, true);
     const secret = await store.read(name);
     if (secret.host === undefined) {
       throw new RelayRefusal(RELAY_WORDS.olderConsole);
@@ -671,7 +789,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         );
       }
     }
-    const taken = await tool("fill", { uid, value: typed });
+    const taken = await tool("fill", { ...onPage("fill", page), uid, value: typed });
     if (taken.failed) {
       throw new RelayRefusal(RELAY_WORDS.notTyped(saidOf(taken)));
     }
@@ -679,7 +797,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   };
 
   const keep = async (given: Json): Promise<string> => {
-    const { uid, name, selector } = given;
+    const { uid, name, selector, pageId } = given;
     const byUid = typeof uid === "string" && UID.test(uid);
     const bySelector =
       typeof selector === "string" &&
@@ -690,12 +808,19 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       !isSecretName(name) ||
       byUid === bySelector ||
       (uid !== undefined && !byUid) ||
-      (selector !== undefined && !bySelector)
+      (selector !== undefined && !bySelector) ||
+      (pageId !== undefined && !isPageId(pageId))
     ) {
       throw new RelayRefusal(RELAY_WORDS.arguments("keep_secret"));
     }
     const element = byUid ? String(uid) : undefined;
-    const here = await hostOf(element, byUid ? `the element ${String(uid)}` : "the page", false);
+    const page = await pageOf(pageId, "keep_secret");
+    const here = await hostOf(
+      element,
+      page,
+      byUid ? `the element ${String(uid)}` : "the page",
+      false,
+    );
     const kept = await store.look(name);
     if (kept !== undefined && kept.host === undefined) {
       throw new RelayRefusal(RELAY_WORDS.olderConsole);
@@ -719,6 +844,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         ? `(el) => { "use strict"; ${proven} ${read} }`
         : `() => { "use strict"; ${proven} const el = document.querySelector(${JSON.stringify(String(selector))}); if (el === null) { return ${stopped("none")}; } ${read} }`,
       element,
+      page,
     );
     const why = new RegExp(`${stop}:(none|moved|empty|long):${stop}`).exec(shown.text)?.[1];
     // A character is at most three bytes of UTF-8, a pair that stands for one four.
@@ -828,7 +954,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
               ...tools.filter(
                 (listed) => !(isObject(listed) && SECRET_TOOL_NAMES.includes(String(listed.name))),
               ),
-              ...SECRET_TOOLS,
+              ...secretToolsFor(offered.paged),
             ];
             say(scrub.message(line));
             continue;

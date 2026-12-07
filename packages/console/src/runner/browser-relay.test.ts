@@ -77,6 +77,8 @@ interface Page {
 }
 interface Element {
   readonly page: Page;
+  /** The id of the page it is in, where the program names pages by theirs: 1 where left out. */
+  readonly tab?: number;
   /** A field's value; left out for an element that shows words. */
   value?: string;
   words?: string;
@@ -138,9 +140,23 @@ function stage(
     /** Whether the program goes on when its input closed, until it is ended. */
     readonly stays?: boolean;
     readonly endMs?: number;
+    /**
+     * Whether the program's tools that act on a page must be given the page by its id, as
+     * chrome-devtools-mcp's are from 1.10 on unless it is started with --no-page-id-routing.
+     */
+    readonly paged?: boolean;
+    /** The pages open, by their ids: the top page alone, as page 1 and selected, where left out. */
+    readonly pages?: readonly {
+      readonly id: number;
+      readonly page: Page;
+      readonly selected?: boolean;
+    }[];
   } = {},
 ): Stage {
   const top: Page = options.top ?? { host: "accounts.example.com" };
+  const pages = options.pages ?? [{ id: 1, page: top, selected: true }];
+  /** The tools that act on a page, which a program that names pages must be given one for. */
+  const onAPage = new Set(["fill", "evaluate_script", "take_snapshot", "everything"]);
   const read: string[] = [];
   const sent: string[] = [];
   const elements = new Map<string, Element>();
@@ -160,12 +176,19 @@ function stage(
     content: [{ type: "text", text: words }],
     ...(isError ? { isError: true } : {}),
   });
-  const run = (source: string, uid: string | undefined): Json => {
-    const element = uid === undefined ? undefined : elements.get(uid);
+  /** An element by its uid, in the page named where the program names pages: none in another page. */
+  const elementOf = (uid: string, tab: number | undefined): Element | undefined => {
+    const element = elements.get(uid);
+    return element !== undefined && tab !== undefined && (element.tab ?? 1) !== tab
+      ? undefined
+      : element;
+  };
+  const run = (source: string, uid: string | undefined, tab: number | undefined): Json => {
+    const element = uid === undefined ? undefined : elementOf(uid, tab);
     if (uid !== undefined && element === undefined) {
       return text("This uid is coming from a stale snapshot. Call take_snapshot.", true);
     }
-    const page = element?.page ?? top;
+    const page = element?.page ?? pages.find((open) => open.id === tab)?.page ?? top;
     const el =
       element === undefined
         ? undefined
@@ -195,7 +218,16 @@ function stage(
       `Script ran on page and returned:\n\`\`\`json\n${page.forge?.(answered) ?? answered}\n\`\`\``,
     );
   };
-  const tools = options.tools ?? ["fill", "evaluate_script", "take_snapshot", "everything"];
+  const tools =
+    options.tools ??
+    (options.paged
+      ? ["list_pages", "fill", "evaluate_script", "take_snapshot", "everything"]
+      : ["fill", "evaluate_script", "take_snapshot", "everything"]);
+  /** A page's id, as a program that names pages takes it on a tool that acts on one, written in its schema. */
+  const pageIdOf = (name: string): Json =>
+    options.paged && onAPage.has(name)
+      ? { pageId: { type: "number", description: "Targets a specific page by ID." } }
+      : {};
   const answer = (line: string): void => {
     let message: unknown;
     try {
@@ -222,6 +254,7 @@ function stage(
             properties:
               name === "evaluate_script"
                 ? {
+                    ...pageIdOf(name),
                     function: { type: "string" },
                     args: {
                       type: "array",
@@ -231,7 +264,8 @@ function stage(
                     },
                     ...(options.objects ? {} : { waitForStableDom: { type: "boolean" } }),
                   }
-                : {},
+                : pageIdOf(name),
+            ...(options.paged && onAPage.has(name) ? { required: ["pageId"] } : {}),
           },
         })),
       });
@@ -243,7 +277,38 @@ function stage(
     }
     const call = (params ?? {}) as { name?: string; arguments?: Json };
     const args = call.arguments ?? {};
-    if (call.name === "evaluate_script") {
+    // A program that names pages takes no call of a tool that acts on one without its page, in
+    // the words chrome-devtools-mcp 1.14 refuses one with, and finds an element in that page alone.
+    let tab: number | undefined;
+    if (options.paged && onAPage.has(String(call.name))) {
+      if (typeof args.pageId !== "number") {
+        say(
+          text(
+            `Input validation error: Invalid arguments for tool ${String(call.name)}: pageId: Invalid input: expected number, received ${args.pageId === undefined ? "undefined" : typeof args.pageId}`,
+            true,
+          ),
+        );
+        return;
+      }
+      if (!pages.some((open) => open.id === args.pageId)) {
+        say(text(`No page found with ID ${String(args.pageId)}.`, true));
+        return;
+      }
+      tab = args.pageId;
+    }
+    if (call.name === "list_pages") {
+      say(
+        text(
+          [
+            "## Pages",
+            ...pages.map(
+              (open) =>
+                `${open.id}: A page (https://${open.page.host}/)${open.selected ? " [selected]" : ""}`,
+            ),
+          ].join("\n"),
+        ),
+      );
+    } else if (call.name === "evaluate_script") {
       if (options.silent) {
         return;
       }
@@ -254,7 +319,7 @@ function stage(
           : options.objects
             ? String((given as Json).uid)
             : String(given);
-      const ran = run(String(args.function), uid);
+      const ran = run(String(args.function), uid, tab);
       scripts += 1;
       if (options.late !== undefined && scripts > options.late.after) {
         setTimeout(() => say(ran), options.late.ms);
@@ -262,7 +327,7 @@ function stage(
         say(ran);
       }
     } else if (call.name === "fill") {
-      const element = elements.get(String(args.uid));
+      const element = elementOf(String(args.uid), tab);
       if (element === undefined || element.value === undefined) {
         say(text("No such element found in the snapshot.", true));
       } else {
@@ -273,6 +338,7 @@ function stage(
       say(
         text(
           [...elements]
+            .filter(([, element]) => tab === undefined || (element.tab ?? 1) === tab)
             .map(([uid, element]) =>
               element.value === undefined
                 ? `uid=${uid} StaticText "${element.words ?? ""}"`
@@ -1140,6 +1206,89 @@ describe("the relay before an agent's browser", () => {
     expect(old.sent.some((line) => line.includes('"args":[{"uid":"1_4"}]'))).toBe(true);
     expect(old.sent.some((line) => line.includes("waitForStableDom"))).toBe(false);
     await old.end();
+  });
+
+  it("names the page to a program whose tools take one by its id, the agent's as given, and else the one open", async () => {
+    // chrome-devtools-mcp from 1.10 on refuses a call of a tool that acts on a page without
+    // the page's id, as long as it is not started with --no-page-id-routing.
+    const one: Page = { host: "accounts.example.com" };
+    const two: Page = { host: "git.example", found: { "#token": PLAIN } };
+    const made = stage({
+      paged: true,
+      top: one,
+      pages: [
+        { id: 1, page: one, selected: true },
+        { id: 2, page: two },
+      ],
+    });
+    // The two tools are listed taking the page as the program's own take it.
+    const listed = await made.ask({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const mine = (listed.result as { tools: { name: string; inputSchema: Json }[] }).tools.filter(
+      (tool) => tool.name.endsWith("_secret"),
+    );
+    expect(mine.map((tool) => tool.name)).toEqual(["fill_secret", "keep_secret"]);
+    for (const tool of mine) {
+      expect(tool.inputSchema.properties).toHaveProperty("pageId.type", "number");
+      expect(tool.inputSchema.required).toContain("pageId");
+    }
+    // A field of the page the agent names, the one not selected among them, is typed into there.
+    made.elements.set("2_7", { page: two, tab: 2, value: "" });
+    made.store.set("git.password", { value: VALUE, host: null });
+    const typed = await made.call("fill_secret", { uid: "2_7", name: "git.password", pageId: 2 });
+    expect(typed.text).toBe(RELAY_DONE.typed("git.password", "git.example", true, false));
+    expect(made.elements.get("2_7")?.value).toBe(VALUE);
+    // Every call of the relay's own to the program named that page, and no other.
+    const own = made.sent.filter((line) => line.includes('"method":"tools/call"'));
+    expect(own.length).toBeGreaterThan(0);
+    for (const line of own) {
+      expect(JSON.parse(line)).toHaveProperty("params.arguments.pageId", 2);
+    }
+    // Kept from it by a selector, in that page's own document.
+    const kept = await made.call("keep_secret", {
+      selector: "#token",
+      name: "git.token",
+      pageId: 2,
+    });
+    expect(kept.text).toBe(RELAY_DONE.kept("git.token", PLAIN.length, "git.example", false));
+    // Where it names none and several are open, which one is not guessed.
+    const unsaid = await made.call("fill_secret", { uid: "2_7", name: "git.password" });
+    expect(unsaid).toMatchObject({ isError: true, text: RELAY_WORDS.whichPage("fill_secret") });
+    expect(RELAY_WORDS.whichPage("fill_secret")).toContain("list_pages");
+    // A page by anything but its number is no page.
+    for (const pageId of ["2", -1, 1.5, null]) {
+      const refused = await made.call("fill_secret", { uid: "2_7", name: "git.password", pageId });
+      expect(refused.text, String(pageId)).toBe(RELAY_WORDS.arguments("fill_secret"));
+    }
+    await made.end();
+    expect(leaked(made, VALUE)).toEqual([]);
+    expect(leaked(made, PLAIN)).toEqual([]);
+
+    // With one page open, a call that names none is the one page's.
+    const alone = stage({ paged: true });
+    alone.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    alone.store.set("site.password", { value: PLAIN, host: null });
+    const typedAlone = await alone.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(typedAlone.isError).toBe(false);
+    expect(alone.elements.get("1_4")?.value).toBe(PLAIN);
+    await alone.end();
+
+    // A program that takes no page's id is given none, whatever the agent said, and lists the
+    // two tools as they are.
+    const unpaged = stage();
+    const plain = await unpaged.ask({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect((plain.result as { tools: unknown[] }).tools.slice(-2)).toEqual(
+      JSON.parse(JSON.stringify(SECRET_TOOLS)),
+    );
+    unpaged.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    unpaged.store.set("site.password", { value: PLAIN, host: null });
+    const typedUnpaged = await unpaged.call("fill_secret", {
+      uid: "1_4",
+      name: "site.password",
+      pageId: 3,
+    });
+    expect(typedUnpaged.isError).toBe(false);
+    expect(unpaged.sent.some((line) => line.includes("pageId"))).toBe(false);
+    await unpaged.end();
   });
 
   it("gives up a call the program does not answer, and ends with the program", async () => {

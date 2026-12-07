@@ -303,7 +303,7 @@ const RUNNER_BROWSER: PageHelp = {
   synopsis: "The relay before the agent's browser, which the agent's product starts.",
   about: [
     "Started by the agent's product and never by hand: the claude driver names it to the product as the server chrome-devtools where runner.json says headless or window (ADR-0207). It starts the program that drives the browser, chrome-devtools-mcp, with no window or with one (--window), and speaks the Model Context Protocol on its standard input and output: every message is passed on as it came, and two tools are added to the program's own.",
-    "fill_secret { uid, name, code? } types a secret of the account's store into the field uid; with code, the one-time code of the moment of an authenticator key.\nkeep_secret { name, uid | selector } keeps what an element shows in the store, under the name.",
+    "fill_secret { uid, name, code?, pageId? } types a secret of the account's store into the field uid; with code, the one-time code of the moment of an authenticator key.\nkeep_secret { name, uid | selector, pageId? } keeps what an element shows in the store, under the name.\npageId is the page's, where the program's tools take one.",
     "The value goes between the store and the page through this process and is in no answer; whatever the program answers afterwards has it taken out, in the ways a page, an address and a request's body write it, and it writes no file but a picture. A secret is typed only at the host it belongs to (console help secret host), and a page is asked whether it is that host in a way no page answers for another. The store is read on the command signed in as the account (console login --self), when a tool needs it: a browser is there without it.",
   ].join("\n\n"),
   refusals: [
