@@ -115,82 +115,92 @@ export function GoalForm(props: GoalFormProps) {
 
   return (
     <form className="sc-form" onSubmit={submit}>
-      <label className="sc-field">
-        <span className="sc-field-label">{form.title}</span>
-        <input
-          className="sc-input"
-          value={title}
-          maxLength={MAX_TITLE_LENGTH}
-          required
-          onChange={(event) => setTitle(event.target.value)}
-        />
-      </label>
-      <label className="sc-field">
-        <span className="sc-field-label">{form.body}</span>
-        <textarea
-          className="sc-input sc-textarea"
-          value={body}
-          maxLength={MAX_BODY_LENGTH}
-          rows={4}
-          placeholder={form.bodyPlaceholder}
-          onChange={(event) => setBody(event.target.value)}
-        />
-      </label>
-      <div className="sc-field-row">
+      {/* The text first, then a part under its title for how the goal stands and for its days,
+          as a task's form has them. */}
+      <div className="sc-form-part">
         <label className="sc-field">
-          <span className="sc-field-label">{form.state}</span>
-          <select
+          <span className="sc-field-label">{form.title}</span>
+          <input
             className="sc-input"
-            value={state}
-            onChange={(event) => setState(event.target.value as GoalState)}
-          >
-            {GOAL_STATES.map((candidate) => (
-              <option key={candidate} value={candidate}>
-                {words.vocabulary.goalState[candidate]}
-              </option>
-            ))}
-          </select>
+            value={title}
+            maxLength={MAX_TITLE_LENGTH}
+            required
+            onChange={(event) => setTitle(event.target.value)}
+          />
         </label>
-        {props.categories !== undefined && (
+        <label className="sc-field">
+          <span className="sc-field-label">{form.body}</span>
+          <textarea
+            className="sc-input sc-textarea"
+            value={body}
+            maxLength={MAX_BODY_LENGTH}
+            rows={4}
+            placeholder={form.bodyPlaceholder}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </label>
+      </div>
+      <section className="sc-form-part" aria-label={form.parts.status}>
+        <h2 className="sc-section-title">{form.parts.status}</h2>
+        <div className="sc-field-row">
           <label className="sc-field">
-            <span className="sc-field-label">{form.category}</span>
+            <span className="sc-field-label">{form.state}</span>
             <select
               className="sc-input"
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
+              value={state}
+              onChange={(event) => setState(event.target.value as GoalState)}
             >
-              <option value="">{form.noCategory}</option>
-              {props.categories.map((candidate) => (
-                <option key={candidate.key} value={candidate.key}>
-                  {candidate.name}
+              {GOAL_STATES.map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {words.vocabulary.goalState[candidate]}
                 </option>
               ))}
             </select>
           </label>
-        )}
-      </div>
-      <div className="sc-field-row">
-        <label className="sc-field">
-          <span className="sc-field-label">{form.startsOn}</span>
-          <input
-            className="sc-input"
-            type="date"
-            value={startsOn}
-            max={dueOn === "" ? undefined : dueOn}
-            onChange={(event) => setStartsOn(event.target.value)}
-          />
-        </label>
-        <label className="sc-field">
-          <span className="sc-field-label">{form.dueOn}</span>
-          <input
-            className="sc-input"
-            type="date"
-            value={dueOn}
-            min={startsOn === "" ? undefined : startsOn}
-            onChange={(event) => setDueOn(event.target.value)}
-          />
-        </label>
-      </div>
+          {props.categories !== undefined && (
+            <label className="sc-field">
+              <span className="sc-field-label">{form.category}</span>
+              <select
+                className="sc-input"
+                value={category}
+                onChange={(event) => setCategory(event.target.value)}
+              >
+                <option value="">{form.noCategory}</option>
+                {props.categories.map((candidate) => (
+                  <option key={candidate.key} value={candidate.key}>
+                    {candidate.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </section>
+      <section className="sc-form-part" aria-label={form.parts.dates}>
+        <h2 className="sc-section-title">{form.parts.dates}</h2>
+        <div className="sc-field-row">
+          <label className="sc-field">
+            <span className="sc-field-label">{form.startsOn}</span>
+            <input
+              className="sc-input"
+              type="date"
+              value={startsOn}
+              max={dueOn === "" ? undefined : dueOn}
+              onChange={(event) => setStartsOn(event.target.value)}
+            />
+          </label>
+          <label className="sc-field">
+            <span className="sc-field-label">{form.dueOn}</span>
+            <input
+              className="sc-input"
+              type="date"
+              value={dueOn}
+              min={startsOn === "" ? undefined : startsOn}
+              onChange={(event) => setDueOn(event.target.value)}
+            />
+          </label>
+        </div>
+      </section>
       {props.error !== undefined && (
         <p className="sc-form-error" role="alert">
           {props.error}

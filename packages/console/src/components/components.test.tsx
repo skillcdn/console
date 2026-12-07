@@ -543,6 +543,14 @@ describe("decisions", () => {
     expect(form).toContain("Who decides");
     expect(form).toContain("(you)");
     expect(form).toContain("Add a person");
+    // The question and what it holds first; who answers it and the options under a title. Where
+    // nobody is named, a task's page's form, the options stand with the rest, untitled.
+    expect(form).toMatch(
+      /Files[\s\S]*<h2 class="sc-section-title">The answer<\/h2>[\s\S]*Who decides[\s\S]*Options/,
+    );
+    const untitled = renderToStaticMarkup(<DecisionForm onSubmit={() => undefined} />);
+    expect(untitled).not.toContain("sc-section-title");
+    expect(untitled.indexOf("Files")).toBeLessThan(untitled.indexOf("Options"));
     expect(renderToStaticMarkup(<DecisionForm onSubmit={() => undefined} />)).not.toContain(
       "Who decides",
     );
@@ -6062,6 +6070,13 @@ describe("projects", () => {
     expect(changing).toContain('value="web"');
     expect(changing).toMatch(/<input[^>]*maxLength="40"[^>]*disabled/);
     expect(changing).toContain("/gh/acme/skills");
+    // What a key may be is said under it while it may be typed, and not once it is kept.
+    expect(making).toContain(`<span class="sc-field-hint">${en.projects.form.keyHint}</span>`);
+    expect(changing).not.toContain(`<span class="sc-field-hint">${en.projects.form.keyHint}`);
+    // What the project is first, then who is in it with its skills, then its mark, each titled.
+    expect(making).toMatch(
+      /Description[\s\S]*<h2 class="sc-section-title">Members and skills<\/h2>[\s\S]*Skills address[\s\S]*<h2 class="sc-section-title">Appearance<\/h2>[\s\S]*sc-mark-row/,
+    );
     expect(keyOf("The Web App, v2!")).toBe("the-web-app-v2");
     expect(keyOf("---")).toBe("");
   });
@@ -6771,6 +6786,10 @@ describe("the roadmap", () => {
     expect(form).toContain('type="date"');
     expect(form).toContain("Set the goal");
     expect(form).toContain("Planned");
+    // The text first, then how the goal stands and its days, each under its title.
+    expect(form).toMatch(
+      /What reaching it means[\s\S]*<h2 class="sc-section-title">Status<\/h2>[\s\S]*State[\s\S]*<h2 class="sc-section-title">Dates<\/h2>[\s\S]*Start day/,
+    );
     const edit = renderToStaticMarkup(<GoalForm goal={goal()} onSubmit={() => undefined} />);
     expect(edit).toContain('value="2026-11-15"');
     expect(edit).toContain("Save");
@@ -8826,6 +8845,13 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(whole.lastIndexOf('<div class="sc-field-row">')).toBeLessThan(
       whole.indexOf('<fieldset class="sc-field sc-links">'),
     );
+    // Each line in a part of the form under its title, the text before them untitled; the links
+    // in the last part, with the goal and the task it belongs to.
+    const titles = (html: string): string[] =>
+      [...html.matchAll(/<h2 class="sc-section-title">([^<]+)</g)].map((title) => title[1] ?? "");
+    expect(titles(whole)).toEqual(["Status", "People", "Dates", "Related"]);
+    expect(whole.indexOf("Body")).toBeLessThan(whole.indexOf("sc-section-title"));
+    expect(whole.lastIndexOf("sc-section-title")).toBeLessThan(whole.indexOf("Part of"));
     // A line holds only what the project and the console offer, and one with nothing is left out.
     const bare = renderToStaticMarkup(<TaskForm people={[alice]} onSubmit={() => undefined} />);
     expect(lines(bare)).toEqual([["State", "Priority"], ["Workers"], ["Starts on", "Due on"]]);
@@ -8999,8 +9025,11 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     // Once, in the field, the last of the row of who, before the row of when; not with the buttons.
     expect(refused.split(refusal).length - 1).toBe(1);
     expect(refused).toMatch(
-      /Reviewer<\/span>[\s\S]*?<p id="[^"]+" class="sc-form-error" role="alert">A reviewer must be someone who can work in the project\.<\/p><\/div><\/div><div class="sc-field-row"><label class="sc-field"><span class="sc-field-label">Starts on/,
+      /Reviewer<\/span>[\s\S]*?<p id="[^"]+" class="sc-form-error" role="alert">A reviewer must be someone who can work in the project\.<\/p><\/div><\/div><\/section><section class="sc-form-part" aria-label="Dates"><h2 class="sc-section-title">Dates<\/h2><div class="sc-field-row"><label class="sc-field"><span class="sc-field-label">Starts on/,
     );
+    // In the hint's place: the field says one thing at a time.
+    expect(refused).not.toContain(en.task.form.reviewerHint);
+    expect(form({ reviewers: [alice] })).toContain(en.task.form.reviewerHint);
     // Tied to the field it is said of, which is marked as the one to put right.
     const said = /<p id="([^"]+)" class="sc-form-error"/.exec(refused)?.[1];
     expect(said).toBeDefined();

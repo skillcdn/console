@@ -566,6 +566,7 @@ export const ko: Messages = {
       color: "색",
       colorAuto: "키에서 정해진 색",
       make: "프로젝트 만들기",
+      parts: { access: "멤버와 스킬", look: "모양" },
     },
     members: {
       title: "멤버",
@@ -742,6 +743,8 @@ export const ko: Messages = {
       addWorker: "작업자 추가",
       reviewer: "검토자",
       chooseReviewer: "검토자 선택",
+      reviewerHint: "검토 중이 되면 승인하거나 수정을 요청합니다.",
+      parts: { status: "진행", people: "사람", dates: "일정", related: "관련" },
       partOf: "상위 작업",
       searchTasks: "번호나 제목으로 검색",
       searchGoals: "제목으로 검색",
@@ -819,6 +822,7 @@ export const ko: Messages = {
       deciderPlaceholder: "지정하지 않으면 본인",
       addDecider: "사람 추가",
       decidersHint: "누구든 답할 수 있고, 첫 답으로 끝납니다.",
+      answering: "답변",
       me: "(나)",
       options: "선택지",
       option: (n) => `선택지 ${n}`,
@@ -992,6 +996,7 @@ export const ko: Messages = {
       startsOn: "시작일",
       dueOn: "목표일",
       set: "목표 세우기",
+      parts: { status: "진행", dates: "일정" },
     },
   },
 

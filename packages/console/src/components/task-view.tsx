@@ -148,24 +148,29 @@ export function TaskView(props: TaskViewProps) {
 
   if (props.form === "edit") {
     return (
+      // The task's head as its page has it, and the form in a pane, as a new task's is written.
       <div className="sc-task sc-task-editing">
-        <h1 className="sc-task-title">
-          <span className="sc-card-number">#{task.number}</span> {task.title}
-        </h1>
-        <TaskForm
-          people={props.people}
-          reviewers={props.reviewers}
-          task={task}
-          parent={parent}
-          findTasks={props.findTasks}
-          categories={props.categories}
-          goal={goal}
-          findGoals={props.findGoals}
-          busy={props.busy}
-          error={props.error}
-          onSubmit={(input) => props.onChange(task, input)}
-          onCancel={props.onCancel}
-        />
+        <header className="sc-task-header">
+          <h1 className="sc-task-title">
+            <span className="sc-card-number">#{task.number}</span> {task.title}
+          </h1>
+        </header>
+        <div className="sc-panel sc-panel-form">
+          <TaskForm
+            people={props.people}
+            reviewers={props.reviewers}
+            task={task}
+            parent={parent}
+            findTasks={props.findTasks}
+            categories={props.categories}
+            goal={goal}
+            findGoals={props.findGoals}
+            busy={props.busy}
+            error={props.error}
+            onSubmit={(input) => props.onChange(task, input)}
+            onCancel={props.onCancel}
+          />
+        </div>
       </div>
     );
   }

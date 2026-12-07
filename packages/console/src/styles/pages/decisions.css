@@ -24,6 +24,19 @@
   justify-self: start;
 }
 
+/* An option is one line, as wide as the form, with the way to take it out at its end where
+   there is one. */
+.sc-options > .sc-link-row {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+}
+
+/* The way to add files stands at the start under its label, as wide as its words. */
+.sc-decision-form-files > .sc-file-choice {
+  justify-self: start;
+}
+
 /* Decisions: each a pane, the ones that wait marked in the point colour. */
 
 .sc-decisions {

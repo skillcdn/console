@@ -226,132 +226,143 @@ export function ProjectForm(props: ProjectFormProps) {
 
   return (
     <form className="sc-form" onSubmit={submit}>
-      <div className="sc-field-row">
-        <label className="sc-field">
-          <span className="sc-field-label">{form.name}</span>
-          <input
-            className="sc-input"
-            value={name}
-            maxLength={MAX_PROJECT_NAME_LENGTH}
-            required
-            onChange={(event) => {
-              setName(event.target.value);
-              if (!keyTouched) {
-                setKey(keyOf(event.target.value));
-              }
-            }}
-          />
-        </label>
-        <label className="sc-field">
-          <span className="sc-field-label">{form.key}</span>
-          <input
-            className="sc-input"
-            value={key}
-            maxLength={MAX_PROJECT_KEY_LENGTH}
-            pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
-            required
-            disabled={project !== undefined}
-            title={form.keyHint}
-            onChange={(event) => {
-              setKeyTouched(true);
-              setKey(event.target.value);
-            }}
-          />
-        </label>
-      </div>
-      <label className="sc-field">
-        <span className="sc-field-label">{form.description}</span>
-        <textarea
-          className="sc-input sc-textarea"
-          value={description}
-          maxLength={MAX_PROJECT_DESCRIPTION_LENGTH}
-          rows={2}
-          placeholder={form.descriptionPlaceholder}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </label>
-      <div className="sc-field-row">
-        <label className="sc-field">
-          <span className="sc-field-label">{form.whoIsMember}</span>
-          <select
-            className="sc-input"
-            value={visibility}
-            onChange={(event) => setVisibility(event.target.value as ProjectVisibility)}
-          >
-            {PROJECT_VISIBILITIES.map((candidate) => (
-              <option key={candidate} value={candidate}>
-                {words.vocabulary.visibility[candidate]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="sc-field">
-          <span className="sc-field-label">{form.skillsAddress}</span>
-          <span className="sc-input-group">
-            {props.skillsSource !== undefined && (
-              <span className="sc-input-prefix">{props.skillsSource}</span>
-            )}
+      {/* What the project is first; then, each under its title, who is in it and the skills it
+          reads, and how it is shown. */}
+      <div className="sc-form-part">
+        <div className="sc-field-row">
+          <label className="sc-field">
+            <span className="sc-field-label">{form.name}</span>
             <input
               className="sc-input"
-              value={skillsAddress}
-              maxLength={MAX_SKILLS_ADDRESS_LENGTH}
-              placeholder={form.skillsAddressPlaceholder}
-              onChange={(event) => setSkillsAddress(event.target.value)}
+              value={name}
+              maxLength={MAX_PROJECT_NAME_LENGTH}
+              required
+              onChange={(event) => {
+                setName(event.target.value);
+                if (!keyTouched) {
+                  setKey(keyOf(event.target.value));
+                }
+              }}
             />
-          </span>
-          <span className="sc-field-hint">
-            {form.skillsAddressHint(props.organizationAddress ?? null)}
-          </span>
-        </label>
-      </div>
-      <div className="sc-field-row sc-mark-row">
-        <ProjectMark project={preview} size="lg" iconSrc={chosenSrc} />
-        <div className="sc-field">
-          <span className="sc-field-label">{form.icon}</span>
-          <IconPicker value={glyph} label={form.icon} onChange={setGlyph} />
+          </label>
+          <label className="sc-field">
+            <span className="sc-field-label">{form.key}</span>
+            <input
+              className="sc-input"
+              value={key}
+              maxLength={MAX_PROJECT_KEY_LENGTH}
+              pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
+              required
+              disabled={project !== undefined}
+              title={form.keyHint}
+              onChange={(event) => {
+                setKeyTouched(true);
+                setKey(event.target.value);
+              }}
+            />
+            {project === undefined && <span className="sc-field-hint">{form.keyHint}</span>}
+          </label>
         </div>
         <label className="sc-field">
-          <span className="sc-field-label">{form.symbol}</span>
-          <input
-            className="sc-input"
-            value={symbol}
-            maxLength={MAX_PROJECT_SYMBOL_LENGTH}
-            pattern="\S*"
-            placeholder={projectSymbolOf({ name: preview.name, symbol: null })}
-            onChange={(event) => setSymbol(event.target.value)}
+          <span className="sc-field-label">{form.description}</span>
+          <textarea
+            className="sc-input sc-textarea"
+            value={description}
+            maxLength={MAX_PROJECT_DESCRIPTION_LENGTH}
+            rows={2}
+            placeholder={form.descriptionPlaceholder}
+            onChange={(event) => setDescription(event.target.value)}
           />
         </label>
-        <label className="sc-field">
-          <span className="sc-field-label">{form.color}</span>
-          <select
-            className="sc-input"
-            value={color}
-            onChange={(event) => setColor(event.target.value as ColorName | "")}
-          >
-            <option value="">{form.colorAuto}</option>
-            {COLOR_NAMES.map((candidate) => (
-              <option key={candidate} value={candidate}>
-                {words.vocabulary.categoryColor[candidate]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="sc-field">
-          <span className="sc-field-label">{form.image}</span>
-          <input
-            key={icon === null ? "none" : "some"}
-            className="sc-input sc-input-file"
-            type="file"
-            accept={PROJECT_ICON_TYPES.join(",")}
-            onChange={(event) => setIcon(event.target.files?.[0] ?? undefined)}
-          />
-        </label>
-        {(icon instanceof File || kept !== null) && (
-          <Button variant="ghost" size="sm" onClick={() => setIcon(null)}>
-            {form.imageRemove}
-          </Button>
-        )}
       </div>
+      <section className="sc-form-part" aria-label={form.parts.access}>
+        <h2 className="sc-section-title">{form.parts.access}</h2>
+        <div className="sc-field-row">
+          <label className="sc-field">
+            <span className="sc-field-label">{form.whoIsMember}</span>
+            <select
+              className="sc-input"
+              value={visibility}
+              onChange={(event) => setVisibility(event.target.value as ProjectVisibility)}
+            >
+              {PROJECT_VISIBILITIES.map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {words.vocabulary.visibility[candidate]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="sc-field">
+            <span className="sc-field-label">{form.skillsAddress}</span>
+            <span className="sc-input-group">
+              {props.skillsSource !== undefined && (
+                <span className="sc-input-prefix">{props.skillsSource}</span>
+              )}
+              <input
+                className="sc-input"
+                value={skillsAddress}
+                maxLength={MAX_SKILLS_ADDRESS_LENGTH}
+                placeholder={form.skillsAddressPlaceholder}
+                onChange={(event) => setSkillsAddress(event.target.value)}
+              />
+            </span>
+            <span className="sc-field-hint">
+              {form.skillsAddressHint(props.organizationAddress ?? null)}
+            </span>
+          </label>
+        </div>
+      </section>
+      <section className="sc-form-part" aria-label={form.parts.look}>
+        <h2 className="sc-section-title">{form.parts.look}</h2>
+        <div className="sc-field-row sc-mark-row">
+          <ProjectMark project={preview} size="lg" iconSrc={chosenSrc} />
+          <div className="sc-field">
+            <span className="sc-field-label">{form.icon}</span>
+            <IconPicker value={glyph} label={form.icon} onChange={setGlyph} />
+          </div>
+          <label className="sc-field">
+            <span className="sc-field-label">{form.symbol}</span>
+            <input
+              className="sc-input"
+              value={symbol}
+              maxLength={MAX_PROJECT_SYMBOL_LENGTH}
+              pattern="\S*"
+              placeholder={projectSymbolOf({ name: preview.name, symbol: null })}
+              onChange={(event) => setSymbol(event.target.value)}
+            />
+          </label>
+          <label className="sc-field">
+            <span className="sc-field-label">{form.color}</span>
+            <select
+              className="sc-input"
+              value={color}
+              onChange={(event) => setColor(event.target.value as ColorName | "")}
+            >
+              <option value="">{form.colorAuto}</option>
+              {COLOR_NAMES.map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {words.vocabulary.categoryColor[candidate]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="sc-field">
+            <span className="sc-field-label">{form.image}</span>
+            <input
+              key={icon === null ? "none" : "some"}
+              className="sc-input sc-input-file"
+              type="file"
+              accept={PROJECT_ICON_TYPES.join(",")}
+              onChange={(event) => setIcon(event.target.files?.[0] ?? undefined)}
+            />
+          </label>
+          {(icon instanceof File || kept !== null) && (
+            <Button variant="ghost" size="sm" onClick={() => setIcon(null)}>
+              {form.imageRemove}
+            </Button>
+          )}
+        </div>
+      </section>
       {props.error !== undefined && (
         <p className="sc-form-error" role="alert">
           {props.error}

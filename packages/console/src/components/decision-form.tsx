@@ -206,120 +206,134 @@ export function DecisionForm(props: DecisionFormProps) {
     );
   };
 
+  const optionsField = (
+    <fieldset className="sc-field sc-options">
+      <legend className="sc-field-label">{form.options}</legend>
+      {options.map((option, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: ordered drafts without ids
+        <div key={index} className="sc-link-row">
+          <input
+            className="sc-input"
+            value={option}
+            maxLength={MAX_OPTION_LABEL_LENGTH}
+            placeholder={form.option(index + 1)}
+            onChange={(event) =>
+              setOptions(options.map((entry, at) => (at === index ? event.target.value : entry)))
+            }
+          />
+          {options.length > MIN_OPTIONS && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setOptions(options.filter((_, at) => at !== index))}
+            >
+              {words.common.remove}
+            </Button>
+          )}
+        </div>
+      ))}
+      {options.length < MAX_OPTIONS && (
+        <Button variant="ghost" size="sm" onClick={() => setOptions([...options, ""])}>
+          {form.addOption}
+        </Button>
+      )}
+    </fieldset>
+  );
+
   return (
     <form className="sc-form" onSubmit={submit}>
-      <label className="sc-field">
-        <span className="sc-field-label">{form.question}</span>
-        <input
-          className="sc-input"
-          value={question}
-          maxLength={MAX_QUESTION_LENGTH}
-          required
-          onChange={(event) => setQuestion(event.target.value)}
-        />
-      </label>
-      <label className="sc-field">
-        <span className="sc-field-label">{form.context}</span>
-        <textarea
-          className="sc-input sc-textarea"
-          value={body}
-          maxLength={MAX_BODY_LENGTH}
-          rows={4}
-          placeholder={form.contextPlaceholder}
-          onChange={(event) => setBody(event.target.value)}
-          onPaste={paste}
-        />
-      </label>
-      <div className="sc-field">
-        <span className="sc-field-label">{form.files}</span>
-        {files.length > 0 && (
-          <ul className="sc-chosen-files" aria-label={form.files}>
-            {files.map((file) => (
-              <li key={file.name} className="sc-chosen-file">
-                <span>{file.name}</span> <span className="sc-muted">{formatBytes(file.size)}</span>{" "}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={form.removeFile(file.name)}
-                  onClick={() => setFiles((current) => current.filter((held) => held !== file))}
-                >
-                  ×
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <label className="sc-button sc-button-ghost sc-button-sm sc-file-choice">
-          {form.chooseFiles}
+      {/* What is asked first, and what it is about; then, under its title, who answers it and
+          what they choose from. Where nobody is named here, as on a task's page, whose section
+          has a title of its own, the options stand with the rest. */}
+      <div className="sc-form-part">
+        <label className="sc-field">
+          <span className="sc-field-label">{form.question}</span>
           <input
-            className="sc-file-input"
-            type="file"
-            multiple
-            disabled={props.busy === true || files.length >= MAX_FILES_PER_DECISION}
-            onChange={(event) => {
-              add([...(event.target.files ?? [])]);
-              event.target.value = "";
-            }}
+            className="sc-input"
+            value={question}
+            maxLength={MAX_QUESTION_LENGTH}
+            required
+            onChange={(event) => setQuestion(event.target.value)}
           />
         </label>
-        <p className="sc-field-hint">{form.filesHint}</p>
-      </div>
-      {props.taskId === undefined && props.findTasks !== undefined && (
-        <div className="sc-field">
-          <span className="sc-field-label">{form.about}</span>
-          <Picker
-            value={about}
-            search={props.findTasks}
-            keyOf={(task) => task.id}
-            render={taskLabel}
-            label={form.about}
-            placeholder={form.noTask}
-            disabled={props.busy}
-            onChange={setAbout}
+        <label className="sc-field">
+          <span className="sc-field-label">{form.context}</span>
+          <textarea
+            className="sc-input sc-textarea"
+            value={body}
+            maxLength={MAX_BODY_LENGTH}
+            rows={4}
+            placeholder={form.contextPlaceholder}
+            onChange={(event) => setBody(event.target.value)}
+            onPaste={paste}
           />
-        </div>
-      )}
-      {props.deciders !== undefined && (
-        <DecidersField
-          value={deciders}
-          onChange={setDeciders}
-          people={props.deciders}
-          me={props.me}
-          placeholder={form.deciderPlaceholder}
-          busy={props.busy}
-        />
-      )}
-      <fieldset className="sc-field sc-options">
-        <legend className="sc-field-label">{form.options}</legend>
-        {options.map((option, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: ordered drafts without ids
-          <div key={index} className="sc-link-row">
+        </label>
+        <div className="sc-field sc-decision-form-files">
+          <span className="sc-field-label">{form.files}</span>
+          {files.length > 0 && (
+            <ul className="sc-chosen-files" aria-label={form.files}>
+              {files.map((file) => (
+                <li key={file.name} className="sc-chosen-file">
+                  <span>{file.name}</span>{" "}
+                  <span className="sc-muted">{formatBytes(file.size)}</span>{" "}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={form.removeFile(file.name)}
+                    onClick={() => setFiles((current) => current.filter((held) => held !== file))}
+                  >
+                    ×
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <label className="sc-button sc-button-ghost sc-button-sm sc-file-choice">
+            {form.chooseFiles}
             <input
-              className="sc-input"
-              value={option}
-              maxLength={MAX_OPTION_LABEL_LENGTH}
-              placeholder={form.option(index + 1)}
-              onChange={(event) =>
-                setOptions(options.map((entry, at) => (at === index ? event.target.value : entry)))
-              }
+              className="sc-file-input"
+              type="file"
+              multiple
+              disabled={props.busy === true || files.length >= MAX_FILES_PER_DECISION}
+              onChange={(event) => {
+                add([...(event.target.files ?? [])]);
+                event.target.value = "";
+              }}
             />
-            {options.length > MIN_OPTIONS && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setOptions(options.filter((_, at) => at !== index))}
-              >
-                {words.common.remove}
-              </Button>
-            )}
+          </label>
+          <p className="sc-field-hint">{form.filesHint}</p>
+        </div>
+        {props.taskId === undefined && props.findTasks !== undefined && (
+          <div className="sc-field">
+            <span className="sc-field-label">{form.about}</span>
+            <Picker
+              value={about}
+              search={props.findTasks}
+              keyOf={(task) => task.id}
+              render={taskLabel}
+              label={form.about}
+              placeholder={form.noTask}
+              disabled={props.busy}
+              onChange={setAbout}
+            />
           </div>
-        ))}
-        {options.length < MAX_OPTIONS && (
-          <Button variant="ghost" size="sm" onClick={() => setOptions([...options, ""])}>
-            {form.addOption}
-          </Button>
         )}
-      </fieldset>
+        {props.deciders === undefined && optionsField}
+      </div>
+      {props.deciders !== undefined && (
+        <section className="sc-form-part" aria-label={form.answering}>
+          <h2 className="sc-section-title">{form.answering}</h2>
+          <DecidersField
+            value={deciders}
+            onChange={setDeciders}
+            people={props.deciders}
+            me={props.me}
+            placeholder={form.deciderPlaceholder}
+            busy={props.busy}
+          />
+          {optionsField}
+        </section>
+      )}
       {props.error !== undefined && (
         <p className="sc-form-error" role="alert">
           {props.error}

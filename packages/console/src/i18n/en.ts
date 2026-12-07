@@ -630,6 +630,8 @@ export const en = {
       color: "Colour",
       colorAuto: "Chosen from the key",
       make: "Make the project",
+      /** The titles of the form's parts, under what the project is. */
+      parts: { access: "Members and skills", look: "Appearance" },
     },
     members: {
       title: "Members",
@@ -816,6 +818,9 @@ export const en = {
       addWorker: "Add a worker",
       reviewer: "Reviewer",
       chooseReviewer: "Choose a reviewer",
+      reviewerHint: "Approves the work or requests changes once it is up for review.",
+      /** The titles of the form's parts, under the task's text. */
+      parts: { status: "Status", people: "People", dates: "Dates", related: "Related" },
       partOf: "Part of",
       searchTasks: "Search by number or title",
       searchGoals: "Search by title",
@@ -894,6 +899,8 @@ export const en = {
       deciderPlaceholder: "You, unless you name someone",
       addDecider: "Add a person",
       decidersHint: "Any of them may answer; the first answer ends it.",
+      /** The title of the form's part under the question: who answers, and the options. */
+      answering: "The answer",
       me: "(you)",
       options: "Options",
       option: (n: number) => `Option ${n}`,
@@ -1071,6 +1078,8 @@ export const en = {
       startsOn: "Start day",
       dueOn: "Target day",
       set: "Set the goal",
+      /** The titles of the form's parts, under the goal's text. */
+      parts: { status: "Status", dates: "Dates" },
     },
   },
 

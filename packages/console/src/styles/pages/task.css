@@ -23,8 +23,9 @@
   gap: var(--sc-space-5);
 }
 
-.sc-task-editing {
-  max-width: var(--sc-width-prose);
+/* A task's form: the task's head, and the form's pane under it, as far from it as a task's parts. */
+.sc-task-editing > .sc-panel {
+  margin: 0;
 }
 
 .sc-subtasks {
