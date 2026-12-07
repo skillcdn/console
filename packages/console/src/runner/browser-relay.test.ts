@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   createScrubber,
+  MAX_PICTURED_LENGTH,
   MIN_HIDDEN_LENGTH,
   RELAY_DONE,
   RELAY_WORDS,
@@ -74,6 +75,8 @@ interface Page {
   readonly forge?: (answered: string) => string;
   /** The elements a selector finds in its own document. */
   readonly found?: Readonly<Record<string, string>>;
+  /** Words it shows beside its elements' own. */
+  readonly text?: string;
 }
 interface Element {
   readonly page: Page;
@@ -156,7 +159,13 @@ function stage(
   const top: Page = options.top ?? { host: "accounts.example.com" };
   const pages = options.pages ?? [{ id: 1, page: top, selected: true }];
   /** The tools that act on a page, which a program that names pages must be given one for. */
-  const onAPage = new Set(["fill", "evaluate_script", "take_snapshot", "everything"]);
+  const onAPage = new Set([
+    "fill",
+    "evaluate_script",
+    "take_snapshot",
+    "take_screenshot",
+    "everything",
+  ]);
   const read: string[] = [];
   const sent: string[] = [];
   const elements = new Map<string, Element>();
@@ -183,6 +192,52 @@ function stage(
       ? undefined
       : element;
   };
+  /**
+   * A page's document as a script reads it, made when a script reads it: its fields, a
+   * password's among them, the words it shows, and a frame for each other host an element of
+   * its tab is at, whose document a page of another host does not read.
+   */
+  const documentOf = (page: Page, host: string, tab: number | undefined): Json => {
+    const inTab = (): Element[] =>
+      [...elements.values()].filter((element) => tab === undefined || (element.tab ?? 1) === tab);
+    const own = (): Element[] => inTab().filter((element) => element.page.host === host);
+    const box = (): Json => ({ width: 320, height: 40 });
+    return {
+      get body() {
+        return {
+          innerText: [page.text ?? "", ...own().map((element) => element.words ?? "")]
+            .filter((words) => words.length > 0)
+            .join("\n"),
+        };
+      },
+      querySelectorAll: () => [
+        ...own()
+          .filter((element) => element.value !== undefined)
+          .map((element) => ({
+            tagName: "INPUT",
+            type: element.password ? "password" : "text",
+            value: element.value,
+            checkVisibility: () => true,
+            getBoundingClientRect: box,
+          })),
+        ...[
+          ...new Set(
+            inTab()
+              .map((element) => element.page.host)
+              .filter((other) => other !== host),
+          ),
+        ].map((other) => ({
+          tagName: "IFRAME",
+          src: `https://${other}/`,
+          contentDocument: null,
+          checkVisibility: () => true,
+          getBoundingClientRect: box,
+        })),
+      ],
+      querySelector: (selector: string) =>
+        page.found?.[selector] === undefined ? null : { textContent: page.found[selector] },
+    };
+  };
   const run = (source: string, uid: string | undefined, tab: number | undefined): Json => {
     const element = uid === undefined ? undefined : elementOf(uid, tab);
     if (uid !== undefined && element === undefined) {
@@ -197,17 +252,17 @@ function stage(
           : { value: element.value, textContent: "" };
     // The script is the relay's own; it is run as a browser runs it, in a world that holds
     // the page's address, its document and nothing of this process.
+    const host = page.host;
     const made: unknown = runInNewContext(`(${source})`, {
       location: {
-        host: page.host,
+        host,
+        href: `${page.protocol ?? "https:"}//${host}/`,
         protocol: page.protocol ?? "https:",
         ...(page.above === null ? {} : { ancestorOrigins: page.above ?? [] }),
       },
-      document: {
-        querySelector: (selector: string) =>
-          page.found?.[selector] === undefined ? null : { textContent: page.found[selector] },
-      },
+      document: documentOf(page, host, element?.tab ?? tab),
       TextEncoder,
+      URL,
       Array,
     });
     if (typeof made !== "function") {
@@ -1410,12 +1465,168 @@ describe("the relay before an agent's browser", () => {
     expect((await made.call("take_snapshot", {})).text).toBe(
       'uid=1_4 textbox value="[secret site.password]"',
     );
-    // A picture written to a file is the picture an answer carries, and a file uploaded is read.
+    // A picture written to a file is the picture an answer carries, of a page that shows no
+    // value (ADR-0235): the form was sent, and the field is empty. A file uploaded is read.
+    const field = made.elements.get("1_4");
+    if (field !== undefined) {
+      field.value = "";
+    }
     expect((await made.call("take_screenshot", { filePath: "shot.png" })).isError).toBe(false);
     expect((await made.call("upload_file", { uid: "1_4", filePath: "a.png" })).isError).toBe(false);
     expect(made.sent.slice(before).filter((line) => line.includes("FilePath"))).toEqual([]);
     await made.end();
     expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("takes no picture of a page that shows a value that went through it, and says what to do then (ADR-0235)", async () => {
+    const key = `${"GEZDGNBVGY3TQOJQ"}${"GEZDGNBVGY3TQOJQ"}`;
+    const made = stage({
+      tools: ["fill", "evaluate_script", "take_snapshot", "take_screenshot"],
+    });
+    const page: Page = { host: "accounts.example.com" };
+    const code: Element = { page, value: "" };
+    const token: Element = { page, words: PLAIN };
+    made.elements.set("1_4", { page, value: "", password: true });
+    made.elements.set("1_5", code);
+    made.store.set("site.password", { value: VALUE, host: null });
+    made.store.set("site.code", { value: key, host: null });
+    const pictures = (): number =>
+      made.sent.filter((line) => line.includes('"name":"take_screenshot"')).length;
+    const asked = (): number =>
+      made.sent.filter((line) => line.includes('"name":"evaluate_script"')).length;
+    // Before any value, a picture is the program's alone: the page is asked nothing.
+    expect((await made.call("take_screenshot", {})).isError).toBe(false);
+    expect(asked()).toBe(0);
+    // A password's field shows no text: the page is pictured, once it was asked what it shows.
+    await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    const typing = asked();
+    expect((await made.call("take_screenshot", {})).isError).toBe(false);
+    expect(asked()).toBe(typing + 1);
+    expect(pictures()).toBe(2);
+    // A code typed into a field that shows its text is pictured by no call while it shows.
+    await made.call("fill_secret", { uid: "1_5", name: "site.code", code: true });
+    for (const args of [{}, { fullPage: true }, { uid: "1_4" }, { filePath: "shot.png" }]) {
+      expect(await made.call("take_screenshot", args)).toMatchObject({
+        isError: true,
+        text: RELAY_WORDS.pictured(["site.code"]),
+      });
+    }
+    expect(pictures()).toBe(2);
+    // The form was sent, and the field shows nothing: the page is pictured again.
+    code.value = "";
+    expect((await made.call("take_screenshot", {})).isError).toBe(false);
+    expect(pictures()).toBe(3);
+    // A token kept from the words of a page, and the page still shows it.
+    made.elements.set("1_9", token);
+    await made.call("keep_secret", { uid: "1_9", name: "git.token" });
+    expect((await made.call("take_screenshot", {})).text).toBe(RELAY_WORDS.pictured(["git.token"]));
+    token.words = "Copied.";
+    expect((await made.call("take_screenshot", {})).isError).toBe(false);
+    // A call that waits for no answer takes no picture once a value went through.
+    made.raw(
+      JSON.stringify({ jsonrpc: "2.0", method: "tools/call", params: { name: "take_screenshot" } }),
+    );
+    expect(RELAY_WORDS.pictured(["a.b", "c.d"])).toContain("the secrets a.b, c.d");
+    expect(RELAY_WORDS.pictured(["a.b"])).toContain("take_snapshot");
+    await made.end();
+    expect(pictures()).toBe(4);
+    expect(leaked(made, VALUE)).toEqual([]);
+    expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("takes no picture where whether the page shows a value cannot be read: no answer, more than is read, another site's frame where one went (ADR-0235)", async () => {
+    const tools = ["fill", "evaluate_script", "take_snapshot", "take_screenshot"];
+    // A page that does not answer what it shows, within the time a call has.
+    // Typing asks the page twice; what it shows is the third question.
+    const late = stage({ tools, callMs: 20, late: { after: 2, ms: 60 } });
+    late.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "", password: true });
+    late.store.set("site.password", { value: PLAIN, host: null });
+    await late.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(await late.call("take_screenshot", {})).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.notPictured,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await late.end();
+    expect(late.sent.some((line) => line.includes('"name":"take_screenshot"'))).toBe(false);
+
+    // A page that shows more than is read.
+    const long = stage({
+      tools,
+      top: { host: "accounts.example.com", text: "x".repeat(MAX_PICTURED_LENGTH + 1) },
+    });
+    long.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "", password: true });
+    long.store.set("site.password", { value: PLAIN, host: null });
+    await long.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect((await long.call("take_screenshot", {})).text).toBe(RELAY_WORDS.tooMuchToPicture);
+    await long.end();
+
+    // A frame of another site is read by no script of the page: one of a host where no value
+    // went is pictured, one where a value went is not, while it is there.
+    const top: Page = { host: "example.com" };
+    const framed = stage({ tools, top });
+    framed.elements.set("1_2", { page: top, value: "", password: true });
+    framed.elements.set("1_3", {
+      page: { host: "ads.example.net", above: ["https://example.com"] },
+      words: "an ad",
+    });
+    const login: Element = {
+      page: { host: "login.example.com", above: ["https://example.com"] },
+      value: "",
+      password: true,
+    };
+    framed.store.set("site.password", { value: PLAIN, host: null });
+    framed.store.set("login.password", { value: VALUE, host: null });
+    await framed.call("fill_secret", { uid: "1_2", name: "site.password" });
+    expect((await framed.call("take_screenshot", {})).isError).toBe(false);
+    framed.elements.set("1_8", login);
+    expect((await framed.call("fill_secret", { uid: "1_8", name: "login.password" })).isError).toBe(
+      false,
+    );
+    expect((await framed.call("take_screenshot", {})).text).toBe(
+      RELAY_WORDS.framedPicture("login.example.com"),
+    );
+    framed.elements.delete("1_8");
+    expect((await framed.call("take_screenshot", {})).isError).toBe(false);
+    await framed.end();
+    expect(leaked(framed, PLAIN)).toEqual([]);
+    expect(leaked(framed, VALUE)).toEqual([]);
+  });
+
+  it("asks the page a picture is of, by the id the agent gave, and leaves a picture of no page to a program that needs one (ADR-0235)", async () => {
+    const one: Page = { host: "accounts.example.com" };
+    const two: Page = { host: "git.example" };
+    const made = stage({
+      paged: true,
+      top: one,
+      tools: ["list_pages", "fill", "evaluate_script", "take_snapshot", "take_screenshot"],
+      pages: [
+        { id: 1, page: one, selected: true },
+        { id: 2, page: two },
+      ],
+    });
+    made.elements.set("2_7", { page: two, tab: 2, value: "" });
+    made.store.set("git.password", { value: VALUE, host: null });
+    await made.call("fill_secret", { uid: "2_7", name: "git.password", pageId: 2 });
+    // The page that shows the value is not pictured; the other one is.
+    expect((await made.call("take_screenshot", { pageId: 2 })).text).toBe(
+      RELAY_WORDS.pictured(["git.password"]),
+    );
+    expect((await made.call("take_screenshot", { pageId: 1 })).isError).toBe(false);
+    const checks = made.sent.filter((line) => line.includes('"name":"evaluate_script"'));
+    expect(checks.slice(-2).map((line) => JSON.parse(line).params.arguments.pageId)).toEqual([
+      2, 1,
+    ]);
+    // Without a page, the program refuses the picture in its own words, and the page is asked nothing.
+    const before = made.sent.filter((line) => line.includes('"name":"evaluate_script"')).length;
+    const none = await made.call("take_screenshot", {});
+    expect(none.isError).toBe(true);
+    expect(none.text).toContain("pageId");
+    expect(made.sent.filter((line) => line.includes('"name":"evaluate_script"')).length).toBe(
+      before,
+    );
+    await made.end();
+    expect(leaked(made, VALUE)).toEqual([]);
   });
 
   it("passes on what the product sends that is no message as it came, and reads what it reads within bounds", async () => {

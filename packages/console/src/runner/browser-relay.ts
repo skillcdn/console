@@ -161,6 +161,11 @@ const isPageId = (value: unknown): value is number =>
 export const MIN_HIDDEN_LENGTH = 6;
 /** Whether a value is taken out of what the program answers. */
 const hides = (value: string): boolean => value.length >= MIN_HIDDEN_LENGTH;
+/**
+ * How much of what a page shows is read for a value before a picture of it, in characters: a
+ * page that shows more is not pictured once a value went through (ADR-0235).
+ */
+export const MAX_PICTURED_LENGTH = 1024 * 1024;
 /** What a tool's answer adds for a value that is not taken out of what the program answers. */
 const SHOWN_SHORT = " A value this short is not taken out of what the browser answers.";
 /** A code with less than this left is not typed: the next one is waited for, since a turn takes a while. */
@@ -223,10 +228,12 @@ export function createScrubber(): {
   add(value: string, name: string): void;
   holds(): boolean;
   text(text: string): string;
+  /** The names of the values a text holds, in any of the ways one is written. */
+  found(text: string): string[];
   /** A message with every text of it scrubbed; a picture's or a file's own bytes are left as they are. */
   message(value: unknown): unknown;
 } {
-  let marks: { readonly find: string; readonly put: string }[] = [];
+  let marks: { readonly find: string; readonly put: string; readonly name: string }[] = [];
   const text = (given: string): string => {
     let out = given;
     for (const mark of marks) {
@@ -266,13 +273,16 @@ export function createScrubber(): {
       const known = new Set(marks.map((mark) => mark.find));
       for (const find of writingsOf(value)) {
         if (!known.has(find)) {
-          marks.push({ find, put: markOf(name) });
+          marks.push({ find, put: markOf(name), name });
         }
       }
       marks = marks.sort((a, b) => b.find.length - a.find.length);
     },
     holds: () => marks.length > 0,
     text,
+    found: (given) => [
+      ...new Set(marks.filter((mark) => given.includes(mark.find)).map((mark) => mark.name)),
+    ],
     message: (value) => deep(value, 0),
   };
 }
@@ -321,6 +331,14 @@ export const RELAY_WORDS = {
   tooLong: `The element shows more than a secret holds, ${MAX_AGENT_SECRET_BYTES} bytes: nothing was kept. Name the element that holds the value alone.`,
   noFile:
     "A secret went through this browser in this session, and what its program writes to a file is not searched for it: no tool of it is handed a file's path from now until the session ends, a picture's and a file to upload aside. Call the tool again without the path, and its answer comes to you with the secret taken out. Nothing was done.",
+  /** A picture of a page that shows a value as it is (ADR-0235). */
+  pictured: (names: readonly string[]): string =>
+    `The page shows ${names.length === 1 ? `the secret ${names[0]}` : `the secrets ${names.join(", ")}`} as it is, and a picture of it would too: no picture was taken. Send the form or clear the field, or leave the page, and take it then; take_snapshot shows the page now, with the secret taken out.`,
+  framedPicture: (host: string): string =>
+    `The page holds a frame of ${host}, where a secret went through this browser, and what a frame of another site shows is read by no script of the page: no picture was taken while the frame is there. take_snapshot shows the page now, with the secret taken out.`,
+  tooMuchToPicture: `The page shows more than ${MAX_PICTURED_LENGTH} characters, more than is read for a secret before a picture: no picture was taken. take_snapshot shows the page, with every secret that went through this browser taken out.`,
+  notPictured:
+    "Whether the page shows a secret that went through this browser could not be read: no picture was taken. take_snapshot shows the page, with every such secret taken out; try the picture again once the page is still.",
   unanswered: `The browser did not answer within ${DEFAULT_CALL_MS / 60_000} minutes: nothing more was done. A dialog may wait for an answer (handle_dialog), or the page is busy: try again once it is not.`,
   ended: "The browser's program ended before it answered: nothing more was done.",
 } as const;
@@ -510,6 +528,32 @@ const MAX_SELECTOR_LENGTH = 500;
 const SHOWN = `("value" in el && typeof el.value === "string" ? el.value : (el.textContent || "")).trim()`;
 
 /**
+ * A script that reads what a page shows as text, for a value to be looked for in the relay's
+ * own process, where what it read stays: the page's words, the text of every field but a
+ * password's, and that of the open shadow roots and of the frames of its own site within it,
+ * each as it shows; and the hosts of the frames of another site it shows, which no script of
+ * the page reads into. It comes back as the numbers of its bytes between two words made for
+ * this one reading, or as one word more where the page shows more than is read (ADR-0235).
+ */
+const shownOnThePage = (edge: string): string =>
+  [
+    `() => { "use strict"; const most = ${MAX_PICTURED_LENGTH}; const shown = []; const unread = []; let size = 0;`,
+    `const add = (text) => { if (typeof text === "string" && text.length > 0) { size += text.length; if (size <= most) { shown.push(text); } } };`,
+    `const visible = (el) => typeof el.checkVisibility !== "function" || el.checkVisibility({ visibilityProperty: true });`,
+    `const walk = (root) => { for (const el of Array.from(root.querySelectorAll("*"))) { if (size > most) { return; }`,
+    `if (el.shadowRoot) { for (const inner of Array.from(el.shadowRoot.children)) { add(inner.innerText); } walk(el.shadowRoot); }`,
+    `const tag = String(el.tagName).toUpperCase();`,
+    `if ((tag === "INPUT" && !["password", "hidden"].includes(String(el.type).toLowerCase())) || tag === "TEXTAREA") { if (visible(el)) { add(el.value); } }`,
+    `if (tag === "IFRAME" || tag === "FRAME") { let inner = null; try { inner = el.contentDocument; } catch { inner = null; }`,
+    `if (inner) { if (inner.body) { add(inner.body.innerText); } walk(inner); }`,
+    `else if (visible(el)) { const box = el.getBoundingClientRect(); if (box.width > 0 && box.height > 0) { try { unread.push(new URL(el.src, location.href).host); } catch { unread.push(""); } } } } } };`,
+    `if (document.body) { add(document.body.innerText); } walk(document);`,
+    `if (size > most) { return ${JSON.stringify(`${edge}:long:${edge}`)}; }`,
+    `const said = JSON.stringify({ shown: shown.join("\\n"), unread });`,
+    `return ${JSON.stringify(`${edge}:`)} + Array.from(new TextEncoder().encode(said), (byte) => byte.toString(16).padStart(2, "0")).join("") + ${JSON.stringify(`:${edge}`)}; }`,
+  ].join(" ");
+
+/**
  * Runs the relay until the product closes its side or the program ends, and answers how it
  * ended: 0, or what the program ended with where it ended first.
  */
@@ -524,6 +568,8 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   const listing = new Set<string>();
   /** What the program offers, once it said: its tools, and how its script tool takes an element. */
   let offered: Offered | undefined;
+  /** The hosts a value was typed at or kept from in this session, a frame's among them. */
+  const valueHosts = new Set<string>();
 
   const offeredOf = (result: unknown): Offered => {
     const tools = isObject(result) && Array.isArray(result.tools) ? result.tools : [];
@@ -789,6 +835,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         );
       }
     }
+    valueHosts.add(here);
     const taken = await tool("fill", { ...onPage("fill", page), uid, value: typed });
     if (taken.failed) {
       throw new RelayRefusal(RELAY_WORDS.notTyped(saidOf(taken)));
@@ -874,6 +921,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     if (hides(value)) {
       scrub.add(value, name);
     }
+    valueHosts.add(here);
     // A secret kept with no host yet is said to be this one's before its value is put; a new
     // one, once it is there.
     if (kept !== undefined && kept.host === null) {
@@ -918,6 +966,50 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           ? scrub.text(error.message)
           : "The tool failed before it was done: nothing more was done.";
       return { content: [{ type: "text", text: words }], isError: true };
+    }
+  };
+
+  /**
+   * Why a picture of a page is not taken once a value went through, since a picture's bytes are
+   * searched by nothing: the page shows one, as a script of the relay's own reads what it shows
+   * and the relay looks for it in what came back, which goes nowhere; a frame of another site
+   * where one went, which no script of the page reads into; or whether it shows one cannot be
+   * told. The page asked is the one the agent named, as it named it (ADR-0235).
+   */
+  const unpictured = async (given: Json): Promise<string | undefined> => {
+    const page = isPageId(given.pageId) ? given.pageId : undefined;
+    try {
+      const { paged } = await offers();
+      // A program that is to be told the page refuses a picture of none itself, and takes none.
+      if (page === undefined && paged.get("take_screenshot") === true) {
+        return undefined;
+      }
+      const edge = options.nonce();
+      const answered = await script(shownOnThePage(edge), undefined, page);
+      if (answered.failed) {
+        return RELAY_WORDS.notPictured;
+      }
+      if (answered.text.includes(`${edge}:long:${edge}`)) {
+        return RELAY_WORDS.tooMuchToPicture;
+      }
+      const hex = new RegExp(`${edge}:([0-9a-f]*):${edge}`).exec(answered.text)?.[1];
+      if (hex === undefined || hex.length % 2 !== 0) {
+        return RELAY_WORDS.notPictured;
+      }
+      const read: unknown = JSON.parse(Buffer.from(hex, "hex").toString("utf8"));
+      if (!isObject(read) || typeof read.shown !== "string" || !Array.isArray(read.unread)) {
+        return RELAY_WORDS.notPictured;
+      }
+      const names = scrub.found(read.shown);
+      if (names.length > 0) {
+        return RELAY_WORDS.pictured(names);
+      }
+      const framed = read.unread.find(
+        (host): host is string => typeof host === "string" && valueHosts.has(host),
+      );
+      return framed === undefined ? undefined : RELAY_WORDS.framedPicture(framed);
+    } catch {
+      return RELAY_WORDS.notPictured;
     }
   };
 
@@ -1017,6 +1109,23 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
               });
             }
             continue;
+          }
+          // A picture's bytes are searched by nothing on their way to the agent: once a value
+          // went through, a page is pictured only where it shows none, and a call that waits
+          // for no answer takes no picture.
+          if (line.method === "tools/call" && params.name === "take_screenshot" && scrub.holds()) {
+            if (!asked) {
+              continue;
+            }
+            const refused = await unpictured(isObject(params.arguments) ? params.arguments : {});
+            if (refused !== undefined) {
+              say({
+                jsonrpc: "2.0",
+                id: line.id,
+                result: { content: [{ type: "text", text: refused }], isError: true },
+              });
+              continue;
+            }
           }
           // What the program writes to a file is searched by nothing on its way to the agent,
           // who reads the file next: once a value went through, no file is written.
