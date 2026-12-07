@@ -2,7 +2,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   createScrubber,
-  MIN_RELAYED_LENGTH,
+  MIN_HIDDEN_LENGTH,
   RELAY_DONE,
   RELAY_WORDS,
   RelayRefusal,
@@ -724,6 +724,82 @@ describe("the relay before an agent's browser", () => {
     expect(leaked(made, PLAIN)).toEqual([]);
   });
 
+  it("types and keeps a value too short to be taken out of an answer, held to its host, and says that it is not taken out (ADR-0229)", async () => {
+    const pin = ["4", "7", "1", "9"].join("");
+    expect(pin.length).toBeLessThan(MIN_HIDDEN_LENGTH);
+    const made = stage();
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.pin", { value: pin, host: null });
+    // Typed in one call, and its first use says its host, as any value's does.
+    const typed = await made.call("fill_secret", { uid: "1_4", name: "site.pin" });
+    expect(typed).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.typed("site.pin", "accounts.example.com", true, false, true),
+    });
+    expect(typed.text).toContain(
+      "is typed at no other host. A value this short is not taken out of what the browser answers.",
+    );
+    expect(made.elements.get("1_4")?.value).toBe(pin);
+    expect(made.store.get("site.pin")?.host).toBe("accounts.example.com");
+    // A page's own words could be it: what the browser answers afterwards shows it as it is.
+    expect((await made.call("take_snapshot", {})).text).toBe(`uid=1_4 textbox value="${pin}"`);
+    // Held to its host, and to every page the relay types into no value at.
+    made.elements.set("2_1", { page: { host: "evil.example" }, value: "" });
+    made.elements.set("2_2", {
+      page: { host: "accounts.example.com", above: ["https://shop.example"] },
+      value: "",
+    });
+    made.elements.set("2_3", {
+      page: { host: "accounts.example.com", protocol: "http:" },
+      value: "",
+    });
+    for (const [uid, words] of [
+      ["2_1", RELAY_WORDS.elsewhere("site.pin", "accounts.example.com", "evil.example")],
+      ["2_2", RELAY_WORDS.framed("accounts.example.com", "https://shop.example")],
+      ["2_3", RELAY_WORDS.plain("accounts.example.com")],
+    ] as const) {
+      expect(await made.call("fill_secret", { uid, name: "site.pin" }), uid).toMatchObject({
+        isError: true,
+        text: words,
+      });
+      expect(made.elements.get(uid)?.value).toBe("");
+    }
+    // A longer value beside it is taken out as before, and its answer says nothing of it.
+    made.elements.set("1_5", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: "accounts.example.com" });
+    const long = await made.call("fill_secret", { uid: "1_5", name: "site.password" });
+    expect(long.text).toBe(RELAY_DONE.typed("site.password", "accounts.example.com", false, false));
+    expect(long.text).not.toContain("not taken out");
+    // Kept from the page it shows in, held to that page's host, and said so.
+    made.elements.set("4_2", { page: { host: "git.example" }, words: ` ${pin} ` });
+    expect(await made.call("keep_secret", { uid: "4_2", name: "git.pin" })).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.kept("git.pin", pin.length, "git.example", false, true),
+    });
+    expect(made.store.get("git.pin")).toEqual({ value: pin, host: "git.example" });
+    const other = ["5", "5", "0", "1"].join("");
+    made.elements.set("4_3", { page: { host: "evil.example" }, words: other });
+    expect(await made.call("keep_secret", { uid: "4_3", name: "git.pin" })).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.keptElsewhere("git.pin", "git.example", "evil.example"),
+    });
+    expect(made.store.get("git.pin")?.value).toBe(pin);
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+
+    // Against a console that keeps no host, a new one is kept, and said so with the rest.
+    const older = stage({ olderConsole: true });
+    older.elements.set("4_2", { page: { host: "git.example" }, words: pin });
+    expect(await older.call("keep_secret", { uid: "4_2", name: "git.pin" })).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.keptNoHost("git.pin", pin.length, "git.example", true),
+    });
+    expect(RELAY_DONE.keptNoHost("git.pin", pin.length, "git.example", true)).toContain(
+      "from git.example. A value this short is not taken out of what the browser answers. This console keeps no host",
+    );
+    await older.end();
+  });
+
   it("types into no page that came by plain http off this machine, has a page there nothing to answer with, and keeps from one", async () => {
     const made = stage();
     made.store.set("site.password", { value: PLAIN, host: "accounts.example.com" });
@@ -850,7 +926,6 @@ describe("the relay before an agent's browser", () => {
         "#new-token": `  ${VALUE}  `,
         "#empty": "   ",
         "#long": "x".repeat(9000),
-        "#short": "abc",
       },
     };
     const made = stage({ top: page });
@@ -868,12 +943,10 @@ describe("the relay before an agent's browser", () => {
     expect((await made.call("take_snapshot", {})).text).toBe(
       'uid=4_2 StaticText "[secret git.token]"',
     );
-    // What is not there, shows nothing, shows less than can be taken out of an answer or more
-    // than a secret holds is kept as nothing.
+    // What is not there, shows nothing or shows more than a secret holds is kept as nothing.
     for (const [selector, words] of [
       ["#missing", RELAY_WORDS.noElement(true)],
       ["#empty", RELAY_WORDS.empty],
-      ["#short", RELAY_WORDS.tooShortKept("other.token")],
       ["#long", RELAY_WORDS.tooLong],
     ] as const) {
       const refused = await made.call("keep_secret", { selector, name: "other.token" });
@@ -994,8 +1067,8 @@ describe("the relay before an agent's browser", () => {
         params: { name: "fill_secret", arguments: { uid: "1_4", name: "site.password" } },
       }),
     );
-    // A field the program does not know, a secret the account does not keep, a value too
-    // short to be taken out of an answer, and a console that keeps no host yet.
+    // A field the program does not know, a secret the account does not keep, and a console
+    // that keeps no host yet.
     const stale = await made.call("fill_secret", { uid: "9_9", name: "site.password" });
     expect(stale.text).toBe(
       RELAY_WORDS.notFound(
@@ -1006,11 +1079,6 @@ describe("the relay before an agent's browser", () => {
     );
     const unknown = await made.call("fill_secret", { uid: "1_4", name: "no.such" });
     expect(unknown.text).toBe("You keep no secret named no.such.");
-    made.store.set("pin", { value: "1".repeat(MIN_RELAYED_LENGTH - 1), host: null });
-    expect((await made.call("fill_secret", { uid: "1_4", name: "pin" })).text).toBe(
-      RELAY_WORDS.tooShort("pin"),
-    );
-    expect(RELAY_WORDS.tooShort("pin")).toContain("console secret pin, and type it with fill");
     expect(made.elements.get("1_4")?.value).toBe("");
     await made.end();
 

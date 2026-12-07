@@ -96,8 +96,16 @@ export const SECRET_TOOLS = [
 
 const SECRET_TOOL_NAMES: readonly string[] = SECRET_TOOLS.map((tool) => tool.name);
 
-/** A value shorter than this is typed by no tool: it could not be told from a page's own words. */
-export const MIN_RELAYED_LENGTH = 6;
+/**
+ * A value shorter than this is not taken out of what the program answers: it could not be told
+ * from a page's own words. It is typed and kept all the same, held to its host, and the tool's
+ * answer says so (ADR-0229).
+ */
+export const MIN_HIDDEN_LENGTH = 6;
+/** Whether a value is taken out of what the program answers. */
+const hides = (value: string): boolean => value.length >= MIN_HIDDEN_LENGTH;
+/** What a tool's answer adds for a value that is not taken out of what the program answers. */
+const SHOWN_SHORT = " A value this short is not taken out of what the browser answers.";
 /** A code with less than this left is not typed: the next one is waited for, since a turn takes a while. */
 const CODE_LEAST_LEFT_MS = 8_000;
 /** How long the program has to answer a call of the relay's own. */
@@ -239,10 +247,6 @@ export const RELAY_WORDS = {
     `The value from ${here} was kept as ${name}, and meanwhile another session of yours used ${name} first at ${belongs}, where it belongs now and is typed. Where the value is ${here}'s, say so yourself: console secret ${name} --host ${here}.`,
   olderConsole:
     "This console keeps no host with a secret yet: it is older than this command, and a secret goes through the browser's tools once the console is updated. Nothing was done: ask your manager to have the console updated to this command's version, which console --version says.",
-  tooShort: (name: string): string =>
-    `The value of ${name} is shorter than ${MIN_RELAYED_LENGTH} characters, too short to be taken out of what the browser answers afterwards, so no tool types it: nothing was done. A value this short is typed by you, into this field alone: read it, console secret ${name}, and type it with fill.`,
-  tooShortKept: (name: string): string =>
-    `The element shows fewer than ${MIN_RELAYED_LENGTH} characters, too short to be taken out of what the browser answers afterwards: nothing was kept. A value this short is kept by you: console secret ${name} --set, the value on standard input.`,
   noKey: (name: string): string =>
     `The secret ${name} does not read as an authenticator key: base32 letters and digits, or an otpauth://totp/ address. Nothing was typed; where it is no key, fill it without code.`,
   codeOnly: (name: string): string =>
@@ -262,15 +266,18 @@ export const RELAY_WORDS = {
   ended: "The browser's program ended before it answered: nothing more was done.",
 } as const;
 
-/** What a tool answers where it did what was asked. */
+/**
+ * What a tool answers where it did what was asked; `shown` where the value is too short to be
+ * taken out of what the browser answers afterwards, which is said in one clause.
+ */
 export const RELAY_DONE = {
-  typed: (name: string, host: string, first: boolean, code: boolean): string =>
-    `${code ? `The one-time code of ${name} was typed` : `The secret ${name} was typed`} into the field, at ${host}.${first ? ` It belongs to ${host} from now on, and is typed at no other host.` : ""}`,
-  kept: (name: string, length: number, host: string, replaced: boolean): string =>
-    `Kept as ${name}: ${length} characters, from ${host}, where it belongs.${replaced ? " It took the place of the value you kept under that name." : ""}`,
+  typed: (name: string, host: string, first: boolean, code: boolean, shown = false): string =>
+    `${code ? `The one-time code of ${name} was typed` : `The secret ${name} was typed`} into the field, at ${host}.${first ? ` It belongs to ${host} from now on, and is typed at no other host.` : ""}${shown ? SHOWN_SHORT : ""}`,
+  kept: (name: string, length: number, host: string, replaced: boolean, shown = false): string =>
+    `Kept as ${name}: ${length} characters, from ${host}, where it belongs.${replaced ? " It took the place of the value you kept under that name." : ""}${shown ? SHOWN_SHORT : ""}`,
   /** A new secret kept at a console that keeps no host: what was kept, and what it lacks. */
-  keptNoHost: (name: string, length: number, host: string): string =>
-    `Kept as ${name}: ${length} characters, from ${host}. This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Ask your manager to have it updated to this command's version, which console --version says.`,
+  keptNoHost: (name: string, length: number, host: string, shown = false): string =>
+    `Kept as ${name}: ${length} characters, from ${host}.${shown ? SHOWN_SHORT : ""} This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Ask your manager to have it updated to this command's version, which console --version says.`,
 } as const;
 
 /** A host as a browser says one: its name, its port, and whether the name is an address in numbers. */
@@ -625,16 +632,16 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     if (secret.host !== null && secret.host !== here) {
       throw new RelayRefusal(RELAY_WORDS.elsewhere(name, secret.host, here));
     }
-    if (secret.value.length < MIN_RELAYED_LENGTH) {
-      throw new RelayRefusal(RELAY_WORDS.tooShort(name));
-    }
     // A key kept as an authenticator's address says what it is, and is typed as its code alone.
     // One kept bare is base32 letters, which cannot be told from a password.
     if (code !== true && /^\s*otpauth:/i.test(secret.value)) {
       throw new RelayRefusal(RELAY_WORDS.codeOnly(name));
     }
-    // Whatever is typed, the value itself is never in an answer from here on.
-    scrub.add(secret.value, name);
+    // Whatever is typed, the value itself is never in an answer from here on, where it can be
+    // told from a page's own words.
+    if (hides(secret.value)) {
+      scrub.add(secret.value, name);
+    }
     let typed = secret.value;
     if (code === true) {
       const key = oneTimeKeyOf(secret.value);
@@ -647,7 +654,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         made = oneTimeCode(key, options.now());
       }
       typed = made.code;
-      scrub.add(typed, name);
+      if (hides(typed)) {
+        scrub.add(typed, name);
+      }
     }
     const first = secret.host === null;
     if (first) {
@@ -666,7 +675,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     if (taken.failed) {
       throw new RelayRefusal(RELAY_WORDS.notTyped(saidOf(taken)));
     }
-    return RELAY_DONE.typed(name, here, first, code === true);
+    return RELAY_DONE.typed(name, here, first, code === true, !hides(typed));
   };
 
   const keep = async (given: Json): Promise<string> => {
@@ -736,10 +745,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     if (bytes.length > MAX_AGENT_SECRET_BYTES) {
       throw new RelayRefusal(RELAY_WORDS.tooLong);
     }
-    if (value.length < MIN_RELAYED_LENGTH) {
-      throw new RelayRefusal(RELAY_WORDS.tooShortKept(name));
+    if (hides(value)) {
+      scrub.add(value, name);
     }
-    scrub.add(value, name);
     // A secret kept with no host yet is said to be this one's before its value is put; a new
     // one, once it is there.
     if (kept !== undefined && kept.host === null) {
@@ -757,7 +765,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       const belongs = await store.bind(name, here);
       // A console of before keeps the value and no host: it is said, since it was kept.
       if (belongs === undefined) {
-        return RELAY_DONE.keptNoHost(name, value.length, here);
+        return RELAY_DONE.keptNoHost(name, value.length, here, !hides(value));
       }
       if (belongs !== here) {
         throw new RelayRefusal(
@@ -767,7 +775,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         );
       }
     }
-    return RELAY_DONE.kept(name, value.length, here, kept !== undefined);
+    return RELAY_DONE.kept(name, value.length, here, kept !== undefined, !hides(value));
   };
 
   /** One call of a tool of the relay's own, answered as a tool answers: its words, and whether it refused. */

@@ -1,6 +1,6 @@
 # ADR-0226: The relay types into no page by plain http, and into a frame only within pages of its host or a domain above it, and each refusal says what the agent does next
 
-- Status: Accepted
+- Status: Accepted; point 5, where it names the refusal of a value under six characters, is amended by [ADR-0229](0229-a-value-too-short-to-be-taken-out-of-an-answer-is-typed-and-kept-by-the-relay-held-to-its-host-and-said-to-be-shown.md): such a value is typed and kept by the relay, held to its host, and the answer says it is not taken out of what the browser answers
 - Date: 2026-12-07
 - Supersedes [ADR-0225](0225-a-field-in-a-frame-is-at-the-frames-host-and-the-page-around-it-is-the-agents-to-judge.md), which superseded point 1 of [ADR-0223](0223-the-relay-types-into-a-frame-only-under-its-hosts-own-pages-writes-no-file-after-a-value-and-keeps-against-an-older-console.md): what that point decided is decided again here, point 1. Amends [ADR-0208](0208-a-secret-belongs-to-the-host-it-was-first-used-at-kept-with-it-at-the-console-and-is-typed-at-no-other.md), point 3, in which frame is typed into, and its consequence that a page of the same host by a connection that is not sealed is typed into as any other.
 
