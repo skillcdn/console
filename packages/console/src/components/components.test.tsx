@@ -57,6 +57,7 @@ import {
   SecretFileProblemLine,
   SecretValueInput,
   SecretValueMore,
+  SessionOlder,
   SignalComposer,
   saidLine,
   sameLine,
@@ -4399,6 +4400,57 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(facts).toContain("8 of 10 delivered");
     expect(renderToStaticMarkup(<AgentRunnerFacts runner={null} />)).toContain(
       "No runner has been heard from.",
+    );
+  });
+
+  it("says of a session what of it its reader does not read here, in the row and above its events (ADR-0230)", () => {
+    const kept = session({ older: { upTo: 9, kept: "administrators" } });
+    const past = session({
+      id: "0199c4d8-0000-7000-8000-0000000000a2",
+      older: { upTo: 4, kept: "away" },
+    });
+    const whole = session({
+      id: "0199c4d8-0000-7000-8000-0000000000a3",
+      away: true,
+      older: { upTo: 12, kept: "away" },
+    });
+    const listed = renderToStaticMarkup(
+      <AgentSessionList sessions={[kept, past, whole]} href={(one) => `/s/${one.id}`} />,
+    );
+    expect(listed).toContain(
+      '<span class="sc-agent-session-count">12 events · the first 9 for administrators</span>',
+    );
+    expect(listed).toContain(
+      '<span class="sc-agent-session-count">12 events · the first 4 put away</span>',
+    );
+    // A session put away whole says so in its badge, and nothing more in its count.
+    expect(listed).toContain('<span class="sc-agent-session-count">12 events</span>');
+    expect(listed).toContain(">put away<");
+    // Above its events, on the Live view and on its own page.
+    expect(renderToStaticMarkup(<SessionOlder session={kept} />)).toBe(
+      '<p class="sc-field-hint">What is older than a week is kept for administrators.</p>',
+    );
+    expect(renderToStaticMarkup(<SessionOlder session={past} />)).toBe(
+      '<p class="sc-field-hint">What is older than thirty days is put away.</p>',
+    );
+    expect(renderToStaticMarkup(<SessionOlder session={whole} />)).toContain(
+      "The events of this session are put away.",
+    );
+    // A session read whole, by a console of before too, says nothing.
+    expect(renderToStaticMarkup(<SessionOlder session={session()} />)).toBe("");
+    expect(renderToStaticMarkup(<SessionOlder session={session({ older: null })} />)).toBe("");
+    const korean = (node: ReactNode) =>
+      renderToStaticMarkup(
+        <LanguageContext.Provider value={KOREAN}>{node}</LanguageContext.Provider>,
+      );
+    expect(korean(<SessionOlder session={kept} />)).toContain(
+      "일주일보다 오래된 내용은 관리자만 볼 수 있습니다.",
+    );
+    expect(korean(<SessionOlder session={past} />)).toContain(
+      "30일보다 오래된 내용은 보관되어 있습니다.",
+    );
+    expect(korean(<AgentSessionList sessions={[kept]} href={() => "/s"} />)).toContain(
+      "이벤트 12개 · 앞의 9개는 관리자만 볼 수 있음",
     );
   });
 

@@ -29,14 +29,21 @@ import {
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { administers, sealsTranscriptOf } from "../auth/policy.js";
+import {
+  administers,
+  sealsTranscriptOf,
+  transcriptConsoleFrom,
+  transcriptReadFrom,
+} from "../auth/policy.js";
 import type { Database } from "../db/client.js";
+import type { PersonRecord } from "../db/queries/people.js";
 import {
   addTranscriptFile,
   appendEvents,
   attachedMonths,
   beginSession,
   endSession,
+  eventsReceivedBefore,
   findSession,
   findTranscriptFile,
   listSessionEvents,
@@ -109,9 +116,21 @@ const WORDS: Record<keyof typeof STATUS, string> = {
     "The account began as many sessions within the hour as it may. Begin one later.",
 };
 
+/**
+ * What of a session its reader reads through the console now (ADR-0230): its events after
+ * `upTo`, the ones up to `awayUpTo` past thirty days among those it does not; and its pictures
+ * received from `since` on.
+ */
+export interface SessionReading {
+  readonly upTo: number;
+  readonly awayUpTo: number;
+  readonly since: Date;
+}
+
 export const restAgentSession = (
   session: SessionRecord,
   attached: ReadonlySet<string>,
+  reading: SessionReading,
 ): RestAgentSession => ({
   id: session.id,
   month: session.month,
@@ -125,7 +144,12 @@ export const restAgentSession = (
   machine: session.machine,
   events: session.events,
   lastEventAt: session.lastEventAt?.toISOString() ?? null,
-  away: !attached.has(session.month),
+  // A session whose every event is past thirty days answers as one whose month is put away.
+  away: !attached.has(session.month) || (session.events > 0 && reading.awayUpTo >= session.events),
+  older:
+    reading.upTo === 0
+      ? null
+      : { upTo: reading.upTo, kept: reading.awayUpTo >= reading.upTo ? "away" : "administrators" },
 });
 
 const restFile = (file: TranscriptFileRecord): RestTranscriptFile => ({
@@ -225,11 +249,34 @@ export function registerAgentTranscriptRest(
       : undefined;
   };
 
+  /**
+   * What of a session `reader` reads through the console now (ADR-0230): what the policy says of
+   * whoever reads it, by the console's clock, against when each event was received.
+   */
+  const readingOf = async (
+    session: SessionRecord,
+    reader: PersonRecord,
+    now: Date,
+  ): Promise<SessionReading> => {
+    const since = transcriptReadFrom(reader, now);
+    const [upTo = session.events, awayUpTo = session.events] = await eventsReceivedBefore(
+      database,
+      session,
+      [since, transcriptConsoleFrom(now)],
+    );
+    return { upTo, awayUpTo, since };
+  };
+
   /** The session `:id` names of the account `:handle` names, for whoever may read it; or the refusal. */
   const sessionOf = async (
     c: Context<AppEnv>,
   ): Promise<
-    | { readonly session: SessionRecord; readonly agentId: string; readonly readerId: string }
+    | {
+        readonly session: SessionRecord;
+        readonly agentId: string;
+        readonly reader: PersonRecord;
+        readonly readerId: string;
+      }
     | Response
   > => {
     const found = await reading(c);
@@ -240,7 +287,12 @@ export function registerAgentTranscriptRest(
     const session = UUID.test(id) ? await findSession(database, found.agent.id, id) : undefined;
     return session === undefined
       ? noSuchSession(c)
-      : { session, agentId: found.agent.id, readerId: found.caller.person.id };
+      : {
+          session,
+          agentId: found.agent.id,
+          reader: found.caller.person,
+          readerId: found.caller.person.id,
+        };
   };
 
   // The runner begins a session: what it runs, and where. One of the account's is open at a
@@ -277,7 +329,14 @@ export function registerAgentTranscriptRest(
       },
       "a session began",
     );
-    return c.json(restAgentSession(begun.session, new Set([begun.session.month])), 201);
+    return c.json(
+      restAgentSession(begun.session, new Set([begun.session.month]), {
+        upTo: 0,
+        awayUpTo: 0,
+        since: transcriptReadFrom(caller.person, clock.now()),
+      }),
+      201,
+    );
   });
 
   // A batch of the session's events, in order. The same number sent again changes nothing.
@@ -393,7 +452,13 @@ export function registerAgentTranscriptRest(
       { agent: caller.person.id, session: id, ended: ended.ended, requestId: c.get("requestId") },
       "a session ended",
     );
-    return c.json(restAgentSession(ended, await attachedMonths(database)));
+    return c.json(
+      restAgentSession(
+        ended,
+        await attachedMonths(database),
+        await readingOf(ended, caller.person, clock.now()),
+      ),
+    );
   });
 
   // The account's sessions, the newest first, for its supervisors and for the account.
@@ -422,8 +487,18 @@ export function registerAgentTranscriptRest(
       listSessions(database, found.agent.id, page),
       attachedMonths(database),
     ]);
+    const now = clock.now();
+    const readings = await Promise.all(
+      listed.items.map((session) => readingOf(session, found.caller.person, now)),
+    );
     const body: RestAgentSessions = {
-      items: listed.items.map((session) => restAgentSession(session, attached)),
+      items: listed.items.map((session, index) => {
+        const read = readings[index];
+        if (read === undefined) {
+          throw new Error("a session was listed without what its reader reads of it");
+        }
+        return restAgentSession(session, attached, read);
+      }),
       more: listed.more,
     };
     return c.json(body);
@@ -434,11 +509,18 @@ export function registerAgentTranscriptRest(
     if (found instanceof Response) {
       return found;
     }
-    return c.json(restAgentSession(found.session, await attachedMonths(database)));
+    return c.json(
+      restAgentSession(
+        found.session,
+        await attachedMonths(database),
+        await readingOf(found.session, found.reader, clock.now()),
+      ),
+    );
   });
 
   // The events of a session after a number, in order, a page at a time. Of a session whose
-  // month is put away there are none to read, and the session says so.
+  // month is put away there are none to read, and the session says so; nor of those older than
+  // its reader reads (ADR-0230), which the session says too.
   app.get(`${THEIRS}/:id/events`, async (c) => {
     const found = await sessionOf(c);
     if (found instanceof Response) {
@@ -456,7 +538,13 @@ export function registerAgentTranscriptRest(
         `after: the number of an event, or 0; limit: from 1 to ${MAX_TRANSCRIPT_PAGE_LIMIT}.`,
       );
     }
-    const listed = await listSessionEvents(database, found.session, page.after, page.limit);
+    const { upTo } = await readingOf(found.session, found.reader, clock.now());
+    const listed = await listSessionEvents(
+      database,
+      found.session,
+      Math.max(page.after, upTo),
+      page.limit,
+    );
     const body: RestTranscriptEvents = {
       items: listed.items.map(restTranscriptEvent),
       more: listed.more,
@@ -476,8 +564,10 @@ export function registerAgentTranscriptRest(
       return invalid(c, "after: the number of an event, or 0.");
     }
     const lastSeen = wholeOf(c.req.header("last-event-id"), 0);
-    let cursor = lastSeen !== undefined && lastSeen > asked ? lastSeen : asked;
-    const { agentId, readerId } = found;
+    // From after what is older than the reader reads (ADR-0230): what is appended later is new.
+    const { upTo } = await readingOf(found.session, found.reader, clock.now());
+    let cursor = Math.max(lastSeen !== undefined && lastSeen > asked ? lastSeen : asked, upTo);
+    const { agentId, reader, readerId } = found;
     const sessionId = found.session.id;
     // Counted with the streams the reader holds, as a stream of the feed is.
     const refused = tooManyStreams(c, feed, quotas, readerId);
@@ -535,7 +625,13 @@ export function registerAgentTranscriptRest(
             if (session.endedAt !== undefined) {
               await stream.writeSSE({
                 event: "end",
-                data: JSON.stringify(restAgentSession(session, await attachedMonths(database))),
+                data: JSON.stringify(
+                  restAgentSession(
+                    session,
+                    await attachedMonths(database),
+                    await readingOf(session, reader, clock.now()),
+                  ),
+                ),
               });
               break;
             }
@@ -561,7 +657,9 @@ export function registerAgentTranscriptRest(
     if (found instanceof Response) {
       return found;
     }
-    const n = wholeOf(c.req.param("n"), 1);
+    const { upTo } = await readingOf(found.session, found.reader, clock.now());
+    // An event older than its reader reads is none they find (ADR-0230).
+    const n = wholeOf(c.req.param("n"), upTo + 1);
     let text: string | undefined;
     try {
       text = n === undefined ? undefined : await wholeTextOf(database, blobs, found.session, n);
@@ -587,7 +685,12 @@ export function registerAgentTranscriptRest(
     }
     const fileId = c.req.param("file");
     const file = UUID.test(fileId)
-      ? await findTranscriptFile(database, found.session, fileId)
+      ? await findTranscriptFile(
+          database,
+          found.session,
+          fileId,
+          transcriptReadFrom(found.reader, clock.now()),
+        )
       : undefined;
     let bytes: Uint8Array | undefined;
     try {
@@ -631,7 +734,10 @@ export function registerAgentTranscriptRest(
         403,
       );
     }
-    const n = wholeOf(c.req.param("n"), 1);
+    // An event past what an administrator reads through the console is sealed in the database
+    // alone, as one of a month put away is (ADR-0230).
+    const { upTo } = await readingOf(found.session, caller.person, clock.now());
+    const n = wholeOf(c.req.param("n"), upTo + 1);
     const parsed = restTranscriptSealInputSchema.safeParse(await json(c));
     if (!parsed.success) {
       return invalid(c, problemOf(parsed.error.issues));

@@ -2258,7 +2258,11 @@ export const ko: Messages = {
         notLive: "여기서는 실시간으로 보이지 않습니다. 다시 읽으면 더 보입니다.",
         lost: "콘솔과의 연결이 끊겼습니다. 다시 연결되면 새 내용이 보입니다.",
         empty: "이 세션에는 아직 아무것도 없습니다.",
-        away: "이 세션의 이벤트는 해당 달과 함께 보관되어 있습니다.",
+        away: "이 세션의 이벤트는 보관되어 있습니다.",
+        older: {
+          administrators: "일주일보다 오래된 내용은 관리자만 볼 수 있습니다.",
+          away: "30일보다 오래된 내용은 보관되어 있습니다.",
+        },
         couldNotLoad: "세션을 읽지 못했습니다.",
         earlier: "이전 이벤트",
         now: "지금 세션",
@@ -2394,6 +2398,10 @@ export const ko: Messages = {
         away: "보관됨",
         resumed: "이전 대화를 이어 감",
         events: (count: number) => `이벤트 ${count}개`,
+        older: {
+          administrators: (count: number) => `앞의 ${count}개는 관리자만 볼 수 있음`,
+          away: (count: number) => `앞의 ${count}개는 보관됨`,
+        },
         more: "이전 세션",
         couldNotLoadMore: "이전 세션을 불러오지 못했습니다.",
         back: "모든 세션",

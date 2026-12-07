@@ -1376,8 +1376,21 @@ export const restAgentSessionSchema = z.object({
   /** The number of its last event; `0` for none. */
   events: count,
   lastEventAt: z.nullable(instant),
-  /** Whether its events are put away: the month they are kept under is not with the database now. */
+  /**
+   * Whether its events are put away: the month they are kept under is not with the database now,
+   * or every one of them is past thirty days, which nobody reads through the console (ADR-0230).
+   */
   away: z.boolean(),
+  /**
+   * What of its events the asker does not read through the console (ADR-0230): the event `upTo`
+   * and those before it, which the console received over a week ago and an administrator alone
+   * reads (`kept: "administrators"`), or over thirty days ago and nobody reads through the
+   * console, put away (`kept: "away"`). `null` where the asker reads every one. Left out by a
+   * console older than it.
+   */
+  older: z.optional(
+    z.nullable(z.object({ upTo: count, kept: z.enum(["administrators", "away"]) })),
+  ),
 });
 export type RestAgentSession = z.infer<typeof restAgentSessionSchema>;
 

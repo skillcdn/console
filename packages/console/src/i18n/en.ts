@@ -2398,7 +2398,12 @@ export const en = {
         /** The stream of an open session has been away for longer than a moment, and is being opened again. */
         lost: "The connection to the console was lost. What is new shows once it is back.",
         empty: "Nothing in this session yet.",
-        away: "The events of this session are put away with their month.",
+        away: "The events of this session are put away.",
+        /** Above a session's events, what of it the reader does not read here (ADR-0230). */
+        older: {
+          administrators: "What is older than a week is kept for administrators.",
+          away: "What is older than thirty days is put away.",
+        },
         couldNotLoad: "The session could not be read.",
         earlier: "Earlier events",
         now: "This session",
@@ -2544,6 +2549,11 @@ export const en = {
         away: "put away",
         resumed: "goes on with the conversation before",
         events: (count: number) => (count === 1 ? "1 event" : `${count} events`),
+        /** After how many events a session holds, how many of the first the reader does not read here (ADR-0230). */
+        older: {
+          administrators: (count: number) => `the first ${count} for administrators`,
+          away: (count: number) => `the first ${count} put away`,
+        },
         more: "Earlier sessions",
         couldNotLoadMore: "The earlier sessions could not be read.",
         back: "All sessions",

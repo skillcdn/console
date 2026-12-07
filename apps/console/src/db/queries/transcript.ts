@@ -6,7 +6,7 @@ import {
   TRANSCRIPT_INLINE_BYTES,
   type TranscriptKind,
 } from "@skillcdn/console/api";
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type BlobStore, isMonth } from "../../ports/blob-store.js";
 import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
@@ -488,11 +488,16 @@ export async function addTranscriptFile(
   }
 }
 
-/** One picture of a session, by the id its upload answered, or nothing. */
+/**
+ * One picture of a session, by the id its upload answered, or nothing: received at `since` or
+ * after it, where that is said (ADR-0230). A picture is received before the event that names it,
+ * so it is never younger than its event.
+ */
 export async function findTranscriptFile(
   database: Database,
   session: SessionRecord,
   fileId: string,
+  since?: Date,
 ): Promise<TranscriptFileRecord | undefined> {
   const [row] = await drizzleOf(database)
     .select()
@@ -502,6 +507,7 @@ export async function findTranscriptFile(
         eq(transcriptFiles.month, session.month),
         eq(transcriptFiles.id, fileId),
         eq(transcriptFiles.sessionId, session.id),
+        since === undefined ? undefined : gte(transcriptFiles.createdAt, since),
       ),
     )
     .limit(1);
@@ -779,6 +785,57 @@ const toEvent = (row: EventRow): TranscriptEventRecord => ({
           reason: row.sealedReason ?? "",
         },
 });
+
+/**
+ * For each moment, the number of the last event of the session the console received before it,
+ * or 0 (ADR-0230): what of the session is older than the moment is its events up to that number,
+ * the ones before it included, so that what is older is the session's beginning and a reader
+ * goes on from a number. The session's own row answers where it can, as it does for every
+ * session but one that goes on across the moment: one begun after the moment has none older,
+ * and one whose last event came before it has every one older.
+ */
+export async function eventsReceivedBefore(
+  database: Database,
+  session: SessionRecord,
+  moments: readonly Date[],
+): Promise<number[]> {
+  const answers = moments.map((moment) =>
+    session.events === 0 || session.startedAt >= moment
+      ? 0
+      : session.lastEventAt !== undefined && session.lastEventAt < moment
+        ? session.events
+        : undefined,
+  );
+  const asked = moments.filter((_, index) => answers[index] === undefined);
+  if (asked.length === 0) {
+    return answers.map((answer) => answer ?? 0);
+  }
+  const [row] = await drizzleOf(database)
+    .select(
+      Object.fromEntries(
+        asked.map((moment, index) => [
+          `before${index}`,
+          sql<number>`coalesce(max(${transcriptEvents.n}) filter (where ${transcriptEvents.receivedAt} < ${moment.toISOString()}::timestamptz), 0)`.mapWith(
+            Number,
+          ),
+        ]),
+      ),
+    )
+    .from(transcriptEvents)
+    .where(
+      and(eq(transcriptEvents.month, session.month), eq(transcriptEvents.sessionId, session.id)),
+    );
+  let next = 0;
+  return answers.map((answer) => {
+    if (answer !== undefined) {
+      return answer;
+    }
+    const found = row?.[`before${next}`];
+    next += 1;
+    // What could not be read is older: nothing of it is read.
+    return typeof found === "number" && Number.isInteger(found) ? found : session.events;
+  });
+}
 
 /** The events of a session after a number, in order: a page of them, and whether there are more. */
 export async function listSessionEvents(

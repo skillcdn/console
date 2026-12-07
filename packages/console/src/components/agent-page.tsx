@@ -2574,10 +2574,33 @@ export function AgentSessionList(props: AgentSessionListProps) {
               session.machine.name,
             ].join(" · ")}
           </span>
-          <span className="sc-agent-session-count">{words.events(session.events)}</span>
+          <span className="sc-agent-session-count">
+            {words.events(session.events)}
+            {/* What of it its reader does not read here (ADR-0230), where some of it is read. */}
+            {!session.away &&
+              session.older !== undefined &&
+              session.older !== null &&
+              ` · ${words.older[session.older.kept](session.older.upTo)}`}
+          </span>
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Above a session's events, what of it its reader does not read here (ADR-0230): that its events
+ * are put away; or that those older than a week are kept for administrators, or those older
+ * than thirty days put away. Nothing where they read every one.
+ */
+export function SessionOlder(props: { readonly session: RestAgentSession }) {
+  const words = useWords().agents.page.live;
+  const { away, older } = props.session;
+  if (away) {
+    return <Callout tone="warning">{words.away}</Callout>;
+  }
+  return older === undefined || older === null ? null : (
+    <p className="sc-field-hint">{words.older[older.kept]}</p>
   );
 }
 

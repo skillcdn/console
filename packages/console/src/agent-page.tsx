@@ -36,6 +36,7 @@ import {
   keepsListens,
   lacksStarter,
   ownResetWaiting,
+  SessionOlder,
   SignalComposer,
   TalkWaiting,
   TalkWorking,
@@ -178,13 +179,18 @@ function SessionTranscript(props: {
   // from its start under whoever is reading it. What arrives comes by the stream.
   const count = useRef(session.events);
   count.current = session.events;
+  // The events up to this number are none its reader reads here (ADR-0230): nothing is asked
+  // for at or before it.
+  const floor = session.older?.upTo ?? 0;
+  const lowest = useRef(floor);
+  lowest.current = floor;
   const opened = useRef(open);
   opened.current = open;
   /** The session shown, for what is answered after another one took its place. */
   const shown = useRef(session.id);
   shown.current = session.id;
   useEffect(() => {
-    const after = Math.max(0, count.current - TAIL);
+    const after = Math.max(lowest.current, count.current - TAIL);
     setEvents([]);
     setFrom(after);
     setProblem(false);
@@ -217,7 +223,7 @@ function SessionTranscript(props: {
     props.foot !== undefined &&
     open &&
     events.length > 0 &&
-    upTo > 0 &&
+    upTo > floor &&
     from - upTo < LOOK_BACK_STEPS * TAIL &&
     (taken === undefined || lacksStarter(all));
   useEffect(() => {
@@ -225,7 +231,7 @@ function SessionTranscript(props: {
       return;
     }
     const controller = new AbortController();
-    const after = Math.max(0, upTo - TAIL);
+    const after = Math.max(floor, upTo - TAIL);
     client
       .transcript(handle, session.id, { after, limit: upTo - after }, controller.signal)
       .then((page) => {
@@ -235,12 +241,12 @@ function SessionTranscript(props: {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [looks, upTo, client, handle, session.id]);
+  }, [looks, upTo, floor, client, handle, session.id]);
   const earlier = () => {
     if (readingEarlier) {
       return;
     }
-    const after = Math.max(0, from - TAIL);
+    const after = Math.max(floor, from - TAIL);
     const of = session.id;
     setReadingEarlier(true);
     void client
@@ -266,12 +272,12 @@ function SessionTranscript(props: {
   };
   return (
     <section className="sc-agent-transcript" aria-label={words.transcript}>
-      {session.away && <Callout tone="warning">{words.away}</Callout>}
+      <SessionOlder session={session} />
       {problem && <Callout tone="danger">{words.couldNotLoad}</Callout>}
       {open && typeof EventSource === "undefined" && (
         <p className="sc-field-hint">{words.notLive}</p>
       )}
-      {from > 0 && (
+      {from > floor && (
         <Button variant="ghost" size="sm" disabled={readingEarlier} onClick={earlier}>
           {words.earlier}
         </Button>
@@ -286,7 +292,8 @@ function SessionTranscript(props: {
         signalFileHref={(number, fileId) => client.signalFileUrl(handle, number, fileId)}
         onReadWhole={async (n) => (await client.transcriptText(handle, session.id, n)).text}
         live={props.working ?? open}
-        empty={session.away ? null : <p className="sc-field-hint">{words.empty}</p>}
+        // What is older says what it is above, and a session whose events are all older is not empty.
+        empty={session.away || floor > 0 ? null : <p className="sc-field-hint">{words.empty}</p>}
         foot={props.foot?.({ events: all, taken })}
       />
       {/* At the conversation's end, where what is new would stand and a pane that follows it looks. */}

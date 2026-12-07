@@ -185,6 +185,31 @@ export function sealsTranscriptOf(asker: PersonRecord, agentId: string): boolean
   return administers(asker) && asker.id !== agentId;
 }
 
+/** How many days back an event of an agent account's transcript is read by whoever reads it and administers nothing (ADR-0230). */
+export const TRANSCRIPT_READ_DAYS = 7;
+/** How many days back an event of a transcript is read through the console at all, by an administrator; what is older is the database's alone (ADR-0230). */
+export const TRANSCRIPT_CONSOLE_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+/**
+ * The moment from which `reader`, who reads the transcript of an agent account, a supervisor of
+ * it or the account itself, reads its events through the console (ADR-0230): an administrator
+ * those the console received within thirty days, anyone else those within a week, so that a
+ * manager named today does not read what the account did before. By the role alone, as every
+ * rule here is (ADR-0180): an account that administers reads its own as far back as any
+ * administrator reads it. An event is as old as the console's own clock says it is from when
+ * it was received, which no runner sets.
+ */
+export function transcriptReadFrom(reader: PersonRecord, now: Date): Date {
+  const days = administers(reader) ? TRANSCRIPT_CONSOLE_DAYS : TRANSCRIPT_READ_DAYS;
+  return new Date(now.getTime() - days * DAY_MS);
+}
+
+/** The moment before which no event of a transcript is read through the console, by anyone (ADR-0230): it is read in the database. */
+export function transcriptConsoleFrom(now: Date): Date {
+  return new Date(now.getTime() - TRANSCRIPT_CONSOLE_DAYS * DAY_MS);
+}
+
 /**
  * On a `people` row: whether `asker` may see the person. Everyone, unless the people are
  * narrowed: then the active people who are in a project the asker is in, the asker themselves,

@@ -34,6 +34,8 @@ import {
   sealsTranscriptOf,
   supervises,
   supervisesMember,
+  transcriptConsoleFrom,
+  transcriptReadFrom,
 } from "./policy.js";
 
 const person = (role: "admin" | "member", id = `id-${role}`): PersonRecord => ({
@@ -330,6 +332,68 @@ describe("the policy", () => {
     // Its manager, who supervises it and reads its transcript, seals nothing.
     expect(sealsTranscriptOf(member, under(mira, member).id)).toBe(false);
     expect(sealsTranscriptOf(mira, mira.id)).toBe(false);
+  });
+
+  // Who reads which event of an account's transcript (ADR-0230): whoever reads the account's
+  // transcript at all, a supervisor or the account itself, reads an event of today; an event of
+  // eight days ago, an administrator alone; one of thirty-one days ago, nobody through the console.
+  describe("the age of an event of a transcript an asker reads (ADR-0230)", () => {
+    const NOW = new Date("2031-06-15T12:00:00.000Z");
+    const DAY = 86_400_000;
+    const AGES = { today: 0, eightDaysAgo: 8, thirtyOneDaysAgo: 31 } as const;
+    /** Which of an event of each age `reader` reads of `account`'s transcript, `above` as the line was read. */
+    const readOf = (reader: PersonRecord, account: PersonRecord, above: boolean) => {
+      const reads = supervisesMember(reader, account, above) || reader.id === account.id;
+      const from = transcriptReadFrom(reader, NOW);
+      return Object.fromEntries(
+        Object.entries(AGES).map(([age, days]) => [
+          age,
+          reads && new Date(NOW.getTime() - days * DAY) >= from,
+        ]),
+      );
+    };
+    const lastWeek = { today: true, eightDaysAgo: false, thirtyOneDaysAgo: false };
+    const lastMonth = { today: true, eightDaysAgo: true, thirtyOneDaysAgo: false };
+    const keeper: PersonRecord = { ...otis, role: "admin" };
+
+    it("has an account's manager read its last week alone", () => {
+      expect(readOf(member, under(mira, member), true)).toEqual(lastWeek);
+    });
+
+    it("has whoever is above the manager read its last week alone", () => {
+      expect(readOf(person("member", "id-boss"), mira, true)).toEqual(lastWeek);
+    });
+
+    it("has an administrator out of the line read its last thirty days", () => {
+      expect(readOf(admin, mira, false)).toEqual(lastMonth);
+    });
+
+    it("has an administrator in the line read its last thirty days", () => {
+      expect(readOf(admin, under(mira, admin), true)).toEqual(lastMonth);
+    });
+
+    it("has the account read its own last week alone", () => {
+      expect(readOf(mira, mira, false)).toEqual(lastWeek);
+    });
+
+    it("has an account that administers read another's last thirty days, and its own as far (ADR-0180)", () => {
+      expect(readOf(keeper, mira, false)).toEqual(lastMonth);
+      // Its own by being itself, which nobody supervises; as far back as its role reads.
+      expect(supervisesMember(keeper, keeper, false)).toBe(false);
+      expect(readOf(keeper, keeper, false)).toEqual(lastMonth);
+    });
+
+    it("has nobody read an event past thirty days through the console", () => {
+      expect(transcriptConsoleFrom(NOW)).toEqual(transcriptReadFrom(admin, NOW));
+      expect(transcriptReadFrom(member, NOW).getTime()).toBe(NOW.getTime() - 7 * DAY);
+      expect(transcriptConsoleFrom(NOW).getTime()).toBe(NOW.getTime() - 30 * DAY);
+    });
+
+    it("has neither a report of the account nor whoever does not supervise it read any of it", () => {
+      const none = { today: false, eightDaysAgo: false, thirtyOneDaysAgo: false };
+      expect(readOf(under(member, mira), mira, false)).toEqual(none);
+      expect(readOf(otis, mira, false)).toEqual(none);
+    });
   });
 
   it("lets an owner find anyone active by login when narrowed, and everyone else only whom they see", () => {
