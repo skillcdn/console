@@ -1,4 +1,4 @@
-/* Sources: components/agents.tsx, components/agent-page.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
+/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
 
 /* An agent account's card (ADR-0084): a person's card, with how the account stands across from
    its name, where every card says it. Where the card leads to the account's page, the name's
@@ -1255,6 +1255,85 @@
 .sc-agent-closed {
   display: grid;
   gap: var(--sc-space-5);
+}
+
+/* Where an account's turns went (ADR-0236): the stretch chosen, its figures, its charts and its
+   turns day by day, one under the other; what began them beside the conversation's size where
+   the window has the room for both. */
+.sc-agent-turns {
+  display: grid;
+  gap: var(--sc-space-5);
+}
+
+.sc-agent-turns .sc-panel {
+  margin-bottom: 0;
+}
+
+.sc-agent-turns-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--sc-space-5);
+}
+
+.sc-agent-turns-pair > .sc-agent-turns-panel {
+  align-content: start;
+}
+
+/* A pane of figures: its parts one under the other. */
+.sc-agent-turns-panel {
+  display: grid;
+  gap: var(--sc-space-4);
+  min-width: 0;
+}
+
+.sc-agent-turns-panel > .sc-section-title,
+.sc-agent-turns-panel > p {
+  margin: 0;
+}
+
+.sc-agent-turns-notes {
+  display: grid;
+  gap: var(--sc-space-1);
+  margin-top: calc(-1 * var(--sc-space-3));
+}
+
+.sc-agent-turns-notes > p {
+  margin: 0;
+}
+
+.sc-agent-turns-days {
+  display: grid;
+  gap: var(--sc-space-6);
+}
+
+.sc-agent-turns-day {
+  display: grid;
+  gap: var(--sc-space-2);
+  min-width: 0;
+}
+
+/* A day's name with what its turns came to beside it, under it where there is no room. */
+.sc-agent-turns-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sc-space-1) var(--sc-space-3);
+}
+
+.sc-agent-turns-day-head > .sc-subtitle {
+  margin: 0;
+}
+
+/* The days' tables share their columns, so that a figure stands under the same figure from
+   one day to the next: the turn's name the widest, the figures alike. Where a phone has no
+   room for them, the table keeps its width and scrolls sideways in its box. */
+.sc-agent-turns-day .sc-figures {
+  min-width: 40rem;
+  table-layout: fixed;
+}
+
+.sc-agent-turns-day .sc-figures th:first-child {
+  width: 30%;
 }
 
 /* Under a secret's fields: the way to choose a file as the value, and the day it ends on. */

@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { followSession, type StreamStanding } from "./agent-stream.js";
+import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
 import {
   ApiError,
   type ConsoleClient,
@@ -48,6 +49,7 @@ import {
   wordOf,
   workingOf,
 } from "./components/agent-page.js";
+import { AgentTurnsView, TurnPeriodPicker } from "./components/agent-turns.js";
 import { AgentPictureSave } from "./components/agents.js";
 import { AgentInvitationPanel, AgentStartSteps } from "./components/setup.js";
 import {
@@ -63,6 +65,7 @@ import {
   Time,
 } from "./components/ui.js";
 import { useWords } from "./i18n/index.js";
+import { MAX_TURNS_PAGE_LIMIT } from "./limits.js";
 import { type AgentTab, agentHref, PATHS, setupHref } from "./router.js";
 import { useAction } from "./use-action.js";
 
@@ -81,7 +84,7 @@ const TAIL = 200;
  */
 const LOOK_BACK_STEPS = 5;
 
-const TABS: readonly AgentTab[] = ["live", "work", "sessions", "settings"];
+const TABS: readonly AgentTab[] = ["live", "work", "sessions", "turns", "settings"];
 
 /** Something read from the console and read again on a timer: what it answered last, and the way to read it now. */
 export function useRead<T>(
@@ -690,6 +693,53 @@ function AgentSessions(props: {
   );
 }
 
+/**
+ * Where the account's turns went over a stretch, and how large its conversation is (ADR-0233,
+ * ADR-0236): read when the view opens and when another stretch is chosen, the console's pages
+ * of turns one after the other from the stretch's start. The figures of a stretch stand until
+ * those of the one chosen after it are read.
+ */
+function AgentTurns(props: { readonly client: ConsoleClient; readonly handle: string }) {
+  const words = useWords().agents.page.turns;
+  const { client, handle } = props;
+  const [period, setPeriod] = useState<TurnPeriod>("week");
+  const read = useCallback(
+    async (signal: AbortSignal) => {
+      const now = new Date();
+      const asked = periodStart(period, now).toISOString();
+      const turns = await readTurnsSince(
+        (query) => client.agentTurns(handle, query, signal),
+        asked,
+        MAX_TURNS_PAGE_LIMIT,
+      );
+      return { period, now, asked, turns };
+    },
+    [client, handle, period],
+  );
+  const found = useRead(read);
+  const value = found.value?.period === period ? found.value : undefined;
+  return (
+    <div className="sc-agent-turns">
+      <TurnPeriodPicker period={period} onPeriod={setPeriod} />
+      {value !== undefined ? (
+        <AgentTurnsView
+          key={period}
+          read={value.turns}
+          period={period}
+          now={value.now}
+          asked={value.asked}
+        />
+      ) : found.failed === undefined ? (
+        <div className="sc-loading">
+          <Spinner label={words.loading} />
+        </div>
+      ) : (
+        <Callout tone="danger">{words.couldNotLoad}</Callout>
+      )}
+    </div>
+  );
+}
+
 /** How many lines of an account's record of its secret store the page reads at a time. */
 const ACCESSES_SHOWN = 10;
 
@@ -1270,6 +1320,8 @@ export function AgentPage(props: AgentPageProps) {
           provider={provider}
           onChanged={found.again}
         />
+      ) : view === "turns" ? (
+        <AgentTurns client={client} handle={handle} />
       ) : view === "sessions" ? (
         <AgentSessions
           client={client}

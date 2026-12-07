@@ -110,6 +110,7 @@ describe("matchRoute", () => {
       week: "2026-11-09",
     });
     expect(matchRoute("/agents/mira/settings")).toEqual({ ...agent, tab: "settings" });
+    expect(matchRoute("/agents/mira/turns")).toEqual({ ...agent, tab: "turns" });
     for (const path of [
       "/agents/Mira",
       "/agents/-mira",
@@ -117,6 +118,7 @@ describe("matchRoute", () => {
       "/agents/secrets",
       "/agents/mira/sessions/not-an-id",
       "/agents/mira/settings/more",
+      "/agents/mira/turns/more",
       "/agents/mira/work/more",
       "/agents/mira/elsewhere",
       `/agents/mira/sessions/${ID}/more`,
@@ -126,6 +128,7 @@ describe("matchRoute", () => {
     expect(matchRoute("/agents/mira/work", "?week=soon")).toEqual({ name: "not-found" });
     expect(agentHref("mira")).toBe("/agents/mira");
     expect(agentHref("mira", "settings")).toBe("/agents/mira/settings");
+    expect(agentHref("mira", "turns")).toBe("/agents/mira/turns");
     expect(agentHref("mira", "sessions", ID)).toBe(`/agents/mira/sessions/${ID}`);
     expect(agentWorkHref("mira", "2026-11-09")).toBe("/agents/mira/work?week=2026-11-09");
     expect(matchRoute("/projects/web")).toEqual({ name: "board", project: "web", filter: {} });

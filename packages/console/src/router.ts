@@ -125,7 +125,8 @@ export type Route =
   | { readonly name: "new-agent" }
   /**
    * One agent account's page (ADR-0085, ADR-0086): what it is doing now, its sessions or one of
-   * them, its plate with a day of the week shown at the top, and what is kept of it.
+   * them, where its turns went (ADR-0236), its plate with a day of the week shown at the top,
+   * and what is kept of it.
    */
   | {
       readonly name: "agent";
@@ -398,7 +399,7 @@ export function matchRoute(pathname: string, search = ""): Route {
       const shown = weekShown(params);
       return shown === undefined ? NOT_FOUND : { ...agent, tab: "work", ...shown };
     }
-    return tab === "settings" ? { ...agent, tab: "settings" } : NOT_FOUND;
+    return tab === "settings" || tab === "turns" ? { ...agent, tab } : NOT_FOUND;
   }
   if (path === PATHS.categories) {
     return { name: "categories" };
@@ -619,7 +620,7 @@ export function agentsHref(view: AgentsView = "mine"): string {
 }
 
 /** The views of an agent account's page. */
-export type AgentTab = "live" | "sessions" | "work" | "settings";
+export type AgentTab = "live" | "sessions" | "turns" | "work" | "settings";
 
 /** Where an agent account's page is, by its handle: what it is doing now, another of its views, or one session. */
 export function agentHref(handle: string, tab: AgentTab = "live", session?: string): string {

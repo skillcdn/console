@@ -1,0 +1,235 @@
+import { describe, expect, it } from "vitest";
+import {
+  calledNoTool,
+  periodStart,
+  readTurnsSince,
+  turnDays,
+  turnFigures,
+  turnSteps,
+  wakerOf,
+  wakersOf,
+} from "./agent-turns.js";
+import type { RestAgentConversation, RestAgentTurn, RestAgentTurns } from "./schemas.js";
+
+// The moments are made on the clock the tests run on, as the page makes its steps on its own.
+const at = (day: number, hour: number, minute = 0): string =>
+  new Date(2026, 11, day, hour, minute).toISOString();
+
+let made = 0;
+const turn = (overrides: Partial<RestAgentTurn> = {}): RestAgentTurn => {
+  made += 1;
+  const begun = overrides.begun ?? at(7, 9);
+  return {
+    session: "0199c4d8-0000-7000-8000-000000000001",
+    n: made,
+    begun,
+    last: begun,
+    received: begun,
+    how: "completed",
+    woke: [],
+    tools: 1,
+    subagentTools: 0,
+    size: 1_000,
+    read: null,
+    context: null,
+    ...overrides,
+  };
+};
+
+const signal = (source: string | null, waited = false) => ({
+  number: 1,
+  source,
+  kind: "wake",
+  key: null,
+  waited,
+});
+
+describe("the steps of a stretch", () => {
+  it("counts a day by its hours and a week and a month by their days, the oldest first", () => {
+    const now = new Date(2026, 11, 7, 14, 25);
+    const day = turnSteps("day", now);
+    expect(day).toHaveLength(24);
+    expect(day.at(-1)?.key).toBe("2026-12-07T14");
+    expect(day[0]?.key).toBe("2026-12-06T15");
+    expect(day[0]?.start).toEqual(new Date(2026, 11, 6, 15));
+    const week = turnSteps("week", now);
+    expect(week.map((step) => step.key)).toEqual([
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+    ]);
+    expect(turnSteps("month", now)).toHaveLength(30);
+    expect(turnSteps("month", now)[0]?.key).toBe("2026-11-08");
+  });
+
+  it("begins a stretch where its first step does, at the start of an hour or a day", () => {
+    const now = new Date(2026, 11, 7, 14, 25);
+    expect(periodStart("day", now)).toEqual(new Date(2026, 11, 6, 15));
+    expect(periodStart("week", now)).toEqual(new Date(2026, 11, 1));
+  });
+});
+
+describe("what began a turn", () => {
+  it("is the product by itself where it was handed nothing", () => {
+    expect(wakerOf(turn())).toBe("itself");
+    expect(wakersOf(turn())).toEqual(["itself"]);
+  });
+
+  it("is where the first signal that did not wait came from", () => {
+    const woke = [signal("messenger", true), signal("board"), signal("person")];
+    expect(wakerOf(turn({ woke }))).toBe("board");
+    expect(wakersOf(turn({ woke }))).toEqual(["messenger", "board", "person"]);
+  });
+
+  it("is the first signal's source where every one waited, and other for a source it does not know", () => {
+    expect(wakerOf(turn({ woke: [signal("schedule", true), signal("board", true)] }))).toBe(
+      "schedule",
+    );
+    expect(wakerOf(turn({ woke: [signal(null)] }))).toBe("other");
+    expect(wakerOf(turn({ woke: [signal("pager")] }))).toBe("other");
+    expect(wakersOf(turn({ woke: [signal("pager"), signal(null)] }))).toEqual(["other"]);
+  });
+});
+
+describe("the figures of a stretch", () => {
+  const now = new Date(2026, 11, 7, 18);
+  const turns = [
+    turn({ begun: at(7, 16), woke: [signal("board")], tools: 4, read: 1_200 }),
+    turn({ begun: at(7, 9), woke: [signal("messenger")], tools: 0, subagentTools: 0 }),
+    turn({ begun: at(6, 23, 30), woke: [signal("board")], tools: 0, subagentTools: 3, read: 800 }),
+    turn({ begun: at(3, 10), tools: 0 }),
+  ];
+
+  it("counts the turns, those that called no tool, and the tokens of those the product counted", () => {
+    const figures = turnFigures(turns, "week", now);
+    expect(figures).toMatchObject({
+      turns: 4,
+      idle: 2,
+      tools: 4,
+      subagentTools: 3,
+      counted: 2,
+      read: 2_000,
+    });
+    expect(calledNoTool(turns[2] as RestAgentTurn)).toBe(false);
+  });
+
+  it("puts each turn in the step it began in, and says no tokens where none were counted", () => {
+    const figures = turnFigures(turns, "week", now);
+    expect(figures.steps.map((step) => step.turns)).toEqual([0, 0, 1, 0, 0, 1, 2]);
+    expect(figures.steps.map((step) => step.idle)).toEqual([0, 0, 1, 0, 0, 0, 1]);
+    expect(figures.steps.map((step) => step.read)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      800,
+      1_200,
+    ]);
+    const hours = turnFigures(turns, "day", now);
+    expect(hours.steps.filter((step) => step.turns > 0).map((step) => step.key)).toEqual([
+      "2026-12-06T23",
+      "2026-12-07T09",
+      "2026-12-07T16",
+    ]);
+  });
+
+  it("says what began them, the most first, and what the turns each began came to", () => {
+    expect(
+      turnFigures(turns, "week", now).wakers.map((one) => [
+        one.waker,
+        one.turns,
+        one.idle,
+        one.read,
+      ]),
+    ).toEqual([
+      ["board", 2, 0, 2_000],
+      ["messenger", 1, 1, undefined],
+      ["itself", 1, 1, undefined],
+    ]);
+  });
+
+  it("groups the turns by the day they began on, the newest first, each with its sums", () => {
+    const days = turnDays(turns);
+    expect(days.map((day) => [day.day, day.items.length, day.idle, day.read])).toEqual([
+      ["2026-12-07", 2, 1, 1_200],
+      ["2026-12-06", 1, 0, 800],
+      ["2026-12-03", 1, 1, undefined],
+    ]);
+  });
+});
+
+describe("reading a stretch's turns", () => {
+  const conversation: RestAgentConversation = {
+    since: at(1, 0),
+    from: "compacted",
+    size: 48_000,
+    sessions: 2,
+    last: null,
+  };
+  const pageOf = (
+    items: readonly RestAgentTurn[],
+    more: boolean,
+    size = conversation.size,
+  ): RestAgentTurns => ({
+    items: [...items],
+    more,
+    since: at(1, 0),
+    conversation: { ...conversation, size },
+  });
+
+  it("reads page after page from where the one before ended, and keeps the conversation of the first", async () => {
+    const newest = turn({ received: at(7, 10) });
+    const older = turn({ received: at(5, 10) });
+    const oldest = turn({ received: at(2, 10) });
+    const asked: { since: string; before: string | undefined; limit: number }[] = [];
+    const pages = [pageOf([newest, older], true), pageOf([oldest], false, 1)];
+    const read = await readTurnsSince(
+      async (query) => {
+        asked.push({ ...query });
+        return pages[asked.length - 1] as RestAgentTurns;
+      },
+      at(1, 0),
+      2,
+    );
+    expect(asked).toEqual([
+      { since: at(1, 0), before: undefined, limit: 2 },
+      { since: at(1, 0), before: at(5, 10), limit: 2 },
+    ]);
+    expect(read.items).toEqual([newest, older, oldest]);
+    expect(read.cut).toBe(false);
+    expect(read.conversation?.size).toBe(48_000);
+  });
+
+  it("stops at its bound and says the figures are of the latest", async () => {
+    let reads = 0;
+    const read = await readTurnsSince(
+      async (query) => {
+        reads += 1;
+        return pageOf(
+          Array.from({ length: query.limit }, () => turn({ received: at(7 - reads, 10) })),
+          true,
+        );
+      },
+      at(1, 0),
+      2,
+      5,
+    );
+    expect(reads).toBe(3);
+    expect(read.items).toHaveLength(5);
+    expect(read.cut).toBe(true);
+  });
+
+  it("answers where the console read from, which is later where its reader reads less far back", async () => {
+    const read = await readTurnsSince(
+      async () => ({ ...pageOf([], false), since: at(3, 0) }),
+      at(1, 0),
+      200,
+    );
+    expect(read).toEqual({ items: [], since: at(3, 0), conversation, cut: false });
+  });
+});

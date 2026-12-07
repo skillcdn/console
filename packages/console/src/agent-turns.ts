@@ -1,0 +1,239 @@
+import { addDays, dayOf } from "./dates.js";
+import type { RestAgentConversation, RestAgentTurn, RestAgentTurns } from "./schemas.js";
+import { SIGNAL_SOURCES, type SignalSource } from "./vocabulary.js";
+
+// An agent account's turns as its page counts them (ADR-0236): the turns of a stretch, read a
+// page at a time from what the console answers of its transcript (ADR-0233), and summed here
+// the way `console agent turns` sums a day. Pure: the clock and the reads come in.
+
+/** The stretches an account's turns are read over on its page: a day by its hours, a week and a month by their days. */
+export const TURN_PERIODS = ["day", "week", "month"] as const;
+export type TurnPeriod = (typeof TURN_PERIODS)[number];
+
+/** How many steps each stretch is counted in: a day's hours, a week's and a month's days. */
+const PERIOD_STEPS: Readonly<Record<TurnPeriod, number>> = { day: 24, week: 7, month: 30 };
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * How many turns the page reads for one stretch at most: a page of the console's at a time,
+ * newest first, and past this many the figures are of the latest and say so. An account that
+ * turns more often than this in a month is read by its days from the command.
+ */
+export const TURNS_COUNTED_AT_MOST = 2_000;
+
+/** The moment a day begins on the page's clock. */
+function midnightOf(day: string): Date {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  return new Date(year, month - 1, date);
+}
+
+/** The key of the hour a moment is in, on the page's clock: `2026-12-07T14`. */
+function hourOf(moment: Date): string {
+  return `${dayOf(moment)}T${String(moment.getHours()).padStart(2, "0")}`;
+}
+
+/**
+ * The steps a stretch is counted in, the oldest first, on the page's clock: the hour under way
+ * and the 23 before it for a day, today and the days before it for a week and a month. The
+ * stretch begins where its first step does.
+ */
+export function turnSteps(
+  period: TurnPeriod,
+  now: Date,
+): readonly { readonly key: string; readonly start: Date }[] {
+  const count = PERIOD_STEPS[period];
+  if (period === "day") {
+    const hour = new Date(now);
+    hour.setMinutes(0, 0, 0);
+    return Array.from({ length: count }, (_, at) => {
+      const start = new Date(hour.getTime() - (count - 1 - at) * HOUR_MS);
+      return { key: hourOf(start), start };
+    });
+  }
+  const today = dayOf(now);
+  return Array.from({ length: count }, (_, at) => {
+    const day = addDays(today, at - (count - 1));
+    return { key: day, start: midnightOf(day) };
+  });
+}
+
+/** Where a stretch begins: what the page asks the console for its turns from. */
+export function periodStart(period: TurnPeriod, now: Date): Date {
+  return turnSteps(period, now)[0]?.start ?? now;
+}
+
+/** What began a turn, as its page tells them apart: where it was handed something from, the product by itself, or a source this page does not know. */
+export type TurnWaker = SignalSource | "itself" | "other";
+
+const isSignalSource = (value: string | null): value is SignalSource =>
+  value !== null && (SIGNAL_SOURCES as readonly string[]).includes(value);
+
+/**
+ * What began a turn: where the first signal it was handed that did not wait came from, the
+ * first of any where all waited (ADR-0214), and the product by itself where it was handed none.
+ */
+export function wakerOf(turn: Pick<RestAgentTurn, "woke">): TurnWaker {
+  const first = turn.woke.find((signal) => !signal.waited) ?? turn.woke[0];
+  if (first === undefined) {
+    return "itself";
+  }
+  return isSignalSource(first.source) ? first.source : "other";
+}
+
+/** Where a turn's signals came from, each once, in the order it was handed them; none where the product began it. */
+export function wakersOf(turn: Pick<RestAgentTurn, "woke">): readonly TurnWaker[] {
+  if (turn.woke.length === 0) {
+    return ["itself"];
+  }
+  return [
+    ...new Set(
+      turn.woke.map(
+        (signal): TurnWaker => (isSignalSource(signal.source) ? signal.source : "other"),
+      ),
+    ),
+  ];
+}
+
+/** Whether a turn called no tool, by itself or through a sub-agent: a turn that asked nothing of it. */
+export const calledNoTool = (turn: Pick<RestAgentTurn, "tools" | "subagentTools">): boolean =>
+  turn.tools + turn.subagentTools === 0;
+
+/** What a number of turns came to: how many, how many called no tool, and the tokens of those the product counted. */
+export interface TurnSums {
+  readonly turns: number;
+  readonly idle: number;
+  readonly tools: number;
+  readonly subagentTools: number;
+  /** The turns the product counted, and what they read; nothing where it counted none. */
+  readonly counted: number;
+  readonly read: number | undefined;
+}
+
+export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
+  let idle = 0;
+  let tools = 0;
+  let subagentTools = 0;
+  let counted = 0;
+  let read = 0;
+  for (const turn of turns) {
+    idle += calledNoTool(turn) ? 1 : 0;
+    tools += turn.tools;
+    subagentTools += turn.subagentTools;
+    if (turn.read !== null) {
+      counted += 1;
+      read += turn.read;
+    }
+  }
+  return {
+    turns: turns.length,
+    idle,
+    tools,
+    subagentTools,
+    counted,
+    read: counted === 0 ? undefined : read,
+  };
+}
+
+/** One step of a stretch and what its turns came to. */
+export interface TurnStep extends TurnSums {
+  readonly key: string;
+  readonly start: Date;
+}
+
+/** What the turns one thing began came to. */
+export interface TurnWakerSums extends TurnSums {
+  readonly waker: TurnWaker;
+}
+
+/** What a stretch's turns came to: in all, step by step, and by what began them, the most first. */
+export interface TurnFigures extends TurnSums {
+  readonly steps: readonly TurnStep[];
+  readonly wakers: readonly TurnWakerSums[];
+}
+
+export function turnFigures(
+  turns: readonly RestAgentTurn[],
+  period: TurnPeriod,
+  now: Date,
+): TurnFigures {
+  const keyOf = period === "day" ? hourOf : dayOf;
+  const byStep = new Map<string, RestAgentTurn[]>();
+  const wakers = new Map<TurnWaker, RestAgentTurn[]>();
+  for (const turn of turns) {
+    const key = keyOf(new Date(turn.begun));
+    byStep.set(key, [...(byStep.get(key) ?? []), turn]);
+    const waker = wakerOf(turn);
+    wakers.set(waker, [...(wakers.get(waker) ?? []), turn]);
+  }
+  return {
+    ...turnSums(turns),
+    steps: turnSteps(period, now).map((step) => ({
+      ...step,
+      ...turnSums(byStep.get(step.key) ?? []),
+    })),
+    wakers: [...wakers]
+      .map(([waker, begun]) => ({ waker, ...turnSums(begun) }))
+      .sort((one, other) => other.turns - one.turns),
+  };
+}
+
+/** The turns of one day, the newest first, and what they came to. */
+export interface TurnDay extends TurnSums {
+  readonly day: string;
+  readonly items: readonly RestAgentTurn[];
+}
+
+/** Turns by the day they began on, on the page's clock, in the order they come: the newest first, as the command groups them. */
+export function turnDays(turns: readonly RestAgentTurn[]): readonly TurnDay[] {
+  const days = new Map<string, RestAgentTurn[]>();
+  for (const turn of turns) {
+    const day = dayOf(new Date(turn.begun));
+    days.set(day, [...(days.get(day) ?? []), turn]);
+  }
+  return [...days].map(([day, items]) => ({ day, items, ...turnSums(items) }));
+}
+
+/** An account's turns of a stretch, as the page read them. */
+export interface TurnsRead {
+  /** The turns, the newest first. */
+  readonly items: readonly RestAgentTurn[];
+  /** Where they were read from: the stretch's start, or as far back as the reader reads where that is later (ADR-0230). */
+  readonly since: string;
+  readonly conversation: RestAgentConversation | null;
+  /** Whether there were more than the page reads, so that the figures are of the latest alone. */
+  readonly cut: boolean;
+}
+
+/**
+ * The turns from a moment on, read a page of the console's at a time, newest first, until none
+ * is left before or `atMost` are read; each page after the first goes on from where the one
+ * before it ended, as the command's line for the turns before does.
+ */
+export async function readTurnsSince(
+  read: (query: {
+    readonly since: string;
+    readonly before: string | undefined;
+    readonly limit: number;
+  }) => Promise<RestAgentTurns>,
+  since: string,
+  pageSize: number,
+  atMost: number = TURNS_COUNTED_AT_MOST,
+): Promise<TurnsRead> {
+  const items: RestAgentTurn[] = [];
+  let before: string | undefined;
+  // The conversation as it stood when the first page was read: the stretch's figures end there.
+  let conversation: RestAgentConversation | null | undefined;
+  for (;;) {
+    const page = await read({ since, before, limit: Math.min(pageSize, atMost - items.length) });
+    items.push(...page.items);
+    if (conversation === undefined) {
+      conversation = page.conversation;
+    }
+    const oldest = page.items.at(-1);
+    if (!page.more || oldest === undefined || items.length >= atMost) {
+      return { items, since: page.since, conversation, cut: page.more };
+    }
+    before = oldest.received;
+  }
+}

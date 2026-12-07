@@ -2267,6 +2267,7 @@ export const en = {
         aria: "Views of the agent",
         live: "Live",
         sessions: "Sessions",
+        turns: "Turns",
         work: "Work",
         settings: "Settings",
       },
@@ -2567,6 +2568,66 @@ export const en = {
           exited: "exited",
           taken_over: "taken over",
         },
+      },
+      // Where an account's turns went and how large its conversation is (ADR-0233, ADR-0236),
+      // the figures of `console agent turns`.
+      turns: {
+        title: "Turns",
+        loading: "Reading the turns",
+        couldNotLoad: "The turns could not be read.",
+        periods: { day: "24 hours", week: "7 days", month: "30 days" },
+        periodsLabel: "Over",
+        empty: {
+          title: "No turn in these days",
+          body: "A turn begins when something is handed to the agent, or when its product begins one by itself.",
+        },
+        /** Where the reader reads less far back than the stretch asked: what is older is an administrator's (ADR-0230). */
+        reach: "What is older than a week is read by administrators.",
+        cut: (count: string) => `Counted from the latest ${count} turns.`,
+        figures: "The turns in figures",
+        turns: "Turns",
+        idle: "Calling no tool",
+        read: "Tokens read",
+        /** Where the product counted some of the turns and not all. */
+        readOf: (counted: string) =>
+          `Tokens read are those of the ${counted} turns the product counted.`,
+        conversation: "Conversation now",
+        bySteps: { day: "Turns by hour", week: "Turns by day", month: "Turns by day" },
+        worked: "Called a tool",
+        idleSeries: "Called no tool",
+        began: "What began them",
+        wakers: {
+          board: "Board",
+          person: "A person",
+          messenger: "Messenger",
+          schedule: "Schedule",
+          console: "Console",
+          itself: "By itself",
+          other: "Other",
+        },
+        size: "Conversation size",
+        sizeSeries: "At the turn's start",
+        /** Since when the conversation is counted, and why from then. */
+        since: {
+          begun: "Counted since it began",
+          compacted: "Counted since the product compacted it",
+          kept: "Counted since the oldest of it the console keeps",
+        },
+        sessions: (count: number) => (count === 1 ? "in 1 session" : `through ${count} sessions`),
+        list: "Turn by turn",
+        day: (turns: number, idle: number) =>
+          `${turns === 1 ? "1 turn" : `${turns} turns`}${idle === 0 ? "" : `, ${idle} calling no tool`}`,
+        columns: {
+          began: "Began",
+          took: "Took",
+          tools: "Tools",
+          subagentTools: "By sub-agents",
+          size: "Conversation at start",
+          read: "Tokens read",
+          begunBy: "Begun by",
+        },
+        total: "In all",
+        ends: { failed: "failed", ended: "ended with its session", under_way: "under way" },
       },
       settings: {
         runner: {
