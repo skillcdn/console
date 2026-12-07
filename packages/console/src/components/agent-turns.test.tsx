@@ -87,7 +87,9 @@ describe("an account's turns on its page", () => {
     expect(page).toContain('Tokens read</dt><dd class="sc-stat-value">1.34M');
     expect(page).toContain('Current conversation size</dt><dd class="sc-stat-value">420 KB');
     // Two of the three turns were counted: the tokens say so.
-    expect(page).toContain("Tokens read are those of the 2 turns the product counted.");
+    expect(page).toContain(
+      "Tokens read are summed over the 2 of 3 turns whose count was recorded.",
+    );
   });
 
   it("draws the turns by day, what began them, and the conversation's size turn by turn", () => {

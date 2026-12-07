@@ -122,7 +122,7 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
     ...(Date.parse(read.since) > Date.parse(props.asked) ? [words.reach] : []),
     ...(read.cut ? [words.cut(count(read.items.length))] : []),
     ...(figures.read !== undefined && figures.counted < figures.turns
-      ? [words.readOf(count(figures.counted))]
+      ? [words.readOf(count(figures.counted), count(figures.turns))]
       : []),
   ];
   const stats = (

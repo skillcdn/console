@@ -2588,9 +2588,9 @@ export const en = {
         turns: "Turns",
         idle: "No tool called",
         read: "Tokens read",
-        /** Where the product counted some of the turns and not all. */
-        readOf: (counted: string) =>
-          `Tokens read are those of the ${counted} turns the product counted.`,
+        /** Where the product counted some of the turns and not all: of how many, of all there were. */
+        readOf: (counted: string, turns: string) =>
+          `Tokens read are summed over the ${counted} of ${turns} turns whose count was recorded.`,
         conversation: "Current conversation size",
         bySteps: { day: "Turns by hour", week: "Turns by day", month: "Turns by day" },
         worked: "Tool called",

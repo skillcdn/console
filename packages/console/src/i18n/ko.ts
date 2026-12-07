@@ -2432,7 +2432,8 @@ export const ko: Messages = {
         turns: "턴",
         idle: "도구를 쓰지 않은 턴",
         read: "읽은 토큰",
-        readOf: (counted: string) => `읽은 토큰은 제품이 센 턴 ${counted}개의 합입니다.`,
+        readOf: (counted: string, turns: string) =>
+          `읽은 토큰은 턴 ${turns}개 중 토큰 수가 기록된 ${counted}개의 합입니다.`,
         conversation: "현재 대화 크기",
         bySteps: { day: "시간별 턴", week: "일별 턴", month: "일별 턴" },
         worked: "도구를 쓴 턴",
