@@ -446,16 +446,20 @@ function known(person: PersonRecord): string {
  * What the wake of a secret a supervisor seeded says (ADR-0196): who put it in, said as a
  * supervisor of the account's, since nobody else seeds; under which name; whether it is one put
  * in or the value of one the account kept that changed; the day the value ends on where one was
- * said; and the command that reads it. Never the value. It is the like of an offer's wake: said
+ * said; and how it is used: into a page's field by `fill_secret`, the command that reads it
+ * anywhere else. Never the value. It is the like of an offer's wake: said
  * here, when the store changes, and in no session's first words or desk (ADR-0174). Every word
  * of it is the console's, a name and a login being held to their shapes, so it has no parts.
  */
 export function secretSeedWake(secret: SecretRecord, by: PersonRecord, replaced: boolean): string {
   const who = `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
   const ends = secret.expiresOn === undefined ? "" : `; its value ends on ${secret.expiresOn}`;
+  // A value for a page's field is typed by the browser's tool and never read (ADR-0207).
+  const page =
+    "Into a page's field it goes by fill_secret, never by your reading it; anywhere else,";
   return replaced
-    ? `${who} changed the value of your secret ${secret.name}${ends}. Read it again where you use it: console secret ${secret.name}`
-    : `${who} put a secret in your store, under the name ${secret.name}${ends}. Read it where you need it: console secret ${secret.name}`;
+    ? `${who} changed the value of your secret ${secret.name}${ends}. ${page} read it again: console secret ${secret.name}`
+    : `${who} put a secret in your store, under the name ${secret.name}${ends}. ${page} read it: console secret ${secret.name}`;
 }
 
 /** What the wake of a secret a supervisor took out says (ADR-0196): who, and the name. It asks nothing. */

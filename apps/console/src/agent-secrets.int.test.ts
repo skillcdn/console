@@ -410,7 +410,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
       kind: "wake",
       key: "secret-seed:api.key",
       byId: null,
-      text: "@bob, a supervisor of yours, put a secret in your store, under the name api.key; its value ends on 2027-03-31. Read it where you need it: console secret api.key",
+      text: "@bob, a supervisor of yours, put a secret in your store, under the name api.key; its value ends on 2027-03-31. Into a page's field it goes by fill_secret, never by your reading it; anywhere else, read it: console secret api.key",
     });
 
     // The value of one that is there is changed, through an agent of the administrator's own:
@@ -425,7 +425,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
       kind: "wake",
       key: "secret-seed:api.key",
       byId: null,
-      text: "@Alice, a supervisor of yours, changed the value of your secret api.key. Read it again where you use it: console secret api.key",
+      text: "@Alice, a supervisor of yours, changed the value of your secret api.key. Into a page's field it goes by fill_secret, never by your reading it; anywhere else, read it again: console secret api.key",
     });
     // What the account reads is the value last set; what it was told names neither.
     expect(
@@ -447,7 +447,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
       const byJuno = await send(fromPages(juno), "PUT", theirs("api.other"), { value: first });
       expect(byJuno.status).toBe(200);
       expect((await last())?.text).toBe(
-        "The agent account @juno, a supervisor of yours, put a secret in your store, under the name api.other. Read it where you need it: console secret api.other",
+        "The agent account @juno, a supervisor of yours, put a secret in your store, under the name api.other. Into a page's field it goes by fill_secret, never by your reading it; anywhere else, read it: console secret api.other",
       );
       const junoTold = (await signalsOf(junoId)).length;
       const itself = await send(fromPages(juno), "PUT", agentPath("juno", "secrets", "x"), {

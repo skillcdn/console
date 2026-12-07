@@ -1,6 +1,7 @@
 import { wakePartsOf } from "@skillcdn/console/api";
 import { describe, expect, it } from "vitest";
-import { type SecretOfferRecord, secretOfferWake } from "./agent-secret-offers.js";
+import { type SecretOfferRecord, secretOfferWake, secretSeedWake } from "./agent-secret-offers.js";
+import type { SecretRecord } from "./agent-secrets.js";
 import type { PersonRecord } from "./people.js";
 
 // The words of the wake that tells an account of a secret offered to it (ADR-0169): the
@@ -83,5 +84,27 @@ describe("the wake of an offered secret (ADR-0169)", () => {
     );
     expect(plain).not.toContain("Send me");
     expect(wakePartsOf(plain)).toBeUndefined();
+  });
+});
+
+// The wake of a secret a supervisor seeded (ADR-0196) says how it is used: a value that goes
+// into a page's field is typed by the browser's tool and never read by the agent (ADR-0207),
+// and one used anywhere else is read with the command.
+describe("the wake of a seeded secret (ADR-0196)", () => {
+  const secret: SecretRecord = {
+    name: "mail.password",
+    expiresOn: undefined,
+    seeded: true,
+    setAt: new Date("2026-12-07T09:00:00.000Z"),
+    host: undefined,
+  };
+
+  it("leads a value for a page's field to fill_secret, and reading to anywhere else", () => {
+    expect(secretSeedWake(secret, person(), false)).toBe(
+      "@eli, a supervisor of yours, put a secret in your store, under the name mail.password. Into a page's field it goes by fill_secret, never by your reading it; anywhere else, read it: console secret mail.password",
+    );
+    expect(secretSeedWake({ ...secret, expiresOn: "2027-03-31" }, person(), true)).toBe(
+      "@eli, a supervisor of yours, changed the value of your secret mail.password; its value ends on 2027-03-31. Into a page's field it goes by fill_secret, never by your reading it; anywhere else, read it again: console secret mail.password",
+    );
   });
 });
