@@ -2130,9 +2130,14 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         id,
         waitMs,
       );
-      // Read again once the wait ends (ADR-0077): whoever was taken out of the project meanwhile
-      // is told nothing of the answer, as the stream tells them nothing.
-      const still = await findDecisionReachable(database, person.workspaceId, id, person);
+      // Read again once the wait ends (ADR-0077), as whoever asks is now: someone taken out of
+      // the project or the workspace meanwhile, or no longer an administrator, is told nothing
+      // of the answer, as the stream tells them nothing.
+      const now = await asking(c);
+      if (now instanceof Response) {
+        return now;
+      }
+      const still = await findDecisionReachable(database, now.workspaceId, id, now);
       if (still === undefined) {
         return noSuchDecision(c);
       }
@@ -3413,12 +3418,21 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (!UUID.test(id)) {
       return noSuchDecision(c);
     }
-    const decision = await waitForAnswer(
-      found.scope,
-      id,
-      Math.min(query.data.wait * 1000, agents.waitMs),
-    );
-    return decision === undefined ? noSuchDecision(c) : c.json(restDecision(decision));
+    const waitMs = Math.min(query.data.wait * 1000, agents.waitMs);
+    const decision = await waitForAnswer(found.scope, id, waitMs);
+    if (decision === undefined) {
+      return noSuchDecision(c);
+    }
+    if (waitMs > 0) {
+      // Asked again once the wait ends (ADR-0077), as at the decision's own address: whoever
+      // was taken out of the project or out of the workspace meanwhile is told nothing of the
+      // answer.
+      const still = await reading(c);
+      if (still instanceof Response) {
+        return still;
+      }
+    }
+    return c.json(restDecision(decision));
   });
 
   // The record of a decision grows: its context, or what followed, by anyone who works in the project.

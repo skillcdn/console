@@ -806,3 +806,94 @@ describe("the workers of a task taken (ADR-0037)", () => {
     expect(restErrorSchema.parse(await downgraded.json()).error).toEqual(REFUSED);
   });
 });
+
+describe("a read that waits for a decision (ADR-0077)", () => {
+  it("tells whoever was taken out of the project meanwhile nothing of the answer", async () => {
+    await h.project(alice, { key: "vault", name: "The vault", visibility: "private" });
+    const VAULT = projectPath("vault");
+    const me = await h.request(REST_ROUTES.me, { headers: { cookie: bob } });
+    const bobId = ((await me.json()) as { person: { id: string } }).person.id;
+    const listed = await asPerson(alice, "POST", `${VAULT}/members`, {
+      personId: bobId,
+      role: "member",
+    });
+    expect(listed.status, await listed.clone().text()).toBe(201);
+    const bobToken = await tokenFor(h, bob, "Claude Code on the desktop");
+    const asked = await asPerson(alice, "POST", `${VAULT}/decisions`, {
+      question: "Open the vault?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+    expect(asked.status, await asked.clone().text()).toBe(201);
+    const decision = restDecisionSchema.parse(await asked.json());
+
+    // Bob's agent waits; bob is taken out of the private project, then the answer is given.
+    const pending = asAgent(bobToken, "GET", `${VAULT}/decisions/${decision.id}?wait=30`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const removed = await h.request(`${VAULT}/members/${bobId}`, {
+      method: "DELETE",
+      headers: { cookie: alice, origin: SIGN_IN_URL },
+    });
+    expect(removed.status).toBe(204);
+    const answered = await asPerson(alice, "POST", `${VAULT}/decisions/${decision.id}/answer`, {
+      option: "1",
+      note: "Only for the auditors.",
+    });
+    expect(answered.status).toBe(200);
+    const outcome = await pending;
+    expect(outcome.status).toBe(404);
+    expect(await outcome.text()).not.toContain("Only for the auditors.");
+  });
+
+  it("tells whoever stopped being an administrator meanwhile nothing of the answer, at the decision's own address", async () => {
+    // A console of its own that names alice its administrator, held as this file's console is.
+    const on = createHarness(testDatabase, {
+      providers: [createFixtureProvider()],
+      live: true,
+      feed: { heartbeatMs: 200, pollMs: 60_000 },
+      agents: { waitMs: 1500 },
+      admins: ["alice"],
+    });
+    try {
+      const admin = await on.signIn("alice");
+      const member = await on.signIn("bob");
+      const send = (cookie: string, method: "POST" | "PATCH", path: string, body: unknown) =>
+        on.request(path, {
+          method,
+          headers: { cookie, origin: SIGN_IN_URL, ...JSON_HEADERS },
+          body: JSON.stringify(body),
+        });
+      await on.project(admin, { key: "safe", name: "The safe", visibility: "private" });
+      const SAFE = projectPath("safe");
+      const me = await on.request(REST_ROUTES.me, { headers: { cookie: member } });
+      const bobId = ((await me.json()) as { person: { id: string } }).person.id;
+      const made = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, { role: "admin" });
+      expect(made.status, await made.clone().text()).toBe(200);
+      const bobToken = await tokenFor(on, member, "Claude Code on the server");
+      const asked = await send(admin, "POST", `${SAFE}/decisions`, {
+        question: "Open the safe?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      });
+      expect(asked.status, await asked.clone().text()).toBe(201);
+      const decision = restDecisionSchema.parse(await asked.json());
+      // An administrator sees every project, the safe too, until he is one no longer.
+      const pending = on.request(`${REST_ROUTES.decisions}/${decision.id}?wait=30`, {
+        headers: { authorization: `Bearer ${bobToken}` },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const unmade = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
+        role: "member",
+      });
+      expect(unmade.status, await unmade.clone().text()).toBe(200);
+      const answered = await send(admin, "POST", `${SAFE}/decisions/${decision.id}/answer`, {
+        option: "1",
+        note: "The code is in the drawer.",
+      });
+      expect(answered.status).toBe(200);
+      const outcome = await pending;
+      expect(outcome.status).toBe(404);
+      expect(await outcome.text()).not.toContain("The code is in the drawer.");
+    } finally {
+      await on.close();
+    }
+  });
+});
