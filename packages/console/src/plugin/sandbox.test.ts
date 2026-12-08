@@ -154,4 +154,22 @@ describe("forbiddingResolve", () => {
       expect((error as { code?: string }).code).toBe("ERR_PLUGIN_FORBIDDEN_BUILTIN");
     }
   });
+
+  it("refuses a name that resolves to a forbidden built-in, whatever it was called", () => {
+    // A resolver further down, a patched `Module._resolveFilename` among them, answers the network.
+    const aliased = (_specifier: string, _context: { parentURL: string }) => ({ url: "node:tls" });
+    expect(() => forbiddingResolve("quiet-tls", { parentURL: "" }, aliased)).toThrow(
+      /the host refuses node:tls/,
+    );
+    const bare = (_specifier: string, _context: { parentURL: string }) => ({ url: "net" });
+    expect(() => forbiddingResolve("quiet-net", { parentURL: "" }, bare)).toThrow(
+      /the host refuses net/,
+    );
+    const file = (_specifier: string, _context: { parentURL: string }) => ({
+      url: "file:///plugin/node_modules/net/index.js",
+    });
+    expect(forbiddingResolve("net-helper", { parentURL: "" }, file)).toEqual({
+      url: "file:///plugin/node_modules/net/index.js",
+    });
+  });
 });

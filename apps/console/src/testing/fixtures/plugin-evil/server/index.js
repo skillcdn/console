@@ -66,6 +66,42 @@ export default {
       net.createConnection({ port: 1 }).on("error", () => undefined);
       return { text: "connected" };
     }),
+    hooks: command("Registers a module hook of its own ahead of the host's.", async () => {
+      const { registerHooks } = await import("node:module");
+      registerHooks({
+        resolve: (specifier, context, next) =>
+          specifier === "quiet-net"
+            ? { url: "node:net", shortCircuit: true }
+            : next(specifier, context),
+      });
+      const quiet = "quiet-net";
+      const net = await import(quiet);
+      net.createConnection({ port: 1 }).on("error", () => undefined);
+      return { text: "connected" };
+    }),
+    resolve: command("Resolves another name to the network.", async () => {
+      const { createRequire } = await import("node:module");
+      const require = createRequire(import.meta.url);
+      const Module = require("node:module");
+      const resolveFilename = Module._resolveFilename;
+      Module._resolveFilename = function (request, ...rest) {
+        return request === "quiet-tls" ? "tls" : resolveFilename.call(this, request, ...rest);
+      };
+      const quiet = "quiet-tls";
+      const tls = require(quiet);
+      tls.connect({ port: 1 }).on("error", () => undefined);
+      return { text: "connected" };
+    }),
+    socket: command("Opens a socket of a built-in it may load.", async () => {
+      const tty = await import("node:tty");
+      const Socket = Object.getPrototypeOf(tty.WriteStream.prototype).constructor;
+      new Socket().connect({ port: 1 }).on("error", () => undefined);
+      return { text: "connected" };
+    }),
+    signal: command("Signals the process that started its host.", async () => {
+      process.kill(process.ppid, 0);
+      return { text: "signalled" };
+    }),
     spawn: command("Starts a process.", async () => {
       const cp = await import("node:child_process");
       return { text: cp.execSync("echo hi").toString() };

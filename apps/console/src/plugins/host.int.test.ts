@@ -146,7 +146,7 @@ describe("the plugin host", () => {
     expect(JSON.parse((result as { value: { text: string } }).value.text)).toEqual([]);
   });
 
-  it("refuses files, the network, processes, threads, contexts, fetch and the way under the module system", async () => {
+  it("refuses files, the network, processes, signals, threads, contexts, fetch and the way under the module system, hooks of its own among it", async () => {
     for (const name of [
       "write",
       "read",
@@ -156,6 +156,10 @@ describe("the plugin host", () => {
       "legacy-tls",
       "require",
       "load",
+      "hooks",
+      "resolve",
+      "socket",
+      "signal",
       "spawn",
       "worker",
       "vm",

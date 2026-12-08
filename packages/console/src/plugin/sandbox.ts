@@ -96,7 +96,12 @@ function refusedBuiltin(specifier: string): Error {
   return error;
 }
 
-/** The module hook: refuses the forbidden built-ins and lets everything else resolve as it would. */
+/**
+ * The module hook: refuses the forbidden built-ins, by the name asked for and by what it resolves
+ * to, and lets everything else resolve as it would. What a name resolves to is held to the same
+ * rule since a resolver further down, `Module._resolveFilename` patched among them, may answer a
+ * forbidden built-in for a name that is none.
+ */
 export function forbiddingResolve<C, R>(
   specifier: string,
   context: C,
@@ -105,14 +110,21 @@ export function forbiddingResolve<C, R>(
   if (isForbiddenBuiltin(specifier)) {
     throw refusedBuiltin(specifier);
   }
-  return nextResolve(specifier, context);
+  const resolved = nextResolve(specifier, context);
+  const url = (resolved as { readonly url?: unknown } | null | undefined)?.url;
+  if (typeof url === "string" && isForbiddenBuiltin(url)) {
+    throw refusedBuiltin(url);
+  }
+  return resolved;
 }
 
 /**
  * Hardens the current thread: refuses the forbidden built-ins through the module hooks and through
- * `process.getBuiltinModule`, which goes round them, removes the globals, empties the environment,
- * and blocks `process.binding`. Call it in a worker thread before importing plugin code; it reaches
- * nothing outside that thread.
+ * `process.getBuiltinModule`, which goes round them, and takes the hooks away from what runs after,
+ * since a hook registered later runs first and could answer a built-in without asking this one;
+ * removes the globals, empties the environment, blocks `process.binding`, and refuses
+ * `process.kill`, by which a thread signals its own process and the process that started it.
+ * Call it in a worker thread before importing plugin code; it reaches nothing outside that thread.
  */
 export function hardenThread(
   moduleApi: Pick<typeof import("node:module"), "registerHooks">,
@@ -138,8 +150,70 @@ export function hardenThread(
     for (const name of ["binding", "_linkedBinding", "dlopen"]) {
       Object.defineProperty(proc, name, { value: refuse, writable: false, configurable: false });
     }
+    const refuseSignals = () => {
+      throw new Error(
+        "the host refuses process.kill: a plugin reaches the console through ctx alone",
+      );
+    };
+    for (const name of ["kill", "_kill"]) {
+      if (name in proc) {
+        Object.defineProperty(proc, name, {
+          value: refuseSignals,
+          writable: false,
+          configurable: false,
+        });
+      }
+    }
     const getBuiltinModule = proc.getBuiltinModule;
     if (typeof getBuiltinModule === "function") {
+      // The hooks are the module system's to keep from here on: `registerHooks` and `register`
+      // are refused on the module object, and the names an import reads are brought to it.
+      const modules = getBuiltinModule.call(proc, "module") as Record<string, unknown> | undefined;
+      if (modules !== undefined) {
+        const refuseHooks = () => {
+          throw new Error(
+            "the host refuses module hooks: a plugin reaches the console through ctx alone",
+          );
+        };
+        for (const name of ["registerHooks", "register"]) {
+          if (typeof modules[name] === "function") {
+            Object.defineProperty(modules, name, {
+              value: refuseHooks,
+              writable: false,
+              configurable: false,
+            });
+          }
+        }
+        const sync = modules.syncBuiltinESMExports;
+        if (typeof sync === "function") {
+          sync.call(modules);
+        }
+      }
+      // A built-in the thread may load hands out the network's own classes (`tty`'s streams are
+      // sockets): a socket of this thread connects nowhere and a server listens nowhere.
+      const net = getBuiltinModule.call(proc, "net") as
+        | {
+            Socket?: { prototype?: Record<string, unknown> };
+            Server?: { prototype?: Record<string, unknown> };
+          }
+        | undefined;
+      const refuseNetwork = () => {
+        throw new Error(
+          "the host refuses the network: a plugin reaches it through ctx.fetch alone",
+        );
+      };
+      for (const [prototype, name] of [
+        [net?.Socket?.prototype, "connect"],
+        [net?.Server?.prototype, "listen"],
+      ] as const) {
+        if (prototype !== undefined && typeof prototype[name] === "function") {
+          Object.defineProperty(prototype, name, {
+            value: refuseNetwork,
+            writable: false,
+            configurable: false,
+          });
+        }
+      }
       Object.defineProperty(proc, "getBuiltinModule", {
         value: (specifier: string): unknown => {
           if (isForbiddenBuiltin(specifier)) {
