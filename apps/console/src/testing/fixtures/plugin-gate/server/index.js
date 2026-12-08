@@ -67,7 +67,8 @@ export default {
       roles: null,
       secret: null,
       methods: ["GET", "POST"],
-      headers: ["x-note"],
+      // The console's credentials a plugin may name and is never handed.
+      headers: ["x-note", "cookie", "authorization", "proxy-authorization"],
       async run(ctx, request) {
         return {
           status: 200,

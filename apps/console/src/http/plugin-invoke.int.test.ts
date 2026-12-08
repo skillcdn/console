@@ -416,9 +416,12 @@ describe("an endpoint of the plugin", () => {
         "content-type": "text/plain",
         "x-note": "hello",
         "x-other": "dropped",
+        "proxy-authorization": "Basic dXNlcjpwYXNz",
       },
       body: "the body",
     });
+    // The definition names the cookie and the proxy's credentials as well, and is handed
+    // neither: the member's session is the console's, never the plugin's.
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("content-type")).toBe("application/json");
@@ -481,11 +484,14 @@ describe("an endpoint of the plugin", () => {
       body: "from the command",
     });
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    const echoed = (await response.json()) as { readonly headers?: unknown };
+    expect(echoed).toMatchObject({
       method: "POST",
       body: "from the command",
       caller: expect.objectContaining({ kind: "person", roles: ["clerk"] }),
     });
+    // The session it presents is never handed to the plugin, which names `authorization`.
+    expect(echoed.headers).toEqual({ "content-type": "text/plain" });
     // A browser's session from elsewhere than the console's own pages is still nobody's change.
     const elsewhere = await h.request(`${AT}/x/ping`, {
       method: "POST",

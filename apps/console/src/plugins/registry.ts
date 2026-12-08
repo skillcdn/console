@@ -133,6 +133,7 @@ import type { Clock } from "../ports/clock.js";
 import { PluginBoard } from "./board.js";
 import type { Discovery } from "./discovery.js";
 import type { DispatchTarget } from "./dispatcher.js";
+import { carriesConsoleCredential } from "./endpoint-headers.js";
 import { type FrameHolds, frameHoldsOf } from "./frame-holds.js";
 import type { ContextCall, PluginHost } from "./host.js";
 import { type OpenedSecret, Outbound } from "./outbound.js";
@@ -2176,7 +2177,10 @@ export class Plugins {
     }
     const kept = new Set(["content-type", ...endpoint.headers]);
     const headers = Object.fromEntries(
-      Object.entries(request.headers).filter(([header]) => kept.has(header.toLowerCase())),
+      Object.entries(request.headers).filter(
+        ([header, value]) =>
+          kept.has(header.toLowerCase()) && !carriesConsoleCredential(header, value),
+      ),
     );
     const info = await this.infoOf(entry, install);
     const call: PluginCall = {
