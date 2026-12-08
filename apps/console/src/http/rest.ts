@@ -2316,7 +2316,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (!readsWorkspaceEvents(person, await readWorkspaceSettings(database, person.workspaceId))) {
       return administratorRequired(c);
     }
-    const scope = { workspaceId: person.workspaceId, projectId: null };
+    // A plugin's events of no project are read as its own feed has them (ADR-0128).
+    const scope = { workspaceId: person.workspaceId, projectId: null, readBy: person };
     // Read to the feed's settled end (ADR-0125), and refused where this process knows none:
     // an empty page would send its reader on from the beginning.
     const through = await settledEnd(database, "console");

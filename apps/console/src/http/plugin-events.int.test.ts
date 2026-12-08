@@ -260,6 +260,33 @@ describe("a plugin's events", () => {
     expect(forCarol[1]?.data.args).toMatchObject({ to: "Erin" });
   });
 
+  it("of no project are read in the workspace's own feed as on the plugin's, never another person's doing", async () => {
+    const workspaceFeed = async (cookie: string): Promise<RestEvent[]> => {
+      const response = await h.request(`${REST_ROUTES.events}?after=0&limit=100`, {
+        headers: { cookie },
+      });
+      expect(response.status, await response.clone().text()).toBe(200);
+      return restEventsSchema
+        .parse(await response.json())
+        .items.filter((event) => event.plugin === "hello")
+        .reverse();
+    };
+    // The workspace's feed holds what the plugin with no board project left, and a member reads
+    // of it what the plugin's own events answer them, no more: not carol's command and its words.
+    const forBob = await workspaceFeed(bob);
+    expect(forBob.map((event) => event.id)).toEqual(
+      (await events("hello", bob)).map((event) => event.id),
+    );
+    const text = JSON.stringify(forBob);
+    expect(text).not.toContain("Erin");
+    expect(text).not.toContain("A word between the two of us");
+    expect(text).not.toContain("greeter");
+    // An administrator reads every one there, as on the plugin's.
+    expect((await workspaceFeed(alice)).map((event) => event.id)).toEqual(
+      (await events("hello", alice)).map((event) => event.id),
+    );
+  });
+
   it("keep the kind and the paging under what the reader may see", async () => {
     // Of one kind: bob's three commands and no other person's, two a page.
     const first = await page("hello", { cookie: bob }, "?kind=plugin.command&limit=2");

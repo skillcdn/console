@@ -1,5 +1,5 @@
-import type { EventKind, RestEventData } from "@skillcdn/console/api";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import { EVENT_KINDS, type EventKind, type RestEventData } from "@skillcdn/console/api";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { pluginEventReadableBy } from "../../auth/policy.js";
 import { ProjectArchivedError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -45,7 +45,20 @@ export interface EventScope {
   readonly goalId?: string | undefined;
   /** Within a workspace: the events one plugin caused, by its key, whichever project they are in. */
   readonly plugin?: string | undefined;
+  /**
+   * Who reads the workspace's own events, where a plugin's are among them: a plugin with no
+   * board project leaves its events in no project, and a member reads of them only what the
+   * policy lets them read of that plugin's events (`pluginEventReadableBy`, ADR-0128), their own
+   * doing and the console's word of the plugin, never who else ran what with which arguments.
+   * Unset, every event of the scope is read.
+   */
+  readonly readBy?: PersonRecord | undefined;
 }
+
+/** The kinds that are a plugin's, which a reader of the workspace's own events reads as the policy says. */
+const PLUGIN_EVENT_KINDS: readonly EventKind[] = EVENT_KINDS.filter((kind) =>
+  kind.startsWith("plugin."),
+);
 
 export interface EventRecord {
   readonly id: number;
@@ -219,6 +232,9 @@ function within(scope: EventScope) {
     scope.documentId === undefined ? undefined : eq(events.documentId, scope.documentId),
     scope.goalId === undefined ? undefined : eq(events.goalId, scope.goalId),
     scope.plugin === undefined ? undefined : eq(events.plugin, scope.plugin),
+    scope.readBy === undefined
+      ? undefined
+      : or(notInArray(events.kind, [...PLUGIN_EVENT_KINDS]), pluginEventReadableBy(scope.readBy)),
   );
 }
 
