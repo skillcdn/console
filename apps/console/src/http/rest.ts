@@ -257,6 +257,7 @@ import {
   type ProjectRecord,
   type ProjectView,
   removeMember,
+  repositoryOf,
   setPackToken,
   setProjectArchived,
   setProjectIcon,
@@ -793,6 +794,15 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return parsed.success && parsed.data !== undefined
       ? parsed.data
       : invalid(c, firstProblem(parsed));
+  };
+
+  /**
+   * The repository a project reads its pack from by the address it names, the organization's
+   * where it names none (ADR-0028): what a pack token is given for.
+   */
+  const packRepositoryOf = (address: string | null): string | undefined => {
+    const read = skills.addressOf(address ?? undefined);
+    return read === undefined ? undefined : repositoryOf(formatAddress(read));
   };
 
   /** A skills address as a project names one: canonical, `null` for none, or the refusal. */
@@ -2745,6 +2755,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         person: found.person,
         patch: { ...patch, skillsAddress },
         now: clock.now(),
+        packRepositoryOf,
       });
       return c.json(restProject(project));
     } catch (error) {
@@ -4163,7 +4174,17 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         person: found.person,
         sealed: secrets.seal("pack-token", input.token),
         now: clock.now(),
+        triedAt: { address: found.project.skillsAddress ?? null, repositoryOf: packRepositoryOf },
       });
+      if (project === undefined) {
+        return c.json(
+          errorBody(
+            "project.pack_token_refused",
+            "The project came to name another repository while the token was tried: try it again.",
+          ),
+          400,
+        );
+      }
       return c.json(restProject(project));
     } catch (error) {
       return failure(c, error);
@@ -4182,6 +4203,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         sealed: undefined,
         now: clock.now(),
       });
+      if (project === undefined) {
+        throw new Error("a pack token taken away answered no project");
+      }
       return c.json(restProject(project));
     } catch (error) {
       return failure(c, error);
@@ -4360,14 +4384,20 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (claim.status === "pending") {
       return c.json(pendingOf(row));
     }
+    // Kept with the connection's end, in one step: a connection given up meanwhile, or ended
+    // by an address that names another repository, keeps no token (ADR-0028).
     const project = await setPackToken(database, {
       projectId: found.project.id,
       actor: found.actor,
       person: found.person,
       sealed: secrets.seal("pack-token", claim.token),
       now,
+      claimedBy: row.sealedSecret,
     });
-    await endPackConnect(database, { project: found.project.id });
+    if (project === undefined) {
+      const body: RestPackConnect = { status: "ended", reason: "refused" };
+      return c.json(body);
+    }
     logger.info(
       {
         person: found.person.id,

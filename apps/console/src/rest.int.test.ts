@@ -5130,6 +5130,192 @@ describe("a private pack connected with a code (ADR-0036)", () => {
     expect(gone.status).toBe(503);
     expect(await errorOf(gone)).toBe("skills.unavailable");
   });
+
+  it("lets go of the project's token, and of a connection begun, once its address names another repository", async () => {
+    const opened: string[] = [];
+    const nothing = async (): Promise<never> => {
+      throw new PackError(404, "file.not_found", "Nothing at that path.");
+    };
+    const source: PackSource = {
+      open(address, token): Pack {
+        opened.push(`${formatAddress(address)} ${token ?? "none"}`);
+        return {
+          address,
+          location: { kind: "deployment", url: "https://skillcdn.test" },
+          mount: async () => mountOf(address),
+          skill: nothing,
+          file: nothing,
+          rows: nothing,
+          code: nothing,
+          browse: nothing,
+          find: nothing,
+        };
+      },
+    };
+    const served = createHarness(testDatabase, {
+      providers: [createFixtureProvider()],
+      skills: { address: "/gh/Acme/skills", source },
+      packConnector: { connect: async () => started(), claim: async () => connected },
+    });
+    const owner = await served.signIn("alice");
+    const json = { ...headers(owner), "content-type": "application/json" };
+    const patch = async (skillsAddress: string | null) => {
+      const answered = await served.request(IN, {
+        method: "PATCH",
+        headers: json,
+        body: JSON.stringify({ skillsAddress }),
+      });
+      expect(answered.status).toBe(200);
+      return restProjectSchema.parse(await answered.json());
+    };
+    const readsWith = async () => {
+      opened.length = 0;
+      await served.request(`${IN}/skills`, { headers: { cookie: owner } });
+      return [...new Set(opened)];
+    };
+    const before = await latestEventIn(owner);
+    try {
+      const set = await served.request(`${IN}/pack-token`, {
+        method: "PUT",
+        headers: json,
+        body: JSON.stringify({ token: "scdn_repo_given" }),
+      });
+      expect(set.status).toBe(200);
+      // The organization's repository named by the project itself, then another ref of it: the
+      // token is still the one the pack is read with.
+      expect((await patch("/gh/acme/skills")).packToken).not.toBeNull();
+      expect((await patch("/gh/acme/skills@main")).packToken).not.toBeNull();
+      expect(await readsWith()).toEqual(["/gh/acme/skills@main scdn_repo_given"]);
+      // A connection begun, then another repository named: neither the token nor the
+      // connection goes with the project to it, and the feed says the token changed.
+      expect((await connecting(served, owner)).status).toBe(201);
+      expect((await patch("/gh/acme/other")).packToken).toBeNull();
+      expect(restPackConnectSchema.parse(await (await standing(served, owner)).json())).toEqual({
+        status: "none",
+      });
+      expect(await readsWith()).toEqual(["/gh/acme/other none"]);
+      const events = restEventsSchema.parse(
+        await (
+          await served.request(`${IN}/events?after=${before}`, { headers: { cookie: owner } })
+        ).json(),
+      );
+      expect(
+        events.items
+          .filter((event) => event.kind === "project.updated")
+          .map((event) => (event.data as { readonly fields?: unknown }).fields),
+      ).toEqual([
+        ["packToken"],
+        ["skillsAddress"],
+        ["skillsAddress"],
+        ["skillsAddress", "packToken"],
+      ]);
+    } finally {
+      await patch(null);
+    }
+  });
+
+  it("keeps no token tried or claimed for the repository the project named before the answer came", async () => {
+    /** A step that waits where it is reached until it is opened. */
+    const gate = () => {
+      let open = (): void => undefined;
+      let reached = (): void => undefined;
+      const opened = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const arrived = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      return {
+        arrived,
+        open: () => open(),
+        pass: async () => {
+          reached();
+          await opened;
+        },
+      };
+    };
+    const trying = gate();
+    const claimed = gate();
+    const nothing = async (): Promise<never> => {
+      throw new PackError(404, "file.not_found", "Nothing at that path.");
+    };
+    const source: PackSource = {
+      open(address, token): Pack {
+        return {
+          address,
+          location: { kind: "deployment", url: "https://skillcdn.test" },
+          mount: async () => {
+            if (token === "scdn_repo_slow") {
+              await trying.pass();
+            }
+            return mountOf(address);
+          },
+          skill: nothing,
+          file: nothing,
+          rows: nothing,
+          code: nothing,
+          browse: nothing,
+          find: nothing,
+        };
+      },
+    };
+    const served = createHarness(testDatabase, {
+      providers: [createFixtureProvider()],
+      skills: { address: "/gh/Acme/skills", source },
+      packConnector: {
+        connect: async () => started(),
+        claim: async () => {
+          await claimed.pass();
+          return connected;
+        },
+      },
+    });
+    const owner = await served.signIn("alice");
+    const json = { ...headers(owner), "content-type": "application/json" };
+    const patch = async (skillsAddress: string | null) => {
+      const answered = await served.request(IN, {
+        method: "PATCH",
+        headers: json,
+        body: JSON.stringify({ skillsAddress }),
+      });
+      expect(answered.status).toBe(200);
+    };
+    const held = async () =>
+      restProjectSchema.parse(
+        await (await served.request(IN, { headers: { cookie: owner } })).json(),
+      ).packToken;
+    try {
+      // A token tried at the deployment while the address changes to another repository.
+      const put = served.request(`${IN}/pack-token`, {
+        method: "PUT",
+        headers: json,
+        body: JSON.stringify({ token: "scdn_repo_slow" }),
+      });
+      await trying.arrived;
+      await patch("/gh/acme/other");
+      trying.open();
+      const refused = await put;
+      expect(refused.status).toBe(400);
+      expect(await errorOf(refused)).toBe("project.pack_token_refused");
+      expect(await held()).toBeNull();
+      // A claim waiting on the deployment while the address changes again: the connection the
+      // change ended keeps no token when the person's approval comes.
+      expect((await connecting(served, owner)).status).toBe(201);
+      const claim = claiming(served, owner);
+      await claimed.arrived;
+      await patch("/gh/acme/third");
+      claimed.open();
+      expect(restPackConnectSchema.parse(await (await claim).json())).toEqual({
+        status: "ended",
+        reason: "refused",
+      });
+      expect(await held()).toBeNull();
+    } finally {
+      trying.open();
+      claimed.open();
+      await patch(null);
+    }
+  });
 });
 
 describe("the workspace's SkillCDN token (ADR-0036)", () => {

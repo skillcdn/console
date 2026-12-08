@@ -6,11 +6,21 @@ import {
   type ProjectRole,
   type ProjectVisibility,
 } from "@skillcdn/console/api";
+import { parseAddress } from "@skillcdn/core";
 import { and, asc, count, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { administers, memberOfProject, projectInUse, projectVisibleTo } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { decisions, people, projectMembers, projects, runs, teams, workspaces } from "../schema.js";
+import {
+  decisions,
+  packConnects,
+  people,
+  projectMembers,
+  projects,
+  runs,
+  teams,
+  workspaces,
+} from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -470,9 +480,15 @@ export async function updateProject(
     readonly person: PersonRecord;
     readonly patch: ProjectPatch;
     readonly now: Date;
+    /**
+     * The repository a project reads its pack from, by the address it names: where it names
+     * none, the organization's. Without it, the address's own repository, and none for none.
+     */
+    readonly packRepositoryOf?: ((address: string | null) => string | undefined) | undefined;
   },
 ): Promise<ProjectView> {
   const { projectId, actor, person, patch, now } = input;
+  const packRepositoryOf = input.packRepositoryOf ?? repositoryOf;
   return drizzleOf(database).transaction(async (tx) => {
     const [current] = await tx
       .select(projectColumns)
@@ -498,20 +514,50 @@ export async function updateProject(
     if (changed.length === 0) {
       return readView(tx, projectId, person);
     }
+    // A pack token was given for the repository the project named (ADR-0028): one that names
+    // another lets go of it, and of a connection begun for the one before, so that a token is
+    // never sent for a pack whoever gave it did not give it for. Another path or ref of the same
+    // repository keeps it.
+    const otherRepository =
+      changed.includes("skillsAddress") &&
+      packRepositoryOf(next.skillsAddress) !== packRepositoryOf(current.skillsAddress);
+    const tokenDropped = otherRepository && current.packToken !== null;
     await tx
       .update(projects)
-      .set({ ...next, updatedAt: now })
+      .set({
+        ...next,
+        ...(otherRepository ? { packToken: null, packTokenSetAt: null } : {}),
+        updatedAt: now,
+      })
       .where(eq(projects.id, projectId));
+    if (otherRepository) {
+      await tx.delete(packConnects).where(eq(packConnects.projectId, projectId));
+    }
     await recordEvent(tx, {
       workspaceId: current.workspaceId,
       projectId,
       kind: "project.updated",
       actor,
-      data: { key: current.key, name: next.name, fields: changed },
+      data: {
+        key: current.key,
+        name: next.name,
+        fields: tokenDropped ? [...changed, "packToken"] : changed,
+      },
       now,
     });
     return readView(tx, projectId, person);
   });
+}
+
+/** The repository an address names, by its host, owner and name; nothing for no address or one that is none. */
+export function repositoryOf(address: string | null): string | undefined {
+  if (address === null) {
+    return undefined;
+  }
+  const parsed = parseAddress(address);
+  return parsed.ok
+    ? JSON.stringify([parsed.value.host, parsed.value.owner, parsed.value.repo])
+    : undefined;
 }
 
 /**
@@ -568,6 +614,9 @@ export async function setProjectArchived(
 /**
  * Sets the pack token the project reads a private pack with (ADR-0028), sealed already, or takes
  * it away, and tells the board which field changed; taking away what is not there writes nothing.
+ * A token is set for the repository it was tried at, or claimed for, and for no other: nothing is
+ * written, and nothing is answered, where the project has come to read another meanwhile, or the
+ * connection it was claimed by was given up or ended with a change of address.
  */
 export async function setPackToken(
   database: Database,
@@ -578,15 +627,28 @@ export async function setPackToken(
     /** The token, sealed with the console's secret; nothing to take it away. */
     readonly sealed: string | undefined;
     readonly now: Date;
+    /**
+     * Where a token being set was tried: the project's own address then, and the repository a
+     * project reads its pack from by an address of its own, as `updateProject` takes it.
+     */
+    readonly triedAt?:
+      | {
+          readonly address: string | null;
+          readonly repositoryOf: (address: string | null) => string | undefined;
+        }
+      | undefined;
+    /** The sealed secret of the connection that claimed the token, which ends with it being kept. */
+    readonly claimedBy?: string | undefined;
   },
-): Promise<ProjectView> {
-  const { projectId, actor, person, sealed, now } = input;
+): Promise<ProjectView | undefined> {
+  const { projectId, actor, person, sealed, now, triedAt, claimedBy } = input;
   return drizzleOf(database).transaction(async (tx) => {
     const [current] = await tx
       .select({
         workspaceId: projects.workspaceId,
         key: projects.key,
         name: projects.name,
+        skillsAddress: projects.skillsAddress,
         packToken: projects.packToken,
       })
       .from(projects)
@@ -594,6 +656,21 @@ export async function setPackToken(
       .for("update");
     if (current === undefined) {
       throw new ProjectError("project.not_found");
+    }
+    if (
+      triedAt !== undefined &&
+      triedAt.repositoryOf(current.skillsAddress) !== triedAt.repositoryOf(triedAt.address)
+    ) {
+      return undefined;
+    }
+    if (claimedBy !== undefined) {
+      const ended = await tx
+        .delete(packConnects)
+        .where(and(eq(packConnects.projectId, projectId), eq(packConnects.secret, claimedBy)))
+        .returning({ projectId: packConnects.projectId });
+      if (ended.length === 0) {
+        return undefined;
+      }
     }
     if (current.packToken === null && sealed === undefined) {
       return readView(tx, projectId, person);
