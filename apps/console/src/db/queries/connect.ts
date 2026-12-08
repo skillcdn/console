@@ -1,5 +1,5 @@
 import type { ConnectAs } from "@skillcdn/console/api";
-import { and, asc, count, eq, gt, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf } from "../client.js";
 import { connectRequests, workspaces } from "../schema.js";
@@ -119,11 +119,16 @@ export async function createConnectRequest(
   },
 ): Promise<ConnectRequestRecord> {
   return drizzleOf(database).transaction(async (tx) => {
+    // The requests are counted one begin at a time, under a lock of their own: a begin anyone
+    // may send, nobody signed in, holds up the next begin in the workspace and nothing else, no
+    // sign-in and no write of the board.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`connect_requests:${request.workspaceId}`}))`,
+    );
     const [workspace] = await tx
       .select({ id: workspaces.id })
       .from(workspaces)
-      .where(eq(workspaces.id, request.workspaceId))
-      .for("update");
+      .where(eq(workspaces.id, request.workspaceId));
     if (workspace === undefined) {
       throw new Error("the workspace was not found");
     }
