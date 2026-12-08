@@ -32,6 +32,29 @@ describe("writing a file at a path", () => {
     expect(await readFile(join(dir, "named.md"), "utf8")).toBe("three");
   });
 
+  it("takes no file's place with a file written under its own name, where it is asked to keep", async () => {
+    const here = await mkdtemp(join(tmpdir(), "console-keep-"));
+    try {
+      await writeFile(join(here, "CLAUDE.md"), "the agent's own");
+      // Into a directory, under its name: beside the one that is there, and again beside both.
+      expect(await writeBytesAt(here, bytes("sent"), "CLAUDE.md", { keep: true })).toBe(
+        join(here, "CLAUDE-2.md"),
+      );
+      expect(await writeBytesAt(here, bytes("again"), "CLAUDE.md", { keep: true })).toBe(
+        join(here, "CLAUDE-3.md"),
+      );
+      expect(await readFile(join(here, "CLAUDE.md"), "utf8")).toBe("the agent's own");
+      expect(await readFile(join(here, "CLAUDE-3.md"), "utf8")).toBe("again");
+      // A path a person named is theirs to write over.
+      const named = join(here, "seen.png");
+      await writeFile(named, "before");
+      expect(await writeBytesAt(named, bytes("after"), "CLAUDE.md", { keep: true })).toBe(named);
+      expect(await readFile(named, "utf8")).toBe("after");
+    } finally {
+      await rm(here, { recursive: true, force: true });
+    }
+  });
+
   it("tries a path without taking away what is at it, and makes the file where there is none", async () => {
     const kept = join(dir, "kept.md");
     await writeFile(kept, "the line of the invitation before");

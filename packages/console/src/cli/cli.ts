@@ -364,13 +364,19 @@ export interface CliIo {
   /**
    * A file read from the console, written at a path, or into a directory under its name; says
    * where. With `private`, the file is the OS account's alone to read, whatever was there;
-   * with `after`, the bytes go after what the file holds, which stays.
+   * with `after`, the bytes go after what the file holds, which stays; with `keep`, a file
+   * written under its own name, the name being the path or the path a directory, takes no
+   * file's place, and goes beside one of that name under a name of its own.
    */
   readonly writeBytes: (
     path: string,
     bytes: Uint8Array,
     name: string,
-    options?: { readonly private?: boolean; readonly after?: boolean },
+    options?: {
+      readonly private?: boolean;
+      readonly after?: boolean;
+      readonly keep?: boolean;
+    },
   ) => Promise<string>;
   readonly store: CredentialStore;
   /**
@@ -3268,7 +3274,7 @@ function queryFileOf(
   }
   const named = file as { name: string; type: string; base64: string };
   return {
-    name: basename(named.name) || "answer",
+    name: savedName(named.name, "answer"),
     type: named.type,
     bytes: Uint8Array.from(Buffer.from(named.base64, "base64")),
   };
@@ -3327,7 +3333,7 @@ async function pluginInvoke(
   let saved: string | undefined;
   if (file !== undefined && !session.json) {
     try {
-      saved = await io.writeBytes(file.name, file.bytes, file.name);
+      saved = await io.writeBytes(file.name, file.bytes, file.name, { keep: true });
     } catch {
       throw failed(`The file could not be written at ${file.name}.`);
     }
@@ -4590,6 +4596,30 @@ async function attachmentsOf(io: CliIo, paths: readonly string[]): Promise<FileU
   return files;
 }
 
+/** The names Windows keeps for its devices, with any ending or none: a file of one is no file there. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+
+/**
+ * The name a file read from the console is saved under on this machine, which the console or a
+ * plugin said and which says nothing of where it goes: its last segment by either separator,
+ * with no control character and nothing a file system reads as a drive, a stream or a pattern,
+ * and none of the dots and spaces Windows drops from an end; `fallback` where nothing is left of
+ * it, and `_` before a name a system keeps for a device.
+ */
+export function savedName(name: string, fallback = "file"): string {
+  const cleaned = [...(name.split(/[/\\]/).at(-1) ?? "")]
+    .map((char) => {
+      const code = char.codePointAt(0) ?? 0;
+      return code < 0x20 || code === 0x7f || ':*?"<>|'.includes(char) ? "_" : char;
+    })
+    .join("")
+    .trim()
+    .replace(/[. ]+$/, "")
+    .slice(0, 200);
+  const named = cleaned.length === 0 ? fallback : cleaned;
+  return DEVICE_NAME.test(named) ? `_${named}` : named;
+}
+
 /**
  * A file of the project, read from the console and written on this machine: one a run handed
  * in, one put in a comment or on a decision, or one attached to a page, by its id, so that an
@@ -4612,10 +4642,11 @@ const file: Command = async (args, io) => {
     decisionId === undefined
       ? await (await session.project()).readFile(id)
       : await session.client.readDecisionFile(decisionId, id);
-  const target = text(values, "out") ?? read.name;
+  const name = savedName(read.name);
+  const target = text(values, "out") ?? name;
   let saved: string;
   try {
-    saved = await io.writeBytes(target, read.bytes, read.name);
+    saved = await io.writeBytes(target, read.bytes, name, { keep: true });
   } catch {
     throw failed(`The file could not be written at ${target}. Name a path with --out <path>.`);
   }
@@ -4624,12 +4655,12 @@ const file: Command = async (args, io) => {
     session,
     {
       id,
-      name: read.name,
+      name,
       contentType: read.contentType,
       size: read.bytes.byteLength,
       path: saved,
     },
-    () => `Saved ${read.name} (${read.bytes.byteLength} bytes, ${read.contentType}) at ${saved}`,
+    () => `Saved ${name} (${read.bytes.byteLength} bytes, ${read.contentType}) at ${saved}`,
   );
   return EXIT.ok;
 };

@@ -16,7 +16,15 @@ import {
   MAX_TITLE_LENGTH,
   MAX_WORKERS,
 } from "../limits.js";
-import { type CliIo, COMMAND_WORDS, EXIT, keepRunning, ownWakeMoment, runCli } from "./cli.js";
+import {
+  type CliIo,
+  COMMAND_WORDS,
+  EXIT,
+  keepRunning,
+  ownWakeMoment,
+  runCli,
+  savedName,
+} from "./cli.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import { type CredentialStore, type Credentials, CredentialsError } from "./credentials.js";
 import type { DirectorySettings, DirectoryStore } from "./directory.js";
@@ -2869,6 +2877,43 @@ describe("the console command", () => {
       EXIT.failed,
     );
     expect(nowhere.err()).toContain("file.not_found");
+  });
+
+  it("saves a file under the last segment of the name it was given, never where the name points", async () => {
+    const fileId = COMMENT.files[0]?.id ?? "";
+    const named =
+      (name: string): CliIo["fetch"] =>
+      async () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+          },
+        });
+    const written: { path: string; name: string; keep: boolean | undefined }[] = [];
+    for (const [name, saved] of [
+      ["../../.bashrc", ".bashrc"],
+      [String.raw`..\..\AppData\evil.cmd`, "evil.cmd"],
+      ["C:evil.txt", "C_evil.txt"],
+      ["notes.txt:hidden", "notes.txt_hidden"],
+      ["..", "file"],
+      ["NUL.txt", "_NUL.txt"],
+    ] as const) {
+      const here = harness({
+        fetch: named(name),
+        env: SIGNED_IN,
+        writeBytes: async (path, _data, given, options) => {
+          written.push({ path, name: given, keep: options?.keep });
+          return `/work/app/${path}`;
+        },
+      });
+      expect(await runCli(["file", fileId], here.io), name).toBe(EXIT.ok);
+      expect(written.at(-1), name).toEqual({ path: saved, name: saved, keep: true });
+    }
+    expect(savedName("report, final.pdf")).toBe("report, final.pdf");
+    expect(savedName("tab\there.txt")).toBe("tab_here.txt");
+    expect(savedName("dir/", "answer")).toBe("answer");
   });
 
   it("reads a body from a file or from standard input", async () => {

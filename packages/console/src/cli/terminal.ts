@@ -1,5 +1,5 @@
 import { chmod, readFile, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { secretKeys } from "./keys.js";
@@ -125,15 +125,22 @@ export function readBytesAt(path: string): Promise<Uint8Array> {
  * shown once is no other account's of the machine to read. Windows keeps a file to its account's
  * own folders by itself and has no such mode. With `after`, the bytes go after what the file
  * holds and nothing of it is taken away: a path is tried so, with no bytes, before what is to
- * be written there exists.
+ * be written there exists. With `keep`, a file written under its own name, the name being the
+ * path or the path a directory, takes nothing's place: where a file of that name is there, it is
+ * written beside it under a name of its own (`notes-2.md`), since its name is what whoever sent
+ * it said and nothing the person asked to write over.
  */
 export async function writeBytesAt(
   path: string,
   bytes: Uint8Array,
   name: string,
-  options: { readonly private?: boolean; readonly after?: boolean } = {},
+  options: { readonly private?: boolean; readonly after?: boolean; readonly keep?: boolean } = {},
 ): Promise<string> {
-  const target = (await stat(path).catch(() => undefined))?.isDirectory() ? join(path, name) : path;
+  const directory = (await stat(path).catch(() => undefined))?.isDirectory() === true;
+  const target = directory ? join(path, name) : path;
+  if (options.keep === true && (directory || path === name)) {
+    return resolve(await writeBeside(target, bytes));
+  }
   const flag = options.after === true ? "a" : "w";
   if (options.private === true) {
     await writeFile(target, bytes, { mode: 0o600, flag });
@@ -142,4 +149,22 @@ export async function writeBytesAt(
     await writeFile(target, bytes, { flag });
   }
   return resolve(target);
+}
+
+/** Writes a file where none was: at the path, or beside it as `<stem>-2<ending>` and on, the first that is free. */
+async function writeBeside(path: string, bytes: Uint8Array): Promise<string> {
+  const ending = extname(path);
+  const stem = path.slice(0, path.length - ending.length);
+  for (let number = 1; number < 1000; number += 1) {
+    const candidate = number === 1 ? path : `${stem}-${number}${ending}`;
+    try {
+      await writeFile(candidate, bytes, { flag: "wx" });
+      return candidate;
+    } catch (error) {
+      if ((error as { readonly code?: unknown }).code !== "EEXIST") {
+        throw error;
+      }
+    }
+  }
+  throw new Error(`No name is free beside ${path}.`);
 }
