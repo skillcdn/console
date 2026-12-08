@@ -96,7 +96,8 @@ class PluginThread {
             settle(message.reply.ok);
             return;
           case "result":
-            finish(message.id, message.result);
+            // A thread answers its own plugin's calls and no other's.
+            finish(message.id, message.result, this.plugin.key);
             return;
           case "ctx":
             send({
@@ -189,9 +190,13 @@ class PluginThread {
 const threads = new Map<string, PluginThread>();
 const running = new Map<string, Running>();
 
-function finish(id: string, result: CallResult): void {
+/**
+ * Ends a call with its result. `from` is the plugin whose thread answered, where one did: a call
+ * of another plugin is not its to answer, whatever id it names, and the answer is dropped.
+ */
+function finish(id: string, result: CallResult, from?: string): void {
   const found = running.get(id);
-  if (found === undefined) {
+  if (found === undefined || (from !== undefined && found.plugin !== from)) {
     return;
   }
   running.delete(id);
