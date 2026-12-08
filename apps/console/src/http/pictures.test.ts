@@ -13,7 +13,14 @@ const picture = (text: string, etag?: string): PictureFetch => ({
   lastModified: undefined,
 });
 
-function harness(options: { maxBytes?: number; maxEntryBytes?: number } = {}) {
+function harness(
+  options: {
+    maxBytes?: number;
+    maxEntryBytes?: number;
+    maxInFlight?: number;
+    maxInFlightEach?: number;
+  } = {},
+) {
   let now = 1_000_000;
   const asked: PictureRequest[] = [];
   let answers: ((request: PictureRequest) => PictureFetch | Promise<PictureFetch>)[] = [];
@@ -35,9 +42,13 @@ function harness(options: { maxBytes?: number; maxEntryBytes?: number } = {}) {
     freshMs: 1000,
     staleMs: 5000,
     refusedMs: 300,
+    maxInFlight: options.maxInFlight,
+    maxInFlightEach: options.maxInFlightEach,
   });
   return {
     cache,
+    /** The picture at an address, as a person asks for it: `alice` where nobody is named. */
+    get: (url: string, asker = "alice") => cache.get(url, asker),
     asked,
     answer: (...next: typeof answers) => {
       answers = [...answers, ...next];
@@ -53,19 +64,19 @@ describe("the pictures kept", () => {
     const h = harness();
     h.answer(() => picture("one", '"v1"'));
     const [first, second] = await Promise.all([
-      h.cache.get("https://img.example/x.png"),
-      h.cache.get("https://img.example/x.png"),
+      h.get("https://img.example/x.png"),
+      h.get("https://img.example/x.png"),
     ]);
     expect(first.kind).toBe("picture");
     expect(second).toBe(first);
     expect(h.asked).toHaveLength(1);
     h.pass(999);
-    expect(await h.cache.get("https://img.example/x.png")).toEqual(first);
+    expect(await h.get("https://img.example/x.png")).toEqual(first);
     expect(h.asked).toHaveLength(1);
     // Stale: asked again with the validator, and kept when unchanged.
     h.pass(2);
     h.answer(() => ({ kind: "unchanged" }));
-    const kept = await h.cache.get("https://img.example/x.png");
+    const kept = await h.get("https://img.example/x.png");
     expect(kept.kind === "picture" && new TextDecoder().decode(kept.picture.bytes)).toBe("one");
     expect(h.asked[1]).toEqual({
       url: "https://img.example/x.png",
@@ -75,7 +86,7 @@ describe("the pictures kept", () => {
     // Replaced when the origin has a new one.
     h.pass(1001);
     h.answer(() => picture("two", '"v2"'));
-    const replaced = await h.cache.get("https://img.example/x.png");
+    const replaced = await h.get("https://img.example/x.png");
     expect(replaced.kind === "picture" && new TextDecoder().decode(replaced.picture.bytes)).toBe(
       "two",
     );
@@ -85,32 +96,32 @@ describe("the pictures kept", () => {
   it("keeps serving a picture while the origin is away, and keeps a refusal a short while", async () => {
     const h = harness();
     h.answer(() => picture("one"));
-    await h.cache.get("https://img.example/x.png");
+    await h.get("https://img.example/x.png");
     h.pass(1001);
     h.answer(() => ({ kind: "refused", reason: "unreachable" }));
-    expect((await h.cache.get("https://img.example/x.png")).kind).toBe("picture");
+    expect((await h.get("https://img.example/x.png")).kind).toBe("picture");
     // Not asked again until the picture is stale again.
-    expect((await h.cache.get("https://img.example/x.png")).kind).toBe("picture");
+    expect((await h.get("https://img.example/x.png")).kind).toBe("picture");
     expect(h.asked).toHaveLength(2);
     // Gone for good once the stale time is over.
     h.pass(5001);
     h.answer(() => ({ kind: "refused", reason: "unreachable" }));
-    expect(await h.cache.get("https://img.example/x.png")).toEqual({
+    expect(await h.get("https://img.example/x.png")).toEqual({
       kind: "refused",
       reason: "unreachable",
     });
-    expect(await h.cache.get("https://img.example/x.png")).toEqual({
+    expect(await h.get("https://img.example/x.png")).toEqual({
       kind: "refused",
       reason: "unreachable",
     });
     expect(h.asked).toHaveLength(3);
     h.pass(301);
     h.answer(() => picture("back"));
-    expect((await h.cache.get("https://img.example/x.png")).kind).toBe("picture");
+    expect((await h.get("https://img.example/x.png")).kind).toBe("picture");
     // A refusal that is not the origin's absence replaces the picture at once.
     h.pass(1001);
     h.answer(() => ({ kind: "refused", reason: "not_a_picture" }));
-    expect(await h.cache.get("https://img.example/x.png")).toEqual({
+    expect(await h.get("https://img.example/x.png")).toEqual({
       kind: "refused",
       reason: "not_a_picture",
     });
@@ -124,15 +135,15 @@ describe("the pictures kept", () => {
       () => picture("bbbb"),
       () => picture("cccc"),
     );
-    await h.cache.get("https://img.example/a");
-    await h.cache.get("https://img.example/b");
+    await h.get("https://img.example/a");
+    await h.get("https://img.example/b");
     // Used again, a is the newest; c then pushes b out.
-    await h.cache.get("https://img.example/a");
-    await h.cache.get("https://img.example/c");
+    await h.get("https://img.example/a");
+    await h.get("https://img.example/c");
     expect(h.cache.bytes).toBe(8);
     expect(h.cache.size).toBe(2);
     h.answer(() => picture("bbbb"));
-    await h.cache.get("https://img.example/b");
+    await h.get("https://img.example/b");
     expect(h.asked.map((request) => request.url)).toEqual([
       "https://img.example/a",
       "https://img.example/b",
@@ -140,9 +151,68 @@ describe("the pictures kept", () => {
       "https://img.example/b",
     ]);
     h.answer(() => picture("too large"));
-    expect(await h.cache.get("https://img.example/huge")).toEqual({
+    expect(await h.get("https://img.example/huge")).toEqual({
       kind: "refused",
       reason: "too_large",
     });
+  });
+
+  it("fetches only so many addresses at once for one person, the rest of theirs in turn, while another's go on", async () => {
+    const h = harness({ maxInFlight: 2, maxInFlightEach: 1 });
+    let arrive: () => void = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    h.answer(
+      async () => {
+        await arrived;
+        return picture("aaaa");
+      },
+      () => picture("cccc"),
+      () => picture("bbbb"),
+    );
+    // Alice's first is slow: her second waits behind it, and Bob's is fetched meanwhile.
+    const first = h.get("https://img.example/a");
+    const second = h.get("https://img.example/b");
+    expect((await h.get("https://img.example/c", "bob")).kind).toBe("picture");
+    expect(h.asked.map((request) => request.url)).toEqual([
+      "https://img.example/a",
+      "https://img.example/c",
+    ]);
+    arrive();
+    expect((await first).kind).toBe("picture");
+    expect((await second).kind).toBe("picture");
+    expect(h.asked.map((request) => request.url)).toEqual([
+      "https://img.example/a",
+      "https://img.example/c",
+      "https://img.example/b",
+    ]);
+  });
+
+  it("fetches an address once for the people who wait for their turn at it", async () => {
+    const h = harness({ maxInFlight: 1 });
+    let arrive: () => void = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    h.answer(
+      async () => {
+        await arrived;
+        return picture("aaaa");
+      },
+      () => picture("bbbb"),
+    );
+    const first = h.get("https://img.example/a");
+    // Bob's waits for the process's one turn, and is then the picture fetched for Alice.
+    const second = h.get("https://img.example/b", "bob");
+    const third = h.get("https://img.example/a", "carol");
+    arrive();
+    expect((await first).kind).toBe("picture");
+    expect((await third).kind).toBe("picture");
+    expect((await second).kind).toBe("picture");
+    expect(h.asked.map((request) => request.url)).toEqual([
+      "https://img.example/a",
+      "https://img.example/b",
+    ]);
   });
 });

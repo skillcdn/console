@@ -21,6 +21,68 @@ export interface PictureCacheOptions {
   readonly staleMs: number;
   /** How long a refusal is kept before the address is tried again. */
   readonly refusedMs: number;
+  /** How many addresses are fetched at once; `MAX_PICTURES_IN_FLIGHT` when left out. */
+  readonly maxInFlight?: number | undefined;
+  /** How many of them for one person at once; `MAX_PICTURES_IN_FLIGHT_EACH` when left out. */
+  readonly maxInFlightEach?: number | undefined;
+}
+
+/**
+ * How many pictures a process fetches at once, each up to the bound of a file: what it holds of
+ * pictures on their way is bounded with what it keeps, whoever asks for how many addresses.
+ */
+export const MAX_PICTURES_IN_FLIGHT = 32;
+/**
+ * How many of them one person's asking has on their way at once, the rest of theirs waiting in
+ * turn: whoever asks for addresses that answer slowly waits behind them alone.
+ */
+export const MAX_PICTURES_IN_FLIGHT_EACH = 8;
+/** How many of one person's wait their turn at most; beyond them, one is answered as away. */
+export const MAX_PICTURES_WAITING_EACH = 200;
+
+/** Turns at something only so many may do at once, handed on in the order they were asked for. */
+class Turns {
+  readonly #most: number;
+  readonly #waitingAtMost: number;
+  #running = 0;
+  readonly #waiting: (() => void)[] = [];
+
+  constructor(most: number, waitingAtMost = Number.POSITIVE_INFINITY) {
+    this.#most = most;
+    this.#waitingAtMost = waitingAtMost;
+  }
+
+  /** Whether nobody has a turn or waits for one. */
+  get idle(): boolean {
+    return this.#running === 0 && this.#waiting.length === 0;
+  }
+
+  /** A turn, waited for; nothing where as many wait already as may. What it answers ends it. */
+  async take(): Promise<(() => void) | undefined> {
+    if (this.#running < this.#most) {
+      this.#running += 1;
+    } else if (this.#waiting.length < this.#waitingAtMost) {
+      // The turn is handed over as it ends, so nobody takes it in between.
+      await new Promise<void>((resolve) => {
+        this.#waiting.push(resolve);
+      });
+    } else {
+      return undefined;
+    }
+    let ended = false;
+    return () => {
+      if (ended) {
+        return;
+      }
+      ended = true;
+      const next = this.#waiting.shift();
+      if (next === undefined) {
+        this.#running -= 1;
+      } else {
+        next();
+      }
+    };
+  }
 }
 
 export interface CachedPicture {
@@ -54,10 +116,14 @@ export class PictureCache {
   /** By address, in the order last used: the first is the oldest. */
   readonly #entries = new Map<string, Entry>();
   readonly #inFlight = new Map<string, Promise<PictureAnswer>>();
+  /** The turns at fetching, for the process and for each person who asks. */
+  readonly #turns: Turns;
+  readonly #turnsOf = new Map<string, Turns>();
   #bytes = 0;
 
   constructor(options: PictureCacheOptions) {
     this.#options = options;
+    this.#turns = new Turns(options.maxInFlight ?? MAX_PICTURES_IN_FLIGHT);
   }
 
   /** How many bytes of pictures are kept now. */
@@ -70,8 +136,57 @@ export class PictureCache {
     return this.#entries.size;
   }
 
-  /** The picture at an address, fetched now or kept, or why it is not served. */
-  async get(url: string): Promise<PictureAnswer> {
+  /**
+   * The picture at an address, fetched now or kept, or why it is not served, for the person
+   * `asker` names. A fetch waits its turn: one of as many as the process has on their way at
+   * once, and of as many as the person's own asking has, so that whoever asks for addresses that
+   * answer slowly waits behind them alone. Beyond as many of one person's as may wait, what is
+   * kept is served as it stands, and anything else is answered as an origin away, kept nowhere.
+   */
+  async get(url: string, asker: string): Promise<PictureAnswer> {
+    const ready = this.#ready(url);
+    if (ready !== undefined) {
+      return ready;
+    }
+    const own =
+      this.#turnsOf.get(asker) ??
+      new Turns(
+        this.#options.maxInFlightEach ?? MAX_PICTURES_IN_FLIGHT_EACH,
+        MAX_PICTURES_WAITING_EACH,
+      );
+    this.#turnsOf.set(asker, own);
+    const ownTurn = await own.take();
+    if (ownTurn === undefined) {
+      const kept = this.#entries.get(url)?.picture;
+      return kept === undefined
+        ? { kind: "refused", reason: "unreachable" }
+        : { kind: "picture", picture: kept };
+    }
+    const turn = await this.#turns.take();
+    const done = () => {
+      turn?.();
+      ownTurn();
+      if (own.idle) {
+        this.#turnsOf.delete(asker);
+      }
+    };
+    // Fetched by another, or on its way, while this waited.
+    const meanwhile = this.#ready(url);
+    if (meanwhile !== undefined) {
+      done();
+      return meanwhile;
+    }
+    const now = this.#options.clock.now().getTime();
+    const fetching = this.#fetch(url, this.#entries.get(url), now).finally(() => {
+      this.#inFlight.delete(url);
+      done();
+    });
+    this.#inFlight.set(url, fetching);
+    return fetching;
+  }
+
+  /** What is answered without a fetch of its own: a picture fresh, a refusal kept, a fetch on its way. */
+  #ready(url: string): PictureAnswer | Promise<PictureAnswer> | undefined {
     const now = this.#options.clock.now().getTime();
     const entry = this.#entries.get(url);
     if (entry !== undefined) {
@@ -88,13 +203,7 @@ export class PictureCache {
         return { kind: "refused", reason: entry.reason };
       }
     }
-    const pending = this.#inFlight.get(url);
-    if (pending !== undefined) {
-      return pending;
-    }
-    const fetching = this.#fetch(url, entry, now).finally(() => this.#inFlight.delete(url));
-    this.#inFlight.set(url, fetching);
-    return fetching;
+    return this.#inFlight.get(url);
   }
 
   async #fetch(url: string, kept: Entry | undefined, now: number): Promise<PictureAnswer> {

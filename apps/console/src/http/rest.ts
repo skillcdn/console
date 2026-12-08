@@ -1257,7 +1257,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (src.length > MAX_URL_LENGTH || pictureUrlOf(src) === undefined) {
       return invalid(c, "src: an https URL, on its default port and without credentials");
     }
-    const answer = await pictures.get(src);
+    const answer = await pictures.get(src, person.id);
     if (answer.kind === "refused") {
       const never = answer.reason === "private_address" || answer.reason === "not_https";
       return c.json(

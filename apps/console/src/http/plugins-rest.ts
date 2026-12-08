@@ -791,7 +791,7 @@ export function registerPluginsRest(
       if (src === undefined) {
         return c.json(errorBody("plugin.not_found", "The person has no picture."), 404);
       }
-      const answer = await pictures.get(src);
+      const answer = await pictures.get(src, caller.person.id);
       if (answer.kind === "refused") {
         return c.json(errorBody("picture.unavailable", "The picture could not be fetched."), 502);
       }

@@ -70,7 +70,13 @@ describe("the picture guard", () => {
   });
 
   it("knows a public address from the console's own networks", () => {
-    for (const address of ["100.128.0.1", "11.0.0.1", "2a01:4f8::1", "::ffff:11.0.0.1"]) {
+    for (const address of [
+      "100.128.0.1",
+      "11.0.0.1",
+      "2a01:4f8::1",
+      "2001:4860::8888",
+      "::ffff:11.0.0.1",
+    ]) {
       expect(isPublicAddress(address), address).toBe(true);
     }
     for (const address of [
@@ -90,6 +96,12 @@ describe("the picture guard", () => {
       "::ffff:127.0.0.1",
       "::ffff:10.0.0.1",
       "64:ff9b::a00:1",
+      "64:ff9b:1::a00:1",
+      "::7f00:1",
+      "2002:7f00:1::1",
+      "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+      "fec0::1",
+      "192.88.99.1",
       "not an address",
     ]) {
       expect(isPublicAddress(address), address).toBe(false);
@@ -214,6 +226,85 @@ describe("fetching a picture over https", () => {
       streamed: "too_large",
       gone: "upstream",
       down: "unreachable",
+    });
+  });
+
+  it("gives up a body that trickles in for longer than it may take, as an origin away", async () => {
+    // A byte at first, then nothing until the exchange is closed: what an origin that sends a
+    // byte now and then looks like from here.
+    let closed: () => void = () => {};
+    const ended = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    const trickle: Sent = {
+      status: 200,
+      headers: { "content-type": "image/png" },
+      body: (async function* () {
+        yield PNG.subarray(0, 1);
+        await ended;
+      })(),
+      close: () => closed(),
+    };
+    const pictures = createHttpsPictures({
+      userAgent: "console-test/1",
+      maxBytes: 16,
+      withinMs: 20,
+      resolve: async () => ["100.128.0.1"],
+      send: async () => trickle,
+    });
+    expect(await pictures.fetch({ url: "https://img.example/slow" })).toEqual({
+      kind: "refused",
+      reason: "unreachable",
+    });
+  });
+
+  it("gives up an origin that never finishes its headers, and closes what it answers after", async () => {
+    // Its handshake or its headers a byte now and then: no answer before the time is over.
+    let answer: (sent: Sent) => void = () => {};
+    let given: AbortSignal | undefined;
+    let closedLate = false;
+    const pictures = createHttpsPictures({
+      userAgent: "console-test/1",
+      maxBytes: 16,
+      withinMs: 20,
+      resolve: async () => ["100.128.0.1"],
+      send: ({ signal }) => {
+        given = signal;
+        return new Promise<Sent>((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
+    expect(await pictures.fetch({ url: "https://img.example/stalls" })).toEqual({
+      kind: "refused",
+      reason: "unreachable",
+    });
+    expect(given?.aborted).toBe(true);
+    answer({
+      status: 200,
+      headers: { "content-type": "image/png" },
+      body: (async function* () {})(),
+      close: () => {
+        closedLate = true;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(closedLate).toBe(true);
+  });
+
+  it("gives up a host whose name takes longer to resolve than the fetch may take", async () => {
+    const pictures = createHttpsPictures({
+      userAgent: "console-test/1",
+      maxBytes: 16,
+      withinMs: 20,
+      resolve: () => new Promise<readonly string[]>(() => {}),
+      send: async () => {
+        throw new Error("nothing is sent for a name never resolved");
+      },
+    });
+    expect(await pictures.fetch({ url: "https://img.example/x.png" })).toEqual({
+      kind: "refused",
+      reason: "unreachable",
     });
   });
 });
