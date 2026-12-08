@@ -47,7 +47,7 @@
 | `agentNote` | `{ [language]: string }` | one sentence for agents, up to 200 characters: what the plugin is for and when to use it; printed with the rules |
 | `pluginApi` | integer | the major of the plugin API the plugin was written against; `1` |
 | `console` | range | the consoles the plugin runs on, a semver range of the console's version as `requires` spells one (`>=0.4.3 <0.6`; a partial version is read with zeros filled in); left out, any console that serves `pluginApi`. A console outside it fails the plugin at discovery, saying the range and its own version, and answers the range on `GET /api/v1/plugins`; `console-plugin init` writes the line of the version the plugin is written against |
-| `server` | path | the server module, relative to the package root |
+| `server` | path | the server module, relative to the package root; this and every path of the manifest is within the package, with no `.` or `..` segment, and the console finds no plugin whose path or a link along it leads out |
 | `web` | path | the directory of the web bundle, with `index.js`; required where `pages` or `widgets` are declared |
 | `skills` | path | the directory of the skills; `SKILLCDN.md` is then at the package root |
 | `migrations` | path | the directory of SQL migrations; with `storage:sql` only |

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -112,6 +112,25 @@ describe("discoverPlugins", () => {
     ]);
     // The default is the console's own version, which the fixtures are written for.
     expect((await discoverPlugins(root)).plugins.map((plugin) => plugin.key)).toContain("any");
+  });
+
+  it("fails a plugin whose paths lead out of its package, by a step back or by a link", async () => {
+    const root = await pluginsDir(["climbs", "linked", "inside"]);
+    // A step back after the head: the manifest's schema refuses it before anything is read.
+    await fakePlugin(root, "climbs", manifestOf("climbs", { web: "dist/../../../.." }));
+    // A link in the package to a directory out of it: the words stay inside, the files do not.
+    await fakePlugin(root, "linked", manifestOf("linked", { web: "web" }));
+    const outside = await scratch();
+    await writeFile(join(outside, "secret.txt"), "not the plugin's");
+    await symlink(outside, join(root, "node_modules", "linked", "web"), "junction");
+    await fakePlugin(root, "inside", manifestOf("inside", { web: "dist/server" }));
+    const found = await discoverPlugins(root);
+    expect(found.plugins.map((plugin) => plugin.key)).toEqual(["inside"]);
+    const problems = Object.fromEntries(
+      found.failed.map((plugin) => [plugin.key, plugin.problems.join("; ")]),
+    );
+    expect(problems.climbs).toMatch(/^console-plugin\.json: web: /);
+    expect(problems.linked).toBe("console-plugin.json: web leads out of the package");
   });
 
   it("fails two plugins that share a key, so that neither answers for the other", async () => {

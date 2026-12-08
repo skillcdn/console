@@ -266,12 +266,16 @@ const line = (max: number) =>
     z.refine((value) => !hasForbiddenCodePoint(value), "must not contain control characters"),
   );
 
-const packagePath = z
-  .string()
-  .check(
-    z.maxLength(200),
-    z.regex(PACKAGE_PATH, "is a path within the package, with forward slashes"),
-  );
+const packagePath = z.string().check(
+  z.maxLength(200),
+  z.regex(PACKAGE_PATH, "is a path within the package, with forward slashes"),
+  // No step of it climbs or stands still: `dist/../..` leads out of the package as `../` does,
+  // and the console reads what a manifest names, some of it for anyone who asks (the bundle).
+  z.refine(
+    (path) => path.split("/").every((segment) => segment !== "." && segment !== ".."),
+    "is a path within the package, with no . or .. in it",
+  ),
+);
 
 /** A text per language, `en` always among them. */
 export type Localized = Readonly<Record<string, string>>;

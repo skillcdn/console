@@ -3,7 +3,7 @@
 // is asking and whether they may, then do the work; what a member may not know of is not found.
 
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { extname, resolve, sep } from "node:path";
 import {
@@ -1436,9 +1436,15 @@ export function registerPluginsRest(
     if (!file.startsWith(`${root}${sep}`)) {
       return notFound(c);
     }
+    // Read where the file is, links followed, and only within the bundle as it is on disk: a
+    // link in the package leads nowhere else, since the files are anyone's to fetch.
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(file);
+      const [realRoot, realFile] = await Promise.all([realpath(root), realpath(file)]);
+      if (!realFile.startsWith(`${realRoot}${sep}`)) {
+        return notFound(c);
+      }
+      bytes = await readFile(realFile);
     } catch {
       return notFound(c);
     }

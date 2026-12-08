@@ -11,8 +11,11 @@ import { describe, expect, it } from "vitest";
 
 const SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Dotted names in the source that are no failure: the plugin host's members, and a file's name. */
-const NOT_A_FAILURE = /^(console\.[a-z]+|files\.[a-z]+|package\.json|acme\.test)$/;
+/**
+ * Dotted names in the source that are no failure: the plugin host's members, a file's name, and
+ * a field of a plugin's manifest.
+ */
+const NOT_A_FAILURE = /^(store\.icon|console\.[a-z]+|files\.[a-z]+|package\.json|acme\.test)$/;
 
 /**
  * The invented work the preview console starts with (`testing/preview-*.ts`) is what a person

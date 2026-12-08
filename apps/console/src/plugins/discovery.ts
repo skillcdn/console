@@ -3,7 +3,7 @@
 // running anything. A plugin that cannot be read is failed with its reasons, and the console
 // boots on; two that share a key fail together, so that neither answers for the other.
 import { readFile, realpath } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import {
   CURRENT_PLUGIN_API,
   PLUGIN_API_MAJORS,
@@ -122,10 +122,47 @@ export async function readPluginPackage(
       `the plugin is built for a console ${manifest.console}; this console is ${consoleVersion}`,
     );
   }
+  problems.push(...(await pathsLeavingPackage(dir, manifest)));
   if (problems.length > 0 || version === undefined) {
     return { key: manifest.key, packageName, version, dir, problems };
   }
   return { key: manifest.key, packageName, version, dir, manifest };
+}
+
+/**
+ * The paths of a manifest that lead out of its package, each as a problem: by its words, and,
+ * where it is there, by where the links on the way lead. The console reads what a manifest
+ * names in its own process, some of it for anyone who asks (the bundle of the pages), so a
+ * path out of the package would read whatever the console may read; the manifest's schema
+ * refuses a step back, and this holds whatever reaches it.
+ */
+async function pathsLeavingPackage(dir: string, manifest: PluginManifest): Promise<string[]> {
+  const root = await realpath(dir);
+  const within = (path: string): boolean => path.startsWith(`${root}${sep}`);
+  const named: readonly (readonly [string, string | undefined])[] = [
+    ["server", manifest.server],
+    ["web", manifest.web],
+    ["skills", manifest.skills],
+    ["migrations", manifest.migrations],
+    ["store.icon", manifest.store?.icon],
+  ];
+  const problems: string[] = [];
+  for (const [field, path] of named) {
+    if (path === undefined) {
+      continue;
+    }
+    const lexical = resolve(root, path);
+    let real = lexical;
+    try {
+      real = await realpath(lexical);
+    } catch {
+      // Not there: what is missing is said where it is read, and leads nowhere meanwhile.
+    }
+    if (!within(lexical) || !within(real)) {
+      problems.push(`console-plugin.json: ${field} leads out of the package`);
+    }
+  }
+  return problems;
 }
 
 /**

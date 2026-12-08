@@ -422,6 +422,16 @@ describe("parsePluginManifest", () => {
   it("refuses a path that climbs out of the package", () => {
     expect(problemsOf({ server: "../other/index.js" })[0]).toMatch(/^server: /);
     expect(problemsOf({ server: "/etc/passwd" })[0]).toMatch(/^server: /);
+    // A step back anywhere in it leads out as well as one at its head does, for every path.
+    for (const path of ["dist/../../../proc/self", "web/..", "web/./x", "./web", "a/../b"]) {
+      for (const field of ["server", "web", "skills", "migrations"]) {
+        expect(problemsOf({ [field]: path })[0], `${field}: ${path}`).toMatch(
+          new RegExp(`^${field}: `),
+        );
+      }
+      expect(problemsOf({ store: { icon: path } })[0], `store.icon: ${path}`).toMatch(/icon/);
+    }
+    expect(problemsOf({ web: "dist/web" })).toEqual([]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -34,6 +34,8 @@ import {
 
 let testDatabase: TestDatabase;
 let root: string;
+/** A directory out of every package, which a link in the bundle leads to. */
+let outside: string;
 let plugins: Plugins;
 let h: Harness;
 let provider: FixtureProvider;
@@ -53,6 +55,13 @@ beforeAll(async () => {
     { name: "console-plugin-hello", dir: HELLO_PLUGIN_DIR },
     { name: "console-plugin-call", dir: CALL_PLUGIN_DIR },
   ]);
+  outside = await mkdtemp(join(tmpdir(), "console-plugin-frame-outside-"));
+  await writeFile(join(outside, "secret.txt"), "not the plugin's");
+  await symlink(
+    outside,
+    join(root, "node_modules", "console-plugin-hello", "dist", "web", "linked"),
+    "junction",
+  );
   const logger = pino({ level: "warn" }, { write: () => {} });
   const holder: { current: Plugins | undefined } = { current: undefined };
   const host = new PluginHost({
@@ -98,6 +107,9 @@ afterAll(async () => {
   await testDatabase?.drop();
   if (root !== undefined) {
     await rm(root, { recursive: true, force: true });
+  }
+  if (outside !== undefined) {
+    await rm(outside, { recursive: true, force: true });
   }
 });
 
@@ -244,6 +256,9 @@ describe("the frame of a plugin's page", () => {
       `${AT}/web/${version}/..%2F..%2Fpackage.json`,
       `${AT}/web/${version}/../package.json`,
       `${AT}/web/${version}/`,
+      // A link in the bundle to a directory out of the package: anyone may fetch a bundle's
+      // files, and nothing out of it is one.
+      `${AT}/web/${version}/linked/secret.txt`,
     ]) {
       const refused = await h.request(path);
       expect(refused.status, path).toBe(404);
