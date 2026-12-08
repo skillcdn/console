@@ -289,8 +289,8 @@ async function readingInParts(
  * on one line, bounded, and with nothing in it that ends the quote or a header's bracket, so
  * that what follows it in the sentence is never the title's to say.
  */
-const titled = (title: string): string =>
-  said(title).replaceAll('"', "'").replaceAll("[", "(").replaceAll("]", ")");
+const titled = (title: string, most = 200): string =>
+  said(title, most).replaceAll('"', "'").replaceAll("[", "(").replaceAll("]", ")");
 
 /** The fields of a task whose change its people are told of: what it says and when it is planned. */
 const TOLD_OF_FIELDS: readonly string[] = ["title", "body", "startsOn", "dueOn"];
@@ -766,8 +766,10 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
     }
   }
   const read = `console decision ${decision.id}`;
-  const asked = `"${said(decision.question)}"`;
-  const option = event.data.option === undefined ? "" : `: ${said(event.data.option)}`;
+  // The question and the option are the board's words inside the console's sentence, as a title
+  // is: nothing in them ends the quote and goes on as the console's own.
+  const asked = `"${titled(decision.question)}"`;
+  const option = event.data.option === undefined ? "" : `: ${titled(event.data.option)}`;
   const members = await reachedBy(
     database,
     decision.id,
@@ -819,11 +821,12 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   const limited = state === "failed" && event.data.detail === "usage_limit";
   const limit = [
     "stopped at its product's usage limit",
-    ...(event.data.window === undefined ? [] : [`in its ${said(event.data.window, 40)} window`]),
+    // The window is the runner's word, held as a title is: it ends no quote of the console's.
+    ...(event.data.window === undefined ? [] : [`in its ${titled(event.data.window, 40)} window`]),
     ...(event.data.until === undefined ? [] : [`until ${event.data.until}`]),
   ].join(", ");
   const detail =
-    limited || event.data.detail === undefined ? "" : ` (${said(event.data.detail, 120)})`;
+    limited || event.data.detail === undefined ? "" : ` (${titled(event.data.detail, 120)})`;
   const stands =
     state === "running"
       ? "runs again"

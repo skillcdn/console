@@ -156,8 +156,9 @@ describe("the briefings of an agent account (ADR-0085)", () => {
   });
 
   it("sends the week's briefing in the day's place on the week's first day", async () => {
+    // A title that would end the quote it stands in, and open a header's bracket: neither does.
     await send(alice, "POST", projectPath("ops", "tasks"), {
-      title: "Write the notes",
+      title: 'Write "the" [notes]',
       state: "ready",
       workerIds: [miraId],
       dueOn: "2026-11-18",
@@ -166,7 +167,7 @@ describe("the briefings of an agent account (ADR-0085)", () => {
     expect(monday.map((signal) => signal.key)).toEqual(["week"]);
     expect(monday[0]?.text).toContain("Your week's briefing, Monday 2026-11-16.");
     expect(monday[0]?.text).toMatch(
-      /Planned for the six days after today: 1 \(#\d+ "Write the notes" in ops\)\./,
+      /Planned for the six days after today: 1 \(#\d+ "Write 'the' \(notes\)" in ops\)\./,
     );
   });
 

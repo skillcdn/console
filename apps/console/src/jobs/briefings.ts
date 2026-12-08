@@ -95,8 +95,18 @@ export interface BriefingInput {
     | undefined;
 }
 
+/**
+ * A title inside the briefing's sentence, between the quotes it stands in: on one line, bounded,
+ * and with nothing in it that ends the quote or a header's bracket, as a wake names a task, so
+ * that what follows it is never the title's to say.
+ */
 const inline = (text: string): string => {
-  const line = text.replaceAll(/\s+/g, " ").trim();
+  const line = text
+    .replaceAll(/\s+/g, " ")
+    .trim()
+    .replaceAll('"', "'")
+    .replaceAll("[", "(")
+    .replaceAll("]", ")");
   return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line;
 };
 
