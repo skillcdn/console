@@ -1,5 +1,17 @@
 # @skillcdn/console
 
+## 0.6.8
+
+### Patch Changes
+
+- [`1c47ea2`](https://github.com/skillcdn/console/commit/1c47ea2aa30807781a8d1ec83d27ac66e8a1a8b6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a plugin's server code runs with fewer ways around its sandbox. `module.registerHooks` and `module.register` are refused, and so is a name any hook or patched resolver turns into a built-in the plugin may not load, such as `net` or `tls`. `process.kill` is refused, and so are `net.Socket.prototype.connect` and `net.Server.prototype.listen`, whatever object reaches them. A plugin reaches the network through `ctx.fetch`, as before.
+
+- [`d7f7f38`](https://github.com/skillcdn/console/commit/d7f7f388a9c25be3ec82e7d06f8812f8b796ec53) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a plugin's manifest names its `server`, `web`, `skills`, `migrations` and `store.icon` by paths within its package with no `.` or `..` segment in them: `dist/web`, not `./dist/web` or `dist/../web`. `console-plugin.json` fails otherwise, as it fails for a path that begins with one, and the console finds no plugin whose path, or a link along it, leads out of its package.
+
+- [`fb989ee`](https://github.com/skillcdn/console/commit/fb989ee5cf85b7da8684d43e027c6b0084c6ee3b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A turn an agent account's runner began with a word of its own is said as the runner's, no longer as begun by the product by itself (ADR-0237): a turn it woke the agent for, to keep its product current or of a newer command, and the one it begins where a usage limit is over. `GET /api/v1/agents/<handle>/turns` names that word first among what woke the turn, `{ "number": null, "source": "runner", "kind": "product" }` with `kind` `newer`, `product` or `back`; `console agent turns` says `woken by the runner (to keep its product current)`; the account's Turns view counts the runner apart from the product by itself under what began the turns. The runner's record has said which since 0.6.6, so turns of before are read the same way. `RUNNER_WAKES` and `RUNNER_SOURCE` are exported from `@skillcdn/console/api`, and `TurnWaker` has `runner`: a `Record<TurnWaker, …>` of a console's own takes the key.
+
+- [`8ec1c1d`](https://github.com/skillcdn/console/commit/8ec1c1d8e0054b9e09083c86ce200c41152c72f5) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console file`, and `console plugin <key> <query>` where a query answers a file, save the file under the last segment of its name, in the working directory or the folder `--out` names. Nothing in the name can lead elsewhere: not `..`, a drive, a stream, a control character or a device name of Windows. A name with nothing left of it is saved as `file`, or as `answer` for a query. A file saved under its own name no longer takes the place of one that is there, such as your `CLAUDE.md`: it is saved beside it as `CLAUDE-2.md`, and the command says where. A path you name in full with `--out` is still written over.
+
 ## 0.6.7
 
 ### Patch Changes
