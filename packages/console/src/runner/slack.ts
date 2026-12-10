@@ -1408,6 +1408,14 @@ const judgedOf = (heard: Pick<Heard, "channel" | "thread">): string =>
   `judged:${heard.channel}:${heard.thread ?? ""}`;
 
 /**
+ * The name the source keeps the moment under at which a wake last named, of a direct conversation
+ * or of a thread in one, the command an answer is sent with (ADR-0239): it is the same at every
+ * wake of the place, so it is named once for a place in a conversation of the agent's.
+ */
+const answeredOf = (heard: Pick<Heard, "channel" | "thread">): string =>
+  `answered:${heard.channel}:${heard.thread ?? ""}`;
+
+/**
  * The name the source keeps a thread under that the account follows by what it did there or was
  * called to there (ADR-0191), with the moment of the message that had it follow: the messenger
  * notifies a member of such a thread, and tells an app of none.
@@ -1441,7 +1449,7 @@ const refusedAs = (channel: string): string => `refused:${channel}`;
 const KEPT_FRESH = /^fresh:[A-Z0-9]{1,24}$/;
 const KEPT_REFUSED = /^refused:[A-Z0-9]{1,24}$/;
 const KEPT_WHY = /^[a-z_]{1,60}$/;
-const KEPT_PLACE = /^(?:brought|judged):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
+const KEPT_PLACE = /^(?:brought|judged|answered):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
 const KEPT_FOLLOWED = /^followed:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
 const KEPT_JOINED = /^joined:[A-Z0-9]{1,24}$/;
 const KEPT_MESSAGE = /^carried:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
@@ -1705,6 +1713,8 @@ interface Prior {
   readonly carried: readonly string[];
   /** Whether it says in full what the agent judges by whether to answer: kept, so that the next there says it short. */
   readonly judged?: boolean | undefined;
+  /** Whether it names the command an answer in a direct conversation is sent with: kept, so that the next there names none. */
+  readonly answered?: boolean | undefined;
 }
 
 /**
@@ -1745,18 +1755,29 @@ async function beforeOf(
   if (token === undefined) {
     return { parts: [], read: false, carried: [] };
   }
-  // How the agent sends where several are (ADR-0192), the last line of every wake but one of a
-  // direct conversation: the command that checks at the moment of sending, with the place an
-  // answer goes to and the moment of the message that woke, which is the last the agent read
-  // there. A message of a channel is answered in its thread, where one that began none is the
-  // channel's.
-  const sending: readonly WakePart[] = heard.direct
-    ? []
-    : [{ says: `To answer there, pipe your words to: ${sayWith(heard)}` }];
   // What was written or brought before the agent's conversation began, that conversation holds
   // no more: a moment of the messenger's is held only from then on.
   const began = host.began?.() ?? 0;
   const held = (moment: string): boolean => Number(moment) * 1000 >= began;
+  // How the agent sends where several are (ADR-0192), the last line of a wake: the command
+  // that checks at the moment of sending, with the place an answer goes to and the moment of
+  // the message that woke, which is the last the agent read there. A message of a channel is
+  // answered in its thread, where one that began none is the channel's. In a direct
+  // conversation nobody else answers and the command checks nothing: it is named for the
+  // place alone, the conversation itself for a message in no thread, since the wake's key
+  // ends on the message's own moment and an answer sent to that begins a thread (ADR-0239);
+  // and once for a place in a conversation of the agent's, being the same at every wake.
+  const answered = host.kept.get(answeredOf(heard));
+  const naming = heard.direct && !(answered !== undefined && held(answered));
+  const sending: readonly WakePart[] = !heard.direct
+    ? [{ says: `To answer there, pipe your words to: ${sayWith(heard)}` }]
+    : naming
+      ? [
+          {
+            says: `To answer ${heard.thread === undefined ? "in the conversation itself" : "there"}, pipe your words to: ${sayWith(heard)}`,
+          },
+        ]
+      : [];
   const mark = host.kept.get(broughtOf(heard));
   const upTo = mark !== undefined && held(mark) ? mark : undefined;
   const read =
@@ -1785,6 +1806,7 @@ async function beforeOf(
       ],
       read: false,
       carried: [],
+      answered: naming,
     };
   }
   if (heard.thread !== undefined && read.more) {
@@ -1799,6 +1821,7 @@ async function beforeOf(
       ],
       read: true,
       carried: [],
+      answered: naming,
     };
   }
   const earlier = read.messages.filter((message) => before(message.ts, heard.ts));
@@ -1895,7 +1918,7 @@ async function beforeOf(
   ];
   const saidInFull = shown.length > 0 && !brief;
   if (since.length === 0) {
-    return { parts: answering, read: true, carried: [], judged: saidInFull };
+    return { parts: answering, read: true, carried: [], judged: saidInFull, answered: naming };
   }
   // The latest first, for as many as there is room for: within the bounds of what a wake
   // carries of them, and within what the text of a signal still holds after the message itself
@@ -1988,6 +2011,7 @@ async function beforeOf(
     read: true,
     carried: carried.map((one) => one.ts),
     judged: saidInFull,
+    answered: naming,
   };
 }
 
@@ -2066,6 +2090,10 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
     // What to judge by was said in full: the next wake there says it short (ADR-0166).
     keep(host.kept, judgedOf(heard), heard.ts);
   }
+  if (prior.answered === true) {
+    // The command an answer is sent with was named: the next wake there names none (ADR-0239).
+    keep(host.kept, answeredOf(heard), heard.ts);
+  }
   if (prior.read) {
     const place = broughtOf(heard);
     const was = host.kept.get(place);
@@ -2073,10 +2101,15 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
   }
 }
 
-/** The command that sends an answer to what a wake carried (ADR-0192): to the thread of a message of a channel, to a group conversation itself where the message began no thread, with the moment of the message that woke. */
-const sayWith = (heard: Pick<Heard, "channel" | "thread" | "ts" | "group">): string => {
-  const thread = heard.thread ?? (heard.group ? undefined : heard.ts);
-  return `console agent say slack:${heard.channel}${thread === undefined ? "" : `:${thread}`} --seen ${heard.ts}`;
+/**
+ * The command that sends an answer to what a wake carried (ADR-0192): to the thread of a message
+ * of a channel, and to a group conversation or a direct one itself where the message began no
+ * thread; with the moment of the message that woke, but in a direct conversation, where nobody
+ * else answers and nothing is checked.
+ */
+const sayWith = (heard: Pick<Heard, "channel" | "thread" | "ts" | "group" | "direct">): string => {
+  const thread = heard.thread ?? (heard.group || heard.direct ? undefined : heard.ts);
+  return `console agent say slack:${heard.channel}${thread === undefined ? "" : `:${thread}`}${heard.direct ? "" : ` --seen ${heard.ts}`}`;
 };
 
 /** Where a read is asked for, as a wake's key names it after the source's name: the conversation, and the thread in it. */

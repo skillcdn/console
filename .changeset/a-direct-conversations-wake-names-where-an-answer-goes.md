@@ -1,0 +1,5 @@
+---
+"@skillcdn/console": patch
+---
+
+A wake of a direct conversation at Slack names the command an answer is sent with, as a wake of every other conversation does ([ADR-0239](https://github.com/skillcdn/console/blob/main/docs/adr/0239-at-a-teams-chat-an-agent-account-writes-for-whoever-looks-in-and-names-only-whoever-is-needed-now.md), point 10): `To answer in the conversation itself, pipe your words to: console agent say slack:D0123ABCD` for a message in no thread, and the thread for a reply in one. A wake's header names the place with the message's own moment after the conversation, and an agent account that answered there began a thread under every message of a direct conversation, where its person reads the conversation itself. Nothing is checked in a direct conversation, so the line carries no `--seen`; it is the same at every wake of the place, so it is said once for a place in a conversation of the agent's, where the account keeps the member's token. Nothing is asked of an account set up before.
