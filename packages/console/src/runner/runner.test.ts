@@ -11,6 +11,7 @@ import {
 } from "../schemas.js";
 import { UPDATE_WORDS_IN_MESSAGE_AT_MOST } from "./changelog.js";
 import { DEFAULT_RUNNER_CONFIG, type RunnerConfig } from "./config.js";
+import { AT_A_CHAT } from "./message.js";
 import { WITHHELD } from "./redact.js";
 import {
   createRunner,
@@ -985,6 +986,88 @@ describe("the runner", () => {
     expect(text).toContain("#4 · restart · Jane · 14:02]\nGo on.");
     await until("the state", () => console.beats.at(-1)?.state === "running");
     expect(console.beats.some((beat) => beat.reason === "resumed")).toBe(true);
+  });
+
+  it("says how the account writes at a team's chat ahead of the first wake from a messenger in a conversation, once, and again in a new one (ADR-0239)", async () => {
+    const { console, product, saved } = setup();
+    // What the board wakes it for says nothing of a chat.
+    console.signal({ kind: "wake", by: null, source: "board", key: "#7" });
+    const first = await sessionOf(product);
+    await until("the message", () => first.sent.length === 1);
+    expect(first.sent[0]?.text).not.toContain(AT_A_CHAT);
+    first.emit(...STARTED, { type: "taken" });
+    await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
+    expect(saved.at(-1)?.chat).toBeUndefined();
+    // The first wake from a messenger, of whichever source: the runner's own word ahead of
+    // it, under the runner's header, where the account is about to write there.
+    console.signal({
+      kind: "wake",
+      by: null,
+      source: "messenger",
+      key: "chat:ops:17",
+      text: "Hello?",
+    });
+    await until("the wake", () => first.sent.length === 2);
+    const text = first.sent[1]?.text ?? "";
+    expect(text).toMatch(/^\[console [a-z0-9]{6} · runner\]\n/);
+    expect(text).toContain(`· runner]\n${AT_A_CHAT}\n\n[console `);
+    expect(text.indexOf(AT_A_CHAT)).toBeLessThan(
+      text.indexOf("#2 · wake · messenger: chat:ops:17"),
+    );
+    // The moment is kept, so that a runner started after says nothing twice.
+    await until("the moment kept", () => saved.at(-1)?.chat !== undefined);
+    first.emit({ type: "taken" });
+    // Said once in a conversation: the next wake from a messenger carries none of it.
+    console.signal({
+      kind: "wake",
+      by: null,
+      source: "messenger",
+      key: "chat:ops:18",
+      text: "And the report?",
+    });
+    await until("the next wake", () => first.sent.length === 3);
+    expect(first.sent[2]?.text).toContain("#3 · wake · messenger: chat:ops:18");
+    expect(first.sent[2]?.text).not.toContain(AT_A_CHAT);
+    first.emit({ type: "taken" });
+    // A new conversation holds nothing of it: said again with its first wake from a
+    // messenger, and not with the reset that began it.
+    await sleep(15);
+    console.signal({ kind: "reset", text: "Start over from the board." });
+    const second = await sessionOf(product, 2);
+    await until("the reset", () => second.sent.length === 1);
+    expect(second.sent[0]?.text).not.toContain(AT_A_CHAT);
+    second.emit(
+      { type: "running", model: "opus", effort: "high", version: "2.1.0" },
+      { type: "conversation", id: "c-2" },
+      { type: "taken" },
+    );
+    console.signal({
+      kind: "wake",
+      by: null,
+      source: "messenger",
+      key: "chat:ops:19",
+      text: "Back?",
+    });
+    await until("the wake after", () => second.sent.length === 2);
+    expect(second.sent[1]?.text).toContain(`· runner]\n${AT_A_CHAT}\n\n[console `);
+  });
+
+  it("says nothing of a chat again where a runner started after goes on with the conversation that holds it (ADR-0239)", async () => {
+    const said = Date.now() - 60_000;
+    const { console, product } = setup({
+      state: { delivered: 0, conversation: "c-0", began: said - 60_000, chat: said },
+    });
+    console.signal({
+      kind: "wake",
+      by: null,
+      source: "messenger",
+      key: "chat:ops:17",
+      text: "Hello?",
+    });
+    const session = await sessionOf(product);
+    await until("the wake", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("#1 · wake · messenger: chat:ops:17");
+    expect(session.sent[0]?.text).not.toContain(AT_A_CHAT);
   });
 
   it("begins a new conversation for a reset, and says who reset it", async () => {

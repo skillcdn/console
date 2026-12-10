@@ -1,6 +1,6 @@
 # ADR-0210: What a person said is recorded by what it decided or asked, and never as the chat copied
 
-- Status: Accepted
+- Status: Accepted; the last item of point 3, the sentence of the skill `running-an-agent` and of the desk under Safety, is taken out by [ADR-0238](0238-an-agent-account-writes-on-no-board-for-a-supervisors-word-at-the-messenger-alone-and-passes-on-what-was-said-elsewhere-as-the-work-needs.md): no board is written for a supervisor's word at the messenger alone
 - Date: 2026-12-06
 - Adds to [ADR-0021](0021-a-token-configures-as-its-person-does.md) (a person's agent acts as its person, and so writes their answer on a decision), to [ADR-0023](0023-the-rules-of-a-board-are-pages-the-workspace-and-its-projects-keep-read-first-by-every-agent.md) (the console's rules) and to [ADR-0160](0160-an-agent-account-takes-every-supervisors-word-as-its-managers-by-a-tell-or-at-the-messenger.md), point 7 (what a supervisor's word at the messenger began is written on the board). The words are in the console's rules (`packages/console/src/rules.ts`), the skills `working-the-board`, `planning-the-board` and `running-an-agent`, the desk an agent account is set up with, and the help of `console answer`.
 

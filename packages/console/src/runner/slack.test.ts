@@ -1748,9 +1748,14 @@ describe("the slack wake source", () => {
 
   /** How a wake says the command that sends (ADR-0192), in a line at its end where an answer is sent by it. */
   const SENDS = "To answer there, pipe your words to: ";
+  /** How it says so of a direct conversation, for a message in no thread (ADR-0239). */
+  const SENDS_ITSELF = "To answer in the conversation itself, pipe your words to: ";
   /** A wake's parts but for that line, which the tests of the command hold. */
   const butSending = (parts: readonly WakePart[]): readonly WakePart[] =>
-    parts.filter((part) => !("says" in part && part.says.startsWith(SENDS)));
+    parts.filter(
+      (part) =>
+        !("says" in part && (part.says.startsWith(SENDS) || part.says.startsWith(SENDS_ITSELF))),
+    );
 
   describe("what wakes nobody is gathered, and handed over at an interval (ADR-0216)", () => {
     /** The moment the tests begin at, which is the moment `1762800000` of the messenger's. */
@@ -3995,7 +4000,9 @@ describe("the slack wake source", () => {
         ["followed:C0OPS:1762800000.000100:more", "1762800000.000100"],
         ["joined:C0OLD", "yesterday"],
         ["joined:", "1762800000.000100"],
+        ["answered:D0TOM:", "soon"],
         // And what it did keep, which stays.
+        ["answered:D0MIRA:", "1762800000.000100"],
         ["followed:C0OPS:1762800000.000100", "1762800060.000100"],
         ["joined:C0NEW", "1762800300.000100"],
         ["brought:D0MIRA:", "1762800000.000100"],
@@ -4034,6 +4041,7 @@ describe("the slack wake source", () => {
       // What was none of its shapes is gone, what was its own stays, and what this wake
       // brought is kept in its shapes.
       expect(Object.fromEntries(kept)).toEqual({
+        "answered:D0MIRA:": "1762800000.000100",
         "followed:C0OPS:1762800000.000100": "1762800060.000100",
         "joined:C0NEW": "1762800300.000100",
         "brought:D0MIRA:": "1762800000.000100",
@@ -4948,7 +4956,7 @@ describe("the slack wake source", () => {
       }
     });
 
-    it("names the command in a line at the end of a wake, with the place an answer goes to and the message that woke, and none in a direct conversation or where the account keeps no token", async () => {
+    it("names the command in a line at the end of a wake, with the place an answer goes to and the message that woke, and none where the account keeps no token", async () => {
       const lastOf = async (
         event: Record<string, unknown>,
         over: { readonly member?: string | undefined; readonly channels?: readonly string[] } = {},
@@ -4979,12 +4987,67 @@ describe("the slack wake source", () => {
       expect(await lastOf({ ts: "1762800700.000100", thread_ts: "1762800000.000100" })).toBe(
         `${SENDS}console agent say slack:C0OPS:1762800000.000100 --seen 1762800700.000100`,
       );
-      // A direct conversation has nobody else to cross, and an account that keeps no token of
-      // the member's sends nothing by the command.
+      // A direct conversation is answered in the conversation itself (ADR-0239): the wake's key
+      // ends on the message's own moment, and an answer sent to that begins a thread there.
+      // Nobody else answers in one, so nothing is checked and no moment is said.
+      const hello = { channel: "D0MIRA", channel_type: "im", text: "Hello.", ts: SEEN };
+      expect(await lastOf(hello)).toBe(`${SENDS_ITSELF}console agent say slack:D0MIRA`);
+      // A reply in a thread of a direct conversation is answered in that thread.
       expect(
-        await lastOf({ channel: "D0MIRA", channel_type: "im", text: "Hello.", ts: SEEN }),
-      ).not.toContain("console agent say");
+        await lastOf({ ...hello, ts: "1762800700.000100", thread_ts: "1762800000.000100" }),
+      ).toBe(`${SENDS}console agent say slack:D0MIRA:1762800000.000100`);
+      // An account that keeps no token of the member's sends nothing by the command.
       expect(await lastOf(group, { member: undefined })).not.toContain("console agent say");
+      expect(await lastOf(hello, { member: undefined })).not.toContain("console agent say");
+    });
+
+    it("names the command of a direct conversation once for a place in a conversation of the agent's, and again in one begun since (ADR-0239)", async () => {
+      const saysOf = (wake: RaisedWake | undefined): string[] =>
+        (wake !== undefined && "parts" in wake ? wake.parts : []).flatMap((part) =>
+          "says" in part ? [part.says] : [],
+        );
+      const hello = (ts: string, over: Record<string, unknown> = {}) => ({
+        type: "events_api",
+        envelope_id: `e-${ts}`,
+        payload: payload(direct({ ts, ...over })),
+      });
+      const NAMED = `${SENDS_ITSELF}console agent say slack:D0MIRA`;
+      const at = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        arrives: [
+          hello("1762800600.000100"),
+          hello("1762800660.000100", { text: "Still there?" }),
+          // A thread of it is a place of its own, named with its first wake.
+          hello("1762800700.000100", { thread_ts: "1762800600.000100", text: "One aside." }),
+        ],
+      });
+      await run(at.host);
+      expect(at.raised).toHaveLength(3);
+      // The same command at every wake of the place: said with the first, and no more.
+      expect(saysOf(at.raised[0]).at(-1)).toBe(NAMED);
+      expect(saysOf(at.raised[1]).join("\n")).not.toContain("console agent say");
+      expect(saysOf(at.raised[2]).at(-1)).toBe(
+        `${SENDS}console agent say slack:D0MIRA:1762800600.000100`,
+      );
+      // The moment is kept by the place, never a word of a message.
+      expect(at.host.kept.get("answered:D0MIRA:")).toBe("1762800600.000100");
+      expect(at.host.kept.get("answered:D0MIRA:1762800600.000100")).toBe("1762800700.000100");
+      // A conversation of the agent's begun since holds nothing of it: named again there, and
+      // not in one that began before.
+      const again = async (began: number) => {
+        const later = fakeHost({
+          token: "xapp-not-a-real-token",
+          member: TOKEN,
+          kept: new Map([["answered:D0MIRA:", "1762800600.000100"]]),
+          began,
+          arrives: [hello("1762800900.000100", { text: "Back?" })],
+        });
+        await run(later.host);
+        return saysOf(later.raised[0]).join("\n");
+      };
+      expect(await again(1_762_800_800_000)).toContain(NAMED);
+      expect(await again(1_762_800_000_000)).not.toContain("console agent say");
     });
   });
 
