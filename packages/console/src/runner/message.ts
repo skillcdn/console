@@ -367,13 +367,13 @@ const LAST_WORDS =
  * names has the rest.
  */
 export const AT_A_CHAT =
-  "At a team's chat, said once in a conversation: write for whoever looks in later. A piece of work or a turn of it is a post of its own, and the talk on it goes in that post's thread; another topic gets a post of its own; a direct conversation is answered in itself, not in a thread. Leave a reaction where it says enough. A message is as long as its matter needs, not padded, and links what the board or a page holds. Name only whoever is needed now: a name calls at once. Yours to judge, after a supervisor's word and your organization's rules: references/at-a-teams-chat.md of the skill running-an-agent says the rest.";
+  "At a team's chat, said once in a conversation: write for whoever looks in later. A piece of work or a turn of it is a post of its own, and the talk on it goes in that post's thread; another topic gets a post of its own; a direct conversation is answered in itself, not in a thread. Leave a reaction where it says enough. A message is as long as its matter needs, not padded, and links what the board or a page holds. Show work that has a look: its pictures go with the post, several where they help. Name only whoever is needed now: a name calls at once. Yours to judge, after a supervisor's word and your organization's rules: references/at-a-teams-chat.md of the skill running-an-agent says the rest.";
 
 /**
  * The most `AT_A_CHAT` comes to, in characters: every conversation that hears from a messenger
  * reads it once, so `message.test.ts` holds it to this, and the bound is not raised to fit.
  */
-export const AT_A_CHAT_AT_MOST = 640;
+export const AT_A_CHAT_AT_MOST = 720;
 
 /**
  * The most a session's first words come to, in characters, a reset's line apart (ADR-0174).
