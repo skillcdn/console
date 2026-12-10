@@ -1,6 +1,6 @@
 # ADR-0173: A supervisor's own word hands their say on and says whose an account is, by a tell or at the messenger
 
-- Status: Accepted
+- Status: Accepted; the second half of point 5, that what a word at the messenger began is written on the board, is taken out by [ADR-0238](0238-an-agent-account-writes-on-no-board-for-a-supervisors-word-at-the-messenger-alone-and-passes-on-what-was-said-elsewhere-as-the-work-needs.md)
 - Date: 2026-11-28
 - Supersedes [ADR-0172](0172-a-supervisors-own-word-says-that-an-account-is-theirs-by-a-tell-or-at-the-messenger.md), which let a supervisor name an account of their own alone and kept an account known by such a word from naming another. Amends [ADR-0160](0160-an-agent-account-takes-every-supervisors-word-as-its-managers-by-a-tell-or-at-the-messenger.md), point 2, and [ADR-0164](0164-a-plugin-says-which-account-at-a-messenger-is-a-members-and-a-wake-says-by-it-whether-a-supervisor-wrote.md), point 9, in whose word an agent account takes and how it knows whose an account at the messenger is where the console does not say.
 
