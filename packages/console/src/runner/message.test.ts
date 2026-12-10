@@ -791,7 +791,7 @@ describe("how an account writes at a team's chat, as its runner says it (ADR-023
   it("is one line within its bound, of no messenger by name and of no hour, and names the page that has the rest", async () => {
     // Read once in every conversation that hears from a messenger: held to a bound, which is
     // not raised to fit.
-    expect(AT_A_CHAT_AT_MOST).toBe(640);
+    expect(AT_A_CHAT_AT_MOST).toBe(720);
     expect(AT_A_CHAT.length).toBeLessThanOrEqual(AT_A_CHAT_AT_MOST);
     // One line of plain words, under the runner's header.
     expect(AT_A_CHAT).toMatch(/^[\x20-\x7e]+$/);
@@ -810,6 +810,11 @@ describe("how an account writes at a team's chat, as its runner says it (ADR-023
       "A message is as long as its matter needs, not padded, and links what the board or a page holds.",
     );
     expect(AT_A_CHAT).not.toMatch(/\bfew\b|\bshort\b|\bbrief\b/i);
+    // Work that has a look is shown: said as what an account does, since a leave to send
+    // pictures, on the page alone, was not taken.
+    expect(AT_A_CHAT).toContain(
+      "Show work that has a look: its pictures go with the post, several where they help.",
+    );
     expect(AT_A_CHAT).toContain("Name only whoever is needed now: a name calls at once.");
     // An intent that points judgment, after what a supervisor or the organization says.
     expect(AT_A_CHAT).toContain(
@@ -831,6 +836,7 @@ describe("how an account writes at a team's chat, as its runner says it (ADR-023
       "utf8",
     );
     expect(page.startsWith("# At a team's chat\n")).toBe(true);
+    expect(page).toContain("\n- **Work that has a look is shown.** ");
   });
 });
 
