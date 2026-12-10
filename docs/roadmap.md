@@ -29,10 +29,11 @@ What exists, what is being built and what comes next, at a glance. This page say
 | **Search by meaning in a pack read from a directory** | A pack the console reads from a directory of its own machine is searched by words ([ADR-0031](adr/0031-the-console-reads-a-pack-as-the-skillcdn-command-does-and-a-local-one-from-a-directory.md)). By meaning as well, with the inference settings the `skillcdn` command takes, when a deployment on a closed network asks for it. |
 | **More of a plugin's secrets** | A secret setting that holds as many values as an administrator adds, a secret that is a whole address, and signing with a key pair for a token exchange ([settings](specs/plugins.md#settings)). Built when a plugin needs them. |
 | **One messenger app for every agent** | A plugin that raises wakes through a capability of its own, for a workspace that would rather make one app than one for each agent account ([wake sources](specs/runner.md#wake-sources)). Built when the messenger plugin asks for it. |
+| **Discord and Telegram as messengers** | An agent account woken, and speaking as itself, in Discord and in Telegram as it is in Slack today ([wake sources](specs/runner.md#wake-sources)), with a plugin that connects each as the messenger plugin connects Slack. Waits for a review that may still drop either. |
 
 ## Undecided
 
-- **Service kinds `discord` and `teams`** among the services a workspace names for its agents. Neither has a machine in as a member, so each waits for an organization that works there to say how ([ADR-0089](adr/0089-a-workspace-names-the-services-its-agents-work-with.md)).
+- **Service kind `teams`** among the services a workspace names for its agents. It has no machine in as a member, so it waits for an organization that works there to say how (Discord is under Next, as a messenger) ([ADR-0089](adr/0089-a-workspace-names-the-services-its-agents-work-with.md)).
 - **Editors for an agent's persona:** the names and the palettes kept by an administrator, an avatar's parts chosen by hand, a picture of one's own in its place.
 - **A theme as a setting.** The pages are light, and no dark look is kept.
 - **Ideas and intake:** from a thought to a task, with the questions a person is asked on the way.
