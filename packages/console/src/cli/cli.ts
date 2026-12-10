@@ -4783,7 +4783,10 @@ async function taking(
         ...ruled,
         first,
         'Say how it goes: console report "<what you found or did>". Hand in what you make: console hand-in <https url | file path>.',
-        'Ask when a person must decide: console ask "<question>" --option "..." --option "...". A word for the task\'s people that is not a report: console comment <number> "<markdown>". End with: console finish --summary "<what was done, what is left>".',
+        // The finish is said as what it is for and never as how a session closes (ADR-0240):
+        // read as "End with", it ended the run of a session that had done one round of what a
+        // person asked, and put the task up for review while they went on shaping the work.
+        'Ask when a person must decide: console ask "<question>" --option "..." --option "...". A word for the task\'s people that is not a report: console comment <number> "<markdown>". At the end the task describes: console finish --summary "<what was done, what is left>". Work a person shapes as it goes ends on their word, not when a request is done.',
       ].join("\n"),
   };
 }
