@@ -2114,6 +2114,14 @@ describe("the console command", () => {
     }
     expect(closing.trimEnd().split("\n")).toHaveLength(3);
     expect(closing.trimEnd().length).toBeLessThanOrEqual(700);
+    // The finish is said as what it is for, the end the task describes, and never as how a
+    // session closes (ADR-0240): told to "End with" it, a session that had done one round of
+    // what a person asked finished its run, and the task went up for review while the person
+    // went on shaping the work.
+    expect(closing.trimEnd()).toMatch(
+      / At the end the task describes: console finish --summary "<what was done, what is left>"\. Work a person shapes as it goes ends on their word, not when a request is done\.$/,
+    );
+    expect(closing).not.toContain("End with");
     // The discussion comes with the task, whole, each file with the command that reads it.
     expect(h.out()).toContain(
       `comments:\n  bob as Codex on the laptop, ${WHEN}, comment ${COMMENT.id}:`,
