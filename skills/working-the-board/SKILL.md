@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person. Nothing else; the command needs no key of its own and the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.53"
+  version: "1.54"
 skillcdn:
   translations:
     ko:
@@ -24,7 +24,7 @@ A run is worked from what `console take <number>` prints: the task with its disc
 - **Checkpoints:** on the board, as decisions (phase 4). What the task leaves open is asked there, where its people answer, and never in chat.
 - **Changes mid-run:** a person changes the task or answers a decision on the board; the run takes it from there and says so in its next report.
 - **A review:** a task whose run finished or failed is up for review, and the verdict is its judge's, the reviewer it names or else its owner. Where whoever did the work is its judge, nobody is asked: whether a member passes work they did is the project's rules' to say, and where they say nothing an agent names a reviewer, one the rules name or else its manager. Told a verdict, that it passes, to drop it or that more is wanted, or woken with one that is yours to give, [a-review.md](references/a-review.md) says what is written for each.
-- **With a person in the conversation:** [with-a-person-in-chat.md](references/with-a-person-in-chat.md) has the two questions asked in chat (which task, which project), how a decision is told and waited for there, an answer that came in chat, a briefing of their plate and what the board told them ([what-they-were-told.md](references/what-they-were-told.md)).
+- **With a person in the conversation:** [with-a-person-in-chat.md](references/with-a-person-in-chat.md) has what is asked in chat, how a decision is told and waited for there, an answer that came in chat, the closing message, a briefing of their plate and what the board told them ([what-they-were-told.md](references/what-they-were-told.md)).
 - **Work given in chat,** naming no task, goes on the board before it is done, unless the board's rules say otherwise: [work-given-in-chat.md](references/work-given-in-chat.md).
 - **A pack skill's own questions:** a skill of the pack the work is done with has a "How the person is involved" of its own, and work that is on the board skips none of it: [a-pack-skills-questions.md](references/a-pack-skills-questions.md).
 
@@ -43,7 +43,7 @@ A link from the root (`/docs/...`, `/skills/...`) is a file of the console's rep
 
 ## Workflow
 
-Every phase from the second ends with something on the board. Only phase 4 waits for a person.
+Every phase from the second ends with something on the board. Only phases 4 and 7 wait for a person.
 
 ### Phase 1: Read
 
@@ -75,14 +75,17 @@ What was learned and will be needed again (how a thing is set up, why a choice w
 
 ### Phase 7: Finish
 
-The last report says where the result is, with the check that ran and its result, or that a check did not run. Where the work was done with a skill of the pack and the run showed the skill wrong or lacking, a note says so for whoever keeps the pack, before the finish: `console skill note <path> "<what the run showed>"` ([the-pack.md](references/the-pack.md)). Then `console finish --summary "<what was done, and what is left>"`; or `console fail --summary "<why, and what is left>"` when it could not be done. Either way the task goes up for review, and the command's answer says whose verdict it waits for: the board tells them, with how the run ended, so that nobody is told of it elsewhere; the verdict is theirs ("A review", above). A run is never left open but for a decision it waits on, and the closing message in chat then says so, with the decision's id.
+A run is finished at the end the task's body describes, judged alone where it is plain, never because a request is done. Work a person shapes as it goes, a design refined round by round, ends on their word: a round is reported, the run stays open for their next word, and they are asked where the end is not plain.
+
+The last report says where the result is, with the check that ran and its result, or that a check did not run. Where the work was done with a skill of the pack and the run showed the skill wrong or lacking, a note says so for whoever keeps the pack, before the finish: `console skill note <path> "<what the run showed>"` ([the-pack.md](references/the-pack.md)). Then `console finish --summary "<what was done, and what is left>"`; or `console fail --summary "<why, and what is left>"` when it could not be done. Either way the task goes up for review, and the command's answer says whose verdict it waits for: the board tells them, with how the run ended, so that nobody is told of it elsewhere; the verdict is theirs ("A review", above).
 
 ## Verdicts
 
 | Result | Verdict |
 |---|---|
-| Made and handed in, the check that ran and its result in the last report | `console finish`, with a summary of what was done and what is left |
+| At the end the task describes: made and handed in, the check that ran and its result in the last report | `console finish`, with a summary of what was done and what is left |
 | Made, but a check could not run, or a part waits on something outside the run | `console finish`, the summary naming what is not verified and what is left, so that the review knows |
+| A round is done of work a person shapes as it goes | A report, and the run stays open for their word (phase 7) |
 | A decision of the run still waits | The run stays open and is never finished around it. With a person at hand: come back for the answer with `console decision <id> --wait 100`. An agent account: go on with other work, and with this run when the answer wakes it |
 | It could not be done: what the task asks is not possible as written, or what it depends on is missing | `console fail`, with why and what is left; never `finish` with a description in place of a result |
 | The task was taken by mistake, or the work belongs elsewhere | `console abandon`, which gives the task back; never `fail` for work that was not tried |
@@ -90,7 +93,7 @@ The last report says where the result is, with the check that ran and its result
 ## Hard rules
 
 - Never look for, read, print or send a token; [SKILLCDN.md](/SKILLCDN.md) says the rest.
-- A task is moved by its runs, by a person's word and by its judge's verdict, never by an agent's own judgment of work it did where the project's rules do not say it may. Taking it puts it in progress, finishing or failing puts it up for review, abandoning gives it back; a verdict is `console task pass` or `console task back`, and `console task edit --state` is written only for a plan or a state a person gave.
+- A task is moved by its runs, by a person's word and by its judge's verdict, never by an agent's own verdict on work it did where the project's rules do not say it may. Taking it puts it in progress, finishing or failing puts it up for review, abandoning gives it back; a verdict is `console task pass` or `console task back`, and `console task edit --state` is written only for a plan or a state a person gave.
 - The plan is the person's: a task's days, its category, its goal and its workers are changed (`console task edit`) only when the task says so or a person asks, and a goal is set or moved only by an owner of the project who said to (planning-the-board).
 - What a person said is recorded as what it decided or asked, by whom and when, in neutral words, with a link to where it was said where there is one: a task, a report, a comment, a page or a decision's note is never a transcript of a chat. Their exact words are quoted only where the wording itself matters, briefly.
 - A number or an id is read from what the command printed, never assumed: several agents write on one board ([terms.md](references/terms.md)). A task written to be taken later is taken by the number its `task new` printed; one written with `--take` is taken already.
