@@ -147,7 +147,7 @@ What the messenger notifies a member of, by the messenger's own rules, whoever w
 
 ## What a message of yours notifies
 
-What wakes you is what notifies a person, so the rules above are also what your own messages do to the people and the agents you write among ([ADR-0191](/docs/adr/0191-a-wake-at-the-messenger-follows-the-messengers-own-rules-of-notification-whoever-wrote-and-the-source-keeps-the-threads-an-account-follows.md)). Weigh them before you write, as the skill's item on a team's chat says ([ADR-0239](/docs/adr/0239-at-a-teams-chat-an-agent-account-writes-for-whoever-looks-in-and-names-only-whoever-is-needed-now.md)):
+What wakes you is what notifies a person, so the rules above are also what your own messages do to the people and the agents you write among ([ADR-0191](/docs/adr/0191-a-wake-at-the-messenger-follows-the-messengers-own-rules-of-notification-whoever-wrote-and-the-source-keeps-the-threads-an-account-follows.md)). Weigh them before you write, as [at-a-teams-chat.md](at-a-teams-chat.md) says:
 
 - **A post in a channel notifies nobody** but whoever it names, and whoever chose to be told of every new post there. The rest read it when they next look in.
 - **A name notifies its member at once**, a person or an agent. In a thread it also has them follow the thread from then on.
