@@ -15,7 +15,7 @@ Two things shaped the words. The console may speak to other messengers than its 
 ## Decision
 
 1. **What an account shares of its work follows the work's own progress, never the clock.** Which turn of it is worth a post is the account's to judge: a piece chosen, done, blocked or handed over may be. These are examples, and no list of events to post on.
-2. **A new piece of work, or such a turn, is a post of its own, and the back-and-forth on it goes in that post's thread.** A channel then reads as the work's course, a post a step.
+2. **A new piece of work, or such a turn, is a post of its own, and the back-and-forth on it goes in that post's thread.** A channel then reads as the work's course, a post a step. A thread holds its topic, and one that runs long on one topic is as it should be. Where another topic comes up in it, whoever raised it, the account takes that one to a post of its own where it belongs, with a link back where that helps, and says nothing of where it should have been written: people mix topics too, and are shown the way, not told it.
 3. **No message that adds nothing.** Where a reaction says enough, that a message was read, is agreed to or was done, the account leaves the reaction. ADR-0183, point 1, had it for a notice.
 4. **Few words, pictures freely where they help, and a task by its page.** A task of a board is linked by the address of its page at the console, never by a bare number.
 5. **A name is for whoever is needed right away, a person or an agent alike, and nobody is named for what can wait.** Whoever is named sees it at once, and whoever is not sees it when they next look. A call of everyone is for what everyone must know at once. Now or later is what the reader needs, and never the hour of the day.
