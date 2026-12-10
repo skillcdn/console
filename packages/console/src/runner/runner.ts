@@ -29,6 +29,7 @@ import {
 } from "./changelog.js";
 import { type RunnerConfig, STATUS_AFTER } from "./config.js";
 import {
+  AT_A_CHAT,
   type Attached,
   composeSignals,
   deskName,
@@ -252,6 +253,13 @@ export interface RunnerState {
    * all it was handed.
    */
   readonly began?: number | undefined;
+  /**
+   * When the agent was last told how it writes at a team's chat (ADR-0239), in milliseconds
+   * since the epoch: said once in a conversation, so again only where the conversation began
+   * after it. A file of before names none, and the agent is told with the next wake from a
+   * messenger.
+   */
+  readonly chat?: number | undefined;
   /**
    * The kinds of the product's output the driver had no reading for that are on a session's
    * record already (ADR-0182), each in the driver's own words: a kind is said there once, and
@@ -803,6 +811,12 @@ export function createRunner(options: RunnerOptions): Runner {
   let began = 0;
   let renewed = false;
   /**
+   * When the agent was last told how it writes at a team's chat (ADR-0239): its conversation
+   * holds the word for as long as it began before that moment, as a wake source counts what
+   * it brought (ADR-0166).
+   */
+  let chatSaid: number | undefined;
+  /**
    * The signals the conversation holds already, by number (ADR-0166): the product of the open
    * session took them there as a usage limit was reached, its driver vouching that what it
    * took stands (`can.holdsTaken`), and the agent never answered. Handed over again in that
@@ -1038,6 +1052,7 @@ export function createRunner(options: RunnerOptions): Runner {
           : { limited: { since: limited.since, until: limited.until } }),
         ...(kept.length === 0 ? {} : { kept }),
         ...(began === 0 ? {} : { began }),
+        ...(chatSaid === undefined ? {} : { chat: chatSaid }),
         ...(unknownSaid.size === 0 ? {} : { unknown: [...unknownSaid] }),
         ...(toldNewer === undefined ? {} : { newer: toldNewer }),
         ...(ranAs === undefined ? {} : { version: ranAs }),
@@ -2077,6 +2092,12 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     const newer = newerHanded ? undefined : newerCommand(unsent && asks === undefined && !keeps);
+    // How the account writes at a team's chat (ADR-0239), ahead of the first wake from a
+    // messenger in a conversation of the agent's: where it is about to write there, and once,
+    // until its conversation holds the word no more.
+    const chats =
+      batch.some((signal) => signal.source === "messenger" && !above.has(signal.number)) &&
+      !(chatSaid !== undefined && chatSaid >= began);
     const product = keeps
       ? productWords(unsent && asks === undefined && newer === undefined)
       : undefined;
@@ -2098,6 +2119,7 @@ export function createRunner(options: RunnerOptions): Runner {
       asks === undefined ? undefined : runnerSays(target.mark, asks.words),
       newer === undefined ? undefined : runnerSays(target.mark, newer.words),
       product === undefined ? undefined : runnerSays(target.mark, product.text),
+      chats ? runnerSays(target.mark, AT_A_CHAT) : undefined,
       composed.text,
     ]
       .filter((part) => part !== undefined)
@@ -2114,6 +2136,10 @@ export function createRunner(options: RunnerOptions): Runner {
     // while the message was handed over is said with the next one.
     if (slept === told) {
       slept = undefined;
+    }
+    if (chats) {
+      chatSaid = options.now();
+      void persist();
     }
     // A word of the runner's own is told once the product took the message (`wordsTold`).
     if (newer !== undefined) {
@@ -4084,6 +4110,8 @@ export function createRunner(options: RunnerOptions): Runner {
         unknownSaid.add(what);
       }
       toldNewer = kept?.newer;
+      // A moment after now is held to the clock, as when the conversation began is.
+      chatSaid = kept?.chat === undefined ? undefined : Math.min(kept.chat, options.now());
       // The product (ADR-0206): what a runner before this one noted and said. An account with
       // no state was set up now, its product with it, and is told in a week. A moment after now
       // is held to the clock, as when the conversation began is: one written while the clock

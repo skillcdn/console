@@ -1,6 +1,10 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { RestSignal } from "../schemas.js";
 import {
+  AT_A_CHAT,
+  AT_A_CHAT_AT_MOST,
   attachedLine,
   composeSignals,
   deskName,
@@ -780,6 +784,53 @@ describe("a session's first words", () => {
       "You began this conversation yourself (console agent reset me), once your turn was over: it is a new one, with nothing of the one before. Why is in your own words, under the header #7 below. Read first what was kept of your work: the board (console work), your desk from its AGENTS.md on, and the memory your product keeps, where it keeps one.",
     );
     expect(own).not.toContain("You were reset");
+  });
+});
+
+describe("how an account writes at a team's chat, as its runner says it (ADR-0239)", () => {
+  it("is one line within its bound, of no messenger by name and of no hour, and names the page that has the rest", async () => {
+    // Read once in every conversation that hears from a messenger: held to a bound, which is
+    // not raised to fit.
+    expect(AT_A_CHAT_AT_MOST).toBe(640);
+    expect(AT_A_CHAT.length).toBeLessThanOrEqual(AT_A_CHAT_AT_MOST);
+    // One line of plain words, under the runner's header.
+    expect(AT_A_CHAT).toMatch(/^[\x20-\x7e]+$/);
+    // The console may speak to another messenger than its first, and an account keeps no hours.
+    expect(AT_A_CHAT).not.toMatch(/slack/i);
+    expect(AT_A_CHAT).not.toMatch(/\b(day|hour|hours|morning|evening|night)\b/i);
+    // That it is said once, so that nobody waits for it again.
+    expect(AT_A_CHAT).toMatch(/^At a team's chat, said once in a conversation: /);
+    // A post and its thread, a topic of its own, and a direct conversation answered in itself.
+    expect(AT_A_CHAT).toContain(
+      "a post of its own, and the talk on it goes in that post's thread; another topic gets a post of its own; a direct conversation is answered in itself, not in a thread.",
+    );
+    expect(AT_A_CHAT).toContain("Leave a reaction where it says enough.");
+    // The length its matter needs: no padding, and never shortness for its own sake.
+    expect(AT_A_CHAT).toContain(
+      "A message is as long as its matter needs, not padded, and links what the board or a page holds.",
+    );
+    expect(AT_A_CHAT).not.toMatch(/\bfew\b|\bshort\b|\bbrief\b/i);
+    expect(AT_A_CHAT).toContain("Name only whoever is needed now: a name calls at once.");
+    // An intent that points judgment, after what a supervisor or the organization says.
+    expect(AT_A_CHAT).toContain(
+      "Yours to judge, after a supervisor's word and your organization's rules: ",
+    );
+    // The page it names is there, and is the skill's.
+    expect(
+      AT_A_CHAT.endsWith(
+        "references/at-a-teams-chat.md of the skill running-an-agent says the rest.",
+      ),
+    ).toBe(true);
+    const page = await readFile(
+      fileURLToPath(
+        new URL(
+          "../../../../skills/running-an-agent/references/at-a-teams-chat.md",
+          import.meta.url,
+        ),
+      ),
+      "utf8",
+    );
+    expect(page.startsWith("# At a team's chat\n")).toBe(true);
   });
 });
 

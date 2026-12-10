@@ -360,6 +360,22 @@ const LAST_WORDS =
   "What you say as a turn ends stays in your transcript and reaches nobody by itself: send what someone must hear, and end on a line.";
 
 /**
+ * How an agent account writes at a team's chat, in short (ADR-0239): the runner's own words,
+ * of no messenger by name, said ahead of the first wake from a messenger in a conversation of
+ * the agent's, where it is about to write there, and in no session that hears nothing from
+ * one: what concerns one event is said by that event's wake (ADR-0174, point 3). The page it
+ * names has the rest.
+ */
+export const AT_A_CHAT =
+  "At a team's chat, said once in a conversation: write for whoever looks in later. A piece of work or a turn of it is a post of its own, and the talk on it goes in that post's thread; another topic gets a post of its own; a direct conversation is answered in itself, not in a thread. Leave a reaction where it says enough. A message is as long as its matter needs, not padded, and links what the board or a page holds. Name only whoever is needed now: a name calls at once. Yours to judge, after a supervisor's word and your organization's rules: references/at-a-teams-chat.md of the skill running-an-agent says the rest.";
+
+/**
+ * The most `AT_A_CHAT` comes to, in characters: every conversation that hears from a messenger
+ * reads it once, so `message.test.ts` holds it to this, and the bound is not raised to fit.
+ */
+export const AT_A_CHAT_AT_MOST = 640;
+
+/**
  * The most a session's first words come to, in characters, a reset's line apart (ADR-0174).
  * Every session of every account reads them, so `message.test.ts` holds them to it: a sentence
  * added takes the room of one taken out, and the bound is not raised to fit.
