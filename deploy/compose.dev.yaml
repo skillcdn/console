@@ -31,7 +31,7 @@ services:
       retries: 10
 
   bucket:
-    image: versity/versitygw:v1.11.0
+    image: versity/versitygw:v1.12.0
     command: ["posix", "/data"]
     environment:
       ROOT_ACCESS_KEY: console
