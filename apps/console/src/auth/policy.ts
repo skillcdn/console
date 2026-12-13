@@ -205,6 +205,17 @@ export function transcriptReadFrom(reader: PersonRecord, now: Date): Date {
   return new Date(now.getTime() - days * DAY_MS);
 }
 
+/**
+ * The moment from which `supervisor` reads an agent account's record of signals through the
+ * console (ADR-0245): the transcript's window, since what a signal said is what the session it
+ * woke holds, and a record open further back would read around ADR-0230. A signal its runner has
+ * not delivered yet is read whatever its age: it is the account's work still, and its
+ * supervisors' to see waiting. The account itself reads the whole of what it was sent.
+ */
+export function signalsReadFrom(supervisor: PersonRecord, now: Date): Date {
+  return transcriptReadFrom(supervisor, now);
+}
+
 /** The moment before which no event of a transcript is read through the console, by anyone (ADR-0230): it is read in the database. */
 export function transcriptConsoleFrom(now: Date): Date {
   return new Date(now.getTime() - TRANSCRIPT_CONSOLE_DAYS * DAY_MS);

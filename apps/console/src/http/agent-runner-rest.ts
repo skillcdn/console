@@ -35,6 +35,7 @@ import {
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
+import { signalsReadFrom } from "../auth/policy.js";
 import type { Database } from "../db/client.js";
 import {
   ListenError,
@@ -50,6 +51,7 @@ import {
   RunnerError,
   recordHeartbeat,
   type SignalRecord,
+  type SignalsReadable,
   StoppedError,
   sendSignal,
 } from "../db/queries/agent-runners.js";
@@ -62,6 +64,7 @@ import {
 } from "../db/queries/agent-wakes.js";
 import type { Actor } from "../db/queries/events.js";
 import { writersFor } from "../db/queries/messenger-accounts.js";
+import type { PersonRecord } from "../db/queries/people.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Plugins } from "../plugins/registry.js";
@@ -218,14 +221,22 @@ export function registerAgentRunnerRest(
   /**
    * A page of an account's record, with how far the record is delivered (ADR-0131): the number
    * its runner last said, so that whoever reads the record tells a signal the product took from
-   * one that waits, signal by signal, where the account's line says only how many.
+   * one that waits, signal by signal, where the account's line says only how many. A supervisor
+   * reads it within the transcript's window, and every signal not delivered yet (ADR-0245); the
+   * account itself, `supervisor` left out, reads the whole of what it was sent, which its runner
+   * reads again where a usage limit kept the product from answering.
    */
   const recordOf = async (
+    supervisor: PersonRecord | undefined,
     accountId: string,
     page: { readonly before: number | undefined; readonly limit: number },
   ): Promise<RestSignals> => {
-    const listed = await listSignals(database, accountId, page);
     const runner = await findRunner(database, accountId);
+    const readable: SignalsReadable | undefined =
+      supervisor === undefined
+        ? undefined
+        : { from: signalsReadFrom(supervisor, clock.now()), delivered: runner?.delivered ?? 0 };
+    const listed = await listSignals(database, accountId, page, readable);
     return {
       items: listed.items.map(restSignal),
       more: listed.more,
@@ -511,7 +522,7 @@ export function registerAgentRunnerRest(
     if (page === undefined) {
       return invalid(c, `before: a signal's number; limit: from 1 to ${MAX_SIGNALS_PAGE_LIMIT}.`);
     }
-    return c.json(await recordOf(caller.person.id, page));
+    return c.json(await recordOf(undefined, caller.person.id, page));
   });
 
   // A wake the account raises for itself (ADR-0145), signed in as itself: now, as a signal of its
@@ -847,12 +858,24 @@ export function registerAgentRunnerRest(
    * A file sent with a signal of an account, as its bytes: a picture shown in place, any other
    * handed over to save; nothing for one that is not that signal's.
    */
-  const fileOf = async (c: Context<AppEnv>, accountId: string): Promise<Response> => {
+  const fileOf = async (
+    c: Context<AppEnv>,
+    supervisor: PersonRecord | undefined,
+    accountId: string,
+  ): Promise<Response> => {
     const number = numberOf(c.req.param("number"));
     const fileId = c.req.param("file") ?? "";
+    // A supervisor reads the files of what they read of the record (ADR-0245).
+    const readable: SignalsReadable | undefined =
+      supervisor === undefined
+        ? undefined
+        : {
+            from: signalsReadFrom(supervisor, clock.now()),
+            delivered: (await findRunner(database, accountId))?.delivered ?? 0,
+          };
     const file =
       number !== undefined && number > 0 && UUID.test(fileId)
-        ? await findSignalFile(database, accountId, number, fileId)
+        ? await findSignalFile(database, accountId, number, fileId, readable)
         : undefined;
     const bytes = file === undefined ? undefined : await blobs.get(file.sha256);
     if (file === undefined || bytes === undefined) {
@@ -868,12 +891,12 @@ export function registerAgentRunnerRest(
   // its supervisors, who sent them.
   app.get(`${OWN}/signals/:number/files/:file`, async (c) => {
     const caller = await own(c);
-    return caller instanceof Response ? caller : fileOf(c, caller.person.id);
+    return caller instanceof Response ? caller : fileOf(c, undefined, caller.person.id);
   });
 
   app.get(`${REST_ROUTES.agents}/:handle/signals/:number/files/:file`, async (c) => {
     const found = await supervising(c, false);
-    return found instanceof Response ? found : fileOf(c, found.agent.id);
+    return found instanceof Response ? found : fileOf(c, found.caller.person, found.agent.id);
   });
 
   app.get(`${REST_ROUTES.agents}/:handle/signals`, async (c) => {
@@ -885,6 +908,6 @@ export function registerAgentRunnerRest(
     if (page === undefined) {
       return invalid(c, `before: a signal's number; limit: from 1 to ${MAX_SIGNALS_PAGE_LIMIT}.`);
     }
-    return c.json(await recordOf(found.agent.id, page));
+    return c.json(await recordOf(found.caller.person, found.agent.id, page));
   });
 }

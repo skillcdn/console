@@ -7,7 +7,22 @@ import {
   type SignalSource,
   usageLimitWindow,
 } from "@skillcdn/console/api";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentRunners, agentSignalFiles, agentSignals, events, people } from "../schema.js";
@@ -714,17 +729,40 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
 }
 
 /** The signals of an account after a number, in order: what its runner's stream sends next. */
+/**
+ * What of an account's record of signals a supervisor reads (ADR-0245): those the console
+ * received from `from` on, and every one past `delivered`, the last its runner said was
+ * delivered, since a signal not yet delivered is the account's work still, however old. Left
+ * out, the whole record: what the account itself reads of what it was sent.
+ */
+export interface SignalsReadable {
+  readonly from: Date;
+  readonly delivered: number;
+}
+
+const readableSignal = (readable: SignalsReadable | undefined): SQL | undefined =>
+  readable === undefined
+    ? undefined
+    : or(gte(agentSignals.createdAt, readable.from), gt(agentSignals.number, readable.delivered));
+
 export async function listSignalsAfter(
   database: Database,
   personId: string,
   after: number,
   limit: number,
+  readable?: SignalsReadable,
 ): Promise<SignalRecord[]> {
   const rows = await drizzleOf(database)
     .select(signalColumns)
     .from(agentSignals)
     .leftJoin(people, eq(people.id, agentSignals.byId))
-    .where(and(eq(agentSignals.personId, personId), gt(agentSignals.number, after)))
+    .where(
+      and(
+        eq(agentSignals.personId, personId),
+        gt(agentSignals.number, after),
+        readableSignal(readable),
+      ),
+    )
     .orderBy(asc(agentSignals.number))
     .limit(limit);
   return withFiles(database, personId, rows);
@@ -774,18 +812,28 @@ export async function findSignalFile(
   personId: string,
   number: number,
   fileId: string,
+  readable?: SignalsReadable,
 ): Promise<SignalFileRecord | undefined> {
-  const [file] = await drizzleOf(database)
-    .select()
+  const [found] = await drizzleOf(database)
+    .select({ file: agentSignalFiles })
     .from(agentSignalFiles)
+    .innerJoin(
+      agentSignals,
+      and(
+        eq(agentSignals.personId, agentSignalFiles.personId),
+        eq(agentSignals.number, agentSignalFiles.number),
+      ),
+    )
     .where(
       and(
         eq(agentSignalFiles.id, fileId),
         eq(agentSignalFiles.personId, personId),
         eq(agentSignalFiles.number, number),
+        readableSignal(readable),
       ),
     )
     .limit(1);
+  const file = found?.file;
   return file === undefined
     ? undefined
     : {
@@ -797,11 +845,15 @@ export async function findSignalFile(
       };
 }
 
-/** The account's record of signals, the newest first: a page of it, from before `before` on. */
+/**
+ * The account's record of signals, the newest first: a page of it, from before `before` on, of
+ * what the reader reads (ADR-0245).
+ */
 export async function listSignals(
   database: Database,
   personId: string,
   page: { readonly before: number | undefined; readonly limit: number },
+  readable?: SignalsReadable,
 ): Promise<{ readonly items: SignalRecord[]; readonly more: boolean }> {
   const rows = await drizzleOf(database)
     .select(signalColumns)
@@ -811,6 +863,7 @@ export async function listSignals(
       and(
         eq(agentSignals.personId, personId),
         page.before === undefined ? undefined : lt(agentSignals.number, page.before),
+        readableSignal(readable),
       ),
     )
     .orderBy(desc(agentSignals.number))
