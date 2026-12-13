@@ -49,6 +49,24 @@ function parseForwardedEntry(entry: string): string | undefined {
   return isIP(candidate) === 0 ? undefined : normalizeAddress(candidate);
 }
 
+/**
+ * The headers that carry an address with the port the client sent from after its last colon,
+ * an IPv6 address without brackets: read there and nowhere else, since `2001:db8::1:443` is an
+ * address by itself.
+ */
+const ADDRESS_WITH_PORT_HEADERS: ReadonlySet<string> = new Set(["cloudfront-viewer-address"]);
+
+/** An address followed by `:<port>`, read by the last colon; nothing for anything else. */
+function parseAddressWithPort(value: string): string | undefined {
+  const text = value.trim();
+  const colon = text.lastIndexOf(":");
+  const port = text.slice(colon + 1);
+  const address = text.slice(0, colon);
+  return colon > 0 && /^\d{1,5}$/.test(port) && isIP(address) !== 0
+    ? normalizeAddress(address)
+    : undefined;
+}
+
 export interface ClientAddressResolver {
   /** True when the peer is a proxy whose headers are believed. */
   readonly isTrusted: (peerAddress: string | undefined) => boolean;
@@ -87,6 +105,9 @@ export function createClientAddressResolver(options: {
     const value = headers.get(options.header);
     if (value === null) {
       return peer;
+    }
+    if (ADDRESS_WITH_PORT_HEADERS.has(options.header)) {
+      return parseAddressWithPort(value) ?? peer;
     }
     if (options.header !== "x-forwarded-for") {
       return parseForwardedEntry(value) ?? peer;

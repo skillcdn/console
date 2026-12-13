@@ -119,7 +119,8 @@ export type ApiConfig = Pick<Config, "workspace"> & {
   readonly http?: Pick<
     Config["http"],
     "trustedProxies" | "clientIpHeader" | "requestIdHeader" | "accessLog"
-  >;
+  > &
+    Partial<Pick<Config["http"], "clientPlaceHeaders">>;
   /** The timing of the live feed; the built-in values when left out. For tests. */
   readonly feed?: { readonly heartbeatMs?: number; readonly pollMs?: number } | undefined;
   /** How long a read of a decision may wait for its answer; the built-in value when left out. For tests. */
@@ -322,6 +323,7 @@ export function createApi(
         header: config.http?.clientIpHeader ?? "x-forwarded-for",
       }),
       requestIdHeader: config.http?.requestIdHeader ?? "x-request-id",
+      placeHeaders: config.http?.clientPlaceHeaders,
       accessLog: config.http?.accessLog ?? true,
       newRequestId: randomUUID,
       now: () => performance.now(),

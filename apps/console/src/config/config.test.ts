@@ -32,6 +32,7 @@ describe("loadConfig", () => {
         accessLog: true,
         trustedProxies: [],
         clientIpHeader: "x-forwarded-for",
+        clientPlaceHeaders: { country: undefined, region: undefined, city: undefined },
         requestIdHeader: "x-request-id",
       },
       database: { url: DATABASE_URL, poolMax: 10, ca: undefined },
@@ -139,6 +140,45 @@ describe("loadConfig", () => {
       "CLIENT_IP_HEADER",
       "TRUSTED_PROXIES",
     ]);
+  });
+
+  it("names the headers of a client's place, one by one or by the proxy's set, a header named on its own winning (ADR-0241)", () => {
+    expect(
+      loadConfig(
+        {
+          DATABASE_URL,
+          CLIENT_COUNTRY_HEADER: "X-Country",
+          CLIENT_REGION_HEADER: "X-Region",
+          CLIENT_CITY_HEADER: "X-City",
+        },
+        noFiles,
+      ).http,
+    ).toMatchObject({
+      clientIpHeader: "x-forwarded-for",
+      clientPlaceHeaders: { country: "x-country", region: "x-region", city: "x-city" },
+    });
+    expect(loadConfig({ DATABASE_URL, PROXY_HEADERS: "cloudflare" }, noFiles).http).toMatchObject({
+      clientIpHeader: "cf-connecting-ip",
+      clientPlaceHeaders: { country: "cf-ipcountry", region: "cf-region", city: "cf-ipcity" },
+    });
+    expect(
+      loadConfig(
+        { DATABASE_URL, PROXY_HEADERS: "cloudfront", CLIENT_IP_HEADER: "X-Real-IP" },
+        noFiles,
+      ).http,
+    ).toMatchObject({
+      clientIpHeader: "x-real-ip",
+      clientPlaceHeaders: {
+        country: "cloudfront-viewer-country",
+        region: "cloudfront-viewer-country-region-name",
+        city: "cloudfront-viewer-city",
+      },
+    });
+    expect(
+      problemsOf({ DATABASE_URL, PROXY_HEADERS: "nginx", CLIENT_CITY_HEADER: "a city" })
+        .problems.map((problem) => problem.split(":")[0])
+        .sort(),
+    ).toEqual(["CLIENT_CITY_HEADER", "PROXY_HEADERS"]);
   });
 
   it("refuses a workspace name that is empty, too long or hides characters", () => {

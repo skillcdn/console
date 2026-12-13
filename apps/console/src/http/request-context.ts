@@ -2,12 +2,15 @@ import { createMiddleware } from "hono/factory";
 import type { AccessRefusal } from "../auth/membership.js";
 import type { Logger } from "../logger.js";
 import { acceptRequestId, type ClientAddressResolver } from "./client-address.js";
+import { type ClientPlace, type PlaceHeaders, readPlace } from "./client-place.js";
 
 export interface AppEnv {
   Variables: {
     /** Taken from a trusted proxy, or made here. Returned as `x-request-id` and logged. */
     requestId: string;
     clientAddress: string | undefined;
+    /** Where the client is, as a trusted proxy names it (ADR-0241); nothing when none did. */
+    clientPlace: ClientPlace | undefined;
     /** Why the token presented, one the console knows, is refused: its person is out (ADR-0044). */
     refusal: AccessRefusal | undefined;
   };
@@ -18,6 +21,8 @@ export interface RequestContextOptions {
   readonly addresses: ClientAddressResolver;
   /** Lowercase name of the header in which a trusted proxy passes its request id. */
   readonly requestIdHeader: string;
+  /** The headers in which a trusted proxy names the client's place; none read when left out. */
+  readonly placeHeaders?: PlaceHeaders | undefined;
   readonly accessLog: boolean;
   readonly newRequestId: () => string;
   /** Milliseconds from a clock that never goes backwards. */
@@ -35,7 +40,7 @@ const CODE_IN_PATH = /^((?:\/api\/v1)?\/(?:connect|setup)\/)[^/]+/;
 
 /**
  * The path as the access log carries it: a connect code is the credential a person approves
- * for its half hour (ADR-0011), and an invitation's code says for its week which account a setup
+ * for its quarter of an hour (ADR-0240), and an invitation's code says for its week which account a setup
  * is for (ADR-0088); a path that names either is logged with the code masked.
  */
 export function loggedPath(path: string): string {
@@ -64,17 +69,26 @@ function peerAddressOf(env: unknown): string | undefined {
  * line never carries the query string, which is the one part of a URL that tends to grow secrets.
  */
 export function requestContext(options: RequestContextOptions) {
-  const { logger, addresses, requestIdHeader, accessLog, newRequestId, now } = options;
+  const { logger, addresses, requestIdHeader, placeHeaders, accessLog, newRequestId, now } =
+    options;
   return createMiddleware<AppEnv>(async (c, next) => {
     const started = now();
     const peer = peerAddressOf(c.env);
+    const trusted = addresses.isTrusted(peer);
     const requestId =
-      (addresses.isTrusted(peer)
-        ? acceptRequestId(c.req.header(requestIdHeader) ?? null)
-        : undefined) ?? newRequestId();
+      (trusted ? acceptRequestId(c.req.header(requestIdHeader) ?? null) : undefined) ??
+      newRequestId();
     const clientAddress = addresses.resolve(peer, c.req.raw.headers);
     c.set("requestId", requestId);
     c.set("clientAddress", clientAddress);
+    // Where the client is, as the proxy says: anyone can send the headers, so from anyone else
+    // they say nothing.
+    c.set(
+      "clientPlace",
+      trusted && placeHeaders !== undefined
+        ? readPlace(c.req.raw.headers, placeHeaders)
+        : undefined,
+    );
 
     await next();
 

@@ -9,9 +9,11 @@ import {
   deleteSessionOf,
   findSession,
   listSessionsOf,
+  type SessionPlace,
   type SessionRow,
   touchSession,
 } from "../db/queries/sessions.js";
+import type { ClientPlace } from "../http/client-place.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { hashToken, newToken } from "./secrets.js";
@@ -41,6 +43,18 @@ export interface SessionClient {
   readonly userAgent: string | undefined;
   /** The client's address as the server saw it, behind a trusted proxy or not (deploy/README.md). */
   readonly address: string | undefined;
+  /** Where the client is, as a trusted proxy named it (ADR-0241); nothing when none did. */
+  readonly place?: ClientPlace | undefined;
+}
+
+/** Where a client is, as a session keeps it: its address and the place of it. */
+export function placeOf(client: SessionClient): SessionPlace {
+  return {
+    address: client.address ?? null,
+    country: client.place?.country ?? null,
+    region: client.place?.region ?? null,
+    city: client.place?.city ?? null,
+  };
 }
 
 /** One of a person's sessions as they see it: never the token, nor its hash. */
@@ -57,6 +71,10 @@ export interface SessionView {
   readonly kind: SessionKind;
   /** For the command's: what it called itself when it signed in; null for a browser's. */
   readonly name: string | null;
+  /** Where it was last seen: the address above, with its place (ADR-0241). */
+  readonly seen: SessionPlace;
+  /** Where it signed in from; every part null for a session begun before this was kept. */
+  readonly signedIn: SessionPlace;
 }
 
 /** The command's session a request was made on: what the request is attributed by, and what it gives up when it signs out. */
@@ -76,6 +94,8 @@ const viewOf = (row: SessionRow, current: boolean): SessionView => ({
   address: row.address,
   kind: row.kind,
   name: row.name,
+  seen: row.seen,
+  signedIn: row.signedIn,
 });
 
 /** The value of the cookie `name` in a Cookie header, or nothing. */
@@ -150,7 +170,7 @@ export class Sessions {
       now,
       userAgent:
         client.userAgent === undefined ? null : client.userAgent.slice(0, MAX_USER_AGENT_LENGTH),
-      address: client.address ?? null,
+      from: placeOf(client),
     });
     return writeCookie(this.#cookie, token, {
       path: "/",
@@ -179,7 +199,7 @@ export class Sessions {
       now,
       userAgent:
         client.userAgent === undefined ? null : client.userAgent.slice(0, MAX_USER_AGENT_LENGTH),
-      address: client.address ?? null,
+      from: placeOf(client),
       kind: "command",
       name,
     });
@@ -247,7 +267,8 @@ export class Sessions {
       touchSession(database, session.id, {
         now,
         expiresAt: new Date(now.getTime() + ttlMs),
-        address: client.address ?? session.address,
+        // A request whose address is not known leaves where the session was seen as it was.
+        from: client.address === undefined ? undefined : placeOf(client),
       }).catch((error: unknown) => {
         logger.warn({ err: error }, "a session could not be noted as used");
       });

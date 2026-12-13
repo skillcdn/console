@@ -372,6 +372,15 @@ export const sessions = pgTable(
     userAgent: text(),
     /** Where the browser last came from, as the server saw it (deploy/README.md); null until seen. */
     address: text(),
+    /** The place of that address, as a trusted proxy named it (ADR-0241): a country code, a region and a city, each null when unknown. */
+    country: text(),
+    region: text(),
+    city: text(),
+    /** Where it signed in from, and that address's place, as above; null for a session begun before this was kept. */
+    signedInAddress: text(),
+    signedInCountry: text(),
+    signedInRegion: text(),
+    signedInCity: text(),
     createdAt: createdAt(),
   },
   (table) => [
@@ -1665,6 +1674,11 @@ export const connectRequests = pgTable(
     /** What it asks to be (ADR-0084): an agent of whoever approves it, with a token of theirs, or the approver themselves, the command signed in as the account with a session of its own. */
     as: text({ enum: CONNECT_AS }).notNull().default("agent"),
     clientAddress: text(),
+    /** The place of that address, as a trusted proxy named it, and what the client called itself (ADR-0240); each null when unknown. */
+    clientCountry: text(),
+    clientRegion: text(),
+    clientCity: text(),
+    userAgent: text(),
     approvedById: uuid().references(() => people.id, { onDelete: "cascade" }),
     name: text(),
     tokenDays: integer(),

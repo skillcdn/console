@@ -72,6 +72,25 @@ describe("the client address", () => {
     expect(real.isTrusted(undefined)).toBe(false);
   });
 
+  it("reads a viewer's address with the port it sent from, an IPv6 one without brackets, by the last colon (ADR-0241)", () => {
+    const cloudfront = createClientAddressResolver({
+      trustedProxies: [{ address: "10.0.0.0", prefix: 8, family: "ipv4" }],
+      header: "cloudfront-viewer-address",
+    });
+    const viewer = (value: string) =>
+      cloudfront.resolve("10.1.1.1", headers({ "cloudfront-viewer-address": value }));
+    expect(viewer("198.51.100.10:46532")).toBe("198.51.100.10");
+    expect(viewer("2001:db8::1:443")).toBe("2001:db8::1");
+    expect(viewer("2001:db8:85a3::8a2e:370:7334:46532")).toBe("2001:db8:85a3::8a2e:370:7334");
+    // Without a port it is no viewer's address as that header carries one: the peer, then.
+    expect(viewer("198.51.100.10")).toBe("10.1.1.1");
+    expect(viewer("nonsense:80")).toBe("10.1.1.1");
+    // From anyone else the header is noise.
+    expect(
+      cloudfront.resolve("203.0.113.5", headers({ "cloudfront-viewer-address": "1.2.3.4:5" })),
+    ).toBe("203.0.113.5");
+  });
+
   it("normalizes mapped addresses and accepts only ids that look like one", () => {
     expect(normalizeAddress("::ffff:192.0.2.1")).toBe("192.0.2.1");
     expect(normalizeAddress("2001:db8::1")).toBe("2001:db8::1");

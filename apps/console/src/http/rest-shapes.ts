@@ -16,6 +16,7 @@ import type {
   RestMember,
   RestNotificationSettings,
   RestPerson,
+  RestPlace,
   RestProject,
   RestRules,
   RestRun,
@@ -54,6 +55,7 @@ import { isInvited, type ListingRecord, type PersonRecord } from "../db/queries/
 import type { MemberRecord, ProjectView } from "../db/queries/projects.js";
 import type { RulesRecord } from "../db/queries/rules.js";
 import type { RunRecord } from "../db/queries/runs.js";
+import type { SessionPlace } from "../db/queries/sessions.js";
 import type { GlanceTask, TaskRecord } from "../db/queries/tasks.js";
 import type { TeamRecord } from "../db/queries/teams.js";
 import type { TokenRecord } from "../db/queries/tokens.js";
@@ -412,9 +414,22 @@ export function restToken(token: TokenRecord): RestToken {
   };
 }
 
-/** A session as its person sees it: the browser and the platform read from what it called itself, never the token. */
+/** An address and its place as the API answers them (ADR-0241). */
+export function restPlace(place: SessionPlace): RestPlace {
+  return {
+    address: place.address,
+    country: place.country,
+    region: place.region,
+    city: place.city,
+  };
+}
+
+/**
+ * A session as its person sees it: the browser, its version, the platform and the device read
+ * from what it called itself, and where it was seen and signed in from; never the token.
+ */
 export function restSession(session: SessionView): RestSession {
-  const { browser, platform } = describeUserAgent(session.userAgent);
+  const { browser, browserVersion, platform, device } = describeUserAgent(session.userAgent);
   return {
     id: session.id,
     current: session.current,
@@ -426,6 +441,10 @@ export function restSession(session: SessionView): RestSession {
     address: session.address,
     kind: session.kind,
     name: session.name,
+    browserVersion,
+    device,
+    seenFrom: restPlace(session.seen),
+    signedInFrom: restPlace(session.signedIn),
   };
 }
 

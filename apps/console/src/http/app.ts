@@ -17,6 +17,7 @@ import { registerAgentTranscriptRest } from "./agent-transcript-rest.js";
 import { registerAgentsRest } from "./agents-rest.js";
 import { type AppAuth, createAccess, registerAuth } from "./auth.js";
 import type { ClientAddressResolver } from "./client-address.js";
+import type { PlaceHeaders } from "./client-place.js";
 import { clientVersionGate, versionFactsOf } from "./client-version.js";
 import type { LiveFeed } from "./live-feed.js";
 import { registerPackNotesRest } from "./pack-notes-rest.js";
@@ -59,6 +60,7 @@ export interface AppDependencies {
   readonly requests: {
     readonly addresses: ClientAddressResolver;
     readonly requestIdHeader: string;
+    readonly placeHeaders?: PlaceHeaders | undefined;
     readonly accessLog: boolean;
     readonly newRequestId: () => string;
     readonly now: () => number;

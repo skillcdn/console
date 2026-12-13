@@ -210,14 +210,18 @@ describe("people", () => {
 });
 
 describe("sessions", () => {
-  it("are found by the hash of their token while they last, and touched by use", async () => {
+  const nowhere = { address: null, country: null, region: null, city: null };
+  const placeAt = (address: string) => ({ ...nowhere, address });
+
+  it("are found by the hash of their token while they last, and touched by use, an address with its place (ADR-0241)", async () => {
+    const seoul = { address: "203.0.113.5", country: "KR", region: "Seoul", city: "Seoul" };
     await createSession(database, {
       personId: alice.id,
       tokenHash: "hash-a",
       expiresAt: minutes(60),
       now: T0,
       userAgent: "Mozilla/5.0 (X11; Linux x86_64) Firefox/144.0",
-      address: "203.0.113.5",
+      from: seoul,
     });
     const found = await findSession(database, "hash-a", minutes(30));
     expect(found?.person.id).toBe(alice.id);
@@ -226,15 +230,29 @@ describe("sessions", () => {
     expect(await findSession(database, "hash-a", minutes(60))).toBeUndefined();
     expect(await findSession(database, "hash-b", T0)).toBeUndefined();
 
+    // Seen at another address with no place: the place of the one before goes with it.
     await touchSession(database, found?.id ?? "", {
       now: minutes(30),
       expiresAt: minutes(90),
-      address: "198.51.100.7",
+      from: placeAt("198.51.100.7"),
     });
     const touched = await findSession(database, "hash-a", minutes(61));
     expect(touched?.lastSeenAt).toEqual(minutes(30));
     expect(touched?.expiresAt).toEqual(minutes(90));
     expect(touched?.address).toBe("198.51.100.7");
+    // Seen from nowhere the console could tell: where it was seen stays as it was.
+    await touchSession(database, found?.id ?? "", {
+      now: minutes(40),
+      expiresAt: minutes(100),
+      from: undefined,
+    });
+    const [listed] = (await listSessionsOf(database, alice.id, minutes(41))).filter(
+      (session) => session.tokenHash === "hash-a",
+    );
+    expect(listed?.lastSeenAt).toEqual(minutes(40));
+    expect(listed?.seen).toEqual(placeAt("198.51.100.7"));
+    // Where it signed in from stays whatever it is seen at after.
+    expect(listed?.signedIn).toEqual(seoul);
   });
 
   it("are listed to their person while they last, and ended one by one or all but one (board #309)", async () => {
@@ -244,7 +262,7 @@ describe("sessions", () => {
       expiresAt: minutes(60),
       now: T0,
       userAgent: null,
-      address: null,
+      from: nowhere,
     });
     await createSession(database, {
       personId: alice.id,
@@ -252,7 +270,7 @@ describe("sessions", () => {
       expiresAt: minutes(60),
       now: minutes(1),
       userAgent: "a browser",
-      address: "203.0.113.9",
+      from: placeAt("203.0.113.9"),
     });
     await createSession(database, {
       personId: alice.id,
@@ -260,7 +278,7 @@ describe("sessions", () => {
       expiresAt: minutes(5),
       now: T0,
       userAgent: null,
-      address: null,
+      from: nowhere,
     });
     // The last used first, among what this test made; what time has ended is not listed, and
     // goes with the sweep; nobody else's is listed.
@@ -302,7 +320,7 @@ describe("sessions", () => {
       expiresAt: minutes(60),
       now: T0,
       userAgent: null,
-      address: null,
+      from: nowhere,
     });
     await createSession(database, {
       personId: bob.id,
@@ -310,7 +328,7 @@ describe("sessions", () => {
       expiresAt: minutes(5),
       now: T0,
       userAgent: null,
-      address: null,
+      from: nowhere,
     });
     expect(await deleteSession(database, "hash-bob-1")).toBe(true);
     expect(await deleteSession(database, "hash-bob-1")).toBe(false);
@@ -321,7 +339,7 @@ describe("sessions", () => {
       expiresAt: minutes(60),
       now: T0,
       userAgent: null,
-      address: null,
+      from: nowhere,
     });
     expect(await deleteSessionsOf(database, bob.id)).toBe(1);
     expect(await findSession(database, "hash-bob-3", T0)).toBeUndefined();

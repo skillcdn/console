@@ -102,6 +102,7 @@ import { archiveStaleTasks } from "./db/queries/tasks.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { people as peopleTable, tasks } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
 import { Archivist } from "./jobs/archivist.js";
 import { OrganizationSync } from "./jobs/organization-sync.js";
 import type { PictureSource } from "./ports/picture-source.js";
@@ -2157,6 +2158,104 @@ describe("connecting an agent", () => {
     expect((await send(alice, "DELETE", `${REST_ROUTES.tokens}/${made.token.id}`)).status).toBe(
       204,
     );
+  });
+
+  it("lasts a quarter of an hour, and says when and where it was made, the command that made it, and whether that is the address the person asks from (ADR-0240)", async () => {
+    const proxied = createHarness(testDatabase, {
+      providers: [createFixtureProvider()],
+      proxy: {
+        trustedProxies: [{ address: "10.0.0.0", prefix: 8, family: "ipv4" }],
+        clientIpHeader: PROXY_HEADER_PRESETS.cloudflare.address,
+        clientPlaceHeaders: PROXY_HEADER_PRESETS.cloudflare,
+      },
+    });
+    const PROXY = { peer: "10.0.0.2" };
+    const person = await proxied.signIn("bob");
+    const asked = async (headers: Record<string, string>) => {
+      const response = await proxied.request(
+        REST_ROUTES.connect,
+        {
+          method: "POST",
+          headers: { ...JSON_ONLY, ...headers },
+          body: JSON.stringify({ agent: "Claude Code on a server" }),
+        },
+        PROXY,
+      );
+      expect(response.status).toBe(201);
+      return restConnectionSchema.parse(await response.json());
+    };
+    const seen = async (code: string, from: Record<string, string>) => {
+      const response = await proxied.request(
+        connectPath(code),
+        { headers: { cookie: person, ...from } },
+        PROXY,
+      );
+      expect(response.status).toBe(200);
+      return restConnectRequestSchema.parse(await response.json());
+    };
+    const fromSeoul = {
+      "cf-connecting-ip": "203.0.113.7",
+      "cf-ipcountry": "KR",
+      "cf-region": "Seoul",
+      "cf-ipcity": "Seoul",
+    };
+    const connection = await asked({
+      ...fromSeoul,
+      "user-agent": `skillcdn-console/${HARNESS_VERSION} (cli; node 24.11.0; linux)`,
+    });
+    const lasts = new Date(connection.expiresAt).getTime() - Date.now();
+    expect(lasts).toBeGreaterThan(14 * 60_000);
+    expect(lasts).toBeLessThanOrEqual(15 * 60_000);
+    // Seen from the same address: it says so; from another, it says that.
+    const here = await seen(connection.code, { "cf-connecting-ip": "203.0.113.7" });
+    expect(here).toMatchObject({
+      from: { address: "203.0.113.7", country: "KR", region: "Seoul", city: "Seoul" },
+      command: { version: HARNESS_VERSION, platform: "Linux" },
+      sameAddress: true,
+    });
+    expect(new Date(here.createdAt).getTime()).toBeLessThanOrEqual(Date.now());
+    expect((await seen(connection.code, { "cf-connecting-ip": "198.51.100.4" })).sameAddress).toBe(
+      false,
+    );
+    // Anything else that asked names no command; and where a request came from nowhere the
+    // console could tell, nothing is said of the address either.
+    const other = await asked({ ...fromSeoul, "user-agent": "curl/8.10.1" });
+    expect((await seen(other.code, fromSeoul)).command).toBeNull();
+    const nowhere = await proxied.request(REST_ROUTES.connect, {
+      method: "POST",
+      headers: JSON_ONLY,
+      body: JSON.stringify({ agent: "An agent" }),
+    });
+    const unplaced = restConnectionSchema.parse(await nowhere.json());
+    expect(await seen(unplaced.code, fromSeoul)).toMatchObject({
+      from: { address: null, country: null, region: null, city: null },
+      command: null,
+      sameAddress: null,
+    });
+    // The page's answer to an approval says the same.
+    const approved = await proxied.request(
+      connectPath(connection.code, "approve"),
+      {
+        method: "POST",
+        headers: { cookie: person, origin: SIGN_IN_URL, ...JSON_ONLY, ...fromSeoul },
+        body: JSON.stringify({ name: "Claude Code", expiresInDays: 1 }),
+      },
+      PROXY,
+    );
+    expect(restConnectRequestSchema.parse(await approved.json())).toMatchObject({
+      approved: true,
+      sameAddress: true,
+    });
+    for (const code of [other.code, unplaced.code]) {
+      expect(
+        (
+          await proxied.request(connectPath(code, "deny"), {
+            method: "POST",
+            headers: { cookie: person, origin: SIGN_IN_URL },
+          })
+        ).status,
+      ).toBe(204);
+    }
   });
 
   it("lets an administrator see and disconnect anyone's agents, and nobody else", async () => {

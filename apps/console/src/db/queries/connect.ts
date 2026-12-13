@@ -1,6 +1,7 @@
 import type { ConnectAs } from "@skillcdn/console/api";
 import { and, asc, count, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
+import type { ClientPlace } from "../../http/client-place.js";
 import { type Database, drizzleOf } from "../client.js";
 import { connectRequests, workspaces } from "../schema.js";
 
@@ -18,6 +19,10 @@ export interface ConnectRequestRecord {
   readonly as: ConnectAs;
   /** The address the request came from, as the trusted proxies resolve it; nothing when the console could not tell. */
   readonly clientAddress: string | undefined;
+  /** The place of that address, as a trusted proxy named it (ADR-0240); nothing when none did. */
+  readonly clientPlace: ClientPlace | undefined;
+  /** What the client called itself, cut to a line; nothing when it said nothing. */
+  readonly userAgent: string | undefined;
   /** The person who approved, once one did. */
   readonly approvedById: string | undefined;
   /** What the token is to be called, once approved. */
@@ -50,6 +55,10 @@ const columns = {
   agent: connectRequests.agent,
   as: connectRequests.as,
   clientAddress: connectRequests.clientAddress,
+  clientCountry: connectRequests.clientCountry,
+  clientRegion: connectRequests.clientRegion,
+  clientCity: connectRequests.clientCity,
+  userAgent: connectRequests.userAgent,
   approvedById: connectRequests.approvedById,
   name: connectRequests.name,
   tokenDays: connectRequests.tokenDays,
@@ -65,6 +74,10 @@ interface Row {
   readonly agent: string;
   readonly as: string;
   readonly clientAddress: string | null;
+  readonly clientCountry: string | null;
+  readonly clientRegion: string | null;
+  readonly clientCity: string | null;
+  readonly userAgent: string | null;
   readonly approvedById: string | null;
   readonly name: string | null;
   readonly tokenDays: number | null;
@@ -80,6 +93,15 @@ const toRecord = (row: Row): ConnectRequestRecord => ({
   agent: row.agent,
   as: row.as === "self" ? "self" : "agent",
   clientAddress: row.clientAddress ?? undefined,
+  clientPlace:
+    row.clientCountry === null && row.clientRegion === null && row.clientCity === null
+      ? undefined
+      : {
+          country: row.clientCountry ?? undefined,
+          region: row.clientRegion ?? undefined,
+          city: row.clientCity ?? undefined,
+        },
+  userAgent: row.userAgent ?? undefined,
   approvedById: row.approvedById ?? undefined,
   name: row.name ?? undefined,
   tokenDays: row.tokenDays ?? undefined,
@@ -110,6 +132,10 @@ export async function createConnectRequest(
     readonly as?: ConnectAs | undefined;
     /** The address the request came from; nothing when the console could not tell, which bounds it by the workspace alone. */
     readonly clientAddress: string | undefined;
+    /** The place of that address, as a trusted proxy named it; nothing when none did. */
+    readonly clientPlace?: ClientPlace | undefined;
+    /** What the client called itself, cut to a line already. */
+    readonly userAgent?: string | undefined;
     readonly expiresAt: Date;
     readonly now: Date;
     /** How many requests may wait at once in the workspace, this one included. */
@@ -184,6 +210,10 @@ export async function createConnectRequest(
         agent: request.agent,
         as: request.as ?? "agent",
         clientAddress: request.clientAddress ?? null,
+        clientCountry: request.clientPlace?.country ?? null,
+        clientRegion: request.clientPlace?.region ?? null,
+        clientCity: request.clientPlace?.city ?? null,
+        userAgent: request.userAgent ?? null,
         expiresAt: request.expiresAt,
         createdAt: request.now,
       })

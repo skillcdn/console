@@ -1,5 +1,11 @@
 import { randomInt } from "node:crypto";
-import { CONNECT_CODE_ALPHABET, CONNECT_CODE_LENGTH, type ConnectAs } from "@skillcdn/console/api";
+import {
+  CONNECT_CODE_ALPHABET,
+  CONNECT_CODE_LENGTH,
+  type ConnectAs,
+  clientVersionOf,
+  formatVersion,
+} from "@skillcdn/console/api";
 import type { Database } from "../db/client.js";
 import { revokeInvitation } from "../db/queries/agent-invitations.js";
 import {
@@ -27,15 +33,20 @@ import type { Tokens } from "./tokens.js";
 
 /** What the command's secret begins with, so that whoever finds one knows what it found. */
 export const CONNECT_SECRET_PREFIX = "cns_c_";
-/** How long a person has to approve: enough for one who is away from their desk for a while. */
-const REQUEST_TTL_MS = 30 * 60_000;
+/**
+ * How long a person has to approve (ADR-0240): enough for a page that reaches its person through
+ * an agent's message, and no longer, since a code stays good for saying yes for as long.
+ */
+export const REQUEST_TTL_MS = 15 * 60_000;
+/** How much of what the client called itself a request keeps: a line, whatever a header may carry. */
+const MAX_REQUEST_USER_AGENT_LENGTH = 200;
 /** How many seconds the command waits between claims. */
 const CLAIM_INTERVAL_SECONDS = 3;
 /** How many requests a workspace holds at once: an unauthenticated route is bounded. */
 const MAX_WAITING = 100;
 /**
  * How many requests one address holds at once (ADR-0047): a machine's agents, or an office's
- * behind one address, each asking within the half hour; past it, the oldest not yet approved
+ * behind one address, each asking within the quarter of an hour; past it, the oldest not yet approved
  * makes way, so that one address fills nobody's room.
  */
 export const MAX_WAITING_PER_ADDRESS = 10;
@@ -68,6 +79,49 @@ const isUniqueViolation = (error: unknown): boolean => {
   }
   return false;
 };
+
+/** The systems the console command names where it runs, by what Node calls them. */
+const COMMAND_PLATFORMS: Readonly<Record<string, string>> = {
+  win32: "Windows",
+  darwin: "macOS",
+  linux: "Linux",
+  freebsd: "FreeBSD",
+  openbsd: "OpenBSD",
+  android: "Android",
+};
+
+/** The console command a request to connect came from, as its user agent names it. */
+export interface ConnectCommand {
+  readonly version: string | null;
+  readonly platform: string | null;
+}
+
+/**
+ * The console command a user agent names (ADR-0240): its version, and the system it says it
+ * runs on where that is one of the known ones; nothing for anything else that asked. The
+ * command's own word, as the name it gives itself is: it names a row and decides nothing.
+ */
+export function connectCommandOf(userAgent: string | undefined): ConnectCommand | null {
+  const version = clientVersionOf(userAgent);
+  if (userAgent === undefined || version === undefined) {
+    return null;
+  }
+  // The command says where it runs last in its comment: `(cli; node 24.11.0; linux)`.
+  const comment = /\(([^)]*)\)/.exec(userAgent)?.[1];
+  const system = comment?.split(";").at(-1)?.trim().toLowerCase() ?? "";
+  return { version: formatVersion(version), platform: COMMAND_PLATFORMS[system] ?? null };
+}
+
+/**
+ * Whether two addresses are the same one, as the console saw each: `null` when either is not
+ * known. Compared as written, without their case: two machines behind one router are the same
+ * address, and one machine at two addresses is not, which is why it is shown and never decides.
+ */
+export function sameAddress(one: string | undefined, other: string | undefined): boolean | null {
+  return one === undefined || other === undefined
+    ? null
+    : one.toLowerCase() === other.toLowerCase();
+}
 
 /** What the command is answered when it begins. */
 export interface Connection {
@@ -107,13 +161,14 @@ export class Connections {
   }
 
   /**
-   * Begins a connection for an agent that says what it calls itself and where it runs, from
-   * the address the request came from, or from nowhere the console could tell; and what it asks
-   * to be, an agent of whoever approves it unless it says the account itself.
+   * Begins a connection for an agent that says what it calls itself and where it runs, from the
+   * client the request came from, its address, the place of it and what it called itself, as
+   * far as the console could tell (ADR-0240); and what it asks to be, an agent of whoever
+   * approves it unless it says the account itself.
    */
   async begin(
     agent: string,
-    clientAddress: string | undefined,
+    from: SessionClient | undefined,
     as: ConnectAs = "agent",
   ): Promise<Connection> {
     const { database, clock, pageFor } = this.#options;
@@ -132,7 +187,9 @@ export class Connections {
           secretHash: hashToken(secret),
           agent,
           as,
-          clientAddress,
+          clientAddress: from?.address,
+          clientPlace: from?.place,
+          userAgent: from?.userAgent?.slice(0, MAX_REQUEST_USER_AGENT_LENGTH),
           expiresAt,
           now,
           limit: MAX_WAITING,
@@ -179,7 +236,7 @@ export class Connections {
       now: clock.now(),
     });
     if (approved !== undefined) {
-      // The code stays out of the log: it is the credential a person approves, for its half hour.
+      // The code stays out of the log: it is the credential a person approves, while it lasts.
       logger.info({ person: person.id, request: approved.id }, "a connection was approved");
     }
     return approved;

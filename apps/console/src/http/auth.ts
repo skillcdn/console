@@ -126,10 +126,14 @@ export interface Access {
   fromOwnPages(c: Context<AppEnv>): boolean;
 }
 
-/** What the request says of the browser it comes from: what it calls itself, and its address as the server saw it. */
+/**
+ * What the request says of the browser it comes from: what it calls itself, its address as the
+ * server saw it, and the place of that address as a trusted proxy named it.
+ */
 export const clientOf = (c: Context<AppEnv>): SessionClient => ({
   userAgent: c.req.header("user-agent"),
   address: c.get("clientAddress"),
+  place: c.get("clientPlace"),
 });
 
 export function createAccess(auth: AppAuth | undefined): Access {

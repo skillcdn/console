@@ -21,6 +21,8 @@ import { createProject } from "../db/queries/projects.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { listings } from "../db/schema.js";
 import type { TestDatabase } from "../db/testing.js";
+import type { Cidr } from "../http/client-address.js";
+import type { PlaceHeaders } from "../http/client-place.js";
 import type { LiveFeed } from "../http/live-feed.js";
 import type { Quotas } from "../http/quotas.js";
 import type { AppEnv } from "../http/request-context.js";
@@ -79,6 +81,15 @@ export interface RequestOptions {
 export interface HarnessOptions {
   /** The providers' side of signing in. Given, people can sign in; left out, nobody can. */
   readonly providers?: readonly FixtureProvider[];
+  /**
+   * The proxy in front, as the operator names it (deploy/README.md): whose headers are believed,
+   * and which headers name the client's address and place. None trusted when left out.
+   */
+  readonly proxy?: {
+    readonly trustedProxies: readonly Cidr[];
+    readonly clientIpHeader?: string;
+    readonly clientPlaceHeaders?: PlaceHeaders;
+  };
   /** The Workspace domains the operator names. None when left out. */
   readonly domains?: readonly string[];
   /** The git host's organization the operator names, as the host answers for it. None when left out. */
@@ -180,8 +191,9 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
     {
       workspace: { name: "Acme" },
       http: {
-        trustedProxies: [],
-        clientIpHeader: "x-forwarded-for",
+        trustedProxies: options.proxy?.trustedProxies ?? [],
+        clientIpHeader: options.proxy?.clientIpHeader ?? "x-forwarded-for",
+        clientPlaceHeaders: options.proxy?.clientPlaceHeaders,
         requestIdHeader: "x-request-id",
         accessLog: true,
       },

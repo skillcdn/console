@@ -117,6 +117,7 @@ import {
   SECRET_ACCESSES,
   SECRET_OFFER_STATES,
   SERVICE_ROLES,
+  SESSION_DEVICES,
   SESSION_ENDS,
   SESSION_KINDS,
   type ServiceRole,
@@ -3124,6 +3125,20 @@ export const restTokensSchema = z.object({ items: z.array(restTokenSchema) });
 export type RestTokens = z.infer<typeof restTokensSchema>;
 
 /**
+ * Where a client was (ADR-0240, ADR-0241): its address as the console saw it, and the place of
+ * that address as the proxy in front named it, a country as its ISO 3166-1 alpha-2 code and a
+ * region and a city as text; each `null` when not known. The place is the proxy's word and
+ * decides nothing.
+ */
+export const restPlaceSchema = z.object({
+  address: z.nullable(z.string().check(z.maxLength(64))),
+  country: z.nullable(z.string().check(z.maxLength(2))),
+  region: z.nullable(z.string().check(z.maxLength(80))),
+  city: z.nullable(z.string().check(z.maxLength(80))),
+});
+export type RestPlace = z.infer<typeof restPlaceSchema>;
+
+/**
  * A browser a person is signed in on, as their own page lists it (board #309): what the browser
  * called itself, read as a browser and a platform, where it last came from and when; never the
  * cookie's token.
@@ -3150,6 +3165,14 @@ export const restSessionSchema = z.object({
   kind: z.optional(z.enum(SESSION_KINDS)),
   /** For the command's: what it called itself when it signed in, and where it runs; `null` for a browser's. Optional as above. */
   name: z.optional(z.nullable(z.string())),
+  /** The browser's major version, as what it called itself states it (ADR-0241). Answered from 0.6.8 and read as optional. */
+  browserVersion: z.optional(z.nullable(z.string())),
+  /** What the browser runs on, as what it called itself says, or `null`. Optional as above. */
+  device: z.optional(z.nullable(z.enum(SESSION_DEVICES))),
+  /** Where it was last seen: the address above, with its place. Optional as above. */
+  seenFrom: z.optional(restPlaceSchema),
+  /** Where it signed in from; every part `null` for a session begun before 0.6.8. Optional as above. */
+  signedInFrom: z.optional(restPlaceSchema),
 });
 export type RestSession = z.infer<typeof restSessionSchema>;
 
@@ -3223,6 +3246,20 @@ export const restConnectRequestSchema = z.object({
   approved: z.boolean(),
   /** What it asks to be: an agent of the approver's, or the approver themselves. Answered from 0.5.0 and read as optional; an agent then. */
   as: z.optional(z.enum(CONNECT_AS)),
+  /** Where the request came from: the address and its place (ADR-0240). Answered from 0.6.8 and read as optional. */
+  from: z.optional(restPlaceSchema),
+  /**
+   * The console command that sent it, by the version and the system its user agent names, or
+   * `null` for anything else that asked. Its own word, as the request's name is. Optional as above.
+   */
+  command: z.optional(
+    z.nullable(z.object({ version: z.nullable(z.string()), platform: z.nullable(z.string()) })),
+  ),
+  /**
+   * Whether the request came from the address the person's browser asks from: `null` when
+   * either is not known. Optional as above.
+   */
+  sameAddress: z.optional(z.nullable(z.boolean())),
 });
 export type RestConnectRequest = z.infer<typeof restConnectRequestSchema>;
 

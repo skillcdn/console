@@ -3,6 +3,7 @@ import { hasForbiddenCodePoint, MAX_TOKEN_DAYS } from "@skillcdn/console/api";
 import { type Address, MAX_ADDRESS_LENGTH, parseAddress } from "@skillcdn/core";
 import * as z from "zod";
 import { type Cidr, parseCidr } from "../http/client-address.js";
+import { type PlaceHeaders, PROXY_HEADER_PRESETS } from "../http/client-place.js";
 
 // The only module that reads the environment. Contract: .env.example and deploy/README.md.
 
@@ -67,6 +68,13 @@ const headerName = (fallback: string) =>
     .regex(/^[A-Za-z0-9-]{1,64}$/, "must be a header name")
     .default(fallback)
     .transform((value) => value.toLowerCase());
+
+/** A header named by the operator, or none. */
+const optionalHeaderName = z
+  .string()
+  .regex(/^[A-Za-z0-9-]{1,64}$/, "must be a header name")
+  .transform((value) => value.toLowerCase())
+  .optional();
 
 const origin = z
   .url({ protocol: /^https?$/ })
@@ -144,7 +152,13 @@ const environmentSchema = z.object({
   ACCESS_LOG: flag(true),
 
   TRUSTED_PROXIES: cidrList,
-  CLIENT_IP_HEADER: headerName("x-forwarded-for"),
+  CLIENT_IP_HEADER: optionalHeaderName,
+  CLIENT_COUNTRY_HEADER: optionalHeaderName,
+  CLIENT_REGION_HEADER: optionalHeaderName,
+  CLIENT_CITY_HEADER: optionalHeaderName,
+  PROXY_HEADERS: z
+    .enum(Object.keys(PROXY_HEADER_PRESETS) as [keyof typeof PROXY_HEADER_PRESETS])
+    .optional(),
   REQUEST_ID_HEADER: headerName("x-request-id"),
 
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string"),
@@ -385,6 +399,8 @@ export interface Config {
     readonly trustedProxies: readonly Cidr[];
     /** Lowercase name of the header in which a trusted proxy passes the client address. */
     readonly clientIpHeader: string;
+    /** The lowercase names of the headers in which a trusted proxy names the client's place (ADR-0241). */
+    readonly clientPlaceHeaders: PlaceHeaders;
     /** Lowercase name of the header in which a trusted proxy passes its request id. */
     readonly requestIdHeader: string;
   };
@@ -795,6 +811,8 @@ export function loadConfig(
   if (problems.length > 0) {
     throw new ConfigError(problems);
   }
+  const preset =
+    env.PROXY_HEADERS === undefined ? undefined : PROXY_HEADER_PRESETS[env.PROXY_HEADERS];
   return {
     environment: env.NODE_ENV,
     logLevel: env.LOG_LEVEL,
@@ -806,7 +824,13 @@ export function loadConfig(
       requestTimeoutMs: env.HTTP_REQUEST_TIMEOUT_SECONDS * 1000,
       accessLog: env.ACCESS_LOG,
       trustedProxies: env.TRUSTED_PROXIES,
-      clientIpHeader: env.CLIENT_IP_HEADER,
+      // A setting named on its own wins over the proxy's set of headers (ADR-0241).
+      clientIpHeader: env.CLIENT_IP_HEADER ?? preset?.address ?? "x-forwarded-for",
+      clientPlaceHeaders: {
+        country: env.CLIENT_COUNTRY_HEADER ?? preset?.country,
+        region: env.CLIENT_REGION_HEADER ?? preset?.region,
+        city: env.CLIENT_CITY_HEADER ?? preset?.city,
+      },
       requestIdHeader: env.REQUEST_ID_HEADER,
     },
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX, ca },

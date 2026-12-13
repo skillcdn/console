@@ -123,6 +123,11 @@ export const SESSION_KINDS = ["browser", "command"] as const;
 
 export type SessionKind = (typeof SESSION_KINDS)[number];
 
+/** What a session's browser runs on, as what it calls itself says (ADR-0241). */
+export const SESSION_DEVICES = ["desktop", "phone", "tablet"] as const;
+
+export type SessionDevice = (typeof SESSION_DEVICES)[number];
+
 /**
  * Why an agent account stands as it does (ADR-0085), one of a short list and never what was
  * said: the runner's word for what it reports, `stop` for a supervisor's, `no_heartbeat` for an

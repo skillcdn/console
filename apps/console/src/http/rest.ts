@@ -138,7 +138,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import * as z from "zod";
-import type { Connections } from "../auth/connect.js";
+import { type Connections, connectCommandOf, sameAddress } from "../auth/connect.js";
 import {
   archivesProjects,
   configuresWorkspace,
@@ -2567,13 +2567,26 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       "connect.not_found",
       "No agent asks to connect under this code: it was never asked, it expired, the person said no, or the token was handed over already.",
     );
-  const restConnectRequest = (request: ConnectRequestRecord): RestConnectRequest => ({
+  // What asks to connect, for the person signed in who may approve it (ADR-0240): with where it
+  // came from, the command that sent it, and whether that is the address the person asks from.
+  const restConnectRequest = (
+    c: Context<AppEnv>,
+    request: ConnectRequestRecord,
+  ): RestConnectRequest => ({
     code: request.code,
     agent: request.agent,
     createdAt: request.createdAt.toISOString(),
     expiresAt: request.expiresAt.toISOString(),
     approved: request.approvedAt !== undefined,
     as: request.as,
+    from: {
+      address: request.clientAddress ?? null,
+      country: request.clientPlace?.country ?? null,
+      region: request.clientPlace?.region ?? null,
+      city: request.clientPlace?.city ?? null,
+    },
+    command: connectCommandOf(request.userAgent),
+    sameAddress: sameAddress(request.clientAddress, c.get("clientAddress")),
   });
   /** The code in the path, as it is written, or nothing for text that is not one. */
   const codeOf = (c: Context<AppEnv>): string | undefined =>
@@ -2588,8 +2601,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return input;
     }
     try {
-      const begun = await connections.begin(input.agent, c.get("clientAddress"), input.as);
-      // The code is what a person approves: a credential for its half hour, kept out of the log.
+      const begun = await connections.begin(input.agent, clientOf(c), input.as);
+      // The code is what a person approves: a credential while it lasts, kept out of the log.
       logger.info({ requestId: c.get("requestId") }, "an agent asked to connect");
       const body: RestConnection = {
         code: begun.code,
@@ -2648,7 +2661,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     const code = codeOf(c);
     const found = code === undefined ? undefined : await connections?.look(code);
-    return found === undefined ? noSuchConnection(c) : c.json(restConnectRequest(found));
+    return found === undefined ? noSuchConnection(c) : c.json(restConnectRequest(c, found));
   });
 
   app.post(`${REST_ROUTES.connect}/:code/approve`, tooLarge, async (c) => {
@@ -2673,7 +2686,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
           name: asked.agent,
           days: undefined,
         });
-        return approved === undefined ? noSuchConnection(c) : c.json(restConnectRequest(approved));
+        return approved === undefined
+          ? noSuchConnection(c)
+          : c.json(restConnectRequest(c, approved));
       }
       const input = await bodyOf(c, restTokenInputSchema);
       if (input instanceof Response) {
@@ -2683,7 +2698,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         name: input.name,
         days: tokens.daysOf(input.expiresInDays),
       });
-      return approved === undefined ? noSuchConnection(c) : c.json(restConnectRequest(approved));
+      return approved === undefined ? noSuchConnection(c) : c.json(restConnectRequest(c, approved));
     } catch (error) {
       return failure(c, error);
     }

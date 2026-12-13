@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { latestEventId, listEventsAfter } from "./db/queries/events.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider, type FixtureProvider } from "./testing/fixture-provider.js";
 import {
@@ -504,6 +505,77 @@ describe("a session", () => {
     expect(out.status).toBe(204);
     expect(out.headers.getSetCookie()[0]).toMatch(/console_session=; .*Max-Age=0/);
     expect((await me(h, second)).person).toBeNull();
+  });
+
+  it("keeps where it signed in from and where it was last seen, as a trusted proxy names the place (ADR-0241)", async () => {
+    const clock = movableClock();
+    const h = harness({
+      clock,
+      proxy: {
+        trustedProxies: [{ address: "10.0.0.0", prefix: 8, family: "ipv4" }],
+        clientIpHeader: PROXY_HEADER_PRESETS.cloudflare.address,
+        clientPlaceHeaders: PROXY_HEADER_PRESETS.cloudflare,
+      },
+    });
+    const PROXY = { peer: "10.0.0.2" };
+    const seoul = {
+      "cf-connecting-ip": "203.0.113.7",
+      "cf-ipcountry": "KR",
+      "cf-region": "Seoul",
+      "cf-ipcity": "Seoul",
+    };
+    const begun = await h.request(AUTH_ROUTES.login(h.login.key), { headers: seoul }, PROXY);
+    const state = new URL(begun.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    const done = await h.request(
+      `${AUTH_ROUTES.callback(h.login.key)}?code=${h.login.codeFor("alice", state)}&state=${state}`,
+      {
+        headers: {
+          ...seoul,
+          cookie: cookieOf(begun, "console_login"),
+          "user-agent":
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+        },
+      },
+      PROXY,
+    );
+    const cookie = cookieOf(done, "console_session");
+    const mine = async () =>
+      restSessionsSchema
+        .parse(await (await h.request(REST_ROUTES.sessions, { headers: { cookie } })).json())
+        .items.find((session) => session.current);
+    expect(await mine()).toMatchObject({
+      browser: "Safari",
+      browserVersion: "18",
+      platform: "iOS",
+      device: "phone",
+      address: "203.0.113.7",
+      signedInFrom: { address: "203.0.113.7", country: "KR", region: "Seoul", city: "Seoul" },
+      seenFrom: { address: "203.0.113.7", country: "KR", region: "Seoul", city: "Seoul" },
+    });
+    // An hour on, from another place: where it was seen moves, and where it signed in stays.
+    clock.advance(61 * 60_000);
+    const busan = {
+      "cf-connecting-ip": "198.51.100.4",
+      "cf-ipcountry": "KR",
+      "cf-region": "Busan",
+    };
+    expect((await h.request(REST_ROUTES.me, { headers: { cookie, ...busan } }, PROXY)).status).toBe(
+      200,
+    );
+    await expect
+      .poll(async () => (await mine())?.seenFrom)
+      .toEqual({ address: "198.51.100.4", country: "KR", region: "Busan", city: null });
+    expect((await mine())?.signedInFrom?.city).toBe("Seoul");
+    // From a peer that is no proxy of the console's, the headers say nothing: the peer is where
+    // the request came from, and nothing is known of its place.
+    clock.advance(61 * 60_000);
+    expect(
+      (await h.request(REST_ROUTES.me, { headers: { cookie, ...seoul } }, { peer: "192.0.2.9" }))
+        .status,
+    ).toBe(200);
+    await expect
+      .poll(async () => (await mine())?.seenFrom)
+      .toEqual({ address: "192.0.2.9", country: null, region: null, city: null });
   });
 
   it("ends when its time is up, and lives longer while it is used", async () => {
