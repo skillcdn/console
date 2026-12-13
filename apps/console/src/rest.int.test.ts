@@ -1435,9 +1435,11 @@ describe("people and the feeds", () => {
     const own = restEventsSchema.parse(
       await (await get(alice, `${REST_ROUTES.events}?after=0`)).json(),
     );
+    // Carol's listing was given the role by the operator's grant before she signed in (ADR-0244).
     expect(own.items.map((event) => event.kind)).toEqual([
       "person.joined",
       "person.joined",
+      "person.role_changed",
       "person.joined",
     ]);
     expect(own.items.every((event) => event.projectId === null)).toBe(true);

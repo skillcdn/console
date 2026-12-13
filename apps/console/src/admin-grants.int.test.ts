@@ -190,6 +190,47 @@ describe("granting from the image (ADR-0244)", () => {
   });
 });
 
+describe("a grant an agent account took over (ADR-0244)", () => {
+  it("waits for the account's first sign-in, and is taken back as one bound to nobody is", async () => {
+    const h = await harness({ listed: [] });
+    expect(await grant("acme-juno")).toBe("listed");
+    // An administrator makes an agent account of the login: its listing is the account's now.
+    const made = await h.request(REST_ROUTES.agents, {
+      method: "POST",
+      headers: {
+        cookie: await h.signIn("alice"),
+        origin: SIGN_IN_URL,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        host: "gh",
+        login: "acme-juno",
+        handle: "juno",
+        name: "Juno",
+        avatarParts: { set: 1, palette: 3, ground: 0, form: 1, material: 0, accent: 0, vein: 7 },
+      }),
+    });
+    expect(made.status).toBe(201);
+    expect((await listAdministrators(testDatabase.database, workspaceId)).waiting).toContainEqual({
+      host: "gh",
+      login: "acme-juno",
+    });
+    expect(await revoke("acme-juno")).toBe("unlisted");
+    expect(
+      (await listAdministrators(testDatabase.database, workspaceId)).waiting,
+    ).not.toContainEqual({ host: "gh", login: "acme-juno" });
+    // The account's own listing stays: it is what lets it in.
+    const [kept] = await drizzleOf(testDatabase.database)
+      .select({ role: listings.role, personId: listings.personId })
+      .from(listings)
+      .where(and(eq(listings.workspaceId, workspaceId), eq(listings.login, "acme-juno")));
+    expect(kept?.role).toBeNull();
+    expect(kept?.personId).not.toBeNull();
+    // Granted again, the account that has not signed in is made one at once, as any member is.
+    expect(await grant("acme-juno")).toBe("granted");
+  });
+});
+
 describe("a login two members carry (ADR-0244)", () => {
   it("is refused by grant and revoke, and the active one is granted once alone", async () => {
     await harness({ listed: [] });

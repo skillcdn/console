@@ -1,5 +1,5 @@
 import { hostOfLogin, type ProviderKey } from "@skillcdn/console/api";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, or, type SQL } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
 import { recordEvent } from "./events.js";
@@ -19,6 +19,14 @@ import {
 // granted by a listing that carries the role, which lets it in and makes its person an
 // administrator at that first sign-in, once. Every change is told to the board, by nobody: the
 // operator acts from outside the console.
+
+/**
+ * A listing whose role waits for a first sign-in: bound to nobody, or to an agent account an
+ * administrator made for the login since, which has not signed in yet. Read with `people` joined
+ * on the listing's person.
+ */
+const waitingListing = (): SQL | undefined =>
+  or(isNull(listings.personId), and(eq(people.id, listings.personId), isNull(people.lastLoginAt)));
 
 /** An administrator as the command lists one. */
 export interface AdministratorRow {
@@ -47,13 +55,8 @@ export async function listAdministrators(
   const waiting = await handle
     .select({ host: listings.host, login: listings.login })
     .from(listings)
-    .where(
-      and(
-        eq(listings.workspaceId, workspaceId),
-        isNull(listings.personId),
-        eq(listings.role, "admin"),
-      ),
-    )
+    .leftJoin(people, eq(people.id, listings.personId))
+    .where(and(eq(listings.workspaceId, workspaceId), eq(listings.role, "admin"), waitingListing()))
     .orderBy(asc(listings.login));
   return {
     people: admins.map((row) => ({
@@ -250,21 +253,23 @@ export async function revokeAdministrator(
     const [listed] = await tx
       .select({ ...listingColumns, listedById: listings.listedById })
       .from(listings)
+      .leftJoin(people, eq(people.id, listings.personId))
       .where(
         and(
           eq(listings.workspaceId, workspaceId),
           eq(listings.host, host),
-          isNull(listings.personId),
           eq(listings.role, "admin"),
           sameLogin(listings.login, login),
+          waitingListing(),
         ),
       )
       .limit(1);
     if (listed === undefined) {
       return "none";
     }
-    if (listed.listedById !== null) {
-      // An administrator let the login in; the operator's grant alone is taken back.
+    if (listed.listedById !== null || listed.personId !== null) {
+      // An administrator let the login in, or made an agent account of it: the operator's grant
+      // alone is taken back.
       await tx.update(listings).set({ role: null }).where(eq(listings.id, listed.id));
       await recordEvent(tx, {
         workspaceId,

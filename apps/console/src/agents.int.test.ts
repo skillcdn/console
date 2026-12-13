@@ -166,7 +166,8 @@ describe("an agent account (ADR-0084)", () => {
       avatarParts: null,
     });
     expect(people.items.find((person) => person.id === aliceId)).not.toHaveProperty("invited");
-    expect(people.listed.map((listing) => listing.login)).toEqual([]);
+    // The operator's grant to a login nobody has signed in with waits as a listing (ADR-0244).
+    expect(people.listed.map((listing) => listing.login)).toEqual(["erin@mail.test"]);
 
     // The board is told as it is of a login let in, with the handle. It is listed in no
     // project: nothing says that it was (ADR-0181).

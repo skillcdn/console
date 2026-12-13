@@ -366,14 +366,17 @@ export async function findListingFor(
  * The administrator's role the operator granted a login nobody had signed in with yet
  * (ADR-0244): a listing spelled as the login, bound to nobody, that carries the role. It lets
  * the login in as any listing does, and its person is made an administrator at that first
- * sign-in, whatever else admits them. Read under the lock on the workspace's row, as `admin
- * grant` and `admin revoke` change it: a grant taken back while someone signs in is not given.
+ * sign-in, whatever else admits them. An agent account an administrator made for the login
+ * after the grant took the listing over, and its first sign-in is given the role as well
+ * (`waiting`, the account's row). Read under the lock on the workspace's row, as `admin grant`
+ * and `admin revoke` change it: a grant taken back while someone signs in is not given.
  */
 async function waitingAdminGrant(
   tx: Transaction,
   workspaceId: string,
   host: ProviderKey,
   login: string,
+  waiting: string | undefined,
 ): Promise<ListingRecord | undefined> {
   const [row] = await tx
     .select(listingColumns)
@@ -382,9 +385,11 @@ async function waitingAdminGrant(
       and(
         eq(listings.workspaceId, workspaceId),
         eq(listings.host, host),
-        isNull(listings.personId),
         eq(listings.role, "admin"),
-        sameLogin(listings.login, login),
+        or(
+          and(isNull(listings.personId), sameLogin(listings.login, login)),
+          waiting === undefined ? sql`false` : eq(listings.personId, waiting),
+        ),
       ),
     )
     .limit(1);
@@ -490,6 +495,7 @@ export async function savePerson(
     const read = () =>
       tx
         .select({
+          id: people.id,
           status: people.status,
           email: people.email,
           kind: people.kind,
@@ -556,7 +562,13 @@ export async function savePerson(
     // The operator's grant of an administrator's role to this login (ADR-0244), given here and
     // once: bound to the person where it is what let them in, and otherwise given up, since what
     // admits them is the organization's or the domain's.
-    const grant = await waitingAdminGrant(tx, workspaceId, host, account.login);
+    const grant = await waitingAdminGrant(
+      tx,
+      workspaceId,
+      host,
+      account.login,
+      first ? before?.id : undefined,
+    );
     const granted = role ?? (grant === undefined ? undefined : "admin");
     // The address the provider vouches for is this person's, one per workspace: whoever else
     // holds it gives it up, whether an administrator wrote it on them or they are the person of
@@ -624,7 +636,7 @@ export async function savePerson(
       await bindListing(tx, person, listing);
     }
     if (grant !== undefined) {
-      if (source === "listed" && listing?.id === grant.id) {
+      if (grant.personId !== undefined || (source === "listed" && listing?.id === grant.id)) {
         await tx.update(listings).set({ role: null }).where(eq(listings.id, grant.id));
       } else {
         await tx.delete(listings).where(and(eq(listings.id, grant.id), isNull(listings.personId)));
