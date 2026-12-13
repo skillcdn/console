@@ -93,7 +93,9 @@ export function MemberDirectories(props: MemberDirectoriesProps) {
   );
   return (
     <section className="sc-panel" aria-label={words.title}>
-      <h2 className="sc-section-title">{words.title}</h2>
+      <div className="sc-section-head">
+        <h2 className="sc-section-title">{words.title}</h2>
+      </div>
       <p className="sc-settings-hint">{words.intro}</p>
       {props.attempt === "connected" && <Callout>{words.connected}</Callout>}
       {attempt !== undefined && (
