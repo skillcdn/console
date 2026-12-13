@@ -1796,6 +1796,66 @@ describe("tokens", () => {
     expect(command.match(/>Sign out</g)).toHaveLength(1);
   });
 
+  it("says a session's browser version and device, where it was seen and where it signed in from (ADR-0241)", () => {
+    const seoul = { address: "203.0.113.5", country: "KR", region: "Seoul", city: "Seoul" };
+    const session = {
+      id: "0199c4d8-0000-7000-8000-000000000044",
+      current: false,
+      createdAt: "2026-10-01T09:00:00.000Z",
+      lastSeenAt: "2026-10-09T12:00:00.000Z",
+      expiresAt: "2026-11-08T12:00:00.000Z",
+      browser: "Chrome",
+      browserVersion: "142",
+      platform: "Android",
+      device: "tablet" as const,
+      address: "203.0.113.5",
+      seenFrom: seoul,
+      signedInFrom: {
+        address: "198.51.100.4",
+        country: "KR",
+        region: "Busan",
+        city: "<b>Busan</b>",
+      },
+    };
+    const html = renderToStaticMarkup(<SessionList sessions={[session]} />);
+    expect(html).toContain("Chrome 142 on Android");
+    // A tablet is held in a hand, drawn as a phone is.
+    expect(html).toContain('<rect x="5.5" y="3" width="9" height="14" rx="2">');
+    expect(html).toContain("<span>Seoul, South Korea</span>");
+    expect(html).toContain("<span>IP 203.0.113.5</span>");
+    expect(html).toContain(
+      "Signed in from &lt;b&gt;Busan&lt;/b&gt;, Busan, South Korea · IP 198.51.100.4",
+    );
+    expect(html).not.toContain("<b>");
+    // Signed in where it was last seen, or before the console kept where, it says nothing more.
+    const same = renderToStaticMarkup(
+      <SessionList sessions={[{ ...session, signedInFrom: seoul }]} />,
+    );
+    expect(same).not.toContain("Signed in from");
+    const before = renderToStaticMarkup(
+      <SessionList
+        sessions={[
+          {
+            ...session,
+            device: "desktop" as const,
+            signedInFrom: { address: null, country: null, region: null, city: null },
+          },
+        ]}
+      />,
+    );
+    expect(before).not.toContain("Signed in from");
+    expect(before).not.toContain('<rect x="5.5" y="3" width="9" height="14" rx="2">');
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <SessionList sessions={[session]} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("<span>대한민국 Seoul</span>");
+    expect(korean).toContain(
+      "로그인한 곳: 대한민국 Busan &lt;b&gt;Busan&lt;/b&gt; · IP 198.51.100.4",
+    );
+  });
+
   it("asks for a name and a span, and shows a new token's secret this once", () => {
     const form = renderToStaticMarkup(<TokenForm onSubmit={() => undefined} />);
     expect(form).toContain("Name");
@@ -5212,6 +5272,80 @@ describe("connecting an agent", () => {
     expect(words).toContain("Tell your agent");
     expect(words).toContain(">Copy<");
     expect(words).not.toContain("Open the address");
+  });
+
+  it("says where a request came from and with what command, calm from the same address and cautious from another (ADR-0240)", () => {
+    const from = {
+      address: "203.0.113.7",
+      country: "KR",
+      region: "Seoul",
+      city: "<i>Seoul</i>",
+    };
+    const told = { ...request, from, command: { version: "0.6.8", platform: "Linux" } };
+    const same = renderToStaticMarkup(
+      <ConnectApproval
+        request={{ ...told, sameAddress: true }}
+        onApprove={() => undefined}
+        onDeny={() => undefined}
+      />,
+    );
+    expect(same).toContain(
+      "It asked from: <strong>&lt;i&gt;Seoul&lt;/i&gt;, Seoul, South Korea · IP 203.0.113.7</strong>",
+    );
+    expect(same).not.toContain("<i>");
+    expect(same).toContain("Its command: <strong>console 0.6.8 on Linux</strong>");
+    expect(same).toContain("It asked from the address you are on now.");
+    expect(same).not.toContain("another address");
+    const other = renderToStaticMarkup(
+      <ConnectApproval
+        request={{ ...told, as: "self", sameAddress: false }}
+        onApprove={() => undefined}
+        onDeny={() => undefined}
+      />,
+    );
+    expect(other).toContain("It asked from another address than yours");
+    expect(other).toContain('role="alert"');
+    expect(other).toContain("remote server or a container");
+    expect(other).not.toContain("the address you are on now");
+    expect(other).toContain("Its command: <strong>console 0.6.8 on Linux</strong>");
+    // Approved, or not known, neither line; nor anything a server before 0.6.8 does not say.
+    const approved = renderToStaticMarkup(
+      <ConnectApproval
+        request={{ ...told, approved: true, sameAddress: false }}
+        onApprove={() => undefined}
+        onDeny={() => undefined}
+      />,
+    );
+    expect(approved).not.toContain("another address");
+    const unknown = renderToStaticMarkup(
+      <ConnectApproval
+        request={{ ...told, command: null, sameAddress: null }}
+        onApprove={() => undefined}
+        onDeny={() => undefined}
+      />,
+    );
+    expect(unknown).not.toContain("Its command");
+    expect(unknown).not.toContain("another address");
+    expect(unknown).not.toContain("the address you are on now");
+    const older = renderToStaticMarkup(
+      <ConnectApproval request={request} onApprove={() => undefined} onDeny={() => undefined} />,
+    );
+    expect(older).not.toContain("It asked from");
+    expect(older).not.toContain("Its command");
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <ConnectApproval
+          request={{ ...told, sameAddress: false }}
+          onApprove={() => undefined}
+          onDeny={() => undefined}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain(
+      "요청한 곳: <strong>대한민국 Seoul &lt;i&gt;Seoul&lt;/i&gt; · IP 203.0.113.7</strong>",
+    );
+    expect(korean).toContain("명령: <strong>console 0.6.8 · Linux</strong>");
+    expect(korean).toContain("내 주소와 다른 곳에서 요청했습니다");
   });
 });
 

@@ -87,6 +87,7 @@ export const ko: Messages = {
     language: "언어",
     copy: "복사",
     copied: "복사됨",
+    place: (smallToLarge) => [...smallToLarge].reverse().join(" "),
     showMore: (n, of) => `${of}개 중 ${n}개 더 보기`,
     pager: {
       label: "페이지",
@@ -2697,6 +2698,7 @@ export const ko: Messages = {
     lastActive: "마지막 활동",
     signedIn: "로그인",
     from: (address) => `IP ${address}`,
+    signedInFrom: (where) => `로그인한 곳: ${where}`,
     end: "로그아웃",
     endOthers: "다른 세션 모두 로그아웃",
   },
@@ -2725,7 +2727,7 @@ export const ko: Messages = {
     lookingUp: "코드를 찾는 중",
     notACode: "코드가 아닙니다. 영문자와 숫자 여덟 자, 두 묶음입니다.",
     noSuchCode:
-      "이 코드로 연결을 요청한 에이전트가 없습니다. 코드는 30분 동안, 한 번의 승인에만 유효합니다. 에이전트에게 새 코드를 요청하세요.",
+      "이 코드로 연결을 요청한 에이전트가 없습니다. 코드는 15분 동안, 한 번의 승인에만 유효합니다. 에이전트에게 새 코드를 요청하세요.",
     couldNotAsk: "콘솔에 물어볼 수 없습니다.",
     asks: {
       title: "에이전트가 나로서 연결하기를 요청합니다",
@@ -2736,6 +2738,15 @@ export const ko: Messages = {
         "승인하면 에이전트는 내가 할 수 있는 범위 안에서 나로서 여기서 일합니다. 에이전트 페이지에서 연결을 끊을 때까지입니다. 에이전트는 고유한 토큰을 받으며, 나를 포함해 아무도 그 토큰을 보지 않습니다.",
       asked: "요청",
       goodUntil: "유효",
+      from: "요청한 곳:",
+      command: "명령:",
+      commandIs: (version, platform) =>
+        `console${version === null ? "" : ` ${version}`}${platform === null ? "" : ` · ${platform}`}`,
+      sameAddress: "지금 내가 접속한 주소와 같은 곳에서 요청했습니다.",
+      otherAddress: {
+        title: "내 주소와 다른 곳에서 요청했습니다",
+        body: "원격 서버나 컨테이너처럼 다른 머신에서 직접 명령을 실행했을 때만 승인하세요. 그렇지 않다면 내 것이 아니라고 답하세요.",
+      },
     },
     approve: "승인",
     asSelf: {

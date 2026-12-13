@@ -126,6 +126,8 @@ export const en = {
     language: "Language",
     copy: "Copy",
     copied: "Copied",
+    /** A place where a client was, its parts given from the smallest (a city) to the largest (a country). */
+    place: (smallToLarge: readonly string[]) => smallToLarge.join(", "),
     showMore: (n: number, of: number) => `Show ${n} more of ${of}`,
     pager: {
       label: "Pages",
@@ -2864,6 +2866,8 @@ export const en = {
     lastActive: "Last active",
     signedIn: "Signed in",
     from: (address: string) => `IP ${address}`,
+    /** Where a session signed in from, where it is not where it was last seen: a place, its address, or both. */
+    signedInFrom: (where: string) => `Signed in from ${where}`,
     end: "Sign out",
     endOthers: "Sign out of all other sessions",
   },
@@ -2893,7 +2897,7 @@ export const en = {
     lookingUp: "Looking the code up",
     notACode: "That is not a code: eight letters and digits, in two groups.",
     noSuchCode:
-      "No agent asks to connect with this code. A code is good for thirty minutes and for one approval; ask your agent for a new one.",
+      "No agent asks to connect with this code. A code is good for fifteen minutes and for one approval; ask your agent for a new one.",
     couldNotAsk: "The console could not be asked.",
     asks: {
       title: "An agent asks to connect as you",
@@ -2905,6 +2909,16 @@ export const en = {
         "Approved, it works here as you, within what you may do, until you disconnect it on your Agents page. It gets a token of its own, which nobody sees, you included.",
       asked: "Asked",
       goodUntil: "good until",
+      /** Where the request came from (ADR-0240): a place, its address, or both. */
+      from: "It asked from:",
+      command: "Its command:",
+      commandIs: (version: string | null, platform: string | null) =>
+        `console${version === null ? "" : ` ${version}`}${platform === null ? "" : ` on ${platform}`}`,
+      sameAddress: "It asked from the address you are on now.",
+      otherAddress: {
+        title: "It asked from another address than yours",
+        body: "Approve only if you ran the command yourself on another machine, such as a remote server or a container. If you did not, say that it is not yours.",
+      },
     },
     approve: "Approve",
     notMine: "Not mine",
