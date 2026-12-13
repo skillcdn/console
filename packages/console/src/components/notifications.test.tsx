@@ -262,6 +262,14 @@ describe("what a member chose to be told of", () => {
     expect(seen).not.toMatch(/plugin|messenger/i);
   });
 
+  it("draws the workspace's group where the console answers its kind, and no empty row where not (ADR-0243)", () => {
+    const withWorkspace = { ...settings().kinds, workspace: true };
+    const seen = drawn(settings({ kinds: withWorkspace, defaults: withWorkspace }));
+    expect(seen.match(/class="sc-settings-row"/g)).toHaveLength(6);
+    expect(seen).toContain(chip("Who is in", true));
+    expect(drawn(settings())).not.toContain("The workspace");
+  });
+
   it("offers each project on unless it was turned off, and nothing to reset where nothing was chosen", () => {
     const untouched = drawn(settings());
     expect(untouched).toContain(chip("Operations", true));

@@ -314,7 +314,13 @@ export function NotificationSettings(props: NotificationSettingsProps) {
   return (
     <div className="sc-settings-form">
       <p className="sc-lead">{props.agent === true ? words.introAgent : words.intro}</p>
-      {KIND_GROUPS.map(({ group, kinds }) => (
+      {/* A group none of whose kinds the console answers, as one of before answers no
+          `workspace`, is no row: a title over no choice. */}
+      {KIND_GROUPS.filter(
+        ({ group, kinds }) =>
+          kinds.some((kind) => Object.hasOwn(settings.kinds, kind)) ||
+          (group === "agents" && others.length > 0),
+      ).map(({ group, kinds }) => (
         <div key={group} className="sc-settings-row">
           <div>
             <span className="sc-settings-label">{words.groups[group]}</span>
