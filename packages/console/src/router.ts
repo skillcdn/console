@@ -104,7 +104,8 @@ export type Route =
        * or why it did not; with the project Google named for an API that is off.
        */
       readonly directory?: string | undefined;
-      readonly project?: string | undefined;
+      /** Not `project`: a route's `project` is a project of the console's, which the shell opens. */
+      readonly googleProject?: string | undefined;
     }
   /** The notes on the skills (ADR-0178): the settings' view of what was left for whoever keeps the pack. */
   | { readonly name: "skill-notes" }
@@ -445,7 +446,9 @@ export function matchRoute(pathname: string, search = ""): Route {
       ...(params.get("directory") === null
         ? {}
         : { directory: params.get("directory")?.slice(0, 32) }),
-      ...(params.get("project") === null ? {} : { project: params.get("project")?.slice(0, 32) }),
+      ...(params.get("google_project") === null
+        ? {}
+        : { googleProject: params.get("google_project")?.slice(0, 32) }),
     };
   }
   if (path === PATHS.connect) {

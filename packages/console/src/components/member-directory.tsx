@@ -10,8 +10,11 @@ import { Button, Callout, LinkButton, PersonChip, Time } from "./ui.js";
 
 /** Where an attempt to connect came back to the settings: `connected`, or why it did not. */
 export const DIRECTORY_PARAM = "directory";
-/** The project of the console's OAuth client, where Google named it for an API that is off. */
-export const DIRECTORY_PROJECT_PARAM = "project";
+/**
+ * The project of the console's OAuth client, where Google named it for an API that is off. Not
+ * `project`, which the pages read as a project of the console's own.
+ */
+export const DIRECTORY_PROJECT_PARAM = "google_project";
 
 /** Where the Admin SDK API is turned on: in the project Google named, else the project the person picks. */
 export function adminApiHref(project: string | undefined): string {

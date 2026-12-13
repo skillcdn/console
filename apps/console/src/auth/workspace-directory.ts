@@ -146,7 +146,8 @@ export class DirectoryConnect {
     const back = (outcome: DirectoryOutcome, project?: string): LoginStep => {
       const search = new URLSearchParams({ directory: outcome });
       if (project !== undefined) {
-        search.set("project", project);
+        // Not `project`, which the pages read as a project of the console's own.
+        search.set("google_project", project);
       }
       return { redirect: `${SETTINGS_PATH}?${search}`, cookies: [forget] };
     };

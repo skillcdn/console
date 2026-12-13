@@ -214,6 +214,17 @@ describe("matchRoute", () => {
       form: "rules",
     });
     expect(matchRoute("/settings/rules")).toEqual({ name: "not-found" });
+    // The project Google named for an API that is off is no project of the console's: the shell
+    // opens a route's `project`, and the settings page went blank on one it does not hold.
+    const returned = matchRoute("/settings", "?directory=api_off&google_project=123456789012");
+    expect(returned).toEqual({
+      name: "workspace-settings",
+      form: undefined,
+      directory: "api_off",
+      googleProject: "123456789012",
+    });
+    expect("project" in returned).toBe(false);
+    expect("project" in matchRoute("/settings", "?project=123456789012")).toBe(false);
     expect(settingsHref()).toBe("/settings");
     expect(settingsHref("rules")).toBe("/settings?rules");
     expect(projectHref("web")).toBe("/projects/web");

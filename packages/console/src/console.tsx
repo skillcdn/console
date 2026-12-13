@@ -4220,7 +4220,7 @@ function WorkspacePage(props: {
         navigation={navigation}
         language={language}
         directory={route.directory}
-        project={route.project}
+        project={route.googleProject}
       />
     );
   }

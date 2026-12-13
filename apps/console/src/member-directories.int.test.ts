@@ -256,7 +256,7 @@ describe("how who is in is read, before the Workspace's directory is connected",
     directory.grant.lasting = true;
     // The Admin SDK API off in the client's project, which Google named.
     directory.fail("api_off", { project: "123456789012" });
-    expect(await outcome()).toEqual({ directory: "api_off", project: "123456789012" });
+    expect(await outcome()).toEqual({ directory: "api_off", google_project: "123456789012" });
     // An account that may not read the users: of the Workspace, and of another.
     directory.fail("not_admin");
     expect(await outcome()).toEqual({ directory: "not_admin" });
