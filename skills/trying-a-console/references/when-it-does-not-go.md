@@ -21,10 +21,10 @@
 
 ## Registering by hand
 
-Where the script cannot register the app, the person does, as [the deploy guide](/deploy/README.md#signing-in) says: at GitHub, Settings, Developer settings, OAuth Apps, New OAuth App, with `http://127.0.0.1:11199` as the homepage and `http://127.0.0.1:11199/auth/gh/callback` as the callback, then a client secret. They write three lines into `console/deploy/.env` themselves, where they wait commented out: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `ADMINS`, their GitHub login. The agent does not open the file, and the secret is not said in the chat. Then:
+Where the script cannot register the app, the person does, as [the deploy guide](/deploy/README.md#signing-in) says: at GitHub, Settings, Developer settings, OAuth Apps, New OAuth App, with `http://127.0.0.1:11199` as the homepage and `http://127.0.0.1:11199/auth/gh/callback` as the callback, then a client secret. They write two lines into `console/deploy/.env` themselves, where they wait commented out: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. The agent does not open the file, and the secret is not said in the chat. Then:
 
 ```sh
-bash console/deploy/install.sh --url http://127.0.0.1:11199
+bash console/deploy/install.sh --url http://127.0.0.1:11199 --admins <their GitHub login>
 ```
 
 and the workflow goes on at step 4.
