@@ -305,7 +305,7 @@ With Google: `GOOGLE_CLIENT_ID` and `GOOGLE_WORKSPACE_DOMAIN` in `environment`, 
 
 ### `deploy/worker.task.json` (at `large`)
 
-The same with `"family": "console-worker"`, `"cpu": "256"`, `"memory": "512"`, one container `worker` with `"command": ["worker"]` and the read-only root filesystem, the `environment` reduced to `WORKSPACE_NAME`, the `secrets` to `DATABASE_URL` and `DATABASE_CA`, no port, no health check, `"stopTimeout": 30`, the log stream prefix `worker`, and no tunnel.
+The same with `"family": "console-worker"`, `"cpu": "256"`, `"memory": "512"`, one container `worker` with `"command": ["worker"]` and the read-only root filesystem, the `environment` and the `secrets` of `api.task.json` with `WORKER_IN_PROCESS` left out, the same task role, no port, no health check, `"stopTimeout": 30`, the log stream prefix `worker`, and no tunnel. The worker reads the organization at GitHub and the Workspace's directory every ten minutes, which takes the whole of signing in, since the console starts on all of it or none; it opens what is sealed with `AUTH_SECRET`, and runs the plugins' hooks and jobs, which write to the bucket. A worker given only the database would leave in whoever left the organization.
 
 ### `deploy/migrate.task.json`
 
