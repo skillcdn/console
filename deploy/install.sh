@@ -380,7 +380,7 @@ if $provider; then
   echo "People sign in at $(setting PUBLIC_URL)."
   administrators=$(docker compose run --rm --no-deps -T api admin list 2>/dev/null | tr -d '\r' || true)
   case "$administrators" in
-    "" | nobody*) echo "Nobody administers it yet: make the first with $0 --admins <login>" ;;
+    "" | "nobody administers"*) echo "Nobody administers it yet: make the first with $0 --admins <login>" ;;
     *) echo "$administrators" ;;
   esac
   [ -z "$(setting ADMINS)" ] || echo "ADMINS in $env_file is read no more: the logins it named were made administrators once, and are kept on the People page since. Take the line out."

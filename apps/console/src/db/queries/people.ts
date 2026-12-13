@@ -366,15 +366,16 @@ export async function findListingFor(
  * The administrator's role the operator granted a login nobody had signed in with yet
  * (ADR-0244): a listing spelled as the login, bound to nobody, that carries the role. It lets
  * the login in as any listing does, and its person is made an administrator at that first
- * sign-in, whatever else admits them.
+ * sign-in, whatever else admits them. Read under the lock on the workspace's row, as `admin
+ * grant` and `admin revoke` change it: a grant taken back while someone signs in is not given.
  */
-export async function findAdminGrant(
-  database: Database,
+async function waitingAdminGrant(
+  tx: Transaction,
   workspaceId: string,
   host: ProviderKey,
   login: string,
 ): Promise<ListingRecord | undefined> {
-  const [row] = await drizzleOf(database)
+  const [row] = await tx
     .select(listingColumns)
     .from(listings)
     .where(
@@ -456,12 +457,6 @@ export async function savePerson(
     readonly role?: PersonRole | undefined;
     readonly source: MembershipSource;
     readonly listing?: ListingRecord | undefined;
-    /**
-     * The grant whose role this sign-in gives (ADR-0244), `findAdminGrant`'s: taken in the same
-     * transaction, so that it is given once. Bound to the person where it is what let them in,
-     * and otherwise given up, since what admits them is the organization's or the domain's.
-     */
-    readonly grant?: ListingRecord | undefined;
     /**
      * Whether an agent account whose account the host never said may be bound by its login at
      * this sign-in (ADR-0126); it may where left out.
@@ -558,6 +553,11 @@ export async function savePerson(
     if (reactivated && source === "domain") {
       return "deactivated";
     }
+    // The operator's grant of an administrator's role to this login (ADR-0244), given here and
+    // once: bound to the person where it is what let them in, and otherwise given up, since what
+    // admits them is the organization's or the domain's.
+    const grant = await waitingAdminGrant(tx, workspaceId, host, account.login);
+    const granted = role ?? (grant === undefined ? undefined : "admin");
     // The address the provider vouches for is this person's, one per workspace: whoever else
     // holds it gives it up, whether an administrator wrote it on them or they are the person of
     // an account the provider has since made again under another id.
@@ -588,7 +588,7 @@ export async function savePerson(
         login: account.login,
         name: account.name ?? null,
         avatarUrl: account.avatarUrl ?? null,
-        role: role ?? "member",
+        role: granted ?? "member",
         source,
         // The address the provider vouches for is the person's work email, kept at every sign-in.
         ...(email === undefined ? {} : { email }),
@@ -607,7 +607,7 @@ export async function savePerson(
           // its login is written as a person's is (ADR-0180).
           ...(agent ? {} : { name: account.name ?? null, avatarUrl: account.avatarUrl ?? null }),
           ...(email === undefined ? {} : { email }),
-          ...(role === undefined ? {} : { role }),
+          ...(granted === undefined ? {} : { role: granted }),
           source,
           status: "active",
           deactivatedAt: null,
@@ -623,13 +623,11 @@ export async function savePerson(
     if (source === "listed") {
       await bindListing(tx, person, listing);
     }
-    if (login.grant !== undefined) {
-      if (source === "listed" && listing?.id === login.grant.id) {
-        await tx.update(listings).set({ role: null }).where(eq(listings.id, login.grant.id));
+    if (grant !== undefined) {
+      if (source === "listed" && listing?.id === grant.id) {
+        await tx.update(listings).set({ role: null }).where(eq(listings.id, grant.id));
       } else {
-        await tx
-          .delete(listings)
-          .where(and(eq(listings.id, login.grant.id), isNull(listings.personId)));
+        await tx.delete(listings).where(and(eq(listings.id, grant.id), isNull(listings.personId)));
       }
     }
     // Said as the PATCH says it, the login and whether an address is set, never the address:

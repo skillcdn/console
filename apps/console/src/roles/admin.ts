@@ -80,8 +80,13 @@ export async function runAdmin(config: Config, args: readonly string[]): Promise
     if (asked.step === "list") {
       const { people, waiting } = await listAdministrators(database, workspace.id);
       const lines = [
+        // Nobody, where a grant waits, is said so as not to send whoever reads it to grant again.
         ...(people.length === 0
-          ? ["nobody administers the workspace: make the first with admin grant <login>"]
+          ? [
+              waiting.length === 0
+                ? "nobody administers the workspace: make the first with admin grant <login>"
+                : "no administrator has signed in yet",
+            ]
           : [
               "administrators:",
               ...people.map(
@@ -119,6 +124,11 @@ export async function runAdmin(config: Config, args: readonly string[]): Promise
             said: `${asked.login} is deactivated: an administrator takes them back in on the People page first`,
             refused: true,
           };
+        case "ambiguous":
+          return {
+            said: `two members carry ${asked.login}, one renamed at the host since their last sign-in: grant it once they have signed in again, or on the People page`,
+            refused: true,
+          };
       }
     }
     const outcome = await revokeAdministrator(database, input);
@@ -135,6 +145,11 @@ export async function runAdmin(config: Config, args: readonly string[]): Promise
       case "last":
         return {
           said: `${asked.login} is the last person who administers the workspace: grant another first`,
+          refused: true,
+        };
+      case "ambiguous":
+        return {
+          said: `two administrators carry ${asked.login}, one renamed at the host since their last sign-in: take the role back on the People page`,
           refused: true,
         };
     }

@@ -1,6 +1,6 @@
 import { hostOfLogin, type ProviderKey } from "@skillcdn/console/api";
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { type Database, drizzleOf } from "../client.js";
+import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
 import { recordEvent } from "./events.js";
 import {
@@ -86,9 +86,34 @@ export async function personAdministers(database: Database, workspaceId: string)
 /**
  * What a grant did: made a member an administrator; found them one already; listed a login
  * nobody signed in with, or gave a listing waiting for one the role; or refused a person
- * deactivated, whom the People page takes back in first.
+ * deactivated, whom the People page takes back in first, or a login two members carry, one of
+ * whom has not signed in since the host gave it to the other (`ambiguous`).
  */
-export type GrantOutcome = "granted" | "already" | "listed" | "deactivated";
+export type GrantOutcome = "granted" | "already" | "listed" | "deactivated" | "ambiguous";
+
+/**
+ * The members who carry the login as the board last saw it. More than one can: a person renamed
+ * at the host is renamed here at their next sign-in, and whoever took up the name meanwhile may
+ * have signed in under it first.
+ */
+async function carriersOf(
+  tx: Transaction,
+  workspaceId: string,
+  host: ProviderKey,
+  login: string,
+): Promise<PersonRecord[]> {
+  const rows = await tx
+    .select(personColumns(people))
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, workspaceId),
+        eq(people.host, host),
+        sameLogin(people.login, login),
+      ),
+    );
+  return rows.map(toPerson);
+}
 
 /**
  * Makes the person with the login an administrator, or, where nobody has signed in with it,
@@ -111,22 +136,16 @@ export async function grantAdministrator(
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId))
       .for("update");
-    const [found] = await tx
-      .select(personColumns(people))
-      .from(people)
-      .where(
-        and(
-          eq(people.workspaceId, workspaceId),
-          eq(people.host, host),
-          sameLogin(people.login, login),
-        ),
-      )
-      .limit(1);
-    if (found !== undefined) {
-      const person = toPerson(found);
-      if (person.status !== "active") {
-        return "deactivated";
-      }
+    const carriers = await carriersOf(tx, workspaceId, host, login);
+    const active = carriers.filter((carrier) => carrier.status === "active");
+    if (active.length > 1) {
+      return "ambiguous";
+    }
+    if (active.length === 0 && carriers.length > 0) {
+      return "deactivated";
+    }
+    const person = active[0];
+    if (person !== undefined) {
       if (person.role === "admin") {
         return "already";
       }
@@ -157,6 +176,13 @@ export async function grantAdministrator(
     if (listed !== undefined) {
       if (toListing(listed).role !== "admin") {
         await tx.update(listings).set({ role: "admin" }).where(eq(listings.id, listed.id));
+        await recordEvent(tx, {
+          workspaceId,
+          kind: "person.role_changed",
+          actor: undefined,
+          data: { login: listed.login, role: "admin" },
+          now,
+        });
       }
       return "listed";
     }
@@ -177,9 +203,9 @@ export async function grantAdministrator(
 /**
  * What a revocation did: made an administrator a member; took back a grant nobody had signed in
  * with; found nothing to take; or refused, since the workspace keeps an administrator who is a
- * person (ADR-0180).
+ * person (ADR-0180), or since two administrators carry the login (`ambiguous`).
  */
-export type RevokeOutcome = "revoked" | "unlisted" | "none" | "last";
+export type RevokeOutcome = "revoked" | "unlisted" | "none" | "last" | "ambiguous";
 
 export async function revokeAdministrator(
   database: Database,
@@ -197,22 +223,14 @@ export async function revokeAdministrator(
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId))
       .for("update");
-    const [found] = await tx
-      .select(personColumns(people))
-      .from(people)
-      .where(
-        and(
-          eq(people.workspaceId, workspaceId),
-          eq(people.host, host),
-          sameLogin(people.login, login),
-        ),
-      )
-      .limit(1);
-    if (found !== undefined) {
-      const person = toPerson(found);
-      if (person.role !== "admin") {
-        return "none";
-      }
+    const admins = (await carriersOf(tx, workspaceId, host, login)).filter(
+      (carrier) => carrier.role === "admin",
+    );
+    if (admins.length > 1) {
+      return "ambiguous";
+    }
+    const person = admins[0];
+    if (person !== undefined) {
       if (await lastAdministrator(tx, workspaceId, person)) {
         return "last";
       }
@@ -248,6 +266,13 @@ export async function revokeAdministrator(
     if (listed.listedById !== null) {
       // An administrator let the login in; the operator's grant alone is taken back.
       await tx.update(listings).set({ role: null }).where(eq(listings.id, listed.id));
+      await recordEvent(tx, {
+        workspaceId,
+        kind: "person.role_changed",
+        actor: undefined,
+        data: { login: listed.login, role: "member" },
+        now,
+      });
       return "unlisted";
     }
     await tx.delete(listings).where(eq(listings.id, listed.id));

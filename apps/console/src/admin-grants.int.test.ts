@@ -1,4 +1,5 @@
 import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import {
@@ -7,8 +8,9 @@ import {
   listFormerAdmins,
   revokeAdministrator,
 } from "./db/queries/admins.js";
+import { createListing, savePerson } from "./db/queries/people.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { listings } from "./db/schema.js";
+import { events, listings, people, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { adminStep } from "./roles/admin.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
@@ -146,5 +148,119 @@ describe("granting from the image (ADR-0244)", () => {
     ).toBeUndefined();
     expect(await roleOf(h, await h.signIn("eli"))).toBe("admin");
     await expect(h.signIn("gus")).rejects.toThrow();
+  });
+
+  it("gives no role a grant taken back while its login signs in", async () => {
+    const h = await harness({ listed: [] });
+    expect(await grant("acme-mira")).toBe("listed");
+    const handle = drizzleOf(testDatabase.database);
+    // The operator's revocation holds the workspace's row, as `admin revoke` does, while the
+    // sign-in reads the grant and comes to write its person; the grant is gone when it may.
+    let signing: Promise<string> | undefined;
+    await handle.transaction(async (tx) => {
+      await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .for("update");
+      signing = h.signIn("acme-mira");
+      const waited = Date.now();
+      for (;;) {
+        const { rows } = await handle.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_locks where not granted and locktype in ('tuple', 'transactionid')`,
+        );
+        const [row] = rows;
+        if ((row?.waiting ?? 0) > 0) {
+          break;
+        }
+        if (Date.now() - waited > 10_000) {
+          throw new Error("the sign-in never came to the workspace's row");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await tx
+        .delete(listings)
+        .where(and(eq(listings.workspaceId, workspaceId), eq(listings.login, "acme-mira")));
+    });
+    const role = await (signing ?? Promise.reject(new Error("no sign-in"))).then(
+      (cookie) => roleOf(h, cookie),
+      () => "refused",
+    );
+    expect(role).not.toBe("admin");
+  });
+});
+
+describe("a login two members carry (ADR-0244)", () => {
+  it("is refused by grant and revoke, and the active one is granted once alone", async () => {
+    await harness({ listed: [] });
+    // A person renamed at the host is renamed here at their next sign-in: until then, whoever
+    // took up the name meanwhile carries it too.
+    for (const hostAccountId of ["9001", "9002"]) {
+      await savePerson(testDatabase.database, {
+        workspaceId,
+        host: "gh",
+        account: {
+          hostAccountId,
+          login: hostAccountId === "9001" ? "zed" : "Zed",
+          name: undefined,
+          avatarUrl: undefined,
+        },
+        source: "listed",
+        now: now(),
+      });
+    }
+    expect(await grant("zed")).toBe("ambiguous");
+    const handle = drizzleOf(testDatabase.database);
+    await handle
+      .update(people)
+      .set({ role: "admin" })
+      .where(and(eq(people.workspaceId, workspaceId), sql`lower(${people.login}) = 'zed'`));
+    expect(await revoke("zed")).toBe("ambiguous");
+    await handle
+      .update(people)
+      .set({ role: "member", status: "deactivated", deactivatedAt: now() })
+      .where(and(eq(people.workspaceId, workspaceId), eq(people.hostAccountId, "9001")));
+    expect(await grant("zed")).toBe("already");
+    expect(await revoke("zed")).toBe("revoked");
+    expect(await grant("zed")).toBe("granted");
+    const [granted] = await handle
+      .select({ role: people.role })
+      .from(people)
+      .where(and(eq(people.workspaceId, workspaceId), eq(people.hostAccountId, "9002")));
+    expect(granted?.role).toBe("admin");
+  });
+
+  it("tells the board of the role a listing an administrator made is given and loses", async () => {
+    await harness({ listed: [] });
+    const handle = drizzleOf(testDatabase.database);
+    const [alice] = await handle
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.workspaceId, workspaceId), eq(people.login, "Alice")));
+    await createListing(testDatabase.database, {
+      workspaceId,
+      actor: { id: alice?.id ?? "" },
+      host: "gh",
+      login: "gina",
+      now: now(),
+    });
+    expect(await grant("gina")).toBe("listed");
+    expect(await revoke("gina")).toBe("unlisted");
+    const told = await handle
+      .select({ data: events.data })
+      .from(events)
+      .where(and(eq(events.workspaceId, workspaceId), eq(events.kind, "person.role_changed")))
+      .orderBy(asc(events.id));
+    const gina = told.map((one) => one.data).filter((data) => data.login === "gina");
+    expect(gina).toEqual([
+      { login: "gina", role: "admin" },
+      { login: "gina", role: "member" },
+    ]);
+    // The listing an administrator made stays, as it was.
+    const [kept] = await handle
+      .select({ role: listings.role })
+      .from(listings)
+      .where(and(eq(listings.workspaceId, workspaceId), eq(listings.login, "gina")));
+    expect(kept).toEqual({ role: null });
   });
 });
