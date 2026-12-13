@@ -11,7 +11,7 @@ import type { Readable } from "node:stream";
 import { isPluginRefusal, PLUGIN_LOG_LINES_PER_MINUTE } from "@skillcdn/console/plugin";
 import type { Logger } from "../logger.js";
 import { ContextGate, contextCallsAtOnceFor, GateRefusal } from "./context-gate.js";
-import { encodeFrame, FrameReader, fromHostOf } from "./frames.js";
+import { encodeFrame, FrameReader, fromHostOf, sizeOfValue } from "./frames.js";
 import type {
   CallResult,
   FromHost,
@@ -21,7 +21,7 @@ import type {
   ToHost,
   WireError,
 } from "./protocol.js";
-import { UNAVAILABLE } from "./protocol.js";
+import { MESSAGE_BYTES_AT_MOST, UNAVAILABLE } from "./protocol.js";
 
 /** A call on `ctx`, as the handler decides it: which plugin, in which call, asks what. */
 export interface ContextCall {
@@ -69,6 +69,10 @@ const RESTART_MS_AT_MOST = 30_000;
 const STOP_MS = 5_000;
 /** How much of what a host writes to its own output is logged, in characters, per chunk. */
 const OUTPUT_CHARS_AT_MOST = 2_000;
+/** How much of a line a plugin logs is kept, in characters: its message alike. */
+const LOG_MESSAGE_CHARS_AT_MOST = 2_000;
+/** What the fields of a line a plugin logs may come to; past it the line is logged without them. */
+const LOG_FIELDS_SIZE_AT_MOST = 16 * 1024;
 
 interface Pending<T> {
   readonly resolve: (value: T) => void;
@@ -339,7 +343,20 @@ class HostProcess {
         if (entry.pending.timer !== undefined) {
           clearTimeout(entry.pending.timer);
         }
-        entry.pending.resolve(message.result);
+        // Measured here again: the host measures its answers, and a plugin's thread can write a
+        // frame past its host.
+        const size = message.result.ok ? (sizeOfValue(message.result.value) ?? 0) : 0;
+        entry.pending.resolve(
+          size > MESSAGE_BYTES_AT_MOST
+            ? {
+                ok: false,
+                error: {
+                  code: "plugin.too_many",
+                  message: `the answer is over ${MESSAGE_BYTES_AT_MOST} bytes`,
+                },
+              }
+            : message.result,
+        );
         return;
       }
       case "ctx": {
@@ -358,14 +375,24 @@ class HostProcess {
         return;
       }
       case "log": {
-        const fields = { ...(message.fields ?? {}), plugin: key };
+        // A line within bounds whatever the thread wrote past its host: the message cut, and
+        // fields that come to more than a line holds left out.
+        const own = message.fields ?? {};
+        const fields =
+          (sizeOfValue(own) ?? Number.POSITIVE_INFINITY) > LOG_FIELDS_SIZE_AT_MOST
+            ? { fieldsLeftOut: true, plugin: key }
+            : { ...own, plugin: key };
+        const text =
+          message.message.length > LOG_MESSAGE_CHARS_AT_MOST
+            ? `${message.message.slice(0, LOG_MESSAGE_CHARS_AT_MOST)}…`
+            : message.message;
         this.side.log(key, (log) => {
           if (message.level === "error") {
-            log.error(fields, message.message);
+            log.error(fields, text);
           } else if (message.level === "warn") {
-            log.warn(fields, message.message);
+            log.warn(fields, text);
           } else {
-            log.info(fields, message.message);
+            log.info(fields, text);
           }
         });
         return;
@@ -535,7 +562,9 @@ export class PluginHost {
     const { member, method } = message;
     // The call waits its turn within its own call's time (ADR-0239).
     const deadline = running.startedAt + running.call.timeoutMs;
-    this.gate.enter(plugin, member, deadline).then(
+    // What the call carries counts against what its plugin may keep waiting (ADR-0239).
+    const bytes = sizeOfValue(message.args) ?? 0;
+    this.gate.enter(plugin, member, deadline, bytes).then(
       (release) => {
         if (!stillRunning()) {
           // The call it was made in ended while it waited: nobody is there for the answer.

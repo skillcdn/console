@@ -4,7 +4,12 @@
 // before. Not Node's channel: its parser runs in the parent on bytes a plugin's thread can write
 // into its host's descriptors, and throws out of the parent's event loop on a frame it cannot
 // read and holds whatever length a frame claims. Here a frame is read under a bound and in a
-// `try`, and what is not one ends the host that sent it, and only it.
+// `try`, and what is not one ends the host that sent it, and only it. A frame's bytes bound what
+// is read, not what a value comes to: a sparse array of a length in the thousands of millions, or
+// objects that share one reference forty levels deep, are a few bytes of V8's and take the
+// parent's memory or its event loop once spread, copied or written as JSON. So every value is
+// walked under a bound before anything uses it, counting each place a value stands, a shared
+// reference and a cycle each time they are met, and one over it is no message.
 import { deserialize, serialize } from "node:v8";
 import type { FromHost } from "./protocol.js";
 import { MESSAGE_BYTES_AT_MOST } from "./protocol.js";
@@ -18,6 +23,132 @@ const HEAD_BYTES = 4;
  * message of the console's.
  */
 export const FRAME_BYTES_AT_MOST = 2 * MESSAGE_BYTES_AT_MOST + 1024 * 1024;
+
+/** The places a value may stand in one message, each element, entry and key counted where it is met. */
+export const VALUE_PLACES_AT_MOST = 1_000_000;
+/** How deep a value may nest. */
+export const VALUE_DEPTH_AT_MOST = 256;
+/**
+ * What a value may come to, in characters of its strings and keys and bytes of its binary
+ * parts, counted at every place they stand: twice what a frame holds, so that a value read
+ * from one frame is bounded however it shares its parts.
+ */
+export const VALUE_SIZE_AT_MOST = 2 * FRAME_BYTES_AT_MOST;
+
+/**
+ * What a value comes to, in characters and bytes counted at every place they stand, or nothing
+ * when it is over a bound or holds what no message of a host's holds: a function, a symbol, an
+ * object of a class V8 does not serialize, an array or a map longer than the places left. The
+ * kinds V8 reads back are the ones taken: plain objects and arrays, maps and sets, dates,
+ * regular expressions, errors, binary buffers and views, and primitives, boxed or not.
+ */
+export function sizeOfValue(value: unknown): number | undefined {
+  let places = 0;
+  let size = 0;
+  const walk = (current: unknown, depth: number): boolean => {
+    places += 1;
+    if (places > VALUE_PLACES_AT_MOST || depth > VALUE_DEPTH_AT_MOST || size > VALUE_SIZE_AT_MOST) {
+      return false;
+    }
+    switch (typeof current) {
+      case "string":
+        size += current.length;
+        return true;
+      case "number":
+      case "boolean":
+      case "undefined":
+      case "bigint":
+        size += 8;
+        return true;
+      case "object":
+        break;
+      default:
+        return false;
+    }
+    if (current === null) {
+      size += 4;
+      return true;
+    }
+    const left = VALUE_PLACES_AT_MOST - places;
+    if (Array.isArray(current)) {
+      // The length first: a sparse array claims what it does not hold.
+      if (current.length > left) {
+        return false;
+      }
+      for (let index = 0; index < current.length; index += 1) {
+        if (!walk(current[index], depth + 1)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (ArrayBuffer.isView(current) || current instanceof ArrayBuffer) {
+      size += current.byteLength;
+      return true;
+    }
+    if (current instanceof Date) {
+      size += 8;
+      return true;
+    }
+    if (current instanceof RegExp) {
+      size += current.source.length;
+      return true;
+    }
+    if (current instanceof String) {
+      size += current.length;
+      return true;
+    }
+    if (current instanceof Number || current instanceof Boolean || current instanceof BigInt) {
+      size += 8;
+      return true;
+    }
+    if (current instanceof Map) {
+      if (current.size * 2 > left) {
+        return false;
+      }
+      for (const [key, entry] of current) {
+        if (!walk(key, depth + 1) || !walk(entry, depth + 1)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (current instanceof Set) {
+      if (current.size > left) {
+        return false;
+      }
+      for (const entry of current) {
+        if (!walk(entry, depth + 1)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (current instanceof Error) {
+      size += String(current.message).length + String(current.stack ?? "").length;
+      return current.cause === undefined || walk(current.cause, depth + 1);
+    }
+    const prototype: unknown = Object.getPrototypeOf(current);
+    if (prototype !== Object.prototype && prototype !== null) {
+      return false;
+    }
+    const keys = Object.keys(current);
+    if (keys.length > left) {
+      return false;
+    }
+    for (const key of keys) {
+      size += key.length;
+      if (!walk((current as Record<string, unknown>)[key], depth + 1)) {
+        return false;
+      }
+    }
+    return true;
+  };
+  return walk(value, 0) && size <= VALUE_SIZE_AT_MOST ? size : undefined;
+}
+
+/** The arguments a call on `ctx` may carry: no method of it takes more. */
+export const CONTEXT_ARGS_AT_MOST = 32;
 
 /** A frame that cannot be one: too long, or bytes V8 does not read as a value. */
 export class FrameError extends Error {
@@ -107,7 +238,7 @@ const isCallResult = (value: unknown): boolean =>
  * only on what has the shape of one, and a host that sends anything else is ended.
  */
 export function fromHostOf(value: unknown): FromHost | undefined {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || sizeOfValue(value) === undefined) {
     return undefined;
   }
   switch (value.t) {
@@ -124,7 +255,8 @@ export function fromHostOf(value: unknown): FromHost | undefined {
         isString(value.callId) &&
         isString(value.member) &&
         isString(value.method) &&
-        Array.isArray(value.args)
+        Array.isArray(value.args) &&
+        value.args.length <= CONTEXT_ARGS_AT_MOST
         ? (value as unknown as FromHost)
         : undefined;
     case "log":

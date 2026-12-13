@@ -69,6 +69,21 @@ describe("the turns of the calls on ctx (ADR-0239)", () => {
     expect(await refusalOf(waiting[0] as Promise<Release>)).toBe("granted");
   });
 
+  it("refuses a plugin's call past what the waiting calls may carry together, and takes it back as they go", async () => {
+    const gate = new ContextGate({ atOnce: 100, bytesWaitingAtMost: 100 });
+    const held = Array.from({ length: 4 }, () => gate.enter("leave", "records", FAR, 1_000));
+    // Running calls carry what they like; the waiting ones are held to the bound together.
+    const first = gate.enter("leave", "records", FAR, 60);
+    expect(await refusalOf(gate.enter("leave", "records", FAR, 60))).toBe("plugin.too_many");
+    expect(await refusalOf(gate.enter("ledger", "records", FAR, 60))).toBe("granted");
+    (await held[0])?.();
+    expect(await refusalOf(first)).toBe("granted");
+    // Its turn given, what it carried waits no more.
+    const second = gate.enter("leave", "records", FAR, 90);
+    (await held[1])?.();
+    expect(await refusalOf(second)).toBe("granted");
+  });
+
   it("refuses a call whose own call's time ran out while it waited, and gives its turn to none", async () => {
     vi.useFakeTimers({ now: 0 });
     const gate = new ContextGate({ atOnce: 100, now: () => Date.now() });

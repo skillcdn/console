@@ -19,9 +19,26 @@ import {
   writePluginsDir,
 } from "../testing/plugins.js";
 import { discoverPlugins } from "./discovery.js";
+import { encodeFrame } from "./frames.js";
 import { type ContextCall, PluginHost } from "./host.js";
 import { allowedReadRoots } from "./paths.js";
 import type { CallKind, PluginCall } from "./protocol.js";
+
+/** Objects that share one reference `levels` deep: a few hundred bytes, 2^levels leaves spread. */
+function shared(levels: number): unknown {
+  let value: unknown = { leaf: "x" };
+  for (let level = 0; level < levels; level += 1) {
+    value = { a: value, b: value };
+  }
+  return value;
+}
+
+/** An array that claims a length it does not hold. */
+function sparse(length: number): unknown[] {
+  const value: unknown[] = [];
+  value.length = length;
+  return value;
+}
 
 // The host against a plugin that tries everything the ceiling refuses (docs/specs/plugins.md,
 // "Security model"): each attempt is stopped, and the console answers on. Needs the compiled
@@ -365,6 +382,18 @@ describe("the plugin host", () => {
       Buffer.from([0, 0, 0, 5, 1, 2, 3, 4, 5]).toString("base64"),
       // A length no message has, which would be held whole before it was read.
       Buffer.from([0x7f, 0xff, 0xff, 0xff, 1, 2, 3]).toString("base64"),
+      // A call on ctx whose arguments claim four thousand million places: a few bytes, which
+      // would take the parent's memory when spread.
+      encodeFrame({
+        t: "ctx",
+        id: "x1",
+        callId: "c1",
+        member: "records",
+        method: "get",
+        args: sparse(2 ** 32 - 1),
+      }).toString("base64"),
+      // A line whose fields share one reference forty levels deep: JSON would spread them.
+      encodeFrame({ t: "log", level: "warn", message: "m", fields: shared(40) }).toString("base64"),
     ]) {
       const ended = logs.filter((line) =>
         String(line.msg).includes("wrote what is no message"),
@@ -386,11 +415,11 @@ describe("the plugin host", () => {
       // The other plugins answer on, and the evil one comes back in its own host.
       expect(await host.call("victim", callOf("command", "ok"))).toMatchObject({ ok: true });
       await expect
-        .poll(async () => (await evil("ok")).ok, { timeout: 20_000, interval: 500 })
+        .poll(async () => (await evil("ok")).ok, { timeout: 45_000, interval: 500 })
         .toBe(true);
     }
-    expect(reloaded.filter((plugin) => plugin === "evil").length).toBeGreaterThanOrEqual(2);
-  }, 90_000);
+    expect(reloaded.filter((plugin) => plugin === "evil").length).toBeGreaterThanOrEqual(4);
+  }, 240_000);
 
   it("runs four calls on ctx of a plugin at once and six of every plugin, and refuses past a thousand waiting (ADR-0239)", async () => {
     let release: () => void = () => undefined;

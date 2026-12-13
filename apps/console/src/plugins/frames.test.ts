@@ -1,5 +1,34 @@
+import { deserialize, serialize } from "node:v8";
 import { describe, expect, it } from "vitest";
-import { encodeFrame, FRAME_BYTES_AT_MOST, FrameError, FrameReader, fromHostOf } from "./frames.js";
+import {
+  CONTEXT_ARGS_AT_MOST,
+  encodeFrame,
+  FRAME_BYTES_AT_MOST,
+  FrameError,
+  FrameReader,
+  fromHostOf,
+  sizeOfValue,
+  VALUE_PLACES_AT_MOST,
+} from "./frames.js";
+
+/** A value as the parent reads it back from a host's frame. */
+const across = (value: unknown): unknown => deserialize(serialize(value));
+
+/** Objects that share one reference `levels` deep: a few hundred bytes, 2^levels leaves spread. */
+function shared(levels: number): unknown {
+  let value: unknown = { leaf: "x" };
+  for (let level = 0; level < levels; level += 1) {
+    value = { a: value, b: value };
+  }
+  return value;
+}
+
+/** An array that claims a length it does not hold. */
+function sparse(length: number): unknown[] {
+  const value: unknown[] = [];
+  value.length = length;
+  return value;
+}
 
 describe("frames between the console and a plugin's host", () => {
   it("reads values back across any split of the bytes, with what V8 carries that JSON does not", () => {
@@ -62,5 +91,66 @@ describe("frames between the console and a plugin's host", () => {
     ]) {
       expect(fromHostOf(value), JSON.stringify(value)).toBeUndefined();
     }
+  });
+
+  it("measures a value at every place it stands, and refuses one that spreads past the bound", () => {
+    // What a message holds, binary parts and the kinds V8 carries among it, is measured.
+    expect(
+      sizeOfValue(
+        across({ text: "abc", bytes: new Uint8Array(10), when: new Date(0), list: [1, "de"] }),
+      ),
+    ).toBeGreaterThan(0);
+    expect(sizeOfValue(across(new Map([["k", new Set([1, 2])]])))).toBeGreaterThan(0);
+    // A few hundred bytes of V8's that spread to 2^40 places, a cycle, a sparse array, depth.
+    const dag = across(shared(40));
+    expect(serialize(dag).length).toBeLessThan(2_000);
+    const started = Date.now();
+    expect(sizeOfValue(dag)).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(2_000);
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    expect(sizeOfValue(across(cycle))).toBeUndefined();
+    expect(sizeOfValue(across(sparse(2 ** 32 - 1)))).toBeUndefined();
+    expect(sizeOfValue(across(sparse(VALUE_PLACES_AT_MOST + 1)))).toBeUndefined();
+    let deep: unknown = 1;
+    for (let level = 0; level < 300; level += 1) {
+      deep = [deep];
+    }
+    expect(sizeOfValue(across(deep))).toBeUndefined();
+    // What no host sends: a function or an object of a class.
+    expect(sizeOfValue(() => 1)).toBeUndefined();
+    expect(sizeOfValue(new (class Thing {})())).toBeUndefined();
+  });
+
+  it("takes no message whose value spreads past the bound, nor a call on ctx with more arguments than any method takes", () => {
+    expect(
+      fromHostOf(
+        across({
+          t: "ctx",
+          id: "x1",
+          callId: "c1",
+          member: "records",
+          method: "get",
+          args: sparse(2 ** 32 - 1),
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      fromHostOf(across({ t: "log", level: "warn", message: "m", fields: shared(40) })),
+    ).toBeUndefined();
+    expect(
+      fromHostOf(across({ t: "result", id: "c1", result: { ok: true, value: shared(40) } })),
+    ).toBeUndefined();
+    const args = (count: number) =>
+      across({
+        t: "ctx",
+        id: "x1",
+        callId: "c1",
+        member: "records",
+        method: "get",
+        args: Array.from({ length: count }, () => 1),
+      });
+    expect(fromHostOf(args(CONTEXT_ARGS_AT_MOST))).toBeDefined();
+    expect(fromHostOf(args(CONTEXT_ARGS_AT_MOST + 1))).toBeUndefined();
   });
 });

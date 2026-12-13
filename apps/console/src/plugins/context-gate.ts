@@ -11,6 +11,12 @@ export const CONTEXT_CALLS_AT_ONCE = 4;
 /** How many calls on `ctx` one plugin may keep waiting for a turn; the next is refused. */
 export const CONTEXT_CALLS_WAITING_AT_MOST = 1_000;
 /**
+ * What the arguments of one plugin's waiting calls may come to together, as the frames' walk
+ * measures them; the next is refused. A call carries a few megabytes at most, and a thousand of
+ * them waiting would hold gigabytes of the process.
+ */
+export const CONTEXT_BYTES_WAITING_AT_MOST = 64 * 1024 * 1024;
+/**
  * The members whose calls wait mostly on something other than the console's database, and do
  * not count against the calls the plugins of a process run at once: `fetch`, a request elsewhere,
  * and `plugins`, a call into another plugin, whose own calls on `ctx` take their turns.
@@ -37,6 +43,7 @@ export class GateRefusal extends Error {
 export type Release = () => void;
 
 interface Waiter {
+  readonly bytes: number;
   readonly grant: () => void;
   readonly refuse: (refusal: GateRefusal) => void;
   readonly timer: NodeJS.Timeout;
@@ -46,27 +53,36 @@ interface Waiter {
 class Turns {
   private running = 0;
   private readonly waiting: Waiter[] = [];
+  /** What the waiting calls carry together. */
+  private waitingBytes = 0;
   private readonly atOnce: number;
   private readonly waitingAtMost: number;
+  private readonly bytesAtMost: number;
   private readonly full: WireError;
 
-  constructor(atOnce: number, waitingAtMost: number, full: WireError) {
+  constructor(atOnce: number, waitingAtMost: number, full: WireError, bytesAtMost: number) {
     this.atOnce = atOnce;
     this.waitingAtMost = waitingAtMost;
+    this.bytesAtMost = bytesAtMost;
     this.full = full;
   }
 
-  /** A turn now or in order, by `deadline` (ms since the epoch); refused when the wait is full. */
-  take(deadline: number, now: number): Promise<Release> {
+  /**
+   * A turn now or in order, by `deadline` (ms since the epoch), for a call that carries `bytes`;
+   * refused when the wait is full, by its count or by what it carries.
+   */
+  take(deadline: number, now: number, bytes = 0): Promise<Release> {
     if (this.running < this.atOnce && this.waiting.length === 0) {
       this.running += 1;
       return Promise.resolve(this.releaser());
     }
-    if (this.waiting.length >= this.waitingAtMost) {
+    if (this.waiting.length >= this.waitingAtMost || this.waitingBytes + bytes > this.bytesAtMost) {
       return Promise.reject(new GateRefusal(this.full));
     }
+    this.waitingBytes += bytes;
     return new Promise<Release>((resolve, reject) => {
       const waiter: Waiter = {
+        bytes,
         grant: () => {
           clearTimeout(waiter.timer);
           this.running += 1;
@@ -81,6 +97,7 @@ class Turns {
             const at = this.waiting.indexOf(waiter);
             if (at >= 0) {
               this.waiting.splice(at, 1);
+              this.waitingBytes -= waiter.bytes;
               reject(new GateRefusal(TIMEOUT));
             }
           },
@@ -99,13 +116,18 @@ class Turns {
       }
       released = true;
       this.running -= 1;
-      this.waiting.shift()?.grant();
+      const next = this.waiting.shift();
+      if (next !== undefined) {
+        this.waitingBytes -= next.bytes;
+        next.grant();
+      }
     };
   }
 
   /** Refuses everything waiting. */
   clear(refusal: GateRefusal): void {
     for (const waiter of this.waiting.splice(0)) {
+      this.waitingBytes -= waiter.bytes;
       waiter.refuse(refusal);
     }
   }
@@ -121,6 +143,7 @@ export interface ContextGateOptions {
   /** Tests narrow these; the console uses the constants. */
   readonly perPlugin?: number | undefined;
   readonly waitingAtMost?: number | undefined;
+  readonly bytesWaitingAtMost?: number | undefined;
   readonly now?: (() => number) | undefined;
 }
 
@@ -130,31 +153,43 @@ export class ContextGate {
   private readonly plugins = new Map<string, Turns>();
   private readonly perPlugin: number;
   private readonly waitingAtMost: number;
+  private readonly bytesWaitingAtMost: number;
   private readonly now: () => number;
 
   constructor(options: ContextGateOptions) {
     this.perPlugin = options.perPlugin ?? CONTEXT_CALLS_AT_ONCE;
     this.waitingAtMost = options.waitingAtMost ?? CONTEXT_CALLS_WAITING_AT_MOST;
+    this.bytesWaitingAtMost = options.bytesWaitingAtMost ?? CONTEXT_BYTES_WAITING_AT_MOST;
     this.now = options.now ?? Date.now;
     // Every call waiting here holds a turn of its plugin already: the plugins bound this wait.
-    this.all = new Turns(Math.max(1, options.atOnce), Number.POSITIVE_INFINITY, UNAVAILABLE);
+    this.all = new Turns(
+      Math.max(1, options.atOnce),
+      Number.POSITIVE_INFINITY,
+      UNAVAILABLE,
+      Number.POSITIVE_INFINITY,
+    );
   }
 
   /**
-   * The turns a call of `plugin` on `member` needs, by its call's `deadline`; refused with
-   * `plugin.too_many` when the plugin keeps as many waiting as it may, with `plugin.timeout`
-   * when the deadline comes first.
+   * The turns a call of `plugin` on `member` needs, by its call's `deadline`, its arguments
+   * coming to `bytes`; refused with `plugin.too_many` when the plugin keeps as many waiting as
+   * it may, or as much, with `plugin.timeout` when the deadline comes first.
    */
-  async enter(plugin: string, member: string, deadline: number): Promise<Release> {
+  async enter(plugin: string, member: string, deadline: number, bytes = 0): Promise<Release> {
     let own = this.plugins.get(plugin);
     if (own === undefined) {
-      own = new Turns(this.perPlugin, this.waitingAtMost, {
-        code: "plugin.too_many",
-        message: `the plugin has ${this.waitingAtMost} calls on ctx waiting already; the next waits until fewer do`,
-      });
+      own = new Turns(
+        this.perPlugin,
+        this.waitingAtMost,
+        {
+          code: "plugin.too_many",
+          message: `the plugin has as many calls on ctx waiting as it may (${this.waitingAtMost}, or ${this.bytesWaitingAtMost} bytes of arguments); the next waits until fewer do`,
+        },
+        this.bytesWaitingAtMost,
+      );
       this.plugins.set(plugin, own);
     }
-    const releaseOwn = await own.take(deadline, this.now());
+    const releaseOwn = await own.take(deadline, this.now(), bytes);
     if (ELSEWHERE.has(member)) {
       return releaseOwn;
     }
