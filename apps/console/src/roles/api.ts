@@ -41,6 +41,7 @@ import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
+import { contextCallsAtOnceFor } from "../plugins/context-gate.js";
 import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
 import { PluginHost } from "../plugins/host.js";
@@ -731,6 +732,8 @@ export async function buildPlugins(
     ),
     env: config.plugins.hostEnv,
     logger,
+    // The plugins' calls on ctx hold half the role's pool at most (ADR-0239).
+    contextCallsAtOnce: contextCallsAtOnceFor(config.database.poolMax),
     onContext: (call) =>
       holder.current === undefined
         ? Promise.reject(new Error("the plugins are not started"))

@@ -33,6 +33,14 @@ const logs: Record<string, unknown>[] = [];
 const contextCalls: ContextCall[] = [];
 const described = new Map<string, PluginDescription>();
 const reloaded: string[] = [];
+/** The calls on ctx held in the handler: how many now and at most, of every plugin and of each. */
+const holding = {
+  now: 0,
+  most: 0,
+  of: new Map<string, number>(),
+  mostOf: new Map<string, number>(),
+};
+let held: Promise<void> = Promise.resolve();
 const threadsEnded: string[] = [];
 
 const INFO: PluginInfo = {
@@ -101,8 +109,20 @@ beforeAll(async () => {
     ),
     onReloaded: (plugin) => reloaded.push(plugin),
     onThreadEnded: (plugin) => threadsEnded.push(plugin),
+    contextCallsAtOnce: 6,
     onContext: async (call) => {
       contextCalls.push(call);
+      if (call.member === "secrets" && call.method === "sign" && call.args[1] === "hold") {
+        const mine = (holding.of.get(call.plugin) ?? 0) + 1;
+        holding.of.set(call.plugin, mine);
+        holding.mostOf.set(call.plugin, Math.max(holding.mostOf.get(call.plugin) ?? 0, mine));
+        holding.now += 1;
+        holding.most = Math.max(holding.most, holding.now);
+        await held;
+        holding.now -= 1;
+        holding.of.set(call.plugin, (holding.of.get(call.plugin) ?? 1) - 1);
+        return "held";
+      }
       if (call.member === "secrets" && call.method === "sign") {
         return "deadbeef";
       }
@@ -371,6 +391,32 @@ describe("the plugin host", () => {
     }
     expect(reloaded.filter((plugin) => plugin === "evil").length).toBeGreaterThanOrEqual(2);
   }, 90_000);
+
+  it("runs four calls on ctx of a plugin at once and six of every plugin, and refuses past a thousand waiting (ADR-0239)", async () => {
+    let release: () => void = () => undefined;
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+    const flood = (plugin: string, count: number) =>
+      host.call(plugin, callOf("command", "flood", { count }, 20_000));
+    const evilFlood = flood("evil", 1_010);
+    const victimFlood = flood("victim", 10);
+    await expect.poll(() => holding.now, { timeout: 10_000 }).toBe(6);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Whichever plugin's calls came first, each holds four at most, and the two six together.
+    expect(holding.now).toBe(6);
+    expect(holding.of.get("evil")).toBeLessThanOrEqual(4);
+    expect(holding.of.get("victim")).toBeLessThanOrEqual(4);
+    release();
+    expect(await evilFlood).toEqual({
+      ok: true,
+      value: { text: "flooded", data: { ok: 1_004, "plugin.too_many": 6 } },
+    });
+    expect(await victimFlood).toEqual({ ok: true, value: { text: "flooded", data: { ok: 10 } } });
+    expect(holding.most).toBe(6);
+    expect(holding.mostOf.get("evil")).toBeLessThanOrEqual(4);
+    expect(holding.mostOf.get("victim")).toBeLessThanOrEqual(4);
+  }, 40_000);
 
   it("answers unavailable for a plugin it does not hold, and for an unknown command", async () => {
     expect(await host.call("nobody", callOf("command", "ok"))).toMatchObject({

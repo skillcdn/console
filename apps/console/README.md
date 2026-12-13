@@ -107,6 +107,8 @@ src/
                  environment, loaded, called, every message the plugin's whose host sent it, every call
                  on ctx decided here, restarted alone when it dies), frames.ts (what the parent and a
                  host speak in: frames read under a bound, a host that writes anything else ended),
+                 context-gate.ts (the turns of the calls on ctx: four a plugin, half the pool a
+                 process, ADR-0239),
                  plugin-host.ts (the child process: the plugin's worker thread, timeouts, memory bounds,
                  messages carried), plugin-worker.ts (the thread: hardened, the module loaded and
                  described, ctx as messages), protocol.ts (the messages and their bound), registry.ts (the plugins as the console holds them:

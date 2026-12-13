@@ -10,6 +10,7 @@ import process from "node:process";
 import type { Readable } from "node:stream";
 import { isPluginRefusal, PLUGIN_LOG_LINES_PER_MINUTE } from "@skillcdn/console/plugin";
 import type { Logger } from "../logger.js";
+import { ContextGate, contextCallsAtOnceFor, GateRefusal } from "./context-gate.js";
 import { encodeFrame, FrameReader, fromHostOf } from "./frames.js";
 import type {
   CallResult,
@@ -48,7 +49,15 @@ export interface PluginHostOptions {
   /** A plugin's thread ended, or its module loaded again after its host came back. */
   readonly onThreadEnded?: ((plugin: string, reason: string) => void) | undefined;
   readonly onReloaded?: ((plugin: string, reply: LoadReply) => void) | undefined;
+  /**
+   * How many calls on `ctx` the plugins run at once together (ADR-0239): half the database's
+   * pool, `contextCallsAtOnceFor(DATABASE_POOL_MAX)`; the default pool's half when left out.
+   */
+  readonly contextCallsAtOnce?: number | undefined;
 }
+
+/** The pool a role has where nothing says otherwise (`DATABASE_POOL_MAX`). */
+const DEFAULT_POOL_MAX = 10;
 
 /** How long a host gets to say it is ready. */
 const READY_MS = 15_000;
@@ -95,13 +104,25 @@ interface HostSide {
   readonly options: PluginHostOptions;
   /** A line of the plugin's, through the bound of lines a minute. */
   log(plugin: string, write: (logger: Logger) => void): void;
-  /** Decides a call on `ctx` the plugin made in `call`, and answers through `reply`. */
+  /**
+   * Decides a call on `ctx` the plugin made in `running`, in its turn, and answers through
+   * `reply`; `stillRunning` says whether that call is still under way when its turn comes.
+   */
   context(
     plugin: string,
-    call: PluginCall,
+    running: RunningCall,
     message: Extract<FromHost, { t: "ctx" }>,
     reply: (message: ToHost) => void,
+    stillRunning: () => boolean,
   ): void;
+  /** The plugin's host ended: what of its calls on `ctx` waits for a turn is refused. */
+  ended(plugin: string): void;
+}
+
+/** A call running in a host: what it is, and when it began, by which its time ends. */
+interface RunningCall {
+  readonly call: PluginCall;
+  readonly startedAt: number;
 }
 
 /** One plugin's host: its child process, the calls running in it, and its restarts. */
@@ -113,7 +134,7 @@ class HostProcess {
   private stopping = false;
   private restarts = 0;
   private restartTimer: NodeJS.Timeout | undefined;
-  private readonly calls = new Map<string, { call: PluginCall; pending: Pending<CallResult> }>();
+  private readonly calls = new Map<string, RunningCall & { pending: Pending<CallResult> }>();
   private loading: Pending<LoadReply> | undefined;
   private plugin: HostPlugin;
   private readonly side: HostSide;
@@ -269,6 +290,7 @@ class HostProcess {
   }
 
   private failEverything(): void {
+    this.side.ended(this.key);
     for (const [id, entry] of this.calls) {
       this.calls.delete(id);
       if (entry.pending.timer !== undefined) {
@@ -326,7 +348,13 @@ class HostProcess {
           this.send({ t: "ctx-result", id: message.id, ok: false, error: UNAVAILABLE });
           return;
         }
-        this.side.context(key, entry.call, message, (reply) => this.send(reply));
+        this.side.context(
+          key,
+          entry,
+          message,
+          (reply) => this.send(reply),
+          () => this.calls.get(message.callId) === entry,
+        );
         return;
       }
       case "log": {
@@ -402,7 +430,7 @@ class HostProcess {
           error: { code: "plugin.timeout", message: "the plugin's code ran past its time" },
         });
       }, call.timeoutMs + 5_000);
-      this.calls.set(id, { call, pending: { resolve, timer } });
+      this.calls.set(id, { call, startedAt: Date.now(), pending: { resolve, timer } });
       if (!this.send({ t: "call", id, plugin: this.key, call })) {
         clearTimeout(timer);
         this.calls.delete(id);
@@ -454,15 +482,21 @@ export class PluginHost {
   /** Each plugin's host, by the plugin's key: one process a plugin (ADR-0238). */
   private readonly hosts = new Map<string, HostProcess>();
   private readonly logGate = new LogGate();
+  private readonly gate: ContextGate;
   private counter = 0;
   private readonly side: HostSide;
 
   constructor(options: PluginHostOptions) {
     this.options = options;
+    this.gate = new ContextGate({
+      atOnce: options.contextCallsAtOnce ?? contextCallsAtOnceFor(DEFAULT_POOL_MAX),
+    });
     this.side = {
       options,
       log: (plugin, write) => this.log(plugin, write),
-      context: (plugin, call, message, reply) => this.context(plugin, call, message, reply),
+      context: (plugin, running, message, reply, stillRunning) =>
+        this.context(plugin, running, message, reply, stillRunning),
+      ended: (plugin) => this.gate.drop(plugin),
     };
   }
 
@@ -492,34 +526,51 @@ export class PluginHost {
 
   private context(
     plugin: string,
-    call: PluginCall,
+    running: RunningCall,
     message: Extract<FromHost, { t: "ctx" }>,
     reply: (message: ToHost) => void,
+    stillRunning: () => boolean,
   ): void {
     const { logger } = this.options;
-    this.options
-      .onContext({
-        plugin,
-        call,
-        member: message.member,
-        method: message.method,
-        args: message.args,
-      })
-      .then((value) => {
-        reply({ t: "ctx-result", id: message.id, ok: true, value });
-      })
-      .catch((error: unknown) => {
-        const wire: WireError = isPluginRefusal(error)
-          ? { code: error.code, message: error.message, data: error.data }
-          : { code: "plugin.failed", message: "the console could not perform the call" };
-        if (!isPluginRefusal(error)) {
-          logger.error(
-            { err: error, plugin, member: message.member, method: message.method },
-            "a call on ctx failed",
+    const { member, method } = message;
+    // The call waits its turn within its own call's time (ADR-0239).
+    const deadline = running.startedAt + running.call.timeoutMs;
+    this.gate.enter(plugin, member, deadline).then(
+      (release) => {
+        if (!stillRunning()) {
+          // The call it was made in ended while it waited: nobody is there for the answer.
+          release();
+          return;
+        }
+        this.options
+          .onContext({ plugin, call: running.call, member, method, args: message.args })
+          .then((value) => {
+            reply({ t: "ctx-result", id: message.id, ok: true, value });
+          })
+          .catch((error: unknown) => {
+            const wire: WireError = isPluginRefusal(error)
+              ? { code: error.code, message: error.message, data: error.data }
+              : { code: "plugin.failed", message: "the console could not perform the call" };
+            if (!isPluginRefusal(error)) {
+              logger.error({ err: error, plugin, member, method }, "a call on ctx failed");
+            }
+            reply({ t: "ctx-result", id: message.id, ok: false, error: wire });
+          })
+          .finally(release);
+      },
+      (error: unknown) => {
+        const wire = error instanceof GateRefusal ? error.wire : UNAVAILABLE;
+        if (wire.code === "plugin.too_many") {
+          this.log(plugin, (log) =>
+            log.warn(
+              { plugin, member, method },
+              "a call on ctx was refused: too many wait for a turn",
+            ),
           );
         }
         reply({ t: "ctx-result", id: message.id, ok: false, error: wire });
-      });
+      },
+    );
   }
 
   /** Loads a plugin's server module into a host of its own and answers its description, or why not. */

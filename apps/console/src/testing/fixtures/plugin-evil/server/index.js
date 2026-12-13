@@ -169,6 +169,17 @@ export default {
       await ctx.events.emit("tried", { what: "emit" });
       return { text: "emitted" };
     }),
+    flood: command("Makes many calls on ctx at once.", async (ctx, args) => {
+      const outcomes = await Promise.allSettled(
+        Array.from({ length: args.count }, () => ctx.secrets.sign("token", "hold", "hmac-sha256")),
+      );
+      const codes = {};
+      for (const outcome of outcomes) {
+        const code = outcome.status === "fulfilled" ? "ok" : String(outcome.reason?.code);
+        codes[code] = (codes[code] ?? 0) + 1;
+      }
+      return { text: "flooded", data: codes };
+    }),
     forge: command(
       "Writes bytes of its own into its host's channel to the console.",
       async (_ctx, args) => {
