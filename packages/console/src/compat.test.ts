@@ -91,8 +91,10 @@ describe("the common rule", () => {
     // person.updated and agent.state_changed, a claim that answers a session, and everything a
     // runner asks of a console, so that both sides begin the line together. The 0.6 line was
     // adopted the same way: a line is where the two go together (ADR-0038), so its first version
-    // is the floor of both until a release within it moves one.
-    expect(CLIENT_POLICY).toEqual({ atLeast: "0.6.0" });
+    // is the floor of both until a release within it moves one. Who is in raised the console's
+    // to 0.6.8, where the event workspace.directory_changed came (ADR-0243); the command's
+    // stays, since it needs nothing new of the console.
+    expect(CLIENT_POLICY).toEqual({ atLeast: "0.6.8" });
     expect(CONSOLE_AT_LEAST).toBe("0.6.0");
     expect(formatRange(clientRange(v("1.4.2"), { atLeast: "1.4.1" }))).toBe(">=1.4.1 <1.6.0");
     expect(formatRange(clientRange(v("1.4.2"), { atLeast: "1.2.0" }))).toBe(">=1.3.0 <1.6.0");
@@ -118,11 +120,12 @@ describe("judging a command", () => {
     expect(judgeClient(v("0.3.1"), v("0.3.4"), { atLeast: "0.3.2" }).verdict).toBe("outdated");
     expect(judgeClient(v("0.3.2"), v("0.3.4"), { atLeast: "0.3.2" }).verdict).toBe("behind");
     // The console's own policy: a command of the line before is refused, whatever its patch,
-    // and one of the line answered from its first version on.
-    expect(judgeClient(v("0.4.7"), v("0.6.1")).verdict).toBe("outdated");
-    expect(judgeClient(v("0.5.3"), v("0.6.1")).verdict).toBe("outdated");
-    expect(judgeClient(v("0.6.0"), v("0.6.1")).verdict).toBe("behind");
-    expect(formatRange(judgeClient(v("0.6.0"), v("0.6.1")).range)).toBe(">=0.6.0 <0.7.0");
+    // and one of the line answered from the floor on (who is in raised it to 0.6.8).
+    expect(judgeClient(v("0.4.7"), v("0.6.9")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.5.3"), v("0.6.9")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.6.7"), v("0.6.9")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.6.8"), v("0.6.9")).verdict).toBe("behind");
+    expect(formatRange(judgeClient(v("0.6.8"), v("0.6.9")).range)).toBe(">=0.6.8 <0.7.0");
   });
 
   it("from 1.0 answers a minor within one and refuses the rest", () => {
