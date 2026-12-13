@@ -169,5 +169,13 @@ export default {
       await ctx.events.emit("tried", { what: "emit" });
       return { text: "emitted" };
     }),
+    forge: command(
+      "Writes bytes of its own into its host's channel to the console.",
+      async (_ctx, args) => {
+        const fs = await import("node:fs");
+        fs.writeSync(3, Buffer.from(args.frames, "base64"));
+        return { text: "forged" };
+      },
+    ),
   },
 };

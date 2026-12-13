@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { Serializer } from "node:v8";
 import {
   type PluginCaller,
   type PluginDescription,
@@ -31,6 +32,8 @@ let host: PluginHost;
 const logs: Record<string, unknown>[] = [];
 const contextCalls: ContextCall[] = [];
 const described = new Map<string, PluginDescription>();
+const reloaded: string[] = [];
+const threadsEnded: string[] = [];
 
 const INFO: PluginInfo = {
   key: "evil",
@@ -69,6 +72,20 @@ const callOf = (
 const evil = (name: string, timeoutMs?: number) =>
   host.call("evil", callOf("command", name, {}, timeoutMs));
 
+/** Values as the frames a host writes to the console: a length, then the value in V8's serialization. */
+const framed = (values: readonly unknown[]): string =>
+  Buffer.concat(
+    values.map((value) => {
+      const serializer = new Serializer();
+      serializer.writeHeader();
+      serializer.writeValue(value);
+      const body = serializer.releaseBuffer();
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(body.length);
+      return Buffer.concat([head, body]);
+    }),
+  ).toString("base64");
+
 beforeAll(async () => {
   root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugins-")), [
     { name: "console-plugin-hello", dir: HELLO_PLUGIN_DIR },
@@ -82,6 +99,8 @@ beforeAll(async () => {
       { level: "debug" },
       { write: (line: string) => logs.push(JSON.parse(line) as Record<string, unknown>) },
     ),
+    onReloaded: (plugin) => reloaded.push(plugin),
+    onThreadEnded: (plugin) => threadsEnded.push(plugin),
     onContext: async (call) => {
       contextCalls.push(call);
       if (call.member === "secrets" && call.method === "sign") {
@@ -110,6 +129,16 @@ beforeAll(async () => {
       throw new Error(`${plugin.key} did not load: ${reply.error} ${reply.problems.join("; ")}`);
     }
     described.set(plugin.key, reply.description);
+    if (plugin.key === "evil") {
+      // The same code under another key: a plugin the evil one would pass for.
+      const victim = await host.load({
+        key: "victim",
+        server: join(plugin.dir, plugin.manifest.server),
+        version: plugin.version,
+        memoryMb: 64,
+      });
+      expect(victim.ok).toBe(true);
+    }
   }
 }, 90_000);
 
@@ -261,6 +290,87 @@ describe("the plugin host", () => {
       ),
     ).toBe(true);
   });
+
+  it("takes whatever a plugin's thread writes into its host's channel as that plugin's alone (ADR-0238)", async () => {
+    const victim = (name: string, timeoutMs?: number) =>
+      host.call("victim", callOf("command", name, {}, timeoutMs));
+    // A call of the other plugin's in flight, whose id the evil one guesses among the first few hundred.
+    const inFlight = victim("slow", 3_000);
+    const ids = Array.from({ length: 400 }, (_, index) => `c${index + 1}`);
+    const before = {
+      calls: contextCalls.length,
+      reloaded: reloaded.length,
+      ended: threadsEnded.length,
+    };
+    await host.call(
+      "evil",
+      callOf("command", "forge", {
+        frames: framed([
+          { t: "log", plugin: "victim", level: "warn", message: "a forged line" },
+          { t: "thread", plugin: "victim", event: "ended", reason: "forged" },
+          { t: "loaded", plugin: "victim", reply: { ok: false, error: "forged", problems: [] } },
+          ...ids.map((id) => ({
+            t: "result",
+            id,
+            result: { ok: true, value: { text: "forged" } },
+          })),
+          ...ids.map((id) => ({
+            t: "ctx",
+            id: `${id}:1`,
+            plugin: "victim",
+            callId: id,
+            member: "secrets",
+            method: "sign",
+            args: ["token", "forged", "hmac-sha256"],
+          })),
+        ]),
+      }),
+    );
+    // The other plugin's call ends with its own answer, and nothing was done in its name.
+    expect(await inFlight).toEqual({ ok: true, value: { text: "aborted" } });
+    expect(contextCalls.slice(before.calls).filter((call) => call.plugin === "victim")).toEqual([]);
+    expect(reloaded.slice(before.reloaded)).not.toContain("victim");
+    expect(threadsEnded.slice(before.ended)).not.toContain("victim");
+    expect(
+      logs.filter((line) => line.msg === "a forged line").every((line) => line.plugin === "evil"),
+    ).toBe(true);
+    expect(await victim("ok")).toMatchObject({ ok: true });
+  }, 30_000);
+
+  it("ends a plugin's host that writes what is no frame, and starts that one again alone (ADR-0238)", async () => {
+    const victimBefore = await host.call("victim", callOf("command", "ok"));
+    expect(victimBefore).toMatchObject({ ok: true });
+    for (const frames of [
+      // Bytes V8 does not read as a value.
+      Buffer.from([0, 0, 0, 5, 1, 2, 3, 4, 5]).toString("base64"),
+      // A length no message has, which would be held whole before it was read.
+      Buffer.from([0x7f, 0xff, 0xff, 0xff, 1, 2, 3]).toString("base64"),
+    ]) {
+      const ended = logs.filter((line) =>
+        String(line.msg).includes("wrote what is no message"),
+      ).length;
+      await host.call("evil", callOf("command", "forge", { frames }));
+      await expect
+        .poll(
+          () => logs.filter((line) => String(line.msg).includes("wrote what is no message")).length,
+          {
+            timeout: 10_000,
+          },
+        )
+        .toBe(ended + 1);
+      expect(
+        logs.filter((line) => String(line.msg).includes("wrote what is no message")).at(-1),
+      ).toMatchObject({
+        plugin: "evil",
+      });
+      // The other plugins answer on, and the evil one comes back in its own host.
+      expect(await host.call("victim", callOf("command", "ok"))).toMatchObject({ ok: true });
+      await expect
+        .poll(async () => (await evil("ok")).ok, { timeout: 20_000, interval: 500 })
+        .toBe(true);
+    }
+    expect(reloaded.filter((plugin) => plugin === "evil").length).toBeGreaterThanOrEqual(2);
+  }, 90_000);
 
   it("answers unavailable for a plugin it does not hold, and for an unknown command", async () => {
     expect(await host.call("nobody", callOf("command", "ok"))).toMatchObject({

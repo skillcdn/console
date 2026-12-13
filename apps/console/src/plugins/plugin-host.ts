@@ -1,11 +1,14 @@
 // The plugin host (docs/specs/plugins.md, "The host"): the child process the api and worker
-// roles spawn under Node's permission model with an empty environment, which runs each plugin
-// in a worker thread of its own and carries messages between the threads and the parent. It
-// holds no database, no configuration and no secret; it decides nothing: a call on `ctx` goes to
-// the parent, which decides and answers. Compiled to dist/plugins/plugin-host.js; started by
-// `host.ts` alone, over an IPC channel.
+// roles spawn for each plugin under Node's permission model with an empty environment (ADR-0238),
+// which runs the plugin in a worker thread and carries messages between the thread and the
+// parent. It holds no database, no configuration and no secret; it decides nothing: a call on
+// `ctx` goes to the parent, which decides and answers. Compiled to dist/plugins/plugin-host.js;
+// started by `host.ts` alone, which writes frames to its standard input and reads frames from
+// its fourth descriptor (frames.ts).
+import { Socket } from "node:net";
 import process from "node:process";
 import { Worker } from "node:worker_threads";
+import { encodeFrame, FrameReader } from "./frames.js";
 import type {
   CallResult,
   FromHost,
@@ -22,8 +25,11 @@ const LOAD_MS = 10_000;
 /** After a call's time is up and its signal fired, how long the thread gets before it is ended. */
 const ABORT_GRACE_MS = 500;
 
+/** The parent's end of what the host says: the descriptor the parent opened for it. */
+const out = new Socket({ fd: 3, readable: false, writable: true });
+
 const send = (message: FromHost) => {
-  process.send?.(message);
+  out.write(encodeFrame(message));
 };
 
 interface Running {
@@ -73,7 +79,6 @@ class PluginThread {
         if (report) {
           send({
             t: "loaded",
-            plugin: this.plugin.key,
             reply: {
               ok: false,
               error: `the server module did not load within ${LOAD_MS} ms`,
@@ -88,7 +93,7 @@ class PluginThread {
         switch (message.t) {
           case "loaded":
             if (report) {
-              send({ t: "loaded", plugin: this.plugin.key, reply: message.reply });
+              send({ t: "loaded", reply: message.reply });
             }
             if (!message.reply.ok) {
               this.end("the server module did not load");
@@ -103,7 +108,6 @@ class PluginThread {
             send({
               t: "ctx",
               id: message.id,
-              plugin: this.plugin.key,
               callId: message.callId,
               member: message.member,
               method: message.method,
@@ -113,7 +117,6 @@ class PluginThread {
           case "log":
             send({
               t: "log",
-              plugin: this.plugin.key,
               level: message.level,
               message: message.message,
               fields: message.fields,
@@ -130,11 +133,7 @@ class PluginThread {
             ? "the thread grew past its memory"
             : `the thread crashed: ${error.message}`;
         if (!settled && report) {
-          send({
-            t: "loaded",
-            plugin: this.plugin.key,
-            reply: { ok: false, error: reason, problems: [] },
-          });
+          send({ t: "loaded", reply: { ok: false, error: reason, problems: [] } });
         }
         this.ended(reason);
         settle(false);
@@ -183,7 +182,7 @@ class PluginThread {
     for (const id of failed) {
       finish(id, { ok: false, error: UNAVAILABLE });
     }
-    send({ t: "thread", plugin: this.plugin.key, event: "ended", reason });
+    send({ t: "thread", event: "ended", reason });
   }
 }
 
@@ -237,7 +236,7 @@ async function call(id: string, key: string, call: PluginCall): Promise<void> {
   thread.post({ t: "call", id, call });
 }
 
-process.on("message", (message: ToHost) => {
+function receive(message: ToHost): void {
   switch (message.t) {
     case "load": {
       threads.get(message.plugin.key)?.end("the plugin is loaded again");
@@ -272,14 +271,32 @@ process.on("message", (message: ToHost) => {
     default:
       return;
   }
-});
+}
 
-process.on("disconnect", () => {
-  // The parent is gone: nothing here is worth keeping.
+/** Ends every thread and the host: the parent is gone, or spoke what is no frame. */
+function leave(code: number): never {
   for (const thread of threads.values()) {
     thread.end("the parent is gone");
   }
-  process.exit(0);
+  process.exit(code);
+}
+
+const reader = new FrameReader();
+process.stdin.on("data", (chunk: Buffer) => {
+  let messages: unknown[];
+  try {
+    messages = reader.push(chunk);
+  } catch {
+    // What the parent writes is frames; anything else means the stream is not to be read on.
+    leave(1);
+  }
+  for (const message of messages) {
+    receive(message as ToHost);
+  }
 });
+// The parent closes the pipe to end the host, and the pipe closes when the parent is gone.
+process.stdin.on("end", () => leave(0));
+process.stdin.on("error", () => leave(0));
+out.on("error", () => leave(0));
 
 send({ t: "ready" });

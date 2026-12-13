@@ -102,12 +102,14 @@ src/
                  from the schedule that same pass sends, the day's or the week's and the day's end,
                  and the round of whoever keeps the pack, once a night where a note is new (ADR-0178)
   plugins/       the plugins (ADR-0050, docs/specs/plugins.md): discovery.ts (what PLUGINS_DIR holds, read
-                 as data and ordered by what each requires), host.ts (the parent's side of the plugin host:
-                 spawned under Node's permission model with an empty environment, loaded, called, every
-                 call on ctx decided here, restarted when it dies), plugin-host.ts (the child process: a
-                 worker thread per plugin, timeouts, memory bounds, messages carried), plugin-worker.ts
-                 (the thread: hardened, the module loaded and described, ctx as messages), protocol.ts
-                 (the messages and their bound), registry.ts (the plugins as the console holds them:
+                 as data and ordered by what each requires), host.ts (the parent's side of the plugin hosts,
+                 one a plugin (ADR-0238): spawned under Node's permission model with an empty
+                 environment, loaded, called, every message the plugin's whose host sent it, every call
+                 on ctx decided here, restarted alone when it dies), frames.ts (what the parent and a
+                 host speak in: frames read under a bound, a host that writes anything else ended),
+                 plugin-host.ts (the child process: the plugin's worker thread, timeouts, memory bounds,
+                 messages carried), plugin-worker.ts (the thread: hardened, the module loaded and
+                 described, ctx as messages), protocol.ts (the messages and their bound), registry.ts (the plugins as the console holds them:
                  states, enabling with consent, settings, secrets, grants, the roles a person holds, a
                  command or a query run as a person, by its words parsed against the definition or
                  by name, its arguments resolved, with its event on the caller's run, an endpoint's

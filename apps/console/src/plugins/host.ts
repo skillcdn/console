@@ -1,12 +1,16 @@
-// The parent's side of the plugin host (docs/specs/plugins.md, "The host"): spawns the child
-// process under Node's permission model with the environment the configuration allows it,
-// loads plugins into it, carries calls to it and their answers back, decides every call on `ctx`
-// through the handler it is given, and starts the host again when it dies, failing what was in
-// flight as unavailable. One per api or worker role.
+// The parent's side of the plugin hosts (docs/specs/plugins.md, "The host"): spawns a child
+// process for each plugin under Node's permission model with the environment the configuration
+// allows it, loads the plugin into it, carries calls to it and their answers back, decides every
+// call on `ctx` through the handler it is given, and starts a plugin's host again when it dies,
+// failing what was in flight as unavailable. A message is the plugin's whose host it came from,
+// whatever it says (ADR-0238): a plugin's thread can write into its host's descriptors. One set
+// per api or worker role.
 import { type ChildProcess, spawn } from "node:child_process";
 import process from "node:process";
+import type { Readable } from "node:stream";
 import { isPluginRefusal, PLUGIN_LOG_LINES_PER_MINUTE } from "@skillcdn/console/plugin";
 import type { Logger } from "../logger.js";
+import { encodeFrame, FrameReader, fromHostOf } from "./frames.js";
 import type {
   CallResult,
   FromHost,
@@ -34,24 +38,28 @@ export type ContextHandler = (call: ContextCall) => Promise<unknown>;
 export interface PluginHostOptions {
   /** The compiled host, `dist/plugins/plugin-host.js`. */
   readonly entry: string;
-  /** The directories the host may read: the plugins, and the console's own code. */
+  /** The directories a host may read: the plugins, and the console's own code. */
   readonly allowRead: readonly string[];
-  /** The environment the host gets: nothing but what Node needs on this platform. */
+  /** The environment a host gets: nothing but what Node needs on this platform. */
   readonly env: Readonly<Record<string, string>>;
   readonly execPath?: string | undefined;
   readonly logger: Logger;
   readonly onContext: ContextHandler;
-  /** A plugin's thread ended, or its module loaded again after the host came back. */
+  /** A plugin's thread ended, or its module loaded again after its host came back. */
   readonly onThreadEnded?: ((plugin: string, reason: string) => void) | undefined;
   readonly onReloaded?: ((plugin: string, reply: LoadReply) => void) | undefined;
 }
 
-/** How long the host gets to say it is ready. */
+/** How long a host gets to say it is ready. */
 const READY_MS = 15_000;
 /** How long a load waits for the host's reply, over the host's own bound. */
 const LOAD_REPLY_MS = 15_000;
 const RESTART_MS_AT_LEAST = 1_000;
 const RESTART_MS_AT_MOST = 30_000;
+/** How long a host that is asked to end gets before it is killed. */
+const STOP_MS = 5_000;
+/** How much of what a host writes to its own output is logged, in characters, per chunk. */
+const OUTPUT_CHARS_AT_MOST = 2_000;
 
 interface Pending<T> {
   readonly resolve: (value: T) => void;
@@ -82,29 +90,44 @@ class LogGate {
   }
 }
 
-export class PluginHost {
-  private readonly options: PluginHostOptions;
+/** What a plugin's host needs of the parent: the options, the log, and the handler of `ctx`. */
+interface HostSide {
+  readonly options: PluginHostOptions;
+  /** A line of the plugin's, through the bound of lines a minute. */
+  log(plugin: string, write: (logger: Logger) => void): void;
+  /** Decides a call on `ctx` the plugin made in `call`, and answers through `reply`. */
+  context(
+    plugin: string,
+    call: PluginCall,
+    message: Extract<FromHost, { t: "ctx" }>,
+    reply: (message: ToHost) => void,
+  ): void;
+}
+
+/** One plugin's host: its child process, the calls running in it, and its restarts. */
+class HostProcess {
   private child: ChildProcess | undefined;
   private ready: Promise<void> | undefined;
+  /** Whether the child said it is ready, and has not ended since. */
+  private up = false;
   private stopping = false;
   private restarts = 0;
   private restartTimer: NodeJS.Timeout | undefined;
-  private counter = 0;
-  private readonly calls = new Map<
-    string,
-    { plugin: string; call: PluginCall; pending: Pending<CallResult> }
-  >();
-  private readonly loads = new Map<string, Pending<LoadReply>>();
-  /** The plugins the host holds, loaded again when the host comes back. */
-  private readonly plugins = new Map<string, HostPlugin>();
-  private readonly logGate = new LogGate();
+  private readonly calls = new Map<string, { call: PluginCall; pending: Pending<CallResult> }>();
+  private loading: Pending<LoadReply> | undefined;
+  private plugin: HostPlugin;
+  private readonly side: HostSide;
 
-  constructor(options: PluginHostOptions) {
-    this.options = options;
+  constructor(plugin: HostPlugin, side: HostSide) {
+    this.plugin = plugin;
+    this.side = side;
   }
 
-  /** Spawns the host and waits for it to be ready. */
-  start(): Promise<void> {
+  private get key(): string {
+    return this.plugin.key;
+  }
+
+  private start(): Promise<void> {
     if (this.ready === undefined) {
       this.ready = this.spawn();
     }
@@ -112,7 +135,8 @@ export class PluginHost {
   }
 
   private spawn(): Promise<void> {
-    const { entry, allowRead, env, logger } = this.options;
+    const { entry, allowRead, env, logger, execPath } = this.side.options;
+    const key = this.key;
     const args = [
       "--permission",
       ...allowRead.map((dir) => `--allow-fs-read=${dir}`),
@@ -120,80 +144,127 @@ export class PluginHost {
       "--disable-warning=PERM0006",
       entry,
     ];
-    const child = spawn(this.options.execPath ?? process.execPath, args, {
+    // No channel of Node's: frames to the host's standard input, frames back on its fourth
+    // descriptor, read in frames.ts under a bound.
+    const child = spawn(execPath ?? process.execPath, args, {
       env: { ...env },
-      stdio: ["ignore", "pipe", "pipe", "ipc"],
-      serialization: "advanced",
+      stdio: ["pipe", "pipe", "pipe", "pipe"],
       windowsHide: true,
     });
     this.child = child;
-    child.stdout?.on("data", (chunk: Buffer) => {
-      logger.debug({ host: "stdout" }, chunk.toString("utf8").trimEnd());
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      logger.warn({ host: "stderr" }, chunk.toString("utf8").trimEnd());
-    });
-    child.on("message", (message: FromHost) => this.receive(message));
+    const output = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
+      const text = chunk.toString("utf8").trimEnd().slice(0, OUTPUT_CHARS_AT_MOST);
+      this.side.log(key, (log) =>
+        stream === "stdout"
+          ? log.debug({ plugin: key, host: stream }, text)
+          : log.warn({ plugin: key, host: stream }, text),
+      );
+    };
+    child.stdout?.on("data", output("stdout"));
+    child.stderr?.on("data", output("stderr"));
+    // A pipe that breaks is the host's end, which its exit says.
+    child.stdin?.on("error", () => undefined);
+    const frames = child.stdio[3] as Readable | null | undefined;
+    frames?.on("error", () => undefined);
     child.on("error", (error) => {
-      logger.error({ err: error }, "the plugin host could not be started");
+      logger.error({ err: error, plugin: key }, "the plugin's host could not be started");
     });
     const ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error(`the plugin host did not become ready within ${READY_MS} ms`));
-        child.kill();
+        reject(new Error(`the plugin's host did not become ready within ${READY_MS} ms`));
+        child.kill("SIGKILL");
       }, READY_MS);
-      const onMessage = (message: FromHost) => {
-        if (message.t === "ready") {
-          clearTimeout(timer);
-          child.off("message", onMessage);
-          resolve();
+      const reader = new FrameReader();
+      // Once a host wrote what is no frame, nothing more of it is read: it is being ended.
+      let broken = false;
+      frames?.on("data", (chunk: Buffer) => {
+        if (this.child !== child || broken) {
+          return;
         }
-      };
-      child.on("message", onMessage);
+        let values: unknown[];
+        try {
+          values = reader.push(chunk);
+        } catch (error) {
+          broken = true;
+          this.violation(child, error instanceof Error ? error.message : String(error));
+          return;
+        }
+        for (const value of values) {
+          const message = fromHostOf(value);
+          if (message === undefined) {
+            broken = true;
+            this.violation(child, "a message that is none of a host's");
+            return;
+          }
+          if (message.t === "ready") {
+            clearTimeout(timer);
+            this.up = true;
+            resolve();
+          } else {
+            this.receive(message);
+          }
+        }
+      });
       child.once("exit", () => {
         clearTimeout(timer);
-        reject(new Error("the plugin host ended before it was ready"));
+        reject(new Error("the plugin's host ended before it was ready"));
       });
     });
+    // A rejection nobody awaits yet is the exit's to report.
+    ready.catch(() => undefined);
     child.on("exit", (code, signal) => {
       if (this.child !== child) {
         return;
       }
       this.child = undefined;
       this.ready = undefined;
+      this.up = false;
       this.failEverything();
       if (this.stopping) {
         return;
       }
       logger.error(
-        { code, signal },
-        "the plugin host ended; every plugin is unavailable until it is back",
+        { plugin: key, code, signal },
+        "the plugin's host ended; the plugin is unavailable until it is back",
       );
       const wait = Math.min(RESTART_MS_AT_MOST, RESTART_MS_AT_LEAST * 2 ** this.restarts);
       this.restarts += 1;
       this.restartTimer = setTimeout(() => {
         this.restartTimer = undefined;
+        if (this.stopping) {
+          return;
+        }
         this.start()
           .then(() => {
             this.restarts = 0;
-            for (const plugin of this.plugins.values()) {
-              this.send({ t: "load", plugin });
-            }
+            this.send({ t: "load", plugin: this.plugin });
           })
           .catch((error: unknown) => {
-            logger.error({ err: error }, "the plugin host could not be started again");
+            logger.error(
+              { err: error, plugin: key },
+              "the plugin's host could not be started again",
+            );
           });
       }, wait);
     });
     return ready;
   }
 
+  /** The host wrote what is no message: it is ended, and started again as one that died. */
+  private violation(child: ChildProcess, reason: string): void {
+    this.side.options.logger.error(
+      { plugin: this.key, reason },
+      "the plugin's host wrote what is no message; it is ended",
+    );
+    child.kill("SIGKILL");
+  }
+
   private send(message: ToHost): boolean {
-    const child = this.child;
-    if (child === undefined || !child.connected) {
+    const stdin = this.child?.stdin;
+    if (stdin === null || stdin === undefined || !stdin.writable) {
       return false;
     }
-    child.send(message);
+    stdin.write(encodeFrame(message));
     return true;
   }
 
@@ -205,34 +276,35 @@ export class PluginHost {
       }
       entry.pending.resolve({ ok: false, error: UNAVAILABLE });
     }
-    for (const [key, pending] of this.loads) {
-      this.loads.delete(key);
-      if (pending.timer !== undefined) {
-        clearTimeout(pending.timer);
+    const loading = this.loading;
+    this.loading = undefined;
+    if (loading !== undefined) {
+      if (loading.timer !== undefined) {
+        clearTimeout(loading.timer);
       }
-      pending.resolve({
+      loading.resolve({
         ok: false,
-        error: "the plugin host ended while the module loaded",
+        error: "the plugin's host ended while the module loaded",
         problems: [],
       });
     }
   }
 
-  private receive(message: FromHost): void {
-    const { logger } = this.options;
+  /** A message from this plugin's host: the plugin's, whatever it says. */
+  private receive(message: Exclude<FromHost, { t: "ready" }>): void {
+    const { logger } = this.side.options;
+    const key = this.key;
     switch (message.t) {
-      case "ready":
-        return;
       case "loaded": {
-        const pending = this.loads.get(message.plugin);
+        const pending = this.loading;
         if (pending !== undefined) {
-          this.loads.delete(message.plugin);
+          this.loading = undefined;
           if (pending.timer !== undefined) {
             clearTimeout(pending.timer);
           }
           pending.resolve(message.reply);
         } else {
-          this.options.onReloaded?.(message.plugin, message.reply);
+          this.side.options.onReloaded?.(key, message.reply);
         }
         return;
       }
@@ -250,102 +322,77 @@ export class PluginHost {
       }
       case "ctx": {
         const entry = this.calls.get(message.callId);
-        if (entry === undefined || entry.plugin !== message.plugin) {
+        if (entry === undefined) {
           this.send({ t: "ctx-result", id: message.id, ok: false, error: UNAVAILABLE });
           return;
         }
-        this.options
-          .onContext({
-            plugin: entry.plugin,
-            call: entry.call,
-            member: message.member,
-            method: message.method,
-            args: message.args,
-          })
-          .then((value) => {
-            this.send({ t: "ctx-result", id: message.id, ok: true, value });
-          })
-          .catch((error: unknown) => {
-            const wire: WireError = isPluginRefusal(error)
-              ? { code: error.code, message: error.message, data: error.data }
-              : { code: "plugin.failed", message: "the console could not perform the call" };
-            if (!isPluginRefusal(error)) {
-              logger.error(
-                {
-                  err: error,
-                  plugin: entry.plugin,
-                  member: message.member,
-                  method: message.method,
-                },
-                "a call on ctx failed",
-              );
-            }
-            this.send({ t: "ctx-result", id: message.id, ok: false, error: wire });
-          });
+        this.side.context(key, entry.call, message, (reply) => this.send(reply));
         return;
       }
       case "log": {
-        const verdict = this.logGate.admit(message.plugin, Date.now());
-        if (verdict === "drop") {
-          return;
-        }
-        if (verdict === "warn") {
-          logger.warn(
-            { plugin: message.plugin },
-            `the plugin logs more than ${PLUGIN_LOG_LINES_PER_MINUTE} lines a minute; the rest of the minute is dropped`,
-          );
-          return;
-        }
-        const fields = { plugin: message.plugin, ...(message.fields ?? {}) };
-        if (message.level === "error") {
-          logger.error(fields, message.message);
-        } else if (message.level === "warn") {
-          logger.warn(fields, message.message);
-        } else {
-          logger.info(fields, message.message);
-        }
+        const fields = { ...(message.fields ?? {}), plugin: key };
+        this.side.log(key, (log) => {
+          if (message.level === "error") {
+            log.error(fields, message.message);
+          } else if (message.level === "warn") {
+            log.warn(fields, message.message);
+          } else {
+            log.info(fields, message.message);
+          }
+        });
         return;
       }
       case "thread":
-        logger.warn({ plugin: message.plugin, reason: message.reason }, "a plugin's thread ended");
-        this.options.onThreadEnded?.(message.plugin, message.reason);
+        logger.warn({ plugin: key, reason: message.reason }, "a plugin's thread ended");
+        this.side.options.onThreadEnded?.(key, message.reason);
         return;
       default:
         return;
     }
   }
 
-  /** Loads a plugin's server module into the host and answers its description, or why not. */
+  /** Loads the plugin's server module into its host, starting the host where it is not up. */
   async load(plugin: HostPlugin): Promise<LoadReply> {
-    await this.start();
-    this.plugins.set(plugin.key, plugin);
+    this.plugin = plugin;
+    // A load while the host waits to be started again starts it now, and loads once.
+    if (this.restartTimer !== undefined) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = undefined;
+    }
+    try {
+      await this.start();
+    } catch (error) {
+      return {
+        ok: false,
+        error: `the plugin's host could not be started: ${error instanceof Error ? error.message : String(error)}`,
+        problems: [],
+      };
+    }
     return new Promise<LoadReply>((resolve) => {
+      this.loading?.resolve({ ok: false, error: "the plugin is loaded again", problems: [] });
+      if (this.loading?.timer !== undefined) {
+        clearTimeout(this.loading.timer);
+      }
       const timer = setTimeout(() => {
-        this.loads.delete(plugin.key);
-        resolve({ ok: false, error: "the plugin host did not answer the load", problems: [] });
+        if (this.loading?.timer === timer) {
+          this.loading = undefined;
+        }
+        resolve({ ok: false, error: "the plugin's host did not answer the load", problems: [] });
       }, LOAD_REPLY_MS);
-      this.loads.set(plugin.key, { resolve, timer });
+      this.loading = { resolve, timer };
       if (!this.send({ t: "load", plugin })) {
         clearTimeout(timer);
-        this.loads.delete(plugin.key);
-        resolve({ ok: false, error: "the plugin host is not there", problems: [] });
+        this.loading = undefined;
+        resolve({ ok: false, error: "the plugin's host is not there", problems: [] });
       }
     });
   }
 
-  /** Takes a plugin out of the host; its thread ends. */
-  unload(key: string): void {
-    this.plugins.delete(key);
-    this.send({ t: "unload", plugin: key });
-  }
-
   /** Runs one call in the plugin's thread and answers its result, or the refusal. */
-  call(plugin: string, call: PluginCall): Promise<CallResult> {
-    if (this.child === undefined || !this.child.connected) {
+  call(id: string, call: PluginCall): Promise<CallResult> {
+    if (this.child === undefined || !this.up) {
       return Promise.resolve({ ok: false, error: UNAVAILABLE });
     }
-    this.counter += 1;
-    const id = `c${this.counter}`;
     return new Promise<CallResult>((resolve) => {
       // The host ends the call at its bound; this is the fence behind it.
       const timer = setTimeout(() => {
@@ -355,8 +402,8 @@ export class PluginHost {
           error: { code: "plugin.timeout", message: "the plugin's code ran past its time" },
         });
       }, call.timeoutMs + 5_000);
-      this.calls.set(id, { plugin, call, pending: { resolve, timer } });
-      if (!this.send({ t: "call", id, plugin, call })) {
+      this.calls.set(id, { call, pending: { resolve, timer } });
+      if (!this.send({ t: "call", id, plugin: this.key, call })) {
         clearTimeout(timer);
         this.calls.delete(id);
         resolve({ ok: false, error: UNAVAILABLE });
@@ -364,32 +411,149 @@ export class PluginHost {
     });
   }
 
-  /** Ends the host and everything in it. */
+  /** Whether a call is still running in this host. */
+  running(id: string): boolean {
+    return this.calls.has(id);
+  }
+
+  /** Ends the host and what runs in it, for good. */
   async stop(): Promise<void> {
     this.stopping = true;
     if (this.restartTimer !== undefined) {
       clearTimeout(this.restartTimer);
+      this.restartTimer = undefined;
     }
     const child = this.child;
     this.child = undefined;
     this.ready = undefined;
+    this.up = false;
     this.failEverything();
-    if (child === undefined) {
+    if (child === undefined || child.exitCode !== null || child.signalCode !== null) {
       return;
     }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
-      }, 5_000);
+      }, STOP_MS);
       child.once("exit", () => {
         clearTimeout(timer);
         resolve();
       });
-      if (child.connected) {
-        child.disconnect();
+      // The host ends when its standard input does.
+      if (child.stdin?.writable === true) {
+        child.stdin.end();
       } else {
         child.kill();
       }
     });
+  }
+}
+
+export class PluginHost {
+  private readonly options: PluginHostOptions;
+  /** Each plugin's host, by the plugin's key: one process a plugin (ADR-0238). */
+  private readonly hosts = new Map<string, HostProcess>();
+  private readonly logGate = new LogGate();
+  private counter = 0;
+  private readonly side: HostSide;
+
+  constructor(options: PluginHostOptions) {
+    this.options = options;
+    this.side = {
+      options,
+      log: (plugin, write) => this.log(plugin, write),
+      context: (plugin, call, message, reply) => this.context(plugin, call, message, reply),
+    };
+  }
+
+  /**
+   * Nothing to wait for: a plugin's host is spawned when the plugin is loaded. Kept for whoever
+   * starts the hosts before loading into them.
+   */
+  start(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  private log(plugin: string, write: (logger: Logger) => void): void {
+    const { logger } = this.options;
+    const verdict = this.logGate.admit(plugin, Date.now());
+    if (verdict === "drop") {
+      return;
+    }
+    if (verdict === "warn") {
+      logger.warn(
+        { plugin },
+        `the plugin logs more than ${PLUGIN_LOG_LINES_PER_MINUTE} lines a minute; the rest of the minute is dropped`,
+      );
+      return;
+    }
+    write(logger);
+  }
+
+  private context(
+    plugin: string,
+    call: PluginCall,
+    message: Extract<FromHost, { t: "ctx" }>,
+    reply: (message: ToHost) => void,
+  ): void {
+    const { logger } = this.options;
+    this.options
+      .onContext({
+        plugin,
+        call,
+        member: message.member,
+        method: message.method,
+        args: message.args,
+      })
+      .then((value) => {
+        reply({ t: "ctx-result", id: message.id, ok: true, value });
+      })
+      .catch((error: unknown) => {
+        const wire: WireError = isPluginRefusal(error)
+          ? { code: error.code, message: error.message, data: error.data }
+          : { code: "plugin.failed", message: "the console could not perform the call" };
+        if (!isPluginRefusal(error)) {
+          logger.error(
+            { err: error, plugin, member: message.member, method: message.method },
+            "a call on ctx failed",
+          );
+        }
+        reply({ t: "ctx-result", id: message.id, ok: false, error: wire });
+      });
+  }
+
+  /** Loads a plugin's server module into a host of its own and answers its description, or why not. */
+  load(plugin: HostPlugin): Promise<LoadReply> {
+    let host = this.hosts.get(plugin.key);
+    if (host === undefined) {
+      host = new HostProcess(plugin, this.side);
+      this.hosts.set(plugin.key, host);
+    }
+    return host.load(plugin);
+  }
+
+  /** Takes a plugin out: its host ends. */
+  unload(key: string): void {
+    const host = this.hosts.get(key);
+    this.hosts.delete(key);
+    void host?.stop();
+  }
+
+  /** Runs one call in the plugin's thread and answers its result, or the refusal. */
+  call(plugin: string, call: PluginCall): Promise<CallResult> {
+    const host = this.hosts.get(plugin);
+    if (host === undefined) {
+      return Promise.resolve({ ok: false, error: UNAVAILABLE });
+    }
+    // One count across the hosts, so that no two calls anywhere have one id.
+    this.counter += 1;
+    return host.call(`c${this.counter}`, call);
+  }
+
+  /** Ends every host and everything in them. */
+  async stop(): Promise<void> {
+    const hosts = [...this.hosts.values()];
+    this.hosts.clear();
+    await Promise.all(hosts.map((host) => host.stop()));
   }
 }

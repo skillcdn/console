@@ -76,14 +76,18 @@ export type LoadReply =
   | { readonly ok: true; readonly description: PluginDescription }
   | { readonly ok: false; readonly error: string; readonly problems: readonly string[] };
 
+/**
+ * What the host sends the parent. Nothing in it names a plugin: a host holds one plugin, and the
+ * parent knows whose a message is by the host it came from (ADR-0238), since a plugin's thread can
+ * write into its host's channel whatever it likes.
+ */
 export type FromHost =
   | { readonly t: "ready" }
-  | { readonly t: "loaded"; readonly plugin: string; readonly reply: LoadReply }
+  | { readonly t: "loaded"; readonly reply: LoadReply }
   | { readonly t: "result"; readonly id: string; readonly result: CallResult }
   | {
       readonly t: "ctx";
       readonly id: string;
-      readonly plugin: string;
       /** The call the plugin was running when it asked, by which the parent knows the caller. */
       readonly callId: string;
       readonly member: string;
@@ -92,17 +96,11 @@ export type FromHost =
     }
   | {
       readonly t: "log";
-      readonly plugin: string;
       readonly level: "info" | "warn" | "error";
       readonly message: string;
       readonly fields?: Readonly<Record<string, unknown>> | undefined;
     }
-  | {
-      readonly t: "thread";
-      readonly plugin: string;
-      readonly event: "ended";
-      readonly reason: string;
-    };
+  | { readonly t: "thread"; readonly event: "ended"; readonly reason: string };
 
 /** From the host to a plugin's thread. */
 export type ToWorker =
