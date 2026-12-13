@@ -21,7 +21,7 @@ The proxy or the CDN in front of most consoles already knows where an address is
 ## Consequences
 
 - A person who sees a session they do not recognize, or one that signed in from somewhere they have not been, ends it from any other.
-- A place is the proxy's word and as good as that: a console with nothing in front that names places shows the address alone, and one that does not list its proxies in `TRUSTED_PROXIES` shows the proxy's address for every session. A proxy listed that passes on what the client sent lets a client say it is anywhere: the operator makes the proxy overwrite the headers.
+- A place is the proxy's word and as good as that: a console with nothing in front that names places shows the address alone, and one that does not list its proxies in `TRUSTED_PROXIES` shows the proxy's address for every session. A proxy listed that passes on what the client sent lets a client say it is anywhere: the operator makes the proxy overwrite the headers, and closes the proxy listed to anyone but what is in front of it, as a load balancer behind CloudFront is closed to all but CloudFront's addresses, since a client that reaches it directly writes the headers the distribution would.
 - A session from before this change shows no place and no sign-in address until it is next noted as used, and then the place where it was seen.
 - What a browser says of itself is its own word: it names a row for the person who signed in with it and decides nothing.
 - A console now keeps, with each session, the addresses and places above for as long as the session lives; an operator says so in their privacy policy.
