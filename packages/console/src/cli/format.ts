@@ -1935,6 +1935,8 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   answered: "a decision you raised was answered",
   agent:
     "an agent account that reports to you stopped, was refused, failed or is not heard from, or runs again, or raised a decision for you",
+  workspace:
+    "for an administrator: the organization at GitHub or the Google Workspace directory was not read for hours, or is not connected, so who is in is not checked",
 };
 
 const onOrOff = (value: boolean): string => (value ? "on" : "off");

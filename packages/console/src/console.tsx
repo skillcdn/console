@@ -27,6 +27,7 @@ import {
   type RestEvent,
   type RestMe,
   type RestMember,
+  type RestMemberDirectories,
   type RestMyDecisions,
   type RestNotification,
   type RestNotificationSettings,
@@ -77,6 +78,7 @@ import { DeskWords } from "./components/desk.js";
 import { EventFeed, type EventFeedProps } from "./components/event-feed.js";
 import { GoalForm, GoalList, type GoalListProps, GoalView, goalMonth } from "./components/goals.js";
 import { HomeGrid, type HomeGridProps, type ProjectGlance } from "./components/home.js";
+import { MemberDirectories } from "./components/member-directory.js";
 import { MyDecisions, ReachedDecision } from "./components/my-decisions.js";
 import { NotificationSettings, NotificationsMenu } from "./components/notifications.js";
 import { PackTokenWays } from "./components/pack-token.js";
@@ -2724,11 +2726,37 @@ function WorkspaceSettingsPage(props: {
   readonly data: ConsoleData;
   readonly navigation: Navigation;
   readonly language: string;
+  /** How an attempt to connect the Workspace's directory came back (ADR-0242), and the project Google named. */
+  readonly directory?: string | undefined;
+  readonly project?: string | undefined;
 }) {
   const words = useWords();
   const { form, data, navigation, language } = props;
   const { busy, error, act } = useAction();
   const administrator = data.me?.person?.role === "admin";
+  // How who is in is read (ADR-0242, ADR-0243): an administrator's to see and to act on.
+  const [directories, setDirectories] = useState<RestMemberDirectories | undefined>(undefined);
+  const [directoriesUnread, setDirectoriesUnread] = useState<Unread>();
+  useEffect(() => {
+    if (!administrator || form !== undefined) {
+      return;
+    }
+    const controller = new AbortController();
+    data.actions
+      .memberDirectories(controller.signal)
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setDirectories(found);
+          setDirectoriesUnread(undefined);
+        }
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setDirectoriesUnread({ failure });
+        }
+      });
+    return () => controller.abort();
+  }, [data.actions, administrator, form]);
   const workspace = data.me?.workspace;
   const skills = workspace?.skills;
   const [rules, setRules] = useState<RestRules | undefined>(undefined);
@@ -3012,6 +3040,32 @@ function WorkspaceSettingsPage(props: {
           <WorkspaceServicesView workspace={workspace} />
         </section>
       )}
+      {administrator && directoriesUnread !== undefined && (
+        <Callout tone="danger">
+          {errorWords(directoriesUnread.failure, words.settings.directory.notLoaded, words)}
+        </Callout>
+      )}
+      {administrator &&
+        directories !== undefined &&
+        (directories.organization !== null || directories.google !== null) && (
+          <MemberDirectories
+            directories={directories}
+            people={data.people}
+            attempt={props.directory}
+            project={props.project}
+            busy={busy}
+            onRead={() =>
+              void act(async () => {
+                setDirectories(await data.actions.readMemberDirectories());
+              })
+            }
+            onDisconnect={() =>
+              void act(async () => {
+                setDirectories(await data.actions.disconnectWorkspaceDirectory());
+              })
+            }
+          />
+        )}
       <section className="sc-panel" aria-label={words.rules.title}>
         <h2 className="sc-section-title">{words.rules.title}</h2>
         <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
@@ -3700,9 +3754,13 @@ function NotificationsBell(props: {
     }
   }, [notifications, items]);
   const visible = (key: string) => data.projects.some((project) => project.key === key);
-  /** Where what a notification is of is read: the task, the decision, the agent account. */
+  /** Where what a notification is of is read: the task, the decision, the agent account, the settings. */
   const hrefOf = (notification: RestNotification): string | undefined => {
     const { event, project } = notification;
+    if (event.kind === "workspace.directory_changed") {
+      // How who is in is read is on the workspace's settings (ADR-0243).
+      return PATHS.settings;
+    }
     if (event.decisionId !== null) {
       return project !== null && visible(project.key)
         ? decisionHref(project.key, event.decisionId)
@@ -4161,6 +4219,8 @@ function WorkspacePage(props: {
         data={data}
         navigation={navigation}
         language={language}
+        directory={route.directory}
+        project={route.project}
       />
     );
   }

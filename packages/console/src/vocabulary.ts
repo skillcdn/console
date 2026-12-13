@@ -88,6 +88,48 @@ export function isProviderKey(value: string | null | undefined): value is Provid
   return (PROVIDER_KEYS as readonly string[]).includes(value ?? "");
 }
 
+/**
+ * How the reading of who is in stands (ADR-0242, ADR-0243), as `workspace.directory_changed`
+ * says it: the Workspace's directory at Google not connected, so that its accounts are vouched
+ * for at sign-in alone; connected by an administrator; a directory, the Workspace's or the
+ * organization at the git host, that has not been read for hours or whose grant was taken
+ * back; and read again after.
+ */
+export const DIRECTORY_STATES = ["unconnected", "connected", "failing", "read"] as const;
+
+export type DirectoryState = (typeof DIRECTORY_STATES)[number];
+
+/**
+ * Why a directory was not read, or could not be connected (ADR-0242), which the settings say
+ * what to do about: the provider could not be reached; it refused the credential; the grant
+ * was taken back, and only connecting again brings it back; the Admin SDK API is off in the
+ * project of the console's OAuth client; the account that granted may not read the users; the
+ * domain is not one of that account's Workspace; the directory listed nobody; it answered
+ * something else. And of a connection alone: the person said no at Google; they left the
+ * directory's permission unticked; Google handed over no lasting grant; the attempt took too
+ * long or began elsewhere.
+ */
+export const DIRECTORY_FAILURES = [
+  "unreachable",
+  "refused",
+  "revoked",
+  "api_off",
+  "not_admin",
+  "domain",
+  "empty",
+  "invalid",
+  "denied",
+  "scope",
+  "no_refresh",
+  "expired",
+] as const;
+
+export type DirectoryFailure = (typeof DIRECTORY_FAILURES)[number];
+
+export function isDirectoryFailure(value: string | null | undefined): value is DirectoryFailure {
+  return (DIRECTORY_FAILURES as readonly string[]).includes(value ?? "");
+}
+
 /** What a person may do: an administrator configures the board, a member works on it. */
 export const PERSON_ROLES = ["admin", "member"] as const;
 
@@ -422,6 +464,7 @@ export const EVENT_KINDS = [
   "team.member_added",
   "team.member_removed",
   "workspace.updated",
+  "workspace.directory_changed",
   "category.created",
   "category.updated",
   "category.removed",

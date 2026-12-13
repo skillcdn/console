@@ -71,6 +71,7 @@ import {
   type RestManager,
   type RestMe,
   type RestMember,
+  type RestMemberDirectories,
   type RestMemberInput,
   type RestMemberPatch,
   type RestMembers,
@@ -207,6 +208,7 @@ import {
   restListensSchema,
   restListingSchema,
   restManagerSchema,
+  restMemberDirectoriesSchema,
   restMemberSchema,
   restMembersSchema,
   restMeSchema,
@@ -802,6 +804,15 @@ export interface ConsoleClient {
   workspacePackTokenConnection(signal?: AbortSignal): Promise<RestWorkspacePackConnect>;
   claimWorkspacePackTokenConnection(signal?: AbortSignal): Promise<RestWorkspacePackConnect>;
   cancelWorkspacePackTokenConnection(): Promise<void>;
+  /**
+   * How who is in is read (ADR-0242, ADR-0243), an administrator's: the organization at the git
+   * host and the Workspace's directory at Google, each as it was last read; read again now, or
+   * the Workspace's let go of, with a session from the console's own pages. Connecting it is a
+   * navigation to `AUTH_ROUTES.directory`, through Google's own page.
+   */
+  memberDirectories(signal?: AbortSignal): Promise<RestMemberDirectories>;
+  readMemberDirectories(): Promise<RestMemberDirectories>;
+  disconnectWorkspaceDirectory(): Promise<RestMemberDirectories>;
   /**
    * The organization's pack, read where no project is named (ADR-0113): the workspace's skills
    * address, with the workspace's SkillCDN token where the pack is private; for every member
@@ -1803,6 +1814,28 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     cancelWorkspacePackTokenConnection: () =>
       request("DELETE", `${base}${REST_ROUTES.workspacePackToken}/connect`, undefined, undefined),
+    memberDirectories: (signal) =>
+      request(
+        "GET",
+        `${base}${REST_ROUTES.workspaceDirectory}`,
+        undefined,
+        restMemberDirectoriesSchema,
+        signal,
+      ),
+    readMemberDirectories: () =>
+      request(
+        "POST",
+        `${base}${REST_ROUTES.workspaceDirectory}/read`,
+        undefined,
+        restMemberDirectoriesSchema,
+      ),
+    disconnectWorkspaceDirectory: () =>
+      request(
+        "DELETE",
+        `${base}${REST_ROUTES.workspaceDirectory}`,
+        undefined,
+        restMemberDirectoriesSchema,
+      ),
     updatePerson: (id, patch) =>
       request("PATCH", `${base}${restPath("people", id)}`, patch, restPersonSchema),
     manager: (signal) =>

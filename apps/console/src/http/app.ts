@@ -19,6 +19,7 @@ import { type AppAuth, createAccess, registerAuth } from "./auth.js";
 import type { ClientAddressResolver } from "./client-address.js";
 import type { PlaceHeaders } from "./client-place.js";
 import { clientVersionGate, versionFactsOf } from "./client-version.js";
+import { type MemberReadings, registerDirectoryRest } from "./directory-rest.js";
 import type { LiveFeed } from "./live-feed.js";
 import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
@@ -37,6 +38,8 @@ export interface AppDependencies {
   readonly workspace: () => Promise<WorkspaceRecord>;
   /** Signing in and what stands on it. Left out, nobody signs in and every request is nobody's. */
   readonly auth: AppAuth | undefined;
+  /** How who is in is read, where a directory is named for it (ADR-0242). Left out, none is offered. */
+  readonly readings?: MemberReadings | undefined;
   /** The subscribers of the feed in this process. */
   readonly feed: LiveFeed;
   /** How much of the board a workspace, a project, a task or a person holds at once. */
@@ -127,6 +130,17 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
   });
 
   const access = createAccess(auth);
+  // Before the sign-in's routes: connecting the Workspace's directory comes back to the address
+  // registered for signing in (ADR-0242).
+  if (auth !== undefined && dependencies.readings !== undefined) {
+    registerDirectoryRest(app, {
+      database,
+      access,
+      workspace,
+      readings: dependencies.readings,
+      organization: auth.organization,
+    });
+  }
   registerAuth(app, {
     auth,
     access,

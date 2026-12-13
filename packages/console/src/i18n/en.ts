@@ -939,6 +939,7 @@ export const en = {
       decision: "Waits for your answer",
       answered: "Your question was answered",
       agent: "Your agent account",
+      workspace: "Who is in",
     },
     settings: {
       title: "Notifications",
@@ -946,12 +947,19 @@ export const en = {
         "Choose what you are told of. What is on shows up under the bell at the top of the page.",
       introAgent:
         "Choose what this account is told of. What is on is kept in its list, and wakes the account.",
-      groups: { tasks: "Tasks", decisions: "Decisions", agents: "Agent accounts" },
+      groups: {
+        tasks: "Tasks",
+        decisions: "Decisions",
+        agents: "Agent accounts",
+        workspace: "The workspace",
+      },
       hints: {
         tasks: "What happens on the tasks you own, work on or review.",
         decisions: "The decisions addressed to you, and the ones you raised.",
         agents:
           "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you.",
+        workspace:
+          "For administrators: who is in can no longer be checked. The organization at GitHub or the Google Workspace directory has not been read for hours, or is not connected.",
       },
       projects: "Projects",
       projectsHint:
@@ -1297,6 +1305,66 @@ export const en = {
     noSkillsAddress: "No address: each project names its own, or has none.",
     skillsFromConfiguration:
       "Set by whoever runs the console, in its configuration: the deployment the skills are read through, and the organization's address.",
+    directory: {
+      title: "Who is in",
+      intro:
+        "Where the console checks who may stay signed in. Every ten minutes it reads the directory, deactivates whoever left and lets back in whoever returned.",
+      organization: (name: string) => `The organization ${name} at GitHub`,
+      google: (domain: string) => `Google Workspace ${domain}`,
+      readAt: "Last read",
+      members: (n: number) => (n === 1 ? "1 member" : `${n} members`),
+      notRead: "Not read yet",
+      failingSince: "Not read since",
+      account: "Granted by",
+      connectedBy: "Connected by",
+      unconnected:
+        "Not connected. The domain's accounts are checked only when they sign in: someone suspended or deleted in the Workspace keeps their sessions and tokens here. Connect it with the Google account of a Workspace administrator who can see the users.",
+      connect: "Connect",
+      reconnect: "Connect again",
+      read: "Read now",
+      disconnect: "Disconnect",
+      connected: "Connected. The directory was read, and is read every ten minutes from now on.",
+      disconnected:
+        "Disconnected. The domain's accounts are checked only when they sign in until it is connected again.",
+      notLoaded: "How who is in is read could not be loaded.",
+      enableApi: "Turn on the Admin SDK API",
+      failures: {
+        gh: {
+          unreachable:
+            "GitHub could not be reached. Nothing changed; it is read again in ten minutes.",
+          refused:
+            "GitHub refused the console's GitHub App. Check that the app is still installed on the organization, with read access to its members.",
+          empty: "GitHub listed nobody, which is a reading gone wrong: nothing changed.",
+          invalid:
+            "GitHub answered something unexpected. Nothing changed; it is read again in ten minutes.",
+        },
+        google: {
+          unreachable:
+            "Google could not be reached. Nothing changed; it is read again in ten minutes.",
+          refused: "Google refused the grant. Connect again.",
+          revoked:
+            "The grant was taken back at Google: the account that gave it was removed or lost its role, or the console's access was removed. Connect again.",
+          api_off:
+            "The Admin SDK API is off in the Google Cloud project of the console's OAuth client. Turn it on, wait a few minutes, then connect again.",
+          not_admin:
+            "That Google account may not see the Workspace's users. Connect with the account of an administrator who can: a super admin, or a role that reads users.",
+          domain:
+            "The domain is not one of that account's Workspace. Connect with an account of the domain's Workspace.",
+          empty: "Google listed nobody, which is a reading gone wrong: nothing changed.",
+          invalid:
+            "Google answered something unexpected. Nothing changed; it is read again in ten minutes.",
+          denied: "Nothing was connected: the permission was not given at Google.",
+          scope:
+            "Nothing was connected: tick the permission to see the domain's users on Google's page, then connect again.",
+          no_refresh:
+            "Google handed over no lasting grant. Remove the console's access in that Google account's settings, then connect again.",
+          expired: "The attempt took too long, or began in another tab. Connect again.",
+        },
+      } as {
+        readonly gh: Readonly<Record<string, string>>;
+        readonly google: Readonly<Record<string, string>>;
+      },
+    },
     skillsKeeper: {
       aria: "Who keeps the skills",
       keeper: "Kept by",
@@ -1527,6 +1595,17 @@ export const en = {
         agent === undefined ? "could not start, and waits" : `found ${agent} unable to start`,
       agentUnheard: (agent: string | undefined) =>
         agent === undefined ? "is not heard from" : `has not heard from ${agent}`,
+      /** How who is in is read (ADR-0242, ADR-0243), of the organization at GitHub or the Google Workspace directory. */
+      directoryConnected: () => "connected the Google Workspace directory",
+      directoryDisconnected: () => "disconnected the Google Workspace directory",
+      directoryUnconnected: () =>
+        "checks the Google Workspace accounts only when they sign in: its directory is not connected",
+      directoryFailing: (directory: string) => `has not read ${directory} for hours`,
+      directoryRevoked: (directory: string) =>
+        `lost the grant to read ${directory}, which is to be connected again`,
+      directoryRead: (directory: string) => `read ${directory} again`,
+      theOrganization: "the organization at GitHub",
+      theWorkspace: "the Google Workspace directory",
       teamCreated: (team: string) => `made the team ${team}`,
       teamRenamed: (from: string, team: string) => `renamed the team ${from} to ${team}`,
       teamRemoved: (team: string) => `deleted the team ${team}`,

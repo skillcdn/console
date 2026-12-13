@@ -139,7 +139,7 @@ describe("what a member is told of (ADR-0157)", () => {
       assigned: false,
       ready: false,
       // What waits for a person and for nobody else is on (ADR-0215): a review, a decision,
-      // their agent accounts.
+      // their agent accounts, and for an administrator who is in that is not read (ADR-0243).
       review: true,
       moved: false,
       changed: false,
@@ -148,6 +148,7 @@ describe("what a member is told of (ADR-0157)", () => {
       decision: true,
       answered: false,
       agent: true,
+      workspace: true,
     });
     expect(person.defaults).toEqual(person.kinds);
     expect(person.projectsOff).toEqual([]);

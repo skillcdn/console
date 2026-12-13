@@ -99,6 +99,12 @@ export type Route =
   | {
       readonly name: "workspace-settings";
       readonly form: "rules" | "workspace" | "services" | "pack-token" | "skills" | undefined;
+      /**
+       * How an attempt to connect the Workspace's directory came back (ADR-0242): `connected`,
+       * or why it did not; with the project Google named for an API that is off.
+       */
+      readonly directory?: string | undefined;
+      readonly project?: string | undefined;
     }
   /** The notes on the skills (ADR-0178): the settings' view of what was left for whoever keeps the pack. */
   | { readonly name: "skill-notes" }
@@ -436,6 +442,10 @@ export function matchRoute(pathname: string, search = ""): Route {
               : params.has("skills")
                 ? "skills"
                 : undefined,
+      ...(params.get("directory") === null
+        ? {}
+        : { directory: params.get("directory")?.slice(0, 32) }),
+      ...(params.get("project") === null ? {} : { project: params.get("project")?.slice(0, 32) }),
     };
   }
   if (path === PATHS.connect) {

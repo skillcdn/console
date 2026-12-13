@@ -4,6 +4,7 @@ import { type Database, type Drizzle, drizzleOf } from "../client.js";
 import {
   agentSecretOffers,
   agentSecrets,
+  memberDirectories,
   packConnects,
   pluginKeyedSecrets,
   pluginSecrets,
@@ -27,6 +28,7 @@ export const SEALED_KINDS = [
   "pluginKeyedSecrets",
   "agentSecrets",
   "agentSecretOffers",
+  "directoryGrants",
 ] as const;
 
 export type SealedKind = (typeof SEALED_KINDS)[number];
@@ -326,6 +328,51 @@ const agentOffers: SealedStore<string> = {
     ).length === 1,
 };
 
+// The grant the Workspace's directory at Google is read with (ADR-0242), sealed in its row: one
+// row a workspace and a provider.
+const directoryGrants: SealedStore<readonly [string, string]> = {
+  kind: "directoryGrants",
+  purpose: "directory-grant",
+  page: async (db, after) =>
+    (
+      await db
+        .select({
+          workspaceId: memberDirectories.workspaceId,
+          host: memberDirectories.host,
+          sealed: memberDirectories.token,
+        })
+        .from(memberDirectories)
+        .where(
+          and(
+            isNotNull(memberDirectories.token),
+            after === undefined
+              ? undefined
+              : sql`(${memberDirectories.workspaceId}, ${memberDirectories.host}) > (${after[0]}, ${after[1]})`,
+          ),
+        )
+        .orderBy(asc(memberDirectories.workspaceId), asc(memberDirectories.host))
+        .limit(PAGE)
+    ).flatMap((row) =>
+      row.sealed === null
+        ? []
+        : [{ key: [row.workspaceId, row.host] as const, sealed: row.sealed }],
+    ),
+  write: async (db, [workspaceId, host], was, next) =>
+    (
+      await db
+        .update(memberDirectories)
+        .set({ token: next })
+        .where(
+          and(
+            eq(memberDirectories.workspaceId, workspaceId),
+            eq(memberDirectories.host, host as "gh" | "google"),
+            eq(memberDirectories.token, was),
+          ),
+        )
+        .returning({ host: memberDirectories.host })
+    ).length === 1,
+};
+
 /** Reads one kind through, page by page, and writes again what only the secret before opens. */
 async function pass<Key>(
   db: Drizzle,
@@ -401,6 +448,7 @@ export async function resealAll(database: Database, rotation: Rotation): Promise
     await resealKind(db, rotation, pluginKeyedSettings),
     await resealKind(db, rotation, agentStore),
     await resealKind(db, rotation, agentOffers),
+    await resealKind(db, rotation, directoryGrants),
   ];
 }
 
@@ -410,4 +458,5 @@ export const RESEALED_PURPOSES: readonly SealPurpose[] = [
   "pack-connect",
   "plugin-secret",
   "agent-secret",
+  "directory-grant",
 ];

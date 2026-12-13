@@ -94,6 +94,7 @@ import {
   CATEGORY_COLORS,
   COLOR_NAMES,
   CONSOLE_LANGUAGES,
+  DIRECTORY_STATES,
   EVENT_KINDS,
   FIRST_SIGN_INS,
   GOAL_STATES,
@@ -700,6 +701,44 @@ export const restWorkspacePatchSchema = z
     ),
   );
 export type RestWorkspacePatch = z.infer<typeof restWorkspacePatchSchema>;
+
+/**
+ * How a directory of who is in is read (ADR-0242, ADR-0243): when it was last read whole and how
+ * many it listed then, each `null` until it is; and since when every reading failed and why,
+ * `null` while the last one did not. A failure is one of `DIRECTORY_FAILURES`, read as a word,
+ * so that one a newer console adds is read too.
+ */
+const directoryReading = {
+  readAt: z.nullable(instant),
+  members: z.nullable(count),
+  failingSince: z.nullable(instant),
+  failure: z.nullable(z.string()),
+};
+
+/**
+ * `GET /api/v1/workspace/directory`, an administrator's: how who is in is read where the
+ * deployment names a directory for it. The organization at the git host (ADR-0022), `null`
+ * where none is named; the Workspace's directory at Google (ADR-0242), `null` where no
+ * Workspace domain is named, and otherwise whether an administrator connected it, which
+ * Google account granted the reading and who connected it.
+ */
+export const restMemberDirectoriesSchema = z.object({
+  organization: z.nullable(z.object({ name: z.string(), ...directoryReading })),
+  google: z.nullable(
+    z.object({
+      domain: z.string(),
+      /** Whether it is connected: while it is not, the domain's accounts are vouched for at sign-in alone. */
+      connected: z.boolean(),
+      /** The address of the Google account that granted the reading; `null` while not connected. */
+      account: z.nullable(z.string()),
+      connectedAt: z.nullable(instant),
+      /** The member who connected it, by their id; `null` while not connected. */
+      connectedById: z.nullable(uuid),
+      ...directoryReading,
+    }),
+  ),
+});
+export type RestMemberDirectories = z.infer<typeof restMemberDirectoriesSchema>;
 
 /**
  * `GET /api/v1/me`: the workspace, who the session cookie says is signed in (or `null`), the
@@ -2801,6 +2840,12 @@ export const restEventDataSchema = z.object({
   state: z.optional(z.enum(AGENT_STATES)),
   was: z.optional(z.nullable(z.enum(AGENT_STATES))),
   detail: z.optional(z.string()),
+  /**
+   * For `workspace.directory_changed` (ADR-0242, ADR-0243): the provider whose directory it is
+   * of, and how its reading stands; why it failed is `detail`, one of `DIRECTORY_FAILURES`.
+   */
+  host: z.optional(z.enum(PROVIDER_KEYS)),
+  directory: z.optional(z.enum(DIRECTORY_STATES)),
   /** For `agent.state_changed`: until when the account stands so, where its runner said, as when a usage limit resets (ADR-0150). */
   until: z.optional(instant),
   /**

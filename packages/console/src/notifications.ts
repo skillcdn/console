@@ -24,7 +24,12 @@
  * - `answered`: a decision they raised was answered;
  * - `agent`: an agent account that reports to them stands otherwise: it stopped, was refused,
  *   failed or is not heard from, or runs again after; or it raised a decision for them, which
- *   is how an account tells its manager of what it will not do by itself (ADR-0158).
+ *   is how an account tells its manager of what it will not do by itself (ADR-0158);
+ * - `workspace`: who is in can not be checked as the deployment says (ADR-0243), told to the
+ *   administrators: the organization at the git host or the Workspace's directory at Google
+ *   has not been read for hours, or its grant was taken back, and is read again after; or the
+ *   Workspace's directory is not connected, so that its accounts are vouched for at sign-in
+ *   alone (ADR-0242).
  */
 export const NOTIFICATION_KINDS = [
   "assigned",
@@ -37,6 +42,7 @@ export const NOTIFICATION_KINDS = [
   "decision",
   "answered",
   "agent",
+  "workspace",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -62,15 +68,18 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * What a member is told of where they chose nothing. A person is told of what waits for them
  * and for nobody else: the agent accounts that report to them, a decision addressed to them,
  * and a task up for their verdict (ADR-0215), since work stands still until they answer; the
- * same kind tells them of the verdict on a task of theirs, a pass or a drop among it. Of
- * nothing else until they turn it on: what else happens to their own work is
+ * same kind tells them of the verdict on a task of theirs, a pass or a drop among it; and, to
+ * an administrator, who is in that can no longer be checked (ADR-0243), which waits for one of
+ * them to act. Of nothing else until they turn it on: what else happens to their own work is
  * on the board when they look, and a notification they did not ask for is noise. An agent account is told of what asks something of it, a task to
  * begin, a task up for its verdict or back from one, a comment, a decision that waits for it,
  * an answer to one it raised: nobody attends an agent account, so that what it is not told of
- * it does not learn of.
+ * it does not learn of. An account that administers is not told of who is in by default: what
+ * that asks, a grant given at Google's own page, is a person's to give, and an account turns
+ * it on where it is to watch it.
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
-  person: kinds(["review", "decision", "agent"]),
+  person: kinds(["review", "decision", "agent", "workspace"]),
   agent: kinds(["ready", "review", "commented", "decision", "answered", "agent"]),
 };
 
@@ -219,6 +228,7 @@ export function notificationKindFor(input: {
  *   so to whoever has `ready` off.
  * - `agent` asks, but where it says what the account under one will get over by itself
  *   (`asksNothing`): it runs again, or stopped at a limit its runner waits out.
+ * - `workspace` asks, but where it says that a directory is read again (`asksNothing`).
  *
  * A person's notification is the same whichever: nothing wakes a person.
  */
@@ -240,6 +250,7 @@ export function notificationWaits(
       return of.toBegin !== true;
     case "review":
     case "agent":
+    case "workspace":
       return of.asksNothing === true;
     default:
       return false;

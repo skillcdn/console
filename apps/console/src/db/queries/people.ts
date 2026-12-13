@@ -1064,6 +1064,9 @@ export async function updatePersonStatus(
       .set({
         status,
         deactivatedAt: status === "deactivated" ? now : null,
+        // An administrator's word is theirs from now on: no reading of the Workspace's
+        // directory lets back in someone they deactivated (ADR-0242).
+        outOfDirectoryAt: null,
         updatedAt: now,
       })
       .where(eq(people.id, personId))

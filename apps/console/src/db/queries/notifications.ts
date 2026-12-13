@@ -3,6 +3,7 @@ import type { PluginHookTold } from "@skillcdn/console/plugin";
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
+  configuresWorkspace,
   decisionReachableBy,
   mayWorkIn,
   ofProjectInUse,
@@ -187,13 +188,16 @@ export async function makeNotification(
 /**
  * On a `notifications` row: whether `person` may still read what it is of. A decision reaches
  * whom it reaches wherever it is (ADR-0068); anything else of a project is read by whoever may
- * see the project; and how an agent account stands by whoever supervises it.
+ * see the project; how an agent account stands by whoever supervises it; and how who is in is
+ * read (ADR-0243) by an administrator.
  */
 function stillSeenBy(person: PersonRecord) {
+  const administrator = configuresWorkspace(person) ? sql`true` : sql`false`;
   return sql`(case
     when ${notifications.decisionId} is not null then exists (select 1 from ${decisions} where ${decisions.id} = ${notifications.decisionId} and ${decisionReachableBy(person)})
     when ${notifications.projectId} is not null then exists (select 1 from ${projects} where ${projects.id} = ${notifications.projectId} and ${projectVisibleTo(person)})
     when ${notifications.aboutId} is not null then exists (select 1 from ${people} where ${people.id} = ${notifications.aboutId} and ${supervises(person)})
+    when ${notifications.kind} = 'workspace' then ${administrator}
     else false end)`;
 }
 

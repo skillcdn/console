@@ -858,6 +858,59 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   );
 }
 
+/**
+ * What a reading of who is in tells (ADR-0242, ADR-0243): the administrators who are in, an
+ * agent account among them, that a directory was not read for hours, that the grant of the
+ * Workspace's directory was taken back, that the Workspace's directory is not connected or was
+ * let go of, and that a directory they were told of is read again. Connecting it tells nobody:
+ * the administrator who did it knows, and the settings say so to the others.
+ */
+async function directoryTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const { host, directory, detail } = event.data;
+  if (host === undefined || directory === undefined || directory === "connected") {
+    return [];
+  }
+  const administrators = await drizzleOf(database)
+    .select({ id: people.id })
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, event.workspaceId),
+        eq(people.role, "admin"),
+        eq(people.status, "active"),
+      ),
+    );
+  const concerned = new Concerned();
+  concerned.add(
+    administrators.map((one) => one.id),
+    "workspace",
+  );
+  const which =
+    host === "google" ? "The Google Workspace directory" : "The organization at the git host";
+  const why = detail === undefined ? "" : ` (${titled(detail, 40)})`;
+  const text =
+    directory === "read"
+      ? `${which} is read again: who is in is checked again.`
+      : directory === "unconnected"
+        ? event.actor === undefined
+          ? "The Google Workspace directory is not connected: the console does not see who leaves the Workspace or is suspended there. An administrator connects it on the workspace's settings."
+          : "An administrator disconnected the Google Workspace directory: the console no longer sees who leaves the Workspace. Connect it again on the workspace's settings."
+        : detail === "revoked"
+          ? "The grant to read the Google Workspace directory was taken back at Google: connect it again on the workspace's settings."
+          : `${which} has not been read for hours${why}: who leaves is not seen until it is. See the workspace's settings.`;
+  return tellingsOf(
+    event,
+    await membersToTell(database, event.workspaceId, concerned.ids()),
+    concerned,
+    new Map(),
+    {
+      key: `directory:${host}`,
+      words: () => text,
+      waits: (kind) => notificationWaits(kind, { asksNothing: directory === "read" }),
+    },
+  );
+}
+
 /** Whether the project an event happened in is in use still (ADR-0193); an event of no project is of none archived. */
 async function inProjectInUse(database: Database, event: EventRecord): Promise<boolean> {
   if (event.projectId === undefined) {
@@ -901,6 +954,8 @@ export async function boardTellingsOf(
       return decisionTellings(database, event);
     case "agent.state_changed":
       return agentTellings(database, event);
+    case "workspace.directory_changed":
+      return directoryTellings(database, event);
     default:
       return [];
   }

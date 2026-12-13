@@ -31,6 +31,7 @@ import {
   type RestListingInput,
   type RestMe,
   type RestMember,
+  type RestMemberDirectories,
   type RestMemberInput,
   type RestMemberPatch,
   type RestMePatch,
@@ -269,6 +270,10 @@ export interface ConsoleActions {
   workspacePackTokenConnection(signal?: AbortSignal): Promise<RestWorkspacePackConnect>;
   claimWorkspacePackTokenConnection(signal?: AbortSignal): Promise<RestWorkspacePackConnect>;
   cancelWorkspacePackTokenConnection(): Promise<void>;
+  /** How who is in is read (ADR-0242, ADR-0243), for an administrator: read as it stands, read again now, or the Workspace's directory let go of. */
+  memberDirectories(signal?: AbortSignal): Promise<RestMemberDirectories>;
+  readMemberDirectories(): Promise<RestMemberDirectories>;
+  disconnectWorkspaceDirectory(): Promise<RestMemberDirectories>;
   /** One person of the workspace by their exact login, or nobody: what an owner lists someone the People page does not show by. */
   findPerson(login: string, signal?: AbortSignal): Promise<RestPerson | undefined>;
   /** Marks a run that will not come back as abandoned. */
@@ -1075,6 +1080,9 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         return workspace;
       },
       connectWorkspacePackToken: () => client.connectWorkspacePackToken(),
+      memberDirectories: (signal) => client.memberDirectories(signal),
+      readMemberDirectories: () => client.readMemberDirectories(),
+      disconnectWorkspaceDirectory: () => client.disconnectWorkspaceDirectory(),
       workspacePackTokenConnection: (signal) => client.workspacePackTokenConnection(signal),
       async claimWorkspacePackTokenConnection(signal) {
         const state = await client.claimWorkspacePackTokenConnection(signal);

@@ -222,6 +222,13 @@ export const people = pgTable(
     notifications: jsonb().$type<ChosenNotifications>(),
     /** When the member last signed in; null for an agent account nobody has signed in with yet. */
     lastLoginAt: instant(),
+    /**
+     * When a reading of the Workspace's directory at Google (ADR-0242) found the member out of
+     * it, suspended, archived or gone, and deactivated them; null where none did. Only such a
+     * member is let back in by a reading that finds them in again: one an administrator
+     * deactivated stays so.
+     */
+    outOfDirectoryAt: instant(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1741,6 +1748,48 @@ export const workspacePackConnects = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("workspace_pack_connects_expires_idx").on(table.expiresAt)],
+);
+
+/**
+ * Where the workspace reads who is in (ADR-0242, ADR-0243): a row per provider whose directory
+ * is read, the organization at the git host from its first reading on, the Workspace's directory
+ * at Google from when an administrator connects it or the console first tells them it is not
+ * connected. How its readings stand: when it was last read whole and how many it listed, since
+ * when every reading failed and why, and when the administrators were told of how it stands now.
+ * For the Workspace's, the grant it is read with, Google's refresh token sealed with the
+ * deployment's secret, never logged nor answered; the Google account that gave it; the domain
+ * it was given for; who connected it and when.
+ */
+export const memberDirectories = pgTable(
+  "member_directories",
+  {
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    host: text({ enum: PROVIDER_KEYS }).notNull(),
+    /** Google's refresh token, sealed for `directory-grant`; null while not connected. */
+    token: text(),
+    /** The address of the Google account that gave the grant. */
+    account: text(),
+    /** The Workspace domain the grant was given for. */
+    domain: text(),
+    connectedById: uuid().references(() => people.id, { onDelete: "set null" }),
+    connectedAt: instant(),
+    readAt: instant(),
+    members: integer(),
+    failingSince: instant(),
+    failure: text(),
+    /** When the administrators were told of how it stands now: a failing streak, a grant taken back, not being connected; null while nothing is told of it. */
+    toldAt: instant(),
+    updatedAt: instant().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.host] }),
+    check(
+      "member_directories_host_check",
+      sql`${table.host} in (${sql.raw(literals(PROVIDER_KEYS))})`,
+    ),
+  ],
 );
 
 /**

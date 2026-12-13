@@ -35,8 +35,8 @@ import type { AppEnv } from "../http/request-context.js";
 import { startServer } from "../http/server.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
+import { DIRECTORY_SYNC_INTERVAL_MS } from "../jobs/directory-sync.js";
 import { Janitor } from "../jobs/janitor.js";
-import { OrganizationSync } from "../jobs/organization-sync.js";
 import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
@@ -58,8 +58,14 @@ import type { IdentityProvider } from "../ports/identity-provider.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
 import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
+import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
+import {
+  type MemberReadingJobs,
+  memberReadingsOf,
+  workspaceDirectoryOf,
+} from "./member-readings.js";
 
 /** How often what time has ended is removed, when this process does the worker's work. */
 const JANITOR_INTERVAL_MS = 15 * 60_000;
@@ -91,6 +97,8 @@ export interface ApiPorts {
   readonly providers?: readonly IdentityProvider[] | undefined;
   /** The organization at the git host whose members are in (ADR-0022). Left out, none vouches. */
   readonly organization?: OrganizationDirectory | undefined;
+  /** The Workspace's directory at Google, read where a Workspace domain is named (ADR-0242). Left out, it is not offered. */
+  readonly workspaceDirectory?: WorkspaceDirectory | undefined;
   readonly clock: Clock;
   readonly logger: Logger;
   readonly isShuttingDown: () => boolean;
@@ -160,7 +168,12 @@ export function workspaceResolver(
 export function createApi(
   config: ApiConfig,
   ports: ApiPorts,
-): { readonly app: Hono<AppEnv>; readonly auth: AppAuth | undefined; readonly feed: LiveFeed } {
+): {
+  readonly app: Hono<AppEnv>;
+  readonly auth: AppAuth | undefined;
+  readonly feed: LiveFeed;
+  readonly readings: MemberReadingJobs;
+} {
   const { database, clock, logger } = ports;
   const workspace = workspaceResolver(database, clock, config.workspace.name);
 
@@ -257,6 +270,26 @@ export function createApi(
     };
   }
 
+  // How who is in is read (ADR-0022, ADR-0242): the passes, run here at an administrator's word
+  // and on a timer where this process carries the worker's work, and connecting the Workspace's
+  // directory where people sign in with Google.
+  const readings = memberReadingsOf({
+    database,
+    workspaceId: async () => (await workspace()).id,
+    organization: ports.organization,
+    directory: providers.some((provider) => provider.key === "google")
+      ? ports.workspaceDirectory
+      : undefined,
+    domain: config.auth?.domains[0],
+    secrets: auth?.secrets,
+    signIn:
+      auth === undefined
+        ? undefined
+        : { origin: auth.origin, secure: auth.origin.startsWith("https://") },
+    clock,
+    logger,
+  });
+
   const feed = new LiveFeed({
     database,
     pageLimit: EVENTS_PAGE_LIMIT,
@@ -288,6 +321,7 @@ export function createApi(
     database,
     workspace,
     auth,
+    readings,
     feed,
     plugins,
     quotas: quotasOf(config.quotas),
@@ -329,7 +363,7 @@ export function createApi(
       now: () => performance.now(),
     },
   });
-  return { app, auth, feed };
+  return { app, auth, feed, readings };
 }
 
 /**
@@ -470,10 +504,11 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
   const plugins =
     config.plugins.dir === undefined ? undefined : await pluginsOf(config, database, blobs, logger);
   let shuttingDown = false;
-  const { app, feed } = createApi(config, {
+  const { app, feed, readings } = createApi(config, {
     database,
     providers,
     organization,
+    workspaceDirectory: workspaceDirectoryOf(config, userAgent),
     clock: systemClock,
     logger,
     isShuttingDown: () => shuttingDown,
@@ -553,19 +588,16 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
       })
     : undefined;
   boardWakes?.start();
-  const sync =
-    config.worker.inProcess && organization !== undefined
-      ? new OrganizationSync({
-          database,
-          organization,
-          workspaceId: async () => (await workspace()).id,
-          clock: systemClock,
-          logger,
-        })
-      : undefined;
+  const sync = config.worker.inProcess ? readings.organization : undefined;
   if (sync !== undefined) {
     void sync.sync();
     sync.start(ORGANIZATION_SYNC_INTERVAL_MS);
+  }
+  // The Workspace's directory, where one is named (ADR-0242), the same way.
+  const directorySync = config.worker.inProcess ? readings.directory : undefined;
+  if (directorySync !== undefined) {
+    void directorySync.sync();
+    directorySync.start(DIRECTORY_SYNC_INTERVAL_MS);
   }
 
   const server = await startServer({
@@ -601,6 +633,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
   await runnerWatch?.close();
   await boardWakes?.close();
   await sync?.close();
+  await directorySync?.close();
   await streams?.close();
   await plugins?.stop();
   await database.close();

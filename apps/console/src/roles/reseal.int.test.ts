@@ -19,6 +19,7 @@ import {
   agentSecretAccesses,
   agentSecretOffers,
   agentSecrets,
+  memberDirectories,
   packConnects,
   people,
   pluginKeyedSecrets,
@@ -107,6 +108,11 @@ async function sealedValues(): Promise<Record<(typeof SEALED_KINDS)[number], str
           .orderBy(asc(agentSecretOffers.id))
       ).map((row) => row.sealed),
     ),
+    directoryGrants: some(
+      (await handle.select({ sealed: memberDirectories.token }).from(memberDirectories)).map(
+        (row) => row.sealed,
+      ),
+    ),
   };
 }
 
@@ -184,6 +190,15 @@ beforeAll(async () => {
     ...connection,
     holder: { project: projectId },
     sealedSecret: before.seal("pack-connect", "the project's claim"),
+  });
+  // The grant to read a Workspace's directory (ADR-0242).
+  await handle.insert(memberDirectories).values({
+    workspaceId,
+    host: "google",
+    token: before.seal("directory-grant", "the directory's grant"),
+    domain: "acme.test",
+    connectedAt: NOW,
+    updatedAt: NOW,
   });
   await handle.insert(pluginSecrets).values([
     {
@@ -338,6 +353,9 @@ describe("a rotation of the deployment's secret", () => {
     );
     expect(both.open("plugin-secret", sealed.pluginSecrets[0] ?? "")).toBe("the plugin's key");
     expect(both.open("plugin-secret", sealed.pluginKeyedSecrets[7] ?? "")).toBe("token 7");
+    expect(both.open("directory-grant", sealed.directoryGrants[0] ?? "")).toBe(
+      "the directory's grant",
+    );
     expect(
       await readSecret(testDatabase.database, both, {
         accountId: aliceId,
@@ -366,7 +384,7 @@ describe("a rotation of the deployment's secret", () => {
     // reader needs is in the line, and a second one says it in words: read as "nothing left",
     // the answer had the real secret before taken out, and every value lost with it.
     expect(left).toBe(0);
-    const all = 6 + MANY + (MANY - 1) + 2;
+    const all = 7 + MANY + (MANY - 1) + 2;
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatchObject({
       level: 40,
@@ -401,8 +419,8 @@ describe("a rotation of the deployment's secret", () => {
     expect(lines[0]).toMatchObject({
       level: 40,
       msg: "sealed again",
-      resealed: 6 + MANY + (MANY - 1),
-      openedByPrevious: 6 + MANY + (MANY - 1),
+      resealed: 7 + MANY + (MANY - 1),
+      openedByPrevious: 7 + MANY + (MANY - 1),
       unopened: 2,
       left: 0,
       kinds: {
@@ -415,11 +433,20 @@ describe("a rotation of the deployment's secret", () => {
         agentSecrets: { values: MANY, resealed: MANY - 1, unopened: 0, left: 0 },
         // The one that waits: the one the account left holds nothing to seal.
         agentSecretOffers: { values: 1, resealed: 1, unopened: 0, left: 0 },
+        directoryGrants: { values: 1, resealed: 1, unopened: 0, left: 0 },
       },
     });
     // No value and no secret is in what the step said.
     const said = JSON.stringify(lines);
-    for (const word of [OLD, NEW, "the organization's token", "value 7", "token 7", OFFERED]) {
+    for (const word of [
+      OLD,
+      NEW,
+      "the organization's token",
+      "value 7",
+      "token 7",
+      OFFERED,
+      "the directory's grant",
+    ]) {
       expect(said).not.toContain(word);
     }
 
@@ -438,6 +465,9 @@ describe("a rotation of the deployment's secret", () => {
     expect(now.open("plugin-secret", sealed.pluginSecrets[0] ?? "")).toBe("the plugin's key");
     expect(sealed.pluginKeyedSecrets.map((one) => now.open("plugin-secret", one))).toEqual(
       Array.from({ length: MANY }, (_, index) => `token ${index}`),
+    );
+    expect(now.open("directory-grant", sealed.directoryGrants[0] ?? "")).toBe(
+      "the directory's grant",
     );
     for (const [name, value] of [
       ["s0000", "set after the rotation"],

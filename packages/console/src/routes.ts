@@ -17,6 +17,12 @@ export const REST_ROUTES = {
   workspace: "/api/v1/workspace",
   /** The SkillCDN token the organization's pack is read with (ADR-0036), an administrator's; `/connect` under it connects one with a code. */
   workspacePackToken: "/api/v1/workspace/pack-token",
+  /**
+   * How who is in is read (ADR-0242, ADR-0243), an administrator's: the organization at the git
+   * host and the Workspace's directory at Google; `/read` under it reads them now, and a
+   * `DELETE` lets the Workspace's go.
+   */
+  workspaceDirectory: "/api/v1/workspace/directory",
   /** The organization's pack, read where no project is named (ADR-0113): the reads of a project's pack, under it. */
   workspaceSkills: "/api/v1/workspace/skills",
   /** The notes members leave on the pack's skills (ADR-0178): left by anyone, read and closed by whoever keeps the pack and by an administrator; `/<id>/close` under it closes one. */
@@ -135,6 +141,11 @@ export const AUTH_ROUTES = {
   callback: (provider: ProviderKey): string => `/auth/${provider}/callback`,
   /** A POST from the pages that ends the session. */
   logout: "/auth/logout",
+  /**
+   * Sends an administrator's browser to Google to grant the reading of the Workspace's directory
+   * (ADR-0242); it comes back to Google's callback, the address registered for signing in.
+   */
+  directory: "/auth/google/directory",
 } as const;
 
 /** The parameter of the login route naming the page to come back to: a path of this origin. */

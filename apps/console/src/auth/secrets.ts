@@ -21,7 +21,9 @@ export type SealPurpose =
   /** A secret setting of a plugin (docs/specs/plugins.md, "Settings"), never handed to plugin code. */
   | "plugin-secret"
   /** A value of an agent account's secret store (ADR-0087), read back by the account alone. */
-  | "agent-secret";
+  | "agent-secret"
+  /** The grant the Workspace's directory at Google is read with (ADR-0242), kept sealed in its row. */
+  | "directory-grant";
 
 const VERSION = "v1";
 const IV_BYTES = 12;

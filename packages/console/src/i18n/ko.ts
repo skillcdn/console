@@ -858,18 +858,26 @@ export const ko: Messages = {
       decision: "내 답을 기다리는 결정",
       answered: "내 질문에 답변",
       agent: "내 에이전트 계정",
+      workspace: "구성원 확인",
     },
     settings: {
       title: "알림",
       intro: "무엇을 알림으로 받을지 고릅니다. 활성화된 종류는 화면 위쪽 종 아래에 쌓입니다.",
       introAgent:
         "이 계정이 무엇을 알림으로 받을지 고릅니다. 활성화된 종류는 계정의 알림 목록에 남고 계정을 깨웁니다.",
-      groups: { tasks: "작업", decisions: "결정", agents: "에이전트 계정" },
+      groups: {
+        tasks: "작업",
+        decisions: "결정",
+        agents: "에이전트 계정",
+        workspace: "워크스페이스",
+      },
       hints: {
         tasks: "내가 소유하거나 맡거나 검토하는 작업에서 일어난 일입니다.",
         decisions: "나에게 온 결정과 내가 올린 결정입니다.",
         agents:
           "나에게 보고하는 에이전트 계정이 멈추거나 실패하거나 응답이 없을 때, 다시 실행될 때, 그리고 나에게 결정을 올렸을 때입니다.",
+        workspace:
+          "관리자에게만 옵니다. GitHub 조직이나 Google Workspace 디렉터리를 몇 시간째 읽지 못했거나 연결되지 않아, 누가 들어올 수 있는지 다시 확인할 수 없을 때입니다.",
       },
       projects: "프로젝트",
       projectsHint:
@@ -1198,6 +1206,64 @@ export const ko: Messages = {
     noSkillsAddress: "주소 없음: 프로젝트마다 자기 주소를 두거나, 두지 않습니다.",
     skillsFromConfiguration:
       "콘솔을 운영하는 쪽이 설정으로 정합니다. 스킬을 읽어 오는 배포와 조직의 주소.",
+    directory: {
+      title: "구성원 확인",
+      intro:
+        "콘솔이 누가 계속 로그인해 있을 수 있는지 확인하는 곳입니다. 10분마다 디렉터리를 읽어 나간 사람은 비활성화하고, 돌아온 사람은 다시 들입니다.",
+      organization: (name) => `GitHub 조직 ${name}`,
+      google: (domain) => `Google Workspace ${domain}`,
+      readAt: "마지막으로 읽은 때",
+      members: (n) => `구성원 ${n}명`,
+      notRead: "아직 읽지 않음",
+      failingSince: "읽지 못한 지",
+      account: "권한을 준 계정",
+      connectedBy: "연결한 사람",
+      unconnected:
+        "연결되지 않았습니다. 도메인 계정은 로그인할 때만 확인합니다. Workspace에서 정지되거나 삭제된 사람도 이 콘솔의 세션과 토큰은 계속 쓸 수 있습니다. 사용자 목록을 볼 수 있는 Workspace 관리자의 Google 계정으로 연결하세요.",
+      connect: "연결",
+      reconnect: "다시 연결",
+      read: "지금 읽기",
+      disconnect: "연결 끊기",
+      connected: "연결했습니다. 디렉터리를 읽었고, 이제 10분마다 읽습니다.",
+      disconnected: "연결을 끊었습니다. 다시 연결할 때까지 도메인 계정은 로그인할 때만 확인합니다.",
+      notLoaded: "구성원 확인 상태를 불러오지 못했습니다.",
+      enableApi: "Admin SDK API 켜기",
+      failures: {
+        gh: {
+          unreachable:
+            "GitHub에 연결하지 못했습니다. 아무것도 바꾸지 않았고, 10분 뒤에 다시 읽습니다.",
+          refused:
+            "GitHub가 콘솔의 GitHub App을 거부했습니다. 앱이 조직에 설치되어 있고 구성원 읽기 권한이 있는지 확인하세요.",
+          empty:
+            "GitHub가 아무도 돌려주지 않았습니다. 잘못 읽은 것이므로 아무것도 바꾸지 않았습니다.",
+          invalid:
+            "GitHub가 예상과 다른 답을 보냈습니다. 아무것도 바꾸지 않았고, 10분 뒤에 다시 읽습니다.",
+        },
+        google: {
+          unreachable:
+            "Google에 연결하지 못했습니다. 아무것도 바꾸지 않았고, 10분 뒤에 다시 읽습니다.",
+          refused: "Google이 권한을 거부했습니다. 다시 연결하세요.",
+          revoked:
+            "Google에서 권한이 회수되었습니다. 권한을 준 계정이 삭제되었거나 역할을 잃었거나, 콘솔의 접근이 제거되었습니다. 다시 연결하세요.",
+          api_off:
+            "콘솔 OAuth 클라이언트가 있는 Google Cloud 프로젝트에서 Admin SDK API가 꺼져 있습니다. API를 켜고 몇 분 기다린 뒤 다시 연결하세요.",
+          not_admin:
+            "그 Google 계정은 Workspace 사용자 목록을 볼 수 없습니다. 볼 수 있는 관리자 계정(최고 관리자, 또는 사용자 읽기 역할)으로 연결하세요.",
+          domain:
+            "그 계정의 Workspace에 이 도메인이 없습니다. 이 도메인 Workspace의 계정으로 연결하세요.",
+          empty:
+            "Google이 아무도 돌려주지 않았습니다. 잘못 읽은 것이므로 아무것도 바꾸지 않았습니다.",
+          invalid:
+            "Google이 예상과 다른 답을 보냈습니다. 아무것도 바꾸지 않았고, 10분 뒤에 다시 읽습니다.",
+          denied: "연결하지 않았습니다. Google에서 권한을 허용하지 않았습니다.",
+          scope:
+            "연결하지 않았습니다. Google 화면에서 도메인 사용자 보기 권한에 체크한 뒤 다시 연결하세요.",
+          no_refresh:
+            "Google이 계속 쓸 수 있는 권한을 주지 않았습니다. 그 Google 계정 설정에서 콘솔의 접근을 지운 뒤 다시 연결하세요.",
+          expired: "시간이 너무 지났거나 다른 탭에서 시작한 연결입니다. 다시 연결하세요.",
+        },
+      },
+    },
     skillsKeeper: {
       aria: "스킬 관리",
       keeper: "스킬 담당자",
@@ -1411,6 +1477,16 @@ export const ko: Messages = {
       accountUnlinked: (login, messenger, account) =>
         `${login}의 ${messenger} 계정 ${account} 연결을 해제했습니다`,
       personUpdated: (fields, login) => `${login}의 ${asObject(fields)} 바꿨습니다`,
+      directoryConnected: () => "Google Workspace 디렉터리를 연결했습니다",
+      directoryDisconnected: () => "Google Workspace 디렉터리 연결을 끊었습니다",
+      directoryUnconnected: () =>
+        "Google Workspace 계정을 로그인할 때만 확인합니다. 디렉터리가 연결되지 않았습니다",
+      directoryFailing: (directory) => `${asObject(directory)} 몇 시간째 읽지 못했습니다`,
+      directoryRevoked: (directory) =>
+        `${asObject(directory)} 읽을 권한을 잃었습니다. 다시 연결해야 합니다`,
+      directoryRead: (directory) => `${asObject(directory)} 다시 읽었습니다`,
+      theOrganization: "GitHub 조직",
+      theWorkspace: "Google Workspace 디렉터리",
       agentRunning: (agent) =>
         agent === undefined ? "실행 중입니다" : `${asSubject(agent)} 실행 중임을 확인했습니다`,
       agentStopped: (agent) =>

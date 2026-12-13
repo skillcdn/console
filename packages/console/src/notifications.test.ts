@@ -82,7 +82,11 @@ describe("whether a task tells a member anything where they chose nothing of it"
       ["review", true],
       ["decision", true],
       ["agent", true],
+      // Who is in, where it can no longer be checked (ADR-0243): told to administrators alone.
+      ["workspace", true],
     ]);
+    // An account that administers turns it on where it is to watch it.
+    expect(account.kinds.workspace).toBe(false);
     expect(usual(person, { owner: true, worker: true })).toBe(true);
     expect(usual(person, { reviewer: true })).toBe(true);
     expect(usual(person, {})).toBe(false);

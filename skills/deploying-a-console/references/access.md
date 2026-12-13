@@ -96,6 +96,13 @@ Without an organization, an OAuth app signs people in as well (Developer setting
 
 In the Google Cloud console, a project of the organization's, Google Auth Platform (checked 2026-10): if the project has not registered with Google Auth yet, the Overview asks for the app's name, a support address and the audience (Internal, for a Workspace organization), once. Then Clients, Create client, Application type **Web application**, name it, under Authorized redirect URIs add `https://<hostname>/auth/google/callback`, Create. Copy the **Client ID** into the chat; the client secret is shown once: save it to the secrets file as `GOOGLE_CLIENT_SECRET`, as the line the agent shows (pasted instead: written to the file by the agent, never repeated, and replaced after the run, as with GitHub's). The Workspace domain, when everyone of it is a member, is the plan's `GOOGLE_WORKSPACE_DOMAIN`. Changes take from minutes to hours to be effective at Google.
 
+With a Workspace domain, the console also reads the Workspace's directory, so that whoever is suspended or deleted there is out ([ADR-0242](../../../docs/adr/0242-the-workspaces-directory-at-google-is-read-with-a-grant-an-administrator-connects.md)). In the same project:
+
+- APIs & Services, Library: turn on the **Admin SDK API**.
+- Keep the audience **Internal**. An External audience in testing makes Google expire the grant after seven days.
+
+After the first sign-in, the administrator presses **Connect** on the console's Settings page, under Who is in. On Google's page, a Workspace administrator grants the reading of users. Nothing goes in the plan or the secrets file for it, and the redirect URI above serves it too. If the administrator does not connect it, the console tells them once, in the bell.
+
 ## The secrets file
 
 What the person holds (a client secret) is written to a file outside any repository, in the shape of [secrets.example.json](../assets/secrets.example.json): `console-secrets.json` in the folder above the run's folder, with the generated and derived values the run adds to it. The file starts empty: the script's `set` makes it with the first value, and the example is its shape, never a template to copy, since `store` would write a copied placeholder as a parameter. The run reads it to put each value in the parameter store, and deletes it at the end on the person's word. A value the person says `later` to leaves its provider out until it is set; the record names it. A provider the person did not choose has no line in it.

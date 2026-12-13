@@ -1,10 +1,11 @@
 import { systemClock } from "../adapters/system-clock.js";
+import { createSecrets } from "../auth/secrets.js";
 import type { Config } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
+import { DIRECTORY_SYNC_INTERVAL_MS } from "../jobs/directory-sync.js";
 import { Janitor } from "../jobs/janitor.js";
-import { OrganizationSync } from "../jobs/organization-sync.js";
 import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
@@ -20,6 +21,7 @@ import {
   startPluginStreams,
   workspaceResolver,
 } from "./api.js";
+import { memberReadingsOf, workspaceDirectoryOf } from "./member-readings.js";
 
 /** How often what time has ended is removed. */
 const JANITOR_INTERVAL_MS = 15 * 60_000;
@@ -35,7 +37,7 @@ const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
  * has ended, the watch on the agent accounts' runners and the board's wakes (ADR-0085), the
  * putting away of closed work, of the transcript's months that are past (ADR-0230), and the
  * ending of runs not heard from where the deployment keeps them on, the reading of the organization at the git host where one is named
- * (ADR-0022), and the plugins' hooks and jobs in a host of this process's own. Any number may
+ * (ADR-0022) and of the Workspace's directory at Google where a domain is named (ADR-0242), and the plugins' hooks and jobs in a host of this process's own. Any number may
  * run; each is interruptible: a pass that a signal cuts short is the next one's work. Resolves
  * when the process has shut down cleanly.
  */
@@ -76,16 +78,21 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
         })
       : undefined;
   const organization = organizationOf(config, `${APP_NAME}/${APP_VERSION}`);
-  const sync =
-    organization === undefined
-      ? undefined
-      : new OrganizationSync({
-          database,
-          organization,
-          workspaceId: async () => (await workspace()).id,
-          clock: systemClock,
-          logger,
-        });
+  const readings = memberReadingsOf({
+    database,
+    workspaceId: async () => (await workspace()).id,
+    organization,
+    directory: workspaceDirectoryOf(config, `${APP_NAME}/${APP_VERSION}`),
+    domain: config.auth?.google?.domain,
+    secrets:
+      config.auth === undefined
+        ? undefined
+        : createSecrets(config.auth.secret, config.auth.previousSecret),
+    clock: systemClock,
+    logger,
+  });
+  const sync = readings.organization;
+  const directorySync = readings.directory;
   // The plugins' hooks and jobs run here, in a host of this process's own, unless the api role
   // carries the worker's work itself (WORKER_IN_PROCESS).
   const plugins =
@@ -138,6 +145,10 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
     await sync.sync();
     sync.start(ORGANIZATION_SYNC_INTERVAL_MS);
   }
+  if (directorySync !== undefined) {
+    await directorySync.sync();
+    directorySync.start(DIRECTORY_SYNC_INTERVAL_MS);
+  }
 
   const signal = await shutdownSignal();
   logger.info({ signal }, "shutting down");
@@ -148,6 +159,7 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
   await transcriptArchivist?.close();
   await runCloser?.close();
   await sync?.close();
+  await directorySync?.close();
   await streams?.close();
   await plugins?.stop();
   await database.close();

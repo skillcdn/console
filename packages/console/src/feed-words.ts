@@ -133,6 +133,26 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       return feed.event.teamMemberRemoved(login, data.team ?? feed.aTeam);
     case "workspace.updated":
       return feed.event.workspaceUpdated(fields);
+    case "workspace.directory_changed": {
+      // How who is in is read (ADR-0242, ADR-0243): an administrator connected or let go of the
+      // Workspace's directory, or the console says how a reading stands.
+      const directory = data.host === "gh" ? feed.event.theOrganization : feed.event.theWorkspace;
+      switch (data.directory) {
+        case "connected":
+          return feed.event.directoryConnected();
+        case "unconnected":
+          return event.actor === null
+            ? feed.event.directoryUnconnected()
+            : feed.event.directoryDisconnected();
+        case "read":
+          return feed.event.directoryRead(directory);
+        default:
+          // Why is the settings' to say, where an administrator acts on it.
+          return data.detail === "revoked"
+            ? feed.event.directoryRevoked(directory)
+            : feed.event.directoryFailing(directory);
+      }
+    }
     case "project.created":
       return feed.event.projectCreated(project);
     case "project.updated":

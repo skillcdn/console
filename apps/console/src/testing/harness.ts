@@ -33,6 +33,7 @@ import type { Clock } from "../ports/clock.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
 import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
+import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { createApi } from "../roles/api.js";
 import type { FixtureProvider } from "./fixture-provider.js";
 
@@ -94,6 +95,8 @@ export interface HarnessOptions {
   readonly domains?: readonly string[];
   /** The git host's organization the operator names, as the host answers for it. None when left out. */
   readonly organization?: OrganizationDirectory | undefined;
+  /** The Workspace's directory at Google, as Google answers for it (ADR-0242). None when left out. */
+  readonly directory?: WorkspaceDirectory | undefined;
   /**
    * The logins an administrator let in and nobody signed in with yet, as rows of the database
    * (ADR-0022), made exactly so before the first sign-in: one of another harness on the same
@@ -218,6 +221,7 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
       database: testDatabase.database,
       providers,
       organization: options.organization,
+      workspaceDirectory: options.directory,
       clock: options.clock ?? { now: () => new Date() },
       logger,
       isShuttingDown: () => false,
