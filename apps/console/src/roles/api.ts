@@ -14,6 +14,7 @@ import { createPgBlobStore } from "../adapters/pg-blob-store.js";
 import { createS3BlobStore } from "../adapters/s3-blob-store.js";
 import { createSkillCdnConnector, createSkillCdnSource } from "../adapters/skillcdn.js";
 import { systemClock } from "../adapters/system-clock.js";
+import { sayHowAdministratorsStand } from "../auth/administrators.js";
 import { Connections } from "../auth/connect.js";
 import { Login } from "../auth/login.js";
 import { Membership } from "../auth/membership.js";
@@ -170,15 +171,14 @@ export function createApi(
     const origin = config.auth.publicUrl;
     const secure = origin.startsWith("https://");
     const membership = new Membership({
-      admins: config.auth.admins,
       domains: config.auth.domains,
       organization: ports.organization,
       logger,
     });
     if (membership.empty) {
-      // People let in on the People page still get in; the first administrator cannot.
-      logger.warn(
-        "signing in is configured, and the configuration lets nobody in: name ADMINS, or a Workspace domain, so that the first administrator can sign in",
+      // People are let in on the People page, and the first administrator by the operator.
+      logger.info(
+        "no organization or Workspace domain is named: people are let in on the People page, and the first administrator with admin grant <login>",
       );
     }
     const sessions = new Sessions({
@@ -531,6 +531,15 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     : undefined;
   runnerWatch?.start();
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
+  if (config.auth !== undefined) {
+    void sayHowAdministratorsStand({
+      database,
+      workspaceId: async () => (await workspace()).id,
+      formerAdmins: config.auth.formerAdmins ?? [],
+      clock: systemClock,
+      logger,
+    });
+  }
   const boardWakes = config.worker.inProcess
     ? new BoardWakes({
         database,

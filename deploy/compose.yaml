@@ -10,8 +10,9 @@
 #   docker build -f deploy/Dockerfile -t skillcdn-console .
 #   POSTGRES_PASSWORD=... docker compose -f deploy/compose.yaml up -d
 #
-# What signing in needs (PUBLIC_URL, a provider, AUTH_SECRET, ADMINS) goes in the .env beside
-# this file, which git ignores, from the variables .env.example lists. The packs: <name> under
+# What signing in needs (PUBLIC_URL, a provider, AUTH_SECRET) goes in the .env beside this file,
+# which git ignores, from the variables .env.example lists, and the first administrator is made
+# with: docker compose run --rm --no-deps api admin grant <login>. The packs: <name> under
 # the directory PACKS_PATH names, ./packs unless said, each a directory in the SkillCDN Format,
 # is served as /local/org/<name>; PACKS_OWNER names the organization in place of `org`. The
 # console's own skills come with the image, at /local/skillcdn/console.

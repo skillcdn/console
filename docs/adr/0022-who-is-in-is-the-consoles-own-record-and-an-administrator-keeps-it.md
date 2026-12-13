@@ -1,6 +1,6 @@
 # ADR-0022: Who is in is the console's own record, and an administrator keeps it
 
-- Status: Accepted; which administrator the board keeps in (point 6) is amended by [ADR-0180](0180-an-agent-account-administers-where-it-is-made-an-administrator-and-nobody-supervises-themselves.md): one who is a person
+- Status: Accepted; who names the first administrators (point 2) is amended by [ADR-0244](0244-administrators-are-the-databases-and-the-first-is-made-by-the-operator-with-the-images-role-admin.md): `ADMINS` is given up, and the operator makes the first with the image's role `admin`; which administrator the board keeps in (point 6) is amended by [ADR-0180](0180-an-agent-account-administers-where-it-is-made-an-administrator-and-nobody-supervises-themselves.md): one who is a person
 - Date: 2026-10-12
 
 ## Context

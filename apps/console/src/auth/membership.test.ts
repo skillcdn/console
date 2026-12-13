@@ -28,7 +28,7 @@ const person = (fields: Partial<PersonRecord>): PersonRecord => ({
 
 describe("Membership", () => {
   it("keeps a person in while they are active, and a deactivated one out at once", () => {
-    const members = new Membership({ admins: ["alice"] });
+    const members = new Membership({});
     expect(members.allows(person({}))).toBe(true);
     expect(members.allows(person({ status: "deactivated", deactivatedAt: new Date() }))).toBe(
       false,
@@ -76,14 +76,10 @@ describe("Membership", () => {
     expect(new Membership({}).allows(person({ source: "organization" }))).toBe(false);
   });
 
-  it("names administrators, whatever their case, and knows when the configuration lets nobody in", () => {
-    const members = new Membership({ admins: [" ALICE ", "bob"] });
-    expect(members.administers("alice")).toBe(true);
-    expect(members.administers("Bob")).toBe(true);
-    expect(members.administers("carol")).toBe(false);
-    expect(members.empty).toBe(false);
+  it("knows when the configuration alone lets nobody in, and listings do (ADR-0244)", () => {
     expect(new Membership({}).empty).toBe(true);
-    expect(new Membership({ admins: [""], domains: [] }).empty).toBe(true);
+    expect(new Membership({ domains: [] }).empty).toBe(true);
+    expect(new Membership({ domains: ["acme.test"] }).empty).toBe(false);
   });
 
   it("reads the domain off an address, and nothing off a login", () => {

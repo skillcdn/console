@@ -261,7 +261,6 @@ The task definition of the `api` role with the tunnel's connector beside it, in 
         { "name": "TRUSTED_PROXIES", "value": "127.0.0.1,::1" },
         { "name": "CLIENT_IP_HEADER", "value": "cf-connecting-ip" },
         { "name": "HTTP_KEEP_ALIVE_SECONDS", "value": "100" },
-        { "name": "ADMINS", "value": "<the first administrators: logins and addresses, comma-separated>" },
         { "name": "GITHUB_CLIENT_ID", "value": "<the GitHub App's client id>" },
         { "name": "GITHUB_APP_ID", "value": "<the GitHub App's id, or drop the three lines of the organization>" },
         { "name": "GITHUB_ORG", "value": "<the organization's login at GitHub>" },
@@ -481,7 +480,18 @@ aws budgets create-budget --account-id $ACCOUNT --budget file://scratch/budget.j
 
 ## Phases 6 and 7: the first people, and the proof
 
-The person signs in and makes the first project on the pages (the skill's phase 6). Then, in the run's folder:
+First the administrators the record names, each by their GitHub login or Google address, granted with the image's role `admin` as a one-off task from the migrate task definition ([deploy/README.md](/deploy/README.md#the-first-administrator)); the line it writes is the answer:
+
+```sh
+set -a; . deploy/console.env; set +a
+NETWORK="awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$TASKS_SECURITY_GROUP],assignPublicIp=ENABLED}"
+TASK=$(aws ecs run-task --cluster "$ECS_CLUSTER" --task-definition console-migrate --launch-type FARGATE --network-configuration "$NETWORK" --overrides '{"containerOverrides":[{"name":"migrate","command":["admin","grant","<login>"]}]}' --query 'tasks[0].taskArn' --output text)
+aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$TASK"
+aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$TASK" --query 'tasks[0].containers[0].exitCode' --output text    # 0
+aws logs tail /console --since 15m --format short --log-stream-name-prefix migrate | grep -E 'administrator|administers'
+```
+
+Then the person signs in and makes the first project on the pages (the skill's phase 6). Then, in the run's folder:
 
 ```sh
 console login --url https://<hostname> --agent deploying-a-console     # relay the address and the code and run it once more as it says; the person approves
@@ -608,7 +618,7 @@ Only on request, each step confirmed, in this order, after a last snapshot of th
 | `https://<hostname>` answers 530 or 502 from Cloudflare | No connector yet, or the hostname's ingress rule points elsewhere | Wait for the service; check the tunnel's configuration and the DNS record |
 | `https://<hostname>` does not resolve | The zone is not active yet | The nameservers at the registrar; `cf "/zones?name=<domain>"` says when |
 | The sign-in button is missing | The provider's id or secret is not in the task definition | Both halves or neither; check `environment` and `secrets` |
-| The sign-in is refused after the provider | Nobody let the login in: it is not in `ADMINS`, not of the organization (`GITHUB_ORG`) or of `GOOGLE_WORKSPACE_DOMAIN`, and no administrator listed it on the People page; or the person was deactivated | An administrator lets the login in on the People page (`console person add <login>`), or takes the person back in; the first administrator is `ADMINS`, a push |
+| The sign-in is refused after the provider | Nobody let the login in: it was not granted with `admin grant`, is not of the organization (`GITHUB_ORG`) or of `GOOGLE_WORKSPACE_DOMAIN`, and no administrator listed it on the People page; or the person was deactivated | An administrator lets the login in on the People page (`console person add <login>`), or takes the person back in; the first administrator, or one put back where none can sign in, is granted with the one-off task of "Phases 6 and 7" |
 | The log says `the organization could not be read` | The app's key is wrong (`unauthorized`), the app is not installed on the organization or lacks the Members permission (`invalid`, `unauthorized`), or GitHub was away (`transient`) | Check the parameter, the installation and the app's permissions; nothing changed meanwhile, and the next pass reads again |
 | The mirror step cannot pull `cloudflare/cloudflared` | Docker Hub's anonymous pull limit on the runner | Run the workflow again (`gh run rerun <id>`); the pull happens once per connector version, and the tasks pull from the repository afterwards |
 | `gh run watch` shows the build failing on `npm ci` in `console-ui` | The UI's lockfile is out of step | Fix in `console-ui/` (building-a-console), push |

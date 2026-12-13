@@ -15,6 +15,7 @@ import type { Hono } from "hono";
 import { pino } from "pino";
 import { drizzleOf } from "../db/client.js";
 import { type EventListener, startEventListener } from "../db/listener.js";
+import { grantAdministrator } from "../db/queries/admins.js";
 import { findPerson } from "../db/queries/people.js";
 import { createProject } from "../db/queries/projects.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
@@ -89,7 +90,11 @@ export interface HarnessOptions {
    * nobody in but a domain's accounts and the administrators named.
    */
   readonly listed?: readonly string[];
-  /** The logins the operator names administrators. Nobody when left out. */
+  /**
+   * The logins the operator granted an administrator's role before anyone signed in with them
+   * (`admin grant`, ADR-0244): listings that carry the role, made with those of `listed`, so
+   * that each is let in and made an administrator at its first sign-in. Nobody when left out.
+   */
   readonly admins?: readonly string[];
   /** The deployment's secret; the harness's own when left out. */
   readonly secret?: string;
@@ -191,7 +196,6 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
               publicUrl: origin,
               secret: options.secret ?? "a secret for tests, long enough to be one",
               previousSecret: options.previousSecret,
-              admins: options.admins ?? [],
               domains: options.domains ?? [],
               sessionTtlMs: options.sessionTtlMs ?? 30 * 86_400_000,
               tokenDaysAtMost: options.tokenDaysAtMost,
@@ -232,7 +236,8 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
         name: "Acme",
         now: new Date(),
       });
-      const logins = options.listed ?? ["alice", "bob", "carol"];
+      const admins = options.admins ?? [];
+      const logins = [...(options.listed ?? ["alice", "bob", "carol"]), ...admins];
       const handle = drizzleOf(testDatabase.database);
       await handle.delete(listings).where(
         and(
@@ -249,6 +254,16 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
           .insert(listings)
           .values({ workspaceId: workspace.id, host: hostOfLogin(login), login, personId: null })
           .onConflictDoNothing();
+      }
+      // As the operator grants them from the image: a member who signed in on this database
+      // before is made one, and a login nobody signed in with is listed with the role.
+      for (const login of admins) {
+        await grantAdministrator(testDatabase.database, {
+          workspaceId: workspace.id,
+          host: hostOfLogin(login),
+          login,
+          now: new Date(),
+        });
       }
     })();
     return seeded;

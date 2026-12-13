@@ -21,8 +21,9 @@
 #                  the settings. The origin is --url, else http://127.0.0.1:<port>, a trial's
 #   --org LOGIN    with --github-app: register the app under this organization, whose members
 #                  are then let in once the app is installed on it from its page
-#   --admins LIST  the first administrators, by login, with commas between; with --github-app
-#                  and no organization it is whoever registered the app, unless said
+#   --admins LIST  the first administrators, by login, with commas between, made so once the
+#                  console is up (its role admin, "admin grant"); with --github-app and no
+#                  organization it is whoever registered the app, unless said
 #   --github-url ORIGIN
 #                  with --github-app: a GitHub Enterprise Server of your own in place of
 #                  github.com, by its origin; its API is taken to be at ORIGIN/api/v3
@@ -225,14 +226,13 @@ if [ ! -f "$env_file" ]; then
 #
 # Signing in (README.md, "Signing in"): install.sh --github-app registers the console at GitHub
 # with one press and writes the lines itself. Or register the console at the identity provider
-# your people use, take the mark off the front of one provider's two lines and of ADMINS, fill
-# them in, and run install.sh again with --url. A git host of your own is named by GITHUB_WEB_URL
-# and GITHUB_API_URL, as .env.example says, before either.
+# your people use, take the mark off the front of one provider's two lines, fill them in, and
+# run install.sh again with --url and --admins <your login>. A git host of your own is named by
+# GITHUB_WEB_URL and GITHUB_API_URL, as .env.example says, before either.
 # GITHUB_CLIENT_ID=
 # GITHUB_CLIENT_SECRET=
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
-# ADMINS=
 EOF
   set_setting POSTGRES_PASSWORD "$(secret)"
 else
@@ -259,7 +259,7 @@ if $github_app; then
   if [ -n "$(setting GITHUB_CLIENT_ID)$(setting GOOGLE_CLIENT_ID)" ]; then
     echo "$env_file names an identity provider already: it is kept, and no app is registered"
   else
-    if [ -n "$org" ] && [ -z "$admins" ] && [ -z "$(setting ADMINS)" ]; then
+    if [ -n "$org" ] && [ -z "$admins" ]; then
       fail "an app registered under an organization names no person: say who the first administrators are with --admins <login>"
     fi
     listening=$(setting CONSOLE_PORT)
@@ -304,7 +304,7 @@ if $github_app; then
     app_registered=true
     app_page=$(answered GITHUB_APP_URL)
     # Whoever registered an app of their own is the first administrator, unless one is named.
-    if [ -z "$admins" ] && [ -z "$(setting ADMINS)" ] && [ "$(answered GITHUB_APP_OWNER_TYPE)" = User ]; then
+    if [ -z "$admins" ] && [ "$(answered GITHUB_APP_OWNER_TYPE)" = User ]; then
       admins=$(answered GITHUB_APP_OWNER)
     fi
     [ -n "$url" ] || url=$origin
@@ -327,15 +327,28 @@ if $provider; then
   [ -z "$url" ] || set_setting PUBLIC_URL "$url"
   [ -n "$(setting PUBLIC_URL)" ] || fail "$env_file names an identity provider, and signing in needs the origin people use: run this again with --url"
   [ -n "$(setting AUTH_SECRET)$(setting AUTH_SECRET_FILE)" ] || set_setting AUTH_SECRET "$(secret)"
-  [ -z "$admins" ] || set_setting ADMINS "$admins"
 elif [ -n "$admins" ]; then
   fail "--admins names who is let in first, through an identity provider, and $env_file names none: say it with --github-app, or once a provider is there"
-elif [ -n "$(setting PUBLIC_URL)$(setting AUTH_SECRET)$(setting AUTH_SECRET_FILE)$(setting ADMINS)" ]; then
-  fail "$env_file sets PUBLIC_URL, AUTH_SECRET or ADMINS and no identity provider, and the console does not start on half of signing in: set a provider's client id and secret there, or take those lines out"
+elif [ -n "$(setting PUBLIC_URL)$(setting AUTH_SECRET)$(setting AUTH_SECRET_FILE)" ]; then
+  fail "$env_file sets PUBLIC_URL or AUTH_SECRET and no identity provider, and the console does not start on half of signing in: set a provider's client id and secret there, or take those lines out"
 fi
+
+# The first administrators are the database's (ADR-0244): made with the image's role admin, once
+# the schema is there, by login. A login nobody has signed in with is let in, and made an
+# administrator at its first sign-in.
+grant_admins() {
+  local login
+  local IFS=,
+  for login in $admins; do
+    [ -n "$login" ] || continue
+    docker compose run --rm --no-deps -T api admin grant "$login" \
+      || fail "$login was not made an administrator; the line above says why"
+  done
+}
 
 if ! $start; then
   echo "settings written; bring the console up with: (cd $here && docker compose up -d)"
+  [ -z "$admins" ] || echo "then make the first administrators with: (cd $here && docker compose run --rm --no-deps api admin grant <login>), for each of: $admins"
   exit 0
 fi
 
@@ -359,12 +372,18 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 $ready || fail "the console did not become ready; see: (cd $here && docker compose logs migrate api)"
+[ -z "$admins" ] || grant_admins
 
 echo
 echo "SkillCDN Console ${release:+$release }is running at http://127.0.0.1:$listening (image $image)."
 if $provider; then
-  echo "People sign in at $(setting PUBLIC_URL). The first administrators are the logins ADMINS names in $env_file."
-  [ -n "$(setting ADMINS)" ] || echo "ADMINS names nobody there yet: nobody is let in until it does. Name them: $0 --admins <login>"
+  echo "People sign in at $(setting PUBLIC_URL)."
+  administrators=$(docker compose run --rm --no-deps -T api admin list 2>/dev/null | tr -d '\r' || true)
+  case "$administrators" in
+    "" | nobody*) echo "Nobody administers it yet: make the first with $0 --admins <login>" ;;
+    *) echo "$administrators" ;;
+  esac
+  [ -z "$(setting ADMINS)" ] || echo "ADMINS in $env_file is read no more: the logins it named were made administrators once, and are kept on the People page since. Take the line out."
   if $app_registered; then
     echo "The GitHub App that signs them in is ${app_page:-among the GitHub Apps of whoever registered it (Settings, Developer settings)}: it is changed and deleted there."
     [ -z "$org" ] || echo "Install it on $org, so that the console reads who is a member${app_page:+: $app_page/installations/new}."
@@ -376,8 +395,8 @@ else
   echo "  $0 --github-app"
   echo "Or register it yourself at the identity provider your people use, with the callback"
   echo "$origin/auth/gh/callback at a git host or $origin/auth/google/callback at Google; write its"
-  echo "client id and secret, and ADMINS, into $env_file; then run:"
-  echo "  $0 --url $origin"
+  echo "client id and secret into $env_file; then run:"
+  echo "  $0 --url $origin --admins <your login>"
 fi
 packs_path=$(setting PACKS_PATH)
 owner=$(setting PACKS_OWNER)

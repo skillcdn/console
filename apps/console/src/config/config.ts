@@ -110,7 +110,7 @@ const cidrList = z
     return networks;
   });
 
-/** A comma-separated list of logins at the git host, or of addresses at Google, as each spells one (ADMINS). */
+/** A comma-separated list of logins at the git host, or of addresses at Google, as each spells one (ADMINS, given up: ADR-0244). */
 const loginList = z
   .string()
   .default("")
@@ -320,10 +320,12 @@ export interface AuthConfig {
    */
   readonly previousSecret?: string | undefined;
   /**
-   * The logins the operator names administrators (ADR-0022): let in when they sign in, and made
-   * administrators then, so that the first one can get in; who else is in is the People page's.
+   * The logins `ADMINS` still names, a setting given up (ADR-0244): those nobody has signed in
+   * with are listed as administrators once, as `admin grant` lists them, and the setting is
+   * otherwise read for a warning alone. Administrators are the database's, made with
+   * `admin grant` and on the People page.
    */
-  readonly admins: readonly string[];
+  readonly formerAdmins?: readonly string[] | undefined;
   /** The Workspace domains whose accounts are members, as their provider vouches for them. */
   readonly domains: readonly string[];
   /** How long a browser stays signed in without being used. */
@@ -519,9 +521,6 @@ function authOf(
     }
   }
   if (Object.values(given).every((value) => value === undefined)) {
-    if (env.ADMINS.length > 0) {
-      problems.push("ADMINS: names administrators, and is read only with signing in configured");
-    }
     return undefined;
   }
   const before = problems.length;
@@ -583,7 +582,7 @@ function authOf(
     google,
     secret: env.AUTH_SECRET,
     previousSecret: env.AUTH_SECRET_PREVIOUS,
-    admins: env.ADMINS,
+    formerAdmins: env.ADMINS,
     domains,
     sessionTtlMs: env.SESSION_TTL_DAYS * 86_400_000,
     tokenDaysAtMost: env.TOKEN_DAYS_AT_MOST,

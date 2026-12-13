@@ -128,6 +128,8 @@ export interface ListingRecord {
   readonly host: ProviderKey;
   readonly login: string;
   readonly personId: string | undefined;
+  /** The role its person is given at their first sign-in with it (ADR-0244); none for a member. */
+  readonly role: "admin" | undefined;
   readonly createdAt: Date;
 }
 
@@ -276,21 +278,23 @@ export function peopleFromJson(value: unknown): PersonRecord[] {
   );
 }
 
-const listingColumns = {
+export const listingColumns = {
   id: listings.id,
   workspaceId: listings.workspaceId,
   host: listings.host,
   login: listings.login,
   personId: listings.personId,
+  role: listings.role,
   createdAt: listings.createdAt,
 };
 
-const toListing = (row: {
+export const toListing = (row: {
   readonly id: string;
   readonly workspaceId: string;
   readonly host: string;
   readonly login: string;
   readonly personId: string | null;
+  readonly role: string | null;
   readonly createdAt: Date;
 }): ListingRecord => ({
   id: row.id,
@@ -298,6 +302,7 @@ const toListing = (row: {
   host: row.host as ProviderKey,
   login: row.login,
   personId: row.personId ?? undefined,
+  role: row.role === "admin" ? "admin" : undefined,
   createdAt: row.createdAt,
 });
 
@@ -314,7 +319,8 @@ export const outcomeWriters = alias(people, "outcome_writers");
 export const actors = alias(people, "actors");
 
 /** Logins are compared as the hosts compare them: without regard to case. */
-const sameLogin = (column: AnyPgColumn, login: string) => sql`lower(${column}) = lower(${login})`;
+export const sameLogin = (column: AnyPgColumn, login: string) =>
+  sql`lower(${column}) = lower(${login})`;
 
 /**
  * The listing that admits an account signing in, or nothing: one bound to this very account,
@@ -352,6 +358,34 @@ export async function findListingFor(
     )
     // A listing bound to the account before one merely spelled as its login.
     .orderBy(asc(sql`${people.hostAccountId} is null`))
+    .limit(1);
+  return row === undefined ? undefined : toListing(row);
+}
+
+/**
+ * The administrator's role the operator granted a login nobody had signed in with yet
+ * (ADR-0244): a listing spelled as the login, bound to nobody, that carries the role. It lets
+ * the login in as any listing does, and its person is made an administrator at that first
+ * sign-in, whatever else admits them.
+ */
+export async function findAdminGrant(
+  database: Database,
+  workspaceId: string,
+  host: ProviderKey,
+  login: string,
+): Promise<ListingRecord | undefined> {
+  const [row] = await drizzleOf(database)
+    .select(listingColumns)
+    .from(listings)
+    .where(
+      and(
+        eq(listings.workspaceId, workspaceId),
+        eq(listings.host, host),
+        isNull(listings.personId),
+        eq(listings.role, "admin"),
+        sameLogin(listings.login, login),
+      ),
+    )
     .limit(1);
   return row === undefined ? undefined : toListing(row);
 }
@@ -422,6 +456,12 @@ export async function savePerson(
     readonly role?: PersonRole | undefined;
     readonly source: MembershipSource;
     readonly listing?: ListingRecord | undefined;
+    /**
+     * The grant whose role this sign-in gives (ADR-0244), `findAdminGrant`'s: taken in the same
+     * transaction, so that it is given once. Bound to the person where it is what let them in,
+     * and otherwise given up, since what admits them is the organization's or the domain's.
+     */
+    readonly grant?: ListingRecord | undefined;
     /**
      * Whether an agent account whose account the host never said may be bound by its login at
      * this sign-in (ADR-0126); it may where left out.
@@ -583,6 +623,15 @@ export async function savePerson(
     if (source === "listed") {
       await bindListing(tx, person, listing);
     }
+    if (login.grant !== undefined) {
+      if (source === "listed" && listing?.id === login.grant.id) {
+        await tx.update(listings).set({ role: null }).where(eq(listings.id, login.grant.id));
+      } else {
+        await tx
+          .delete(listings)
+          .where(and(eq(listings.id, login.grant.id), isNull(listings.personId)));
+      }
+    }
     // Said as the PATCH says it, the login and whether an address is set, never the address:
     // what a plugin that matches people by address needs to match them again.
     for (const other of gaveUp) {
@@ -642,7 +691,7 @@ export async function findPerson(
 }
 
 /** The person as the transaction sees them, under the lock on the workspace row. */
-async function lockedPerson(
+export async function lockedPerson(
   tx: Transaction,
   workspaceId: string,
   personId: string,

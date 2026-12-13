@@ -1,6 +1,6 @@
 # ADR-0171: The smallest install registers its GitHub App from a manifest, with one press
 
-- Status: Accepted
+- Status: Accepted; how the script makes the first administrator (point 5) is amended by [ADR-0244](0244-administrators-are-the-databases-and-the-first-is-made-by-the-operator-with-the-images-role-admin.md): with the image's role `admin` once the console is up, and no longer by writing `ADMINS`
 - Date: 2026-11-28
 - Amends point 4 of [ADR-0092](0092-the-image-of-a-release-is-published-and-the-smallest-install-is-made-from-a-bundle.md), under which signing in is registered at an identity provider by a person and the install script cannot make it, and what [ADR-0017](0017-the-reference-deployment-is-the-image-on-aws-behind-cloudflare-written-as-a-skill.md)'s skill has the person do for a GitHub App. Builds on [ADR-0005](0005-people-sign-in-through-an-identity-provider-and-membership-and-roles-are-the-consoles-own.md) (people sign in through a provider, and the console keeps no password), [ADR-0022](0022-who-is-in-is-the-consoles-own-record-and-an-administrator-keeps-it.md) (the first administrators, and an organization that says who is in), [ADR-0126](0126-an-agent-account-at-a-git-host-is-bound-to-the-hosts-account-when-it-is-added.md), point 4 (a console that names no organization), and [ADR-0015](0015-the-consoles-skills-live-in-this-repository-in-the-skillcdn-format-and-the-package-carries-them.md) (the skills, and where they are carried). The contract is [deploy/README.md](../../deploy/README.md).
 

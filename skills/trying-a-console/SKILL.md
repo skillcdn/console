@@ -73,7 +73,7 @@ Then run it so that it may wait ten minutes: in the background where the host cu
 bash console/deploy/install.sh --github-app
 ```
 
-The page answers once the command has started. After the press it writes the app's client id and secret into the settings without printing them, names the person who pressed as the first administrator, starts the console again and says where people sign in, and the app's page at GitHub. Keep that address for taking it down.
+The page answers once the command has started. After the press it writes the app's client id and secret into the settings without printing them, starts the console again, makes the person who pressed its first administrator and says where people sign in, and the app's page at GitHub. Keep that address for taking it down.
 
 ### 4. The first administrator
 

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { AUTH_ROUTES, PROVIDER_KEYS, type SignInFailure, signInPath } from "@skillcdn/console/api";
 import * as z from "zod";
 import type { Database } from "../db/client.js";
-import { type PersonRecord, savePerson } from "../db/queries/people.js";
+import { findAdminGrant, type PersonRecord, savePerson } from "../db/queries/people.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { type IdentityProvider, ProviderError } from "../ports/identity-provider.js";
@@ -218,6 +218,10 @@ export class Login {
       );
       return "refused";
     }
+    // The operator's grant of an administrator's role to a login nobody had signed in with
+    // (ADR-0244), given at this first sign-in and once; what a person is otherwise is the
+    // board's record, changed on the People page.
+    const grant = await findAdminGrant(database, workspaceId, provider.key, account.login);
     const saved = await savePerson(database, {
       workspaceId,
       host: provider.key,
@@ -228,10 +232,10 @@ export class Login {
         avatarUrl: account.avatarUrl,
         email: account.email,
       },
-      // The operator's naming makes administrators; what a person is otherwise is the board's record.
-      role: membership.administers(account.login) ? "admin" : undefined,
+      role: grant === undefined ? undefined : "admin",
       source: admission.source,
       listing: admission.listing,
+      grant,
       // An agent account whose account the host never said (ADR-0126) is bound by its login
       // where the organization read here vouched for that login at this very sign-in, and
       // where no organization is read at this provider, since then nothing can vouch.

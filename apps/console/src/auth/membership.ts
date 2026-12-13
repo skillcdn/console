@@ -20,8 +20,6 @@ export function domainOf(login: string): string | undefined {
 }
 
 export interface MembershipOptions {
-  /** The logins the operator names administrators: let in at sign-in, and made administrators then. */
-  readonly admins?: readonly string[] | undefined;
   /** The Workspace domains whose accounts are members, as their provider vouches for them. */
   readonly domains?: readonly string[] | undefined;
   /** The organization at the git host whose members are in, when the deployment names one. */
@@ -32,27 +30,25 @@ export interface MembershipOptions {
 /** What let an account in at sign-in: its source, and the listing it came in on, when one did. */
 export interface Admission {
   readonly source: MembershipSource;
-  /** The listing that admitted the account, to be bound to the person; none for a domain or for `ADMINS`. */
+  /** The listing that admitted the account, to be bound to the person; none for a domain or an organization. */
   readonly listing?: ListingRecord | undefined;
 }
 
 /**
  * Who may be in the workspace (ADR-0022): the members of the organization at the git host the
  * operator named, as the host says; the accounts of the Workspace domains the operator named,
- * which their provider vouches for at sign-in; the logins an administrator let in on the People
- * page, which the database holds; and the logins the operator names administrators, so that
- * the first one can get in. Decided at sign-in, and on every request after from what is
- * written on the person: deactivated is out at once, and so is a domain or an organization
+ * which their provider vouches for at sign-in; and the logins an administrator let in on the People
+ * page or the operator granted an administrator's role with `admin grant` (ADR-0244), which the
+ * database holds. Decided at sign-in, and on every request after from what is written on the
+ * person: deactivated is out at once, and so is a domain or an organization
  * taken out of the configuration. Logins are compared without regard to case.
  */
 export class Membership {
-  readonly #admins: ReadonlySet<string>;
   readonly #domains: ReadonlySet<string>;
   readonly #organization: OrganizationDirectory | undefined;
   readonly #logger: Logger | undefined;
 
   constructor(options: MembershipOptions) {
-    this.#admins = normalize(options.admins ?? []);
     this.#domains = normalize(options.domains ?? []);
     this.#organization = options.organization;
     this.#logger = options.logger;
@@ -66,17 +62,17 @@ export class Membership {
     return this.#organization?.host === host;
   }
 
-  /** True when the configuration alone lets nobody in: no organization, no domain, and no administrator named. */
+  /** True when the configuration alone lets nobody in: no organization and no domain; listings and the setup link do. */
   get empty(): boolean {
-    return this.#admins.size === 0 && this.#domains.size === 0 && this.#organization === undefined;
+    return this.#domains.size === 0 && this.#organization === undefined;
   }
 
   /**
    * What admits an account signing in, or nothing: the organization, when the host says the
    * account is a member of it; a domain named, which only a provider that vouches for domains
-   * can say; a listing an administrator made, unbound and spelled as the account's login, or
-   * bound to this very account; or the operator's own naming. An organization that cannot be
-   * asked admits nobody and refuses nobody: the rest decide.
+   * can say; or a listing an administrator made or the operator granted, unbound and spelled as
+   * the account's login, or bound to this very account. An organization that cannot be asked
+   * admits nobody and refuses nobody: the rest decide.
    */
   async admit(
     database: Database,
@@ -111,10 +107,7 @@ export class Membership {
       return { source: "domain" };
     }
     const listing = await findListingFor(database, workspaceId, host, account);
-    if (listing !== undefined) {
-      return { source: "listed", listing };
-    }
-    return this.administers(account.login) ? { source: "listed" } : undefined;
+    return listing === undefined ? undefined : { source: "listed", listing };
   }
 
   /**
@@ -134,11 +127,6 @@ export class Membership {
       return person.host === "gh" && this.#organization !== undefined;
     }
     return true;
-  }
-
-  /** Whether the operator named the login an administrator. */
-  administers(login: string): boolean {
-    return this.#admins.has(login.trim().toLowerCase());
   }
 }
 

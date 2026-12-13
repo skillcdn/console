@@ -1,9 +1,10 @@
 /**
  * The roles of the one image, selected by the container command (ADR-0002): the three a
- * deployment runs, and `verify`, which whoever keeps the database runs by hand to check the
- * transcript against its chains (ADR-0090). `migrate` reads one word after it, `reseal`.
+ * deployment runs, `verify`, which whoever keeps the database runs by hand to check the
+ * transcript against its chains (ADR-0090), and `admin`, which the operator runs by hand to
+ * keep who administers the workspace (ADR-0244). `migrate` reads one word after it, `reseal`.
  */
-export const ROLES = ["api", "worker", "migrate", "verify"] as const;
+export const ROLES = ["api", "worker", "migrate", "verify", "admin"] as const;
 
 export type Role = (typeof ROLES)[number];
 

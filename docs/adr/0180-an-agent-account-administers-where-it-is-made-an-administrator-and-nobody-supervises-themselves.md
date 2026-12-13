@@ -1,6 +1,6 @@
 # ADR-0180: An agent account administers where it is made an administrator, and nobody supervises themselves
 
-- Status: Accepted
+- Status: Accepted; the operator's naming (point 1, and the consequences) is amended by [ADR-0244](0244-administrators-are-the-databases-and-the-first-is-made-by-the-operator-with-the-images-role-admin.md): `ADMINS` is given up, and the operator grants the role with the image's role `admin`, an agent account's login as a person's
 - Date: 2026-12-01
 - Supersedes point 2 of [ADR-0084](0084-an-agent-account-is-a-member-of-its-own-with-a-manager-above-it.md), which kept an agent account from ever administering the workspace, with the sentence of its consequences that names that rule. Amends [ADR-0104](0104-a-member-is-made-an-agent-account-only-where-that-is-asked-for.md), point 2: a conversion leaves the role as it is. Amends [ADR-0022](0022-who-is-in-is-the-consoles-own-record-and-an-administrator-keeps-it.md), point 6: the administrator the board keeps in is a person.
 

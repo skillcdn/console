@@ -15,7 +15,7 @@
 | `GitHub refused the exchange`, or its answer was not taken | An app may stand at GitHub with nothing taken from it: the person deletes it (Settings, Developer settings, GitHub Apps), and step 3 is run again. |
 | `the console did not become ready` | `(cd console/deploy && docker compose logs --tail 30 migrate api)` says why; the settings file is not what to read. |
 | Signing in ends on a refusal | The console was opened as `localhost`: open `http://127.0.0.1:11199/`. Or the account that signed in is not the one that pressed: `bash console/deploy/install.sh --admins <their login>` names the first administrator, and they sign in again. |
-| The press was made by another account than the person meant | The app is that account's, and it is the first administrator. `--admins <login>` names another; the app itself is deleted and made again only by its owner. |
+| The press was made by another account than the person meant | The app is that account's, and it is the first administrator. `--admins <login>` makes another; from `console/deploy`, `docker compose run --rm --no-deps api admin revoke <the first login>` then takes the role back from the first; the app itself is deleted and made again only by its owner. |
 | `console login` ends with exit 3 | The approval still waits: tell the person the address and the code again, and run the same command again while the code lasts. |
 | `node --version` is older than 24 | 22 runs the command today and is not what the package is tested on; older does not run it. The person installs a current Node.js. |
 

@@ -1,0 +1,320 @@
+import { hostOfLogin, type ProviderKey } from "@skillcdn/console/api";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { type Database, drizzleOf } from "../client.js";
+import { listings, people, workspaces } from "../schema.js";
+import { recordEvent } from "./events.js";
+import {
+  lastAdministrator,
+  listingColumns,
+  type PersonRecord,
+  personColumns,
+  sameLogin,
+  toListing,
+  toPerson,
+} from "./people.js";
+
+// Who administers the workspace, as the operator keeps it from the image (ADR-0244): `admin
+// list`, `admin grant` and `admin revoke`, run where the database is reachable, and the logins
+// `ADMINS` named listed once as that setting is given up. A login nobody has signed in with is
+// granted by a listing that carries the role, which lets it in and makes its person an
+// administrator at that first sign-in, once. Every change is told to the board, by nobody: the
+// operator acts from outside the console.
+
+/** An administrator as the command lists one. */
+export interface AdministratorRow {
+  readonly host: ProviderKey;
+  readonly login: string;
+  readonly kind: PersonRecord["kind"];
+  readonly status: PersonRecord["status"];
+}
+
+/** What the command lists: who administers, and the logins granted that nobody signed in with yet. */
+export interface Administrators {
+  readonly people: readonly AdministratorRow[];
+  readonly waiting: readonly { readonly host: ProviderKey; readonly login: string }[];
+}
+
+export async function listAdministrators(
+  database: Database,
+  workspaceId: string,
+): Promise<Administrators> {
+  const handle = drizzleOf(database);
+  const admins = await handle
+    .select({ host: people.host, login: people.login, kind: people.kind, status: people.status })
+    .from(people)
+    .where(and(eq(people.workspaceId, workspaceId), eq(people.role, "admin")))
+    .orderBy(asc(people.login));
+  const waiting = await handle
+    .select({ host: listings.host, login: listings.login })
+    .from(listings)
+    .where(
+      and(
+        eq(listings.workspaceId, workspaceId),
+        isNull(listings.personId),
+        eq(listings.role, "admin"),
+      ),
+    )
+    .orderBy(asc(listings.login));
+  return {
+    people: admins.map((row) => ({
+      host: row.host as ProviderKey,
+      login: row.login,
+      kind: row.kind as PersonRecord["kind"],
+      status: row.status as PersonRecord["status"],
+    })),
+    waiting: waiting.map((row) => ({ host: row.host as ProviderKey, login: row.login })),
+  };
+}
+
+/** Whether an active person, and not an agent account alone, administers the workspace. */
+export async function personAdministers(database: Database, workspaceId: string): Promise<boolean> {
+  const [row] = await drizzleOf(database)
+    .select({ id: people.id })
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, workspaceId),
+        eq(people.role, "admin"),
+        eq(people.status, "active"),
+        eq(people.kind, "person"),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * What a grant did: made a member an administrator; found them one already; listed a login
+ * nobody signed in with, or gave a listing waiting for one the role; or refused a person
+ * deactivated, whom the People page takes back in first.
+ */
+export type GrantOutcome = "granted" | "already" | "listed" | "deactivated";
+
+/**
+ * Makes the person with the login an administrator, or, where nobody has signed in with it,
+ * lists it with the role for its first sign-in. Under the lock on the workspace's row, as every
+ * change to the directory is.
+ */
+export async function grantAdministrator(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly host: ProviderKey;
+    readonly login: string;
+    readonly now: Date;
+  },
+): Promise<GrantOutcome> {
+  const { workspaceId, host, login, now } = input;
+  return drizzleOf(database).transaction(async (tx) => {
+    await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .for("update");
+    const [found] = await tx
+      .select(personColumns(people))
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          eq(people.host, host),
+          sameLogin(people.login, login),
+        ),
+      )
+      .limit(1);
+    if (found !== undefined) {
+      const person = toPerson(found);
+      if (person.status !== "active") {
+        return "deactivated";
+      }
+      if (person.role === "admin") {
+        return "already";
+      }
+      await tx
+        .update(people)
+        .set({ role: "admin", updatedAt: now })
+        .where(eq(people.id, person.id));
+      await recordEvent(tx, {
+        workspaceId,
+        kind: "person.role_changed",
+        actor: undefined,
+        data: { login: person.login, role: "admin" },
+        now,
+      });
+      return "granted";
+    }
+    const [listed] = await tx
+      .select(listingColumns)
+      .from(listings)
+      .where(
+        and(
+          eq(listings.workspaceId, workspaceId),
+          eq(listings.host, host),
+          sameLogin(listings.login, login),
+        ),
+      )
+      .limit(1);
+    if (listed !== undefined) {
+      if (toListing(listed).role !== "admin") {
+        await tx.update(listings).set({ role: "admin" }).where(eq(listings.id, listed.id));
+      }
+      return "listed";
+    }
+    await tx
+      .insert(listings)
+      .values({ workspaceId, host, login, personId: null, listedById: null, role: "admin" });
+    await recordEvent(tx, {
+      workspaceId,
+      kind: "person.listed",
+      actor: undefined,
+      data: { login },
+      now,
+    });
+    return "listed";
+  });
+}
+
+/**
+ * What a revocation did: made an administrator a member; took back a grant nobody had signed in
+ * with; found nothing to take; or refused, since the workspace keeps an administrator who is a
+ * person (ADR-0180).
+ */
+export type RevokeOutcome = "revoked" | "unlisted" | "none" | "last";
+
+export async function revokeAdministrator(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly host: ProviderKey;
+    readonly login: string;
+    readonly now: Date;
+  },
+): Promise<RevokeOutcome> {
+  const { workspaceId, host, login, now } = input;
+  return drizzleOf(database).transaction(async (tx) => {
+    await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .for("update");
+    const [found] = await tx
+      .select(personColumns(people))
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          eq(people.host, host),
+          sameLogin(people.login, login),
+        ),
+      )
+      .limit(1);
+    if (found !== undefined) {
+      const person = toPerson(found);
+      if (person.role !== "admin") {
+        return "none";
+      }
+      if (await lastAdministrator(tx, workspaceId, person)) {
+        return "last";
+      }
+      await tx
+        .update(people)
+        .set({ role: "member", updatedAt: now })
+        .where(eq(people.id, person.id));
+      await recordEvent(tx, {
+        workspaceId,
+        kind: "person.role_changed",
+        actor: undefined,
+        data: { login: person.login, role: "member" },
+        now,
+      });
+      return "revoked";
+    }
+    const [listed] = await tx
+      .select({ ...listingColumns, listedById: listings.listedById })
+      .from(listings)
+      .where(
+        and(
+          eq(listings.workspaceId, workspaceId),
+          eq(listings.host, host),
+          isNull(listings.personId),
+          eq(listings.role, "admin"),
+          sameLogin(listings.login, login),
+        ),
+      )
+      .limit(1);
+    if (listed === undefined) {
+      return "none";
+    }
+    if (listed.listedById !== null) {
+      // An administrator let the login in; the operator's grant alone is taken back.
+      await tx.update(listings).set({ role: null }).where(eq(listings.id, listed.id));
+      return "unlisted";
+    }
+    await tx.delete(listings).where(eq(listings.id, listed.id));
+    await recordEvent(tx, {
+      workspaceId,
+      kind: "person.unlisted",
+      actor: undefined,
+      data: { login: listed.login },
+      now,
+    });
+    return "unlisted";
+  });
+}
+
+/**
+ * Lists as administrators, once, the logins `ADMINS` named that nobody has signed in with and
+ * nothing lists (ADR-0244), as that setting is given up: those who signed in are what the
+ * board says they are, an administrator on the People page included. How many were listed, or
+ * nothing where it was done before, by this process or another.
+ */
+export async function listFormerAdmins(
+  database: Database,
+  input: { readonly workspaceId: string; readonly logins: readonly string[]; readonly now: Date },
+): Promise<number | undefined> {
+  const { workspaceId, logins, now } = input;
+  return drizzleOf(database).transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(workspaces)
+      .set({ adminsListedAt: now })
+      .where(and(eq(workspaces.id, workspaceId), isNull(workspaces.adminsListedAt)))
+      .returning({ id: workspaces.id });
+    if (claimed === undefined) {
+      return undefined;
+    }
+    let listed = 0;
+    for (const login of logins) {
+      const host = hostOfLogin(login);
+      const [person] = await tx
+        .select({ id: people.id })
+        .from(people)
+        .where(
+          and(
+            eq(people.workspaceId, workspaceId),
+            eq(people.host, host),
+            sameLogin(people.login, login),
+          ),
+        )
+        .limit(1);
+      if (person !== undefined) {
+        continue;
+      }
+      const [inserted] = await tx
+        .insert(listings)
+        .values({ workspaceId, host, login, personId: null, listedById: null, role: "admin" })
+        .onConflictDoNothing()
+        .returning({ id: listings.id });
+      if (inserted !== undefined) {
+        listed += 1;
+        await recordEvent(tx, {
+          workspaceId,
+          kind: "person.listed",
+          actor: undefined,
+          data: { login },
+          now,
+        });
+      }
+    }
+    return listed;
+  });
+}

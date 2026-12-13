@@ -211,6 +211,11 @@ jobs:
           before=$(sha256sum "$bundle/.env")
           "$bundle/install.sh" --offline
           test "$before" = "$(sha256sum "$bundle/.env")"
+          # A provider written by hand, and the first administrator made by login once it is up (ADR-0244).
+          printf '\nGITHUB_CLIENT_ID=Iv1.ci-example\nGITHUB_CLIENT_SECRET=ci-example-only\n' >> "$bundle/.env"
+          "$bundle/install.sh" --offline --url http://127.0.0.1:11199 --admins octo
+          (cd "$bundle" && docker compose run --rm --no-deps -T api admin list) | grep -qF '  octo (gh)'
+          if grep -q '^ADMINS=' "$bundle/.env"; then exit 1; fi
           # A file that is not what the bundle was made with stops the installation.
           echo >> "$bundle/compose.yaml"
           if "$bundle/install.sh" --offline --no-start; then exit 1; fi

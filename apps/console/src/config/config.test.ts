@@ -233,7 +233,7 @@ describe("signing in", () => {
       },
       google: undefined,
       secret: "an-auth-secret-of-at-least-32-characters",
-      admins: [],
+      formerAdmins: [],
       domains: [],
       sessionTtlMs: 30 * 86_400_000,
     });
@@ -267,11 +267,7 @@ describe("signing in", () => {
     ).auth;
     expect(both?.github).toBeDefined();
     expect(both?.google?.domain).toBeUndefined();
-    expect(both?.admins).toEqual(["dave@acme.test"]);
-    // An administrator of the domain need not be listed by address.
-    expect(loadConfig({ ...google, ADMINS: "erin@acme.test" }, noFiles).auth?.admins).toEqual([
-      "erin@acme.test",
-    ]);
+    expect(both?.formerAdmins).toEqual(["dave@acme.test"]);
     expect(problemsOf({ ...google, GOOGLE_CLIENT_SECRET: undefined }).problems).toEqual([
       "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: set both or neither",
       "GOOGLE_WORKSPACE_DOMAIN: needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
@@ -284,21 +280,20 @@ describe("signing in", () => {
     ]);
   });
 
-  it("names administrators by login or by address, who are let in by that alone", () => {
-    expect(loadConfig({ ...signIn, ADMINS: " Alice ,bob" }, noFiles).auth?.admins).toEqual([
+  it("reads ADMINS, a setting given up, for the logins to list once (ADR-0244)", () => {
+    expect(loadConfig({ ...signIn, ADMINS: " Alice ,bob" }, noFiles).auth?.formerAdmins).toEqual([
       "Alice",
       "bob",
     ]);
     expect(
-      loadConfig({ ...signIn, ADMINS: "alice, Dave@acme.test" }, noFiles).auth?.admins,
+      loadConfig({ ...signIn, ADMINS: "alice, Dave@acme.test" }, noFiles).auth?.formerAdmins,
     ).toEqual(["alice", "Dave@acme.test"]);
-    expect(loadConfig({ ...signIn, ADMINS: "" }, noFiles).auth?.admins).toEqual([]);
+    expect(loadConfig({ ...signIn, ADMINS: "" }, noFiles).auth?.formerAdmins).toEqual([]);
     expect(problemsOf({ ...signIn, ADMINS: "alice, not a login" }).problems).toEqual([
       "ADMINS: must be a list of logins or email addresses",
     ]);
-    expect(problemsOf({ DATABASE_URL, ADMINS: "alice" }).problems[0]).toContain(
-      "ADMINS: names administrators",
-    );
+    // Without signing in it lets nobody in, and stops nothing.
+    expect(loadConfig({ DATABASE_URL, ADMINS: "alice" }, noFiles).auth).toBeUndefined();
   });
 
   it("reads where the git host is, the lifetime, and the secret from a file", () => {

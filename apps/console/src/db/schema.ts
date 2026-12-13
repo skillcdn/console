@@ -129,6 +129,11 @@ export const workspaces = pgTable(
     packKeeperId: uuid().references((): AnyPgColumn => people.id, { onDelete: "set null" }),
     packRoundAt: text().default(DEFAULT_PACK_ROUND),
     packRoundedAt: instant(),
+    /**
+     * When the logins of `ADMINS` that nobody had signed in with were listed as administrators,
+     * once, as the setting was given up (ADR-0244); null until they were.
+     */
+    adminsListedAt: instant(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -328,12 +333,18 @@ export const listings = pgTable(
     personId: uuid().references(() => people.id, { onDelete: "cascade" }),
     /** The administrator who listed it; nobody when the console listed a person again on their reactivation. */
     listedById: uuid().references(() => people.id),
+    /**
+     * The role the person is given when they first sign in with it (ADR-0244): `admin` where
+     * the operator granted it before anyone had; null for a member. Given once, and cleared then.
+     */
+    role: text({ enum: ["admin"] }),
     createdAt: createdAt(),
   },
   (table) => [
     uniqueIndex("listings_login_key").on(table.workspaceId, table.host, sql`lower(${table.login})`),
     index("listings_person_idx").on(table.personId),
     check("listings_host_check", sql`${table.host} in (${sql.raw(literals(PROVIDER_KEYS))})`),
+    check("listings_role_check", sql`${table.role} in ('admin')`),
   ],
 );
 

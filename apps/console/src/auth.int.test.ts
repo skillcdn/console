@@ -257,11 +257,11 @@ describe("signing in", () => {
     expect(JSON.stringify(h.logs)).not.toContain("cns_s_");
   });
 
-  it("makes the logins the operator names administrators, and keeps what the board says since", async () => {
+  it("makes a login granted the role an administrator, whatever its case, and the board keeps it (ADR-0244)", async () => {
     const named = harness({ admins: ["ALICE"] });
     expect((await me(named, await named.signIn("alice"))).person?.role).toBe("admin");
     expect((await me(named, await named.signIn("bob"))).person?.role).toBe("member");
-    // Taken off the list, an administrator stays one: the role is the board's record now.
+    // A harness that grants nobody finds her one still: the role is the board's record.
     const unnamed = harness();
     expect((await me(unnamed, await unnamed.signIn("alice"))).person?.role).toBe("admin");
   });
