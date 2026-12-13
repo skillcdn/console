@@ -1,5 +1,6 @@
 import {
   AUTH_ROUTES,
+  type ClientPolicy,
   hostOfLogin,
   REST_ROUTES,
   type RestProject,
@@ -156,6 +157,8 @@ export interface HarnessOptions {
    * person connects the real command to.
    */
   readonly version?: string | undefined;
+  /** The commands the harness takes beyond the line's rule (ADR-0038); the package's policy when left out. */
+  readonly clientPolicy?: ClientPolicy | undefined;
 }
 
 /** The skills as the api role is configured with them, at a deployment of the tests' own. */
@@ -233,6 +236,7 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
       plugins: options.plugins,
       web: options.web,
       version: options.version ?? HARNESS_VERSION,
+      clientPolicy: options.clientPolicy,
     },
   );
   const listener: EventListener | undefined =

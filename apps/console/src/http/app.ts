@@ -1,3 +1,4 @@
+import type { ClientPolicy } from "@skillcdn/console/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import { Hono } from "hono";
 import type { Database } from "../db/client.js";
@@ -58,6 +59,8 @@ export interface AppDependencies {
   readonly web: WebRoot | undefined;
   /** The console's version: the package's, which the command is held to (ADR-0025). */
   readonly version: string;
+  /** The commands it takes beyond the line's rule (ADR-0038); the package's policy when left out. */
+  readonly clientPolicy?: ClientPolicy | undefined;
   readonly clock: Clock;
   readonly logger: Logger;
   readonly requests: {
@@ -117,7 +120,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
 
   // The command is held to the versions the console takes before anything else is asked of its
   // request, and every answer of the API says the version and the range (ADR-0025).
-  const version = versionFactsOf(dependencies.version);
+  const version = versionFactsOf(dependencies.version, dependencies.clientPolicy);
   app.use("/api/*", clientVersionGate(version));
 
   // Nothing under /api is cached, unless the handler said how long: it is one person's, or it

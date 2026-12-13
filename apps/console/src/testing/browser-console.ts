@@ -4,7 +4,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUTH_ROUTES, pluginPath } from "@skillcdn/console/api";
+import {
+  AUTH_ROUTES,
+  CLIENT_POLICY,
+  compareVersions,
+  parseVersion,
+  pluginPath,
+} from "@skillcdn/console/api";
 import { loadWebRoot } from "@skillcdn/console/web";
 import { Hono } from "hono";
 import { pino } from "pino";
@@ -273,6 +279,7 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
       origin: publicUrl,
       web,
       version: APP_VERSION,
+      clientPolicy: ownVersionTaken(),
       // The feed is woken as a deployment's is, so that what one browser does shows in another
       // at once, and not at the feed's next look of its own.
       live: true,
@@ -419,4 +426,17 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
     await rm(root, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * The package's policy on the command, its floor no higher than the package's own version: the
+ * real command spawned here is that version, and a floor raised for the release to come
+ * (ADR-0038) stands above it until the release makes the package that version.
+ */
+function ownVersionTaken(): typeof CLIENT_POLICY {
+  const floor = parseVersion(CLIENT_POLICY.atLeast);
+  const own = parseVersion(APP_VERSION);
+  return floor !== undefined && own !== undefined && compareVersions(floor, own) > 0
+    ? { ...CLIENT_POLICY, atLeast: APP_VERSION }
+    : CLIENT_POLICY;
 }

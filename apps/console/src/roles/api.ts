@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import process from "node:process";
-import { EVENTS_PAGE_LIMIT, MAX_FILE_BYTES, MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
+import {
+  type ClientPolicy,
+  EVENTS_PAGE_LIMIT,
+  MAX_FILE_BYTES,
+  MAX_TOKENS_PER_PERSON,
+} from "@skillcdn/console/api";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import type { Hono } from "hono";
 import { createContainerCredentials } from "../adapters/container-credentials.js";
@@ -116,6 +121,8 @@ export interface ApiPorts {
   readonly packConnector?: PackConnector | undefined;
   /** The console's version, which the command is held to (ADR-0025). The package's when left out; for tests. */
   readonly version?: string | undefined;
+  /** The commands it takes beyond the line's rule (ADR-0038); the package's policy when left out. */
+  readonly clientPolicy?: ClientPolicy | undefined;
   /** The plugins, read from PLUGINS_DIR and running in their host. Left out, the console has none. */
   readonly plugins?: Plugins | undefined;
 }
@@ -347,6 +354,7 @@ export function createApi(
       }),
     web: ports.web,
     version: ports.version ?? APP_VERSION,
+    clientPolicy: ports.clientPolicy,
     clock,
     logger,
     isShuttingDown: ports.isShuttingDown,
