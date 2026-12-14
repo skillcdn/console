@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { reasonMoment } from "../agent-state.js";
+import { contextOf } from "../agent-turns.js";
 import {
   usageLimitWindow,
   usageNear,
@@ -244,7 +245,7 @@ export function formatAgent(
   now: number,
   /** Where it listens at a messenger by its own word (ADR-0190), where the asker reads that. */
   listens: readonly RestListen[] = [],
-  /** How large its conversation is (ADR-0233), where the asker reads its transcript. */
+  /** How its conversation stands (ADR-0233, ADR-0265), where the asker reads its transcript. */
   conversation?: RestAgentConversation | undefined,
 ): string {
   const runner = agent.runner ?? null;
@@ -472,28 +473,42 @@ export function formatSignalLine(signal: RestSignal, delivered?: number): string
 /** A count as a person reads one, its thousands set apart. */
 const grouped = (count: number): string => count.toLocaleString("en-US");
 
-/** What a turn read, where the product counted it: the tokens of its requests, and the conversation as its last read it. */
-const tokensRead = (read: number, context: number | null): string =>
-  `${grouped(read)} tokens${context === null ? "" : `, ${grouped(context)} at its last request`}`;
+/**
+ * What turns cost in tokens, where the product counted them (ADR-0265): what their requests
+ * read, how many of those from the product's cache, what they wrote, and the conversation as
+ * the last request read it; each but the first where the product said.
+ */
+const tokensOf = (cost: {
+  readonly read: number;
+  readonly cached: number | null;
+  readonly written: number | null;
+  readonly context?: number | null | undefined;
+}): string =>
+  [
+    `tokens: ${grouped(cost.read)} in${cost.cached === null ? "" : ` (${grouped(cost.cached)} cached)`}`,
+    ...(cost.written === null ? [] : [`${grouped(cost.written)} out`]),
+    ...(cost.context === null || cost.context === undefined
+      ? []
+      : [`context ${grouped(cost.context)}`]),
+  ].join(", ");
 
 /**
- * An agent account's conversation as it stands (ADR-0233): its size in bytes of text, since
- * when and why from then, through how many sessions, and what the last turn the product
- * counted read.
+ * An agent account's conversation as it stands (ADR-0233, ADR-0265): how large it is in tokens,
+ * as the last turn the product counted in it read it, then since when it runs and why from
+ * then, through how many sessions.
  */
 export function formatConversation(conversation: RestAgentConversation): string {
-  const why =
+  const since =
     conversation.from === "compacted"
-      ? "when the product compacted it"
+      ? `compacted by the product ${moment(conversation.since)}`
       : conversation.from === "kept"
-        ? "the oldest of it the console keeps"
-        : "when it began";
+        ? `the oldest of it the console keeps is of ${moment(conversation.since)}`
+        : `began ${moment(conversation.since)}`;
   const sessions = conversation.sessions === 1 ? "" : `, through ${conversation.sessions} sessions`;
-  const last =
-    conversation.last === null
-      ? ""
-      : `; the last turn the product counted, done ${moment(conversation.last.at)}, read ${tokensRead(conversation.last.read, conversation.last.context)}`;
-  return `${grouped(conversation.size)} bytes since ${moment(conversation.since)}, ${why}${sessions}${last}`;
+  const context = contextOf(conversation);
+  return context === undefined || conversation.last === null
+    ? `${since}${sessions}; no turn of it has a token count yet`
+    : `context ${grouped(context)} tokens at its last counted turn, done ${moment(conversation.last.at)}; ${since}${sessions}`;
 }
 
 /** How long a turn ran, from its first event to its last. */
@@ -518,8 +533,8 @@ const RUNNER_SAYS: Readonly<Record<string, string>> = {
 
 /**
  * One turn of an agent account (ADR-0233), a line: when it began, how long it ran and how it
- * ended, what woke it, the tools called in it, how large the conversation was when it began,
- * and what it read where the product counted.
+ * ended, what woke it, the tools called in it, and what it cost in tokens where the product
+ * counted (ADR-0265).
  */
 export function formatTurnLine(turn: RestAgentTurn): string {
   const woke =
@@ -546,8 +561,8 @@ export function formatTurnLine(turn: RestAgentTurn): string {
     turn.tools + turn.subagentTools === 0
       ? "no tool"
       : `${plural(turn.tools, "tool call")}${turn.subagentTools === 0 ? "" : `, ${turn.subagentTools} more by sub-agents`}`;
-  const read = turn.read === null ? "" : `  read ${tokensRead(turn.read, turn.context)}`;
-  return `${moment(turn.begun).slice(11, 19)}  ${lasted(turn.begun, turn.last)}  ${turn.how.replace("_", " ")}  ${woke}  ${tools}  began at ${grouped(turn.size)} bytes${read}`;
+  const cost = turn.read === null ? "" : `  ${tokensOf({ ...turn, read: turn.read })}`;
+  return `${moment(turn.begun).slice(11, 19)}  ${lasted(turn.begun, turn.last)}  ${turn.how.replace("_", " ")}  ${woke}  ${tools}${cost}`;
 }
 
 /**
@@ -571,9 +586,20 @@ export function formatTurns(read: RestAgentTurns, again: string): string {
     ...[...days].flatMap(([day, turns]) => {
       const idle = turns.filter((turn) => turn.tools + turn.subagentTools === 0).length;
       const counted = turns.filter((turn) => turn.read !== null);
-      const tokens = counted.reduce((sum, turn) => sum + (turn.read ?? 0), 0);
+      // What the counted turns came to: what they read, and where every one of them said so,
+      // how much of that from the cache and what they wrote.
+      const sum = (of: (turn: RestAgentTurn) => number | null): number | null =>
+        counted.reduce<number | null>((total, turn) => {
+          const one = of(turn);
+          return total === null || one === null ? null : total + one;
+        }, 0);
+      const cost = tokensOf({
+        read: sum((turn) => turn.read) ?? 0,
+        cached: sum((turn) => turn.cached),
+        written: sum((turn) => turn.written),
+      });
       return [
-        `${day}: ${plural(turns.length, "turn")}${idle === 0 ? "" : `, ${idle} calling no tool`}${counted.length === 0 ? "" : `; ${grouped(tokens)} tokens read by ${plural(counted.length, "turn")} the product counted`}`,
+        `${day}: ${plural(turns.length, "turn")}${idle === 0 ? "" : `, ${idle} calling no tool`}${counted.length === 0 ? "" : `; ${cost}, by ${plural(counted.length, "turn")} the product counted`}`,
         ...turns.map((turn) => `  ${formatTurnLine(turn)}`),
       ];
     }),

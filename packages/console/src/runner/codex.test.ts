@@ -572,7 +572,7 @@ describe("the codex driver", () => {
     expect(taken.count).toBe(1);
   });
 
-  it("says what a turn read with its end, as the product counted each request of the conversation's", async () => {
+  it("says what a turn read and wrote with its end, as the product counted each request of the conversation's", async () => {
     const { session, product, opens, answers, said, sent } = started();
     await opens();
     // The product is not asked to keep its counts to itself.
@@ -606,7 +606,15 @@ describe("the codex driver", () => {
       { type: "event", kind: "assistant", text: "There are two." },
       // Each request read the conversation whole: the turn read the sum, and the last of them
       // read the conversation as it stands.
-      { type: "turn_completed", tokens: { read: 14493 + 14752, context: 14752 } },
+      {
+        type: "turn_completed",
+        tokens: {
+          read: 14493 + 14752,
+          cached: 11648 + 14336,
+          written: 230 + 39,
+          context: 14752,
+        },
+      },
     ]);
     await session.send(message("Say done."));
     await answers("turn/start", { turn: turnOf(NEXT_TURN) });
@@ -621,7 +629,10 @@ describe("the codex driver", () => {
     );
     expect((await said(8)).slice(6)).toEqual([
       { type: "event", kind: "assistant", text: "done" },
-      { type: "turn_completed", tokens: { read: 17532, context: 17532 } },
+      {
+        type: "turn_completed",
+        tokens: { read: 17532, cached: 11648, written: 5, context: 17532 },
+      },
     ]);
   });
 

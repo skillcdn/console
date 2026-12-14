@@ -510,8 +510,8 @@ export function registerAgentTranscriptRest(
 
   // What the account's turns cost, read off its transcript without its content (ADR-0233): for
   // its supervisors and for the account, the turns begun from as far back as the asker reads
-  // its events on (ADR-0230), and its conversation as it stands, whose size counts what the
-  // database keeps of it, a number that says nothing of what was in it.
+  // its events on (ADR-0230), and its conversation as it stands: since when it is counted and
+  // what the last turn the product counted cost, in tokens (ADR-0265).
   app.get(`${REST_ROUTES.agents}/:handle/turns`, async (c) => {
     const found = await reading(c);
     if (found instanceof Response) {
@@ -562,8 +562,9 @@ export function registerAgentTranscriptRest(
         })),
         tools: turn.tools,
         subagentTools: turn.subagentTools,
-        size: turn.size,
         read: turn.read ?? null,
+        cached: turn.cached ?? null,
+        written: turn.written ?? null,
         context: turn.context ?? null,
       })),
       more: read.more,
@@ -574,7 +575,6 @@ export function registerAgentTranscriptRest(
           : {
               since: read.conversation.since.toISOString(),
               from: read.conversation.from,
-              size: read.conversation.size,
               sessions: read.conversation.sessions,
               last:
                 last === undefined

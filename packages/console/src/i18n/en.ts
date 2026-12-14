@@ -2668,8 +2668,8 @@ export const en = {
           taken_over: "taken over",
         },
       },
-      // Where an account's turns went and how large its conversation is (ADR-0233, ADR-0236),
-      // the figures of `console agent turns`.
+      // Where an account's turns went and what they cost in tokens (ADR-0233, ADR-0236,
+      // ADR-0265), the figures of `console agent turns`.
       turns: {
         title: "Turns",
         loading: "Reading the turns",
@@ -2686,11 +2686,17 @@ export const en = {
         figures: "Summary",
         turns: "Turns",
         idle: "No tool called",
-        read: "Tokens read",
+        /** What the turns' requests read, the conversation whole at each. */
+        read: "Input tokens",
+        /** Of what was read, the share the product read from its cache. */
+        cached: "Cached input",
+        /** What the turns' requests wrote. */
+        written: "Output tokens",
         /** Where the product counted some of the turns and not all: of how many, of all there were. */
-        readOf: (counted: string, turns: string) =>
-          `Tokens read are summed over the ${counted} of ${turns} turns whose count was recorded.`,
-        conversation: "Current conversation size",
+        countedOf: (counted: string, turns: string) =>
+          `Tokens are summed over the ${counted} of ${turns} turns whose count was recorded.`,
+        /** The conversation as the last counted request read it, in tokens. */
+        context: "Current context",
         bySteps: { day: "Turns by hour", week: "Turns by day", month: "Turns by day" },
         worked: "Tool called",
         idleSeries: "No tool called",
@@ -2705,8 +2711,12 @@ export const en = {
           itself: "By itself",
           other: "Other",
         },
-        size: "Conversation size over time",
-        sizeSeries: "Size at the turn's start",
+        contextOver: "Context over time",
+        contextSeries: "Context at the turn's last request",
+        /** In the chart's place, where no turn of the stretch was counted. */
+        uncounted: "No turn in this period has a token count recorded.",
+        /** After since when the conversation runs, where no turn of it was counted yet. */
+        uncountedNow: "no token count yet",
         /** Since when the conversation is counted, said before the moment: why from then. */
         since: {
           begun: "Began",
@@ -2722,9 +2732,10 @@ export const en = {
           took: "Duration",
           tools: "Tools",
           subagentTools: "Sub-agent tools",
-          /** The conversation's size when the turn began. */
-          size: "Conversation size",
-          read: "Tokens read",
+          /** The conversation as the turn's last request read it. */
+          context: "Context",
+          read: "Input",
+          written: "Output",
           begunBy: "Source",
           idle: "No tool",
         },

@@ -1,6 +1,6 @@
 # ADR-0236: An agent account's turns are shown on its page as figures, over a stretch its reader chooses
 
-- Status: Accepted; what began a turn (point 4) is amended by [ADR-0237](0237-a-turn-an-agent-accounts-runner-began-with-a-word-of-its-own-is-said-as-the-runners.md): its runner, where a word of the runner's own began it
+- Status: Accepted; what began a turn (point 4) is amended by [ADR-0237](0237-a-turn-an-agent-accounts-runner-began-with-a-word-of-its-own-is-said-as-the-runners.md): its runner, where a word of the runner's own began it; which figures the page shows (point 3) is amended by [ADR-0265](0265-an-agent-accounts-turns-are-said-in-tokens-what-they-read-wrote-and-held-and-the-bytes-of-its-conversation-are-no-longer-counted.md): input, cached input and output tokens and the context, the context over time, and a row that keeps its input and output where the page is narrow
 - Date: 2026-12-07
 - Amends [ADR-0233](0233-the-console-reads-what-an-agent-accounts-turns-cost-from-its-transcript-and-shows-the-size-of-its-conversation.md), its consequence that the page shows none of it.
 

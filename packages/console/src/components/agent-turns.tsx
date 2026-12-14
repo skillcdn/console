@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  contextOf,
   TURN_PERIODS,
   type TurnPeriod,
   type TurnsRead,
@@ -13,11 +14,11 @@ import type { RestAgentTurn } from "../schemas.js";
 import { clockOf } from "./agent-page.js";
 import { Chart, FigureTable, ShareBar, Stat, Stats } from "./charts.js";
 import { PAGE_SIZE, ShowMore } from "./paged.js";
-import { Badge, EmptyState, formatBytes, Time } from "./ui.js";
+import { Badge, EmptyState, Time } from "./ui.js";
 
-// Where an agent account's turns went and how large its conversation is, on its page
-// (ADR-0233, ADR-0236): the figures `console agent turns` prints, drawn with the console's
-// charts. Nothing a turn said is read for it: kinds, counts, moments and sizes alone.
+// Where an agent account's turns went and what they cost in tokens, on its page (ADR-0233,
+// ADR-0236, ADR-0265): the figures `console agent turns` prints, drawn with the console's
+// charts. Nothing a turn said is read for it: kinds, counts and moments alone.
 
 /**
  * The stretches a reader of an account's turns is offered: the last 30 days to an administrator
@@ -96,10 +97,12 @@ export interface AgentTurnsViewProps {
 
 /**
  * An account's turns over a stretch: the few figures first, how many turns, how many called no
- * tool, what they read and how large the conversation is now, each with its run; the turns
- * step by step as stacked columns, those that called no tool on those that called one, beside
- * what began them as one whole in its parts; the conversation's size turn by turn; and the
- * turns themselves under their days, a row each with the day's sums at its foot.
+ * tool, the tokens they read, how much of that from the product's cache, the tokens they wrote
+ * and the context now, each with its run; the turns step by step as stacked columns, those that
+ * called no tool on those that called one, beside what began them as one whole in its parts;
+ * the context turn by turn; and the turns themselves under their days, a row each with the
+ * day's sums at its foot. A count of tokens is written short from ten thousand on, as its
+ * magnitude is read, and whole under that: the command prints each whole.
  */
 export function AgentTurnsView(props: AgentTurnsViewProps) {
   const words = useWords().agents.page.turns;
@@ -110,19 +113,25 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
   const { conversation } = read;
   const count = (value: number): string => value.toLocaleString(tag);
   const short = (value: number): string =>
-    value.toLocaleString(tag, { notation: "compact", maximumSignificantDigits: 3 });
-  const share = (part: number, whole: number): string =>
-    (whole === 0 ? 0 : part / whole).toLocaleString(tag, {
-      style: "percent",
-      maximumFractionDigits: 0,
-    });
+    value < 10_000
+      ? count(value)
+      : value.toLocaleString(tag, { notation: "compact", maximumSignificantDigits: 3 });
+  const percent = (value: number): string =>
+    value.toLocaleString(tag, { style: "percent", maximumFractionDigits: 0 });
+  const share = (part: number, whole: number): string => percent(whole === 0 ? 0 : part / whole);
+  /** A count of tokens in a table's cell, or nothing where the product counted none. */
+  const tokens = (value: number | null | undefined): string | undefined =>
+    value === null || value === undefined ? undefined : short(value);
   // The turns of the stretch the oldest first, as the charts read them from the left.
   const oldestFirst = [...read.items].reverse();
+  // The conversation as the last counted request read it: how large it is now.
+  const context = contextOf(conversation);
+  const contexts = oldestFirst.flatMap((turn) => (turn.context === null ? [] : [turn.context]));
   const notes = [
     ...(Date.parse(read.since) > Date.parse(props.asked) ? [words.reach] : []),
     ...(read.cut ? [words.cut(count(read.items.length))] : []),
     ...(figures.read !== undefined && figures.counted < figures.turns
-      ? [words.readOf(count(figures.counted), count(figures.turns))]
+      ? [words.countedOf(count(figures.counted), count(figures.turns))]
       : []),
   ];
   const stats = (
@@ -144,11 +153,25 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
           trend={figures.steps.map((step) => step.read)}
         />
       )}
-      {conversation !== null && (
+      {figures.cachedShare !== undefined && (
         <Stat
-          label={words.conversation}
-          value={formatBytes(conversation.size)}
-          trend={[...oldestFirst.map((turn) => turn.size), conversation.size]}
+          label={words.cached}
+          value={percent(figures.cachedShare)}
+          trend={figures.steps.map((step) => step.cachedShare)}
+        />
+      )}
+      {figures.written !== undefined && (
+        <Stat
+          label={words.written}
+          value={short(figures.written)}
+          trend={figures.steps.map((step) => step.written)}
+        />
+      )}
+      {context !== undefined && (
+        <Stat
+          label={words.context}
+          value={short(context)}
+          trend={contexts.length === 0 ? [context] : contexts}
         />
       )}
     </Stats>
@@ -233,27 +256,33 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
             rows={figures.wakers.map((one) => ({
               id: one.waker,
               label: words.wakers[one.waker],
-              values: [one.turns, one.idle, one.read],
+              values: [one.turns, one.idle, tokens(one.read)],
             }))}
           />
         </section>
       </div>
-      <section className="sc-panel sc-agent-turns-panel" aria-label={words.size}>
-        <h2 className="sc-section-title">{words.size}</h2>
+      <section className="sc-panel sc-agent-turns-panel" aria-label={words.contextOver}>
+        <h2 className="sc-section-title">{words.contextOver}</h2>
         {conversation !== null && (
           <p className="sc-muted">
             {words.since[conversation.from]} <Time iso={conversation.since} precision="clock" />
             {" · "}
             {words.sessions(conversation.sessions)}
+            {context === undefined && ` · ${words.uncountedNow}`}
           </p>
         )}
         <Chart
-          title={words.size}
+          title={words.contextOver}
           kind="line"
           language={tag}
           points={oldestFirst.map(momentOf)}
-          series={[{ name: words.sizeSeries, values: oldestFirst.map((turn) => turn.size) }]}
-          format={formatBytes}
+          series={[
+            {
+              name: words.contextSeries,
+              values: oldestFirst.map((turn) => turn.context ?? undefined),
+            },
+          ]}
+          empty={words.uncounted}
         />
       </section>
       <section className="sc-panel" aria-label={words.list}>
@@ -270,13 +299,16 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
                 language={tag}
                 // The days' tables share their columns: the first day's heads stand for all.
                 columnsShown={at === 0}
+                // What a turn cost stands last, where a phone that has room for no more
+                // keeps it beside the turn's name.
                 columns={[
                   words.columns.began,
                   words.columns.took,
                   words.columns.tools,
                   words.columns.subagentTools,
-                  words.columns.size,
+                  words.columns.context,
                   words.columns.read,
+                  words.columns.written,
                 ]}
                 rows={day.shownItems.map((turn) => ({
                   id: `${turn.session}:${turn.n}`,
@@ -285,8 +317,9 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
                     clockOf(tookOf(turn)),
                     turn.tools,
                     turn.subagentTools,
-                    formatBytes(turn.size),
-                    turn.read ?? undefined,
+                    tokens(turn.context),
+                    tokens(turn.read),
+                    tokens(turn.written),
                   ],
                 }))}
                 foot={{
@@ -296,7 +329,8 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
                     day.tools,
                     day.subagentTools,
                     undefined,
-                    day.read,
+                    tokens(day.read),
+                    tokens(day.written),
                   ],
                 }}
               />

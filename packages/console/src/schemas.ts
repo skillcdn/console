@@ -1500,7 +1500,7 @@ export type RestTurnSignal = z.infer<typeof restTurnSignalSchema>;
 /**
  * A turn of an agent account, read off its transcript without its content (ADR-0233): from what
  * it was handed, or from what the product began by itself, to the `status` that says it
- * completed. Sizes are bytes of text, as the transcript keeps it; tokens are the product's own.
+ * completed. What it cost is said in tokens, the product's own count (ADR-0265).
  */
 export const restAgentTurnSchema = z.object({
   /** The session it is of, and the number of its first event there. */
@@ -1517,17 +1517,21 @@ export const restAgentTurnSchema = z.object({
   /** The tools the account called in it, and the tools its sub-agents called for it. */
   tools: count,
   subagentTools: count,
-  /** How large the conversation was when it began: the bytes of what the agent reads again. */
-  size: count,
-  /** The tokens its requests read over it, and the conversation as the last of them read it; `null` where the product counted none. */
+  /** The tokens its requests read over it, the conversation whole at each; `null` where the product counted none. */
   read: z.nullable(count),
+  /** Of `read`, the tokens the product read from its cache; `null` where it did not say. */
+  cached: z.nullable(count),
+  /** The tokens its requests wrote, thoughts among them; `null` where the product did not say. */
+  written: z.nullable(count),
+  /** The conversation as the last of its requests read it, in tokens; `null` where the product did not say. */
   context: z.nullable(count),
 });
 export type RestAgentTurn = z.infer<typeof restAgentTurnSchema>;
 
 /**
- * An agent account's conversation as it stands (ADR-0233): its size, since when it is counted
- * and why from then, through how many sessions, and the last turn the product counted.
+ * An agent account's conversation as it stands (ADR-0233, ADR-0265): since when it is counted
+ * and why from then, through how many sessions, and the last turn the product counted, whose
+ * `context` is how large the conversation is where that turn completed in it.
  */
 export const restAgentConversationSchema = z.object({
   /**
@@ -1537,8 +1541,6 @@ export const restAgentConversationSchema = z.object({
    */
   since: instant,
   from: z.enum(["begun", "compacted", "kept"]),
-  /** Its size now, in bytes of text: what the agent was handed, said, called and was answered, its sub-agents' and its thoughts left out. */
-  size: count,
   /** The sessions it went on through, the one it is counted from among them. */
   sessions: count,
   /**

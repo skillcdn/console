@@ -364,6 +364,8 @@ describe("the preview console", () => {
     expect([...new Set(sources)].sort()).toEqual(["board", "messenger", "person", "schedule"]);
     expect(turns.items.some((turn) => turn.tools + turn.subagentTools === 0)).toBe(true);
     expect(turns.items.some((turn) => turn.read !== null)).toBe(true);
+    // What a turn wrote and read from the cache is there for the page's figures (ADR-0265).
+    expect(turns.items.some((turn) => (turn.written ?? 0) > 0 && turn.cached !== null)).toBe(true);
     // Where she listens by her own word, so that her Settings have the list to show (ADR-0209).
     expect(await count(agentPath("mira", "listens"))).toBe(3);
     // The administrator's front page: a project at every size it comes in, and the widget.

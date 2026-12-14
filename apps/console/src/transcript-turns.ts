@@ -7,9 +7,10 @@ import {
 
 // The turns of an agent account, read off its transcript without its content (ADR-0233): what
 // each was handed, that its runner began it with a word of its own (ADR-0237), or that the
-// product began it by itself, how many tools the account and its sub-agents called in it, how
-// large the conversation was when it began, and what it read where the product counted. Pure:
-// the events come in as kinds, facts, moments and sizes, a session's in order and the sessions
+// product began it by itself, how many tools the account and its sub-agents called in it, and
+// what it cost in tokens where the product counted (ADR-0265): what it read, how much of that
+// from the product's cache, what it wrote, and the conversation as its last request read it.
+// Pure: the events come in as kinds, facts and moments, a session's in order and the sessions
 // in the order they began, and nothing they said is read here.
 
 /** A session as its turns are read: when it began, whether it is over, and whether it went on with the conversation of the one before. */
@@ -34,17 +35,17 @@ export interface TurnEvent {
   readonly kind: TranscriptKind;
   readonly at: Date;
   readonly receivedAt: Date;
-  /** The bytes of its whole text. */
-  readonly size: number;
   /** The call that started the sub-agent whose event it is; nothing for one of the session's own. */
   readonly parent: string | undefined;
   /** The id of a tool call, which a sub-agent it starts names as its `parent`. */
   readonly call: string | undefined;
   /** A signal the session ended on before the product took it. */
   readonly unread: boolean;
-  /** A `status` that says a turn completed, and what that turn read where the product counted it. */
+  /** A `status` that says a turn completed, and what that turn cost where the product counted it. */
   readonly completed: boolean;
   readonly read: number | undefined;
+  readonly cached: number | undefined;
+  readonly written: number | undefined;
   readonly context: number | undefined;
   /** A `status` that says the product compacted the conversation. */
   readonly compacted: boolean;
@@ -64,36 +65,54 @@ export interface ReadTurn {
   readonly woke: TurnSignal[];
   tools: number;
   subagentTools: number;
-  readonly size: number;
   read: number | undefined;
+  cached: number | undefined;
+  written: number | undefined;
   context: number | undefined;
 }
 
-export interface CountedTurn {
+/** What a turn the product counted cost: every count but `read` where the product said it. */
+export interface TurnCost {
+  readonly read: number;
+  /** Of `read`, what came from the product's cache: never more than it. */
+  readonly cached: number | undefined;
+  readonly written: number | undefined;
+  readonly context: number | undefined;
+}
+
+export interface CountedTurn extends TurnCost {
   readonly at: Date;
   readonly received: Date;
-  readonly read: number;
+}
+
+/**
+ * A turn's cost as its `status` said it, the runner's word read as data: nothing where it
+ * counted nothing read, and what it read from the cache held to what it read.
+ */
+export function turnCost(counts: {
+  readonly read: number | undefined;
+  readonly cached: number | undefined;
+  readonly written: number | undefined;
   readonly context: number | undefined;
+}): TurnCost | undefined {
+  return counts.read === undefined
+    ? undefined
+    : {
+        read: counts.read,
+        cached: counts.cached === undefined ? undefined : Math.min(counts.cached, counts.read),
+        written: counts.written,
+        context: counts.context,
+      };
 }
 
 export interface ReadConversation {
   since: Date;
   from: "begun" | "compacted" | "kept";
-  size: number;
   sessions: number;
-  /** The last turn the product counted: when it completed, and what it read. */
+  /** The last turn the product counted: when it completed, and what it cost. */
   last: CountedTurn | undefined;
 }
 
-/** What the agent reads again of the session's own: what it was handed, said, called and was answered. */
-export const CONVERSED_KINDS = [
-  "wake",
-  "person",
-  "assistant",
-  "tool_call",
-  "tool_result",
-] as const satisfies readonly TranscriptKind[];
-const CONVERSED: ReadonlySet<TranscriptKind> = new Set(CONVERSED_KINDS);
 /** What of the session's own begins a turn where none is under way: the product at work by itself. */
 const AT_WORK: ReadonlySet<TranscriptKind> = new Set([
   "assistant",
@@ -127,8 +146,9 @@ const EARLIER: Omit<ReadTurn, "woke"> = {
   how: "completed",
   tools: 0,
   subagentTools: 0,
-  size: 0,
   read: undefined,
+  cached: undefined,
+  written: undefined,
   context: undefined,
 };
 
@@ -160,7 +180,6 @@ export function readTurns(
       conversation = {
         since: session.startedAt,
         from: conversation === undefined && kept ? "kept" : "begun",
-        size: 0,
         sessions: 1,
         last: conversation?.last,
       };
@@ -184,7 +203,6 @@ export function readTurns(
       if (own && event.compacted) {
         conversation.since = event.at;
         conversation.from = "compacted";
-        conversation.size = 0;
         conversation.sessions = 1;
       }
       if (open !== undefined && failed && own && begins(event)) {
@@ -203,8 +221,9 @@ export function readTurns(
           woke: [],
           tools: 0,
           subagentTools: 0,
-          size: conversation.size,
           read: undefined,
+          cached: undefined,
+          written: undefined,
           context: undefined,
         };
         turns.push(open);
@@ -242,21 +261,16 @@ export function readTurns(
       }
       if (own && event.completed && open !== undefined) {
         open.how = "completed";
-        open.read = event.read;
-        open.context = event.context;
-        if (event.read !== undefined) {
-          conversation.last = {
-            at: event.at,
-            received: event.receivedAt,
-            read: event.read,
-            context: event.context,
-          };
+        const cost = turnCost(event);
+        if (cost !== undefined) {
+          open.read = cost.read;
+          open.cached = cost.cached;
+          open.written = cost.written;
+          open.context = cost.context;
+          conversation.last = { at: event.at, received: event.receivedAt, ...cost };
         }
         open = undefined;
         failed = false;
-      }
-      if (own && CONVERSED.has(event.kind) && !event.unread) {
-        conversation.size += event.size;
       }
     }
     if (open !== undefined) {

@@ -100,6 +100,22 @@ export function wakersOf(turn: Pick<RestAgentTurn, "woke">): readonly TurnWaker[
   return [...new Set(turn.woke.map(wakerFrom))];
 }
 
+/**
+ * How large a conversation is now, in tokens (ADR-0265): the conversation as the last request
+ * of the last turn the product counted read it, where that turn completed in this conversation.
+ * Nothing where no turn of it was counted yet: after it began or was compacted, the count of a
+ * turn before says nothing of it.
+ */
+export function contextOf(conversation: RestAgentConversation | null): number | undefined {
+  const last = conversation?.last ?? null;
+  return conversation === null ||
+    last === null ||
+    last.context === null ||
+    Date.parse(last.at) < Date.parse(conversation.since)
+    ? undefined
+    : last.context;
+}
+
 /** Whether a turn called no tool, by itself or through a sub-agent: a turn that asked nothing of it. */
 export const calledNoTool = (turn: Pick<RestAgentTurn, "tools" | "subagentTools">): boolean =>
   turn.tools + turn.subagentTools === 0;
@@ -113,6 +129,13 @@ export interface TurnSums {
   /** The turns the product counted, and what they read; nothing where it counted none. */
   readonly counted: number;
   readonly read: number | undefined;
+  /** What the counted turns wrote; nothing where the product said it of none. */
+  readonly written: number | undefined;
+  /**
+   * Of what was read, the share that came from the product's cache, from 0 to 1, over the turns
+   * that said it; nothing where none did, or where those read nothing.
+   */
+  readonly cachedShare: number | undefined;
 }
 
 export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
@@ -121,6 +144,11 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
   let subagentTools = 0;
   let counted = 0;
   let read = 0;
+  let wrote = 0;
+  let written = 0;
+  // What the turns that said their cache read, and how much of it came from there.
+  let cachedOf = 0;
+  let cached = 0;
   for (const turn of turns) {
     idle += calledNoTool(turn) ? 1 : 0;
     tools += turn.tools;
@@ -128,6 +156,14 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
     if (turn.read !== null) {
       counted += 1;
       read += turn.read;
+      if (turn.written !== null) {
+        wrote += 1;
+        written += turn.written;
+      }
+      if (turn.cached !== null) {
+        cachedOf += turn.read;
+        cached += Math.min(turn.cached, turn.read);
+      }
     }
   }
   return {
@@ -137,6 +173,8 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
     subagentTools,
     counted,
     read: counted === 0 ? undefined : read,
+    written: wrote === 0 ? undefined : written,
+    cachedShare: cachedOf === 0 ? undefined : cached / cachedOf,
   };
 }
 

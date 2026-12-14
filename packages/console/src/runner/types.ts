@@ -103,19 +103,29 @@ export type DriverEvent =
   | { readonly type: "ended"; readonly how: "exited" | "crashed" };
 
 /**
- * What a turn of the session's own read, in tokens as its product counted them (ADR-0233):
- * every request of the turn read its conversation whole, so `read` is the sum over them, and
- * `context` is the conversation as the turn's last request read it, where the product said.
- * A sub-agent's requests are its own conversation's and are in neither.
+ * What a turn of the session's own cost, in tokens as its product counted them (ADR-0233,
+ * ADR-0265): every request of the turn read its conversation whole, so `read` is the sum over
+ * them; `cached` is how many of those the product read from its cache, and `written` what the
+ * requests wrote, thoughts among it, each where the product said; `context` is the
+ * conversation as the turn's last request read it, where the product said. A sub-agent's
+ * requests are its own conversation's and are in none.
  */
 export interface TurnTokens {
   readonly read: number;
+  readonly cached: number | undefined;
+  readonly written: number | undefined;
   readonly context: number | undefined;
 }
 
 /** A count of tokens as a product gives one: a whole number, not below 0. */
 export const countOf = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/** A count summed with what a request more counted, where it counted any: what is not known stays so. */
+export const countedMore = (
+  sum: number | undefined,
+  more: number | undefined,
+): number | undefined => (more === undefined ? sum : (sum ?? 0) + more);
 
 /**
  * A window of what a product's subscription allows, which resets: the short one and the week

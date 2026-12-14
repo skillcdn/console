@@ -6006,7 +6006,7 @@ describe("configuring, as the person", () => {
     expect(calls.length).toBe(asked);
   });
 
-  it("reads where an account's turns went, a day at a time, and says its conversation where the account is read (ADR-0233)", async () => {
+  it("reads where an account's turns went and what they cost in tokens, a day at a time, and says its conversation where the account is read (ADR-0233, ADR-0265)", async () => {
     const NOW = Date.parse("2031-03-03T01:00:00.000Z");
     const turn = (over: Record<string, unknown>) => ({
       session: "0199c4d8-0000-7000-8000-00000000a001",
@@ -6018,15 +6018,15 @@ describe("configuring, as the person", () => {
       woke: [{ number: 812, source: "person", kind: "tell", key: null, waited: false }],
       tools: 9,
       subagentTools: 3,
-      size: 402_118,
       read: 512_331,
+      cached: 498_002,
+      written: 1_204,
       context: 43_093,
       ...over,
     });
     const conversation = {
       since: "2031-03-01T08:00:00.000Z",
       from: "compacted",
-      size: 412_018,
       sessions: 2,
       last: { at: "2031-03-03T00:14:12.000Z", read: 512_331, context: 43_093 },
     };
@@ -6043,8 +6043,9 @@ describe("configuring, as the person", () => {
               woke: [],
               tools: 0,
               subagentTools: 0,
-              size: 401_000,
               read: null,
+              cached: null,
+              written: null,
               context: null,
             }),
             turn({
@@ -6059,8 +6060,10 @@ describe("configuring, as the person", () => {
               ],
               tools: 1,
               subagentTools: 0,
-              size: 1_000,
-              read: null,
+              // Counted by a runner that says what was read alone, as one before this line does.
+              read: 9_000,
+              cached: null,
+              written: null,
               context: null,
             }),
           ],
@@ -6082,19 +6085,21 @@ describe("configuring, as the person", () => {
     const read = harness({ fetch, env: SIGNED_IN, now: () => NOW });
     expect(await runCli(["agent", "turns", "mira", "--limit", "3"], read.io)).toBe(EXIT.ok);
     const said =
-      "412,018 bytes since 2031-03-01T08:00:00.000Z, when the product compacted it, through 2 sessions; the last turn the product counted, done 2031-03-03T00:14:12.000Z, read 512,331 tokens, 43,093 at its last request";
+      "context 43,093 tokens at its last counted turn, done 2031-03-03T00:14:12.000Z; compacted by the product 2031-03-01T08:00:00.000Z, through 2 sessions";
     expect(read.out()).toBe(
       [
         `conversation: ${said}`,
-        "2031-03-03: 2 turns, 1 calling no tool; 512,331 tokens read by 1 turn the product counted",
-        "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  began at 402,118 bytes  read 512,331 tokens, 43,093 at its last request",
-        "  00:02:00  12s  completed  begun by the product itself  no tool  began at 401,000 bytes",
-        "2031-03-02: 1 turn",
-        "  23:50:00  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, waited)  1 tool call  began at 1,000 bytes",
+        "2031-03-03: 2 turns, 1 calling no tool; tokens: 512,331 in (498,002 cached), 1,204 out, by 1 turn the product counted",
+        "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093",
+        "  00:02:00  12s  completed  begun by the product itself  no tool",
+        "2031-03-02: 1 turn; tokens: 9,000 in, by 1 turn the product counted",
+        "  23:50:00  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, waited)  1 tool call  tokens: 9,000 in",
         "More before: console agent turns mira --since 2031-03-02 --before 2031-03-02T23:50:00.500Z",
         "",
       ].join("\n"),
     );
+    // No line says a size in bytes: what a conversation holds is said in tokens.
+    expect(read.out()).not.toContain("bytes");
     // How large the conversation is, where the account is read.
     const one = harness({ fetch, env: SIGNED_IN, now: () => NOW });
     expect(await runCli(["agent", "mira"], one.io)).toBe(EXIT.ok);

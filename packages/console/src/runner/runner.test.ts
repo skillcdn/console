@@ -817,16 +817,22 @@ describe("the runner", () => {
     expect(console.events().map((event) => event[1])).toContain("wake");
   });
 
-  it("writes what a turn read on the status it ends with, where the product counted it (ADR-0233)", async () => {
+  it("writes what a turn read and wrote on the status it ends with, where the product counted it (ADR-0233, ADR-0265)", async () => {
     const { console, product } = setup();
     console.signal({ text: "First." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    session.emit(...STARTED, { type: "turn_completed", tokens: { read: 86098, context: 43093 } });
+    session.emit(...STARTED, {
+      type: "turn_completed",
+      tokens: { read: 86098, cached: 63140, written: 53, context: 43093 },
+    });
     await until("the end of the turn", () => console.events().length === 3);
     console.signal({ text: "Second." });
     await until("the second message", () => session.sent.length === 2);
-    session.emit({ type: "turn_completed", tokens: { read: 12, context: undefined } });
+    session.emit({
+      type: "turn_completed",
+      tokens: { read: 12, cached: undefined, written: undefined, context: undefined },
+    });
     await until("the end of the second", () => console.events().length === 5);
     // A product that counts nothing ends its turn as before.
     console.signal({ text: "Third." });
@@ -838,7 +844,7 @@ describe("the runner", () => {
       .filter((event) => event.kind === "status" && event.data?.turn === "completed")
       .map((event) => event.data);
     expect(facts).toEqual([
-      { turn: "completed", read: 86098, context: 43093 },
+      { turn: "completed", read: 86098, cached: 63140, written: 53, context: 43093 },
       { turn: "completed", read: 12 },
       { turn: "completed" },
     ]);

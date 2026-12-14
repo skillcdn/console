@@ -29,8 +29,9 @@ const turn = (overrides: Partial<RestAgentTurn> = {}): RestAgentTurn => {
     woke: [],
     tools: 1,
     subagentTools: 0,
-    size: 1_000,
     read: null,
+    cached: null,
+    written: null,
     context: null,
     ...overrides,
   };
@@ -105,8 +106,16 @@ describe("what began a turn", () => {
 describe("the figures of a stretch", () => {
   const now = new Date(2026, 11, 7, 18);
   const turns = [
-    turn({ begun: at(7, 16), woke: [signal("board")], tools: 4, read: 1_200 }),
+    turn({
+      begun: at(7, 16),
+      woke: [signal("board")],
+      tools: 4,
+      read: 1_200,
+      cached: 900,
+      written: 60,
+    }),
     turn({ begun: at(7, 9), woke: [signal("messenger")], tools: 0, subagentTools: 0 }),
+    // Counted by a runner that says what was read alone, as one before this line does.
     turn({ begun: at(6, 23, 30), woke: [signal("board")], tools: 0, subagentTools: 3, read: 800 }),
     turn({ begun: at(3, 10), tools: 0 }),
   ];
@@ -120,8 +129,20 @@ describe("the figures of a stretch", () => {
       subagentTools: 3,
       counted: 2,
       read: 2_000,
+      // What was written and what came from the cache, over the turns that said so alone.
+      written: 60,
+      cachedShare: 0.75,
     });
     expect(calledNoTool(turns[2] as RestAgentTurn)).toBe(false);
+  });
+
+  it("says nothing written and no share from the cache where no turn said them, and holds the cache to what was read", () => {
+    const silent = turnFigures([turns[2] as RestAgentTurn], "week", now);
+    expect(silent).toMatchObject({ read: 800, written: undefined, cachedShare: undefined });
+    const none = turnFigures([turn({ read: 0, cached: 0, written: 0 })], "week", now);
+    expect(none).toMatchObject({ read: 0, written: 0, cachedShare: undefined });
+    const over = turnFigures([turn({ read: 10, cached: 5_000, written: 1 })], "week", now);
+    expect(over.cachedShare).toBe(1);
   });
 
   it("puts each turn in the step it began in, and says no tokens where none were counted", () => {
@@ -174,19 +195,18 @@ describe("reading a stretch's turns", () => {
   const conversation: RestAgentConversation = {
     since: at(1, 0),
     from: "compacted",
-    size: 48_000,
     sessions: 2,
     last: null,
   };
   const pageOf = (
     items: readonly RestAgentTurn[],
     more: boolean,
-    size = conversation.size,
+    sessions = conversation.sessions,
   ): RestAgentTurns => ({
     items: [...items],
     more,
     since: at(1, 0),
-    conversation: { ...conversation, size },
+    conversation: { ...conversation, sessions },
   });
 
   it("reads page after page from where the one before ended, and keeps the conversation of the first", async () => {
@@ -194,7 +214,7 @@ describe("reading a stretch's turns", () => {
     const older = turn({ received: at(5, 10) });
     const oldest = turn({ received: at(2, 10) });
     const asked: { since: string; before: string | undefined; limit: number }[] = [];
-    const pages = [pageOf([newest, older], true), pageOf([oldest], false, 1)];
+    const pages = [pageOf([newest, older], true), pageOf([oldest], false, 9)];
     const read = await readTurnsSince(
       async (query) => {
         asked.push({ ...query });
@@ -209,7 +229,7 @@ describe("reading a stretch's turns", () => {
     ]);
     expect(read.items).toEqual([newest, older, oldest]);
     expect(read.cut).toBe(false);
-    expect(read.conversation?.size).toBe(48_000);
+    expect(read.conversation?.sessions).toBe(2);
   });
 
   it("stops at its bound and says the figures are of the latest", async () => {

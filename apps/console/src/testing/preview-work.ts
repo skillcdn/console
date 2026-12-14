@@ -826,7 +826,7 @@ async function seedAgents(
           kind: "status",
           at: earlier,
           text: "The turn completed.",
-          data: { turn: "completed" },
+          data: { turn: "completed", read: 19_240, cached: 17_610, written: 96, context: 19_240 },
         },
       ],
     });

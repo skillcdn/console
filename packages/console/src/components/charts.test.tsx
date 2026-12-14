@@ -607,6 +607,9 @@ describe("a chart over time", () => {
     // Six letters and two between: eleven in a wide box, so every third; four in a narrow one,
     // so every ninth, which is every third of those.
     expect(html).toContain('<span class="sc-chart-label sc-chart-label-end">Day 30</span>');
+    // Names a step apart are wider than a point's share, in a wide box too: the row says so, and
+    // the stylesheet keeps the name at an end inside the chart. Four names that each fit say nothing.
+    expect(html).toContain('<div class="sc-chart-labels sc-chart-labels-stepped">');
     expect(html).toContain('<span class="sc-chart-label sc-chart-label-wide">Day 27</span>');
     expect(html).toContain('<span class="sc-chart-label">Day 21</span>');
     expect(html).toContain('<span class="sc-chart-label sc-chart-label-wide"></span>');

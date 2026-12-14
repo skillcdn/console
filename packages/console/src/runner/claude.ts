@@ -10,6 +10,7 @@ import type { DriverHost } from "./registry.js";
 import {
   type Child,
   type Cut,
+  countedMore,
   countOf,
   type Driver,
   type DriverEvent,
@@ -118,11 +119,15 @@ function momentOf(value: unknown): number | undefined {
 }
 
 /**
- * How many tokens a request read, as a `usage` of the product's says (ADR-0233): what it was
- * sent that was not cached, what it cached and what it read from the cache, which is its
- * conversation whole. Nothing where the object says no input at all.
+ * What a `usage` of the product's counts (ADR-0233, ADR-0265, seen with 2.1.346): `read`, what
+ * a request was sent that was not cached, what it cached and what it read from the cache, which
+ * is its conversation whole; `cached`, how many of those it read from the cache; and `written`,
+ * what it wrote, thoughts among it; the last two where the object says them. Nothing where it
+ * says no input at all.
  */
-function readOf(usage: unknown): number | undefined {
+function countedOf(
+  usage: unknown,
+): { read: number; cached: number | undefined; written: number | undefined } | undefined {
   if (!isObject(usage)) {
     return undefined;
   }
@@ -130,11 +135,12 @@ function readOf(usage: unknown): number | undefined {
   if (input === undefined) {
     return undefined;
   }
-  return (
-    input +
-    (countOf(usage.cache_creation_input_tokens) ?? 0) +
-    (countOf(usage.cache_read_input_tokens) ?? 0)
-  );
+  const cached = countOf(usage.cache_read_input_tokens);
+  return {
+    read: input + (countOf(usage.cache_creation_input_tokens) ?? 0) + (cached ?? 0),
+    cached,
+    written: countOf(usage.output_tokens),
+  };
 }
 
 /** A share used, from 0 to 1, or nothing for anything that is no such number. */
@@ -383,7 +389,14 @@ interface Read {
    * the turn completes, since a message written as a turn ended has a result of its own; and
    * the conversation as the last request of the session's own read it.
    */
-  tokens: { read: number | undefined; context: number | undefined } | undefined;
+  tokens:
+    | {
+        read: number | undefined;
+        cached: number | undefined;
+        written: number | undefined;
+        context: number | undefined;
+      }
+    | undefined;
   /** The kinds of line the driver had no reading for and said so of, a few at the most. */
   readonly unknown: Set<string>;
   /** What cuts a text to what is shown of it. */
@@ -715,9 +728,14 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
       const said = Object.keys(whose).length === 0 ? {} : { data: whose };
       // The conversation as this request of the session's own read it (ADR-0233): each line of
       // one answer says the same, so the last request of the turn is what stands.
-      const context = Object.keys(whose).length === 0 ? readOf(message?.usage) : undefined;
+      const context = Object.keys(whose).length === 0 ? countedOf(message?.usage)?.read : undefined;
       if (context !== undefined) {
-        state.tokens = { read: state.tokens?.read, context };
+        state.tokens = {
+          read: state.tokens?.read,
+          cached: state.tokens?.cached,
+          written: state.tokens?.written,
+          context,
+        };
       }
       // An error of the product's own, which it writes in the model's place: where it says the
       // usage limit is reached, in the session's own turn, it is the product's word and no
@@ -831,11 +849,14 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
       }
       state.denied.clear();
       const said = textOf(line.result) ?? "";
-      // What the requests of the session's own read, summed until the turn completes (ADR-0233).
-      const counted = readOf(line.usage);
+      // What the requests of the session's own read and wrote, summed until the turn completes
+      // (ADR-0233, ADR-0265).
+      const counted = countedOf(line.usage);
       if (counted !== undefined) {
         state.tokens = {
-          read: (state.tokens?.read ?? 0) + counted,
+          read: (state.tokens?.read ?? 0) + counted.read,
+          cached: countedMore(state.tokens?.cached, counted.cached),
+          written: countedMore(state.tokens?.written, counted.written),
           context: state.tokens?.context,
         };
       }
@@ -921,13 +942,20 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         events.push({ type: "event", kind: "status", text: "The turn was stopped." });
       }
       // Said where a result counted what was read; a build that counts nothing says none.
-      const read = state.tokens?.read;
-      const context = state.tokens?.context;
+      const cost = state.tokens;
       state.tokens = undefined;
       events.push(
-        read === undefined
+        cost?.read === undefined
           ? { type: "turn_completed" }
-          : { type: "turn_completed", tokens: { read, context } },
+          : {
+              type: "turn_completed",
+              tokens: {
+                read: cost.read,
+                cached: cost.cached,
+                written: cost.written,
+                context: cost.context,
+              },
+            },
       );
       return events;
     }

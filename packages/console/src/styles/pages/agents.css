@@ -1333,15 +1333,26 @@
 }
 
 /* The days' tables share their columns, so that a figure stands under the same figure from
-   one day to the next: the turn's name the widest, the figures alike. Where a phone has no
-   room for them, the table keeps its width and scrolls sideways in its box. */
+   one day to the next: the turn's name the widest, the figures alike. */
 .sc-agent-turns-day .sc-figures {
-  min-width: 40rem;
   table-layout: fixed;
 }
 
 .sc-agent-turns-day .sc-figures th:first-child {
-  width: 30%;
+  width: 28%;
+}
+
+/* A phone has room for a turn's name and the tokens it read and wrote, the last two columns:
+   how long it ran, the tools it called and its context are a wider window's, and nothing is
+   cut at the table's side. */
+@media (max-width: 48rem) {
+  .sc-agent-turns-day .sc-figures :is(th, td):nth-child(n + 2):nth-child(-n + 5) {
+    display: none;
+  }
+
+  .sc-agent-turns-day .sc-figures th:first-child {
+    width: 48%;
+  }
 }
 
 /* Under a secret's fields: the way to choose a file as the value, and the day it ends on. */

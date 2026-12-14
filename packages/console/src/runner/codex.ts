@@ -4,6 +4,7 @@ import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
   type Child,
   type Cut,
+  countedMore,
   countOf,
   type Driver,
   type DriverEvent,
@@ -668,13 +669,15 @@ function sessionOf(
   };
 
   /**
-   * The product counted a request of the conversation's (seen with 0.174.0-alpha.17, once after
-   * each): `last` is that request, whose input counts what it read from the cache in it, and
-   * `total` the thread's since the process began. Summed by `last`, the turn under way's alone.
+   * The product counted a request of the conversation's (seen with 0.174.0-alpha.17 and with
+   * 0.177.4, once after each): `last` is that request, whose input counts what it read from the
+   * cache in it and whose output counts its reasoning in it, and `total` the thread's since the
+   * process began. Summed by `last`, the turn under way's alone.
    */
   const onTokens = (params: Json): void => {
     const counted = isObject(params.tokenUsage) ? params.tokenUsage : undefined;
-    const input = countOf(isObject(counted?.last) ? counted.last.inputTokens : undefined);
+    const last = isObject(counted?.last) ? counted.last : undefined;
+    const input = countOf(last?.inputTokens);
     const of = textOf(params.turnId);
     if (
       input === undefined ||
@@ -683,7 +686,12 @@ function sessionOf(
     ) {
       return;
     }
-    tokens = { read: (tokens?.read ?? 0) + input, context: input };
+    tokens = {
+      read: (tokens?.read ?? 0) + input,
+      cached: countedMore(tokens?.cached, countOf(last?.cachedInputTokens)),
+      written: countedMore(tokens?.written, countOf(last?.outputTokens)),
+      context: input,
+    };
   };
 
   /** The product said a message back: it read it, and the message is taken. */

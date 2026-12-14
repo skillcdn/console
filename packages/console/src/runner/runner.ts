@@ -760,12 +760,15 @@ const lineOf = (value: string | null | undefined): string | null => {
 };
 
 /**
- * The facts of the `status` a turn ends with: that it completed, and what it read where the
- * product counted it (ADR-0233), `read` over its requests and `context` at the last of them.
+ * The facts of the `status` a turn ends with: that it completed, and what it cost where the
+ * product counted it (ADR-0233, ADR-0265), `read` over its requests, `cached` of that from the
+ * product's cache, `written` by them, and `context` at the last of them.
  */
 const turnFacts = (tokens: TurnTokens | undefined): Record<string, Fact> => ({
   turn: "completed",
   ...(tokens === undefined ? {} : { read: tokens.read }),
+  ...(tokens?.cached === undefined ? {} : { cached: tokens.cached }),
+  ...(tokens?.written === undefined ? {} : { written: tokens.written }),
   ...(tokens?.context === undefined ? {} : { context: tokens.context }),
 });
 

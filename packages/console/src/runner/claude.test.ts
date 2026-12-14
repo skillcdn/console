@@ -1945,15 +1945,17 @@ describe("the claude driver", () => {
     ]);
   });
 
-  it("says what a turn read, by the product's own counts: its results summed, and the conversation at its last request (ADR-0233)", async () => {
-    // Written down from what 2.1.337 printed for a turn of one command (2026-12-07): each
-    // answer of the model carries what its request read, and the turn's result the sum over
-    // the session's own requests. What a sub-agent read is in neither.
-    const usage = (input: number, written: number, cached: number) => ({
+  it("says what a turn read and wrote, by the product's own counts: its results summed, and the conversation at its last request (ADR-0233, ADR-0265)", async () => {
+    // Written down from what 2.1.337 printed for a turn of one command (2026-12-07), and seen
+    // again with 2.1.346 (2026-12-14): each answer of the model carries what its request read,
+    // and the turn's result the sum over the session's own requests, what they read from the
+    // cache and what they wrote among it. What a sub-agent read is in none.
+    const usage = (input: number, kept: number, cached: number, output = 16) => ({
       input_tokens: input,
-      cache_creation_input_tokens: written,
+      cache_creation_input_tokens: kept,
       cache_read_input_tokens: cached,
-      output_tokens: 16,
+      output_tokens: output,
+      output_tokens_details: { thinking_tokens: 0 },
       service_tier: "standard",
     });
     const answer = (content: unknown[], read: ReturnType<typeof usage>, parent?: string) => ({
@@ -1981,11 +1983,16 @@ describe("the claude driver", () => {
       parent_tool_use_id: null,
     });
     turn.says(answer([{ type: "text", text: "2" }], usage(2, 88, 43003)));
-    turn.says({ ...RESULT, usage: usage(4, 22954, 63140) });
+    turn.says({ ...RESULT, usage: usage(4, 22954, 63140, 53) });
     turn.exits(0);
     expect((await collect(turn.session.events)).at(-2)).toEqual({
       type: "turn_completed",
-      tokens: { read: 4 + 22954 + 63140, context: 2 + 88 + 43003 },
+      tokens: {
+        read: 4 + 22954 + 63140,
+        cached: 63140,
+        written: 53,
+        context: 2 + 88 + 43003,
+      },
     });
 
     // A message written as a turn was ending has a result of its own: the two are one turn,
@@ -2002,11 +2009,24 @@ describe("the claude driver", () => {
     two.says(taken("m2", "Two."));
     two.says(answer([{ type: "text", text: "two" }], usage(3, 10, 1100)));
     two.says(answer([{ type: "text", text: "theirs" }], usage(1, 50000, 0), "toolu_09"));
-    two.says({ ...RESULT, usage: usage(3, 10, 1100) });
+    two.says({ ...RESULT, usage: usage(3, 10, 1100, 7) });
     two.exits(0);
     expect((await collect(two.session.events)).at(-2)).toEqual({
       type: "turn_completed",
-      tokens: { read: 1102 + 1113, context: 1113 },
+      tokens: { read: 1102 + 1113, cached: 1000 + 1100, written: 16 + 7, context: 1113 },
+    });
+
+    // A build that counts what was read and says nothing of the cache or of what was written:
+    // those are not known, and are not said as none.
+    const plain = started();
+    plain.says(INIT);
+    await plain.session.send(message("Hello."));
+    plain.says(taken("m1", "Hello."));
+    plain.says({ ...RESULT, usage: { input_tokens: 40, output_tokens: "many" } });
+    plain.exits(0);
+    expect((await collect(plain.session.events)).at(-2)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 40, cached: undefined, written: undefined, context: undefined },
     });
 
     // A build whose result counts nothing says nothing of it, whatever its answers carried.
@@ -2032,7 +2052,7 @@ describe("the claude driver", () => {
     cut.exits(0);
     expect((await collect(cut.session.events)).at(-2)).toEqual({
       type: "turn_completed",
-      tokens: { read: 3, context: undefined },
+      tokens: { read: 3, cached: 1, written: 16, context: undefined },
     });
   });
 

@@ -42,7 +42,9 @@
   padding-inline-end: 0;
 }
 
-/* The head: the small capitals, as a fact's name is. */
+/* The head: the small capitals, as a fact's name is. A heading of several words takes a second
+   line, between its words, before the table's last column is cut: the figures under it stay on
+   one line, and are what a column is as wide as. */
 .sc-figures thead th {
   border-top: 0;
   color: var(--sc-color-text-faint);
@@ -50,6 +52,10 @@
   font-weight: var(--sc-weight-medium);
   letter-spacing: var(--sc-tracking-wide);
   text-transform: var(--sc-label-case);
+  vertical-align: bottom;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: normal;
 }
 
 /* A head not shown, where tables one under another share their columns and the first shows
@@ -68,4 +74,18 @@
 .sc-figures tfoot td {
   border-top: var(--sc-border-strong);
   font-weight: var(--sc-weight-bold);
+}
+
+/* On a phone the cells stand closer and the names' column gives way sooner: a table of a few
+   columns is read whole there before it is one that scrolls. */
+@media (max-width: 40rem) {
+  .sc-figures th,
+  .sc-figures td {
+    padding-inline: var(--sc-space-2);
+  }
+
+  .sc-figures th:first-child,
+  .sc-figures td:first-child {
+    min-width: 5rem;
+  }
 }

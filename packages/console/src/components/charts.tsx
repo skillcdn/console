@@ -750,7 +750,9 @@ export function Chart(props: ChartProps) {
             })}
           </div>
         </div>
-        <div className="sc-chart-labels">
+        {/* Names a step apart are wider than a point's share, in a wide chart too: the row says
+            so, and the name at an end stands inside the chart there as in a narrow one. */}
+        <div className={classes("sc-chart-labels", step > 1 && "sc-chart-labels-stepped")}>
           {points.map((point) => (
             <span
               key={point.at}

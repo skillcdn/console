@@ -1,0 +1,9 @@
+---
+"@skillcdn/console": patch
+---
+
+Breaking: an agent account's turns are said in tokens, and the bytes of its conversation are gone ([ADR-0265](https://github.com/skillcdn/console/blob/main/docs/adr/0265-an-agent-accounts-turns-are-said-in-tokens-what-they-read-wrote-and-held-and-the-bytes-of-its-conversation-are-no-longer-counted.md)). `size` leaves a turn and the conversation of `GET /api/v1/agents/<handle>/turns`, and `restAgentTurnSchema` and `restAgentConversationSchema` with it: a count of the text the transcript keeps said nothing of what a product reads. How large a conversation is is its context, `conversation.last.context`, where that turn is of the conversation as it stands (`last.at` no earlier than `since`).
+
+A turn now says four counts, each the product's own and `null` where it counted none: `read`, the tokens its requests read; `cached`, new, how many of those were read from the product's cache; `written`, new, the tokens its requests wrote; and `context`, the conversation as its last request read it. The runner reads the two new ones from Claude Code and from Codex and writes them with the turn's end; a turn written by a runner of before says `read` and `context` alone.
+
+`console agent turns` ends a turn's line `tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093` where it said `began at <bytes> bytes  read … tokens`, sums a day the same way, and begins, as `console agent <handle>` does, with `conversation: context 43,093 tokens at its last counted turn, done <moment>; began <moment>`. The account's Turns view shows input tokens, the share of them that was cached, output tokens and the current context, draws the context over time where it drew the conversation's size, and lists a turn's context, input and output; on a phone a row keeps its input and output, and a day's table no longer runs off the page.

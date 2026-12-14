@@ -1592,7 +1592,12 @@ export const SESSION_SCRIPT: readonly {
     ].join("\n"),
     after: 6,
   },
-  { kind: "status", text: "The turn completed.", data: { turn: "completed" }, after: 1 },
+  {
+    kind: "status",
+    text: "The turn completed.",
+    data: { turn: "completed", read: 231_480, cached: 204_930, written: 2_870, context: 33_410 },
+    after: 1,
+  },
   {
     kind: "person",
     text: "Before you go on: does the button move when an error shows? It did on the old form.",
@@ -1621,7 +1626,12 @@ export const SESSION_SCRIPT: readonly {
     text: "It does not: the line under each field keeps its room whether it says anything or not, so the button stays where it is. I checked it on the preview at both widths.",
     after: 5,
   },
-  { kind: "status", text: "The turn completed.", data: { turn: "completed" }, after: 1 },
+  {
+    kind: "status",
+    text: "The turn completed.",
+    data: { turn: "completed", read: 67_390, cached: 65_120, written: 420, context: 33_950 },
+    after: 1,
+  },
   {
     kind: "wake",
     text: `A comment on #{link} "${CONFIRMATION_LINK}" in website. Read it: console task {link} --project website`,

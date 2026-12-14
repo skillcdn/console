@@ -271,6 +271,16 @@
   }
 }
 
+/* Where the names stand a step apart, each is wider than its point's share, in a wide box too:
+   the one at an end stands inside the chart and not past its edge, where the card would cut it. */
+.sc-chart-labels-stepped .sc-chart-label-start {
+  justify-self: start;
+}
+
+.sc-chart-labels-stepped .sc-chart-label-end {
+  justify-self: end;
+}
+
 /* In a narrow box a name at an end of the chart, wider than its point's share, stands inside
    the chart and not past its edge. */
 @container (max-width: 40rem) {

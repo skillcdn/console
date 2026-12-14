@@ -106,4 +106,21 @@ describe("console.css", () => {
       /\.sc-workload tbody th,\s*\.sc-workload tbody th \* \{\s*overflow-wrap: normal;/,
     );
   });
+
+  it("keeps a chart's name at an end inside the chart where the names stand a step apart, in a wide box too", () => {
+    // A name a step apart is wider than its point's share: centred under the last point it ran
+    // past the plot's edge, and out of the card.
+    expect(css).toMatch(
+      /\.sc-chart-labels-stepped \.sc-chart-label-start\s*\{\s*justify-self:\s*start;/,
+    );
+    expect(css).toMatch(
+      /\.sc-chart-labels-stepped \.sc-chart-label-end\s*\{\s*justify-self:\s*end;/,
+    );
+  });
+
+  it("gives a table of figures' headings a second line, between words, before its last column is cut", () => {
+    const head = css.match(/\.sc-figures thead th\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(head).toContain("white-space: normal");
+    expect(head).toContain("word-break: keep-all");
+  });
 });

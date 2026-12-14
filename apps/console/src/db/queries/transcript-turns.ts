@@ -6,7 +6,6 @@ import {
 } from "@skillcdn/console/api";
 import { and, asc, desc, eq, gt, inArray, lt, lte, type SQL, sql } from "drizzle-orm";
 import {
-  CONVERSED_KINDS,
   type CountedTurn,
   type ReadConversation,
   type ReadTurn,
@@ -14,17 +13,19 @@ import {
   type TurnEvent,
   type TurnSession,
   type TurnSignal,
+  turnCost,
 } from "../../transcript-turns.js";
 import { type Database, drizzleOf } from "../client.js";
 import { agentSignals, transcriptEvents, transcriptSessions } from "../schema.js";
 import { attachedMonths } from "./transcript.js";
 
-// What an agent account's turns cost, read off its transcript (ADR-0233): the sessions of the
-// conversation the turns asked for are in, read as kinds, facts, moments and sizes, never as
-// words. What the database keeps alone is read: a month put away holds its events apart. Only
-// the events of the turns asked for come out of the database, from the turn's boundary before
-// the first of them on, and no further than the turn under way at the end of the page; what the
-// conversation came to before and after them, its size and what it last counted, is summed there.
+// What an agent account's turns cost, read off its transcript (ADR-0233, ADR-0265): the
+// sessions of the conversation the turns asked for are in, read as kinds, facts and moments,
+// never as words. What the database keeps alone is read: a month put away holds its events
+// apart. Only the events of the turns asked for come out of the database, from the turn's
+// boundary before the first of them on, and no further than the turn under way at the end of
+// the page; since when the conversation is counted before and after them, and the turn it last
+// counted, is looked up there.
 
 const data = transcriptEvents.data;
 const kind = transcriptEvents.kind;
@@ -33,9 +34,6 @@ const compacted = sql<boolean>`(${kind} = 'status' and ${data}->>'parent' is nul
 const completed = sql<boolean>`(${kind} = 'status' and ${data}->>'parent' is null and ${data}->>'turn' = 'completed')`;
 const handed = sql`${kind} in ('wake', 'person')`;
 const unread = sql<boolean>`coalesce(${data}->>'unread' = 'true', false)`;
-const size = sql<number>`coalesce(${transcriptEvents.textSize}, octet_length(${transcriptEvents.text}))`;
-/** What the conversation holds of an event, as the turns are read (ADR-0233). */
-const conversed = sql<boolean>`(${data}->>'parent' is null and ${inArray(kind, [...CONVERSED_KINDS])} and not ${unread})`;
 /** A completed turn's count, where it is one a count is read as. */
 const counted = sql<boolean>`(${completed} and ${data}->>'read' ~ '^[0-9]{1,15}$')`;
 
@@ -100,19 +98,40 @@ function within(sessions: readonly Listed[], from: Place, to?: Place): SQL | und
   );
 }
 
-/** An event as a turn is read off it: its kind, its facts, its moments and its size. */
+/** What a completed turn's `status` counted, each as the text of its fact. */
+const COUNTS = {
+  read: sql<string | null>`${data}->>'read'`,
+  cached: sql<string | null>`${data}->>'cached'`,
+  written: sql<string | null>`${data}->>'written'`,
+  context: sql<string | null>`${data}->>'context'`,
+};
+/** The counts as rows answer them, read as data: a whole number each, or nothing. */
+const costOf = (row: {
+  readonly read: string | null;
+  readonly cached: string | null;
+  readonly written: string | null;
+  readonly context: string | null;
+}) => ({
+  read: countOf(row.read),
+  cached: countOf(row.cached),
+  written: countOf(row.written),
+  context: countOf(row.context),
+});
+
+/** An event as a turn is read off it: its kind, its facts and its moments. */
 const COLUMNS = {
   session: transcriptEvents.sessionId,
   n: transcriptEvents.n,
   kind,
   at: transcriptEvents.at,
   receivedAt: transcriptEvents.receivedAt,
-  size: size.mapWith(Number),
   parent: sql<string | null>`${data}->>'parent'`,
   call: sql<string | null>`case when ${kind} = 'tool_call' then ${data}->>'id' end`,
   unread,
   completed,
   read: sql<string | null>`case when ${completed} then ${data}->>'read' end`,
+  cached: sql<string | null>`case when ${completed} then ${data}->>'cached' end`,
+  written: sql<string | null>`case when ${completed} then ${data}->>'written' end`,
   context: sql<string | null>`case when ${completed} then ${data}->>'context' end`,
   compacted,
   signal: sql<string | null>`case when ${handed} then ${data}->>'signal' end`,
@@ -133,12 +152,13 @@ function eventsBySession(
     kind: TurnEvent["kind"];
     at: Date;
     receivedAt: Date;
-    size: number;
     parent: string | null;
     call: string | null;
     unread: boolean;
     completed: boolean;
     read: string | null;
+    cached: string | null;
+    written: string | null;
     context: string | null;
     compacted: boolean;
     signal: string | null;
@@ -156,13 +176,11 @@ function eventsBySession(
       kind: row.kind,
       at: row.at,
       receivedAt: row.receivedAt,
-      size: row.size,
       parent: wordOf(row.parent),
       call: wordOf(row.call),
       unread: row.unread === true,
       completed: row.completed === true,
-      read: countOf(row.read),
-      context: countOf(row.context),
+      ...costOf(row),
       compacted: row.compacted === true,
       signal: handedOne
         ? {
@@ -390,7 +408,7 @@ export async function readAccountTurns(
     }
   }
 
-  /** The conversation as it stood at a place, or at the end: since when it is counted, and how large it is. */
+  /** The conversation as it stood at a place, or at the end: since when it is counted, and through how many sessions. */
   const conversationAt = async (
     place: Place | undefined,
   ): Promise<Omit<ReadConversation, "last">> => {
@@ -442,12 +460,6 @@ export async function readAccountTurns(
         : begun > 0
           ? { index: begun, n: 0 }
           : origin;
-    const [summed] = await db
-      .select({
-        size: sql<number>`coalesce(sum(${size}) filter (where ${conversed}), 0)`.mapWith(Number),
-      })
-      .from(transcriptEvents)
-      .where(within(start, reset, place));
     return {
       since:
         compactedAt !== undefined && reset === compactedAt
@@ -459,7 +471,6 @@ export async function readAccountTurns(
           : reset === origin && fromStart
             ? "kept"
             : "begun",
-      size: summed?.size ?? 0,
       sessions: last - reset.index + 1,
     };
   };
@@ -477,8 +488,7 @@ export async function readAccountTurns(
       n: transcriptEvents.n,
       at: transcriptEvents.at,
       receivedAt: transcriptEvents.receivedAt,
-      read: sql<string | null>`${data}->>'read'`,
-      context: sql<string | null>`${data}->>'context'`,
+      ...COUNTS,
     };
     const end = to === undefined ? undefined : start[to.index];
     const [itself] =
@@ -504,10 +514,10 @@ export async function readAccountTurns(
             .where(and(within(start, from, to), counted))
             .orderBy(transcriptEvents.sessionId, desc(transcriptEvents.n)),
     );
-    const read = countOf(found?.read ?? null);
-    return found === undefined || read === undefined
+    const cost = found === undefined ? undefined : turnCost(costOf(found));
+    return found === undefined || cost === undefined
       ? undefined
-      : { at: found.at, received: found.receivedAt, read, context: countOf(found.context) };
+      : { at: found.at, received: found.receivedAt, ...cost };
   };
 
   /** The turns read from a turn's boundary, up to `until` where it is said. */
@@ -689,8 +699,7 @@ async function countedBefore(
       .select({
         at: transcriptEvents.at,
         receivedAt: transcriptEvents.receivedAt,
-        read: sql<string | null>`${data}->>'read'`,
-        context: sql<string | null>`${data}->>'context'`,
+        ...COUNTS,
       })
       .from(transcriptEvents)
       .where(
@@ -704,14 +713,9 @@ async function countedBefore(
       )
       .orderBy(desc(transcriptEvents.n))
       .limit(1);
-    const read = countOf(found?.read ?? null);
-    if (found !== undefined && read !== undefined) {
-      return {
-        at: found.at,
-        received: found.receivedAt,
-        read,
-        context: countOf(found.context),
-      };
+    const cost = found === undefined ? undefined : turnCost(costOf(found));
+    if (found !== undefined && cost !== undefined) {
+      return { at: found.at, received: found.receivedAt, ...cost };
     }
   }
   return undefined;

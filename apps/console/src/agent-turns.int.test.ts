@@ -18,9 +18,9 @@ import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/te
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
-// What an agent account's turns cost, read off its transcript without its content (ADR-0233):
-// each turn with what woke it and whether that waited, the tools the account and its sub-agents
-// called, the size of the conversation it began with and what it read; the conversation through
+// What an agent account's turns cost, read off its transcript without its content (ADR-0233,
+// ADR-0265): each turn with what woke it and whether that waited, the tools the account and its
+// sub-agents called, and what it read, read from the cache and wrote; the conversation through
 // a session that went on with it and from a compaction a runner of before said in words alone;
 // read by the account's supervisors and the account, and by nobody else. On a database of its own.
 
@@ -164,7 +164,11 @@ describe("an agent account's turns (ADR-0233)", () => {
       ["tool_result", "y".repeat(3_000), { id: "c3", parent: "c2", subagent: "Explore" }],
       ["tool_result", "done", { id: "c2" }],
       ["assistant", "All read."],
-      ["status", "The turn completed.", { turn: "completed", read: 86_098, context: 43_093 }],
+      [
+        "status",
+        "The turn completed.",
+        { turn: "completed", read: 86_098, cached: 63_140, written: 53, context: 43_093 },
+      ],
     ]);
     expect(
       (
@@ -195,9 +199,9 @@ describe("an agent account's turns (ADR-0233)", () => {
         woke: [{ number: numbers[1], source: "person", kind: "tell", key: null, waited: true }],
         tools: 0,
         subagentTools: 0,
-        // What the first session's turn left: the wake, two calls, two answers and what it said, its thought and its sub-agent's left out.
-        size: 19 + 9 + 40 + 16 + 4 + 9,
         read: null,
+        cached: null,
+        written: null,
         context: null,
       },
       {
@@ -210,16 +214,19 @@ describe("an agent account's turns (ADR-0233)", () => {
         woke: [{ number: numbers[0], source: "person", kind: "tell", key: null, waited: false }],
         tools: 2,
         subagentTools: 1,
-        size: 0,
         read: 86_098,
+        cached: 63_140,
+        written: 53,
         context: 43_093,
       },
     ]);
     expect(read.more).toBe(false);
+    // The answer as it was sent says nowhere how many bytes the conversation is: it is said in
+    // tokens (ADR-0265).
+    expect(await (await get({ cookie: alice }, TURNS)).text()).not.toContain('"size"');
     expect(read.conversation).toEqual({
       since: moment(10, 1),
       from: "compacted",
-      size: 6,
       sessions: 1,
       last: { at: moment(0, 10), read: 86_098, context: 43_093 },
     });

@@ -3,9 +3,10 @@ import type { RestTranscriptEventInput } from "@skillcdn/console/api";
 // A week of Mira's turns before the session she is in, for the page that shows where an
 // account's turns went (ADR-0233, ADR-0236): woken by the board, a person, the messenger and
 // her schedule, or going on by herself; some calling no tool; a sub-agent now and then; the
-// tokens each turn read, as a runner of 0.6.7 says them; and the product compacting the
-// conversation once in the middle of the week. Invented, and the same every time but for the
-// days it falls on.
+// tokens each turn read and wrote and how many it read from the cache, as a runner says them
+// (ADR-0265), a turn after a quiet hour reading its first request from no cache; and the product
+// compacting the conversation once in the middle of the week. Invented, and the same every
+// time but for the days it falls on.
 
 /** A number from a seed, the same every run: the week looks the same whatever day it is made. */
 function seeded(seed: number): () => number {
@@ -80,6 +81,9 @@ export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEven
   const events: RestTranscriptEventInput[] = [];
   let n = 0;
   let bytes = 0;
+  // When the turn before ended: a cache is kept an hour or so, and a turn later than that reads
+  // the conversation anew at its first request.
+  let quietSince = 0;
   const push = (event: Omit<RestTranscriptEventInput, "n">, said: boolean): void => {
     n += 1;
     events.push({ n, ...event });
@@ -250,8 +254,12 @@ export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEven
           true,
         );
       }
-      // What the turn read: each request the conversation as it then stood, one a tool call and one more.
+      // What the turn cost: each request read the conversation as it then stood, one a tool
+      // call and one more, from the cache but for what was new, and all of the first anew after
+      // a quiet hour; and it wrote a little at each.
       const context = tokensOf(bytes);
+      const read = context * (calls + 1) - Math.round(calls * 1_200);
+      const anew = start - quietSince > 3_600_000 ? context : 900 + calls * 350;
       push(
         {
           kind: "status",
@@ -259,12 +267,15 @@ export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEven
           text: "The turn completed.",
           data: {
             turn: "completed",
-            read: context * (calls + 1) - Math.round(calls * 1_200),
+            read,
+            cached: Math.max(0, read - anew - calls * 1_400),
+            written: 140 + calls * 310 + (idle ? 0 : 520),
             context,
           },
         },
         false,
       );
+      quietSince = clock;
     }
   }
   return events;
