@@ -1964,7 +1964,7 @@ describe("tokens", () => {
       html.indexOf('aria-label="Past sign-ins"'),
     );
     expect(html).toContain(
-      '<p class="sc-settings-hint">The sessions that ended in the last 90 days, and how each ended.</p>',
+      '<p class="sc-settings-hint">The sessions that ended in the last 90 days.</p>',
     );
     const section = html.slice(html.indexOf('aria-label="Past sign-ins"'));
     expect(section.match(/class="sc-divider sc-session"/g)).toHaveLength(4);
@@ -2010,6 +2010,10 @@ describe("tokens", () => {
       <SessionList sessions={[living]} past={[]} historyDays={90} />,
     );
     expect(none).toContain('<p class="sc-muted">No session has ended yet.</p>');
+    // A console that keeps them for one day says a day, not "1 days".
+    expect(
+      renderToStaticMarkup(<SessionList sessions={[living]} past={[]} historyDays={1} />),
+    ).toContain('<p class="sc-settings-hint">The sessions that ended in the last day.</p>');
     for (const kept of [0, undefined]) {
       expect(
         renderToStaticMarkup(<SessionList sessions={[living]} past={past} historyDays={kept} />),
@@ -2021,6 +2025,7 @@ describe("tokens", () => {
       </LanguageContext.Provider>,
     );
     expect(korean).toContain("지난 로그인");
+    expect(korean).toContain("최근 90일 동안 끝난 세션입니다.");
     expect(korean).toMatch(/<span>로그인 <time[^>]*>[^<]+<\/time> \(GitHub\)<\/span>/);
     for (const word of [
       "로그아웃함",

@@ -2975,7 +2975,7 @@ export const en = {
       title: "Past sign-ins",
       list: "Your past sign-ins",
       intro: (days: string) =>
-        `The sessions that ended in the last ${days} days, and how each ended.`,
+        `The sessions that ended in ${days === "1" ? "the last day" : `the last ${days} days`}.`,
       empty: "No session has ended yet.",
       endedBy: {
         sign_out: "Signed out",

@@ -2793,7 +2793,7 @@ export const ko: Messages = {
     past: {
       title: "지난 로그인",
       list: "내 지난 로그인",
-      intro: (days) => `최근 ${days}일 동안 끝난 세션과 각각 끝난 이유입니다.`,
+      intro: (days) => `최근 ${days}일 동안 끝난 세션입니다.`,
       empty: "아직 끝난 세션이 없습니다.",
       endedBy: {
         sign_out: "로그아웃함",
