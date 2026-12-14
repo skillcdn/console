@@ -649,11 +649,16 @@ describe("the ways into the board's files", () => {
     }
     // Its pictures among it, which are kept without what is beside their image as well
     // (ADR-0278): the one put of a picture there takes what keptBytesOf answered.
-    const pictures = [...transcript.matchAll(/\bblobs\.put\(input\.bytes\b/g)];
+    const pictures = [...transcript.matchAll(/\bblobs\.put\(picture\b/g)];
     expect(pictures).toHaveLength(1);
     expect(transcript).toMatch(
-      /export async function addTranscriptFile\([^)]*readonly bytes: KeptBytes;[^)]*\)/s,
+      /export async function addTranscriptFile\([^)]*readonly picture: \(\) => KeptBytes;[^)]*\)/s,
     );
+    // And nothing but keptBytesOf says bytes are kept so: no cast past it anywhere else.
+    const said = files(source)
+      .filter((file) => /\bas\s+KeptBytes\b/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(source, file).replaceAll("\\", "/"));
+    expect(said).toEqual(["picture-bytes.ts"]);
   });
 });
 

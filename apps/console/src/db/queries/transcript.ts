@@ -543,8 +543,10 @@ export async function listSessions(
 /**
  * Keeps a picture a session's runner hands in, on the month's shelf, and answers what an event
  * names it by. Of an open session of the account; at a bounded rate. The bytes are those
- * `keptBytesOf` answered, without what is written beside the image, which the type holds
- * (ADR-0278).
+ * `keptBytesOf` answers, without what is written beside the image, which the type holds
+ * (ADR-0278); `picture` makes them once the session and the rate allow it (ADR-0281), so
+ * that a picture sent to no open session, or past the rate, is never read through, and one that
+ * cannot be read to its end throws what `keptBytesOf` throws.
  */
 export async function addTranscriptFile(
   database: Database,
@@ -554,7 +556,7 @@ export async function addTranscriptFile(
     readonly sessionId: string;
     readonly name: string;
     readonly contentType: string;
-    readonly bytes: KeptBytes;
+    readonly picture: () => KeptBytes;
     readonly now: Date;
   },
 ): Promise<TranscriptFileRecord> {
@@ -580,8 +582,9 @@ export async function addTranscriptFile(
   if ((recent?.count ?? 0) >= MAX_TRANSCRIPT_FILES_PER_MINUTE) {
     throw new TranscriptError("transcript.too_fast");
   }
+  const picture = input.picture();
   try {
-    const stored = await blobs.put(input.bytes, now, { transcript: session.month });
+    const stored = await blobs.put(picture, now, { transcript: session.month });
     const [row] = await handle
       .insert(transcriptFiles)
       .values({

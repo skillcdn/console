@@ -1601,9 +1601,10 @@ export function createRunner(options: RunnerOptions): Runner {
             `what answered was not the console's own answer (${error.code}, HTTP ${error.status})`,
           );
         }
-        // The console's own refusal. What it says of the request is so of the picture
-        // whenever it is sent; what it says of the session or of the minute is not.
-        if (error.code.startsWith("request.")) {
+        // The console's own refusal. What it says of the request, or of the picture's bytes
+        // that it cannot read to their end (ADR-0281), is so of the picture whenever it is
+        // sent; what it says of the session or of the minute is not.
+        if (error.code.startsWith("request.") || error.code === "file.unreadable_picture") {
           remember(picture, error.code);
         }
         return lost(

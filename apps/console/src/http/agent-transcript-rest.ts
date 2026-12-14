@@ -60,7 +60,7 @@ import {
 } from "../db/queries/transcript.js";
 import { readAccountTurns } from "../db/queries/transcript-turns.js";
 import type { Logger } from "../logger.js";
-import { type KeptBytes, keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
+import { keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import { createAgentGuards } from "./agent-guards.js";
@@ -414,29 +414,24 @@ export function registerAgentTranscriptRest(
     if (imageTypeOf(bytes) !== type) {
       return invalid(c, "file: the bytes are not a picture of the kind it is said to be.");
     }
-    // Kept without what is written beside its image, as a picture handed in to the board is: the
-    // agent was handed its pixels, never what a camera wrote beside them (ADR-0278). One that
-    // cannot be read to its end is refused, and its event goes without it.
-    let picture: KeptBytes;
-    try {
-      picture = keptBytesOf(bytes);
-    } catch (error) {
-      if (error instanceof UnreadablePictureError) {
-        return c.json(errorBody(error.code, error.message), 400);
-      }
-      throw error;
-    }
     try {
       const kept = await addTranscriptFile(database, blobs, {
         account: caller.person,
         sessionId: id,
         name: parsed.data.name,
         contentType: type,
-        bytes: picture,
+        // Kept without what is written beside its image, as a picture handed in to the board
+        // is: the agent was handed its pixels, never what a camera wrote beside them
+        // (ADR-0278). One that cannot be read to its end is refused, and its event goes
+        // without it.
+        picture: () => keptBytesOf(bytes),
         now: clock.now(),
       });
       return c.json(restFile(kept), 201);
     } catch (error) {
+      if (error instanceof UnreadablePictureError) {
+        return c.json(errorBody(error.code, error.message), 400);
+      }
       return failure(c, error);
     }
   });

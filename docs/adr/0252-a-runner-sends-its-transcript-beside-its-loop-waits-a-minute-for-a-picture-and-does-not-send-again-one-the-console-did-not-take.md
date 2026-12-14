@@ -1,6 +1,6 @@
 # ADR-0252: A runner sends its transcript beside its loop, waits a minute for a picture, and does not send again one the console did not take
 
-- Status: Accepted
+- Status: Accepted; point 5 is amended by [ADR-0281](0281-a-picture-of-a-transcript-is-read-through-once-its-session-takes-it-and-one-that-cannot-be-read-is-not-sent-again.md): a picture refused as one that cannot be read to its end is remembered too
 - Date: 2026-12-14
 - Builds on [ADR-0086](0086-a-session-leaves-a-transcript-that-is-kept-for-good.md) (a session leaves a transcript, its pictures handed in before the event that names them) and [ADR-0132](0132-what-a-runner-writes-is-bounded-by-the-hour-and-its-log-by-its-size.md) (what waits for the console is kept, bounded, and said once).
 

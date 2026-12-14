@@ -1,6 +1,6 @@
 # ADR-0278: A picture of a transcript is kept without what is written beside its image, and one that cannot be read to its end is let go alone
 
-- Status: Accepted
+- Status: Accepted; points 1 and 2 are amended by [ADR-0281](0281-a-picture-of-a-transcript-is-read-through-once-its-session-takes-it-and-one-that-cannot-be-read-is-not-sent-again.md): the picture is read through only once its session takes it, and the runner remembers one that cannot be read; point 2 cites ADR-0252, point 4
 - Date: 2026-12-14
 - Amends [ADR-0263](0263-a-picture-handed-in-is-kept-without-what-is-written-beside-its-image-and-one-that-cannot-be-read-to-its-end-is-refused.md), point 7.
 

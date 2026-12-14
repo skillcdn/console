@@ -2523,30 +2523,38 @@ describe("the runner", () => {
     );
   });
 
-  it("says the console's own reason where it refused a picture, and does not send the same picture again", async () => {
-    let asked = 0;
-    const { console, product, log } = setup({
-      before: (at) => {
-        at.client.uploadTranscriptFile = async () => {
-          asked += 1;
-          throw new ApiError(413, "request.too_large", "The file is larger than 10 MiB.");
-        };
-      },
-    });
-    console.signal({ text: "Look at this.", attachments: [PICTURE] });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    await until("the transcript", () => console.events().length === 1);
-    console.signal({ text: "Once more.", attachments: [PICTURE] });
-    await until("the second message", () => session.sent.length === 2);
-    session.emit({ type: "taken" }, { type: "taken" });
-    await until("the second event", () => console.events().length === 2);
-    expect(asked).toBe(1);
-    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
-      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): the console refused it (request.too_large, HTTP 413: The file is larger than 10 MiB.)",
-      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not sent, screen.png (image/png, 3 B): the console did not take the same picture before (request.too_large)",
-    ]);
-  });
+  // Refused as a request, or as a picture it cannot read to its end (ADR-0281): either is so of
+  // the same bytes whenever they are sent.
+  it.each([
+    [413, "request.too_large", "The file is larger than 10 MiB."],
+    [400, "file.unreadable_picture", "The picture cannot be read to its end."],
+  ])(
+    "says the console's own reason where it refused a picture (%i %s), and does not send the same picture again",
+    async (status, code, message) => {
+      let asked = 0;
+      const { console, product, log } = setup({
+        before: (at) => {
+          at.client.uploadTranscriptFile = async () => {
+            asked += 1;
+            throw new ApiError(status, code, message);
+          };
+        },
+      });
+      console.signal({ text: "Look at this.", attachments: [PICTURE] });
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      await until("the transcript", () => console.events().length === 1);
+      console.signal({ text: "Once more.", attachments: [PICTURE] });
+      await until("the second message", () => session.sent.length === 2);
+      session.emit({ type: "taken" }, { type: "taken" });
+      await until("the second event", () => console.events().length === 2);
+      expect(asked).toBe(1);
+      expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
+        `a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): the console refused it (${code}, HTTP ${status}: ${message})`,
+        `a picture of session 0199c4d8-0000-7000-8000-000000000001 was not sent, screen.png (image/png, 3 B): the console did not take the same picture before (${code})`,
+      ]);
+    },
+  );
 
   it("says the status where what answered for a picture was not the console, and tries the picture when it comes again", async () => {
     let asked = 0;
