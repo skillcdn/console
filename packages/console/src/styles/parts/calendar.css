@@ -249,7 +249,8 @@
 }
 
 /* Under the month: what is late and who has what on the left, one under the other, and what
-   has no day yet, the long list, down the right; one column where the window is narrow. */
+   has no day yet, the long list, down the right; one column where half the window does not
+   hold the six columns of who has what in every language. */
 .sc-calendar-below {
   display: grid;
   align-items: start;
@@ -257,7 +258,7 @@
   margin-top: var(--sc-space-5);
 }
 
-@media (min-width: 64rem) {
+@media (min-width: 72rem) {
   .sc-calendar-below {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto 1fr;

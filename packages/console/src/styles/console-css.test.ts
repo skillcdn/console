@@ -107,6 +107,23 @@ describe("console.css", () => {
     );
   });
 
+  it("gives a name of who has what its line before a number's column its width (ADR-0253)", () => {
+    // The names' column says a width and the numbers' say none: a table short of room gives the
+    // column that says one its width first, so a heading of several words wraps for a name. A
+    // width on the numbers' columns took the names' room, and a name stood on two lines beside
+    // headings with room to spare.
+    expect(css).toMatch(/\.sc-workload th:first-child \{\s*width: 11rem;/);
+    const numbers =
+      css.match(/\.sc-workload th:not\(:first-child\),\s*\.sc-workload td \{([^}]*)\}/)?.[1] ?? "";
+    expect(numbers).toContain("text-align: right");
+    expect(numbers).not.toContain("width");
+    // The table stands beside the list of what has no day only where half a window holds its
+    // six columns in every language: from seventy-two rem, not sixty-four.
+    expect(css).toMatch(
+      /@media \(min-width: 72rem\) \{\s*\.sc-calendar-below \{\s*grid-template-columns: 1fr 1fr;/,
+    );
+  });
+
   it("keeps a chart's name at an end inside the chart where the names stand a step apart, in a wide box too", () => {
     // A name a step apart is wider than its point's share: centred under the last point it ran
     // past the plot's edge, and out of the card.

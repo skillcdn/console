@@ -73,11 +73,17 @@
   color: var(--sc-color-accent);
 }
 
-/* The numbers: a narrow column each, lined up on the right, the last one as far from the
-   sheet's edge as the names are. */
+/* The names' column says a width and the numbers' say none: a table short of room gives the
+   column that says one its width first, so a heading of several words wraps for a name, and a
+   name longer than the column breaks between its words. */
+.sc-workload th:first-child {
+  width: 11rem;
+}
+
+/* The numbers: a column each, as wide as its heading takes, lined up on the right, the last
+   one as far from the sheet's edge as the names are. */
 .sc-workload th:not(:first-child),
 .sc-workload td {
-  width: 5.5rem;
   padding-inline: var(--sc-space-2);
   text-align: right;
 }
