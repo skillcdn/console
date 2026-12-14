@@ -883,7 +883,18 @@ describe("a wake source's gathering, in the line of its source (ADR-0216)", () =
         gathering: { token: false, waiting: 0, refused: 0, at: null },
       }),
     ).toBe(
-      `${formatWakeSource(source)}, gathers nothing: its store keeps no token of its member to read a conversation with`,
+      `${formatWakeSource(source)}, gathers nothing: its store keeps no token of its member to read a conversation with (the account keeps one itself: console secret slack.user_token --set, as the skill running-an-agent says)`,
+    );
+    // A source the package does not ship keeps its token under a name of its own, which the
+    // command does not know: the line says what is missing, and names no secret.
+    const other = { ...source, name: "constructor" };
+    expect(
+      formatWakeSource({
+        ...other,
+        gathering: { token: false, waiting: 0, refused: 0, at: null },
+      }),
+    ).toBe(
+      `${formatWakeSource(other)}, gathers nothing: its store keeps no token of its member to read a conversation with`,
     );
     expect(formatWakeSource(source)).not.toContain("gather");
   });

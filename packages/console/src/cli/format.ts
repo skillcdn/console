@@ -350,20 +350,35 @@ export function formatWakeSource(source: NonNullable<RestAgentRunner["sources"]>
       : `${source.name} ${source.state}${why} since ${moment(source.since)}`;
   return source.gathering === undefined
     ? stands
-    : `${stands}, ${formatGathering(source.gathering)}`;
+    : `${stands}, ${formatGathering(source.gathering, source.name)}`;
 }
+
+/**
+ * The secret a wake source of the package's own reads a conversation with, by the source's
+ * name: what an account whose store lacks it keeps. A source of somebody else's keeps its token
+ * under a name of its own, which it says to its account and the command does not know.
+ */
+const GATHERS_WITH: ReadonlyMap<string, string> = new Map([["slack", "slack.user_token"]]);
 
 /**
  * How a wake source's gathering stands (ADR-0216), as its runner last said: whether it runs,
  * which it does where the account's store keeps its member's token; how many conversations
  * hold something that waits to be read, and how many the messenger refused it; and when it
- * last gathered or began to.
+ * last gathered or began to. Where it does not run, the line says what the account keeps for
+ * it to, for the source named where the package ships that source: the token is its member's
+ * own, and nobody else's to make.
  */
 export function formatGathering(
   gathering: NonNullable<NonNullable<RestAgentRunner["sources"]>[number]["gathering"]>,
+  source?: string,
 ): string {
   if (!gathering.token) {
-    return "gathers nothing: its store keeps no token of its member to read a conversation with";
+    const kept = source === undefined ? undefined : GATHERS_WITH.get(source);
+    return `gathers nothing: its store keeps no token of its member to read a conversation with${
+      kept === undefined
+        ? ""
+        : ` (the account keeps one itself: console secret ${kept} --set, as the skill running-an-agent says)`
+    }`;
   }
   const conversations = (count: number): string => `${count} conversation${count === 1 ? "" : "s"}`;
   return [
