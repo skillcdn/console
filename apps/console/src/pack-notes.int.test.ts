@@ -31,8 +31,9 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 // The notes on the pack, who keeps it, and the keeper's round (ADR-0178): a member leaves a note
 // on a skill, or for a job no skill fit; whoever keeps the pack, and an administrator, reads
 // everyone's and closes any; anyone else reads and takes back their own; and the worker wakes a
-// keeper that is an agent account once a night, within the hours kept for it, where a note was
-// left since the last. On a database of its own, in a workspace nine hours ahead of the clock
+// keeper that is an agent account once a night, within the hours kept for it, while a note is
+// open, and no more than three times in a row for notes nobody left or closed since (ADR-0262).
+// On a database of its own, in a workspace nine hours ahead of the clock
 // everyone shares, with a clock the test moves and the pass run by hand.
 //
 // Alice is an administrator. Bob and Eli are members; Bob alone works in Lab, a private project.
@@ -424,7 +425,7 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
     expect(await at("2026-11-11T00:00:00.000Z")).toEqual([]);
   });
 
-  it("wakes the keeper once a night, at its hour, where a note was left since the last", async () => {
+  it("wakes the keeper once a night, at its hour, while a note is open", async () => {
     // Three on the 12th: the one open note, left on the 10th.
     expect(await at("2026-11-11T18:00:00.000Z")).toEqual([
       "The round of the organization's skills, which you keep: 1 note waits. Nothing in it is urgent: work that waits for a person comes first. Read the notes, and what a keeper does with them: console skills --notes",
@@ -440,8 +441,10 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
     const next = await at("2026-11-12T18:00:00.000Z");
     expect(next).toHaveLength(1);
     expect(next[0]).toContain("2 notes wait, 1 of them left since your last round.");
-    // A night with nothing new raises none, whatever still waits.
-    expect(await at("2026-11-13T18:00:00.000Z")).toEqual([]);
+    // A night with nothing new comes for what still waits (ADR-0262), and says that none is new.
+    const left = await at("2026-11-13T18:00:00.000Z");
+    expect(left).toHaveLength(1);
+    expect(left[0]).toContain("2 notes wait, none of them new since your last round.");
   });
 
   it("waits while a window of the keeper's allowance stands near its limit, and comes when it reset", async () => {
@@ -549,8 +552,13 @@ describe("what a keeper who is no administrator reads (ADR-0178, ADR-0035)", () 
       path: "negotiation",
       project: "vault",
     });
-    // No round is raised for a note its keeper cannot list.
-    expect(await at("2026-11-22T18:00:00.000Z")).toEqual([]);
+    // No round is raised for a note its keeper cannot list: the night's comes for what was open
+    // before (ADR-0262), counts those alone, and says that none of them is new.
+    const unseen = await at("2026-11-22T18:00:00.000Z");
+    expect(unseen).toHaveLength(1);
+    expect(unseen[0]).toContain(
+      `${before.open} notes wait, none of them new since your last round.`,
+    );
     // Listed in the project, the keeper reads it as any note, closes it, and is woken for it.
     const [vault] = await db()
       .select({ id: projects.id })
@@ -571,7 +579,7 @@ describe("what a keeper who is no administrator reads (ADR-0178, ADR-0035)", () 
     });
     const woken = await at("2026-11-23T18:00:00.000Z");
     expect(woken).toHaveLength(1);
-    expect(woken[0]).toContain("1 of them left since your last round");
+    expect(woken[0]).toContain(`${before.open + 1} notes wait`);
     expect(
       (await close("mira", vaults.id, { state: "done", outcome: "Says so, version 2." })).status,
     ).toBe(200);
@@ -724,5 +732,94 @@ describe("a note left from a project archived since (ADR-0193)", () => {
       const read = (await notesOf(who)).items.find((item) => item.id === note.id);
       expect(read?.project).toBe("shelved");
     }
+  });
+});
+
+describe("a round comes again for what the one before left (ADR-0262)", () => {
+  it("is raised night after night while a note is open, rests after three that met no note left or closed, and counts no night the allowance held back", async () => {
+    await patchWorkspace("alice", { packRoundAt: "03:00", packKeeperId: ids.get("mira") });
+    now = new Date("2026-12-01T01:00:00.000Z");
+    const eighth = await leave("alice", { body: "An eighth." });
+    await leave("alice", { body: "A ninth." });
+    // Three on the 2nd, where the workspace is: the round the new notes raise.
+    expect(await at("2026-12-01T18:00:00.000Z")).toHaveLength(1);
+    // Nothing is new on the 3rd or the 4th, and the round comes for what is open all the same.
+    const second = await at("2026-12-02T18:00:00.000Z");
+    expect(second).toHaveLength(1);
+    expect(second[0]).toContain("none of them new since your last round");
+    expect(await at("2026-12-03T18:00:00.000Z")).toHaveLength(1);
+    // Three rounds since a note was last left or closed: no fourth, that night or the next.
+    expect(await at("2026-12-04T18:00:00.000Z")).toEqual([]);
+    expect(await at("2026-12-05T18:00:00.000Z")).toEqual([]);
+    // A note closed is the round moving: the next night's is raised again.
+    now = new Date("2026-12-06T01:00:00.000Z");
+    expect(
+      (await close("mira", eighth.note.id, { state: "done", outcome: "Says so now." })).status,
+    ).toBe(200);
+    expect(await at("2026-12-06T18:00:00.000Z")).toHaveLength(1);
+    // The week's window stands at more than four fifths on the 8th: no wake, and the night is
+    // none of the three, so that the 9th and the 10th are raised and the 11th is not.
+    now = new Date("2026-12-07T01:00:00.000Z");
+    await db()
+      .update(agentRunners)
+      .set({
+        usage: [
+          {
+            name: "weekly",
+            used: 0.85,
+            resetsAt: "2026-12-08T00:00:00.000Z",
+            at: now.toISOString(),
+          },
+        ],
+      })
+      .where(eq(agentRunners.personId, ids.get("mira") ?? ""));
+    expect(await at("2026-12-07T18:00:00.000Z")).toEqual([]);
+    expect(await at("2026-12-08T18:00:00.000Z")).toHaveLength(1);
+    expect(await at("2026-12-09T18:00:00.000Z")).toHaveLength(1);
+    expect(await at("2026-12-10T18:00:00.000Z")).toEqual([]);
+    // A new note raises it again, as it always did.
+    now = new Date("2026-12-11T01:00:00.000Z");
+    await leave("alice", { body: "A tenth." });
+    const woken = await at("2026-12-11T18:00:00.000Z");
+    expect(woken).toHaveLength(1);
+    expect(woken[0]).toContain("1 of them left since your last round");
+  });
+
+  it("is held back by the week of one model only where the account runs with that model", async () => {
+    now = new Date("2026-12-12T01:00:00.000Z");
+    const runningWith = (model: string | null) =>
+      db()
+        .update(agentRunners)
+        .set({
+          usage: [
+            {
+              name: "weekly fable",
+              used: 0.86,
+              resetsAt: "2026-12-20T00:00:00.000Z",
+              at: "2026-12-12T01:00:00.000Z",
+            },
+          ],
+          running: model === null ? null : { model, effort: null },
+        })
+        .where(eq(agentRunners.personId, ids.get("mira") ?? ""));
+    // The account runs with the model the window is of: held, as any window near its limit holds.
+    await runningWith("claude-fable-5-2");
+    expect(await at("2026-12-12T18:00:00.000Z")).toEqual([]);
+    // Nobody said what it runs with: every window counts.
+    await runningWith(null);
+    expect(await at("2026-12-12T18:30:00.000Z")).toEqual([]);
+    // It runs with another model, whose requests that window does not count: the round comes.
+    await runningWith("claude-opus-5-5");
+    expect(await at("2026-12-12T19:00:00.000Z")).toHaveLength(1);
+  });
+
+  it("takes a note on a skill the console itself ships, by its name, and lists it for the keeper", async () => {
+    const left = await leave("bob", {
+      path: "working-the-board",
+      body: "Its last report asks for no check of a page.",
+    });
+    expect(left.note).toMatchObject({ path: "working-the-board" });
+    const kept = await notesOf("mira", "?path=working-the-board");
+    expect(kept.items.map((note) => note.id)).toEqual([left.note.id]);
   });
 });

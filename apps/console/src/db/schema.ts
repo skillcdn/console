@@ -124,7 +124,7 @@ export const workspaces = pgTable(
      * Who keeps the organization's skills (ADR-0178), the member the notes on the pack wait
      * for; null for nobody, when they wait for the administrators. The hour of the keeper's
      * round, `HH:MM` in the workspace's time zone, at which the console wakes a keeper that is
-     * an agent account where a note was left since the last, null for no round; and when it last
+     * an agent account while a note is open (ADR-0262), null for no round; and when it last
      * woke one for a round, null until it has.
      */
     packKeeperId: uuid().references((): AnyPgColumn => people.id, { onDelete: "set null" }),

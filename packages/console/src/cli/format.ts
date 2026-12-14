@@ -686,7 +686,7 @@ function keeperLine(workspace: RestWorkspace, keeper: KeeperCalled | undefined):
   const round =
     roundAt == null
       ? "no round is kept"
-      : `an agent account that keeps them is woken for its round at ${roundAt}, where a note is new`;
+      : `an agent account that keeps them is woken for its round at ${roundAt}, while a note is open`;
   return [
     `skills kept by: ${keeper?.called ?? "a member"}  (the notes on the skills wait for them: console skills --notes; ${round})`,
   ];

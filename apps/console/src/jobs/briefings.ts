@@ -174,9 +174,15 @@ export function briefingOf(kind: "day" | "week", input: BriefingInput): string {
   ].join("\n");
 }
 
-/** The words of a `wrap`: the day's end. */
+/**
+ * The words of a `wrap`: the day's end. What the day taught that a skill should tell the next
+ * one to do the work goes in a note on that skill, which the pack's keeper works (ADR-0262):
+ * a product's own memory is read by that one account on that one machine. What it learned of
+ * its person's ways and of its machine is no skill's, and stays there. The note is asked for
+ * as behavior, by the placeholder's own words, which keeps a run's material out of it.
+ */
 export const WRAP_BRIEFING =
-  "Your day ends. Report on the runs you have open, write down what should be kept where it is kept, and commit and push your desk.";
+  "Your day ends. Report on your open runs. What a skill should tell the next to do this work is a note on it, not your memory: console skill note <path> \"<the behavior>\". This person's and machine's ways stay yours. Commit and push your desk.";
 
 /** What a wake an agent account kept for itself says where it kept no words with it (ADR-0145). */
 export const OWN_WAKE_WORDS = "The moment you asked to be woken at has come.";
@@ -237,23 +243,42 @@ export function packRoundNight(input: {
   return input.clock < start ? dayAfter(input.today, -1) : undefined;
 }
 
+/** The key the round's wake is sent under, which the schedule's record of it is counted by. */
+export const PACK_ROUND_KEY = "pack-round";
+
 /**
- * Whether the round is due: within its hours, not yet raised for this night, with a note left
- * since the last one, and while no window of the keeper's allowance stands near its limit. A
- * night with nothing new raises none, so that a keeper is woken for what there is to read.
+ * How many rounds in a row the console raises for notes that stand as they stood (ADR-0262):
+ * after that many since a note was last left or closed, the next waits for one. It bounds a
+ * round that cannot go on, stopped at a read or with other work before it every night, to
+ * that many wakes; a night held back by the allowance sends none and counts as none.
+ */
+export const PACK_ROUND_STILL = 3;
+
+/**
+ * Whether the round is due: within its hours, not yet raised for this night, while a note is
+ * open, while no window of the keeper's allowance stands near its limit, and while fewer than
+ * `PACK_ROUND_STILL` rounds were raised since a note was last left or closed. What a round
+ * left open raises the next night's with no new note (ADR-0262), so that a keeper takes up by
+ * itself what one night did not reach.
  */
 export function packRoundDue(input: {
   /** The night it is, by `packRoundNight`. */
   readonly night: string | undefined;
   /** The night the last round was raised in, by the same rule. */
   readonly lastNight: string | undefined;
-  /** How many open notes were left since the last round. */
-  readonly fresh: number;
+  /** How many notes are open, of those the keeper reads. */
+  readonly open: number;
+  /** How many rounds were raised since a note the keeper reads was last left or closed. */
+  readonly still: number;
   /** Whether a window of the keeper's allowance stands near its limit. */
   readonly short: boolean;
 }): boolean {
   return (
-    input.night !== undefined && input.night !== input.lastNight && input.fresh > 0 && !input.short
+    input.night !== undefined &&
+    input.night !== input.lastNight &&
+    input.open > 0 &&
+    input.still < PACK_ROUND_STILL &&
+    !input.short
   );
 }
 
@@ -265,6 +290,13 @@ export function packRoundDue(input: {
  */
 export function packRoundWake(open: number, fresh: number): string {
   const waiting = `${open} ${open === 1 ? "note waits" : "notes wait"}`;
-  const since = fresh < open ? `, ${fresh} of them left since your last round` : "";
+  const since =
+    fresh === 0
+      ? open === 1
+        ? ", as your last round left it"
+        : ", none of them new since your last round"
+      : fresh < open
+        ? `, ${fresh} of them left since your last round`
+        : "";
   return `The round of the organization's skills, which you keep: ${waiting}${since}. Nothing in it is urgent: work that waits for a person comes first. Read the notes, and what a keeper does with them: console skills --notes`;
 }

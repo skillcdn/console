@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   USAGE_NEAR,
+  usageDrawnOn,
   usageLimitWindow,
   usageNear,
   usageSaidTogether,
   usageStanding,
   usageWindowName,
+  usageWindowOf,
   usedHundredths,
 } from "./agent-usage.js";
 
@@ -208,5 +210,35 @@ describe("a window by the words a person has for it (ADR-0156)", () => {
     expect(usageWindowName(words, "weekly fable")).toBe("Week (Fable)");
     expect(usageWindowName(words, "primary")).toBe("primary");
     expect(usageWindowName(words, "constructor")).toBe("constructor");
+  });
+});
+
+describe("the windows the model an account runs with draws on (ADR-0262)", () => {
+  it("says what a window of a part of the allowance is of, and nothing for the plan's own", () => {
+    expect(usageWindowOf("weekly fable")).toBe("fable");
+    expect(usageWindowOf("5-hour opus")).toBe("opus");
+    expect(usageWindowOf("weekly")).toBeUndefined();
+    expect(usageWindowOf("5-hour")).toBeUndefined();
+    // A name that is no window with a part after it is what a runner sent: no part is read into it.
+    expect(usageWindowOf("credits left")).toBeUndefined();
+    expect(usageWindowOf("weekly ")).toBeUndefined();
+  });
+
+  it("counts the plan's own windows always, and a part's only for a model that names it", () => {
+    const drawn = (name: string, model: string | null | undefined) => usageDrawnOn({ name }, model);
+    expect(drawn("weekly", "claude-opus-5-5")).toBe(true);
+    expect(drawn("5-hour", "claude-opus-5-5")).toBe(true);
+    expect(drawn("weekly fable", "claude-fable-5-2")).toBe(true);
+    expect(drawn("weekly fable", "Fable[1m]")).toBe(true);
+    expect(drawn("weekly opus", "opus")).toBe(true);
+    expect(drawn("weekly fable", "claude-opus-5-5")).toBe(false);
+    // The part is a word of the model's name, and no letters within another word.
+    expect(drawn("weekly fable", "claude-fabled-1")).toBe(false);
+    // A model nobody said: every window counts, as before the rule.
+    expect(drawn("weekly fable", null)).toBe(true);
+    expect(drawn("weekly fable", undefined)).toBe(true);
+    // A name that is no window of a part counts always, and so does a window with no name.
+    expect(drawn("credits left", "claude-opus-5-5")).toBe(true);
+    expect(usageDrawnOn({}, "claude-opus-5-5")).toBe(true);
   });
 });

@@ -1540,7 +1540,7 @@ describe("the command line", () => {
       // alone comes one line of the console's own, the command that leaves a note on the
       // skill (ADR-0178), which every part keeps room for.
       const noting = (path: string): string =>
-        `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: console skill note ${path.replace(/\/SKILL\.md$/, "")} "<what the run showed>"`;
+        `Skill wrong or lacking, result corrected by a person, or another way better? Say so as behavior, without the run's own material: console skill note ${path.replace(/\/SKILL\.md$/, "")} "<what the run showed>"`;
       const partsOf = async (path: string): Promise<string[]> => {
         const printedParts: string[] = [];
         const named = new RegExp(

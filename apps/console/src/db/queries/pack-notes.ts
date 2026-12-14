@@ -1,9 +1,9 @@
-import { type PackNoteState, usageNear, usageStanding } from "@skillcdn/console/api";
-import { and, asc, count, eq, gt, like, or, type SQL, sql } from "drizzle-orm";
+import { type PackNoteState, usageDrawnOn, usageNear, usageStanding } from "@skillcdn/console/api";
+import { and, asc, count, eq, gt, isNull, like, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { agentRunners, packNotes, people, projects, workspaces } from "../schema.js";
+import { agentRunners, agentSignals, packNotes, people, projects, workspaces } from "../schema.js";
 import type { Actor } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -353,7 +353,7 @@ export interface PackRoundKeeper {
   readonly roundedAt: Date | undefined;
   /** The hour the keeper's day starts at, where it keeps one of its own. */
   readonly dayStart: string | undefined;
-  /** Whether a window of its product's allowance that still stands is near its limit. */
+  /** Whether a window of its product's allowance that still stands, of those its model draws on, is near its limit. */
   readonly short: boolean;
 }
 
@@ -375,6 +375,7 @@ export async function packRoundKeeper(
       dayStart: agentRunners.dayStart,
       heardAt: agentRunners.heardAt,
       usage: agentRunners.usage,
+      running: agentRunners.running,
     })
     .from(workspaces)
     .innerJoin(people, eq(people.id, workspaces.packKeeperId))
@@ -391,8 +392,12 @@ export async function packRoundKeeper(
     roundAt: row.roundAt,
     roundedAt: row.roundedAt ?? undefined,
     dayStart: row.dayStart ?? undefined,
-    // Near by its share, or because the product says so itself, as every page reads a window.
-    short: usageStanding(row.usage, now.getTime()).some(usageNear),
+    // Near by its share, or because the product says so itself, as every page reads a window;
+    // of the windows the model it runs with draws on (ADR-0262): the week of another model
+    // counts none of its requests, and holds nothing of its round back.
+    short: usageStanding(row.usage, now.getTime())
+      .filter((window) => usageDrawnOn(window, row.running?.model))
+      .some(usageNear),
   };
 }
 
@@ -419,6 +424,40 @@ export async function packNotesWaiting(
     .from(packNotes)
     .where(and(eq(packNotes.workspaceId, workspaceId), eq(packNotes.state, "open"), readable));
   return { open: counted?.open ?? 0, fresh: counted?.fresh ?? 0 };
+}
+
+/**
+ * How many rounds the console raised for a keeper since a note they read was last left or
+ * closed (ADR-0262): the schedule's wakes under the round's key, counted in the account's own
+ * record of signals from the latest of those moments, and all of them where there is no note.
+ * Read from what is kept already, so that the count is a new keeper's from nothing and a wake
+ * the account kept for itself under the same key, which it sent, is none of them. Asked only
+ * where notes are open and none is new: a new note is a moment after every round before it.
+ */
+export async function packRoundsStill(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly keeperId: string;
+    /** The key the round's wake is sent under. */
+    readonly key: string;
+    readonly readable: SQL;
+  },
+): Promise<number> {
+  const moved = sql`(select max(greatest(${packNotes.createdAt}, ${packNotes.closedAt})) from ${packNotes} where ${and(eq(packNotes.workspaceId, input.workspaceId), input.readable)})`;
+  const [counted] = await drizzleOf(database)
+    .select({ still: count() })
+    .from(agentSignals)
+    .where(
+      and(
+        eq(agentSignals.personId, input.keeperId),
+        eq(agentSignals.source, "schedule"),
+        eq(agentSignals.key, input.key),
+        isNull(agentSignals.byId),
+        sql`${agentSignals.createdAt} > coalesce(${moved}, '-infinity'::timestamptz)`,
+      ),
+    );
+  return counted?.still ?? 0;
 }
 
 /**

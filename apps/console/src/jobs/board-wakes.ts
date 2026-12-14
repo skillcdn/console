@@ -22,7 +22,12 @@ import {
 import { settledEnd, unsettledFor } from "../db/queries/event-order.js";
 import { type EventRecord, listAllEventsAfter } from "../db/queries/events.js";
 import { makeNotification } from "../db/queries/notifications.js";
-import { notePackRounded, packNotesWaiting, packRoundKeeper } from "../db/queries/pack-notes.js";
+import {
+  notePackRounded,
+  packNotesWaiting,
+  packRoundKeeper,
+  packRoundsStill,
+} from "../db/queries/pack-notes.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -32,6 +37,7 @@ import {
   clockIn,
   dayAfter,
   OWN_WAKE_WORDS,
+  PACK_ROUND_KEY,
   packRoundDue,
   packRoundNight,
   packRoundWake,
@@ -444,11 +450,11 @@ export class BoardWakes {
   }
 
   /**
-   * The round of whoever keeps the pack (ADR-0178, point 6): one wake a night at most, to a
-   * keeper that is an agent account, within the hours kept for it, where a note was left since
-   * the last one and its allowance is not near a limit. The notes counted are those the keeper
-   * reads, by the policy's one condition, so that no round is raised for a note its keeper
-   * cannot list. The moment is noted in the transaction that sends the wake: a pass that ends
+   * The round of whoever keeps the pack (ADR-0178, point 6; ADR-0262): one wake a night at
+   * most, to a keeper that is an agent account, within the hours kept for it, while a note is
+   * open and its allowance is not near a limit, and no more than `PACK_ROUND_STILL` in a row
+   * since a note was last left or closed. The notes counted are those the keeper reads, by the
+   * policy's one condition, so that no round is raised for a note its keeper cannot list. The moment is noted in the transaction that sends the wake: a pass that ends
    * halfway wakes nobody twice for one night, and notes no night it sent no wake for, which
    * would leave the notes before it waiting for a new one. The notes are counted only within
    * the round's hours on a night not yet raised: every other pass reads the keeper's row and
@@ -477,13 +483,22 @@ export class BoardWakes {
     if (night === undefined || night === lastNight || round.short) {
       return 0;
     }
-    const waiting = await packNotesWaiting(
-      database,
-      workspaceId,
-      round.roundedAt,
-      packNoteReadableBy(round.keeper, round.keeper.id, this.#organizationPack),
-    );
-    if (!packRoundDue({ night, lastNight, fresh: waiting.fresh, short: round.short })) {
+    const readable = packNoteReadableBy(round.keeper, round.keeper.id, this.#organizationPack);
+    const waiting = await packNotesWaiting(database, workspaceId, round.roundedAt, readable);
+    if (waiting.open === 0) {
+      return 0;
+    }
+    // A note left since the last round is a moment after every round: none was raised since.
+    const still =
+      waiting.fresh > 0
+        ? 0
+        : await packRoundsStill(database, {
+            workspaceId,
+            keeperId: round.keeper.id,
+            key: PACK_ROUND_KEY,
+            readable,
+          });
+    if (!packRoundDue({ night, lastNight, open: waiting.open, still, short: round.short })) {
       return 0;
     }
     await sendSignal(database, {
@@ -491,7 +506,7 @@ export class BoardWakes {
       kind: "wake",
       by: undefined,
       source: "schedule",
-      key: "pack-round",
+      key: PACK_ROUND_KEY,
       text: packRoundWake(waiting.open, waiting.fresh),
       set: undefined,
       within: (tx) => notePackRounded(tx, workspaceId, at.now),

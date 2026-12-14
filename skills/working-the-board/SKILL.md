@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person. Nothing else; the command needs no key of its own and the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.55"
+  version: "1.56"
 skillcdn:
   translations:
     ko:
@@ -77,7 +77,7 @@ What was learned and will be needed again (how a thing is set up, why a choice w
 
 A run is finished at the end the task's body describes, judged alone where it is plain, never because a request is done. Work a person shapes as it goes, a design refined round by round, ends on their word: a round is reported, the run stays open for their next word, and they are asked where the end is not plain.
 
-The last report says where the result is, with the check that ran and its result, or that a check did not run. Where the work was done with a skill of the pack and the run showed the skill wrong or lacking, a note says so for whoever keeps the pack, before the finish: `console skill note <path> "<what the run showed>"` ([the-pack.md](references/the-pack.md)). Then `console finish --summary "<what was done, and what is left>"`; or `console fail --summary "<why, and what is left>"` when it could not be done. Either way the task goes up for review, and the command's answer says whose verdict it waits for: the board tells them, with how the run ended, so that nobody is told of it elsewhere; the verdict is theirs ("A review", above).
+The last report says where the result is, with the check that ran and its result, or that a check did not run. Where the work was done with a skill and the run showed it wrong or lacking, a person corrected what it led to, or another way did better, a note says so for whoever keeps the pack, before the finish: `console skill note <path> "<what the run showed>"`, a skill the console itself ships by its name, as `working-the-board` ([the-pack.md](references/the-pack.md)). Then `console finish --summary "<what was done, and what is left>"`; or `console fail --summary "<why, and what is left>"` when it could not be done. Either way the task goes up for review, and the command's answer says whose verdict it waits for: the board tells them, with how the run ended, so that nobody is told of it elsewhere; the verdict is theirs ("A review", above).
 
 ## Verdicts
 

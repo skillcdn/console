@@ -2761,7 +2761,7 @@ async function listNotes(
   const closing = found.everyones
     ? [
         NOTE_CLOSING,
-        `What whoever keeps the skills changes alone, what waits for a person and what a round may spend is the skill keeping-the-pack, shipped with this command${io.skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `: ${ownSkillPath(io.skillsDir, "keeping-the-pack")}`}`,
+        `How the skills are kept, and what stays a person's, is the skill keeping-the-pack, shipped with this command${io.skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `: ${ownSkillPath(io.skillsDir, "keeping-the-pack")}`}`,
       ]
     : found.items.length === 0
       ? []
@@ -2979,14 +2979,16 @@ async function readSkill(
 const skillFolderOf = (path: string): string => path.replace(/(?:^|\/)SKILL\.md$/, "") || ".";
 
 /**
- * The line a skill's load ends with: where a run shows the skill wrong or lacking, the command
- * that says so to whoever keeps the pack, asked as this load was. The words are a placeholder,
+ * The line a skill's load ends with: where a run shows the skill wrong or lacking, a person
+ * corrected its result or another way did better (ADR-0262), the command that says so to
+ * whoever keeps the pack, asked as this load was. Every load of a skill of a pack ends with it,
+ * so its reasons are said in as many characters as the one reason was, 130 before the command. The words are a placeholder,
  * so the line is printed whole only where the folder has a spelling every shell takes.
  */
 function noteLineFor(folder: string, again: readonly string[]): string {
   const line = commandLine("console skill note", [folder]);
   const where = commandLine("", again)?.trim() ?? "";
-  return `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: ${line ?? "console skill note <this skill's folder>"} "<what the run showed>"${where.length === 0 ? "" : ` ${where}`}`;
+  return `Skill wrong or lacking, result corrected by a person, or another way better? Say so as behavior, without the run's own material: ${line ?? "console skill note <this skill's folder>"} "<what the run showed>"${where.length === 0 ? "" : ` ${where}`}`;
 }
 
 const SKILL_NOTE_USAGE =

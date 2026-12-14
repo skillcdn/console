@@ -1,6 +1,6 @@
 # ADR-0178: A note on a skill waits for whoever keeps the pack, who works the notes in a round at a quiet hour
 
-- Status: Accepted
+- Status: Accepted; points 3, 6 and 7 are amended by [ADR-0262](0262-a-keeper-keeps-the-skills-as-a-memory-is-kept-within-a-few-floors-and-its-round-goes-on-and-comes-again-for-what-it-left.md): a note is asked for where a person corrected the result or another way did better too, and on a skill the console itself ships by its name; the round is raised while a note is open, three times in a row at the most since a note was last left or closed, and held back only by the windows the account's model draws on; and a keeper is told to keep the skills as a memory is kept, within a few floors, a skill added or taken out being its own to judge and a round going from skill to skill
 - Date: 2026-12-01
 - Amends [ADR-0176](0176-a-job-begins-with-its-skill-where-the-pack-has-skills-for-its-kind-which-one-read-says.md), point 6: a job of a kind that comes again and that no skill fit is noted with the console, with a task or without one, and no longer in a line of the run's report.
 

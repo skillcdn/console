@@ -893,7 +893,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis: "Who keeps the organization's skills, and the hour of their round.",
         about: [
           "Names the member who keeps the organization's skills (ADR-0178), for an administrator: a person or an agent account; none for nobody. The notes members leave on the skills (console skill note) wait for the keeper, who reads everyone's and closes them (console skills --notes). With nobody named they wait for the administrators, and nothing wakes anyone.",
-          `--round is the hour of the keeper's round, in the workspace's time zone, ${DEFAULT_PACK_ROUND} where none was said: a keeper that is an agent account is woken then, once a night at most, between that hour and the start of its day, only where a note was left since the last round, and not while a window of its product's allowance stands at four fifths or more. none keeps no round: the keeper works the notes when told to. A person who keeps the skills is woken by nothing.`,
+          `--round is the hour of the keeper's round, in the workspace's time zone, ${DEFAULT_PACK_ROUND} where none was said: a keeper that is an agent account is woken then, once a night at most, between that hour and the start of its day, while a note is open, and not while a window of its product's allowance that the model it runs with draws on stands at four fifths or more; after three rounds in a row with no note left or closed since, not again until one is. none keeps no round: the keeper works the notes when told to. A person who keeps the skills is woken by nothing.`,
           "Naming a keeper changes what the member may read and close, and nothing else: what a keeper changes in the pack alone and what waits for a person is the skill keeping-the-pack, and the pack's own agreement where it says more.",
         ].join("\n\n"),
         refusals: [
@@ -1062,14 +1062,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "The notes left on the pack's skills: everyone's for whoever keeps them, else your own.",
         about: [
           "The notes on the pack (ADR-0178): what a run showed a skill or a page to lack or to say wrong, and the jobs no skill fit, left with console skill note. Whoever keeps the organization's skills, the member console workspace names, reads everyone's on the organization's pack, and on a project's own pack where they may see the project; an administrator, who stands in where nobody keeps them, reads every one; anyone else reads their own. A member you may not see is a member and no more. The open ones, the oldest first, under each skill or page; --all the closed too, with what became of each; --mine your own alone; a folder or a path keeps to the notes under it.",
-          "A note is the console's own record and never in the pack, which may be public. It tells nobody when it is left: a keeper that is an agent account is woken once a night at most, at the hour kept for its round, where a note was left since the last. To whoever keeps the skills the list ends with how a note is closed and with the skill that says what a keeper does.",
+          "A note is the console's own record and never in the pack, which may be public. It tells nobody when it is left: a keeper that is an agent account is woken once a night at most, at the hour kept for its round, while a note is open. To whoever keeps the skills the list ends with how a note is closed and with the skill that says what a keeper does.",
         ].join("\n\n"),
         limits: [
           `limit: 1 to ${MAX_PACK_NOTES_PAGE_LIMIT}, ${PACK_NOTES_PAGE_LIMIT} where none is said; offset: 0 or more`,
         ],
         skill: {
           name: "keeping-the-pack",
-          says: "What whoever keeps the skills does with the notes, alone and with a person's word",
+          says: "How whoever keeps the skills works the notes, and what stays a person's",
         },
       },
       kinds: {
@@ -1109,7 +1109,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis:
           "Leaves a note on a skill for whoever keeps the pack, or says a job no skill fit; closes one.",
         about: [
-          "A note on the pack (ADR-0178), for whoever keeps the organization's skills. Leave one where a run showed a skill wrong or lacking: a step that had to be guessed or made up, a sentence the tool or the person contradicted, something the result needed that the skill never asks for. Say it as behavior, in a few sentences, without the run's own material: no customer, no product, no person, nothing secret. <path> is the skill's folder or its SKILL.md, or a page of the pack; - reads the words from standard input.",
+          "A note on the pack (ADR-0178), for whoever keeps the organization's skills. Leave one where a run showed a skill wrong or lacking: a step that had to be guessed or made up, a sentence the tool or the person contradicted, something the result needed that the skill never asks for; where a person corrected the result; or where another way did better than the skill's. Say it as behavior, in a few sentences, without the run's own material: no customer, no product, no person, nothing secret. <path> is the skill's folder or its SKILL.md, or a page of the pack, or the name of a skill the console itself ships (working-the-board), which is in no pack; - reads the words from standard input.",
           "--none is for a job of a kind that will come again and that the pack has no skill for: the job in a few words, and the words that were searched. A job that will not come again leaves none.",
           "The note is left on the pack the command reads, the project's where one is named, else the organization's, and kept by the console, never in the pack. Nobody is told at once: the keeper reads what waits (console skills --notes). Where nobody keeps the skills the answer says so, and that is said where the work is reported.",
           "--done and --drop close a note by its id with what became of it: for whoever keeps the skills, and an administrator. --done where what it asked for is in the pack, was there already, or is now before a person as a proposal; --drop where nothing follows from it. An author takes back a note of their own with --drop.",

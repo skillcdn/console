@@ -12125,7 +12125,7 @@ const LAST_PART = "Skill context is complete: this was its last part.\n";
  * where the pack is read, as the load was asked.
  */
 const noteLine = (folder: string, where = ""): string =>
-  `Where a run shows this skill wrong or lacking, say so for whoever keeps the pack, as behavior and without the run's own material: console skill note ${folder} "<what the run showed>"${where}\n`;
+  `Skill wrong or lacking, result corrected by a person, or another way better? Say so as behavior, without the run's own material: console skill note ${folder} "<what the run showed>"${where}\n`;
 
 describe("the pack of the project, through the console (ADR-0028)", () => {
   const AT = {
@@ -16059,7 +16059,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
         `  ${GAP.id}  2026-10-09  alice`,
         `    ${GAP.body}`,
         'Close one with what became of it: console skill note <id> --done "<what changed, and where>", or --drop "<why nothing was>".',
-        `What whoever keeps the skills changes alone, what waits for a person and what a round may spend is the skill keeping-the-pack, shipped with this command: ${SKILLS_DIR}keeping-the-pack/SKILL.md`,
+        `How the skills are kept, and what stays a person's, is the skill keeping-the-pack, shipped with this command: ${SKILLS_DIR}keeping-the-pack/SKILL.md`,
         "",
       ].join("\n"),
     );
@@ -16160,7 +16160,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       packRoundAt: "03:00",
     });
     expect(named.out()).toContain(
-      "skills kept by: @mira  (the notes on the skills wait for them: console skills --notes; an agent account that keeps them is woken for its round at 03:00, where a note is new)",
+      "skills kept by: @mira  (the notes on the skills wait for them: console skills --notes; an agent account that keeps them is woken for its round at 03:00, while a note is open)",
     );
     const noRound = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["workspace", "pack-keeper", "--round", "none"], noRound.io)).toBe(EXIT.ok);

@@ -632,7 +632,7 @@ export const restWorkspaceSchema = z.object({
      * Who keeps the organization's skills (ADR-0178), the member the notes on them wait for, by
      * their id; `null` for nobody, when they wait for the administrators. And the hour of the
      * keeper's round, in the workspace's time zone, at which the console wakes a keeper that is
-     * an agent account where a note was left since the last; `null` for no round. Answered from
+     * an agent account while a note is open (ADR-0262); `null` for no round. Answered from
      * the release that carries the notes and read as optional.
      */
     keeperId: z.optional(z.nullable(uuid)),

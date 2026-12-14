@@ -27,7 +27,7 @@ Load the one the request names, and read it to its end before acting on it. A ta
 | "Take task #7", "work the board", "what is on my plate?" | `skills/working-the-board` | A task worked to its end: a run with its reports, its decisions asked and waited for, the result handed in. |
 | "Put this on the board", "plan next week", "set up a project for this" | `skills/planning-the-board` | Tasks, goals, a project with its members and its rules, the workspace's settings. |
 | "Keep what I make here", "I want to see that on my desk" | `skills/keeping-a-desk` | A member's desk shaped to what they keep and see: records, and pages of their own. |
-| "Work through the notes on our skills", "who keeps our skills?", a wake for the round of the organization's skills | `skills/keeping-the-pack` | Every note left on the organization's skills answered: taken into the skill that exists, dropped with why, or put before a person as something new. |
+| "Work through the notes on our skills", "who keeps our skills?", a wake for the round of the organization's skills | `skills/keeping-the-pack` | Every note left on the organization's skills answered, and the skills kept as a memory is: fixed, merged, taken out or added, by the pack's own way. |
 | "Make me a console with a column for this", "re-skin the console in our brand" | `skills/building-a-console` | A console of a person's or an organization's own, built from the package, or a script against the API. |
 | "Write a plugin for leave", "the console should track our customers" | `skills/building-a-plugin` | A plugin: one npm package that adds a feature of the organization's work. |
 

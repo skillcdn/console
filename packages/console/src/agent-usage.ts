@@ -177,3 +177,43 @@ export function usageWindowName(
     ? words.windowOf(words.windows[window] ?? window, `${of.charAt(0).toUpperCase()}${of.slice(1)}`)
     : name;
 }
+
+/**
+ * What a window of a part of the allowance is of, by its name: `fable` for `weekly fable`, the
+ * week of one model. Nothing for a window of the plan whole, and nothing for a name a runner
+ * sent that is no window with a part after it, into which no part is read.
+ */
+export function usageWindowOf(name: string): string | undefined {
+  const space = name.indexOf(" ");
+  if (space <= 0 || minutesOf(name.slice(0, space)) === undefined) {
+    return undefined;
+  }
+  const of = name.slice(space + 1).trim();
+  return of === "" ? undefined : of;
+}
+
+/** A name as its words, in small letters: `claude-fable-5-2[1m]` is claude, fable, 5, 2 and 1m. */
+const wordsOf = (name: string): readonly string[] =>
+  name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== "");
+
+/**
+ * Whether a window counts the requests of an account that runs with a model (ADR-0262): a
+ * window of the plan whole always, and a window of a part of the allowance where the model's
+ * name holds the part's words (`weekly fable` for `claude-fable-5-2`), since the requests of
+ * another model are not counted on it. Every window where the model is not known: nothing
+ * then says which part the account draws on, and a window is not left out on a guess.
+ */
+export function usageDrawnOn(
+  window: { readonly name?: string | undefined },
+  model: string | null | undefined,
+): boolean {
+  const of = usageWindowOf(window.name ?? "");
+  if (of === undefined || model === null || model === undefined) {
+    return true;
+  }
+  const said = wordsOf(model);
+  return said.length === 0 || wordsOf(of).every((word) => said.includes(word));
+}

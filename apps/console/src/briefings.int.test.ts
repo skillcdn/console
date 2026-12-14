@@ -225,7 +225,7 @@ describe("the briefings of an agent account (ADR-0085)", () => {
       {
         source: "schedule",
         key: "wrap",
-        text: "Your day ends. Report on the runs you have open, write down what should be kept where it is kept, and commit and push your desk.",
+        text: "Your day ends. Report on your open runs. What a skill should tell the next to do this work is a note on it, not your memory: console skill note <path> \"<the behavior>\". This person's and machine's ways stay yours. Commit and push your desk.",
       },
     ]);
     expect(await at("2026-11-17T12:00:00.000Z")).toEqual([]);

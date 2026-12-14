@@ -7,6 +7,7 @@ import {
   dayAfter,
   elsewhereLine,
   MAX_BRIEFING_LENGTH,
+  PACK_ROUND_STILL,
   packRoundDue,
   packRoundNight,
   packRoundWake,
@@ -272,7 +273,17 @@ describe("the words of a briefing", () => {
   });
 
   it("says the day's end, and a secret's day that is near", () => {
-    expect(WRAP_BRIEFING).toContain("commit and push your desk");
+    expect(WRAP_BRIEFING).toContain("Report on your open runs.");
+    expect(WRAP_BRIEFING).toContain("Commit and push your desk.");
+    // What a skill should tell the next one to do the work is a note on it, where the pack's
+    // keeper reads it, and not the account's own memory, which nobody else reads; the command
+    // is whole, and asks for behavior. What is this person's and this machine's stays with the
+    // account (ADR-0262).
+    expect(WRAP_BRIEFING).toContain(
+      'is a note on it, not your memory: console skill note <path> "<the behavior>".',
+    );
+    expect(WRAP_BRIEFING).toContain("This person's and machine's ways stay yours.");
+    expect(WRAP_BRIEFING.length).toBeLessThanOrEqual(240);
     expect(secretWake("git.token", "2026-12-01")).toBe(
       "Your secret git.token ends on 2026-12-01. Renew what it holds where it was made, without an end where the service lets you choose, and set it again: console secret git.token --set --expires <its new day, or none>",
     );
@@ -306,12 +317,13 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
     expect(night("08:00", "09:00")).toBe("2026-11-09");
   });
 
-  it("is due once a night, for something new, while the allowance has room", () => {
+  it("is due once a night while a note is open and the allowance has room, and rests after three rounds that met nothing left or closed", () => {
     const due = (over: Partial<Parameters<typeof packRoundDue>[0]> = {}) =>
       packRoundDue({
         night: "2026-11-10",
         lastNight: "2026-11-09",
-        fresh: 1,
+        open: 1,
+        still: 0,
         short: false,
         ...over,
       });
@@ -319,8 +331,16 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
     expect(due({ lastNight: undefined })).toBe(true);
     expect(due({ night: undefined })).toBe(false);
     expect(due({ lastNight: "2026-11-10" })).toBe(false);
-    expect(due({ fresh: 0 })).toBe(false);
+    expect(due({ open: 0 })).toBe(false);
     expect(due({ short: true })).toBe(false);
+    // What a round left open raises the next night's, with no new note (ADR-0262): a round
+    // that did one skill, or stopped at its read, is not left until somebody leaves another.
+    expect(due({ still: 1 })).toBe(true);
+    expect(due({ still: PACK_ROUND_STILL - 1 })).toBe(true);
+    // The bound: three rounds in a row since a note was last left or closed, and no fourth.
+    expect(PACK_ROUND_STILL).toBe(3);
+    expect(due({ still: PACK_ROUND_STILL })).toBe(false);
+    expect(due({ still: PACK_ROUND_STILL + 4 })).toBe(false);
   });
 
   it("says how many notes wait, how many are new, and the one command that reads them", () => {
@@ -328,6 +348,11 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
       "The round of the organization's skills, which you keep: 1 note waits. Nothing in it is urgent: work that waits for a person comes first. Read the notes, and what a keeper does with them: console skills --notes",
     );
     expect(packRoundWake(12, 3)).toContain("12 notes wait, 3 of them left since your last round.");
+    // A round for what the one before left open says that nothing in it is new.
+    expect(packRoundWake(12, 0)).toContain(
+      "12 notes wait, none of them new since your last round.",
+    );
+    expect(packRoundWake(1, 0)).toContain("1 note waits, as your last round left it.");
     expect(packRoundWake(1_000_000, 1_000_000).length).toBeLessThan(300);
   });
 });

@@ -10,11 +10,13 @@ export {
   USAGE_NEAR,
   USAGE_SAID_TOGETHER_MS,
   type UsageReading,
+  usageDrawnOn,
   usageLimitWindow,
   usageNear,
   usageSaidTogether,
   usageStanding,
   usageWindowName,
+  usageWindowOf,
   usedHundredths,
 } from "./agent-usage.js";
 export {

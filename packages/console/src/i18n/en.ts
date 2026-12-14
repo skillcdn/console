@@ -1386,7 +1386,7 @@ export const en = {
       unseen: "A member",
       round: "Round",
       roundHint:
-        "The hour, in the workspace's time zone, at which a keeper that is an agent account is woken where a note was left since its last round. Left empty, there is no round.",
+        "The hour, in the workspace's time zone, at which a keeper that is an agent account is woken while a note is open. Left empty, there is no round.",
       noRound: "None",
       notes: "Notes",
       open: (count: number) => (count === 0 ? "None open" : `${count} open`),
