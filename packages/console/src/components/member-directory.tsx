@@ -118,13 +118,13 @@ export function MemberDirectories(props: MemberDirectoriesProps) {
         </Callout>
       )}
       {organization !== null && (
-        <>
+        <div className="sc-directory-source">
           <h3 className="sc-subtitle">{words.organization(organization.name)}</h3>
           <dl className="sc-facts sc-facts-plain">{reading("gh", organization)}</dl>
-        </>
+        </div>
       )}
       {google !== null && (
-        <>
+        <div className="sc-directory-source">
           <h3 className="sc-subtitle">{words.google(google.domain)}</h3>
           {google.connected ? (
             <dl className="sc-facts sc-facts-plain">
@@ -155,7 +155,7 @@ export function MemberDirectories(props: MemberDirectoriesProps) {
               </a>
             </p>
           )}
-        </>
+        </div>
       )}
       <div className="sc-form-actions">
         {google !== null && (

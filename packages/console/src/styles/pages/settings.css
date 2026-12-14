@@ -1,4 +1,4 @@
-/* Sources: components/workspace.tsx, components/categories.tsx, components/skills.tsx, components/pack-connect.tsx, components/pack-token.tsx */
+/* Sources: components/workspace.tsx, components/categories.tsx, components/skills.tsx, components/pack-connect.tsx, components/pack-token.tsx, components/member-directory.tsx */
 
 /* Skills: the project's, or the organization's, as SkillCDN serves them at the address. */
 
@@ -214,6 +214,18 @@
 
 .sc-pack-actions {
   margin-top: var(--sc-space-5);
+}
+
+/* Who is in: each place it is read from, its name over what was read there, kept apart from the
+   next place and from the ways under them. A note in it keeps the place's own distance. */
+.sc-directory-source {
+  display: grid;
+  gap: var(--sc-space-3);
+  margin-bottom: var(--sc-space-5);
+}
+
+.sc-directory-source > .sc-callout {
+  margin-bottom: 0;
 }
 
 @media (max-width: 40rem) {
