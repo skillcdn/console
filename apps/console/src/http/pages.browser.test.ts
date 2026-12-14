@@ -226,8 +226,9 @@ describe("a read that failed, and what is not there", () => {
     expect(await mainOf(page)).not.toContain("could not be read");
 
     // The project itself, one of whose reads failed: said as that, with the way to read it
-    // again, and never as a project that is not there.
-    back = await answering(page, readOf("/api/v1/projects/reads/runs"), FAILED);
+    // again, and never as a project that is not there. Its goals are among what it holds; its
+    // runs are not, read by the page of their task (ADR-0271).
+    back = await answering(page, readOf("/api/v1/projects/reads/goals"), FAILED);
     await page.goto(`${console_.origin}/projects/reads/tasks/${task.number}`);
     await page.waitForSelector("text=The project could not be read.");
     expect(await mainOf(page)).not.toContain("No such project");
