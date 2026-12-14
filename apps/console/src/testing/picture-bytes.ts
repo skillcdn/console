@@ -80,7 +80,8 @@ export function orientationAlone(orientation: number): Uint8Array {
   );
 }
 
-function pngChunk(name: string, data: Uint8Array): Uint8Array {
+/** A chunk of a PNG: its length, its name, its data, and the check over the name and the data. */
+export function pngChunk(name: string, data: Uint8Array): Uint8Array {
   const body = Buffer.concat([Buffer.from(name, "latin1"), data]);
   const out = Buffer.alloc(body.length + 8);
   out.writeUInt32BE(data.length, 0);
@@ -125,7 +126,8 @@ export function pngFromACamera(orientation?: number): Uint8Array {
   );
 }
 
-function jpegSegment(marker: number, data: Uint8Array): Uint8Array {
+/** A segment of a JPEG: its marker, its length, which counts itself, and its data. */
+export function jpegSegment(marker: number, data: Uint8Array): Uint8Array {
   return joined(Uint8Array.of(0xff, marker), u16(data.length + 2, false), data);
 }
 
@@ -204,7 +206,8 @@ export function tinyJpeg(): Uint8Array {
   );
 }
 
-function webpChunk(name: string, data: Uint8Array): Uint8Array {
+/** A chunk of a WebP: its name, its size, its data, and a byte more where the size is odd. */
+export function webpChunk(name: string, data: Uint8Array): Uint8Array {
   return joined(ascii(name), u32(data.length, true), data, new Uint8Array(data.length % 2));
 }
 
@@ -241,7 +244,8 @@ export function webpFromACamera(orientation?: number): Uint8Array {
   );
 }
 
-function gifBlocks(data: Uint8Array): Uint8Array {
+/** The data as a GIF carries it: in blocks of up to 255 bytes, each led by its size, and an empty one last. */
+export function gifBlocks(data: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [];
   for (let at = 0; at < data.length; at += 255) {
     const block = data.subarray(at, at + 255);
@@ -250,7 +254,8 @@ function gifBlocks(data: Uint8Array): Uint8Array {
   return joined(...parts, Uint8Array.of(0));
 }
 
-function gifApplication(name: string, data: Uint8Array): Uint8Array {
+/** What an application wrote into a GIF, under its name of eleven characters. */
+export function gifApplication(name: string, data: Uint8Array): Uint8Array {
   return joined(Uint8Array.of(0x21, 0xff, 11), ascii(name), gifBlocks(data));
 }
 
