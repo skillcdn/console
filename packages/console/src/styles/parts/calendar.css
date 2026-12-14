@@ -242,16 +242,10 @@
   margin: 0;
 }
 
-/* The legend's line for a task shown for its review holds both of its marks, the stamp and the
-   open dot: where the items have titles the stamp stands before them, and the dot is left out. */
-.sc-calendar-legend .sc-calendar-review {
+/* The stamp on the pieces of a bar after its first: a phone's month shows it on every day the
+   task covers (ADR-0274), where the wide one shows it once, before the title. */
+.sc-calendar-bar .sc-calendar-stamp-again {
   display: none;
-}
-
-/* A goal's diamond is a square turned on its corner, which reach past its box: the legend keeps
-   them clear of the word beside it. */
-.sc-calendar-legend .sc-calendar-flag {
-  margin-inline: 0.125rem;
 }
 
 /* Under the month: what is late and who has what on the left, one under the other, and what
@@ -302,17 +296,10 @@
     padding: 0;
   }
 
-  /* The stamp is a glyph, and the glyph's part, read after this one, says a display of its own:
-     it is hidden by the cell and by the legend it stands in. A task shown for its review is told
-     by its dot here, drawn open, and the legend's line shows that dot in the stamp's place. */
-  .sc-calendar-task-title,
-  .sc-calendar-cell .sc-calendar-stamp,
-  .sc-calendar-legend .sc-calendar-stamp {
+  /* The titles are left to the lists below. A task shown for its review keeps its stamp here,
+     in its dot's place (below), and the legend's line shows the same stamp. */
+  .sc-calendar-task-title {
     display: none;
-  }
-
-  .sc-calendar-legend .sc-calendar-review {
-    display: inline-block;
   }
 
   .sc-calendar-lane,
@@ -346,13 +333,18 @@
   visibility: hidden;
 }
 
+/* A goal's flag (ADR-0274) is the pack's glyph with its cloth filled, in the colour of its
+   category, so that it holds as much colour as a dot. The glyph's part, read after this one,
+   takes the tint away at this size; here the cloth is the mark, and stays. */
 .sc-calendar-flag {
-  display: inline-block;
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  transform: rotate(45deg);
-  background: var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
+  color: var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
+}
+
+.sc-calendar-goal .sc-icon.sc-calendar-flag .sc-icon-tint,
+.sc-calendar-legend .sc-icon.sc-calendar-flag .sc-icon-tint {
+  display: inline;
+  fill: currentColor;
+  fill-opacity: 1;
 }
 
 @media (max-width: 40rem) {
@@ -425,7 +417,9 @@
     display: inline-block;
     width: 0.5rem;
     height: 0.5rem;
-    margin: 2px clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px) 0 0;
+    /* Centred in a row as tall as a stamp, 0.6875rem, so that a dot and a stamp beside it
+       stand on one line. */
+    margin: calc(2px + 0.09375rem) clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px) 0.09375rem 0;
     padding: 0;
     border: 0;
     border-radius: var(--sc-radius-full);
@@ -437,8 +431,9 @@
     background: var(--sc-color-danger);
   }
 
-  /* A task on its day: the same dot. */
+  /* A task on its day: the same dot, centred in the same row. */
   .sc-calendar-task {
+    min-height: 0.6875rem;
     margin: 2px clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px) 0 0;
     vertical-align: top;
   }
@@ -448,27 +443,54 @@
     height: 0.5rem;
   }
 
-  /* A task shown for its review (ADR-0253): its dot open, a ring in the colour the dot would
-     have, the late one's in the danger colour and a finished one's paler. Told by its shape and
-     not by a colour, which is the category's; as large as the other dots, so a day's row of
-     them stays even. */
-  .sc-calendar-review .sc-calendar-dot,
-  .sc-calendar-dot.sc-calendar-review,
-  .sc-calendar-bar.sc-calendar-review {
+  /* A task shown for its review (ADR-0274): its stamp in its dot's place, in the colour the
+     dot would have, the late one's in the danger colour and a finished one's paler. As tall as
+     the row the dots stand centred in, and as wide as a third of the day allows, with the room
+     after it shrunk to fit: a day's three stand on one row down to the narrowest phone, stamps
+     or dots. The condition that it stands for a dot weighs nothing: a day's fourth task is
+     hidden by a rule of two classes and an element, and a third class showed it. */
+  .sc-calendar-bar.sc-calendar-review,
+  .sc-calendar-task.sc-calendar-review:where(:has(> .sc-calendar-dot)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: min(0.6875rem, calc(100% / 3 - 1px));
+    height: 0.6875rem;
+    margin: 2px clamp(0px, calc((100% - 3 * min(0.6875rem, calc(100% / 3 - 1px))) / 3 - 0.5px), 3px)
+      0 0;
+    border-radius: 0;
     background: none;
-    box-shadow: inset 0 0 0 0.125rem
-      var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
+    color: var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
   }
 
   .sc-calendar-bar.sc-calendar-review.sc-calendar-late {
     background: none;
-    box-shadow: inset 0 0 0 0.125rem var(--sc-color-danger);
+    color: var(--sc-color-danger);
   }
 
   .sc-calendar-bar.sc-calendar-review.sc-calendar-over {
     background: none;
-    box-shadow: inset 0 0 0 0.125rem
-      color-mix(in srgb, var(--sc-category-mark, var(--sc-category-line)) 45%, transparent);
+    color: color-mix(in srgb, var(--sc-category-mark, var(--sc-category-line)) 45%, transparent);
+  }
+
+  .sc-calendar-review > .sc-calendar-dot {
+    display: none;
+  }
+
+  /* The glyph's part, read after this one, sizes the stamp for a line of text: here it fills
+     the room above, with a stroke heavier for its size, and every piece of a bar shows it. */
+  .sc-calendar-cell .sc-calendar-review .sc-calendar-stamp {
+    display: block;
+    width: 100%;
+    height: auto;
+    stroke-width: 2;
+  }
+
+  /* Where a project's mark stands for the task's dot, the mark stays and the stamp stands
+     after it, as large as it stands in the dots' place. */
+  .sc-calendar-cell .sc-calendar-task.sc-calendar-review:has(> .sc-mark) .sc-calendar-stamp {
+    width: 0.6875rem;
+    margin-left: 1px;
   }
 
   .sc-calendar-more {

@@ -8528,9 +8528,11 @@ describe("the roadmap as months (ADR-0026)", () => {
     expect(html).toContain(`href="/projects/web/roadmap/${goal().id}"`);
     expect(html).toContain("Ship v1 &lt;b&gt;now&lt;/b&gt;");
     expect(html).not.toContain("Let go");
-    // The legend says what the mark is, which a phone's month draws without the goal's title.
+    // The mark is the pack's flag (ADR-0274), and the legend says what it is, which a phone's
+    // month draws without the goal's title.
+    expect(html).toMatch(/<svg class="sc-icon sc-icon-xs sc-calendar-flag"[^>]*aria-hidden="true"/);
     expect(html).toMatch(
-      /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?<dt><span class="sc-calendar-flag"><\/span><\/dt><dd>A goal&#x27;s target day<\/dd>/,
+      /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?<dt><svg class="sc-icon sc-icon-xs sc-calendar-flag"[\s\S]*?<\/svg><\/dt><dd>A goal&#x27;s target day<\/dd>/,
     );
     const unmarked = renderToStaticMarkup(
       <Calendar
@@ -9851,14 +9853,38 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     expect(html).toMatch(
       /sc-calendar-stamp[^>]*>[\s\S]*?<span class="sc-calendar-task-title">Named</,
     );
-    // The item says so by a class too: a phone's month draws a dot per task, and this one's open.
-    expect(count(html, 'class="sc-calendar-task sc-calendar-review"')).toBe(1);
-    // The legend's line holds both marks, the stamp and the open dot, for the stylesheet to
-    // show the one the month draws at that width.
+    // The item says so by a class too, with its category's: a phone's month draws a dot per task,
+    // and this one is its stamp in the dot's place, in the dot's colour (ADR-0274).
+    expect(
+      html.match(/class="sc-calendar-task sc-calendar-review sc-category-[a-z]+"/g),
+    ).toHaveLength(1);
+    // The legend's line is the stamp, as the items wear it at every width.
     expect(html).toMatch(
-      /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?sc-calendar-stamp[\s\S]*?<span class="sc-calendar-dot sc-calendar-review"><\/span><\/dt><dd>As reviewer<\/dd>/,
+      /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?sc-calendar-stamp[\s\S]*?<\/svg><\/dt><dd>As reviewer<\/dd>/,
     );
+    expect(html).not.toContain("sc-calendar-dot sc-calendar-review");
     expect(count(html, "sc-calendar-stamp")).toBe(2);
+    // A bar across days wears the stamp before its title once, and again on each day after, for
+    // a phone, where each day of it is a mark of its own.
+    const across = task({
+      id: "0199c4d8-0000-7000-8000-000000000177",
+      number: 77,
+      title: "Across",
+      startsOn: "2026-10-20",
+      dueOn: "2026-10-22",
+    });
+    const barred = renderToStaticMarkup(
+      <Calendar
+        tasks={[across]}
+        month="2026-10"
+        today={TODAY}
+        taskHref={href}
+        monthHref={(month) => month}
+        reviewOf={(item) => item.id === across.id}
+      />,
+    );
+    expect(count(barred, "sc-calendar-stamp-again")).toBe(2);
+    expect(count(barred, 'aria-label="As reviewer"')).toBe(1);
     // Nothing is said of a mark nothing carries, nor where the calendar is narrowed to nobody.
     expect(calendar(() => false)).not.toContain("sc-calendar-legend");
     expect(calendar()).not.toContain("sc-calendar-stamp");

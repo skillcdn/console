@@ -58,40 +58,64 @@ describe("console.css", () => {
     expect(handDrawn).toEqual([]);
   });
 
-  it("hides a calendar's stamp on a phone by more than its one class, so the glyph's own display does not bring it back (ADR-0253)", () => {
+  it("shows a calendar's stamp on a phone in its dot's place, by more than its one class, so the glyph's own display does not take it away (ADR-0274)", () => {
     // The stamp is a glyph of the pack: `.sc-icon`, read after the calendar's part, says a
-    // `display` of its own, and a rule of one class is undone by it. A phone's day is a dot per
-    // task and no more, and its legend shows the open dot in the stamp's place.
+    // `display` of its own, and a rule of one class is undone by it.
     const hidden = [...css.matchAll(/([^{}]+)\{\s*display:\s*none;\s*\}/g)].flatMap((rule) =>
       (rule[1] ?? "").split(",").map((selector) => selector.trim()),
     );
-    expect(hidden).toContain(".sc-calendar-cell .sc-calendar-stamp");
-    expect(hidden).toContain(".sc-calendar-legend .sc-calendar-stamp");
     expect(hidden).not.toContain(".sc-calendar-stamp");
-    // The open dot is the legend's on a phone alone: left out where the items have titles.
-    expect(hidden).toContain(".sc-calendar-legend .sc-calendar-review");
+    expect(hidden).not.toContain(".sc-calendar-cell .sc-calendar-stamp");
+    expect(hidden).not.toContain(".sc-calendar-legend .sc-calendar-stamp");
+    // The stamp a bar wears again on its later days is a phone's: a wide month shows it once.
+    expect(hidden).toContain(".sc-calendar-bar .sc-calendar-stamp-again");
+    // On a phone the stamp stands where the dot was, and the dot goes.
+    expect(hidden).toContain(".sc-calendar-review > .sc-calendar-dot");
+    expect(css).toMatch(
+      /\.sc-calendar-cell \.sc-calendar-review \.sc-calendar-stamp \{\s*display: block;\s*width: 100%;/,
+    );
     // A dot's workers go whole on a phone: an empty box of them still took a step beside the
     // dot, and a day's third dot fell to a second line.
     expect(hidden).toContain(".sc-calendar-task .sc-workers");
   });
 
-  it("draws the dot of a task shown for its review open on a phone, a day's and a bar's alike (ADR-0253)", () => {
-    const open = /([^{}]+)\{\s*background:\s*none;\s*box-shadow:\s*inset 0 0 0 0\.125rem([^;]+);/g;
-    const rules = [...css.matchAll(open)].map((rule) => ({
-      selectors: (rule[1] ?? "").split(",").map((selector) => selector.trim()),
-      colour: (rule[2] ?? "").replace(/\s+/g, " ").trim(),
-    }));
-    // A task on its day, the legend's key and a bar's dot: one ring, in the dot's own colour.
-    expect(rules[0]?.selectors).toEqual([
-      ".sc-calendar-review .sc-calendar-dot",
-      ".sc-calendar-dot.sc-calendar-review",
-      ".sc-calendar-bar.sc-calendar-review",
-    ]);
-    expect(rules[0]?.colour).toContain("--sc-category-mark");
-    // A late bar's dot is filled in the danger colour by two classes: its ring takes three.
-    expect(rules[1]?.selectors).toEqual([".sc-calendar-bar.sc-calendar-review.sc-calendar-late"]);
-    expect(rules[1]?.colour).toBe("var(--sc-color-danger)");
-    expect(rules[2]?.selectors).toEqual([".sc-calendar-bar.sc-calendar-review.sc-calendar-over"]);
+  it("draws a task shown for its review as its stamp on a phone, a day's and a bar's alike, in its dot's colour (ADR-0274)", () => {
+    // A day shows three marks and no more, by a rule of two classes and an element: the slot's
+    // condition weighs nothing, or a day's fourth task showed as a stamp under the three.
+    expect(css).toMatch(
+      /\.sc-calendar-cell > a:nth-of-type\(n \+ 4\),\s*\.sc-calendar-cell > \.sc-calendar-more \{\s*display: none;/,
+    );
+    const slot =
+      css.match(
+        /\.sc-calendar-bar\.sc-calendar-review,\s*\.sc-calendar-task\.sc-calendar-review:where\(:has\(> \.sc-calendar-dot\)\) \{([^}]*)\}/,
+      )?.[1] ?? "";
+    expect(slot).toContain("width: min(0.6875rem, calc(100% / 3 - 1px))");
+    expect(slot).toContain("height: 0.6875rem");
+    expect(slot).toContain("background: none");
+    expect(slot).toContain("color: var(--sc-category-mark");
+    // A late bar's dot is filled in the danger colour by two classes: its stamp takes three.
+    expect(css).toMatch(
+      /\.sc-calendar-bar\.sc-calendar-review\.sc-calendar-late \{\s*background: none;\s*color: var\(--sc-color-danger\);/,
+    );
+    expect(css).toMatch(/\.sc-calendar-bar\.sc-calendar-review\.sc-calendar-over \{/);
+    // No ring is left of the open dot it replaces, a dot's or a project's mark's.
+    expect(css).not.toMatch(/sc-calendar-review[^{}]*\{[^}]*box-shadow/);
+    // Where a project's mark stands for the dot, the mark stays and the stamp stands after it.
+    expect(css).toMatch(
+      /\.sc-calendar-cell \.sc-calendar-task\.sc-calendar-review:has\(> \.sc-mark\) \.sc-calendar-stamp \{\s*width: 0\.6875rem;/,
+    );
+  });
+
+  it("draws a goal's mark as the pack's flag with its cloth filled in its category's colour (ADR-0274)", () => {
+    expect(css).toMatch(
+      /\.sc-calendar-flag \{\s*color: var\(--sc-category-mark, var\(--sc-category-line, var\(--sc-color-text-faint\)\)\);\s*\}/,
+    );
+    // The glyph's part takes a tint away at the smallest size by two classes; the flag's cloth
+    // stays by three.
+    expect(css).toMatch(
+      /\.sc-calendar-goal \.sc-icon\.sc-calendar-flag \.sc-icon-tint,\s*\.sc-calendar-legend \.sc-icon\.sc-calendar-flag \.sc-icon-tint \{\s*display: inline;\s*fill: currentColor;\s*fill-opacity: 1;/,
+    );
+    expect(css).not.toContain("rotate(45deg);\n  background: var(--sc-category-mark");
   });
 
   it("keeps a row's title wide enough to read, and a name of who has what whole (ADR-0253)", () => {
@@ -124,22 +148,21 @@ describe("console.css", () => {
     );
   });
 
-  it("keeps a phone's three dots of a day on one row, and draws a reviewed task's mark open (ADR-0253)", () => {
+  it("keeps a phone's three marks of a day on one row and on one line, dots and stamps alike (ADR-0274)", () => {
     // The room after a dot is three pixels where the day has it and less where it does not:
     // on a phone three hundred and sixty wide the third dot stood under the first two.
     const gap = "clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px)";
-    expect(css).toContain(`.sc-calendar-task {\n    margin: 2px ${gap} 0 0;`);
-    expect(css).toMatch(
-      /\.sc-calendar-bar,\s*\.sc-calendar-bar-begins,\s*\.sc-calendar-bar-ends \{[^}]*margin: 2px clamp\(0px, calc\(\(100% - 1\.5rem\) \/ 3 - 0\.5px\), 3px\) 0 0;/,
+    // A dot stands centred in a row as tall as a stamp, so that a dot and a stamp beside it
+    // are on one line: a task's by its height, a bar's by its margins.
+    expect(css).toContain(
+      `.sc-calendar-task {\n    min-height: 0.6875rem;\n    margin: 2px ${gap} 0 0;`,
     );
-    // Where a project's mark stands for the dot, on the week of a member's work, the mark of a
-    // task shown for its review is a ring too, and an image of the project's stands inside it.
-    const mark =
-      css.match(/\.sc-calendar-task\.sc-calendar-review \.sc-mark \{([^}]*)\}/)?.[1] ?? "";
-    expect(mark).toContain("background: none");
-    expect(mark).toMatch(/box-shadow: inset 0 0 0 0\.125rem\s+var\(--sc-category-mark/);
     expect(css).toMatch(
-      /\.sc-calendar-task\.sc-calendar-review \.sc-mark-image \{\s*inset: 0\.25rem;/,
+      /\.sc-calendar-bar,\s*\.sc-calendar-bar-begins,\s*\.sc-calendar-bar-ends \{[^}]*margin: calc\(2px \+ 0\.09375rem\) clamp\(0px, calc\(\(100% - 1\.5rem\) \/ 3 - 0\.5px\), 3px\) 0\.09375rem 0;/,
+    );
+    // A stamp is as wide as a third of the day allows, and the room after it shrinks to fit.
+    expect(css).toContain(
+      "clamp(0px, calc((100% - 3 * min(0.6875rem, calc(100% / 3 - 1px))) / 3 - 0.5px), 3px)",
     );
   });
 

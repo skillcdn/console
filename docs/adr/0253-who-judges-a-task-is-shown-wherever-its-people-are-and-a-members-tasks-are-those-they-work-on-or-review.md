@@ -1,6 +1,6 @@
 # ADR-0253: Who judges a task is shown wherever its people are, and a member's tasks are those they work on or review
 
-- Status: Accepted
+- Status: Accepted; point 5, where a phone's month draws the dot of a task shown for its review open and a project's mark open the same way, is amended by [ADR-0274](0274-on-a-phone-a-task-shown-for-its-review-is-its-stamp-in-its-dots-place-and-a-goals-target-day-is-the-packs-flag.md): such a task is the pack's stamp in its dot's place, and the legend shows the stamp alone
 - Date: 2026-12-14
 - Amends [ADR-0219](0219-the-pages-give-a-verdict-in-one-act-name-a-reviewer-in-the-tasks-form-and-list-what-is-up-for-a-verdict-on-a-members-work.md), point 4: another member's work lists what is up for their verdict too. Carries [ADR-0215](0215-a-task-names-who-judges-it-the-board-tells-that-member-when-it-is-up-for-review-and-a-verdict-is-one-act.md) and [ADR-0227](0227-who-judges-a-task-is-read-in-one-place-a-return-wakes-whoever-works-on-it-and-the-pages-give-a-review-after-the-discussion.md) to the rest of the pages. Built from the parts there are, with one variant of the `workers` part ([ADR-0106](0106-a-look-is-a-part-with-a-file-and-a-row-and-a-page-places-its-parts.md)).
 

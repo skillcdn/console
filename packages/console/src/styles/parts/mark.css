@@ -112,18 +112,4 @@
   .sc-calendar-task .sc-mark {
     margin: 0;
   }
-
-  /* A task shown for its review (ADR-0253) wears no stamp at this width, and where its mark
-     stands for its dot the mark is drawn open as that dot is: a ring in the project's colour
-     around its symbol, or around its image, drawn smaller so that the ring stands clear of it. */
-  .sc-calendar-task.sc-calendar-review .sc-mark {
-    background: none;
-    box-shadow: inset 0 0 0 0.125rem var(--sc-category-mark, var(--sc-category-line));
-  }
-
-  .sc-calendar-task.sc-calendar-review .sc-mark-image {
-    inset: 0.25rem;
-    width: calc(100% - 0.5rem);
-    height: calc(100% - 0.5rem);
-  }
 }

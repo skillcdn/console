@@ -492,7 +492,8 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
     props.people === true ? <Workers workers={task.workers} size="xs" shown={2} /> : null;
   // A task shown for its review wears the pack's stamp before its title, without the tint, since
   // the item has a colour of its own, its category's; the item says so by a class too, for a
-  // phone's month, where a task is a dot and the dot of such a task is drawn open.
+  // phone's month, where a task is a dot and such a task is its stamp in the dot's place, on
+  // every day it covers (ADR-0274).
   const reviewed = (task: T): boolean => props.reviewOf?.(task) === true;
   const stamp = (task: T): ReactNode =>
     reviewed(task) ? (
@@ -552,7 +553,7 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                 )}
                 href={props.goalHref?.(goal)}
               >
-                <span className="sc-calendar-flag" aria-hidden="true" />
+                <Icon name="flag" size="xs" className="sc-calendar-flag" />
                 <span className="sc-calendar-task-title">{goal.title}</span>
               </a>
             ))}
@@ -560,7 +561,7 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
               // A row kept for a goal another day of the week has: as tall as a goal, and empty.
               // biome-ignore lint/suspicious/noArrayIndexKey: an empty row is nothing but its position
               <span key={row} className="sc-calendar-goal sc-calendar-goal-held" aria-hidden="true">
-                <span className="sc-calendar-flag" />
+                <Icon name="flag" size="xs" className="sc-calendar-flag" />
                 <span className="sc-calendar-task-title">&nbsp;</span>
               </span>
             ))}
@@ -614,6 +615,13 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                       </span>
                     </>
                   )}
+                  {segment.from !== column && reviewed(task) && (
+                    <Icon
+                      name="approval"
+                      size="sm"
+                      className="sc-icon-plain sc-calendar-stamp sc-calendar-stamp-again"
+                    />
+                  )}
                   {tipIn(task, cell.day)}
                 </a>
               );
@@ -632,6 +640,10 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                         className={cx(
                           "sc-calendar-task",
                           reviewed(task) && "sc-calendar-review",
+                          // On a phone such a task is its stamp, in the colour its dot has.
+                          reviewed(task) &&
+                            (mark === undefined || mark === null) &&
+                            `sc-category-${task.category?.color ?? "gray"}`,
                           tone(task, now),
                         )}
                         href={props.taskHref(task)}
@@ -697,7 +709,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
     segments: weekSegments(week, props.tasks, now),
   }));
   const stamped = showsReview(monthWeeks, on, props.reviewOf);
-  // A goal's mark on a phone is the diamond alone, without its title: the legend says what it is
+  // A goal's mark on a phone is its flag alone, without its title: the legend says what it is
   // where the month shows one.
   const marksGoal =
     goalsOn !== undefined && weeks.some((week) => week.some(({ day }) => goalsOn.has(day)));
@@ -805,7 +817,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
           {marksGoal && (
             <div>
               <dt>
-                <span className="sc-calendar-flag" />
+                <Icon name="flag" size="xs" className="sc-calendar-flag" />
               </dt>
               <dd>{words.legend.goal}</dd>
             </div>
@@ -842,15 +854,13 @@ function showsReview<T extends RestTaskBrief>(
 
 /**
  * The legend's line for a task shown for its review (ADR-0253): the stamp, as the items wear it
- * before their titles, and an open dot, as a phone's month draws such a task. The stylesheet
- * shows the one the calendar draws at that width.
+ * before their titles and, on a phone, in their dots' place (ADR-0274).
  */
 function ReviewKey(props: { readonly word: string }) {
   return (
     <div>
       <dt>
         <Icon name="approval" size="sm" className="sc-icon-plain sc-calendar-stamp" />
-        <span className="sc-calendar-dot sc-calendar-review" />
       </dt>
       <dd>{props.word}</dd>
     </div>
