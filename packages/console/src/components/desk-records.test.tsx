@@ -565,7 +565,9 @@ describe("a collection's results", () => {
     expect(html.match(/<figure class="sc-chart">/g)).toHaveLength(1);
     expect(html).toContain('class="sc-chart-columns"');
     expect(html).toContain('<span class="sc-chart-label">Nov 2</span>');
-    expect(html).toContain("<title>Nov 9: 80</title>");
+    expect(html).toContain(
+      '<span class="sc-chart-tip-name">Nov 9</span><span class="sc-chart-tip-only sc-legend-value">80</span>',
+    );
     expect(html).toContain("<caption>Clicks · By week</caption>");
     expect(html).toContain(
       '<tbody><tr><th scope="row">Nov 2</th><td></td></tr><tr><th scope="row">Nov 9</th><td>80</td></tr></tbody>',
@@ -595,7 +597,9 @@ describe("a collection's results", () => {
     // A time is counted in a week: columns, in its unit.
     const time = shown("view-time");
     expect(time).toContain('class="sc-chart-columns"');
-    expect(time).toContain("<title>Nov 9: 7.3 s</title>");
+    expect(time).toContain(
+      '<span class="sc-chart-tip-name">Nov 9</span><span class="sc-chart-tip-only sc-legend-value">7.3 s</span>',
+    );
   });
 
   it("show the run a metric came by where it has figures in two weeks or more", () => {

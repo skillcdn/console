@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   barLengths,
   CHART_LABEL_ROOM,
@@ -464,7 +464,7 @@ export interface ChartProps {
  * one scale, with a legend where there are two series or more, the scale's round amounts at the
  * side and the points' names under it, as many as there is room for. Its figures stand under it
  * as a table, for a reader who cannot see it, and a point says its figures to the pointer over
- * it.
+ * it in a tooltip of the console's own, shown at once.
  */
 export function Chart(props: ChartProps) {
   const kind = props.kind ?? "columns";
@@ -513,15 +513,18 @@ export function Chart(props: ChartProps) {
     points.length,
     step * Math.ceil(labelStep(names, CHART_LABEL_ROOM.narrow) / step),
   );
-  const saidAt = (at: number, name: string): string => {
-    const said = series.flatMap((one) => {
+  // What a point says to the pointer over it: every series that has an amount there, with where
+  // the amount stands, for the dot a line wears under the pointer.
+  const saidAt = (at: number) =>
+    series.flatMap((one) => {
       const value = one.amounts[at];
       return value === undefined
         ? []
-        : [series.length === 1 ? words(value) : `${one.name} ${words(value)}`];
+        : [{ index: one.index, name: one.name, words: words(value), place: one.places[at] }];
     });
-    return said.length === 0 ? name : `${name}: ${said.join(", ")}`;
-  };
+  // Columns side by side are a group as wide as their series are many: the tooltip stands clear
+  // of the whole group, further from the point's middle than beside one mark.
+  const grouped = kind === "columns" && !stacked && series.length > 1;
   return (
     <figure className={classes("sc-chart", props.size === "short" && "sc-chart-short")}>
       {props.figures === "beside" && (
@@ -684,21 +687,68 @@ export function Chart(props: ChartProps) {
               })}
             </svg>
           )}
-          {/* Over the marks, a point's share of the plot each: what answers the pointer. */}
-          <svg aria-hidden="true" focusable="false">
-            {points.map((point) => (
-              <rect
-                key={point.at}
-                className="sc-chart-hit"
-                x={chartMeasure((point.at * 100) / points.length)}
-                y="0"
-                width={chartMeasure(100 / points.length)}
-                height="100%"
-              >
-                <title>{saidAt(point.at, point.name)}</title>
-              </rect>
-            ))}
-          </svg>
+          {/* Over the marks, a point's share of the plot each: what answers the pointer. It is
+              washed under the pointer and shows its tooltip, the point's name and each series'
+              amount there, which the stylesheet places and shows: no script, and no style on
+              an element (ADR-0250). */}
+          <div className={classes("sc-chart-points", grouped && "sc-chart-points-grouped")}>
+            {points.map((point) => {
+              const said = saidAt(point.at);
+              // A line's amounts that all stand in the upper half of the plot leave its foot
+              // free: the tooltip stands there, clear of the line it tells of.
+              const low =
+                kind === "line" &&
+                said.length > 0 &&
+                said.every((one) => one.place !== undefined && one.place < 50);
+              return (
+                <div
+                  key={point.at}
+                  className={classes(
+                    "sc-chart-point",
+                    point.across > 50 && "sc-chart-point-end",
+                    low && "sc-chart-point-low",
+                  )}
+                >
+                  {kind === "line" && (
+                    <svg className="sc-chart-marks" aria-hidden="true" focusable="false">
+                      {said.map((one) =>
+                        one.place === undefined ? null : (
+                          <circle
+                            key={one.index}
+                            className={classes("sc-chart-dot", seriesClass(one.index))}
+                            cx="50%"
+                            cy={chartMeasure(one.place)}
+                          />
+                        ),
+                      )}
+                    </svg>
+                  )}
+                  <div className="sc-chart-tip">
+                    <span className="sc-chart-tip-name">{point.name}</span>
+                    {said.map((one) =>
+                      series.length === 1 ? (
+                        <span key={one.index} className="sc-chart-tip-only sc-legend-value">
+                          {one.words}
+                        </span>
+                      ) : (
+                        <Fragment key={one.index}>
+                          <span
+                            className={classes(
+                              "sc-legend-key",
+                              kind === "line" && "sc-legend-key-line",
+                              seriesClass(one.index),
+                            )}
+                          />
+                          <span className="sc-legend-name">{one.name}</span>
+                          <span className="sc-legend-value">{one.words}</span>
+                        </Fragment>
+                      ),
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
         <div className="sc-chart-labels">
           {points.map((point) => (

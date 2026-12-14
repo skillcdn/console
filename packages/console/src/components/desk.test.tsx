@@ -291,7 +291,7 @@ describe("the figures", () => {
       '<tbody><tr><th scope="row">Oct 5</th><td>1</td></tr><tr><th scope="row">Oct 12</th><td>1</td></tr></tbody>',
     );
     expect(html.match(/class="sc-chart-bar"/g)).toHaveLength(2);
-    expect(html).not.toContain("sc-legend");
+    expect(html).not.toContain('<ul class="sc-legend"');
     // The projects and the categories: a name, its figure in words, and its bar.
     expect(html.match(/<ul class="sc-bars"/g)).toHaveLength(2);
     expect(html).toContain('<span class="sc-bars-value">1 done · 2 runs</span>');

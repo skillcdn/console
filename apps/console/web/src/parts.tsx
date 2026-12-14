@@ -2867,7 +2867,7 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
     <Part
       name="chart"
       classes="sc-chart*"
-      use="A chart over time: columns, or lines, of one to a few series against one scale, with the axis and the marks a reader needs."
+      use="A chart over time: columns, or lines, of one to a few series against one scale, with the axis and the marks a reader needs. A point under the pointer is washed and shows its tooltip, its name and its figures, at once."
     >
       <Specimen label="Columns of one series: no legend, the heading names it">
         <Chart

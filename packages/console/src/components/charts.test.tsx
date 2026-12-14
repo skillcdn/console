@@ -355,7 +355,7 @@ describe("a chart over time", () => {
     );
     expect(html).toContain('<figure class="sc-chart">');
     // One series is named by the heading: no legend.
-    expect(html).not.toContain("sc-legend");
+    expect(html).not.toContain('<ul class="sc-legend"');
     // The scale's round amounts, the largest first, and a line across at each.
     expect(html).toContain(
       '<div class="sc-chart-axis"><span class="sc-chart-tick">100</span><span class="sc-chart-tick">75</span><span class="sc-chart-tick">50</span><span class="sc-chart-tick">25</span><span class="sc-chart-tick">0</span></div>',
@@ -404,9 +404,16 @@ describe("a chart over time", () => {
     expect(html).toContain(
       '<svg class="sc-chart-column" aria-hidden="true" focusable="false"><svg class="sc-series-2" y="50%" width="100%" height="50%" aria-hidden="true"><rect class="sc-chart-bar" y="0" width="100%" height="150%"></rect></svg></svg>',
     );
-    // A reader who cannot see it is told each series' own amounts, and the pointer too.
+    // A reader who cannot see it is told each series' own amounts, and the pointer too, in the
+    // point's tooltip: its name, then a row a series.
     expect(html).toContain('<th scope="row">Mon</th><td>6</td><td>2</td>');
-    expect(html).toContain("<title>Mon: Tool called 6, No tool called 2</title>");
+    expect(html).toContain(
+      '<div class="sc-chart-tip"><span class="sc-chart-tip-name">Mon</span>' +
+        '<span class="sc-legend-key sc-series-1"></span><span class="sc-legend-name">Tool called</span><span class="sc-legend-value">6</span>' +
+        '<span class="sc-legend-key sc-series-2"></span><span class="sc-legend-name">No tool called</span><span class="sc-legend-value">2</span></div>',
+    );
+    // Stacked, a point is one column: the tooltip stands as near as beside one mark.
+    expect(html).toContain('<div class="sc-chart-points">');
   });
 
   it("says its figures to a reader who cannot see it, as a table, and hides the drawing from them", () => {
@@ -434,10 +441,38 @@ describe("a chart over time", () => {
     );
     // The columns of a point stand side by side, each in its series' colour.
     expect(html).toContain('class="sc-chart-column sc-series-2"');
-    // What a point says to the pointer over it: every series that has an amount there.
-    expect(html).toContain("<title>Jan 19: Sent 1,042, Paid 30</title>");
-    expect(html).toContain("<title>Jan 26: Sent 51</title>");
-    expect(html).toContain('<rect class="sc-chart-hit" x="50%" y="0" width="50%" height="100%">');
+    // What a point says to the pointer over it, in a tooltip of the console's own (ADR-0250):
+    // every series that has an amount there. A point's share of the plot answers the pointer,
+    // one after the other over the marks; a point of the second half shows its tooltip before
+    // it, so that it stays in the plot, and columns side by side keep it clear of the group.
+    expect(html).toContain(
+      '<div class="sc-chart-points sc-chart-points-grouped"><div class="sc-chart-point"><div class="sc-chart-tip"><span class="sc-chart-tip-name">Jan 19</span>' +
+        '<span class="sc-legend-key sc-series-1"></span><span class="sc-legend-name">Sent</span><span class="sc-legend-value">1,042</span>' +
+        '<span class="sc-legend-key sc-series-2"></span><span class="sc-legend-name">Paid</span><span class="sc-legend-value">30</span></div></div>',
+    );
+    expect(html).toContain(
+      '<div class="sc-chart-point sc-chart-point-end"><div class="sc-chart-tip"><span class="sc-chart-tip-name">Jan 26</span>' +
+        '<span class="sc-legend-key sc-series-1"></span><span class="sc-legend-name">Sent</span><span class="sc-legend-value">51</span></div></div>',
+    );
+    // The browser's own tooltip is not asked for beside it.
+    expect(html).not.toContain("<title>");
+  });
+
+  it("names a point alone in its tooltip where no series has an amount there, and one series by its amount alone", () => {
+    const html = renderToStaticMarkup(
+      <Chart
+        title="Invoices sent by week"
+        language="en"
+        points={["a", "b", "c"]}
+        series={[{ name: "Sent", values: [4, undefined, 2] }]}
+      />,
+    );
+    expect(html).toContain(
+      '<div class="sc-chart-points"><div class="sc-chart-point"><div class="sc-chart-tip"><span class="sc-chart-tip-name">a</span>' +
+        '<span class="sc-chart-tip-only sc-legend-value">4</span></div></div>' +
+        '<div class="sc-chart-point"><div class="sc-chart-tip"><span class="sc-chart-tip-name">b</span></div></div>',
+    );
+    expect(html).not.toContain("<title>");
   });
 
   it("draws a line from point to point, a dot where it ends, and leaves a gap where a point has no amount", () => {
@@ -465,9 +500,24 @@ describe("a chart over time", () => {
     expect(html).toContain(
       '<g class="sc-series-2"><circle class="sc-chart-dot" cx="50%" cy="75%"></circle></g>',
     );
-    expect(count(html, "sc-chart-dot")).toBe(2);
+    expect(count(html, '<circle class="sc-chart-dot" ')).toBe(2);
     expect(html).toContain('class="sc-legend-key sc-legend-key-line sc-series-2"');
     expect(html).not.toContain("sc-chart-column");
+    // Under the pointer a line wears a dot at the point for each series that has an amount
+    // there, and the tooltip keys a series by a stroke. Amounts that all stand in the upper
+    // half of the plot leave its foot to the tooltip.
+    expect(html).toContain(
+      '<div class="sc-chart-point"><svg class="sc-chart-marks" aria-hidden="true" focusable="false">' +
+        '<circle class="sc-chart-dot sc-series-2" cx="50%" cy="75%"></circle></svg>' +
+        '<div class="sc-chart-tip"><span class="sc-chart-tip-name">c</span>' +
+        '<span class="sc-legend-key sc-legend-key-line sc-series-2"></span><span class="sc-legend-name">Audit</span><span class="sc-legend-value">25</span></div></div>',
+    );
+    expect(html).toContain(
+      '<div class="sc-chart-point sc-chart-point-end sc-chart-point-low"><svg class="sc-chart-marks" aria-hidden="true" focusable="false">' +
+        '<circle class="sc-chart-dot sc-series-1" cx="50%" cy="0%"></circle></svg>' +
+        '<div class="sc-chart-tip"><span class="sc-chart-tip-name">d</span>',
+    );
+    expect(count(html, "sc-chart-marks")).toBe(5);
   });
 
   it("is a column for one point, and a dot for a line of one point", () => {
@@ -523,7 +573,9 @@ describe("a chart over time", () => {
     // A scale that reaches ten thousand is marked short; the figures stay in full.
     expect(sizes).toContain('<span class="sc-chart-tick">1.5M</span>');
     expect(sizes).toContain('<span class="sc-chart-tick">500K</span>');
-    expect(sizes).toContain("<title>b: 1,204,500</title>");
+    expect(sizes).toContain(
+      '<span class="sc-chart-tip-name">b</span><span class="sc-chart-tip-only sc-legend-value">1,204,500</span>',
+    );
     expect(sizes).toContain("<td>1,204,500</td>");
     // The small amount is drawn at the least a mark is drawn at, and never as nothing.
     expect(sizes).toContain('<svg y="99%" width="100%" height="1%" aria-hidden="true">');
@@ -592,7 +644,11 @@ describe("a chart over time", () => {
     );
     expect(html).toContain('<figure class="sc-chart sc-chart-short">');
     expect(html).toContain('<span class="sc-chart-tick">3 h</span>');
-    expect(html).toContain("<title>Mon: Hours 1.5 h, Hours 2 h</title>");
+    expect(html).toContain(
+      '<span class="sc-chart-tip-name">Mon</span>' +
+        '<span class="sc-legend-key sc-series-1"></span><span class="sc-legend-name">Hours</span><span class="sc-legend-value">1.5 h</span>' +
+        '<span class="sc-legend-key sc-series-2"></span><span class="sc-legend-name">Hours</span><span class="sc-legend-value">2 h</span>',
+    );
     expect(count(html, "sc-chart-slot")).toBe(2);
   });
 });

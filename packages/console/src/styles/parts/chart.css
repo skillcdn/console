@@ -129,13 +129,118 @@
 }
 
 /* A point's share of the plot answers the pointer over its whole height, so that nobody has to
-   aim at a line: it says the point's figures, and is washed while the pointer is on it. */
-.sc-chart-hit {
-  fill: transparent;
+   aim at a line: it is washed while the pointer is on it and shows its tooltip, the point's
+   name and its figures. The shares stand side by side over the marks, one a point. */
+.sc-chart-points {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
 }
 
-.sc-chart-hit:hover {
-  fill: color-mix(in srgb, var(--sc-color-text) 6%, transparent);
+.sc-chart-point {
+  min-width: 0;
+  min-height: 0;
+}
+
+.sc-chart-point:hover {
+  background: color-mix(in srgb, var(--sc-color-text) 6%, transparent);
+}
+
+/* Under the pointer a line wears a dot at the point for each of its series. */
+.sc-chart-marks {
+  display: none;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sc-chart-point:hover > .sc-chart-marks {
+  display: block;
+}
+
+/* The tooltip: the point's name over a row a series, its key, its name and its amount, the
+   amounts in one column; one series is its amount alone. The stylesheet shows it at once and
+   places it, inside the plot and clear of the point's own marks, and it never takes the
+   pointer, which goes on to the next point through it. In a narrow box it stands in the plot's
+   corner away from the pointer. */
+.sc-chart-tip {
+  position: absolute;
+  top: var(--sc-space-1);
+  right: var(--sc-space-1);
+  z-index: 1;
+  display: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--sc-space-1) var(--sc-space-2);
+  width: max-content;
+  max-width: 46%;
+  padding: var(--sc-space-2) var(--sc-space-3);
+  border: var(--sc-border);
+  border-radius: var(--sc-radius-md);
+  background: var(--sc-color-bg-raised);
+  box-shadow: var(--sc-shadow-menu);
+  color: var(--sc-color-text-muted);
+  font-size: var(--sc-text-xs);
+  line-height: var(--sc-leading-tight);
+  text-align: start;
+  pointer-events: none;
+}
+
+.sc-chart-point:hover > .sc-chart-tip {
+  display: grid;
+}
+
+.sc-chart-point-end > .sc-chart-tip {
+  right: auto;
+  left: var(--sc-space-1);
+}
+
+/* Where a line's amounts at the point all stand in the upper half of the plot, the tooltip
+   stands at its foot, clear of the line it tells of. */
+.sc-chart-point-low > .sc-chart-tip {
+  top: auto;
+  bottom: var(--sc-space-1);
+}
+
+.sc-chart-tip-name {
+  grid-column: 1 / -1;
+  color: var(--sc-color-text);
+  font-weight: var(--sc-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.sc-chart-tip-only {
+  grid-column: 1 / -1;
+}
+
+/* In a wide box the tooltip stands beside the point it is of: after the point in the first
+   half of the plot and before it in the second, so that it stays inside the plot. */
+@container (min-width: 40rem) {
+  .sc-chart-point {
+    position: relative;
+  }
+
+  .sc-chart-tip {
+    right: auto;
+    left: min(100% + var(--sc-space-1), 50% + 1.25rem);
+    max-width: min(18rem, calc(50cqi - 7rem));
+  }
+
+  .sc-chart-point-end > .sc-chart-tip {
+    right: min(100% + var(--sc-space-1), 50% + 1.25rem);
+    left: auto;
+  }
+
+  .sc-chart-points-grouped .sc-chart-tip {
+    left: min(100% + var(--sc-space-1), 50% + 4.5rem);
+  }
+
+  .sc-chart-points-grouped .sc-chart-point-end > .sc-chart-tip {
+    right: min(100% + var(--sc-space-1), 50% + 4.5rem);
+    left: auto;
+  }
 }
 
 /* The points' names, each under its point. One the chart has room for only in a wide box
