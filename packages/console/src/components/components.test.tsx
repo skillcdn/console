@@ -9788,6 +9788,8 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       /sc-calendar-stamp[^>]*>[\s\S]*?<span class="sc-calendar-task-title">Named</,
     );
     expect(html).toMatch(/class="sc-calendar-legend"[\s\S]*?<dd>To review<\/dd>/);
+    // The line has a class of its own: a phone's month draws no stamp and leaves the line out.
+    expect(count(html, 'class="sc-calendar-legend-stamp"')).toBe(1);
     // Nothing is said of a mark nothing carries, nor where the calendar is narrowed to nobody.
     expect(calendar(() => false)).not.toContain("sc-calendar-legend");
     expect(calendar()).not.toContain("sc-calendar-stamp");

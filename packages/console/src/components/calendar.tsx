@@ -791,7 +791,9 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
             </div>
           ))}
           {stamped && (
-            <div>
+            // A line of its own class: a phone's month draws a dot per task and no stamp, and
+            // its legend leaves the line out with it.
+            <div className="sc-calendar-legend-stamp">
               <dt>
                 <Icon name="approval" size="sm" className="sc-icon-plain" />
               </dt>

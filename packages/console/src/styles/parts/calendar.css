@@ -286,8 +286,12 @@
     padding: 0;
   }
 
+  /* The stamp is a glyph, and the glyph's part, read after this one, says a display of its own:
+     it is hidden by the cell it stands in, and the legend's line with it, which would explain a
+     mark the month does not draw here. The lists under the month name who judges. */
   .sc-calendar-task-title,
-  .sc-calendar-stamp {
+  .sc-calendar-cell .sc-calendar-stamp,
+  .sc-calendar-legend .sc-calendar-legend-stamp {
     display: none;
   }
 

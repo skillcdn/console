@@ -57,4 +57,16 @@ describe("console.css", () => {
     );
     expect(handDrawn).toEqual([]);
   });
+
+  it("hides a calendar's stamp on a phone by more than its one class, so the glyph's own display does not bring it back (ADR-0253)", () => {
+    // The stamp is a glyph of the pack: `.sc-icon`, read after the calendar's part, says a
+    // `display` of its own, and a rule of one class is undone by it. A phone's day is a dot per
+    // task and no more, and its legend says nothing of a mark its month does not draw.
+    const hidden = [...css.matchAll(/([^{}]+)\{\s*display:\s*none;\s*\}/g)].flatMap((rule) =>
+      (rule[1] ?? "").split(",").map((selector) => selector.trim()),
+    );
+    expect(hidden).toContain(".sc-calendar-cell .sc-calendar-stamp");
+    expect(hidden).toContain(".sc-calendar-legend .sc-calendar-legend-stamp");
+    expect(hidden).not.toContain(".sc-calendar-stamp");
+  });
 });
