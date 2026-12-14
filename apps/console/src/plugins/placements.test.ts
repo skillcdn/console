@@ -181,6 +181,20 @@ describe("what of an answer is sealed", () => {
     expect(() => readAnswerPath({}, "a.b")).toThrow(/path/);
   });
 
+  it("looks nowhere else for a value too long to seal: it is replaced where it stood, and handed to nobody to look for", () => {
+    const long = "x".repeat(11);
+    const within = "t".repeat(10);
+    const { bytes, outcomes, taken } = sealAnswer(
+      answer({ long, token: within, again: long }),
+      { long: "$.long", token: "$.token" },
+      now,
+      10,
+    );
+    expect(outcomes).toEqual({ long: "too_long", token: "sealed" });
+    expect(JSON.parse(text(bytes))).toEqual({ long: "[withheld]", token: "[sealed]", again: long });
+    expect(taken).toEqual([within]);
+  });
+
   it("reads a key the answer holds itself, never one every object inherits", () => {
     const plain = answer({ ok: false });
     const { bytes, outcomes } = sealAnswer(

@@ -120,7 +120,7 @@ export function validateWithhold(
 export interface WithheldAnswer {
   readonly bytes: Uint8Array;
   readonly outcomes: Readonly<Record<string, WithholdOutcome>>;
-  /** The strings taken out where they stood: what is taken out of the rest of the answer too. */
+  /** The strings taken out where they stood that are looked for in the rest of the answer too. */
   readonly taken: readonly string[];
 }
 
@@ -130,14 +130,20 @@ const encoder = new TextEncoder();
 /**
  * Withholds what the plugin named of an answer (ADR-0264), and fails closed: the answer's JSON is
  * read, and `"[withheld]"` stands where each value named stood. A string is handed back in
- * `taken`, for whoever calls to take it out of the rest of the answer; a value that is no string
- * is replaced where it stood and looked for nowhere else. A path that leads to nothing, `null` or
- * an empty string takes nothing out. An answer that is no JSON object or array is withheld whole,
- * since nothing in it can be told apart from the values named. Every value is read before any is
- * replaced, so that no path reads another's mark. Nothing is kept: what was taken out is in
- * `taken` alone, for the search, and dropped with it.
+ * `taken`, for whoever calls to take it out of the rest of the answer; a value that is no string,
+ * and a string of more than `maxLength` characters, which is what a secret may be, is replaced
+ * where it stood and looked for nowhere else, since the forms of a long value cost many times
+ * the answer to make (ADR-0269). A path that leads to nothing, `null` or an empty string takes
+ * nothing out. An answer that is no JSON object or array is withheld whole, since nothing in it
+ * can be told apart from the values named. Every value is read before any is replaced, so that no
+ * path reads another's mark. Nothing is kept: what was taken out is in `taken` alone, for the
+ * search, and dropped with it.
  */
-export function withholdAnswer(bytes: Uint8Array, paths: readonly string[]): WithheldAnswer {
+export function withholdAnswer(
+  bytes: Uint8Array,
+  paths: readonly string[],
+  maxLength: number,
+): WithheldAnswer {
   if (paths.length === 0) {
     return { bytes, outcomes: {}, taken: [] };
   }
@@ -164,11 +170,13 @@ export function withholdAnswer(bytes: Uint8Array, paths: readonly string[]): Wit
       outcomes[path] = "absent";
       continue;
     }
-    if (typeof value === "string") {
+    if (typeof value !== "string") {
+      outcomes[path] = "not_a_string";
+    } else if (value.length > maxLength) {
+      outcomes[path] = "too_long";
+    } else {
       taken.push(value);
       outcomes[path] = "withheld";
-    } else {
-      outcomes[path] = "not_a_string";
     }
     marked.push(path);
   }

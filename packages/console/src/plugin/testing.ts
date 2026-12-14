@@ -34,6 +34,7 @@ import {
   PLUGIN_LIST_LIMIT,
 } from "./limits.js";
 import { PluginRefusal } from "./refusals.js";
+import { MAX_PLUGIN_SECRET_LENGTH } from "./rest-schemas.js";
 import { validateWithhold, WITHHELD_MARK, withholdAnswer } from "./withhold.js";
 
 export interface TestConsoleOptions {
@@ -172,7 +173,7 @@ function withholding(
     if (paths.length === 0) {
       return answer;
     }
-    const left = withholdAnswer(answer.bytes, paths);
+    const left = withholdAnswer(answer.bytes, paths, MAX_PLUGIN_SECRET_LENGTH);
     const forms = [
       ...new Set(left.taken.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)])),
     ];

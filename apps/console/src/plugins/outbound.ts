@@ -411,7 +411,7 @@ export class Outbound {
     }
     // What the plugin named to withhold is taken out after what the request seals was read, a
     // seal's key among it, and is kept nowhere: not sealed, not stored, not logged (ADR-0264).
-    const withholding = withholdAnswer(sealing.bytes, withhold);
+    const withholding = withholdAnswer(sealing.bytes, withhold, MAX_PLUGIN_SECRET_LENGTH);
     // What the console put into the request, or took out of the answer, is taken out of the rest
     // of it in every form it knows: an echo of the request, a redirect carrying its URL.
     const scrubbed = scrubAnswer(

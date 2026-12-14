@@ -251,7 +251,7 @@ export interface SealedAnswer {
   readonly bytes: Uint8Array;
   readonly sealed: readonly Sealed[];
   readonly outcomes: Readonly<Record<string, SealOutcome>>;
-  /** The strings taken out where they stood, sealed or withheld: what is taken out of the rest of the answer too. */
+  /** The strings taken out where they stood, sealed or withheld, that are looked for in the rest of the answer too. */
   readonly taken: readonly string[];
 }
 
@@ -260,10 +260,11 @@ export interface SealedAnswer {
  * read, each value named is taken out for the console to seal, with its expiry where one is
  * named, and the answer the plugin receives says `"[sealed]"` where each stood. A value that
  * cannot be sealed, being no string, over the bound, or holding a secret the request carried from
- * another setting, is not handed over either: `"[withheld]"` stands in its place. An answer that
- * is no JSON object or array is withheld whole, since nothing in it can be told apart from the
- * values named. A path that leads to nothing, `null` or an empty string seals nothing and takes
- * nothing out. Every value is read before any is replaced, so that no seal reads another's mark.
+ * another setting, is not handed over either: `"[withheld]"` stands in its place, and a value
+ * over the bound is looked for nowhere else in the answer. An answer that is no JSON object or
+ * array is withheld whole, since nothing in it can be told apart from the values named. A path
+ * that leads to nothing, `null` or an empty string seals nothing and takes nothing out. Every
+ * value is read before any is replaced, so that no seal reads another's mark.
  * A keyed secret (ADR-0111) is sealed under its key, read from the answer where the seal names a
  * path: a key the answer does not hold as a key is spelled, and a key past the secret's bound,
  * seal nothing and withhold the value as well.
@@ -322,24 +323,29 @@ export function sealAnswer(
       marks.push([path, WITHHELD_MARK]);
       continue;
     }
+    // A value longer than a secret may be is gone from where it stood and looked for nowhere
+    // else: the forms of a long value cost many times the answer to make (ADR-0269).
+    if (value.length > maxLength) {
+      outcomes[name] = "too_long";
+      marks.push([path, WITHHELD_MARK]);
+      continue;
+    }
     taken.push(value);
     // A value that holds a secret the request carried is an echo of it: sealed as another
     // setting, it would go where that setting lets it, past the hosts its own setting names; and
     // under another key of the same, it would stand for what that key stands for.
     const withheld: SealOutcome | undefined =
-      value.length > maxLength
-        ? "too_long"
-        : keyed && key === undefined
-          ? "no_key"
-          : carried.some(
-                (secret) =>
-                  (secret.name !== name || secret.key !== key) &&
-                  secret.forms.some((form) => value.includes(form)),
-              )
-            ? "echoed"
-            : key !== undefined && !admits(name, key)
-              ? "too_many"
-              : undefined;
+      keyed && key === undefined
+        ? "no_key"
+        : carried.some(
+              (secret) =>
+                (secret.name !== name || secret.key !== key) &&
+                secret.forms.some((form) => value.includes(form)),
+            )
+          ? "echoed"
+          : key !== undefined && !admits(name, key)
+            ? "too_many"
+            : undefined;
     if (withheld !== undefined) {
       outcomes[name] = withheld;
       marks.push([path, WITHHELD_MARK]);

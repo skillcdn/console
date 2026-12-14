@@ -611,9 +611,9 @@ export type SecretSeal =
  * the request carried from another setting or key; `no_key`, for a keyed secret (ADR-0111), a
  * key the answer does not hold where the seal names a path, or holds not as a key is spelled;
  * `too_many`, a key the secret does not keep yet, where it keeps as many as its `max`: never
- * sealed and never handed over, the answer saying `"[withheld]"` in its place. `not_json`: an
- * answer that is no JSON object or array, whose body is withheld whole. Only `sealed` changed the
- * setting.
+ * sealed and never handed over, the answer saying `"[withheld]"` in its place. A value that is
+ * `too_long` is looked for nowhere else in the answer. `not_json`: an answer that is no JSON
+ * object or array, whose body is withheld whole. Only `sealed` changed the setting.
  */
 export type SealOutcome =
   | "sealed"
@@ -628,11 +628,12 @@ export type SealOutcome =
 /**
  * What became of a value `withhold` named (ADR-0264). `withheld`: a string, never handed over,
  * the answer saying `"[withheld]"` in its place and wherever else it held it. `not_a_string`: a
- * value that is no string, `"[withheld]"` in its place, and looked for nowhere else. `absent`:
- * nothing at the path (no such key, `null` or an empty string); nothing taken out. `not_json`: an
- * answer that is no JSON object or array, whose body is withheld whole.
+ * value that is no string, `"[withheld]"` in its place, and looked for nowhere else; `too_long`:
+ * a string over the bound of a secret (4,096 characters), the same. `absent`: nothing at the path
+ * (no such key, `null` or an empty string); nothing taken out. `not_json`: an answer that is no
+ * JSON object or array, whose body is withheld whole.
  */
-export type WithholdOutcome = "withheld" | "not_a_string" | "absent" | "not_json";
+export type WithholdOutcome = "withheld" | "not_a_string" | "too_long" | "absent" | "not_json";
 
 export interface PluginFetchInit {
   /** `GET` unless said; `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, and no other. */

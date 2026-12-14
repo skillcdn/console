@@ -1,6 +1,6 @@
 # ADR-0264: A plugin names values of an answer the console withholds and keeps nowhere
 
-- Status: Accepted
+- Status: Accepted; a string longer than a secret may be is replaced where it stood and looked for nowhere else, `too_long` among the outcomes, and `withholdAnswer` is given the bound, under [ADR-0269](0269-a-value-longer-than-a-secret-may-be-is-replaced-where-it-stood-and-looked-for-nowhere-else.md)
 - Date: 2026-12-14
 - Amends [ADR-0070](0070-a-secret-is-sealed-by-the-console-from-an-answer-and-goes-where-its-setting-says.md) and [ADR-0075](0075-a-secret-never-comes-back-to-a-plugin-and-sealing-fails-closed.md), under which what a plugin names of an answer is sealed as a secret setting, or withheld where it cannot be sealed: a value may now be named to be withheld alone, with no setting to seal it as. The contract is in [specs/plugins.md](../specs/plugins.md).
 

@@ -391,6 +391,17 @@ describe("the test context's fetch, where a request names what to withhold (ADR-
     expect(answer.headers).toEqual({ "x-i[withheld]": "[withheld] [withheld]" });
   });
 
+  it("replaces a string longer than a secret may be where it stood, and looks for it nowhere else, as the console does", async () => {
+    const over = "c".repeat(4097);
+    const ctx = createTestContext({
+      fetch: async () => answered(JSON.stringify({ blob: over, again: over }), { "x-blob": over }),
+    });
+    const answer = await ctx.fetch("https://api.example.com/apps", { withhold: ["$.blob"] });
+    expect(answer.json()).toEqual({ blob: "[withheld]", again: over });
+    expect(answer.headers).toEqual({ "x-blob": over });
+    expect(answer.withheld).toEqual({ "$.blob": "too_long" });
+  });
+
   it("refuses what the console refuses before the test's fetch is asked, and withholds a body that is no JSON whole", async () => {
     let asked = 0;
     const ctx = createTestContext({

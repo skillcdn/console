@@ -1,10 +1,11 @@
+import { MAX_PLUGIN_SECRET_LENGTH } from "@skillcdn/console/api";
 import {
   MAX_PLUGIN_OUTBOUND_BYTES,
   type PluginFetchInit,
   PluginRefusal,
 } from "@skillcdn/console/plugin";
 import { pino } from "pino";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Outbound, type OutboundAnswer, type OutboundSend, type SecretAccess } from "./outbound.js";
 
 // A plugin's outbound request with the wire answered from here (docs/specs/plugins.md, "The
@@ -605,5 +606,54 @@ describe("an answer that its marks would make longer than an answer may be (ADR-
       MAX_PLUGIN_OUTBOUND_BYTES,
     ]);
     expect(logged[1]).toMatchObject({ sealed: { botToken: "sealed" } });
+  });
+});
+
+describe("a value longer than a secret may be, named to seal or to withhold (ADR-0269)", () => {
+  it("is replaced where it stood and looked for nowhere else: none of its forms is made", async () => {
+    // Five mebibytes that every encoding spells otherwise, a string a little over the bound that
+    // the answer holds twice, and a value within the bound, looked for as before.
+    const long = "ab/+".repeat((5 * 1024 * 1024) / 4);
+    const over = "c/d+".repeat(MAX_PLUGIN_SECRET_LENGTH / 4 + 1);
+    const within = "v3r1fy/t0k3n-9";
+    const { fetch, sealed } = harness(() => ({
+      status: 200,
+      headers: { "content-type": "application/json", "x-verification": within },
+      bytes: encode(
+        JSON.stringify({
+          access_token: long,
+          blob: over,
+          again: over,
+          token: within,
+          echo: within,
+        }),
+      ),
+    }));
+    const spelled = vi.spyOn(globalThis, "encodeURIComponent");
+    try {
+      const answer = await fetch("https://api.example.test/oauth/token", {
+        method: "POST",
+        seal: { botToken: "$.access_token" },
+        withhold: ["$.blob", "$.token"],
+      });
+      expect(answer.sealed).toEqual({ botToken: "too_long" });
+      expect(answer.withheld).toEqual({ "$.blob": "too_long", "$.token": "withheld" });
+      expect(sealed).toEqual([]);
+      // What was named is gone from where it stood, the long values no further than that.
+      expect(JSON.parse(text(answer.bytes))).toEqual({
+        access_token: "[withheld]",
+        blob: "[withheld]",
+        again: over,
+        token: "[withheld]",
+        echo: "[withheld]",
+      });
+      expect(answer.headers["x-verification"]).toBe("[withheld]");
+      // The forms of the value within the bound were spelled, and of no longer one.
+      const lengths = spelled.mock.calls.map(([value]) => String(value).length);
+      expect(lengths).toContain(within.length);
+      expect(Math.max(...lengths)).toBeLessThanOrEqual(MAX_PLUGIN_SECRET_LENGTH);
+    } finally {
+      spelled.mockRestore();
+    }
   });
 });
