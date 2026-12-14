@@ -582,6 +582,13 @@
       "when": 1797218133641,
       "tag": "0082_past_sign_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797220594552,
+      "tag": "0083_sign_in_end",
+      "breakpoints": true
     }
   ]
 }

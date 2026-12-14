@@ -266,6 +266,18 @@ export function formatAgent(
             : [
                 `product: ${runner.product.name} ${runner.product.version ?? "of a version it did not say"}`,
               ]),
+          // When its product's sign-in ends, where its runner knows (ADR-0261), and by whose word.
+          ...(runner.signIn === undefined
+            ? []
+            : [
+                `sign-in: ends ${runner.signIn.endsAt} (${
+                  runner.signIn.by === "secret"
+                    ? "by the day its secret carries"
+                    : runner.signIn.by === "product"
+                      ? "as its product says"
+                      : `by ${runner.signIn.by}`
+                })`,
+              ]),
           `set to: model ${runner.settings.model ?? OWN_CHOICE}, effort ${runner.settings.effort ?? OWN_CHOICE}`,
           ...(runner.running === null
             ? []
@@ -486,6 +498,7 @@ const RUNNER_SAYS: Readonly<Record<string, string>> = {
   newer: "of a newer command",
   product: "to keep its product current",
   back: "back from a usage limit",
+  sign_in: "ahead of the end of its sign-in",
 } satisfies Readonly<Record<RunnerWake, string>>;
 
 /**

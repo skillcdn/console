@@ -1192,6 +1192,32 @@ export function claudeArguments(
  */
 const TRIED = ["2.1.321", "2.1.322", "2.1.329"] as const;
 
+/** The most of what the product prints of its sign-in that is read: an object of a few facts. */
+const MAX_SIGN_IN_LENGTH = 64 * 1024;
+
+/**
+ * When the product's sign-in ends, of what `claude auth status --json` prints (ADR-0261): two
+ * facts are read of it, whether the product is signed in and until when, and nothing where it
+ * says neither so. What else it holds, an address and an organization among it, is let go here.
+ */
+export function signInEndOf(text: string): { readonly endsAt: string } | undefined {
+  let said: unknown;
+  try {
+    said = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isObject(said) || said.loggedIn !== true || typeof said.loginExpiresAt !== "string") {
+    return undefined;
+  }
+  // A moment as the product writes one: a day with its time, and nothing a date is guessed from.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(said.loginExpiresAt)) {
+    return undefined;
+  }
+  const at = Date.parse(said.loginExpiresAt);
+  return Number.isFinite(at) ? { endsAt: new Date(at).toISOString() } : undefined;
+}
+
 export function createClaudeDriver(host: DriverHost): Driver {
   const command = host.command ?? "claude";
   const uuid = host.uuid ?? randomUUID;
@@ -1202,6 +1228,41 @@ export function createClaudeDriver(host: DriverHost): Driver {
     // conversation: it stands there whatever becomes of the turn (`holdsTaken`).
     can: { steer: true, images: true, resume: true, set: false, holdsTaken: true },
     permissions: { modes: MODES, unattended: UNATTENDED_MODE, least: LEAST_MODE },
+    signIn: {
+      variable: "CLAUDE_CODE_OAUTH_TOKEN",
+      secret: "claude.token",
+      longest:
+        "`claude setup-token` makes a token that lasts a year, approved on a page in a browser signed in to the subscription",
+      async ends(env) {
+        try {
+          const child = host.spawn(command, ["auth", "status", "--json"], { cwd: host.cwd, env });
+          child.end();
+          const read = (async (): Promise<{ text: string | undefined }> => {
+            let text = "";
+            for await (const line of child.lines) {
+              if (text.length <= MAX_SIGN_IN_LENGTH) {
+                text = text.length === 0 ? line : `${text}\n${line}`;
+              }
+            }
+            const exit = await child.exited;
+            return {
+              text:
+                exit.error === undefined && exit.code === 0 && text.length <= MAX_SIGN_IN_LENGTH
+                  ? text
+                  : undefined,
+            };
+          })().catch(() => ({ text: undefined }));
+          const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
+          if (said === "timeout") {
+            child.kill("SIGKILL");
+            return undefined;
+          }
+          return said.text === undefined ? undefined : signInEndOf(said.text);
+        } catch {
+          return undefined;
+        }
+      },
+    },
     async probe() {
       let version: string | undefined;
       try {

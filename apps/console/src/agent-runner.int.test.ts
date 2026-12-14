@@ -331,6 +331,68 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await agentOf({ cookie: alice })).runner?.sources).toBeUndefined();
   });
 
+  it("keeps when the product's sign-in ends, as the runner last said, and tells the feed once when the end is close (ADR-0261)", async () => {
+    const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    const signInEvents = async () =>
+      restEventsSchema
+        .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
+        .items.filter((event) => event.kind === "agent.sign_in_ending")
+        .map((event) => ({
+          own: event.actor !== null && event.actor.login === event.data.login,
+          handle: event.data.handle,
+          until: event.data.until,
+          detail: event.data.detail,
+        }));
+    // A runner of before says nothing of it, and the account's line holds none.
+    await heartbeat();
+    expect((await agentOf({ cookie: alice })).runner?.signIn).toBeUndefined();
+    // Ten days ahead: kept for its supervisors and itself, and nobody is told yet.
+    const far = ahead(10);
+    await heartbeat({ reason: "resumed", signIn: { endsAt: far, by: "product" } });
+    expect((await agentOf({ cookie: alice })).runner?.signIn).toEqual({
+      endsAt: far,
+      by: "product",
+    });
+    expect((await agentOf(bearer(command))).runner?.signIn).toEqual({ endsAt: far, by: "product" });
+    expect((await agentOf({ cookie: bob })).runner).toBeNull();
+    // A runner of before, which says nothing of it, changes nothing kept.
+    await heartbeat({ reason: "resumed" });
+    expect((await agentOf({ cookie: alice })).runner?.signIn).toEqual({
+      endsAt: far,
+      by: "product",
+    });
+    expect(await signInEvents()).toEqual([]);
+    // Within three days: the feed is told once, by the account, whatever its runner repeats.
+    const near = ahead(2);
+    await heartbeat({ reason: "resumed", signIn: { endsAt: near, by: "secret" } });
+    await heartbeat({ reason: "resumed", signIn: { endsAt: near, by: "secret" } });
+    const told = [{ own: true, handle: "mira", until: near, detail: "secret" }];
+    expect(await signInEvents()).toEqual(told);
+    expect((await agentOf({ cookie: alice })).runner?.signIn).toEqual({
+      endsAt: near,
+      by: "secret",
+    });
+    // An end that moved is not told within the day: a runner that changes its word is bounded.
+    await heartbeat({ reason: "resumed", signIn: { endsAt: ahead(0.5), by: "secret" } });
+    expect(await signInEvents()).toEqual(told);
+    // An end that passed tells nobody, and none leaves none standing.
+    await heartbeat({ reason: "resumed", signIn: { endsAt: ahead(-1), by: "product" } });
+    await heartbeat({ reason: "resumed", signIn: null });
+    expect((await agentOf({ cookie: alice })).runner?.signIn).toBeUndefined();
+    expect(await signInEvents()).toEqual(told);
+    // What it says is data: a moment, and whose word it is of the two.
+    for (const signIn of [
+      { endsAt: "soon", by: "product" },
+      { endsAt: near, by: "keychain" },
+      { endsAt: near },
+      { by: "product" },
+      "2026-12-27T09:28:00.000Z",
+    ]) {
+      const refused = await send(bearer(command), "PUT", RUNNER, beat({ signIn }));
+      expect(refused.status, JSON.stringify(signIn)).toBe(400);
+    }
+  });
+
   it("keeps what the product said of its allowance, a window at a time, for whoever sees the account (ADR-0156)", async () => {
     const said = new Date().toISOString();
     const soon = new Date(Date.now() + 3_600_000).toISOString();

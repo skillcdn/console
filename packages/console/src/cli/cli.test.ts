@@ -7220,6 +7220,7 @@ describe("configuring, as the person", () => {
               offers: { models: [], efforts: [], steer: true, images: true, resume: true },
               running: { model: "opus", effort: null },
               settings: { model: "sonnet", effort: "high" },
+              signIn: { endsAt: "2026-12-27T09:28:00.000Z", by: "product" },
             },
             // What its product last said of its allowance (ADR-0156): a share, a window the
             // product only calls near its limit, and one whose reset has passed.
@@ -7249,6 +7250,8 @@ describe("configuring, as the person", () => {
         // A version the driver was not tried with stands as any other: said where something
         // went wrong, on the session's record, and never as a standing label (ADR-0182).
         "product: Claude Code 2.1.0",
+        // When its product's sign-in ends, where its runner knows, and by whose word (ADR-0261).
+        "sign-in: ends 2026-12-27T09:28:00.000Z (as its product says)",
         "set to: model sonnet, effort high",
         "runs with: model opus, effort the product's own",
         "signals: 8 of 10 delivered",

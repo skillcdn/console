@@ -3,6 +3,7 @@ import {
   type AgentStateReason,
   MAX_RUNNER_USAGE_WINDOWS,
   type RestRunnerHeartbeatInput,
+  SIGN_IN_TOLD_DAYS,
   type SignalKind,
   type SignalSource,
   usageLimitWindow,
@@ -104,6 +105,8 @@ export interface RunnerRecord {
     | undefined;
   /** What its product last said of what its subscription allows, a window each (ADR-0156); none where no runner has said any. */
   readonly usage: readonly UsageKept[] | undefined;
+  /** When its product's sign-in ends, as its runner last said, and by whose word (ADR-0261); none where the runner knows none. */
+  readonly signIn: { readonly endsAt: string; readonly by: string } | undefined;
   /** How many times the account said anew where it listens (ADR-0190). */
   readonly listens: number;
   /** What was chosen for it to run with; none each for the product's own. */
@@ -180,6 +183,7 @@ const toRunner = (row: RunnerRow): RunnerRecord => ({
   running: row.running ?? undefined,
   sources: row.sources ?? undefined,
   usage: row.usage ?? undefined,
+  signIn: row.signIn ?? undefined,
   listens: row.listens,
   model: row.model ?? undefined,
   effort: row.effort ?? undefined,
@@ -383,6 +387,31 @@ async function toldOf(
  * (`reasonAt`), never before the state began nor after now; a runner of before says none, and
  * its reason is dated when it is first another than the one kept.
  */
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether whom an agent account reports to is told now that its product's sign-in ends
+ * (ADR-0261): the end is ahead and within the days the package names, they were not told of
+ * this end, one less than a day from it being the same, and were told of none within a day,
+ * which bounds a runner that changes its word.
+ */
+export function signInToTell(
+  endsAt: string,
+  told: { readonly end: string; readonly at: string } | null,
+  now: Date,
+): boolean {
+  const end = Date.parse(endsAt);
+  const left = end - now.getTime();
+  if (!(left > 0 && left <= SIGN_IN_TOLD_DAYS * DAY_MS)) {
+    return false;
+  }
+  return (
+    told === null ||
+    (Math.abs(end - Date.parse(told.end)) >= DAY_MS &&
+      now.getTime() - Date.parse(told.at) >= DAY_MS)
+  );
+}
+
 export async function recordHeartbeat(
   database: Database,
   input: {
@@ -438,6 +467,13 @@ export async function recordHeartbeat(
     // a runner that offers nothing to choose from takes nothing away.
     const gone = (chosen: string | null, offered: readonly string[]): boolean =>
       chosen !== null && offered.length > 0 && !offered.includes(chosen);
+    // The product's sign-in (ADR-0261): what the runner says now, and what stood where a runner
+    // of before says nothing of it. Whom the account reports to is told once its end is close.
+    const signIn = heartbeat.signIn === undefined ? before.signIn : heartbeat.signIn;
+    const ending =
+      heartbeat.signIn !== undefined &&
+      heartbeat.signIn !== null &&
+      signInToTell(heartbeat.signIn.endsAt, before.signInTold, now);
     const [row] = await tx
       .update(agentRunners)
       .set({
@@ -471,12 +507,32 @@ export async function recordHeartbeat(
           ? { state, reason, stateAt: now, reasonAt: now }
           : { reason, ...(reasonAt === undefined ? {} : { reasonAt }) }),
         stateUntil: until ?? null,
+        signIn,
+        ...(ending && signIn !== null
+          ? { signInTold: { end: signIn.endsAt, at: now.toISOString() } }
+          : {}),
         updatedAt: now,
       })
       .where(eq(agentRunners.personId, account.id))
       .returning();
     if (row === undefined) {
       throw new Error("agent runner update returned no row");
+    }
+    if (ending && signIn !== null) {
+      // Told apart from how the account stands, and not within the hour's bound of that: once
+      // for an end, and once a day at the most.
+      await recordEvent(tx, {
+        workspaceId: account.workspaceId,
+        kind: "agent.sign_in_ending",
+        actor: { id: account.id },
+        data: {
+          login: account.login,
+          ...(account.handle === undefined ? {} : { handle: account.handle }),
+          until: signIn.endsAt,
+          detail: signIn.by,
+        },
+        now,
+      });
     }
     // Which window a usage limit stands in, from what the product said of its windows with this
     // heartbeat or before it (ADR-0232): whoever is told reads a few hours apart from the week.

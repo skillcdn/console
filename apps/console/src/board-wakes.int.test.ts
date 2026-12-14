@@ -1032,6 +1032,42 @@ describe("the board's wakes (ADR-0085)", () => {
         true,
       ],
     ]);
+
+    // The end of its sign-in to its product is close (ADR-0261): its manager is told by whose
+    // word, and is asked to look, since a step of the renewal may be a person's.
+    const ending = async (detail: string) => {
+      const before = (await signalsOf("otis"))[0]?.number ?? 0;
+      await drizzleOf(testDatabase.database).transaction((tx) =>
+        recordEvent(tx, {
+          workspaceId: account?.workspaceId ?? "",
+          kind: "agent.sign_in_ending",
+          actor: undefined,
+          data: {
+            login: account?.login ?? "",
+            handle: "mira",
+            until: "2026-11-26T06:00:00.000Z",
+            detail,
+          },
+          now,
+        }),
+      );
+      await wakes.sweep();
+      return (await signalsOf("otis"))
+        .filter((signal) => signal.number > before)
+        .map((signal) => [signal.text, signal.waits === true]);
+    };
+    expect(await ending("product")).toEqual([
+      [
+        "The agent account @mira, which reports to you, is signed in to its product until 2026-11-26T06:00:00.000Z (as its product says). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent mira",
+        false,
+      ],
+    ]);
+    expect(await ending("secret")).toEqual([
+      [
+        "The agent account @mira, which reports to you, is signed in to its product until 2026-11-26T06:00:00.000Z (by the day its secret carries). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent mira",
+        false,
+      ],
+    ]);
   });
 
   it("wakes an account that follows a task on purpose when the work on it ends, with what it ended with (ADR-0234)", async () => {

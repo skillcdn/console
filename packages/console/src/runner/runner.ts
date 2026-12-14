@@ -45,6 +45,17 @@ import {
   wakeTextOf,
 } from "./message.js";
 import { cutShown, cutShownEnd, type Redactor, redactorOf } from "./redact.js";
+import {
+  endOfDay,
+  noDayWords,
+  periodOf,
+  SIGN_IN_LOOK_MS,
+  type SignInEnd,
+  type SignInKept,
+  sameEnd,
+  signInWords,
+  wordOwed,
+} from "./sign-in.js";
 import type {
   AgentStatus,
   Driver,
@@ -306,6 +317,12 @@ export interface RunnerState {
         readonly reported?: string | undefined;
       }
     | undefined;
+  /**
+   * The product's sign-in (ADR-0261): the end the leads are counted for, the smallest lead the
+   * agent was told at for it, and when the secret was set of which it was told that it carries
+   * no day.
+   */
+  readonly signIn?: SignInKept | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -457,6 +474,7 @@ export interface RunnerOptions {
     productEveryMs: number;
     installAgainMs: number;
     pictureMs: number;
+    signInLookMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number }>;
@@ -579,6 +597,10 @@ interface OpenSession {
     readonly newer?: string;
     /** Whether it carried word that a usage limit stopped the agent (ADR-0150): the turn after the product took it is the try's own. */
     readonly returns?: boolean;
+    /** The lead it told the agent of its sign-in's end at, and the end (ADR-0261): kept once the product took it. */
+    readonly signs?: { readonly lead: number; readonly end: string };
+    /** When the secret was set of which it said that it carries no day (ADR-0261): kept once the product took it. */
+    readonly noDay?: string;
   }[];
   /**
    * Whether the product took a message of this session, or completed a turn of it. One that
@@ -642,6 +664,10 @@ interface OpenSession {
   changeSaid: boolean;
   /** Whether the agent was told in it to keep its product current, and the turn that carried the word is not over. */
   keeps: boolean;
+  /** Whether the agent was told in it that its sign-in ends (ADR-0261), and the turn that carried the word is not over. */
+  signs: boolean;
+  /** When the secret the product signs in with was set, as the session began with it (ADR-0261). */
+  readonly signedWith: string | undefined;
   /** The files written for it, to remove at its end. */
   readonly written: string[];
   /** Resolves when the product's output has been read to its end. */
@@ -776,6 +802,7 @@ export function createRunner(options: RunnerOptions): Runner {
     productEveryMs: PRODUCT_EVERY_MS,
     installAgainMs: INSTALL_AGAIN_MS,
     pictureMs: PICTURE_MS,
+    signInLookMs: SIGN_IN_LOOK_MS,
     ...options.timing,
   };
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
@@ -966,6 +993,8 @@ export function createRunner(options: RunnerOptions): Runner {
   /** The values of the account's store, by what the store said of them last. */
   let secretsStamp: string | undefined;
   let secretValues = new Map<string, string>();
+  /** When each secret of the store was set, and the day it carries, by its name. */
+  let secretDays = new Map<string, { readonly setAt: string; readonly expiresOn: string | null }>();
   let redact: Redactor = redactorOf([]);
   let tooOldSaid = false;
   /** The console refuses this runner as too old, as its last answer to a heartbeat said, and in what words. */
@@ -995,6 +1024,13 @@ export function createRunner(options: RunnerOptions): Runner {
    * cannot update it: asked once a version, since its supervisors hear it once (ADR-0206).
    */
   let productReported: string | undefined;
+  /**
+   * The product's sign-in (ADR-0261): its end as the runner last read it, what is kept of it
+   * between the runner's restarts, and when it was last looked at.
+   */
+  let signIn: SignInEnd | undefined;
+  let signInKept: SignInKept = {};
+  let signInLooked: number | undefined;
   /** The version the state is kept as (ADR-0187): up to it the agent was told what an update asks of an account. */
   let ranAs: string | undefined;
   /**
@@ -1123,6 +1159,9 @@ export function createRunner(options: RunnerOptions): Runner {
                 ...(productReported === undefined ? {} : { reported: productReported }),
               },
             }),
+        ...(signInKept.end === undefined && signInKept.day === undefined
+          ? {}
+          : { signIn: signInKept }),
       });
     } catch {
       log("the runner's state could not be written; it goes on from the console's record");
@@ -1339,27 +1378,129 @@ export function createRunner(options: RunnerOptions): Runner {
     );
   };
 
-  /** Reads the values of the account's store where the store changed, for what a session is handed and for what is taken out of events. */
-  const readSecrets = async (): Promise<void> => {
+  /**
+   * Reads the values of the account's store where the store changed, for what a session is
+   * handed and for what is taken out of events, and the day each secret carries, for the
+   * product's sign-in (ADR-0261). Answers whether the store changed.
+   */
+  const readSecrets = async (): Promise<boolean> => {
     try {
       const listed = await client.secrets(abort.signal);
-      const stamp = JSON.stringify(listed.items.map((item) => [item.name, item.setAt]));
+      const stamp = JSON.stringify(
+        listed.items.map((item) => [item.name, item.setAt, item.expiresOn ?? null]),
+      );
       if (stamp === secretsStamp) {
-        return;
+        return false;
       }
       const values = new Map<string, string>();
       for (const item of listed.items) {
         values.set(item.name, (await client.secret(item.name, abort.signal)).value);
       }
       secretValues = values;
+      secretDays = new Map(
+        listed.items.map((item) => [
+          item.name,
+          { setAt: item.setAt, expiresOn: item.expiresOn ?? null },
+        ]),
+      );
       secretsStamp = stamp;
       redact = redactorOf(values.values());
+      return true;
     } catch (error) {
       if (!stopped) {
         log(`the account's secrets could not be read (${codeOf(error)})`);
       }
+      return false;
     }
   };
+
+  /** The secret the product is handed as its sign-in, where runner.json maps the product's variable to one. */
+  const signInSecret = (): string | undefined => {
+    const variable = driver.signIn?.variable;
+    return variable !== undefined && Object.hasOwn(config.secrets.env, variable)
+      ? config.secrets.env[variable]
+      : undefined;
+  };
+
+  /** When the secret the product signs in with was set, as the store says now. */
+  const signedNow = (): string | undefined => {
+    const name = signInSecret();
+    return name === undefined ? undefined : secretDays.get(name)?.setAt;
+  };
+
+  /**
+   * Looks at the product's sign-in (ADR-0261): the day of the secret the product is handed as
+   * its sign-in, where runner.json maps one, and else what the product says of itself, asked
+   * with what a session is handed of the store. A product that renews its sign-in by itself is
+   * not asked, and an end that does not read is not known: nothing is said of it.
+   */
+  const lookAtSignIn = async (): Promise<void> => {
+    signInLooked = options.now();
+    const watched = driver.signIn;
+    if (watched === undefined || watched.renews === true) {
+      signIn = undefined;
+      return;
+    }
+    const name = signInSecret();
+    let read: SignInEnd | undefined;
+    if (name !== undefined) {
+      const day = secretDays.get(name)?.expiresOn ?? null;
+      const endsAt = day === null ? undefined : endOfDay(day);
+      read = endsAt === undefined ? undefined : { endsAt, by: "secret", secret: name };
+    } else if (watched.ends !== undefined) {
+      const env: Record<string, string> = {};
+      for (const [variable, secret] of Object.entries(config.secrets.env)) {
+        const value = secretValues.get(secret);
+        if (value !== undefined) {
+          env[variable] = value;
+        }
+      }
+      const said = await watched.ends(env).catch(() => undefined);
+      read =
+        said === undefined || !Number.isFinite(Date.parse(said.endsAt))
+          ? undefined
+          : { endsAt: new Date(Date.parse(said.endsAt)).toISOString(), by: "product" };
+    }
+    signIn = read;
+    if (read === undefined) {
+      return;
+    }
+    const before = signInKept.end;
+    const period = periodOf(signInKept, read, options.now());
+    if (before === undefined || !sameEnd(before, period.end)) {
+      log(
+        `the product's sign-in ends ${read.endsAt}, ${name === undefined ? "as the product says" : `by the day the secret ${name} carries`}`,
+      );
+    }
+    if (period.end !== signInKept.end || period.said !== signInKept.said) {
+      signInKept = { ...signInKept, end: period.end, said: period.said };
+      await persist();
+    }
+  };
+
+  /** The lead a word of the sign-in's end is owed for (ADR-0261), where one is. */
+  const signInOwed = (): number | undefined =>
+    signIn === undefined ? undefined : wordOwed(signInKept, signIn, options.now());
+
+  /**
+   * The secret the product signs in with, where it carries no day and the agent was not told so
+   * of this value (ADR-0261): said with a message, once, and nobody is woken for it.
+   */
+  const noDayOwed = (): { readonly name: string; readonly setAt: string } | undefined => {
+    const watched = driver.signIn;
+    const name = watched === undefined || watched.renews === true ? undefined : signInSecret();
+    const kept = name === undefined ? undefined : secretDays.get(name);
+    return name === undefined ||
+      kept === undefined ||
+      kept.expiresOn !== null ||
+      kept.setAt === signInKept.day
+      ? undefined
+      : { name, setAt: kept.setAt };
+  };
+
+  /** The sign-in's end as the console is told it (ADR-0261): nothing where none is known. */
+  const signInSaid = (): { endsAt: string; by: SignInEnd["by"] } | null =>
+    signIn === undefined ? null : { endsAt: signIn.endsAt, by: signIn.by };
 
   const codeOf = (error: unknown): string =>
     error instanceof ApiError ? error.code : error instanceof Error ? error.name : "error";
@@ -1787,7 +1928,9 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /** Begins a session: the product started, and the console told. Nothing where either could not be. */
   const begin = async (): Promise<OpenSession | undefined> => {
-    await readSecrets();
+    if (await readSecrets()) {
+      await lookAtSignIn();
+    }
     // What the product's own check of an action is told is the account's, as it stands now
     // (ADR-0188): a read that failed says nothing, and the session begins without it.
     const own = options.own === undefined ? undefined : await options.own().catch(() => undefined);
@@ -1862,6 +2005,8 @@ export function createRunner(options: RunnerOptions): Runner {
       ran: false,
       changeSaid: false,
       keeps: false,
+      signs: false,
+      signedWith: signedNow(),
       written: handed.written,
       pumped: Promise.resolve(),
     };
@@ -2068,8 +2213,9 @@ export function createRunner(options: RunnerOptions): Runner {
     };
   };
 
-  /** Whether the runner has a word of its own that an agent at rest is woken for (ADR-0204, ADR-0206). */
-  const wakes = (): boolean => newerCommand() !== undefined || productDue();
+  /** Whether the runner has a word of its own that an agent at rest is woken for (ADR-0204, ADR-0206, ADR-0261). */
+  const wakes = (): boolean =>
+    newerCommand() !== undefined || productDue() || signInOwed() !== undefined;
 
   /**
    * Hands the product what is pending, as one message; begins a session where none is open.
@@ -2268,13 +2414,19 @@ export function createRunner(options: RunnerOptions): Runner {
     // not taken yet.
     const keeps = productDue() && !target.handed.some((message) => message.keeps === true);
     const newerHanded = target.handed.some((message) => message.newer !== undefined);
-    if (unsent && !keeps && (newerHanded || newerCommand() === undefined)) {
+    // Of the end of its sign-in (ADR-0261) by the same rule, at the lead that is owed.
+    const signs = target.handed.some((message) => message.signs !== undefined)
+      ? undefined
+      : signInOwed();
+    if (unsent && !keeps && signs === undefined && (newerHanded || newerCommand() === undefined)) {
       // What the agent was to be woken for holds no more: nothing is left to say, and what
       // waited is held on.
       pending = [...batch, ...pending].sort((one, other) => one.number - other.number);
       return;
     }
-    const newer = newerHanded ? undefined : newerCommand(unsent && asks === undefined && !keeps);
+    const newer = newerHanded
+      ? undefined
+      : newerCommand(unsent && asks === undefined && !keeps && signs === undefined);
     // How the account writes at a team's chat (ADR-0248), ahead of the first wake from a
     // messenger in a conversation of the agent's: where it is about to write there, and once,
     // until its conversation holds the word no more.
@@ -2282,8 +2434,27 @@ export function createRunner(options: RunnerOptions): Runner {
       batch.some((signal) => signal.source === "messenger" && !above.has(signal.number)) &&
       !(chatSaid !== undefined && chatSaid >= began);
     const product = keeps
-      ? productWords(unsent && asks === undefined && newer === undefined)
+      ? productWords(unsent && asks === undefined && newer === undefined && signs === undefined)
       : undefined;
+    const ending = signs === undefined ? undefined : signIn;
+    const signed =
+      ending === undefined
+        ? undefined
+        : signInWords({
+            product: lineOf(driver.product.name) ?? "your product",
+            end: ending,
+            now: options.now(),
+            moment,
+            alone: unsent && asks === undefined && newer === undefined && product === undefined,
+            longest: driver.signIn?.longest,
+            variable: driver.signIn?.variable,
+            name: driver.signIn?.secret,
+          });
+    // A sign-in secret that carries no day is said with a message, once for a value, and
+    // nobody is woken for it (ADR-0261).
+    const noDay = target.handed.some((message) => message.noDay !== undefined)
+      ? undefined
+      : noDayOwed();
     const text = [
       intro,
       returned === undefined
@@ -2302,6 +2473,8 @@ export function createRunner(options: RunnerOptions): Runner {
       asks === undefined ? undefined : runnerSays(target.mark, asks.words),
       newer === undefined ? undefined : runnerSays(target.mark, newer.words),
       product === undefined ? undefined : runnerSays(target.mark, product.text),
+      signed === undefined ? undefined : runnerSays(target.mark, signed),
+      noDay === undefined ? undefined : runnerSays(target.mark, noDayWords(noDay.name)),
       chats ? runnerSays(target.mark, AT_A_CHAT) : undefined,
       composed.text,
     ]
@@ -2353,6 +2526,24 @@ export function createRunner(options: RunnerOptions): Runner {
           { woken: "product", started },
         );
       }
+    }
+    if (signed !== undefined && ending !== undefined) {
+      // The sign-in is looked at once the turn that carries the word is over.
+      target.signs = true;
+      log(
+        `the agent was ${unsent ? "woken" : "told"} that its product's sign-in ends ${ending.endsAt}`,
+      );
+      if (unsent) {
+        record(
+          target,
+          "status",
+          `The runner woke the agent to renew its product's sign-in, which ends ${moment(ending.endsAt)}.`,
+          { woken: "sign_in", until: ending.endsAt },
+        );
+      }
+    }
+    if (noDay !== undefined) {
+      log(`the agent was told that its secret ${noDay.name} carries no day`);
     }
     if (returned !== undefined) {
       // Handed over, and not yet read: the agent stands as stopped until it answers.
@@ -2420,6 +2611,10 @@ export function createRunner(options: RunnerOptions): Runner {
           }),
       ...(newer === undefined ? {} : { newer: newer.version }),
       ...(returned === undefined ? {} : { returns: true }),
+      ...(ending === undefined || signs === undefined
+        ? {}
+        : { signs: { lead: signs, end: ending.endsAt } }),
+      ...(noDay === undefined ? {} : { noDay: noDay.setAt }),
     });
     target.turn = true;
     // Everything handed over since the agent was last done: what a product that took nothing is sent again.
@@ -2482,8 +2677,28 @@ export function createRunner(options: RunnerOptions): Runner {
    * the next message carries it.
    */
   const wordsTold = async (message: OpenSession["handed"][number]): Promise<void> => {
-    if (message.newer === undefined && message.keeps !== true) {
+    if (
+      message.newer === undefined &&
+      message.keeps !== true &&
+      message.signs === undefined &&
+      message.noDay === undefined
+    ) {
       return;
+    }
+    if (
+      message.signs !== undefined &&
+      signInKept.end !== undefined &&
+      sameEnd(signInKept.end, message.signs.end)
+    ) {
+      // Once a lead for an end (ADR-0261): the leads after it are said as they come. Not kept
+      // where the end moved on since, which is a period of its own.
+      signInKept = {
+        ...signInKept,
+        said: Math.min(message.signs.lead, signInKept.said ?? Number.POSITIVE_INFINITY),
+      };
+    }
+    if (message.noDay !== undefined) {
+      signInKept = { ...signInKept, day: message.noDay };
     }
     if (message.newer !== undefined) {
       toldNewer = message.newer;
@@ -3196,6 +3411,27 @@ export function createRunner(options: RunnerOptions): Runner {
     );
   };
 
+  /**
+   * The secret the product signs in with was set again while a session is open (ADR-0261): the
+   * session holds the value it began with, so it ends once nothing goes on in it, and the next
+   * one starts with the new one, in the same conversation.
+   */
+  const signedAnew = (target: OpenSession): void => {
+    const now = signedNow();
+    if (renew || now === undefined || now === target.signedWith) {
+      return;
+    }
+    renew = true;
+    record(
+      target,
+      "status",
+      "The secret the product signs in with was set again: this session ends once nothing goes on in it, and the next one starts with the new sign-in, in the same conversation.",
+    );
+    log(
+      "the secret the product signs in with was set again: the session ends once nothing goes on in it, and the next one starts with it",
+    );
+  };
+
   const onDriver = async (target: OpenSession, event: DriverEvent, unread = 0): Promise<void> => {
     if (target !== session) {
       return;
@@ -3264,6 +3500,14 @@ export function createRunner(options: RunnerOptions): Runner {
         if (target.keeps) {
           target.keeps = false;
           await seeProduct(target);
+        }
+        if (target.signs) {
+          // What the agent did of its sign-in is seen now (ADR-0261): in its store, and by
+          // the product's own word.
+          target.signs = false;
+          await readSecrets();
+          await lookAtSignIn();
+          signedAnew(target);
         }
         if (renew && !busy(target, FOR_CHOICE)) {
           await end("restarted");
@@ -3858,6 +4102,7 @@ export function createRunner(options: RunnerOptions): Runner {
         },
         sources: sourcesOf(),
         usage: usageSaid(usageSeen, options.now()),
+        signIn: signInSaid(),
       });
       settings = answer.settings;
       listensCounted(answer.listens);
@@ -4330,6 +4575,9 @@ export function createRunner(options: RunnerOptions): Runner {
       productSaid = toldAt === undefined ? undefined : Math.min(toldAt, options.now());
       productUnder = kept === undefined ? options.version : kept.product?.under;
       productReported = kept?.product?.reported;
+      // The product's sign-in (ADR-0261): the end a runner before this one counted the leads
+      // for, and what it said.
+      signInKept = kept?.signIn ?? {};
       // What the update asks of the account (ADR-0187): a runner started from a state another
       // version wrote, an older one or one of before that kept none, reads the package's
       // changelog once for the versions between. A fresh account was set up with this
@@ -4440,6 +4688,7 @@ export function createRunner(options: RunnerOptions): Runner {
         );
       }
       await readSecrets();
+      await lookAtSignIn();
       // The first heartbeat says the runner is there, and learns where the console's record stands.
       for (;;) {
         try {
@@ -4453,6 +4702,7 @@ export function createRunner(options: RunnerOptions): Runner {
             product: productOf(),
             offers: offersOf(),
             running: { model: null, effort: null },
+            signIn: signInSaid(),
           });
           settings = first.settings;
           // Where the account listens is read before a source listens (ADR-0190).
@@ -4576,7 +4826,14 @@ export function createRunner(options: RunnerOptions): Runner {
               // console (ADR-0204), and to keep its product current, after an update of the
               // command and once a week (ADR-0206): looked at here, after the package on the
               // machine was, so that nothing is said of a version the runner is about to end
-              // for.
+              // for. And ahead of the end of its product's sign-in (ADR-0261), which is looked
+              // at here every few hours.
+              if (
+                signInLooked === undefined ||
+                options.now() - signInLooked >= timing.signInLookMs
+              ) {
+                await lookAtSignIn();
+              }
               if (rests() && wakes()) {
                 await deliver("next", true);
               }
@@ -4584,7 +4841,13 @@ export function createRunner(options: RunnerOptions): Runner {
               const changed = said !== `${stands.state} ${stands.reason} ${session?.id ?? ""}`;
               if (changed || !queue.some((queued) => queued.t === "heartbeat")) {
                 await beat();
-                await readSecrets();
+                if (await readSecrets()) {
+                  // The store changed, the secret the product signs in with perhaps (ADR-0261).
+                  await lookAtSignIn();
+                  if (session !== undefined) {
+                    signedAnew(session);
+                  }
+                }
               }
             }
             // The account's own reset is taken between two turns, where the agent can go on:

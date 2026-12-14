@@ -22,6 +22,10 @@ const productLineOf = (value: unknown): string | undefined =>
     ? value
     : undefined;
 
+/** How long a moment the state holds may be, and the longest lead a runner says a sign-in's end at, in days. */
+const MAX_INSTANT_LENGTH = 40;
+const MAX_SIGN_IN_LEAD = 366;
+
 /** What the runner keeps between its own restarts, as its file says it; nothing for a file that does not read. */
 export function runnerStateOf(text: string | undefined): RunnerState | undefined {
   if (text === undefined) {
@@ -46,6 +50,15 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const newer: unknown = "newer" in json ? json.newer : undefined;
   const version: unknown = "version" in json ? json.version : undefined;
   const product: unknown = "product" in json ? json.product : undefined;
+  const signIn: unknown = "signIn" in json ? json.signIn : undefined;
+  /** A moment as the runner or the console writes one, kept as it is written. */
+  const instantOf = (value: unknown): string | undefined =>
+    typeof value === "string" &&
+    value.length <= MAX_INSTANT_LENGTH &&
+    !hasForbiddenCodePoint(value) &&
+    Number.isFinite(Date.parse(value))
+      ? value
+      : undefined;
   if (typeof delivered !== "number" || !Number.isSafeInteger(delivered) || delivered < 0) {
     return undefined;
   }
@@ -126,6 +139,28 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
               : {}),
             ...("reported" in product && productLineOf(product.reported) !== undefined
               ? { reported: productLineOf(product.reported) }
+              : {}),
+          },
+        }
+      : {}),
+    // The product's sign-in (ADR-0261): the end the leads are counted for, the smallest lead
+    // said for it, a whole number of days, and when the secret was set that was said to carry
+    // no day, each left out where it reads as none.
+    ...(typeof signIn === "object" && signIn !== null && !Array.isArray(signIn)
+      ? {
+          signIn: {
+            ...("end" in signIn && instantOf(signIn.end) !== undefined
+              ? { end: instantOf(signIn.end) }
+              : {}),
+            ...("said" in signIn &&
+            typeof signIn.said === "number" &&
+            Number.isInteger(signIn.said) &&
+            signIn.said > 0 &&
+            signIn.said <= MAX_SIGN_IN_LEAD
+              ? { said: signIn.said }
+              : {}),
+            ...("day" in signIn && instantOf(signIn.day) !== undefined
+              ? { day: instantOf(signIn.day) }
               : {}),
           },
         }

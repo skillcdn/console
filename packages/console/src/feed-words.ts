@@ -121,6 +121,13 @@ function sentenceOf(event: RestEvent, words: Messages): string {
             : data.detail;
       return `${said}: ${why}`;
     }
+    case "agent.sign_in_ending": {
+      // The account says it itself, through its runner (ADR-0261); the day is the end's, as the
+      // moment is written.
+      const own = event.actor !== null && event.actor.login === data.login;
+      const agent = own ? undefined : data.handle === undefined ? login : `@${data.handle}`;
+      return feed.event.agentSignInEnding(agent, data.until?.slice(0, 10));
+    }
     case "team.created":
       return feed.event.teamCreated(data.team ?? feed.aTeam);
     case "team.renamed":

@@ -1,6 +1,6 @@
 import process from "node:process";
 import { describe, expect, it } from "vitest";
-import { claudeArguments, createClaudeDriver } from "./claude.js";
+import { claudeArguments, createClaudeDriver, signInEndOf } from "./claude.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
 import { createSpawn } from "./process.js";
 import { cutShown, cutShownEnd, redactorOf, WITHHELD } from "./redact.js";
@@ -2194,6 +2194,95 @@ describe("the claude driver", () => {
     });
     expect((await driver.probe()).version).toBeUndefined();
     expect(fake.killed).toEqual(["SIGKILL"]);
+  });
+
+  it("reads when its sign-in ends from what the product says of it, with what it was handed, and the moment alone (ADR-0261)", async () => {
+    const fake = fakeChild();
+    const calls: { args: readonly string[]; env: unknown }[] = [];
+    const driver = createClaudeDriver({
+      spawn: (_command, args, options) => {
+        calls.push({ args, env: options.env });
+        return fake.child;
+      },
+      cwd: "/home/mira/desk",
+    });
+    // Over several lines, as a program prints an object for a person to read.
+    fake.says("{");
+    fake.says('  "loggedIn": true,');
+    fake.says('  "loginExpiresAt": "2026-12-27T18:28:00.000+09:00",');
+    fake.says('  "more": "left where it is"');
+    fake.says("}");
+    fake.exits(0);
+    expect(await driver.signIn?.ends?.({ PRODUCT_HOME: "/home/mira/.product" })).toEqual({
+      endsAt: "2026-12-27T09:28:00.000Z",
+    });
+    expect(calls).toEqual([
+      { args: ["auth", "status", "--json"], env: { PRODUCT_HOME: "/home/mira/.product" } },
+    ]);
+    // The variable the product reads a token from, and the name the command keeps one under.
+    expect(driver.signIn?.variable).toBe("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(driver.signIn?.secret).toBe("claude.token");
+    expect(driver.signIn?.renews).toBeUndefined();
+  });
+
+  it("reads no end where the product says none, is not signed in, fails, is not there, or does not answer in time", async () => {
+    const answers: (readonly [readonly string[], number])[] = [
+      [['{"loggedIn":true}'], 0],
+      [['{"loggedIn":false,"loginExpiresAt":"2026-12-27T09:28:00.000Z"}'], 0],
+      [['{"loggedIn":true,"loginExpiresAt":"2026-12-27T09:28:00.000Z"}'], 1],
+      [["Not signed in."], 0],
+      [[], 0],
+    ];
+    for (const [lines, code] of answers) {
+      const fake = fakeChild();
+      const driver = createClaudeDriver({ spawn: () => fake.child, cwd: "/d" });
+      for (const line of lines) {
+        fake.says(line);
+      }
+      fake.exits(code);
+      expect(await driver.signIn?.ends?.({}), `${lines.join("")} ${code}`).toBeUndefined();
+    }
+    const gone = createClaudeDriver({
+      spawn: () => {
+        throw new Error("spawn claude ENOENT");
+      },
+      cwd: "/d",
+    });
+    expect(await gone.signIn?.ends?.({})).toBeUndefined();
+    const fake = fakeChild();
+    const slow = createClaudeDriver({
+      spawn: () => fake.child,
+      cwd: "/d",
+      timing: { probeMs: 50 },
+    });
+    expect(await slow.signIn?.ends?.({})).toBeUndefined();
+    expect(fake.killed).toEqual(["SIGKILL"]);
+  });
+
+  it("takes what the product says of its sign-in as data: a moment written as one, and nothing for anything else", () => {
+    for (const text of [
+      "",
+      "null",
+      "[]",
+      "{",
+      '"2026-12-27T09:28:00.000Z"',
+      '{"loggedIn":"true","loginExpiresAt":"2026-12-27T09:28:00.000Z"}',
+      '{"loggedIn":true,"loginExpiresAt":1798363680000}',
+      '{"loggedIn":true,"loginExpiresAt":"tomorrow"}',
+      '{"loggedIn":true,"loginExpiresAt":"2026-12-27"}',
+      '{"loggedIn":true,"loginExpiresAt":"2026-13-45T99:99:00Z"}',
+      '{"loggedIn":true,"loginExpiresAt":{"at":"2026-12-27T09:28:00.000Z"}}',
+      `{"loggedIn":true,"loginExpiresAt":"2026-12-27T09:28:00.000Z${"9".repeat(100_000)}"}`,
+      "[".repeat(50_000),
+      `{"loggedIn":true,"loginExpiresAt":${'{"a":'.repeat(20_000)}1${"}".repeat(20_000)}}`,
+    ]) {
+      expect(signInEndOf(text), text.slice(0, 60)).toBeUndefined();
+    }
+    expect(
+      signInEndOf(
+        '{"loggedIn":true,"loginExpiresAt":"2026-12-27T09:28:00Z","__proto__":{"loggedIn":false}}',
+      ),
+    ).toEqual({ endsAt: "2026-12-27T09:28:00.000Z" });
   });
 });
 

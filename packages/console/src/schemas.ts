@@ -1000,6 +1000,12 @@ export const restRunnerHeartbeatInputSchema = z.object({
    * did an hour ago. Left out by a runner of before.
    */
   reasonAt: z.optional(instant),
+  /**
+   * When the product's sign-in ends, where the runner knows, and by whose word (ADR-0261): the
+   * product's own, or the day of the secret the product is handed as its sign-in. `null` where
+   * the runner knows none; left out by a runner of before, which changes nothing kept.
+   */
+  signIn: z.optional(z.nullable(z.object({ endsAt: instant, by: z.enum(["product", "secret"]) }))),
 });
 export type RestRunnerHeartbeatInput = z.infer<typeof restRunnerHeartbeatInputSchema>;
 
@@ -1221,6 +1227,12 @@ export const restAgentRunnerSchema = z.object({
   ),
   running: z.nullable(restAgentChoiceSchema),
   settings: restAgentChoiceSchema,
+  /**
+   * When its product's sign-in ends, as its runner last said, and by whose word (ADR-0261);
+   * left out where the runner knows none. `by` is read as a word, so that one a newer runner
+   * says is shown as it came.
+   */
+  signIn: z.optional(z.object({ endsAt: instant, by: z.string() })),
   /**
    * The wake sources its runner keeps beside the console's own, as it last said (ADR-0144);
    * left out where the runner says none. The state is read as a word, so that one a newer

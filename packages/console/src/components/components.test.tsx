@@ -1050,6 +1050,30 @@ describe("the feed", () => {
     expect(state({ state: "stopped" })).toBe("stopped");
     // The console says it of an account it has not heard from, and names it.
     expect(state({ state: "unheard", was: "running" }, null)).toBe("has not heard from @mira");
+    // The end of its sign-in to its product is close (ADR-0261): the account says it, through
+    // its runner, with the day of the end.
+    const signIn = (
+      actor: RestEvent["actor"],
+      words: Messages = en,
+      until: string | null = "2026-12-27T09:28:00.000Z",
+    ) =>
+      describeEvent(
+        event({
+          kind: "agent.sign_in_ending",
+          actor,
+          data: {
+            login: mira.login,
+            handle: "mira",
+            detail: "product",
+            ...(until === null ? {} : { until }),
+          },
+        }),
+        words,
+      );
+    expect(signIn(mira)).toBe("says its sign-in to its product ends on 2026-12-27");
+    expect(signIn(null)).toBe("says the sign-in of @mira to its product ends on 2026-12-27");
+    expect(signIn(mira, en, null)).toBe("says its sign-in to its product ends soon");
+    expect(signIn(mira, KOREAN.messages)).toBe("제품 로그인이 2026-12-27에 끝난다고 알렸습니다");
 
     // Why, in the reader's words and not in the list's: a notification of it is read by a person.
     expect(state({ state: "failed", detail: "usage_limit" })).toBe(

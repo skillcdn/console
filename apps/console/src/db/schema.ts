@@ -517,6 +517,17 @@ export const agentRunners = pgTable(
       jsonb().$type<
         { name: string; used: number | null; resetsAt: string | null; near?: boolean; at: string }[]
       >(),
+    /**
+     * When its product's sign-in ends, as its runner last said, and by whose word (ADR-0261):
+     * the product's own, or the day of the secret the product signs in with; null where the
+     * runner knows none, and while none has said.
+     */
+    signIn: jsonb().$type<{ endsAt: string; by: string }>(),
+    /**
+     * The end whom the account reports to was last told of, and when (ADR-0261): told once for
+     * an end and once a day at the most; null while told of none.
+     */
+    signInTold: jsonb().$type<{ end: string; at: string }>(),
     /** What its supervisors or the account chose for it to run with; null each for the product's own. */
     model: text(),
     effort: text(),

@@ -404,6 +404,14 @@ describe("an agent account's turns (ADR-0233)", () => {
       ],
       ["assistant", "Back."],
       ["status", "The turn completed.", { turn: "completed" }],
+      // Ahead of the end of its product's sign-in (ADR-0261).
+      [
+        "status",
+        "The runner woke the agent to renew its product's sign-in, which ends 2026-12-27T09:28:00.000Z.",
+        { woken: "sign_in", until: "2026-12-27T09:28:00.000Z" },
+      ],
+      ["assistant", "Renewed."],
+      ["status", "The turn completed.", { turn: "completed" }],
       // A fact the console does not know begins nothing.
       ["status", "Something else.", { woken: "elsewhere" }],
     ]);
@@ -411,6 +419,7 @@ describe("an agent account's turns (ADR-0233)", () => {
     expect(
       read.items.filter((turn) => turn.session === own).map((turn) => [turn.n, turn.woke]),
     ).toEqual([
+      [7, [{ number: null, source: "runner", kind: "sign_in", key: null, waited: false }]],
       [4, [{ number: null, source: "runner", kind: "back", key: null, waited: false }]],
       [1, [{ number: null, source: "runner", kind: "product", key: null, waited: false }]],
     ]);

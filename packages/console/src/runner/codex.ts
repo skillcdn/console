@@ -1250,6 +1250,8 @@ export function createCodexDriver(host: DriverHost): Driver {
       holdsTaken: true,
     },
     permissions: { modes: MODES, unattended: UNATTENDED_MODE, least: LEAST_MODE },
+    // The product renews its sign-in by itself and names no end (ADR-0261): it is only watched.
+    signIn: { renews: true },
     async probe() {
       // One line: what the command is called, then its version.
       const version = /(\d+\.\d+\.\d+[^\s]*)/.exec((await asked(["--version"])) ?? "")?.[1];

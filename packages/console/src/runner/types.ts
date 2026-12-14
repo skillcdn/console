@@ -311,6 +311,30 @@ export interface Driver {
     readonly unattended: string;
     readonly least: string;
   };
+  /**
+   * The product's sign-in as the runner watches it (ADR-0261). Left out by a driver of whose
+   * product's sign-in nothing is known: nothing is said ahead of its end.
+   */
+  readonly signIn?:
+    | {
+        /** The variable the product reads a token of its own from, which `runner.json` maps a secret to. */
+        readonly variable?: string | undefined;
+        /** The name the command keeps such a token under in the account's store, where a desk names none. */
+        readonly secret?: string | undefined;
+        /** Whether the product renews its sign-in by itself: it is watched, and nothing is said ahead. */
+        readonly renews?: boolean | undefined;
+        /** The longest-lived sign-in the product offers, a sentence for the agent. */
+        readonly longest?: string | undefined;
+        /**
+         * Asks the product when its sign-in ends, with what a session is started with: nothing
+         * where it does not say, is not signed in or did not answer in time. Never rejects, and
+         * nothing the product printed is kept beyond the moment.
+         */
+        ends?(
+          env: Readonly<Record<string, string>>,
+        ): Promise<{ readonly endsAt: string } | undefined>;
+      }
+    | undefined;
   probe(): Promise<Probe>;
   start(options: StartOptions): DriverSession;
 }

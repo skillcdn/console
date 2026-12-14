@@ -1603,6 +1603,13 @@ export const en = {
         agent === undefined ? "could not start, and waits" : `found ${agent} unable to start`,
       agentUnheard: (agent: string | undefined) =>
         agent === undefined ? "is not heard from" : `has not heard from ${agent}`,
+      /** The end of an agent account's sign-in to its product is close (ADR-0261): said by the account itself, or of `agent` by another, with the day where one is known. */
+      agentSignInEnding: (agent: string | undefined, day: string | undefined) => {
+        const ends = day === undefined ? "soon" : `on ${day}`;
+        return agent === undefined
+          ? `says its sign-in to its product ends ${ends}`
+          : `says the sign-in of ${agent} to its product ends ${ends}`;
+      },
       /** How who is in is read (ADR-0242, ADR-0243), of the organization at GitHub or the Google Workspace directory. */
       directoryConnected: () => "connected the Google Workspace directory",
       directoryDisconnected: () => "disconnected the Google Workspace directory",

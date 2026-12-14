@@ -859,6 +859,49 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
 }
 
 /**
+ * Whom an agent account reports to is told that its product's sign-in ends within days
+ * (ADR-0261): the account was woken to renew it and does what it can itself, and a person may
+ * have to take a step of it, so it does not wait as what asks nothing does.
+ */
+async function signInTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const { login, until } = event.data;
+  if (login === undefined || until === undefined) {
+    return [];
+  }
+  const [account] = await drizzleOf(database)
+    .select({ id: people.id, handle: people.handle, managerId: people.managerId })
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, event.workspaceId),
+        eq(people.login, login),
+        eq(people.kind, "agent"),
+      ),
+    )
+    .limit(1);
+  if (account === undefined || account.managerId === null) {
+    return [];
+  }
+  const concerned = new Concerned();
+  concerned.add([account.managerId], "agent");
+  const called = account.handle === null ? login : `@${account.handle}`;
+  const by =
+    event.data.detail === "secret" ? "by the day its secret carries" : "as its product says";
+  return tellingsOf(
+    event,
+    await membersToTell(database, event.workspaceId, concerned.ids()),
+    concerned,
+    new Map(),
+    {
+      key: `sign-in:${account.handle ?? login}`,
+      words: () =>
+        `The agent account ${called}, which reports to you, is signed in to its product until ${until} (${by}). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent ${account.handle ?? login}`,
+      aboutId: account.id,
+    },
+  );
+}
+
+/**
  * What a reading of who is in tells (ADR-0242, ADR-0243): the administrators who are in, an
  * agent account among them, that a directory was not read for hours, that the grant of the
  * Workspace's directory was taken back, that the Workspace's directory is not connected or was
@@ -954,6 +997,8 @@ export async function boardTellingsOf(
       return decisionTellings(database, event);
     case "agent.state_changed":
       return agentTellings(database, event);
+    case "agent.sign_in_ending":
+      return signInTellings(database, event);
     case "workspace.directory_changed":
       return directoryTellings(database, event);
     default:

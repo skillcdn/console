@@ -1504,6 +1504,12 @@ export const ko: Messages = {
           : `${asSubject(agent)} 시작하지 못했음을 확인했습니다`,
       agentUnheard: (agent) =>
         agent === undefined ? "응답이 없습니다" : `${agent}의 응답을 받지 못하고 있습니다`,
+      agentSignInEnding: (agent, day) => {
+        const ends = day === undefined ? "곧" : `${day}에`;
+        return agent === undefined
+          ? `제품 로그인이 ${ends} 끝난다고 알렸습니다`
+          : `${agent}의 제품 로그인이 ${ends} 끝난다고 알렸습니다`;
+      },
       teamCreated: (team) => `팀 ${asObject(team)} 만들었습니다`,
       teamRenamed: (from, team) => `팀 ${from}의 이름을 ${asWay(team)} 바꿨습니다`,
       teamRemoved: (team) => `팀 ${asObject(team)} 삭제했습니다`,

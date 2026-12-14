@@ -207,6 +207,28 @@ describe("what the runner kept between its own restarts, as its file says it", (
     expect(read).not.toHaveProperty("listened");
   });
 
+  it("reads what a runner kept of its product's sign-in (ADR-0261), each part left out where it reads as none", () => {
+    const signIn = { end: "2026-12-27T09:28:00.000Z", said: 3, day: "2026-11-10T14:02:11.000Z" };
+    expect(runnerStateOf(JSON.stringify({ delivered: 4, signIn }))?.signIn).toEqual(signIn);
+    for (const spoiled of [
+      { end: "soon", said: 2.5, day: 7, more: 1 },
+      { end: `2026-12-27T09:28:00.000Z${" ".repeat(100)}`, said: 100_000, day: "" },
+      { end: `2026-12-27T09:28:00.000Z${String.fromCodePoint(0x202e)}`, said: -1, day: null },
+      { end: ["2026-12-27T09:28:00.000Z"], said: "3", day: { at: "2026-11-10T14:02:11.000Z" } },
+    ]) {
+      expect(
+        runnerStateOf(JSON.stringify({ delivered: 4, signIn: spoiled }))?.signIn,
+        JSON.stringify(spoiled).slice(0, 60),
+      ).toEqual({});
+    }
+    for (const none of [null, "x", 3, [signIn]]) {
+      expect(
+        runnerStateOf(JSON.stringify({ delivered: 4, signIn: none })),
+        JSON.stringify(none),
+      ).not.toHaveProperty("signIn");
+    }
+  });
+
   it("is nothing kept where the file is none, does not read, or counts nothing delivered", () => {
     for (const text of [undefined, "", "{", "null", "[]", JSON.stringify({ delivered: "4" })]) {
       expect(runnerStateOf(text), String(text)).toBeUndefined();

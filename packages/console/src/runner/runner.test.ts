@@ -162,6 +162,8 @@ function fakeDriver(
     version?: string | (() => string);
     /** Whether the product takes a message within a turn; one that does where nothing is said. */
     steer?: boolean;
+    /** The product's sign-in as the runner watches it (ADR-0261); a driver that knows nothing of it where nothing is said. */
+    signIn?: Driver["signIn"];
   } = {},
 ) {
   const sessions: ReturnType<typeof fakeSession>[] = [];
@@ -176,6 +178,7 @@ function fakeDriver(
       holdsTaken: over.holdsTaken ?? true,
     },
     permissions: { modes: ["auto", "dontAsk"], unattended: "auto", least: "dontAsk" },
+    signIn: over.signIn,
     probe: async () => ({
       version: (typeof over.version === "function" ? over.version() : over.version) ?? "2.1.0",
       models: over.offers?.models ?? ["opus", "sonnet"],
@@ -208,6 +211,8 @@ function fakeConsole() {
     waits?: boolean | undefined;
   }[] = [];
   const secrets = new Map<string, string>();
+  /** When a secret was set and the day it carries, where a test says; set at one moment and with no day where it says nothing. */
+  const secretSaid = new Map<string, { setAt: string; expiresOn: string | null }>();
   const read: string[] = [];
   /** The pictures of signals the runner asked for, as number and id. */
   const fetched: string[] = [];
@@ -396,9 +401,9 @@ function fakeConsole() {
     secrets: async () => ({
       items: [...secrets.keys()].map((name) => ({
         name,
-        setAt: WHEN,
+        setAt: secretSaid.get(name)?.setAt ?? WHEN,
         seeded: false,
-        expiresOn: null,
+        expiresOn: secretSaid.get(name)?.expiresOn ?? null,
       })),
     }),
     readSignalFile: async (number, fileId) => {
@@ -422,6 +427,7 @@ function fakeConsole() {
     kept,
     uploads,
     secrets,
+    secretSaid,
     raised,
     read,
     fetched,
@@ -519,6 +525,8 @@ function setup(
     coolDownMs?: number;
     /** How long the runner waits for the console to take a picture; its own duration where left out. */
     pictureMs?: number;
+    /** How often the runner looks at its product's sign-in; every six hours where left out. */
+    signInLookMs?: number;
   } = {},
 ) {
   const console = fakeConsole();
@@ -611,6 +619,7 @@ function setup(
       ...(over.productEveryMs === undefined ? {} : { productEveryMs: over.productEveryMs }),
       ...(over.installAgainMs === undefined ? {} : { installAgainMs: over.installAgainMs }),
       ...(over.pictureMs === undefined ? {} : { pictureMs: over.pictureMs }),
+      ...(over.signInLookMs === undefined ? {} : { signInLookMs: over.signInLookMs }),
     },
   });
   const done = runner.run();
@@ -661,6 +670,7 @@ describe("the runner", () => {
         resume: true,
       },
       running: { model: null, effort: null },
+      signIn: null,
     });
     // And again, while nothing happens.
     await until("a second heartbeat", () => console.beats.length >= 2);
@@ -7560,5 +7570,224 @@ describe("what a session's product is told is the account's own (ADR-0188)", () 
     const plain = setup();
     plain.console.signal({ text: "Begin." });
     expect((await sessionOf(plain.product)).options.own).toBeUndefined();
+  });
+});
+
+describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
+  const DAY = 24 * 3_600_000;
+  const says = (text: string | undefined): boolean =>
+    text?.includes("Your product's sign-in ends") === true;
+  /** Every message every session of the product was handed, in order. */
+  const sentOf = (product: ReturnType<typeof fakeDriver>): string[] =>
+    product.sessions.flatMap((session) => session.sent.map((message) => message.text));
+  const NOTHING_KEPT: RunnerState = { delivered: 0, conversation: undefined };
+
+  it("wakes an agent at rest ahead of the end its product reports, at the lead it lies within, says the end to the console, and keeps the lead once the product took the word", async () => {
+    const end = new Date(Date.now() + 2.5 * DAY).toISOString();
+    const asked: Readonly<Record<string, string>>[] = [];
+    const { console, product, saved, log } = setup({
+      driver: {
+        signIn: {
+          longest: "`product login --long` makes one that lasts a year",
+          ends: async (env) => {
+            asked.push(env);
+            return { endsAt: end };
+          },
+        },
+      },
+    });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    const first = session.sent[0]?.text ?? "";
+    expect(first).toMatch(/\[console [a-z0-9]{6} · runner\]\nYour product's sign-in ends: /);
+    expect(first).toContain(
+      `Claude Code is signed in until ${end}, in 2 days, by the product's own word, and you were woken for this alone. Renew it before then, with the longest-lived sign-in the product offers: \`product login --long\` makes one that lasts a year. Do what of it you can yourself, and ask whom you report to only for the step a person must take.`,
+    );
+    expect(first).toContain(
+      "Your runner says this 7, 3 and 1 days ahead; whom you report to is told when 3 days are left.",
+    );
+    // Asked with what a session is handed of the store, which is nothing here.
+    expect(asked[0]).toEqual({});
+    expect(log).toContain(`the product's sign-in ends ${end}, as the product says`);
+    expect(log).toContain(`the agent was woken that its product's sign-in ends ${end}`);
+    // The console is told from the first heartbeat on.
+    expect(console.beats[0]?.signIn).toEqual({ endsAt: end, by: "product" });
+    // Kept once the product took it: a message never taken leaves the word owed.
+    expect(saved.some((state) => state.signIn?.said !== undefined)).toBe(false);
+    session.emit(...STARTED, { type: "taken" });
+    await until("it to be kept", () => saved.at(-1)?.signIn?.said === 3);
+    expect(saved.at(-1)?.signIn?.end).toBe(end);
+    session.emit({ type: "turn_completed" });
+    await until("the record", () =>
+      console.events().some(([, , text]) => text === "The turn completed."),
+    );
+    const woke = [...console.kept.values()].flat().find((event) => event.data?.woken !== undefined);
+    expect(woke?.text).toBe(
+      `The runner woke the agent to renew its product's sign-in, which ends ${end}.`,
+    );
+    expect(woke?.data).toEqual({ woken: "sign_in", until: end });
+    // The same lead is not said twice, at rest or with the next message.
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+    console.signal({ text: "Begin." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(says(session.sent[1]?.text)).toBe(false);
+  });
+
+  it("says nothing beyond the first lead, each lead once as it comes, and nothing of an end that moves on or was renewed, which begins anew", async () => {
+    // The machine's clock, moved on by days as the test goes.
+    let shift = 0;
+    const clock = (): number => Date.now() + shift;
+    let end = new Date(clock() + 10 * DAY).toISOString();
+    const { product, saved } = setup({
+      now: clock,
+      signInLookMs: 20,
+      productEveryMs: 365 * DAY,
+      state: NOTHING_KEPT,
+      driver: { signIn: { ends: async () => ({ endsAt: end }) } },
+    });
+    // Ten days ahead: beyond the first lead.
+    await until("the end to be kept", () => saved.at(-1)?.signIn?.end === end);
+    await sleep(150);
+    expect(product.sessions).toHaveLength(0);
+    // Two and a half days ahead: the lead of three days, and not the one of seven it went by.
+    shift += 7.5 * DAY;
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("in 2 days, by the product's own word");
+    session.emit(...STARTED, { type: "taken" });
+    await until("it to be kept", () => saved.at(-1)?.signIn?.said === 3);
+    session.emit({ type: "turn_completed" });
+    // An end that moves on by hours, as one a product renews as it is used does, is the same period.
+    end = new Date(Date.parse(end) + 6 * 3_600_000).toISOString();
+    await until("the end to move", () => saved.at(-1)?.signIn?.end === end);
+    expect(saved.at(-1)?.signIn?.said).toBe(3);
+    // A sign-in that was renewed is not announced: the lead its new end lies within counts as said.
+    end = new Date(clock() + 5 * DAY).toISOString();
+    await until("the new period", () => saved.at(-1)?.signIn?.end === end);
+    expect(saved.at(-1)?.signIn?.said).toBe(7);
+    await sleep(150);
+    expect(sentOf(product).filter(says)).toHaveLength(1);
+    // Its own leads are said as they come.
+    shift += 2.5 * DAY;
+    await until("the second word", () => sentOf(product).filter(says).length === 2);
+    expect(sentOf(product).filter(says)[1]).toContain("in 2 days");
+  });
+
+  it("tells an agent at work with its next message, ahead of what woke it, and hands nothing over for it meanwhile", async () => {
+    let end = new Date(Date.now() + 30 * DAY).toISOString();
+    const { console, product } = setup({
+      signInLookMs: 20,
+      state: NOTHING_KEPT,
+      driver: { signIn: { ends: async () => ({ endsAt: end }) } },
+    });
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "taken" });
+    // The end comes within a lead while a turn goes on.
+    end = new Date(Date.now() + 0.5 * DAY).toISOString();
+    await until("the heartbeat", () => console.beats.at(-1)?.signIn?.endsAt === end);
+    await sleep(100);
+    expect(session.sent).toHaveLength(1);
+    console.signal({ text: "And this." });
+    await until("the second message", () => session.sent.length === 2);
+    const second = session.sent[1]?.text ?? "";
+    expect(second).toContain("in 11 hours, by the product's own word. Renew it before then");
+    expect(second.indexOf("Your product's sign-in ends")).toBeLessThan(second.indexOf("And this."));
+  });
+
+  it("takes the end from the day of the secret runner.json hands the product as its sign-in, without asking the product; says once that a secret carries no day, waking nobody; and begins the next session with a secret that was set again", async () => {
+    const asked: number[] = [];
+    const { console, product, saved, log } = setup({
+      config: { secrets: { env: { PRODUCT_TOKEN: "product.token" }, files: {} } },
+      before: (at) => at.secrets.set("product.token", "an-invented-value-of-a-test"),
+      state: NOTHING_KEPT,
+      driver: {
+        signIn: {
+          variable: "PRODUCT_TOKEN",
+          secret: "product.token",
+          ends: async () => {
+            asked.push(1);
+            return { endsAt: new Date(Date.now() + DAY).toISOString() };
+          },
+        },
+      },
+    });
+    await sleep(150);
+    expect(product.sessions).toHaveLength(0);
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(
+      "Your product signs in with your secret product.token, which carries no day, so your runner cannot tell you before it ends. Set it again with the day it ends: console secret product.token | console secret product.token --set --expires <day>, which prints nothing.",
+    );
+    expect(log).toContain("the agent was told that its secret product.token carries no day");
+    expect(console.beats.at(-1)?.signIn).toBeNull();
+    session.emit(...STARTED, { type: "taken" });
+    await until("it to be kept", () => saved.at(-1)?.signIn?.day === WHEN);
+    session.emit({ type: "turn_completed" });
+    console.signal({ text: "Again." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).not.toContain("carries no day");
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    // Set again with its day: the end is the start of that day, by the secret's word.
+    const day = new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10);
+    console.secretSaid.set("product.token", { setAt: "2026-11-11T09:00:00.000Z", expiresOn: day });
+    await until("the heartbeat", () => console.beats.at(-1)?.signIn?.by === "secret");
+    expect(console.beats.at(-1)?.signIn).toEqual({ endsAt: `${day}T00:00:00.000Z`, by: "secret" });
+    expect(asked).toEqual([]);
+    // The session that began with the value of before ends once nothing goes on in it, and the
+    // next one, begun by what comes next, is told at the lead.
+    await until("the session to end", () => console.ended.includes("restarted"));
+    console.signal({ text: "Go on." });
+    const next = await sessionOf(product, 2);
+    await until("the word", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain("by the day your secret product.token carries");
+    expect(next.sent[0]?.text).toContain(
+      "Set the secret again with what you made and the day it ends (console secret product.token --set --expires <day>)",
+    );
+    expect(log).toContain(
+      "the secret the product signs in with was set again: the session ends once nothing goes on in it, and the next one starts with it",
+    );
+  });
+
+  it("does not ask a product that renews its sign-in by itself, and tells the console of no end where the product says none", async () => {
+    const asked: number[] = [];
+    const renews = setup({
+      state: NOTHING_KEPT,
+      driver: {
+        signIn: {
+          renews: true,
+          ends: async () => {
+            asked.push(1);
+            return { endsAt: new Date(Date.now() + DAY).toISOString() };
+          },
+        },
+      },
+    });
+    await until("its heartbeats", () => renews.console.beats.length >= 3);
+    expect(asked).toEqual([]);
+    expect(renews.console.beats.at(-1)?.signIn).toBeNull();
+    expect(renews.product.sessions).toHaveLength(0);
+    const silent = setup({
+      state: NOTHING_KEPT,
+      driver: { signIn: { ends: async () => undefined } },
+    });
+    await until("its heartbeats", () => silent.console.beats.length >= 3);
+    expect(silent.console.beats.at(-1)?.signIn).toBeNull();
+    expect(silent.product.sessions).toHaveLength(0);
+  });
+
+  it("goes on from what a runner before it kept: a lead that was said is not said again, and the one after it is", async () => {
+    const end = new Date(Date.now() + 2.5 * DAY).toISOString();
+    const driver = { signIn: { ends: async () => ({ endsAt: end }) } };
+    const said = setup({ state: { ...NOTHING_KEPT, signIn: { end, said: 3 } }, driver });
+    await until("its heartbeats", () => said.console.beats.length >= 3);
+    expect(said.product.sessions).toHaveLength(0);
+    const owed = setup({ state: { ...NOTHING_KEPT, signIn: { end, said: 7 } }, driver });
+    const session = await sessionOf(owed.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(says(session.sent[0]?.text)).toBe(true);
   });
 });

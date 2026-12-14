@@ -135,6 +135,8 @@ export const MAX_TRANSCRIPT_FILES_PER_MINUTE = 60;
 export const MAX_TRANSCRIPT_EVENTS_PER_HOUR = 60_000;
 export const MAX_AGENT_SESSIONS_PER_HOUR = 60;
 export const MAX_RUNNER_WAKES_PER_HOUR = 600;
+/** How many days ahead of the end of its product's sign-in whom an agent account reports to is told (ADR-0261). */
+export const SIGN_IN_TOLD_DAYS = 3;
 /** How many wakes an agent account raises for itself within an hour, those kept for later among them when they are raised (ADR-0145). */
 export const MAX_OWN_WAKES_PER_HOUR = 30;
 /** How many times an agent account begins a new conversation for itself within an hour (ADR-0154). */
