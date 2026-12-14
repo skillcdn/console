@@ -660,10 +660,12 @@ export function registerAgentTranscriptRest(
       return refused;
     }
     const release = feed.hold(readerId);
+    // Read while the handler runs: asked of the request after it, the path names no account.
+    const handle = c.req.param("handle");
     /** Whether whoever opened the stream may still read the session: asked before every look, since a stream outlives the request that opened it. */
     const stillReads = async (): Promise<boolean> => {
       try {
-        const again = await reading(c);
+        const again = await reading(c, handle);
         return (
           !(again instanceof Response) &&
           again.agent.id === agentId &&

@@ -29,10 +29,14 @@ export interface AgentGuards {
   ): Promise<{ readonly caller: AccessCaller; readonly agent: PersonRecord } | Response>;
   /**
    * The agent account `:handle` names, read by a supervisor of it or by the account itself, as
-   * `me` or by its handle, on a session of its own; or the refusal.
+   * `me` or by its handle, on a session of its own; or the refusal. `handle` is given by
+   * whoever asks again after the handler has returned, a stream asking whether its reader
+   * still reads: the framework names a path's parameters to a handler while it runs, and to
+   * nothing after it.
    */
   reading(
     c: Context<AppEnv>,
+    handle?: string,
   ): Promise<{ readonly caller: AccessCaller; readonly agent: PersonRecord } | Response>;
 }
 
@@ -45,8 +49,11 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
   const notSupervised = (c: Context<AppEnv>): Response =>
     c.json(errorBody("auth.forbidden", "Only a supervisor of the agent account may do this."), 403);
 
-  const found = async (c: Context<AppEnv>, caller: AccessCaller) => {
-    const handle = c.req.param("handle") ?? "";
+  const found = async (
+    c: Context<AppEnv>,
+    caller: AccessCaller,
+    handle = c.req.param("handle") ?? "",
+  ) => {
     if (!isHandle(handle) || RESERVED_HANDLES.includes(handle)) {
       return undefined;
     }
@@ -109,8 +116,8 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
       return agent.supervised ? { caller, agent: agent.person } : notSupervised(c);
     },
 
-    async reading(c) {
-      if (c.req.param("handle") === "me") {
+    async reading(c, handle = c.req.param("handle")) {
+      if (handle === "me") {
         const caller = await own(c);
         return caller instanceof Response ? caller : { caller, agent: caller.person };
       }
@@ -118,7 +125,7 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
       if (caller === undefined) {
         return signInRequired(c);
       }
-      const agent = await found(c, caller);
+      const agent = await found(c, caller, handle);
       if (agent === undefined) {
         return noSuchAgent(c);
       }

@@ -730,15 +730,18 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
    * The project the path names, as the caller may see it, with what they are in it. A project
    * they may not see, and one that is not there, are the same answer, so that nothing is
    * learned either way; the key is checked first, so that nothing odd reaches the database.
+   * `key` is given by whoever asks again after the handler has returned, a stream asking
+   * whether its reader still reads: the framework names a path's parameters to a handler while
+   * it runs, and to nothing after it.
    */
   const inProject = async (
     c: Context<AppEnv>,
     caller: Caller | Response,
+    key = c.req.param("key") ?? "",
   ): Promise<InProject | Response> => {
     if (caller instanceof Response) {
       return caller;
     }
-    const key = c.req.param("key") ?? "";
     if (key.length > MAX_PROJECT_KEY_LENGTH || !PROJECT_KEY.test(key)) {
       return noSuchProject(c);
     }
@@ -755,7 +758,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   };
 
   /** Reading the project: anyone who may see it, an archived one as one in use (ADR-0193). */
-  const reading = async (c: Context<AppEnv>) => inProject(c, await askingCaller(c));
+  const reading = async (c: Context<AppEnv>, key?: string) =>
+    inProject(c, await askingCaller(c), key);
   /**
    * Changing something in it: anyone who may see it, from the console's own pages or with a
    * token; nobody while it is archived (ADR-0193), which is said before anything is read of
@@ -5078,6 +5082,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     await workspace();
     const subscription = feed.subscribe(after, found.scope, found.person.id);
+    // Read while the handler runs: asked of the request after it, the path names no project.
+    const key = c.req.param("key");
     /**
      * Whether the subscriber may still read the project: asked again before every delivery
      * and every heartbeat, since a stream outlives the request that opened it, and a person
@@ -5087,7 +5093,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
      */
     const stillReads = async (): Promise<boolean> => {
       try {
-        const again = await reading(c);
+        const again = await reading(c, key);
         return !(again instanceof Response) && again.project.id === found.project.id;
       } catch {
         return false;
