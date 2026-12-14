@@ -517,6 +517,64 @@ describe("sessions", () => {
     expect(await deleteSessionsOf(database, carol.id)).toBe(1);
   });
 
+  it("stay as they ended when a use of them is noted after the end (ADR-0256)", async () => {
+    const DAY = 24 * 60;
+    const dana = signedIn(
+      await savePerson(database, {
+        workspaceId,
+        host: "gh",
+        source: "listed",
+        account: {
+          hostAccountId: "1010",
+          login: "dana-late",
+          name: undefined,
+          avatarUrl: undefined,
+        },
+        now: T0,
+      }),
+    ).person;
+    const begun = await createSession(database, {
+      personId: dana.id,
+      tokenHash: "hash-late",
+      expiresAt: minutes(DAY),
+      now: T0,
+      userAgent: "a browser",
+      from: placeAt("203.0.113.9"),
+    });
+    // A request found the session at ninety minutes; before the note of that use was written,
+    // the session was ended from elsewhere. The note waits for no answer, so it may land last.
+    expect(
+      await endSessionOf(
+        database,
+        { personId: dana.id, sessionId: begun.id, currentTokenHash: undefined, by: "ended" },
+        { now: minutes(91), keep: true },
+      ),
+    ).toEqual({ current: false });
+    await touchSession(database, begun.id, {
+      now: minutes(90),
+      expiresAt: minutes(90 + DAY),
+      from: placeAt("198.51.100.7"),
+    });
+    // It is a past sign-in from the moment it ended, at that moment, seen where it was seen
+    // while it lived: the late note gives it no time to come.
+    const past = await listPastSessionsOf(database, dana.id, {
+      now: minutes(92),
+      since: T0,
+      limit: 50,
+    });
+    expect(past.map((session) => [session.id, session.endedBy, session.endedAt])).toEqual([
+      [begun.id, "ended", minutes(91)],
+    ]);
+    expect(past[0]).toMatchObject({ lastSeenAt: T0, seen: placeAt("203.0.113.9") });
+    const [row] = await drizzleOf(database)
+      .select({ expiresAt: sessions.expiresAt })
+      .from(sessions)
+      .where(eq(sessions.id, begun.id));
+    expect(row?.expiresAt).toEqual(minutes(91));
+    expect(await listSessionsOf(database, dana.id, minutes(92))).toEqual([]);
+    expect(await deleteSessionsOf(database, dana.id)).toBe(1);
+  });
+
   it("end when deleted, when the person signs out of everything, and when time has ended them", async () => {
     await createSession(database, {
       personId: bob.id,

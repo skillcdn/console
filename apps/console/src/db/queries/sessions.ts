@@ -248,7 +248,8 @@ export async function endSessionById(
 /**
  * Notes that a session was used, and moves its end when the caller keeps it alive by use; and
  * from where, when the request said: an address goes with its place, so that a new address is
- * never shown with the place of the one before it.
+ * never shown with the place of the one before it. Nothing for one that ended: the note waits
+ * for no answer and may land after the end, and an ended row's time is the moment it ended.
  */
 export async function touchSession(
   database: Database,
@@ -269,7 +270,7 @@ export async function touchSession(
             city: seen.from.city,
           }),
     })
-    .where(eq(sessions.id, sessionId));
+    .where(and(eq(sessions.id, sessionId), isNull(sessions.endedAt)));
 }
 
 /** Ends the session a token's hash names, signed out by whoever holds it. True when it was there. */
