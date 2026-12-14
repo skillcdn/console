@@ -42,6 +42,7 @@ import {
   type RestProjectRules,
   type RestReachedDecision,
   type RestRules,
+  type RestRun,
   type RestSessions,
   type RestTask,
   type RestTaskFollow,
@@ -1185,8 +1186,18 @@ function TaskPage(props: {
   }, [parentWanted, fetchTask, settle]);
   const parent = parentOnBoard ?? (parentFetched?.id === parentId ? parentFetched : undefined);
   const [history, setHistory] = useState<readonly RestEvent[] | undefined>(undefined);
-  const [comments, setComments] = useState<readonly RestComment[] | undefined>(undefined);
-  const { taskHistory, taskComments } = data.actions;
+  // The discussion as the page shows it (ADR-0024): the words, the runs on the task with their
+  // reports and the decisions about it, read for the task alone, together, and said not to have
+  // been read together. The project's runs and its record of decisions are never read for it.
+  const [thread, setThread] = useState<
+    | {
+        readonly comments: readonly RestComment[];
+        readonly runs: readonly RestRun[];
+        readonly decisions: readonly RestDecision[];
+      }
+    | undefined
+  >(undefined);
+  const { taskHistory, taskComments, taskRuns, taskDecisions } = data.actions;
   const taskId = task?.id;
   const number = task?.number;
   // A task named by its id is shown at its number's address.
@@ -1195,9 +1206,17 @@ function TaskPage(props: {
       navigation.replace(taskHref(key, number, route.form));
     }
   }, [route.id, route.form, number, key, navigation]);
-  // Everything that happened to the task, asked for again whenever the project's feed grows.
-  const feedLength = data.events.length;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's length is the trigger
+  const readThread = useCallback(
+    (of: string, signal?: AbortSignal) =>
+      Promise.all([taskComments(of, signal), taskRuns(of, signal), taskDecisions(of, signal)]).then(
+        ([comments, runs, decisions]) => ({ comments, runs, decisions }),
+      ),
+    [taskComments, taskRuns, taskDecisions],
+  );
+  // Everything that happened to the task and its discussion, asked for again whenever the feed
+  // brings something that happened to it: what happens elsewhere in the project changes neither.
+  const heard = data.events.findLast((event) => event.taskId === taskId)?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the task's last event is the trigger
   useEffect(() => {
     if (taskId === undefined) {
       return;
@@ -1215,10 +1234,10 @@ function TaskPage(props: {
           settle("history", taskId);
         }
       });
-    taskComments(taskId, controller.signal)
-      .then((items) => {
+    readThread(taskId, controller.signal)
+      .then((read) => {
         if (!controller.signal.aborted) {
-          setComments(items);
+          setThread(read);
           settle("comments", undefined);
         }
       })
@@ -1228,16 +1247,17 @@ function TaskPage(props: {
         }
       });
     return () => controller.abort();
-  }, [taskId, taskHistory, taskComments, feedLength, settle]);
+  }, [taskId, taskHistory, readThread, heard, settle]);
   /**
-   * The discussion read again once a word was taken into it. That is another request: where it
+   * The discussion read again once the page changed something in it: a word taken into it, a
+   * decision raised, answered or addressed, a run given up. That is another request: where it
    * fails, the discussion is said not to have been read, and what was sent stands taken all the
    * same, so that its form is emptied and nothing is sent twice.
    */
-  const readCommentsAgain = (of: string): Promise<void> =>
-    taskComments(of).then(
-      (items) => {
-        setComments(items);
+  const readThreadAgain = (of: string): Promise<void> =>
+    readThread(of).then(
+      (read) => {
+        setThread(read);
         settle("comments", undefined);
       },
       () => settle("comments", of),
@@ -1276,9 +1296,9 @@ function TaskPage(props: {
         parent={parent}
         findTasks={data.actions.findTasks}
         findGoals={data.actions.findGoals}
-        decisions={data.decisions}
-        runs={data.runs}
-        comments={comments}
+        decisions={thread?.decisions ?? []}
+        runs={thread?.runs ?? []}
+        comments={thread?.comments}
         history={history}
         categories={data.categories}
         goals={data.goals}
@@ -1308,27 +1328,40 @@ function TaskPage(props: {
         onRaiseDecision={(input, files) =>
           void act(async () => {
             await data.actions.raiseDecision(input, uploadsOf(files));
+            await readThreadAgain(task.id);
             navigation.replace(here);
           })
         }
         onAnswer={(decision, input) =>
-          void act(() => data.actions.answerDecision(decision.id, input))
+          void act(async () => {
+            await data.actions.answerDecision(decision.id, input);
+            await readThreadAgain(task.id);
+          })
         }
         onUpdateDecision={(decision, patch) =>
-          void act(() => data.actions.updateDecision(decision.id, patch))
+          void act(async () => {
+            await data.actions.updateDecision(decision.id, patch);
+            await readThreadAgain(task.id);
+          })
         }
         addressing={{
           people: data.members.map((member) => member.person),
           me: data.me?.person ?? undefined,
           onAddress: (decision, deciders) =>
-            void act(() =>
-              data.actions.addressDecision(
+            void act(async () => {
+              await data.actions.addressDecision(
                 decision.id,
                 deciders.map((person) => person.id),
-              ),
-            ),
+              );
+              await readThreadAgain(task.id);
+            }),
         }}
-        onAbandonRun={(run) => void act(() => data.actions.abandonRun(run.id))}
+        onAbandonRun={(run) =>
+          void act(async () => {
+            await data.actions.abandonRun(run.id);
+            await readThreadAgain(task.id);
+          })
+        }
         follow={
           follow === undefined
             ? undefined
@@ -1369,7 +1402,7 @@ function TaskPage(props: {
             : (input) =>
                 send(async () => {
                   await data.actions.giveVerdict(task.id, input);
-                  await readCommentsAgain(task.id);
+                  await readThreadAgain(task.id);
                 })
         }
         // Answered once the console took it, and failed with what it refused, which the form
@@ -1383,7 +1416,7 @@ function TaskPage(props: {
                     body: draft.body,
                     files: uploadsOf(draft.files),
                   });
-                  await readCommentsAgain(task.id);
+                  await readThreadAgain(task.id);
                 })
         }
       />

@@ -282,6 +282,10 @@ export interface ConsoleActions {
   taskHistory(taskId: string, signal?: AbortSignal): Promise<RestEvent[]>;
   /** The discussion on one task of the project, oldest first (ADR-0024). */
   taskComments(taskId: string, signal?: AbortSignal): Promise<RestComment[]>;
+  /** The runs on one task of the project, newest first, with their reports: read by its page, as its discussion is. */
+  taskRuns(taskId: string, signal?: AbortSignal): Promise<RestRun[]>;
+  /** The decisions about one task of the project, the waiting first: read by its page, as its discussion is. */
+  taskDecisions(taskId: string, signal?: AbortSignal): Promise<RestDecision[]>;
   /** A word in the discussion on a task, with the files put in it. */
   comment(taskId: string, input: CommentInput): Promise<RestComment>;
   /** Makes a token for whoever is signed in; the answer carries the secret, this once. */
@@ -364,8 +368,6 @@ export interface ConsoleData {
   readonly decisions: readonly RestDecision[];
   /** The roadmap of the project: its goals, the active first. */
   readonly goals: readonly RestGoal[];
-  /** The runs of the project, newest first. */
-  readonly runs: readonly RestRun[];
   /** The project's events, oldest first. */
   readonly events: readonly RestEvent[];
   /** Those listed in the project, by login. */
@@ -515,7 +517,6 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   const [tasks, setTasks] = useState<readonly RestTask[]>([]);
   const [decisions, setDecisions] = useState<readonly RestDecision[]>([]);
   const [goals, setGoals] = useState<readonly RestGoal[]>([]);
-  const [runs, setRuns] = useState<readonly RestRun[]>([]);
   const [events, setEvents] = useState<readonly RestEvent[]>([]);
   const [members, setMembers] = useState<readonly RestMember[]>([]);
   const [skills, setSkills] = useState<RestSkills | undefined>(undefined);
@@ -577,13 +578,14 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         return;
       }
       const scope = client.project(projectKey);
-      const [nextProject, nextTasks, nextDecisions, nextGoals, nextRuns, nextMembers, nextPlugins] =
+      // The runs are read by the page of their task, with its discussion: the project's are
+      // never read at once, since every run ever made is among them, with its reports.
+      const [nextProject, nextTasks, nextDecisions, nextGoals, nextMembers, nextPlugins] =
         await Promise.all([
           scope.get(signal),
           readTasks(scope, signal),
           readDecisions(scope, signal),
           readGoals(scope, signal),
-          scope.runs(undefined, signal),
           scope.members(signal),
           // The plugins bound to the project come with its rules; a console older than them names none.
           scope
@@ -598,7 +600,6 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       setTasks(nextTasks.items);
       setDecisions(nextDecisions.items);
       setGoals(nextGoals.items);
-      setRuns(nextRuns.items);
       setMembers(nextMembers.items);
       setProjectPlugins(nextPlugins);
     },
@@ -682,7 +683,6 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     setTasks([]);
     setDecisions([]);
     setGoals([]);
-    setRuns([]);
     setEvents([]);
     setMembers([]);
     setSkills(undefined);
@@ -1120,6 +1120,23 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         return history;
       },
       taskComments: async (taskId, signal) => (await scope().comments(taskId, signal)).items,
+      // A task has a bounded many runs (`MAX_RUNS_PER_TASK`), one page's worth.
+      taskRuns: async (taskId, signal) =>
+        (await scope().runs({ task: taskId, limit: LIST_LIMIT }, signal)).items,
+      async taskDecisions(taskId, signal) {
+        const items: RestDecision[] = [];
+        for (let page = 0; page < DECISIONS_MAX_PAGES; page += 1) {
+          const result = await scope().decisions(
+            { task: taskId, limit: LIST_LIMIT, offset: page * LIST_LIMIT },
+            signal,
+          );
+          items.push(...result.items);
+          if (!result.more) {
+            break;
+          }
+        }
+        return items;
+      },
       comment: (taskId, input) => scope().comment(taskId, input),
       async createToken(input) {
         const made = await client.createToken(input);
@@ -1176,7 +1193,6 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     tasks,
     decisions,
     goals,
-    runs,
     events,
     members,
     skills,

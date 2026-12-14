@@ -1,0 +1,151 @@
+import process from "node:process";
+import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  BROWSER_ADMIN,
+  type BrowserConsole,
+  startBrowserConsole,
+} from "../testing/browser-console.js";
+
+// What the pages read of what grows with time: the runs, the decisions, what happened to a task.
+// A project's pages never read all of it at once, and a page reads again what changed for it
+// alone. Seen by the requests the browser makes, which a drawing of the markup cannot show.
+
+let console_: BrowserConsole;
+let browser: Browser;
+
+beforeAll(async () => {
+  console_ = await startBrowserConsole({
+    databaseUrl: process.env.TEST_DATABASE_URL,
+    env: process.env,
+  });
+  browser = await chromium.launch();
+}, 180_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await console_?.close();
+});
+
+async function signedIn(person: string): Promise<Page> {
+  const context = await browser.newContext({
+    locale: "en-US",
+    viewport: { width: 1280, height: 900 },
+  });
+  const page = await context.newPage();
+  await page.goto(console_.signInUrl(person));
+  await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
+  return page;
+}
+
+/** Sends the console something as the person signed in on the page, and answers what it said. */
+async function sent(page: Page, method: string, path: string, body?: unknown): Promise<unknown> {
+  return await page.evaluate(
+    async (request) => {
+      const response = await fetch(request.path, {
+        method: request.method,
+        headers: { "content-type": "application/json" },
+        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+      });
+      return response.status === 204 ? null : response.json();
+    },
+    { method, path, body },
+  );
+}
+
+/** The reads of the API the page makes from now on, each by its path and its query. */
+function reads(page: Page): URL[] {
+  const seen: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith("/api/v1/")) {
+      seen.push(url);
+    }
+  });
+  return seen;
+}
+
+type Made = { readonly id: string; readonly number: number };
+
+describe("a task's runs and decisions", () => {
+  it("are read on its page for it alone, and the project's are never read whole", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "grown", name: "Grown" });
+    const task = (await sent(page, "POST", "/api/v1/projects/grown/tasks", {
+      title: "Ship the notes",
+      state: "ready",
+    })) as Made;
+    const run = (await sent(page, "POST", "/api/v1/projects/grown/runs", {
+      taskId: task.id,
+      agent: "the-writer",
+    })) as { readonly id: string };
+    await sent(page, "POST", `/api/v1/projects/grown/runs/${run.id}/reports`, {
+      body: "Half of the notes are written.",
+    });
+    await sent(page, "POST", "/api/v1/projects/grown/decisions", {
+      question: "Which week do the notes go out?",
+      options: [{ label: "This week" }, { label: "Next week" }],
+      taskId: task.id,
+    });
+    const seen = reads(page);
+
+    await page.goto(`${console_.origin}/projects/grown`);
+    await page.locator(".sc-board").waitFor();
+    await page.goto(`${console_.origin}/projects/grown/tasks/${task.number}`);
+    // The report in its run on the page, and not only the line of the feed that tells of it.
+    await page.getByText("Half of the notes are written.", { exact: true }).waitFor();
+    await page.locator("text=Which week do the notes go out?").first().waitFor();
+
+    const runsRead = seen.filter((url) => url.pathname === "/api/v1/projects/grown/runs");
+    expect(runsRead.length).toBeGreaterThan(0);
+    // Every read of the runs is of this task's: the project's own, every run ever made with its
+    // reports, is read by no page.
+    expect(runsRead.every((url) => url.searchParams.get("task") === task.id)).toBe(true);
+    const aboutIt = seen.filter(
+      (url) =>
+        url.pathname === "/api/v1/projects/grown/decisions" &&
+        url.searchParams.get("task") === task.id,
+    );
+    expect(aboutIt.length).toBeGreaterThan(0);
+    await page.context().close();
+  });
+
+  it("keep their page current however much happened in the project, and are read again only for what happened to it", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "busy", name: "Busy" });
+    const watched = (await sent(page, "POST", "/api/v1/projects/busy/tasks", {
+      title: "Read the proofs",
+      state: "ready",
+    })) as Made;
+    const other = (await sent(page, "POST", "/api/v1/projects/busy/tasks", {
+      title: "Count the pages",
+      state: "ready",
+    })) as Made;
+    // A feed of a page's worth and more before the page is opened, and as much while it is:
+    // the page holds the newest two hundred of the project's events, and then some.
+    const retitle = async (times: number, from: number) => {
+      for (let step = 0; step < times; step += 1) {
+        await sent(page, "PATCH", `/api/v1/projects/busy/tasks/${other.id}`, {
+          title: `Count the pages, ${from + step}`,
+        });
+      }
+    };
+    await retitle(110, 0);
+    await page.goto(`${console_.origin}/projects/busy/tasks/${watched.number}`);
+    await page.locator('form[aria-label="Write a comment"]').waitFor();
+    const seen = reads(page);
+    await retitle(110, 110);
+    // The time for the stream to bring the page what happened, and for a read to follow it.
+    await page.waitForTimeout(2_000);
+    // What happened to another task read nothing of this one again.
+    const commentsOf = `/api/v1/projects/busy/tasks/${watched.id}/comments`;
+    expect(seen.filter((url) => url.pathname === commentsOf)).toEqual([]);
+
+    // A word written on it elsewhere shows on its page, with no reload.
+    await sent(page, "POST", commentsOf, { body: "The proofs are back from the printer." });
+    await page
+      .locator(".sc-comment >> text=The proofs are back from the printer.")
+      .waitFor({ timeout: 10_000 });
+    await page.context().close();
+  });
+});

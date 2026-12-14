@@ -913,7 +913,6 @@ describe("the pages of an archived project (ADR-0193)", () => {
     tasks: [open],
     decisions: [],
     goals: [goal],
-    runs: [],
     events: [],
     members: [],
     skills: undefined,
