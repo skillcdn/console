@@ -5,11 +5,12 @@ import { connect, type PluginFrame, type PluginRecord } from "@skillcdn/console/
 interface Greeting {
   readonly to: string;
   readonly text: string;
-  /** The greeter's name as it was, which is what the page shows. */
-  readonly by: string;
   /** The greeter, by their id; none where the console itself greeted. */
   readonly personId?: string;
 }
+
+/** A greeting as the query `latest` answers it: with who greeted, by their name as it is now. */
+type Shown = PluginRecord<Greeting> & { readonly by: string };
 
 const PREFIX = "pl-hello-";
 
@@ -26,19 +27,13 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-async function latestGreetings(
-  frame: PluginFrame,
-  limit: number,
-): Promise<readonly PluginRecord<Greeting>[]> {
-  return (await frame.query("latest", { limit })) as readonly PluginRecord<Greeting>[];
+async function latestGreetings(frame: PluginFrame, limit: number): Promise<readonly Shown[]> {
+  return (await frame.query("latest", { limit })) as readonly Shown[];
 }
 
-function greetingItem(record: PluginRecord<Greeting>): HTMLLIElement {
+function greetingItem(record: Shown): HTMLLIElement {
   const item = element("li", "greeting");
-  item.append(
-    element("span", "text", record.data.text),
-    element("span", "by", `by ${record.data.by}`),
-  );
+  item.append(element("span", "text", record.data.text), element("span", "by", `by ${record.by}`));
   return item;
 }
 

@@ -270,6 +270,16 @@ describe("the example plugin in a browser", () => {
     await frame.waitForSelector("input.sc-input");
     await page.waitForSelector(".sc-plugin-frame-wait", { state: "detached" });
     await frame.evaluate("document.fonts.ready.then(() => true)");
+    // The page has its greetings, or says it has none, and the console has heard how tall that
+    // made it: a frame shortened before would be given its height back.
+    await expect
+      .poll(() =>
+        frame.evaluate(
+          "document.querySelector('.pl-hello-greeting') !== null || document.querySelector('.pl-hello-empty').textContent !== ''",
+        ),
+      )
+      .toBe(true);
+    await expect.poll(() => frame.evaluate(FRAME_OVERFLOW)).toBe(0);
     // The frame made shorter than its page, as a rounding of its height leaves it by a fraction
     // of a pixel, or a page that grew leaves it until the console hears: its document overflows,
     // and a browser scrolls a frame that may scroll under the wheel before the page around it.

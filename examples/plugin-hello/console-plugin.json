@@ -9,7 +9,7 @@
   "server": "dist/server/index.js",
   "web": "dist/web",
   "skills": "skills",
-  "capabilities": [],
+  "capabilities": ["people:read"],
   "roles": {
     "greeter": {
       "name": { "en": "Greeter" },

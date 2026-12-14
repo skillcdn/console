@@ -12,15 +12,15 @@ import {
 /**
  * A greeting: who said what to whom. The schema is checked on every write. `personId` is the
  * person whose greeting it is, by their id, and the field `owner` names: a login or a name there
- * names nobody, and the record is kept with no owner. `by` is the name the page shows, as it was
- * when they greeted.
+ * names nobody, and the record is kept with no owner. Their name is not kept, since it changes:
+ * `latest` reads it by the id. `by` is the name a greeting of an older template kept, with no id.
  */
 export const greetings = defineCollection("greetings", {
   schema: z.object({
     to: z.string().min(1).max(80),
     text: z.string().min(1).max(200),
-    by: z.string().min(1),
     personId: z.string().min(1).optional(),
+    by: z.string().min(1).optional(),
   }),
   indexes: ["to", "personId"],
   search: ["text"],
@@ -48,7 +48,6 @@ export const greet = defineCommand({
     const record = await ctx.records(greetings).create({
       to: args.to,
       text,
-      by: person === undefined ? "console" : (person.name ?? person.login),
       ...(person === undefined ? {} : { personId: person.id }),
     });
     // The event says which record, and no more: whoever may read the record reads the rest there.
@@ -58,7 +57,7 @@ export const greet = defineCommand({
 });
 
 export const latest = defineQuery({
-  about: "The latest greetings, newest first.",
+  about: "The latest greetings, newest first, each with who greeted.",
   args: {
     limit: arg.number({
       about: "how many; ten unless said",
@@ -74,7 +73,25 @@ export const latest = defineQuery({
       limit: args.limit ?? 10,
       order: { field: "id", descending: true },
     });
-    return page.items;
+    // Each greeter's name as it is now, read once by their id, among the people the caller may
+    // see: a person the caller may not see, or who is gone, is read as nobody.
+    const ids = new Set(page.items.flatMap((item) => item.data.personId ?? []));
+    const names = new Map<string, string>();
+    await Promise.all(
+      [...ids].map(async (id) => {
+        const person = await ctx.console.people.get(id);
+        if (person !== null) {
+          names.set(id, person.name ?? person.login);
+        }
+      }),
+    );
+    return page.items.map((item) => ({
+      ...item,
+      by:
+        item.data.personId === undefined
+          ? (item.data.by ?? "the console")
+          : (names.get(item.data.personId) ?? "someone"),
+    }));
   },
 });
 

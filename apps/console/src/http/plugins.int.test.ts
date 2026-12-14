@@ -145,19 +145,33 @@ describe("the plugins' routes", () => {
     expect(elsewhere.status).toBe(403);
     expect(restErrorSchema.parse(await elsewhere.json()).error.code).toBe("auth.forbidden_origin");
     expect((await h.request(pluginPath("nobody", "enable"), json(body, admin))).status).toBe(404);
-    // The example asks no capability; a manifest that did would refuse until named.
-    const consentless = await h.request(
-      pluginPath("hello", "enable"),
-      json({ ...body, consent: ["files"] }, admin),
-    );
-    expect(consentless.status).toBe(400);
-    expect(restErrorSchema.parse(await consentless.json()).error.code).toBe("plugin.invalid_args");
+    // The example asks people:read: enabling names every capability asked, and none other.
+    const refusals = [
+      { consent: [], status: 409, code: "plugin.needs_consent" },
+      { consent: ["people:read", "files"], status: 400, code: "plugin.invalid_args" },
+    ];
+    for (const { consent, status, code } of refusals) {
+      const refused = await h.request(
+        pluginPath("hello", "enable"),
+        json({ ...body, consent }, admin),
+      );
+      expect(refused.status).toBe(status);
+      expect(restErrorSchema.parse(await refused.json()).error.code).toBe(code);
+    }
   });
 
   it("enables a plugin, which a member then sees with their default role, and records it", async () => {
     const enabled = await h.request(
       pluginPath("hello", "enable"),
-      json({ consent: [], board: null, projects: "all", settings: { greeting: "Hi" } }, admin),
+      json(
+        {
+          consent: ["people:read"],
+          board: null,
+          projects: "all",
+          settings: { greeting: "Hi" },
+        },
+        admin,
+      ),
     );
     expect(enabled.status).toBe(200);
     const detail = restPluginDetailSchema.parse(await enabled.json());
@@ -194,7 +208,11 @@ describe("the plugins' routes", () => {
     expect(events.items.map((event) => [event.kind, event.plugin])).toEqual([
       ["plugin.enabled", "hello"],
     ]);
-    expect(events.items[0]?.data).toMatchObject({ key: "hello", name: "Hello", capabilities: [] });
+    expect(events.items[0]?.data).toMatchObject({
+      key: "hello",
+      name: "Hello",
+      capabilities: ["people:read"],
+    });
   });
 
   it("refuses a setting that does not fit, and changes one that does", async () => {

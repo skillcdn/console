@@ -305,7 +305,7 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
       const enabled = await harness.request(pluginPath("hello", "enable"), {
         method: "POST",
         headers: { cookie: admin, origin: publicUrl, "content-type": "application/json" },
-        body: JSON.stringify({ consent: [], board: null, projects: "all" }),
+        body: JSON.stringify({ consent: ["people:read"], board: null, projects: "all" }),
       });
       if (enabled.status !== 200) {
         throw new Error(

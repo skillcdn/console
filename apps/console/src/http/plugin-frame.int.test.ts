@@ -95,7 +95,7 @@ beforeAll(async () => {
   h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
   const enabled = await h.request(
     pluginPath("hello", "enable"),
-    json({ consent: [], board: null, projects: "all" }, admin),
+    json({ consent: ["people:read"], board: null, projects: "all" }, admin),
   );
   expect(enabled.status).toBe(200);
   version = restPluginDetailSchema.parse(await enabled.json()).version;

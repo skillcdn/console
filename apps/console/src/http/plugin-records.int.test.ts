@@ -96,7 +96,7 @@ beforeAll(async () => {
   h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
   const enabled = await h.request(
     pluginPath("hello", "enable"),
-    json({ consent: [], board: null, projects: "all" }, admin),
+    json({ consent: ["people:read"], board: null, projects: "all" }, admin),
   );
   expect(enabled.status).toBe(200);
 }, 120_000);
@@ -127,15 +127,11 @@ describe("a plugin's records", () => {
     const record = result.data as {
       id: string;
       owner: string | null;
-      data: { to: string; by: string };
+      data: { to: string };
       createdBy: string | null;
     };
-    expect(record.data).toEqual({
-      to: "world",
-      text: "Hello, world!",
-      by: bob.name ?? "bob",
-      personId: bob.id,
-    });
+    // The greeter is kept by their id alone: their name is read when a greeting is shown.
+    expect(record.data).toEqual({ to: "world", text: "Hello, world!", personId: bob.id });
     // The owner field holds the person's id: a login there leaves the record with no owner.
     expect(record.owner).toBe(bob.id);
     expect(record.createdBy).toBe(bob.id);
@@ -147,9 +143,13 @@ describe("a plugin's records", () => {
       invoker(),
     );
     const latest = await plugins.invoke("hello", "query", "latest", { limit: 1 }, invoker());
-    expect((latest.data as { data: { to: string } }[]).map((item) => item.data.to)).toEqual([
-      "moon",
-    ]);
+    // Who greeted is read through the console, by the id, as the person is called now.
+    expect(
+      (latest.data as { data: { to: string }; by: string }[]).map((item) => [
+        item.data.to,
+        item.by,
+      ]),
+    ).toEqual([["moon", bob.name ?? bob.login]]);
   });
 
   it("are read through the console's routes by a person in a reading role", async () => {
@@ -267,7 +267,7 @@ describe("a plugin's records", () => {
     expect(events.items[0]?.kind).toBe("plugin.purged");
     const again = await h.request(
       pluginPath("hello", "enable"),
-      json({ consent: [], board: null, projects: "all" }, admin),
+      json({ consent: ["people:read"], board: null, projects: "all" }, admin),
     );
     expect(again.status).toBe(200);
     const empty = (await (

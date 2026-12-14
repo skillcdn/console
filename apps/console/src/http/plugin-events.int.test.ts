@@ -164,7 +164,7 @@ beforeAll(async () => {
   // Hello, with no board project: what it leaves belongs to no project.
   const hello = await h.request(
     pluginPath("hello", "enable"),
-    json({ consent: [], board: null, projects: "all" }, alice),
+    json({ consent: ["people:read"], board: null, projects: "all" }, alice),
   );
   expect(hello.status, await hello.clone().text()).toBe(200);
   await run("hello", bob, ["greet", "Dana"]);
