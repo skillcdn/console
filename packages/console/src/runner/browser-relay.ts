@@ -397,6 +397,14 @@ export const RELAY_WORDS = {
     emptied
       ? "The field did not take the whole secret: it lost the focus, or the browser stopped, while the secret was typed, and the field was emptied again. Take a snapshot, see that the field is there with nothing over it, and fill again."
       : "The field did not take the whole secret, and the browser did not empty it again: a part of the secret may stand in the field, where a snapshot or a picture of the page may show it. Leave the page, or fill again, which empties the field first, before you look at it.",
+  /**
+   * A value typed in two parts and keyed to its end, which the field was not seen to hold whole
+   * afterwards: some of the keys went elsewhere. `emptied` where the field was emptied again.
+   */
+  partElsewhere: (emptied: boolean): string =>
+    emptied
+      ? "The field was not seen to hold the whole secret once it was typed: it lost the focus in the middle, or takes fewer characters than the secret has. It was emptied again, and what was typed outside it may stand elsewhere on the page, where a snapshot or a picture may show it: reload the page before you look at it, and fill again. Where the same happens again, this field does not take the secret: leave it, and tell your manager."
+      : "The field was not seen to hold the whole secret once it was typed, and the browser did not empty it again: the page went on, or the field is gone. A part of the secret may stand on the page, where a snapshot or a picture may show it: leave the page or reload it before you look at it, and fill again.",
   noElement: (selector: boolean): string =>
     selector
       ? "No element of the selected page's own document matches the selector: nothing was kept. An element in a frame is named by its uid."
@@ -888,9 +896,18 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
    * lines is no text for keys, to which the end of a line is the key that sends a form: one of
    * a hundred characters or more goes whole by `fill`, as the program sets it.
    *
+   * Keys that were typed are not keys the field took: a page may move the focus in the middle
+   * of them, and the program answers that it typed all the same. So the page is asked once
+   * more after the rest, whether it is still that host and the field holds as many characters
+   * as the value has; how many it holds is all that is read of it, never what. An element with
+   * no value of its own to count, one a page made editable, is asked whether it still holds
+   * the focus.
+   *
    * A part is a value too: each is taken out of what the program answers afterwards, and what
    * the program says of its keys, which is what they typed, is said on in no words. Where the
    * rest did not go in, the field is emptied of the beginning, and the refusal says which.
+   * Where it was typed and the field does not hold it, what the field came short by went
+   * wherever the focus went: that end of the value is a value too from then on.
    */
   const type = async (
     uid: string,
@@ -925,6 +942,8 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     }
     let waited = true;
     let whole = false;
+    /** The rest was typed to its end, and the field was not seen to hold it: keys went elsewhere. */
+    let elsewhere = false;
     try {
       const proof = options.nonce();
       const held = await script(
@@ -938,7 +957,30 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           { ...onPage("type_text", page), text: parts[1] },
           parts[1].length * KEY_MS,
         );
-        whole = !keyed.failed;
+        if (!keyed.failed) {
+          const took = options.nonce();
+          const short = options.nonce();
+          const stands = await script(
+            `(el) => { "use strict"; if (location.host !== ${JSON.stringify(host)}) { return ""; } const held = typeof el.value === "string" ? el.value.length : -1; if (held === -1 ? el.getRootNode().activeElement === el : held === ${value.length}) { return ${JSON.stringify(took)}; } return ${JSON.stringify(`${short}:`)} + held + ${JSON.stringify(`:${short}`)}; }`,
+            uid,
+            page,
+          );
+          whole = !stands.failed && stands.text.includes(took);
+          elsewhere = !whole;
+          const counted = stands.failed
+            ? undefined
+            : new RegExp(`${short}:(\\d{1,9}):${short}`).exec(stands.text)?.[1];
+          const stood = counted === undefined ? value.length : Number(counted);
+          if (stood >= at && stood < value.length) {
+            // The field took the value as far as it holds it, and the keys after went where the
+            // focus went: the end of the value from there, begun at a whole character.
+            const low = value.charCodeAt(stood);
+            const strayed = value.slice(stood + (low >= 0xdc00 && low <= 0xdfff ? 1 : 0));
+            if (hides(strayed)) {
+              scrub.add(strayed, name);
+            }
+          }
+        }
       }
     } catch (error) {
       if (!(error instanceof RelayRefusal)) {
@@ -956,7 +998,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         (answered) => !answered.failed,
         () => false,
       ));
-    throw new RelayRefusal(RELAY_WORDS.partTyped(emptied));
+    throw new RelayRefusal(
+      elsewhere ? RELAY_WORDS.partElsewhere(emptied) : RELAY_WORDS.partTyped(emptied),
+    );
   };
 
   const fill = async (given: Json): Promise<string> => {

@@ -1,0 +1,5 @@
+---
+"@skillcdn/console": patch
+---
+
+`fill_secret` asks the field again once a long secret was typed ([ADR-0254](https://github.com/skillcdn/console/blob/main/docs/adr/0254-fill-secret-types-a-value-of-one-line-by-keys-whatever-its-length-a-long-one-in-two-parts.md)). A value of a hundred characters or more goes in two parts, and the browser's program answers that its keys typed the second even where the page moved the focus in the middle of them: the tool said the secret was typed, and the end of it stood in whatever took the focus, where a later snapshot showed it to the agent. The relay now asks the page, after the keys, whether the field holds as many characters as the secret has, and reads nothing else of it. Where it does not, the field is emptied, the end of the secret that went elsewhere is taken out of what the browser answers from then on, and the tool refuses with what to do: reload the page before looking at it, and fill again. A field that gives the focus up once it holds the whole secret is answered as typed. Nothing is asked of an agent account set up before.

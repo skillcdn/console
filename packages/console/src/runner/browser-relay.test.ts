@@ -92,6 +92,14 @@ interface Element {
   how?: "keys" | "script";
   /** A field whose page takes the focus off it as soon as it was filled. */
   readonly blurs?: boolean;
+  /**
+   * A field whose page moves the focus to the element `to` once the program's keys typed
+   * `after` characters into it: the keys after them go there. With `gone`, the page goes on to
+   * another then, where the field is no more.
+   */
+  readonly leaves?: { readonly after: number; readonly to: string; readonly gone?: boolean };
+  /** An element a page made editable: it takes keys, and a script reads no `value` of it. */
+  readonly editable?: boolean;
 }
 
 /** A value with what each way of writing it trips on, made of parts so that it reads as no credential. */
@@ -278,7 +286,9 @@ function stage(
               textContent: element.words ?? "",
               ...(element.seen === undefined ? {} : { innerText: element.seen }),
             }
-          : { value: element.value, textContent: "" };
+          : element.editable
+            ? { textContent: element.value }
+            : { value: element.value, textContent: "" };
     if (el !== undefined) {
       // The root an element is in says which of its elements holds the focus.
       el.getRootNode = () => ({ activeElement: focused === uid ? el : null });
@@ -435,6 +445,20 @@ function stage(
       const element = focused === undefined ? undefined : elementOf(focused, tab);
       if (element === undefined || element.value === undefined) {
         made.astray.push(typed);
+      } else if (element.leaves !== undefined && typed.length >= element.leaves.after) {
+        // The page moved the focus in the middle of the keys: the rest went where it went.
+        const { after, to, gone } = element.leaves;
+        element.value += typed.slice(0, after);
+        if (gone && focused !== undefined) {
+          elements.delete(focused);
+        }
+        focused = to;
+        const other = elementOf(to, tab);
+        if (other === undefined || other.value === undefined) {
+          made.astray.push(typed.slice(after));
+        } else {
+          other.value += typed.slice(after);
+        }
       } else {
         element.value += typed;
       }
@@ -715,10 +739,22 @@ describe("the relay before an agent's browser", () => {
     expect(head.length).toBeLessThan(100);
     expect(head + rest).toBe(LONG);
     // Between the two, the field's page is asked whether it is still the host and the field
-    // still holds the focus, which the keys follow.
+    // still holds the focus, which the keys follow; and after them, whether the field holds
+    // as many characters as the value has, which is all the script reads of it.
     const names = own.map((call) => call.name);
-    expect(names.slice(names.indexOf("fill"))).toEqual(["fill", "evaluate_script", "type_text"]);
+    expect(names.slice(names.indexOf("fill"))).toEqual([
+      "fill",
+      "evaluate_script",
+      "type_text",
+      "evaluate_script",
+    ]);
     expect(String(own[names.indexOf("fill") + 1]?.arguments.function)).toContain("activeElement");
+    const after = String(own[names.indexOf("fill") + 3]?.arguments.function);
+    expect(after).toContain(`el.value.length : -1`);
+    expect(after).toContain(`held === ${LONG.length}`);
+    expect(after.replaceAll("el.value.length", "").replaceAll("typeof el.value", "")).not.toContain(
+      "el.value",
+    );
     // The program says back what its keys typed, and neither the value nor a part of it is in
     // anything the product reads, the next snapshot among it.
     expect((await made.call("take_snapshot", {})).text).toBe(
@@ -863,6 +899,107 @@ describe("the relay before an agent's browser", () => {
     expect(programWasSent(several, '"name":"type_text"')).toBe(false);
     await several.end();
     expect(leaked(several, lines)).toEqual([]);
+  });
+
+  it("asks the field again once the rest was typed, and where the keys went elsewhere empties it, takes what went there out of what the product reads, and says so (ADR-0254)", async () => {
+    const host = { host: "accounts.example.com" };
+    // A page that moves the focus to another field while the rest is typed: the program's keys
+    // answer that they typed, and the last of them went where the focus went.
+    const moved = stage();
+    moved.elements.set("1_4", { page: host, value: "", leaves: { after: 20, to: "1_9" } });
+    moved.elements.set("1_9", { page: host, value: "" });
+    moved.store.set("site.token", { value: LONG, host: null });
+    const refused = await moved.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(refused).toMatchObject({ isError: true, text: RELAY_WORDS.partElsewhere(true) });
+    expect(RELAY_WORDS.partElsewhere(true)).toContain("reload the page before you look at it");
+    // The field is emptied of what it took. What the other field took is the page's to hold,
+    // and the relay knows it by how much the field held: it is in nothing the product reads.
+    const strayed = LONG.slice(70);
+    expect(moved.elements.get("1_4")?.value).toBe("");
+    expect(moved.elements.get("1_9")?.value).toBe(strayed);
+    expect((await moved.call("take_snapshot", {})).text.split("\n")).toEqual([
+      'uid=1_4 textbox value=""',
+      'uid=1_9 textbox value="[secret site.token]"',
+    ]);
+    await moved.call("everything", {});
+    // The question after the keys hands back how much the field holds, and never what.
+    const asked = moved.sent
+      .map((line) => JSON.parse(line) as { method?: string; params: { name: string } })
+      .filter((message) => message.method === "tools/call")
+      .map((message) => message.params.name);
+    expect(asked.slice(asked.indexOf("fill"), asked.indexOf("take_snapshot"))).toEqual([
+      "fill",
+      "evaluate_script",
+      "type_text",
+      "evaluate_script",
+      "fill",
+    ]);
+    await moved.end();
+    for (const part of [LONG, LONG.slice(0, 50), LONG.slice(50), strayed]) {
+      expect(leaked(moved, part)).toEqual([]);
+    }
+
+    // A field that gives the focus up once it holds the whole value holds the whole value:
+    // what proves it is how much the field holds, not where the focus is afterwards.
+    const done = stage();
+    done.elements.set("1_4", { page: host, value: "", leaves: { after: 100, to: "1_9" } });
+    done.elements.set("1_9", { page: host, value: "" });
+    done.store.set("site.token", { value: LONG, host: null });
+    const typed = await done.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(typed).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.typed("site.token", "accounts.example.com", true, false),
+    });
+    expect(done.elements.get("1_4")?.value).toBe(LONG);
+    expect(done.elements.get("1_9")?.value).toBe("");
+    await done.end();
+
+    // An element a page made editable has no value a script reads: it is asked, as before the
+    // keys, whether it still holds the focus. One that held it took the whole; one that lost
+    // it is emptied, and the answer says that a part may stand elsewhere.
+    const editable = stage();
+    editable.elements.set("1_4", { page: host, value: "", editable: true });
+    editable.store.set("site.token", { value: LONG, host: null });
+    expect((await editable.call("fill_secret", { uid: "1_4", name: "site.token" })).isError).toBe(
+      false,
+    );
+    expect(editable.elements.get("1_4")?.value).toBe(LONG);
+    await editable.end();
+    const left = stage();
+    left.elements.set("1_4", {
+      page: host,
+      value: "",
+      editable: true,
+      leaves: { after: 20, to: "1_9" },
+    });
+    left.elements.set("1_9", { page: host, words: "" });
+    left.store.set("site.token", { value: LONG, host: null });
+    expect(await left.call("fill_secret", { uid: "1_4", name: "site.token" })).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.partElsewhere(true),
+    });
+    expect(left.elements.get("1_4")?.value).toBe("");
+    expect(left.astray).toEqual([strayed]);
+    await left.end();
+    expect(leaked(left, LONG)).toEqual([]);
+
+    // A page that went on while the rest was typed answers nothing for the field: the field
+    // is not there to empty either, and the answer says that a part may stand on the page.
+    const gone = stage();
+    gone.elements.set("1_4", {
+      page: host,
+      value: "",
+      leaves: { after: 20, to: "1_9", gone: true },
+    });
+    gone.store.set("site.token", { value: LONG, host: null });
+    expect(await gone.call("fill_secret", { uid: "1_4", name: "site.token" })).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.partElsewhere(false),
+    });
+    expect(gone.elements.has("1_4")).toBe(false);
+    expect(RELAY_WORDS.partElsewhere(false)).toContain("leave the page or reload it");
+    await gone.end();
+    expect(leaked(gone, LONG)).toEqual([]);
   });
 
   it("types at no other host than the secret's own, and sends the value to no page there", async () => {
