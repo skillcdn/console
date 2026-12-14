@@ -2957,8 +2957,9 @@ const skillFolderOf = (path: string): string => path.replace(/(?:^|\/)SKILL\.md$
  * The line a skill's load ends with: where a run shows the skill wrong or lacking, a person
  * corrected its result or another way did better (ADR-0262), the command that says so to
  * whoever keeps the pack, asked as this load was. Every load of a skill of a pack ends with it,
- * so its reasons are said in as many characters as the one reason was, 130 before the command. The words are a placeholder,
- * so the line is printed whole only where the folder has a spelling every shell takes.
+ * so its three reasons take no more characters than the one reason did: 129 before the
+ * command, where that took 130. The words are a placeholder, so the line is printed whole only
+ * where the folder has a spelling every shell takes.
  */
 function noteLineFor(folder: string, again: readonly string[]): string {
   const line = commandLine("console skill note", [folder]);
