@@ -1645,7 +1645,9 @@ describe("the runner", () => {
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    const resets = Date.now() + 2000;
+    // The limit resets in an hour: nothing in this test happens because it reset, however
+    // slowly the machine runs it.
+    const resets = Date.now() + 3_600_000;
     session.emit(
       ...STARTED,
       { type: "taken" },
@@ -1682,7 +1684,9 @@ describe("the runner", () => {
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
-    const resets = Date.now() + 2000;
+    // The limit resets in an hour: nothing in this test happens because it reset, however
+    // slowly the machine runs it.
+    const resets = Date.now() + 3_600_000;
     const limit: DriverEvent = {
       type: "cannot_go_on",
       state: "failed",
@@ -1701,7 +1705,6 @@ describe("the runner", () => {
     await sleep(60);
     console.signal({ text: "Are you there?" });
     await until("the supervisor's word", () => session.sent.length === 2);
-    expect(Date.now()).toBeLessThan(resets);
     expect(session.sent[1]?.text).toContain("a supervisor's message is tried now all the same");
     expect(session.sent[1]?.text).toContain("what else reached you meanwhile is kept");
     expect(session.sent[1]?.text).toContain("#3 · tell · Jane · 14:02]\nAre you there?");
@@ -1730,12 +1733,10 @@ describe("the runner", () => {
     session.emit({ type: "taken" }, limit);
     await sleep(80);
     expect(session.sent).toHaveLength(3);
-    expect(Date.now()).toBeLessThan(resets);
     // A supervisor's restart starts it now, whatever the limit said, with what was kept, in order.
     console.signal({ kind: "restart", text: "" });
     const second = await sessionOf(product, 2);
     await until("the message", () => second.sent.length === 1);
-    expect(Date.now()).toBeLessThan(resets);
     const text = second.sent[0]?.text ?? "";
     expect(text.indexOf("#2 · wake · board: #7")).toBeGreaterThan(0);
     expect(text.indexOf("#5 · wake · board: #8")).toBeGreaterThan(text.indexOf("#4 · wake"));

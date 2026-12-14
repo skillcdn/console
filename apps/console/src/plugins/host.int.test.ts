@@ -377,6 +377,8 @@ describe("the plugin host", () => {
   it("ends a plugin's host that writes what is no frame, and starts that one again alone (ADR-0238)", async () => {
     const victimBefore = await host.call("victim", callOf("command", "ok"));
     expect(victimBefore).toMatchObject({ ok: true });
+    const comebacks = () => reloaded.filter((plugin) => plugin === "evil").length;
+    const comebacksAtFirst = comebacks();
     for (const frames of [
       // Bytes V8 does not read as a value.
       Buffer.from([0, 0, 0, 5, 1, 2, 3, 4, 5]).toString("base64"),
@@ -398,6 +400,7 @@ describe("the plugin host", () => {
       const ended = logs.filter((line) =>
         String(line.msg).includes("wrote what is no message"),
       ).length;
+      const back = comebacks();
       await host.call("evil", callOf("command", "forge", { frames }));
       await expect
         .poll(
@@ -412,13 +415,17 @@ describe("the plugin host", () => {
       ).toMatchObject({
         plugin: "evil",
       });
-      // The other plugins answer on, and the evil one comes back in its own host.
+      // The other plugins answer on, and the evil one comes back in its own host: once for the
+      // host that ended. Its coming back is waited for by itself, and not by an answer alone: a
+      // host that was told to end may answer one call more before it is gone, and the next frames
+      // would then go to a host that is ending.
       expect(await host.call("victim", callOf("command", "ok"))).toMatchObject({ ok: true });
+      await expect.poll(comebacks, { timeout: 45_000, interval: 100 }).toBe(back + 1);
       await expect
         .poll(async () => (await evil("ok")).ok, { timeout: 45_000, interval: 500 })
         .toBe(true);
     }
-    expect(reloaded.filter((plugin) => plugin === "evil").length).toBeGreaterThanOrEqual(4);
+    expect(comebacks()).toBe(comebacksAtFirst + 4);
   }, 240_000);
 
   it("runs four calls on ctx of a plugin at once and six of every plugin, and refuses past a thousand waiting (ADR-0239)", async () => {

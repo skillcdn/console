@@ -363,27 +363,32 @@ describe("an agent account's turns (ADR-0233)", () => {
     // Every page from and before each turn's moment, a turn or two of it or all: as the whole
     // read filtered, though it reads from the boundary before it and to the turn's end after it.
     const moments = [undefined, ...whole.items.map((turn) => turn.received)];
+    // The pages of one `since` are read side by side: the test is of what each page holds, and
+    // read one after another its hundred and fifty reads took the whole of the test's time on a
+    // machine that was busy.
     for (const since of moments) {
-      for (const before of moments) {
-        for (const limit of [1, 2, 200]) {
-          const query = [
-            since === undefined ? "" : `since=${encodeURIComponent(since)}`,
-            before === undefined ? "" : `before=${encodeURIComponent(before)}`,
-            `limit=${limit}`,
-          ]
-            .filter((part) => part !== "")
-            .join("&");
-          const read = await turnsOf({ cookie: alice }, `?${query}`, PATH);
-          const asked = whole.items.filter(
-            (turn) =>
-              (since === undefined || turn.received >= since) &&
-              (before === undefined || turn.received < before),
-          );
-          expect(read.items, query).toEqual(asked.slice(0, limit));
-          expect(read.more, query).toBe(asked.length > limit);
-          expect(read.conversation, query).toEqual(whole.conversation);
-        }
-      }
+      await Promise.all(
+        moments.flatMap((before) =>
+          [1, 2, 200].map(async (limit) => {
+            const query = [
+              since === undefined ? "" : `since=${encodeURIComponent(since)}`,
+              before === undefined ? "" : `before=${encodeURIComponent(before)}`,
+              `limit=${limit}`,
+            ]
+              .filter((part) => part !== "")
+              .join("&");
+            const read = await turnsOf({ cookie: alice }, `?${query}`, PATH);
+            const asked = whole.items.filter(
+              (turn) =>
+                (since === undefined || turn.received >= since) &&
+                (before === undefined || turn.received < before),
+            );
+            expect(read.items, query).toEqual(asked.slice(0, limit));
+            expect(read.more, query).toBe(asked.length > limit);
+            expect(read.conversation, query).toEqual(whole.conversation);
+          }),
+        ),
+      );
     }
   });
 
