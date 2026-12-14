@@ -1369,6 +1369,8 @@ describe("runs", () => {
     expect(ofQuiet.map((event) => [event.kind, event.actor?.id, event.data.reason])).toEqual([
       ["run.started", alice.id, undefined],
       ["run.ended", undefined, "unheard"],
+      // The move its end made of the task names the run, so it is among what the run did.
+      ["task.moved", undefined, undefined],
     ]);
     // The task is back as the take found it (ADR-0114), moved by the console itself.
     expect((await getTask(database, scope, quietTask.id))?.state).toBe("ready");

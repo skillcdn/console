@@ -346,6 +346,10 @@ async function placeTask(
     /** The state the take found, as the run keeps it. */
     readonly stateBefore: TaskState | null;
     readonly status: RunEnding;
+    /** The run that ended, which the move then names. */
+    readonly runId: string;
+    /** The words the run ended with, where it ended with any. */
+    readonly summary: string | undefined;
     readonly now: Date;
   },
 ): Promise<void> {
@@ -365,7 +369,21 @@ async function placeTask(
   if (open !== undefined) {
     return;
   }
-  await updateTaskIn(tx, { scope, actor, taskId, patch: { state: to }, now });
+  // The move names the run whose end made it, and quotes how the run ended where it puts the
+  // task up for review: whoever is told that a task waits for their verdict reads what was
+  // left for them, as whoever is told of a verdict reads the words it came with.
+  const words = input.summary?.trim() ?? "";
+  await updateTaskIn(tx, {
+    scope,
+    actor,
+    taskId,
+    patch: { state: to },
+    closing: {
+      runId: input.runId,
+      excerpt: to === "in_review" && words.length > 0 ? excerptOf(words) : undefined,
+    },
+    now,
+  });
 }
 
 /**
@@ -658,6 +676,8 @@ export async function endRun(
       taskState: run.task.state,
       stateBefore: run.taskStateBefore,
       status,
+      runId,
+      summary,
       now,
     });
     const written = await readRun(tx, scope, runId);
@@ -740,6 +760,9 @@ export async function endUnheardRuns(
         taskState: task.state,
         stateBefore: run.taskStateBefore,
         status: "abandoned",
+        runId: candidate.id,
+        // The console's own sentence for a run it had not heard from says nothing of the work.
+        summary: undefined,
         now,
       });
       ended += 1;

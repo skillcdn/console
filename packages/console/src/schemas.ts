@@ -2863,7 +2863,12 @@ export const restEventDataSchema = z.object({
   reason: z.optional(z.literal("unheard")),
   /** For `run.handed_in`: what the artifact is called. */
   label: z.optional(z.string()),
-  /** For `run.reported` and `task.commented`: the first words of what was written. */
+  /**
+   * For `run.reported` and `task.commented`: the first words of what was written. For a
+   * `task.moved` out of review by a verdict that came with words, theirs; and, from 0.7.0, for
+   * a `task.moved` that the end of a run made (the event's `runId` names the run) where it put
+   * the task up for review and the run ended with words, the first of those.
+   */
   excerpt: z.optional(z.string()),
   /** For `task.commented`, and for `decision.raised` when any came: how many files came with it. */
   files: z.optional(z.int()),

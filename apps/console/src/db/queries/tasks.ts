@@ -596,6 +596,11 @@ export interface TaskUpdate {
   readonly verdict?:
     | { readonly verdict: TaskVerdict; readonly excerpt?: string | undefined }
     | undefined;
+  /**
+   * The run whose end the change is the move of (ADR-0114), which the move's event then names,
+   * with the first words the run ended with where the move puts the task up for review.
+   */
+  readonly closing?: { readonly runId: string; readonly excerpt?: string | undefined } | undefined;
   readonly now: Date;
 }
 
@@ -717,6 +722,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
       kind: "task.moved",
       actor,
       taskId,
+      ...(input.closing === undefined ? {} : { runId: input.closing.runId }),
       data: {
         number: current.number,
         title: next.title,
@@ -728,6 +734,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
               verdict: input.verdict.verdict,
               ...(input.verdict.excerpt === undefined ? {} : { excerpt: input.verdict.excerpt }),
             }),
+        ...(input.closing?.excerpt === undefined ? {} : { excerpt: input.closing.excerpt }),
       },
       now,
     });

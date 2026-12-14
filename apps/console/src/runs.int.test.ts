@@ -222,8 +222,8 @@ describe("runs", () => {
     );
     expect(onTask.items.map((item) => item.id)).toEqual([run.id]);
 
-    // The board was told of all of it: as Alice, through the agent; and the task's history
-    // says so for what the run did to the task itself.
+    // The board was told of all of it: as Alice, through the agent, the move its end made of
+    // the task among it; and the task's history says so for what the run did to the task itself.
     const events = restEventsSchema.parse(
       await (await asPerson(bob, "GET", `${IN}/events?run=${run.id}`)).json(),
     );
@@ -234,6 +234,7 @@ describe("runs", () => {
       "decision.raised",
       "decision.answered",
       "run.ended",
+      "task.moved",
     ]);
     expect(events.items.find((event) => event.kind === "run.reported")?.data).toMatchObject({
       agent: "Claude Code on the laptop",
@@ -720,6 +721,58 @@ describe("a run that ends without finishing (ADR-0114)", () => {
       ["in_progress", "in_review", "Claude Code on the laptop"],
       ["in_review", "in_progress", "Claude Code on the laptop"],
       ["in_progress", "in_review", "Claude Code on the laptop"],
+    ]);
+  });
+});
+
+describe("the move a run's end makes of its task", () => {
+  it("names the run, with the first words it ended with where it puts the task up for review", async () => {
+    const task = await writeTask(bob, { title: "Draw the importer's page", state: "ready" });
+    const end = (id: string, body: unknown) =>
+      asAgent(aliceToken, "POST", `${IN}/runs/${id}/end`, body);
+    const moves = async () =>
+      restEventsSchema
+        .parse(await (await asAgent(aliceToken, "GET", `${IN}/events?task=${task.id}`)).json())
+        .items.filter((event) => event.kind === "task.moved")
+        .map((event) => ({
+          to: event.data.to,
+          run: event.runId,
+          excerpt: event.data.excerpt,
+        }));
+    // Finished with words: whoever is told that it is up for review reads how it ended.
+    const finished = await startRun(aliceToken, task.id);
+    const summary =
+      "## Done\n\nThe page is **drawn**, with its two states.\n\nLeft: the empty state.";
+    expect((await end(finished.id, { status: "finished", summary })).status).toBe(200);
+    // Given up with words, back to where the take found it, which is the review: the words
+    // say why it was left, and go with the move as well.
+    const left = await startRun(aliceToken, task.id);
+    expect(
+      (await end(left.id, { status: "abandoned", summary: "Waiting for the pictures." })).status,
+    ).toBe(200);
+    // Finished without a word: the run is named, and there is nothing to quote.
+    const silent = await startRun(aliceToken, task.id);
+    expect((await end(silent.id, { status: "finished" })).status).toBe(200);
+    // A person's own move names no run and quotes nothing.
+    const byHand = await h.request(`${IN}/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { cookie: bob, origin: SIGN_IN_URL, ...JSON_HEADERS },
+      body: JSON.stringify({ state: "ready" }),
+    });
+    expect(byHand.status, await byHand.clone().text()).toBe(200);
+    // Given up from ready: back to ready, the run named, nothing quoted, since nothing went up.
+    const dropped = await startRun(aliceToken, task.id);
+    expect((await end(dropped.id, { status: "abandoned", summary: "Not mine." })).status).toBe(200);
+    expect(await moves()).toEqual([
+      { to: "in_progress", run: null, excerpt: undefined },
+      { to: "in_review", run: finished.id, excerpt: "Done" },
+      { to: "in_progress", run: null, excerpt: undefined },
+      { to: "in_review", run: left.id, excerpt: "Waiting for the pictures." },
+      { to: "in_progress", run: null, excerpt: undefined },
+      { to: "in_review", run: silent.id, excerpt: undefined },
+      { to: "ready", run: null, excerpt: undefined },
+      { to: "in_progress", run: null, excerpt: undefined },
+      { to: "ready", run: dropped.id, excerpt: undefined },
     ]);
   });
 });
