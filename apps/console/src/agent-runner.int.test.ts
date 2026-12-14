@@ -299,6 +299,16 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await agentOf({ cookie: alice })).runner?.sources).toEqual([
       { name: "slack", state: "waiting", since, why: "no slack.app_token in the account's store" },
     ]);
+    // A source that gathers says how that stands, in counts and a moment (ADR-0216): kept and
+    // answered as it was said, with the source.
+    const gathering = { token: true, waiting: 2, refused: 1, at: since };
+    await heartbeat({
+      reason: "resumed",
+      sources: [{ name: "slack", state: "connected", since, gathering }],
+    });
+    expect((await agentOf({ cookie: alice })).runner?.sources).toEqual([
+      { name: "slack", state: "connected", since, gathering },
+    ]);
     await heartbeat({ reason: "resumed", sources: [{ name: "slack", state: "connected", since }] });
     expect((await agentOf(bearer(command))).runner?.sources).toEqual([
       { name: "slack", state: "connected", since },

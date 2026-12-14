@@ -1145,6 +1145,8 @@ describe("the slack wake source", () => {
     const raised: RaisedWake[] = [];
     const log: string[] = [];
     const stood: string[] = [];
+    const gathered: { reads: boolean; waiting: number; refused: number; at: number | undefined }[] =
+      [];
     const waited: number[] = [];
     const connections = [over.arrives ?? [], ...(over.next ?? [])];
     /** Whoever waits a minute to look again whether it is time (ADR-0216): woken when the test's time passes. */
@@ -1200,6 +1202,9 @@ describe("the slack wake source", () => {
       log: (line) => log.push(line),
       stands: (state, why) => {
         stood.push(why === undefined ? state : `${state}: ${why}`);
+      },
+      gathers: (said) => {
+        gathered.push(said);
       },
       fetch: async (url, init) => {
         asked.push({ url, method: init.method, headers: init.headers });
@@ -1286,6 +1291,7 @@ describe("the slack wake source", () => {
       raised,
       log,
       stood,
+      gathered,
       waited,
       closed: () => closed,
     };
@@ -2334,6 +2340,50 @@ describe("the slack wake source", () => {
       );
       // Read or named, none waits to be handed over again.
       expect([...at.host.kept.keys()].filter((name) => name.startsWith("fresh:"))).toEqual([]);
+    });
+
+    it("says how its gathering stands, in counts and a moment, for whoever asks the console of the account", async () => {
+      const ops = [talk("1762800000.000100", "Shipping at noon.")];
+      // With the member's token: what waits is counted until it is handed over, and the moment
+      // is when it last gathered, or began to.
+      const clock = clockAt(T0);
+      const keeping = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: clock.now,
+        kept: new Map([["refused:C0DEV", "not_in_channel"]]),
+        arrives: [event(ops[0] ?? {}), clock.pass(30), clock.pass(30)],
+        read: history({ C0OPS: ops }),
+      });
+      await run(keeping.host);
+      expect(keeping.gathered.at(0)).toEqual({ reads: true, waiting: 0, refused: 1, at: T0 });
+      expect(keeping.gathered).toContainEqual({ reads: true, waiting: 1, refused: 1, at: T0 });
+      expect(keeping.gathered.at(-1)).toEqual({
+        reads: true,
+        waiting: 0,
+        refused: 1,
+        at: T0 + 60 * MINUTE,
+      });
+      // Counts and a moment, and nothing of a conversation or of what was said in one.
+      expect(JSON.stringify(keeping.gathered)).not.toMatch(/C0OPS|C0DEV|Shipping/);
+      // Without it nothing is read, and it says so.
+      const none = clockAt(T0);
+      const without = fakeHost({
+        token: "xapp-not-a-real-token",
+        now: none.now,
+        arrives: [event(ops[0] ?? {}), none.pass(60)],
+      });
+      await run(without.host);
+      expect(without.gathered.at(-1)).toEqual({
+        reads: false,
+        waiting: 0,
+        refused: 0,
+        at: T0 + 60 * MINUTE,
+      });
+      // A host that says no moment gathers nothing, and nothing is said of it.
+      const still = fakeHost({ token: "xapp-not-a-real-token", arrives: [event(ops[0] ?? {})] });
+      await run(still.host);
+      expect(still.gathered).toEqual([]);
     });
 
     it("gathers nothing where the account keeps no token to read with, keeps what the console did not take for the next time, and says what the messenger refused", async () => {

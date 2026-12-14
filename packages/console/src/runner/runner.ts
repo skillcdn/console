@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { ApiError, type ConsoleClient } from "../client.js";
 import { compareVersions, judgeClient, parseVersion } from "../compat.js";
 import {
+  MAX_RUNNER_GATHER_COUNT,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
   MAX_TRANSCRIPT_ATTACHMENTS,
@@ -1041,6 +1042,11 @@ export function createRunner(options: RunnerOptions): Runner {
   const sources = new Map<
     string,
     { state: "connected" | "waiting" | "failing"; since: number; why: string | undefined }
+  >();
+  /** How each wake source's gathering stands (ADR-0216), by its name, as the source last said. */
+  const gatherings = new Map<
+    string,
+    { reads: boolean; waiting: number; refused: number; at: number | undefined }
   >();
   /**
    * The wake sources that show how the agent stands (ADR-0170), by name: the host each runs
@@ -3602,11 +3608,32 @@ export function createRunner(options: RunnerOptions): Runner {
   const sourcesOf = () =>
     [...sources].map(([name, one]) => {
       const why = lineOf(one.why);
+      // What a source gathers is said while it listens: one that does not gathers nothing new.
+      const gathering = one.state === "connected" ? gatherings.get(name) : undefined;
+      // Held to what the console takes, so that a count past it costs the account no heartbeat.
+      const counted = (count: number): number =>
+        Number.isFinite(count)
+          ? Math.max(0, Math.min(MAX_RUNNER_GATHER_COUNT, Math.trunc(count)))
+          : 0;
+      const at = gathering?.at;
       return {
         name,
         state: one.state,
         since: new Date(one.since).toISOString(),
         ...(why === null ? {} : { why }),
+        ...(gathering === undefined
+          ? {}
+          : {
+              gathering: {
+                token: gathering.reads,
+                waiting: counted(gathering.waiting),
+                refused: counted(gathering.refused),
+                at:
+                  at === undefined || !Number.isFinite(at) || Math.abs(at) > 8.64e15
+                    ? null
+                    : new Date(at).toISOString(),
+              },
+            }),
       };
     });
 
@@ -4176,6 +4203,11 @@ export function createRunner(options: RunnerOptions): Runner {
       began: beganBy,
       log,
       stands: (state, why) => sourceStands(source.name, state, why),
+      // How its gathering stands (ADR-0216): said with the next heartbeat, since nobody waits
+      // for it as for a source that stopped listening.
+      gathers: (said) => {
+        gatherings.set(source.name, { ...said });
+      },
       fetch: wakes.fetch,
       socket: wakes.socket,
       wait: pause,

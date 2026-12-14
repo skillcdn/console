@@ -4107,6 +4107,38 @@ describe("the runner", () => {
     await done;
   });
 
+  it("says with its heartbeat how a wake source's gathering stands, in counts and a moment, while the source listens (ADR-0216)", async () => {
+    const at = 1_762_800_000_000;
+    const source: WakeSource = {
+      name: "chat",
+      async run(host, signal) {
+        host.gathers?.({ reads: true, waiting: 20_000, refused: 1, at });
+        host.stands("waiting", "no chat.token in the account's store");
+        await host.wait(60, signal);
+        host.stands("connected");
+        await host.wait(60_000, signal);
+      },
+    };
+    const { console, runner, done } = setup({ sources: [source] });
+    await until("the source to be said connected", () =>
+      console.beats.some((beat) => beat.sources?.[0]?.state === "connected"),
+    );
+    const said = console.beats.flatMap((beat) => beat.sources ?? []);
+    // A count past what the console takes is said as the most it takes: no heartbeat is lost.
+    expect(said.find((one) => one.state === "connected")?.gathering).toEqual({
+      token: true,
+      waiting: 9999,
+      refused: 1,
+      at: new Date(at).toISOString(),
+    });
+    // A source that does not listen says nothing of what it gathers.
+    expect(
+      said.filter((one) => one.state !== "connected").map((one) => one.gathering),
+    ).not.toContainEqual(expect.anything());
+    runner.stop();
+    await done;
+  });
+
   it("starts the product with the browser its desk names for the product's browser tool (ADR-0140)", async () => {
     const { console, product } = setup({ config: { browser: "chrome" } });
     console.signal({ text: "Begin." });

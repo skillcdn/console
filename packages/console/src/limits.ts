@@ -88,6 +88,8 @@ export const MAX_RUNNER_LINE_LENGTH = 120;
 export const MAX_RUNNER_OFFERS = 50;
 /** How many wake sources a runner says it keeps beside the console's own. */
 export const MAX_RUNNER_SOURCES = 10;
+/** The most a runner counts of the conversations a wake source gathers from (ADR-0216): a count past it is said as this many. */
+export const MAX_RUNNER_GATHER_COUNT = 9999;
 /** How many windows of its product's allowance a runner says, and how long a window's name is (ADR-0156). */
 export const MAX_RUNNER_USAGE_WINDOWS = 8;
 export const MAX_USAGE_WINDOW_NAME_LENGTH = 40;

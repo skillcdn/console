@@ -332,9 +332,35 @@ export function formatAgentUsage(usage: RestAgent["usage"], now: number): string
 /** A wake source as its runner last said it stands (ADR-0144): listening and since when, or not, and why. */
 export function formatWakeSource(source: NonNullable<RestAgentRunner["sources"]>[number]): string {
   const why = source.why === undefined ? "" : ` (${source.why})`;
-  return source.state === "connected"
-    ? `${source.name} connected since ${moment(source.since)}`
-    : `${source.name} ${source.state}${why} since ${moment(source.since)}`;
+  const stands =
+    source.state === "connected"
+      ? `${source.name} connected since ${moment(source.since)}`
+      : `${source.name} ${source.state}${why} since ${moment(source.since)}`;
+  return source.gathering === undefined
+    ? stands
+    : `${stands}, ${formatGathering(source.gathering)}`;
+}
+
+/**
+ * How a wake source's gathering stands (ADR-0216), as its runner last said: whether it runs,
+ * which it does where the account's store keeps its member's token; how many conversations
+ * hold something that waits to be read, and how many the messenger refused it; and when it
+ * last gathered or began to.
+ */
+export function formatGathering(
+  gathering: NonNullable<NonNullable<RestAgentRunner["sources"]>[number]["gathering"]>,
+): string {
+  if (!gathering.token) {
+    return "gathers nothing: its store keeps no token of its member to read a conversation with";
+  }
+  const conversations = (count: number): string => `${count} conversation${count === 1 ? "" : "s"}`;
+  return [
+    `gathers what is said in its conversations: ${conversations(gathering.waiting)} waiting to be read`,
+    ...(gathering.refused === 0
+      ? []
+      : [`${conversations(gathering.refused)} the messenger refused it`]),
+    gathering.at === null ? "nothing gathered yet" : `last gathered ${moment(gathering.at)}`,
+  ].join(", ");
 }
 
 /** A wake an agent account keeps for later (ADR-0145): what it is called, when it is raised, and the first words of what it says. */

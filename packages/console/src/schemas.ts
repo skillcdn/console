@@ -52,6 +52,7 @@ import {
   MAX_PROJECT_SYMBOL_LENGTH,
   MAX_QUESTION_LENGTH,
   MAX_RULES_LENGTH,
+  MAX_RUNNER_GATHER_COUNT,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
   MAX_RUNNER_SOURCES,
@@ -912,12 +913,28 @@ const runnerProduct = z.object({
   version: z.nullable(runnerLine),
   tried: z.boolean(),
 });
+/** How many conversations a wake source counts, held to what a runner says at most. */
+const gatherCount = z.int().check(z.gte(0), z.lte(MAX_RUNNER_GATHER_COUNT));
+/**
+ * How a wake source's gathering stands (ADR-0216): whether the account's store keeps the token
+ * the source reads a conversation with, how many conversations hold something that waits to be
+ * read, how many the messenger refused it, and when it last gathered or began to. Counts and a
+ * moment, never a conversation.
+ */
+const runnerGathering = z.object({
+  token: z.boolean(),
+  waiting: gatherCount,
+  refused: gatherCount,
+  at: z.nullable(instant),
+});
 /** A wake source as its runner says it stands: by its module's name, since when, and why where it does not listen. */
 const runnerSource = z.object({
   name: z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/)),
   state: z.enum(WAKE_SOURCE_STATES),
   since: instant,
   why: z.optional(runnerLine),
+  /** How its gathering stands, where it gathers and listens; left out otherwise, and by a runner of before. */
+  gathering: z.optional(runnerGathering),
 });
 /**
  * A window of what the product's subscription allows, as its runner last heard of it (ADR-0156):
@@ -1216,6 +1233,15 @@ export const restAgentRunnerSchema = z.object({
         state: z.string(),
         since: instant,
         why: z.optional(z.string()),
+        /** How its gathering stands (ADR-0216), where its runner said: left out otherwise. */
+        gathering: z.optional(
+          z.object({
+            token: z.boolean(),
+            waiting: z.int(),
+            refused: z.int(),
+            at: z.nullable(instant),
+          }),
+        ),
       }),
     ),
   ),

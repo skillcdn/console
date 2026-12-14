@@ -3090,6 +3090,29 @@ export const slack: WakeSource = {
       const name = freshAs(noted.channel);
       keep(host.kept, name, host.kept.get(name) ?? noted.ts);
     };
+    // How the gathering stands, for whoever asks the console of the account: counts and a
+    // moment, said each time the source looks whether it is time and once it gathered.
+    const tell = async (): Promise<void> => {
+      if (host.gathers === undefined) {
+        return;
+      }
+      let waiting = 0;
+      let refused = 0;
+      for (const name of host.kept.keys()) {
+        if (KEPT_FRESH.test(name)) {
+          waiting += 1;
+        } else if (KEPT_REFUSED.test(name)) {
+          refused += 1;
+        }
+      }
+      const last = host.kept.get(KEPT_GATHERED);
+      host.gathers({
+        reads: (await host.secret(SLACK_USER_TOKEN)) !== undefined,
+        waiting,
+        refused,
+        at: last === undefined ? undefined : Math.round(Number(last) * 1000),
+      });
+    };
     let gathering = false;
     const look = (): void => {
       if (gathering) {
@@ -3123,6 +3146,7 @@ export const slack: WakeSource = {
           );
         } finally {
           gathering = false;
+          await tell();
         }
       });
     };
@@ -3131,6 +3155,7 @@ export const slack: WakeSource = {
       ? (async (): Promise<void> => {
           while (!looking.signal.aborted && !signal.aborted) {
             look();
+            await tell();
             await host.wait(SLACK_GATHER_LOOK_MS, looking.signal);
           }
         })()

@@ -503,6 +503,20 @@ export interface WakeHost {
    */
   stands(state: "connected" | "waiting", why?: string): void;
   /**
+   * Says how the source's gathering stands (ADR-0216), which the heartbeat carries while the
+   * source listens and `console agent <handle>` shows: whether the account's store keeps what
+   * the source reads a conversation with, how many conversations hold something that waits to
+   * be read, how many the messenger refused it, and when it last gathered or began to, in
+   * milliseconds since the epoch. Counts and a moment: never a conversation's name, and never
+   * a word of a message. Left out by a host that shows none.
+   */
+  gathers?(said: {
+    readonly reads: boolean;
+    readonly waiting: number;
+    readonly refused: number;
+    readonly at: number | undefined;
+  }): void;
+  /**
    * Asks an address of the source's messenger. `body` is what a call that writes sends, as its
    * text. Of the answer, what it says as JSON, and beside it the status of the answer and its
    * headers where the host has them: a messenger that asks to be left alone for a while says so

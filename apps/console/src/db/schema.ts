@@ -498,7 +498,16 @@ export const agentRunners = pgTable(
     }>(),
     running: jsonb().$type<{ model: string | null; effort: string | null }>(),
     /** The wake sources its runner keeps beside the console's own, as it last said (ADR-0144); null where it says none. */
-    sources: jsonb().$type<{ name: string; state: string; since: string; why?: string }[]>(),
+    sources:
+      jsonb().$type<
+        {
+          name: string;
+          state: string;
+          since: string;
+          why?: string;
+          gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
+        }[]
+      >(),
     /**
      * What its product last said of what its subscription allows (ADR-0156), a window each: the
      * share used and when it resets, null each where the product does not say, and when it said

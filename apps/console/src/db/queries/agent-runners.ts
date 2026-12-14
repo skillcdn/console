@@ -94,7 +94,13 @@ export interface RunnerRecord {
   readonly running: { model: string | null; effort: string | null } | undefined;
   /** The wake sources its runner keeps beside the console's own, as it last said; none where it says none. */
   readonly sources:
-    | readonly { name: string; state: string; since: string; why?: string }[]
+    | readonly {
+        name: string;
+        state: string;
+        since: string;
+        why?: string;
+        gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
+      }[]
     | undefined;
   /** What its product last said of what its subscription allows, a window each (ADR-0156); none where no runner has said any. */
   readonly usage: readonly UsageKept[] | undefined;

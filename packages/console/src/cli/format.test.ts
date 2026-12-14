@@ -35,6 +35,7 @@ import {
   formatTaskNumbered,
   formatTaskWritten,
   formatVerdict,
+  formatWakeSource,
   formatWork,
   rulesMark,
   setMomentZone,
@@ -851,5 +852,39 @@ describe("a review that waits on a decision (ADR-0255)", () => {
     expect(formatVerdict({ task: task({ state: "done" }), comment: null }, "pass", read)).toBe(
       "Passed #7 Fix the parser: it is done now.",
     );
+  });
+});
+
+describe("a wake source's gathering, in the line of its source (ADR-0216)", () => {
+  const source = { name: "slack", state: "connected", since: "2026-11-20T08:32:00.000Z" };
+  it("says whether it runs, how many conversations wait and were refused, and when it last gathered", () => {
+    const said = formatWakeSource({
+      ...source,
+      gathering: { token: true, waiting: 2, refused: 1, at: "2026-11-20T09:00:00.000Z" },
+    });
+    expect(said.startsWith(formatWakeSource(source))).toBe(true);
+    expect(said).toContain(
+      ", gathers what is said in its conversations: 2 conversations waiting to be read, 1 conversation the messenger refused it, last gathered ",
+    );
+    expect(
+      formatWakeSource({
+        ...source,
+        gathering: { token: true, waiting: 1, refused: 0, at: null },
+      }),
+    ).toBe(
+      `${formatWakeSource(source)}, gathers what is said in its conversations: 1 conversation waiting to be read, nothing gathered yet`,
+    );
+  });
+
+  it("says that nothing is gathered where the account keeps no token of its member, and nothing where the runner said nothing", () => {
+    expect(
+      formatWakeSource({
+        ...source,
+        gathering: { token: false, waiting: 0, refused: 0, at: null },
+      }),
+    ).toBe(
+      `${formatWakeSource(source)}, gathers nothing: its store keeps no token of its member to read a conversation with`,
+    );
+    expect(formatWakeSource(source)).not.toContain("gather");
   });
 });
