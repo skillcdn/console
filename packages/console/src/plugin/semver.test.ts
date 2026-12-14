@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { lineRangeFrom, parseLooseVersion, satisfiesRange, versionOfDependency } from "./semver.js";
+import {
+  admitsBelow,
+  lineRangeFrom,
+  parseLooseVersion,
+  satisfiesRange,
+  versionOfDependency,
+} from "./semver.js";
 
 describe("satisfiesRange", () => {
   it("reads the ranges a manifest's requires and console are written in", () => {
@@ -24,6 +30,39 @@ describe("satisfiesRange", () => {
     expect(satisfiesRange("0.4.2", ">=0.4.3 <0.6")).toBe(false);
     expect(satisfiesRange("1.0.0", ">=1")).toBe(true);
     expect(satisfiesRange("0.4.3-next.1", ">=0.4.3")).toBe(true);
+  });
+});
+
+describe("admitsBelow", () => {
+  it("tells a range that admits a version below one from a range that starts at it or later", () => {
+    for (const range of [
+      "*",
+      "",
+      ">=0.6.0 <0.8.0",
+      "^0.6.3",
+      "~0.6.0",
+      "<0.8",
+      "0.6.9",
+      ">0.6.9",
+    ]) {
+      expect(admitsBelow(range, "0.7.0"), range).toBe(true);
+    }
+    for (const range of [
+      ">=0.7.0 <0.8.0",
+      ">=0.7",
+      "^0.7.2",
+      "~0.7.0",
+      "0.7.1",
+      ">0.7.0",
+      ">=1.0.0",
+    ]) {
+      expect(admitsBelow(range, "0.7.0"), range).toBe(false);
+    }
+    // One alternative that admits one is enough.
+    expect(admitsBelow(">=0.7.0 <0.8.0 || ^0.6.0", "0.7.0")).toBe(true);
+    expect(admitsBelow(">=0.8.0 || >=0.7.0 <0.7.5", "0.7.0")).toBe(false);
+    // A range that admits nothing admits nothing below either.
+    expect(admitsBelow(">=0.8.0 <0.7.0", "0.7.0")).toBe(false);
   });
 });
 

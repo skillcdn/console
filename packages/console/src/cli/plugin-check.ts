@@ -15,7 +15,13 @@ import {
   parsePluginManifest,
 } from "../plugin/manifest.js";
 import { forbiddenImportsIn, removedGlobalsIn } from "../plugin/sandbox.js";
-import { formatTriple, satisfiesRange, versionOfDependency } from "../plugin/semver.js";
+import {
+  admitsBelow,
+  formatTriple,
+  satisfiesRange,
+  versionOfDependency,
+} from "../plugin/semver.js";
+import { namesWithhold, WITHHOLD_SINCE } from "../plugin/withhold.js";
 import { isLanguageMap } from "./plugin-init.js";
 
 export interface CheckReport {
@@ -714,6 +720,15 @@ export async function checkPlugin(
     for (const name of removedGlobalsIn(source)) {
       errors.push(
         `${manifest.server} calls ${name}, which the host removes; the console is reached through ctx`,
+      );
+    }
+    // A console that does not know withhold hands the plugin what it named whole (ADR-0273).
+    if (
+      namesWithhold(source) &&
+      (manifest.console === undefined || admitsBelow(manifest.console, WITHHOLD_SINCE))
+    ) {
+      errors.push(
+        `${manifest.server} names withhold, which a console before ${WITHHOLD_SINCE} reads past, handing the plugin the values named; ${manifest.console === undefined ? "console-plugin.json names no console, and so admits such a console" : `console-plugin.json's console ${manifest.console} admits such a console`}: start it at >=${WITHHOLD_SINCE}`,
       );
     }
     const load = await loadServer(serverPath);

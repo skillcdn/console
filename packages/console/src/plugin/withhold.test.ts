@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateWithhold, withholdAnswer } from "./withhold.js";
+import { namesWithhold, validateWithhold, withholdAnswer } from "./withhold.js";
 
 // What a plugin names of an answer to withhold (docs/specs/plugins.md, "The context", `ctx.fetch`;
 // ADR-0264): the paths as they are read at the edge, and an answer as withholding leaves it.
@@ -18,6 +18,33 @@ function codeOf(work: () => unknown): string | undefined {
     return (error as { readonly code?: string }).code;
   }
 }
+
+describe("code that names withhold", () => {
+  it("is told by the key, however the build spells it, and by the property", () => {
+    for (const source of [
+      'ctx.fetch(url, { method: "POST", withhold: ["$.a"] });',
+      'ctx.fetch(url,{method:"POST",withhold:a});',
+      'ctx.fetch(url, {\n  method: "POST",\n  withhold\n});',
+      'ctx.fetch(url, { "withhold": ["$.a"] });',
+      "init.withhold = paths;",
+      'init["withhold"] = paths;',
+    ]) {
+      expect(namesWithhold(source), source).toBe(true);
+    }
+  });
+
+  it("is not told by the word in words, or by a name that holds it", () => {
+    for (const source of [
+      'throw new Error("a path is named to seal and to withhold: a value is one or the other");',
+      "const withheld = answer.withheld;",
+      "validateWithhold(init.withholdPaths);",
+      "if (init.withhold === undefined) {}",
+      "export default {};",
+    ]) {
+      expect(namesWithhold(source), source).toBe(false);
+    }
+  });
+});
 
 describe("the paths a request names to withhold", () => {
   it("are five at most, each spelled as $.a.b spells one, a path named twice taken once", () => {

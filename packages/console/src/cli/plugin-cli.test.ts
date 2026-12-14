@@ -621,6 +621,45 @@ describe("console-plugin check", () => {
     expect(fits.out()).not.toMatch(/outside the consoles/);
   });
 
+  it("refuses a server module that names withhold where the manifest admits a console that reads past it (ADR-0273)", async () => {
+    const root = await pluginDir();
+    await built(root);
+    await writeFile(
+      join(root, "dist", "server", "index.js"),
+      'export default {};\nconst made = (ctx) => ctx.fetch("https://slack.com/api/apps.manifest.create", { method: "POST", withhold: ["$.credentials.verification_token"] });\n',
+    );
+    const manifestPath = join(root, "console-plugin.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
+    const pkgPath = join(root, "package.json");
+    const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as {
+      devDependencies: Record<string, string>;
+    };
+    const checked = async (range: string | undefined) => {
+      manifest.console = range;
+      await writeFile(manifestPath, JSON.stringify(manifest));
+      const { io, out } = ioOf(root);
+      return { code: await runPluginCli(["check", root], io), out: out() };
+    };
+    // The range init wrote, of the command's own line, admits consoles that hand the value over.
+    const below = await checked(">=0.4.1 <0.5.0");
+    expect(below.code).toBe(1);
+    expect(below.out).toMatch(
+      /error: dist\/server\/index.js names withhold, which a console before 0.7.0 reads past, handing the plugin the values named; console-plugin.json's console >=0.4.1 <0.5.0 admits such a console: start it at >=0.7.0/,
+    );
+    // So does a manifest that names no console at all.
+    const none = await checked(undefined);
+    expect(none.code).toBe(1);
+    expect(none.out).toMatch(
+      /console-plugin.json names no console, and so admits such a console: start it at >=0.7.0/,
+    );
+    // From 0.7.0 on, nothing to say of it.
+    pkg.devDependencies["@skillcdn/console"] = "^0.7.0";
+    await writeFile(pkgPath, JSON.stringify(pkg));
+    const since = await checked(">=0.7.0 <0.8.0");
+    expect(since.out).not.toMatch(/names withhold/);
+    expect(since.code).toBe(0);
+  });
+
   it("refuses a manifest the console cannot read, with every problem", async () => {
     const root = await pluginDir();
     await writeFile(

@@ -16,6 +16,25 @@ export const WITHHELD_MARK = "[withheld]";
 export const WITHHOLD_PER_REQUEST = 5;
 
 /**
+ * The first console that withholds. One before it reads past `withhold` and hands the plugin the
+ * answer whole, the values named in it, so a plugin that names `withhold` runs on none of them
+ * (ADR-0273).
+ */
+export const WITHHOLD_SINCE = "0.7.0";
+
+/**
+ * Whether built code names `withhold` as `ctx.fetch`'s `init` takes it: a key of an object, as
+ * written, quoted or short for a variable of the name, or a property set or named by a string.
+ * Read as text, as `console-plugin check` reads a server module for what the host refuses: what
+ * a plugin spells another way is its own to answer for, since withholding is its own care.
+ */
+export function namesWithhold(source: string): boolean {
+  return /[{,]\s*["'`]?withhold["'`]?\s*[:,}]|\.withhold\s*=(?!=)|\[\s*["'`]withhold["'`]\s*\]/.test(
+    source,
+  );
+}
+
+/**
  * The value at a path in parsed JSON, or nothing where the path leads nowhere: a key the answer
  * holds itself, never one every object inherits (`$.constructor`).
  */

@@ -67,6 +67,28 @@ export function satisfiesRange(version: string, range: string): boolean {
 }
 
 /**
+ * Whether a range admits any version below `version`, as `satisfiesRange` reads the range. What
+ * one alternative admits runs on from its lowest version, which is `0.0.0` or a version one of its
+ * parts names (a patch after it for `>`), so those are the versions tried.
+ */
+export function admitsBelow(range: string, version: string): boolean {
+  const limit = parseLooseVersion(version);
+  if (limit === undefined) {
+    return false;
+  }
+  const tried: Triple[] = [[0, 0, 0]];
+  for (const part of range.trim().split(/\s*\|\|\s*|\s+/)) {
+    const named = parseLooseVersion(/^(?:\^|~|>=|<=|>|<|=)?(.*)$/.exec(part)?.[1] ?? "");
+    if (named !== undefined) {
+      tried.push(named, [named[0], named[1], named[2] + 1]);
+    }
+  }
+  return tried.some(
+    (one) => compareTriples(one, limit) < 0 && satisfiesRange(formatTriple(one), range),
+  );
+}
+
+/**
  * The version a dependency spells, read loosely: `^0.4.3`, `~0.4.3`, `>=0.4.3` and `0.4.3` are
  * all `0.4.3`; `workspace:*`, `*`, `latest` and a tag name none.
  */
