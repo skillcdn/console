@@ -135,6 +135,15 @@
   color: var(--sc-color-danger);
 }
 
+/* The dot of a task that is over is paler in its own colour, as the bar of one is. */
+.sc-calendar-over > .sc-calendar-dot {
+  background: color-mix(
+    in srgb,
+    var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint))) 45%,
+    transparent
+  );
+}
+
 /* A task planned across days lies across them: a bar in a lane of its own, in its category's
    colour, reaching over the gap between the cells so that it reads as one. */
 .sc-calendar-lane,
@@ -407,19 +416,40 @@
     display: none;
   }
 
+  /* A goal's flag stands over the first slot of the marks under it (below), centred on it, as
+     large as a stamp at its largest: alone on its row, it keeps its size where the slot narrows. */
+  .sc-calendar-goal .sc-calendar-flag {
+    width: 0.6875rem;
+    height: 0.6875rem;
+    margin-left: calc((min(0.6875rem, calc(100% / 3 - 1px)) - 0.6875rem) / 2);
+  }
+
+  /* Every mark of a day, a dot or a stamp, stands in a slot of one width, a stamp's or a third
+     of the day where that is less, with a dot in its middle; and the room after every slot is
+     the same, three pixels where the day has it and what a third of the day leaves where it
+     does not. The marks of a day stand at even steps whatever they are, and a day's three on
+     one row down to the narrowest phone, where a dot narrows with its slot. */
+
   /* A task planned across days: a dot on each of its days, in its category's colour, the
-     late one in the danger colour; nothing of the bar remains. A day shows three dots, and
-     they stand on one row down to the narrowest phone: the room after a dot is three pixels
-     where the day has it, and what a third of the day leaves where it does not. */
+     late one in the danger colour and the one that is over paler; nothing of the bar remains.
+     The dot is the middle of its slot: the room before it is half of what the slot has over
+     the dot, and the room after it that half and the room after a slot. */
   .sc-calendar-bar,
   .sc-calendar-bar-begins,
   .sc-calendar-bar-ends {
     display: inline-block;
-    width: 0.5rem;
-    height: 0.5rem;
+    width: min(0.5rem, calc(100% / 3 - 1px));
+    height: auto;
+    aspect-ratio: 1;
     /* Centred in a row as tall as a stamp, 0.6875rem, so that a dot and a stamp beside it
        stand on one line. */
-    margin: calc(2px + 0.09375rem) clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px) 0.09375rem 0;
+    margin-block: calc(2px + max(0.09375rem, calc((0.6875rem - 100% / 3 + 1px) / 2)))
+      max(0.09375rem, calc((0.6875rem - 100% / 3 + 1px) / 2));
+    margin-inline: clamp(0px, calc((100% / 3 - 1px - 0.5rem) / 2), 0.09375rem)
+      calc(
+        clamp(0px, calc((100% / 3 - 1px - 0.5rem) / 2), 0.09375rem) +
+        clamp(0px, calc((100% - 3 * min(0.6875rem, calc(100% / 3 - 1px))) / 3 - 0.5px), 3px)
+      );
     padding: 0;
     border: 0;
     border-radius: var(--sc-radius-full);
@@ -431,16 +461,41 @@
     background: var(--sc-color-danger);
   }
 
-  /* A task on its day: the same dot, centred in the same row. */
+  .sc-calendar-bar.sc-calendar-over {
+    background: color-mix(
+      in srgb,
+      var(--sc-category-mark, var(--sc-category-line)) 45%,
+      transparent
+    );
+  }
+
+  /* A task on its day: its slot, centred in the same row, and its dot in the middle of it, the
+     late one in the danger colour; the one that is over is paler at every width (above). */
   .sc-calendar-task {
     min-height: 0.6875rem;
-    margin: 2px clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px) 0 0;
+    margin: 2px clamp(0px, calc((100% - 3 * min(0.6875rem, calc(100% / 3 - 1px))) / 3 - 0.5px), 3px)
+      0 0;
     vertical-align: top;
+  }
+
+  .sc-calendar-task:where(:has(> .sc-calendar-dot)) {
+    justify-content: center;
+    width: min(0.6875rem, calc(100% / 3 - 1px));
   }
 
   .sc-calendar-dot {
     width: 0.5rem;
     height: 0.5rem;
+  }
+
+  .sc-calendar-task > .sc-calendar-dot {
+    width: min(0.5rem, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .sc-calendar-late > .sc-calendar-dot {
+    background: var(--sc-color-danger);
   }
 
   /* A task shown for its review (ADR-0274): its stamp in its dot's place, in the colour the
@@ -463,14 +518,19 @@
     color: var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
   }
 
-  .sc-calendar-bar.sc-calendar-review.sc-calendar-late {
+  /* A bar's piece or a task on its day alike. */
+  .sc-calendar-review.sc-calendar-late {
     background: none;
     color: var(--sc-color-danger);
   }
 
-  .sc-calendar-bar.sc-calendar-review.sc-calendar-over {
+  .sc-calendar-review.sc-calendar-over {
     background: none;
-    color: color-mix(in srgb, var(--sc-category-mark, var(--sc-category-line)) 45%, transparent);
+    color: color-mix(
+      in srgb,
+      var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint))) 45%,
+      transparent
+    );
   }
 
   .sc-calendar-review > .sc-calendar-dot {
@@ -483,14 +543,23 @@
     display: block;
     width: 100%;
     height: auto;
+    /* A bar's step before its title has no title after it here, and would push the stamp
+       out of the middle of its slot. */
+    margin-right: 0;
     stroke-width: 2;
   }
 
   /* Where a project's mark stands for the task's dot, the mark stays and the stamp stands
-     after it, as large as it stands in the dots' place. */
+     right after it, the glyph's own margin between them, so that both stand in a day down to
+     a phone 320 wide; on a narrower day the stamp stands under its mark. */
+  .sc-calendar-cell .sc-calendar-task.sc-calendar-review:has(> .sc-mark) {
+    flex-wrap: wrap;
+    gap: 0;
+    max-width: 100%;
+  }
+
   .sc-calendar-cell .sc-calendar-task.sc-calendar-review:has(> .sc-mark) .sc-calendar-stamp {
-    width: 0.6875rem;
-    margin-left: 1px;
+    width: 0.625rem;
   }
 
   .sc-calendar-more {
@@ -567,6 +636,11 @@
      the dots and the count under it are a picture, not targets. */
   .sc-calendar-cell {
     position: relative;
+  }
+
+  /* The marks stand under the number laid over the day; a number that is no button, a week's
+     own, stands in its place above them and takes the room itself. */
+  .sc-calendar-cell:has(> .sc-calendar-day[type="button"]) {
     padding-top: 1.375rem;
   }
 
@@ -599,7 +673,9 @@
     pointer-events: none;
   }
 
-  .sc-calendar-cell > a:nth-of-type(n + 4),
+  /* A day shows three of its tasks, counted among its tasks alone: a goal's flag stands on a row
+     of its own above them, and counted with them it hid a third task and said nothing of it. */
+  .sc-calendar-cell > :nth-child(n + 4 of .sc-calendar-bar, .sc-calendar-task),
   .sc-calendar-cell > .sc-calendar-more {
     display: none;
   }
