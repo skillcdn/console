@@ -1,4 +1,9 @@
-import { RUNNER_WAKES, type RunnerWake, TRANSCRIPT_COMPACTED_WORDS } from "@skillcdn/console/api";
+import {
+  MAX_TRANSCRIPT_BATCH,
+  RUNNER_WAKES,
+  type RunnerWake,
+  TRANSCRIPT_COMPACTED_WORDS,
+} from "@skillcdn/console/api";
 import { and, asc, desc, eq, gt, inArray, lt, lte, type SQL, sql } from "drizzle-orm";
 import {
   CONVERSED_KINDS,
@@ -47,7 +52,10 @@ const runnerOf = (value: string | null): RunnerWake | undefined =>
   RUNNER_WAKES.find((wake) => wake === value);
 
 export interface AccountTurns {
-  /** The turns that began from `since` on and before `before`, the newest first. */
+  /**
+   * The turns that began from `since` on and before `before`, the newest first: `limit` of
+   * them, and with them those the console received in the same moment as the last.
+   */
   readonly turns: (Omit<ReadTurn, "woke"> & {
     readonly woke: (TurnSignal & { readonly waited: boolean })[];
   })[];
@@ -180,7 +188,10 @@ function eventsBySession(
  * The turns of an account whose first event the console received from `since` on, and before
  * `before` where that is given: `limit` of them, the newest first, whether there are more, and
  * the account's conversation as it stands. A turn is told by when its first event was received,
- * as what of a transcript is read is (ADR-0230).
+ * as what of a transcript is read is (ADR-0230). A page ends between two moments: the turns
+ * received in the same moment as the last of the `limit` come with them, since the next page is
+ * asked for by that moment and holds what was received before it. The events of one batch are
+ * received at one moment, so a turn of that moment left for the next page would be on none.
  */
 export async function readAccountTurns(
   database: Database,
@@ -319,43 +330,48 @@ export async function readAccountTurns(
       break;
     }
   }
-  // The turn's boundary that leaves `limit` turns and one more after it before `before`: the
-  // turns that completed after it are that many at the least.
   const beyond =
     page.before === undefined ? -1 : start.findIndex((_, index) => mark(index)?.y != null);
-  let limitBoundary: Place | undefined;
-  let skip = page.limit + 1;
-  for (let index = beyond === -1 ? start.length - 1 : beyond; index >= 0; index -= 1) {
-    const count = Number(mark(index)?.beforeY ?? 0);
-    const session = start[index];
-    if (index < sinceBoundary.index) {
-      // Before the boundary of `since`, which is the later then.
-      break;
-    }
-    if (count > skip && session !== undefined) {
-      const y = index === beyond ? mark(index)?.y : undefined;
-      const [nth] = await db
-        .select({ n: transcriptEvents.n })
-        .from(transcriptEvents)
-        .where(
-          and(
-            eq(transcriptEvents.month, session.month),
-            eq(transcriptEvents.sessionId, session.id),
-            index === 0 ? gt(transcriptEvents.n, origin.n) : undefined,
-            y == null ? undefined : lt(transcriptEvents.n, y),
-            completed,
-          ),
-        )
-        .orderBy(desc(transcriptEvents.n))
-        .offset(skip)
-        .limit(1);
-      if (nth !== undefined) {
-        limitBoundary = { index, n: nth.n };
+  /**
+   * The turn's boundary that leaves `turns` turns and one more after it before `before`: the
+   * turns that completed after it are that many at the least. The boundary of `since` where
+   * that is the later, or where fewer completed.
+   */
+  const boundaryLeaving = async (turns: number): Promise<Place> => {
+    let skip = turns + 1;
+    for (let index = beyond === -1 ? start.length - 1 : beyond; index >= 0; index -= 1) {
+      const count = Number(mark(index)?.beforeY ?? 0);
+      const session = start[index];
+      if (index < sinceBoundary.index) {
+        // Before the boundary of `since`, which is the later then.
+        break;
       }
-      break;
+      if (count > skip && session !== undefined) {
+        const y = index === beyond ? mark(index)?.y : undefined;
+        const [nth] = await db
+          .select({ n: transcriptEvents.n })
+          .from(transcriptEvents)
+          .where(
+            and(
+              eq(transcriptEvents.month, session.month),
+              eq(transcriptEvents.sessionId, session.id),
+              index === 0 ? gt(transcriptEvents.n, origin.n) : undefined,
+              y == null ? undefined : lt(transcriptEvents.n, y),
+              completed,
+            ),
+          )
+          .orderBy(desc(transcriptEvents.n))
+          .offset(skip)
+          .limit(1);
+        if (nth !== undefined && isAfter({ index, n: nth.n }, sinceBoundary)) {
+          return { index, n: nth.n };
+        }
+        break;
+      }
+      skip -= count;
     }
-    skip -= count;
-  }
+    return sinceBoundary;
+  };
   // Where what is asked for ends: the first turn's end from `before` on, which every turn that
   // began before it has ended by.
   let until: Place | undefined;
@@ -556,22 +572,38 @@ export async function readAccountTurns(
     );
   };
 
-  // From the later boundary; where the turns after it are fewer than its count said, which a
-  // `status` that ended no turn would make, from the one before `since`.
-  const tries =
-    limitBoundary !== undefined && isAfter(limitBoundary, sinceBoundary)
-      ? [limitBoundary, sinceBoundary]
-      : [sinceBoundary];
-  let read = await readFrom(tries[0] ?? origin);
-  let boundary = tries[0] ?? origin;
   const inPage = (turn: ReadTurn) =>
     turn.received >= page.since && (page.before === undefined || turn.received < page.before);
-  if (tries.length > 1 && read.turns.filter(inPage).length <= page.limit) {
-    boundary = sinceBoundary;
-    read = await readFrom(boundary);
+  /** The turns asked for of those read from a boundary, the newest first, and how many of them make the page. */
+  const pageFrom = async (from: Place) => {
+    const read = await readFrom(from);
+    const asked = read.turns.filter(inPage).reverse();
+    // With the last of the `limit`, the turns the console received in the same moment.
+    let count = Math.min(page.limit, asked.length);
+    const moment = asked[count - 1]?.received.getTime();
+    while (count < asked.length && asked[count]?.received.getTime() === moment) {
+      count += 1;
+    }
+    return { boundary: from, read, asked, count };
+  };
+  // From the boundary that leaves the page and a turn more. Where the page's last moment
+  // reaches the oldest turn read, more turns of that moment may lie before the boundary: a
+  // batch holds no more events than `MAX_TRANSCRIPT_BATCH`, so a boundary that leaves as many
+  // turns more shows where the moment begins. Where the turns after a boundary are fewer than
+  // its count said, which a `status` that ended no turn would make, or the moment is not seen
+  // whole even so, from the boundary before `since`.
+  let found = await pageFrom(await boundaryLeaving(page.limit));
+  const whole = () =>
+    found.boundary === sinceBoundary ||
+    (found.asked.length > page.limit && found.count < found.asked.length);
+  if (!whole() && found.asked.length > page.limit) {
+    found = await pageFrom(await boundaryLeaving(page.limit + MAX_TRANSCRIPT_BATCH));
   }
-  const asked = read.turns.filter(inPage).reverse();
-  const shown = asked.slice(0, page.limit);
+  if (!whole()) {
+    found = await pageFrom(sinceBoundary);
+  }
+  const { read, boundary, asked } = found;
+  const shown = asked.slice(0, found.count);
   const numbers = [
     ...new Set(
       shown.flatMap((turn) =>

@@ -415,4 +415,52 @@ describe("an agent account's turns (ADR-0233)", () => {
       [1, [{ number: null, source: "runner", kind: "product", key: null, waited: false }]],
     ]);
   });
+
+  it("pages past no turn the console received in the same moment as the one before the page's end", async () => {
+    // Three turns in one batch, as a runner sends what waited while the console was away or a
+    // turn that took less than a second: the console received all three at one moment.
+    const own = await begin(false);
+    const woken = { signal: null, kind: "tell", source: "person", key: null };
+    const done = ["status", "The turn completed.", { turn: "completed" }] as const;
+    await append(own, 40, [
+      ["wake", "One.", woken],
+      ["assistant", "One."],
+      done,
+      ["wake", "Two.", woken],
+      ["assistant", "Two."],
+      done,
+      ["wake", "Three.", woken],
+      ["assistant", "Three."],
+      done,
+    ]);
+    const whole = await turnsOf({ cookie: alice }, "?limit=200");
+    const named = (turn: { session: string; n: number }) => `${turn.session}/${turn.n}`;
+    const mine = whole.items.filter((turn) => turn.session === own);
+    expect(mine.map((turn) => turn.n)).toEqual([7, 4, 1]);
+    expect(new Set(mine.map((turn) => turn.received)).size).toBe(1);
+    // A page ends between two moments: the turns received with its last one come with it,
+    // though that is more than was asked for, and the next page begins before that moment.
+    const first = await turnsOf({ cookie: alice }, "?limit=1");
+    expect(first.items.map(named)).toEqual(mine.map(named));
+    expect(first.more).toBe(true);
+    // Read on as the command's "More before" line and the page do, before the last turn's
+    // moment: every turn once, whatever the page's size and wherever its end falls.
+    for (const limit of [1, 2, 3, 4]) {
+      const read: string[] = [];
+      let before: string | undefined;
+      for (let pages = 0; pages < 50; pages += 1) {
+        const page = await turnsOf(
+          { cookie: alice },
+          `?limit=${limit}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`,
+        );
+        read.push(...page.items.map(named));
+        const last = page.items.at(-1);
+        if (!page.more || last === undefined) {
+          break;
+        }
+        before = last.received;
+      }
+      expect(read, `limit ${limit}`).toEqual(whole.items.map(named));
+    }
+  });
 });
