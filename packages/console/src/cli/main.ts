@@ -15,6 +15,7 @@ import { createClipboard, createRunTool } from "./clipboard.js";
 import { createFileStore, defaultConfigDir } from "./credentials.js";
 import { createDirectoryStore } from "./directory.js";
 import { detectInstall } from "./install.js";
+import { printerTo } from "./line.js";
 import { createNoticeStore } from "./notices.js";
 import { templateFiles } from "./plugin-init.js";
 import { createRunnerHost } from "./runner-host.js";
@@ -49,12 +50,9 @@ const configDir = defaultConfigDir(process.env);
 
 process.exitCode = await runCli(process.argv.slice(2), {
   env: process.env,
-  stdout: (text) => {
-    process.stdout.write(text);
-  },
-  stderr: (text) => {
-    process.stderr.write(text);
-  },
+  // At a terminal a control character of a text is shown and not obeyed; a pipe carries it as it is.
+  stdout: printerTo(process.stdout),
+  stderr: printerTo(process.stderr),
   fetch: (input, init) => fetch(input, init),
   readStdin,
   stdinSoFar: () => readStdinSoFar(),
