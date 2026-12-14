@@ -702,6 +702,12 @@ describe("tasks", () => {
           number: task.number,
           title: "Review the design, again",
           fields: ["title", "priority", "workers"],
+          // What each was and became, read where the change was made (ADR-0257).
+          changes: {
+            title: { from: "Review the design", to: "Review the design, again" },
+            priority: { from: "normal", to: "urgent" },
+            workers: { added: [bob.id], removed: [] },
+          },
           // Whom the change put to work on it, which is what wakes an agent made a worker.
           workersAdded: [bob.id],
         },

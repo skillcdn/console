@@ -2950,7 +2950,13 @@ describe("the schedule and the roadmap", () => {
       await (await get(alice, `${IN}/events?after=${latest}`)).json(),
     );
     expect(since.items.map((event) => event.data)).toEqual([
-      { number: crewed.number, title: crewed.title, fields: ["workers"] },
+      {
+        number: crewed.number,
+        title: crewed.title,
+        fields: ["workers"],
+        // Whom the change took off it (ADR-0257).
+        changes: { workers: { added: [], removed: [aliceId] } },
+      },
     ]);
     expect(await ids(`worker=${aliceId}`)).not.toContain(crewed.id);
     // Nobody at all; and more than a task takes.

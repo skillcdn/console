@@ -7,6 +7,12 @@ export const MAX_TITLE_LENGTH = 200;
 export const MAX_QUESTION_LENGTH = 500;
 /** A body in Markdown: a task's, or the context of a decision. */
 export const MAX_BODY_LENGTH = 20_000;
+/**
+ * How much of a change to a task's body its event keeps (ADR-0257): the most characters of the
+ * diff, and of one line of it.
+ */
+export const MAX_BODY_DIFF_LENGTH = 2000;
+export const MAX_BODY_DIFF_LINE_LENGTH = 200;
 /** The links of a task: a repository, a pull request, a document. */
 export const MAX_LINKS = 20;
 /** How many people may be at work on one task at a time (ADR-0037): a crew, not a mailing list. */

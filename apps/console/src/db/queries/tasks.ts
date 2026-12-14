@@ -1,7 +1,10 @@
 import {
   type CategoryColor,
+  MAX_BODY_DIFF_LENGTH,
+  MAX_BODY_DIFF_LINE_LENGTH,
   MAX_TASKS_PER_PROJECT,
   OPEN_TASK_STATES,
+  type RestTaskChanges,
   type RestTaskCounts,
   type RestTaskLink,
   type TaskPriority,
@@ -23,6 +26,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
+import { lineDiff } from "../../line-diff.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   categories,
@@ -455,6 +459,19 @@ async function categoryIdOf(
   return row.id;
 }
 
+/** The key of a category by its id, as a change says which a task was in: `null` for none. */
+async function categoryKeyOf(tx: Transaction, id: string | null): Promise<string | null> {
+  if (id === null) {
+    return null;
+  }
+  const [row] = await tx
+    .select({ key: categories.key })
+    .from(categories)
+    .where(eq(categories.id, id))
+    .limit(1);
+  return row?.key ?? null;
+}
+
 /** The goal must be one of the project. */
 async function checkGoal(
   tx: Transaction,
@@ -748,6 +765,53 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
     });
   }
   if (changed.length > 0) {
+    // What each field named was and became (ADR-0257), read under the lock the change is made
+    // under: the event is the one place that keeps what the task was before.
+    const has = (field: string) => changed.includes(field);
+    const body = has("body")
+      ? lineDiff(current.body, next.body, {
+          length: MAX_BODY_DIFF_LENGTH,
+          line: MAX_BODY_DIFF_LINE_LENGTH,
+        })
+      : undefined;
+    const changes: RestTaskChanges = {
+      ...(has("title") ? { title: { from: current.title, to: next.title } } : {}),
+      ...(has("priority") ? { priority: { from: current.priority, to: next.priority } } : {}),
+      ...(has("startsOn") ? { startsOn: { from: current.startsOn, to: next.startsOn } } : {}),
+      ...(has("dueOn") ? { dueOn: { from: current.dueOn, to: next.dueOn } } : {}),
+      ...(has("category")
+        ? {
+            category: {
+              from: await categoryKeyOf(tx, current.categoryId),
+              to: await categoryKeyOf(tx, next.categoryId),
+            },
+          }
+        : {}),
+      ...(has("goalId") ? { goalId: { from: current.goalId, to: next.goalId } } : {}),
+      ...(has("parentId") ? { parentId: { from: current.parentId, to: next.parentId } } : {}),
+      // Who judged it as the task was read: a member named who may judge it no more was none.
+      ...(has("reviewer")
+        ? { reviewer: { from: current.reviewerAsRead, to: next.reviewerId } }
+        : {}),
+      ...(workersChanged
+        ? {
+            workers: {
+              added: workersAdded,
+              removed: currentWorkers.filter((id) => !nextWorkers.includes(id)),
+            },
+          }
+        : {}),
+      ...(body === undefined
+        ? {}
+        : {
+            body: {
+              diff: body.text,
+              added: body.added,
+              removed: body.removed,
+              ...(body.cut ? { cut: true } : {}),
+            },
+          }),
+    };
     await recordEvent(tx, {
       ...scope,
       kind: "task.updated",
@@ -757,6 +821,7 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
         number: current.number,
         title: next.title,
         fields: changed,
+        changes,
         // Whom the change put to work on it: what wakes an agent made a worker (ADR-0085).
         ...(workersAdded.length === 0 ? {} : { workersAdded }),
       },

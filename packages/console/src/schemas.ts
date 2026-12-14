@@ -2792,6 +2792,49 @@ export const restAnswerInputSchema = z
   );
 export type RestAnswerInput = z.infer<typeof restAnswerInputSchema>;
 
+/** What a field of a task was and what it became. */
+const changeOf = <Value extends z.ZodMiniType>(value: Value) =>
+  z.object({ from: value, to: value });
+
+/**
+ * What a `task.updated` changed (ADR-0257), from 0.7.0: for each field its `fields` names, what
+ * it was and what it became, read where the change was made, so that whoever is told of the
+ * change says it without reading the task, which may have changed again since. `links` is named
+ * in `fields` alone.
+ */
+export const restTaskChangesSchema = z.object({
+  title: z.optional(changeOf(z.string())),
+  priority: z.optional(changeOf(z.enum(TASK_PRIORITIES))),
+  startsOn: z.optional(changeOf(z.nullable(day))),
+  dueOn: z.optional(changeOf(z.nullable(day))),
+  /** The category's key, or `null` for none. */
+  category: z.optional(changeOf(z.nullable(z.string()))),
+  /** The ids of the goal and of the task it is part of, or `null` for none. */
+  goalId: z.optional(changeOf(z.nullable(uuid))),
+  parentId: z.optional(changeOf(z.nullable(uuid))),
+  /** The id of who judges it as the task named them, or `null` where it named nobody who may. */
+  reviewer: z.optional(changeOf(z.nullable(uuid))),
+  /** The ids of whom the change put to work on it, and of whom it took off it. */
+  workers: z.optional(z.object({ added: z.array(uuid), removed: z.array(uuid) })),
+  /**
+   * The lines of the body that changed, as a unified diff spells them: a head
+   * `@@ -<line>,<lines> +<line>,<lines> @@` for each run of changes, then each line after a
+   * space where it stayed, `-` where it was taken out and `+` where it was put in, a line of
+   * context around a change. Within `MAX_BODY_DIFF_LENGTH` characters, a line within
+   * `MAX_BODY_DIFF_LINE_LENGTH` and ending in `…` past it; `cut` says that a bound cut it.
+   * `added` and `removed` count the lines of the whole change, whatever `diff` holds.
+   */
+  body: z.optional(
+    z.object({
+      diff: z.string(),
+      added: z.int(),
+      removed: z.int(),
+      cut: z.optional(z.boolean()),
+    }),
+  ),
+});
+export type RestTaskChanges = z.infer<typeof restTaskChangesSchema>;
+
 /**
  * What an event says about its subject, so that a feed can show a line without asking for the
  * task or the decision: every field is there only when the kind has it.
@@ -2801,6 +2844,8 @@ export const restEventDataSchema = z.object({
   title: z.optional(z.string()),
   /** For `task.updated`, `project.updated`, `goal.updated`, `decision.updated` and `person.updated`: which fields changed. */
   fields: z.optional(z.array(z.string())),
+  /** For `task.updated`, from 0.7.0: what each field named was and became (ADR-0257). */
+  changes: z.optional(restTaskChangesSchema),
   /** For a `project.updated` whose `fields` are `archived` (ADR-0193): whether the project was archived, or restored. */
   archived: z.optional(z.boolean()),
   /** For a `task.updated` that put anyone to work on the task: their ids. */
