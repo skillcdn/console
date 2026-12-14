@@ -18,4 +18,4 @@ For a console of one's own: `filterTasks` keeps a person's tasks as above; `Work
 
 The REST API: `GET /api/v1/people/<id>/work` answers `reviews`, as `GET /api/v1/work` does, and both answer `reviewing` with `?brief=true`, the open tasks that name the member their reviewer and are not up for review yet. The plate read whole, which `console work` prints, is unchanged.
 
-Agent accounts: nothing more is read at a start, and `console work` prints what it printed. An account that oversees others reads what waits on a member with `console work --person <member>`: one command where it took a listing of the board and a read of each task in review.
+For an agent account nothing more is read at a start, and `console work` prints what it printed. An account that oversees others reads what waits on a member with `console work --person <member>`: one command where it took a listing of the board and a read of each task in review.
