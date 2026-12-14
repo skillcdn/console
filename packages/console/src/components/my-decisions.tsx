@@ -34,6 +34,19 @@ export interface DecisionsPage {
   readonly onMore?: (() => void) | undefined;
 }
 
+/**
+ * A page of one kind of decisions as a console's page holds it: how many are left, `0` for
+ * none and `undefined` for more than a console from before counted. Said as `more` too, so that
+ * where no count came the press still reads on, as "Show more".
+ */
+export function decisionsPageOf(read: {
+  readonly items: RestMyDecisions["items"];
+  readonly rest: number | undefined;
+  readonly onMore: () => void;
+}): DecisionsPage {
+  return { items: read.items, rest: read.rest, more: read.rest !== 0, onMore: read.onMore };
+}
+
 export interface MyDecisionsProps {
   /** The decisions addressed to the person: waiting and answered. */
   readonly addressed: DecisionsPage;

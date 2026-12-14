@@ -205,14 +205,7 @@ import {
   type Scope,
 } from "../db/queries/events.js";
 import { fileBytesOf } from "../db/queries/files.js";
-import {
-  countOpenGoals,
-  createGoal,
-  GoalError,
-  getGoal,
-  listGoals,
-  updateGoal,
-} from "../db/queries/goals.js";
+import { createGoal, GoalError, getGoal, listGoals, updateGoal } from "../db/queries/goals.js";
 import {
   changeChosenNotifications,
   chosenNotificationsOf,
@@ -2770,19 +2763,18 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
-    const [taskCounts, inProgress, inReview, goals, openGoals] = await Promise.all([
+    const [taskCounts, inProgress, inReview, goals] = await Promise.all([
       countTasksByState(database, found.scope),
       listGlanceTasks(database, found.scope, "in_progress", GLANCE_ROWS),
       listGlanceTasks(database, found.scope, "in_review", GLANCE_ROWS),
       listGoals(database, found.scope, { open: true, limit: GLANCE_ROWS }),
-      countOpenGoals(database, found.scope),
     ]);
     const body: RestProjectGlance = {
       taskCounts,
       openDecisions: found.project.openDecisions,
       inProgress: { items: inProgress.map(restGlanceTask), total: taskCounts.in_progress },
       inReview: { items: inReview.map(restGlanceTask), total: taskCounts.in_review },
-      goals: { items: goals.items.map(restGlanceGoal), total: openGoals },
+      goals: { items: goals.items.map(restGlanceGoal), total: goals.total },
     };
     return c.json(body);
   });

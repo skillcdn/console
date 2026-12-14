@@ -120,7 +120,7 @@ import { describeEvent, EventFeed, feedStep } from "./event-feed.js";
 import { GoalForm, GoalList, GoalView, goalMonth } from "./goals.js";
 import { HomeGrid, type HomeGridProps, type ProjectGlance } from "./home.js";
 import { Markdown } from "./markdown.js";
-import { MyDecisions, ReachedDecision } from "./my-decisions.js";
+import { decisionsPageOf, MyDecisions, ReachedDecision } from "./my-decisions.js";
 import { PackConnect } from "./pack-connect.js";
 import { ListingForm, PeopleList, supervisedBy, TeamForm, TeamList } from "./people.js";
 import { opensAbove, Picker, pressOnChosen, savesChoice } from "./picker.js";
@@ -660,6 +660,23 @@ describe("decisions", () => {
     expect(nothing).toContain("Nothing waits for your answer.");
     expect(nothing).toContain("You have asked nothing of others.");
     expect(nothing).toContain("Nothing answered yet.");
+    // As the page holds a page: where a console from before counted none, the press still reads
+    // on, as "Show more"; where none are left, there is none.
+    const page = (rest: number | undefined) =>
+      renderToStaticMarkup(
+        <MyDecisions
+          addressed={decisionsPageOf({
+            items: [{ project: web, decision: decision() }],
+            rest,
+            onMore: () => undefined,
+          })}
+          raised={{ items: [] }}
+          decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
+        />,
+      );
+    expect(page(undefined)).toContain(">Show more<");
+    expect(page(45)).toContain("Show 20 more of 45");
+    expect(page(0)).not.toContain("Show");
   });
 
   it("read the files put on a decision at the decision's own address away from its project: a person's decisions, and a decision reached by its id (ADR-0068)", () => {
@@ -7997,7 +8014,7 @@ describe("a run and the feed, a page at a time", () => {
     expect(feed).toContain("Show 5 more of 5");
     // One way to more (ADR-0275): what is given and not shown yet, counted with what happened
     // before it, which a press reads.
-    const earlier = () => undefined;
+    const earlier = () => Promise.resolve();
     expect(
       renderToStaticMarkup(<EventFeed events={events} earlier={71} onEarlier={earlier} />),
     ).toContain("Show 50 more of 76");

@@ -237,28 +237,16 @@ export async function listNotificationsFor(
 }> {
   const handle = drizzleOf(database);
   const where = and(of(person), page.unread ? isNull(notifications.readAt) : undefined);
-  // Counted among the member's newest, one past the limit, and each of those held to what they
-  // may still read: what they may read is asked of a row at a time, by its key, which a count of
-  // every row of a long record turns into a read of every decision of the workspace. The window
-  // is named as the table, so that the same conditions read its rows.
-  const newest = handle
-    .select({
-      decisionId: notifications.decisionId,
-      projectId: notifications.projectId,
-      aboutId: notifications.aboutId,
-      kind: notifications.kind,
-    })
+  // Counted among those they may still read, newest first, up to one past the limit, as the
+  // listing reads them (ADR-0279): the count stops where it passes the limit, and never says
+  // more of what the member may no longer read.
+  const readableNewest = handle
+    .select({ one: sql`1` })
     .from(notifications)
-    .where(
-      and(
-        eq(notifications.personId, person.id),
-        eq(notifications.workspaceId, person.workspaceId),
-        page.unread ? isNull(notifications.readAt) : undefined,
-      ),
-    )
+    .where(where)
     .orderBy(desc(notifications.createdAt), desc(notifications.eventId))
     .limit(COUNT_LIMIT + 1)
-    .as("notifications");
+    .as("readable");
   const [rows, [counted]] = await Promise.all([
     handle
       .select()
@@ -267,14 +255,12 @@ export async function listNotificationsFor(
       .orderBy(desc(notifications.createdAt), desc(notifications.eventId))
       .limit(page.limit + 1)
       .offset(page.offset),
-    handle
-      .select({ seen: count(), kept: count(sql`case when ${readable(person)} then 1 end`) })
-      .from(newest),
+    handle.select({ kept: count() }).from(readableNewest),
   ]);
   return {
     items: rows.slice(0, page.limit).map(toNotification),
     more: rows.length > page.limit,
-    total: (counted?.seen ?? 0) > COUNT_LIMIT ? COUNT_LIMIT : (counted?.kept ?? 0),
+    total: Math.min(counted?.kept ?? 0, COUNT_LIMIT),
   };
 }
 

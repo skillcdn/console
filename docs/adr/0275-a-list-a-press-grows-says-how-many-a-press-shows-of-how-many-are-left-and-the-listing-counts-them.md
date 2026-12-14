@@ -1,6 +1,6 @@
 # ADR-0275: A list a press grows says how many a press shows of how many are left, and the listing counts them
 
-- Status: Accepted
+- Status: Accepted; point 3 is amended by [ADR-0279](0279-the-notifications-are-counted-among-those-the-member-may-still-read.md): the notifications are counted among those the member may still read, up to the limit
 - Date: 2026-12-14
 
 ## Context

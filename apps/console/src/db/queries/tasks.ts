@@ -905,11 +905,7 @@ export async function listTasks(
   const handle = drizzleOf(database);
   const where = and(eq(tasks.projectId, scope.projectId), ...narrowing(filter));
   const [rows, [counted]] = await Promise.all([
-    selectTasks(handle)
-      .where(where)
-      .orderBy(desc(tasks.number))
-      .limit(filter.limit + 1)
-      .offset(filter.offset ?? 0),
+    pageOfTasks(handle, where, filter),
     // The category is the one filter of another table's, joined by its key: one row a task.
     handle
       .select({ total: count() })
@@ -922,6 +918,29 @@ export async function listTasks(
     more: rows.length > filter.limit,
     total: counted?.total ?? 0,
   };
+}
+
+/**
+ * A page of the board as `listTasks` reads it, and whether there is more, without counting what
+ * the filter keeps: for a reader that says no total, a plugin's (ADR-0275).
+ */
+export async function listTasksUncounted(
+  database: Database,
+  scope: Scope,
+  filter: TaskFilter,
+): Promise<{ readonly items: TaskRecord[]; readonly more: boolean }> {
+  const where = and(eq(tasks.projectId, scope.projectId), ...narrowing(filter));
+  const rows = await pageOfTasks(drizzleOf(database), where, filter);
+  return { items: rows.slice(0, filter.limit).map(toTask), more: rows.length > filter.limit };
+}
+
+/** The rows of a page of the board, newest first, and one past it to say whether there is more. */
+function pageOfTasks(handle: Handle, where: SQL | undefined, filter: TaskFilter) {
+  return selectTasks(handle)
+    .where(where)
+    .orderBy(desc(tasks.number))
+    .limit(filter.limit + 1)
+    .offset(filter.offset ?? 0);
 }
 
 /** A task as a project's glance shows it (ADR-0107): what a row of it draws and no more. */

@@ -20,28 +20,25 @@ export const RECORD_PAGE_SIZE = 20;
 export const SHORT_PAGE_SIZE = 10;
 
 /**
- * How many of a list read from the console a page at a time are not shown yet: what it counts
- * (`total`) less what the page holds of it, none below nothing; `undefined` where there is more
- * and a console from before counted none. Where the count is `atLeast`, one the console stopped
- * at a limit, what is left is at least that many while there is more, and not known once what
- * is held reaches it.
+ * How many of a list read from the console a page at a time are not shown yet. Whether there are
+ * any is what the console's `more` says; how many is what it counts (`total`) less what the page
+ * holds of it. Where that leaves none while there is more, the list grew since it was counted, or
+ * the count stopped at a limit, or a console from before counted none: there is more, and how
+ * many is not known (`undefined`).
  */
 export function restOf(page: {
   readonly total?: number | undefined;
   readonly more: boolean;
   readonly held: number;
-  readonly atLeast?: boolean | undefined;
 }): number | undefined {
+  if (!page.more) {
+    return 0;
+  }
   if (page.total === undefined) {
-    return page.more ? undefined : 0;
+    return undefined;
   }
-  if (page.atLeast === true) {
-    if (!page.more) {
-      return 0;
-    }
-    return page.total > page.held ? page.total - page.held : undefined;
-  }
-  return Math.max(0, page.total - page.held);
+  const left = page.total - page.held;
+  return left > 0 ? left : undefined;
 }
 
 /** The first `shown` items of a list, and the way to show the next page of it. */
@@ -61,7 +58,8 @@ export function usePaged<T>(
 /**
  * What the way to more says: how many a press shows of how many are left, as `rest` and the
  * page's length have it, or of at least how many, where the console counted no further than a
- * limit; that there is more, where a console from before said no more than that.
+ * limit; that there is more, where how many is not known, or where at least so many is fewer
+ * than a press shows and how many it shows is not known either.
  */
 export function useMoreWords(): (
   rest: number | undefined,
@@ -70,10 +68,11 @@ export function useMoreWords(): (
 ) => string {
   const words = useWords().common;
   return (rest, pageSize, atLeast) => {
-    if (rest === undefined) {
+    const page = pageSize ?? PAGE_SIZE;
+    if (rest === undefined || (atLeast === true && rest < page)) {
       return words.more;
     }
-    const step = Math.min(rest, pageSize ?? PAGE_SIZE);
+    const step = Math.min(rest, page);
     return atLeast === true ? words.showMoreOfAtLeast(step, rest) : words.showMore(step, rest);
   };
 }

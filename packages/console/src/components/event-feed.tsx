@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { agentLabel, type RestEvent } from "../api.js";
 import { dayOf } from "../dates.js";
 import { describeEvent } from "../feed-words.js";
@@ -27,10 +27,11 @@ export interface EventFeedProps {
   readonly earlier?: number | undefined;
   /**
    * Reads what happened before the events given, a page as long as the feed's step, put before
-   * them: asked for by the one way to more once a press would show past what is given. Left
-   * out, the events given are all there is to show.
+   * them: asked for by the one way to more once a press would show past what is given, which
+   * waits until the read it answers is done, so that a page is read once. Left out, the events
+   * given are all there is to show.
    */
-  readonly onEarlier?: (() => void) | undefined;
+  readonly onEarlier?: (() => Promise<void>) | undefined;
 }
 
 /**
@@ -115,9 +116,15 @@ export function EventFeed(props: EventFeedProps) {
   const newestFirst = [...props.events].reverse();
   const { shown, rest: given, more } = usePaged(newestFirst);
   const step = feedStep(given, props.onEarlier === undefined ? 0 : props.earlier);
+  const [reading, setReading] = useState(false);
   const onMore = () => {
-    if (step.reads) {
-      props.onEarlier?.();
+    if (reading) {
+      return;
+    }
+    if (step.reads && props.onEarlier !== undefined) {
+      setReading(true);
+      const done = () => setReading(false);
+      props.onEarlier().then(done, done);
     }
     more();
   };
@@ -190,7 +197,7 @@ export function EventFeed(props: EventFeedProps) {
           </section>
         ))}
       </section>
-      <ShowMore rest={step.rest} onMore={onMore} />
+      <ShowMore rest={step.rest} onMore={onMore} busy={reading} />
     </>
   );
 }

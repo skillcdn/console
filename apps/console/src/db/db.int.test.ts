@@ -63,6 +63,7 @@ import {
   getTask,
   listSubtasks,
   listTasks,
+  listTasksUncounted,
   TaskError,
   updateTask,
 } from "./queries/tasks.js";
@@ -665,6 +666,12 @@ describe("tasks", () => {
     const secondPage = await listTasks(database, scope, { limit: 1, offset: 1 });
     expect(secondPage.items.map((t) => t.number)).toEqual([1]);
     expect(secondPage.more).toBe(false);
+    // The same page read with no count, as a plugin reads the board: the rows and whether more follow.
+    expect(await listTasksUncounted(database, scope, { limit: 1 })).toEqual({
+      items: firstPage.items,
+      more: true,
+    });
+    expect(firstPage.total).toBe(2);
   });
 
   it("refuse a worker who is not of the workspace, and a parent that is not a task", async () => {

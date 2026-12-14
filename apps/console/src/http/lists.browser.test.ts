@@ -285,13 +285,32 @@ describe("what happened to a task", () => {
     ).toEqual([["true", "50"]]);
 
     // One way to more, which says how many happened before what is shown, as the console
-    // counts them (ADR-0275), and reads the page before it with each press.
-    await history.locator("button >> text=Show 50 more of 71").click();
-    await expect.poll(() => historyReads().length).toBe(2);
+    // counts them (ADR-0275), and reads the page before it with each press: the button waits
+    // while the page is on its way, so that it is read once.
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const before = (url: URL) =>
+      url.pathname === "/api/v1/projects/lived/events" && url.searchParams.has("before");
+    await page.route(
+      before,
+      async (route) => {
+        await answered;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const press = history.locator("button >> text=Show 50 more of 71");
+    await press.click();
+    await expect.poll(() => press.isDisabled()).toBe(true);
+    expect(historyReads()).toHaveLength(2);
+    answer();
+    await expect.poll(() => history.locator("li.sc-feed-item").count()).toBe(100);
+    expect(historyReads()).toHaveLength(2);
     const back = historyReads()[1];
     expect(back?.searchParams.get("latest")).toBe("true");
     expect(Number(back?.searchParams.get("before"))).toBeGreaterThan(0);
-    await expect.poll(() => history.locator("li.sc-feed-item").count()).toBe(100);
     await history.locator("button >> text=Show 21 more of 21").click();
     await expect.poll(() => historyReads().length).toBe(3);
     // Every one of them now, its making among them, and nothing before it to ask for.

@@ -24,6 +24,8 @@ let h: Harness;
 let alice: string;
 let bob: string;
 let bobId: string;
+let carol: string;
+let carolId: string;
 
 const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
 const send = (cookie: string, method: string, path: string, body: unknown) =>
@@ -32,13 +34,19 @@ const send = (cookie: string, method: string, path: string, body: unknown) =>
     headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-const listed = async (query: string) =>
+const listed = async (query: string, cookie = bob) =>
   restNotificationsSchema.parse(
-    await (await get(bob, `${REST_ROUTES.notifications}${query}`)).json(),
+    await (await get(cookie, `${REST_ROUTES.notifications}${query}`)).json(),
+  );
+const task = async (key: string) =>
+  restTaskSchema.parse(
+    await (
+      await send(alice, "POST", projectPath(key, "tasks"), { title: `A task of ${key}` })
+    ).json(),
   );
 
-/** Tells Bob of `n` more comments on the task, wherever it is. */
-async function tellBob(taskId: string, n: number) {
+/** Tells Bob, or whoever is named, of `n` more comments on the task, wherever it is. */
+async function tellBob(taskId: string, n: number, to = bobId) {
   await drizzleOf(testDatabase.database).execute(sql`
     with made as (
       insert into ${events} (workspace_id, project_id, kind, actor_id, task_id, data)
@@ -48,7 +56,7 @@ async function tellBob(taskId: string, n: number) {
       returning id, workspace_id, project_id, task_id
     )
     insert into ${notifications} (workspace_id, person_id, event_id, kind, project_id, task_id, created_at)
-    select made.workspace_id, ${bobId}, made.id, 'commented', made.project_id, made.task_id, now()
+    select made.workspace_id, ${to}, made.id, 'commented', made.project_id, made.task_id, now()
     from made`);
 }
 
@@ -57,11 +65,13 @@ beforeAll(async () => {
   h = createHarness(testDatabase, {
     providers: [createFixtureProvider("gh")],
     admins: ["alice"],
-    listed: ["alice", "bob"],
+    listed: ["alice", "bob", "carol"],
   });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   bobId = restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json()).person?.id ?? "";
+  carol = await h.signIn("carol");
+  carolId = restMeSchema.parse(await (await get(carol, REST_ROUTES.me)).json()).person?.id ?? "";
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   await h.project(alice, { key: "vault", name: "Vault", visibility: "private" });
 });
@@ -72,12 +82,6 @@ afterAll(async () => {
 
 describe("the count of a member's notifications (ADR-0275)", () => {
   it("counts what the list holds, and none of what the member may no longer see", async () => {
-    const task = async (key: string) =>
-      restTaskSchema.parse(
-        await (
-          await send(alice, "POST", projectPath(key, "tasks"), { title: `A task of ${key}` })
-        ).json(),
-      );
     const open = await task("ops");
     const shut = await task("vault");
     await tellBob(open.id, 10);
@@ -97,5 +101,17 @@ describe("the count of a member's notifications (ADR-0275)", () => {
     expect(long.more).toBe(true);
     expect(long.total).toBe(COUNT_LIMIT);
     expect((await listed("?unread=true&limit=20")).total).toBe(COUNT_LIMIT);
+  });
+
+  it("counts among those the member may still read, past any number they may not (ADR-0279)", async () => {
+    // Told of twelve she may read, then of more than the limit, newer, of a private project she
+    // is no member of, as one taken off it would have been.
+    await tellBob((await task("ops")).id, 12, carolId);
+    await tellBob((await task("vault")).id, COUNT_LIMIT + 50, carolId);
+    const page = await listed("?limit=20", carol);
+    expect(page.items).toHaveLength(12);
+    expect(page.more).toBe(false);
+    expect(page.total).toBe(12);
+    expect((await listed("?unread=true&limit=20", carol)).total).toBe(12);
   });
 });

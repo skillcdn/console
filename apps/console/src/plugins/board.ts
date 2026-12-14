@@ -74,7 +74,12 @@ import {
   seesProject,
 } from "../db/queries/projects.js";
 import { findRun, listRuns } from "../db/queries/runs.js";
-import { createTask, findTaskByNumber, listTasks, updateTask } from "../db/queries/tasks.js";
+import {
+  createTask,
+  findTaskByNumber,
+  listTasksUncounted,
+  updateTask,
+} from "../db/queries/tasks.js";
 import { findTeam, listTeams, teamKeysByPerson } from "../db/queries/teams.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { DomainError } from "../errors.js";
@@ -668,7 +673,7 @@ export class PluginBoard {
         if (!filter.success) {
           throw invalid(`the filter does not fit: ${filter.error.issues[0]?.message ?? ""}`);
         }
-        const { items } = await listTasks(this.options.database, scope, {
+        const { items } = await listTasksUncounted(this.options.database, scope, {
           state: filter.data.state,
           open: filter.data.open,
           category: filter.data.category,

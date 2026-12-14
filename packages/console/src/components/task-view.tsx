@@ -69,8 +69,8 @@ export interface TaskViewProps {
   readonly history?: readonly RestEvent[] | undefined;
   /** How many events happened to the task before the `history` given, as the console counts them (ADR-0275); `undefined` where some did and the console counted none. */
   readonly earlierHistory?: number | undefined;
-  /** Reads what happened to the task before the `history` given, where there is more; left out, the history given is the whole of it. */
-  readonly onEarlierHistory?: (() => void) | undefined;
+  /** Reads what happened to the task before the `history` given, where there is more, done when the read is; left out, the history given is the whole of it. */
+  readonly onEarlierHistory?: (() => Promise<void>) | undefined;
   /** The categories of the workspace, for the form. */
   readonly categories?: readonly RestCategory[] | undefined;
   /** The goals of the project, for the form and for naming the one the task works towards. */

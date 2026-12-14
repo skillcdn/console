@@ -24,20 +24,27 @@ function Said(props: { readonly rest: number | undefined; readonly atLeast: bool
 describe("the way to more", () => {
   it("counts what is left from what the console counted and what the page holds", () => {
     expect(restOf({ total: 45, more: true, held: 20 })).toBe(25);
-    // A list that shrank between two reads leaves nothing below nothing.
+    // Whether there is more is the console's word: a list that shrank between two reads, or
+    // one counted before it grew, leaves none where the console says none, and more where it
+    // says more, how many not known.
     expect(restOf({ total: 18, more: false, held: 20 })).toBe(0);
+    expect(restOf({ total: 45, more: false, held: 20 })).toBe(0);
+    expect(restOf({ total: 20, more: true, held: 20 })).toBeUndefined();
     // A console from before counts nothing: there is more, unsaid, or there is none.
     expect(restOf({ total: undefined, more: true, held: 20 })).toBeUndefined();
     expect(restOf({ total: undefined, more: false, held: 20 })).toBe(0);
   });
 
   it("counts at least so many where the console stopped counting at its limit", () => {
-    expect(restOf({ total: 500, more: true, held: 20, atLeast: true })).toBe(480);
+    expect(restOf({ total: 500, more: true, held: 20 })).toBe(480);
     // Past the count there is more, and how many is not known; with no more, nothing.
-    expect(restOf({ total: 500, more: true, held: 500, atLeast: true })).toBeUndefined();
-    expect(restOf({ total: 500, more: false, held: 490, atLeast: true })).toBe(0);
+    expect(restOf({ total: 500, more: true, held: 500 })).toBeUndefined();
+    expect(restOf({ total: 500, more: false, held: 490 })).toBe(0);
     expect(renderToStaticMarkup(<Said rest={480} atLeast />)).toBe("Show 20 more of 480+");
     expect(renderToStaticMarkup(<Said rest={480} atLeast={false} />)).toBe("Show 20 more of 480");
+    // At least fewer than a press reads: how many it shows is not known, only that there is more.
+    expect(renderToStaticMarkup(<Said rest={10} atLeast />)).toBe("Show more");
+    expect(renderToStaticMarkup(<Said rest={10} atLeast={false} />)).toBe("Show 10 more of 10");
     expect(
       renderToStaticMarkup(
         <LanguageContext.Provider value={KOREAN}>

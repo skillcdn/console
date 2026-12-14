@@ -80,7 +80,7 @@ import { EventFeed, type EventFeedProps } from "./components/event-feed.js";
 import { GoalForm, GoalList, type GoalListProps, GoalView, goalMonth } from "./components/goals.js";
 import { HomeGrid, type HomeGridProps, type ProjectGlance } from "./components/home.js";
 import { MemberDirectories } from "./components/member-directory.js";
-import { MyDecisions, ReachedDecision } from "./components/my-decisions.js";
+import { decisionsPageOf, MyDecisions, ReachedDecision } from "./components/my-decisions.js";
 import { NotificationSettings, NotificationsMenu } from "./components/notifications.js";
 import { PackTokenWays } from "./components/pack-token.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf, ShowMore, useMoreWords } from "./components/paged.js";
@@ -1286,13 +1286,13 @@ function TaskPage(props: {
     return () => controller.abort();
   }, [taskId, taskHistory, taskHistoryAfter, readThread, heard, settle]);
   /** The page of what happened before what the page holds, put before it; a read that failed is said as the history's. */
-  const readEarlierHistory = () => {
+  const readEarlierHistory = async (): Promise<void> => {
     const held = heldHistory.current;
     const first = held?.items[0]?.id;
     if (taskId === undefined || held?.task !== taskId || first === undefined) {
       return;
     }
-    taskHistory(taskId, first).then(
+    await taskHistory(taskId, first).then(
       (page) => {
         setHistory((current) =>
           current?.task === taskId
@@ -3997,9 +3997,7 @@ function NotificationsBell(props: {
       setItems(page.items);
       const counted = page.total === COUNT_LIMIT;
       setAtLeast(counted);
-      setRest(
-        restOf({ total: page.total, more: page.more, held: page.items.length, atLeast: counted }),
-      );
+      setRest(restOf({ total: page.total, more: page.more, held: page.items.length }));
     } catch (failure: unknown) {
       if (mine === turn.current) {
         setProblem(errorWords(failure, said.couldNotLoad, words));
@@ -4027,7 +4025,6 @@ function NotificationsBell(props: {
           total: page.total,
           more: page.more,
           held: offset + page.items.length,
-          atLeast: counted,
         }),
       );
     } catch {
@@ -4178,8 +4175,16 @@ function MyDecisionsPage(props: { readonly data: ConsoleData }) {
         <EmptyState title={words.myDecisions.empty.title} body={words.myDecisions.empty.body} />
       ) : (
         <MyDecisions
-          addressed={{ items: addressed.items, rest: addressed.rest, onMore: addressed.readMore }}
-          raised={{ items: raised.items, rest: raised.rest, onMore: raised.readMore }}
+          addressed={decisionsPageOf({
+            items: addressed.items,
+            rest: addressed.rest,
+            onMore: addressed.readMore,
+          })}
+          raised={decisionsPageOf({
+            items: raised.items,
+            rest: raised.rest,
+            onMore: raised.readMore,
+          })}
           decisionHref={(projectKey, decisionId) =>
             props.data.projects.some((project) => project.key === projectKey)
               ? decisionHref(projectKey, decisionId)
