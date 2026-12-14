@@ -1,4 +1,6 @@
 import { deserialize, serialize } from "node:v8";
+import { MAX_FILE_BYTES } from "@skillcdn/console/api";
+import { MAX_PLUGIN_MESSAGE_BYTES, MAX_PLUGIN_OUTBOUND_BYTES } from "@skillcdn/console/plugin";
 import { describe, expect, it } from "vitest";
 import {
   CONTEXT_ARGS_AT_MOST,
@@ -6,10 +8,12 @@ import {
   FRAME_BYTES_AT_MOST,
   FrameError,
   FrameReader,
+  frameWithin,
   fromHostOf,
   sizeOfValue,
   VALUE_PLACES_AT_MOST,
 } from "./frames.js";
+import { ANSWER_BYTES_AT_MOST, MESSAGE_BYTES_AT_MOST } from "./protocol.js";
 
 /** A value as the parent reads it back from a host's frame. */
 const across = (value: unknown): unknown => deserialize(serialize(value));
@@ -152,5 +156,41 @@ describe("frames between the console and a plugin's host", () => {
       });
     expect(fromHostOf(args(CONTEXT_ARGS_AT_MOST))).toBeDefined();
     expect(fromHostOf(args(CONTEXT_ARGS_AT_MOST + 1))).toBeUndefined();
+  });
+});
+
+describe("what a frame holds of the console's answers (ADR-0266)", () => {
+  it("follows the package's bounds: a message, and the longest answer handed over whole", () => {
+    expect(MESSAGE_BYTES_AT_MOST).toBe(MAX_PLUGIN_MESSAGE_BYTES);
+    expect(ANSWER_BYTES_AT_MOST).toBe(Math.max(MAX_FILE_BYTES, MAX_PLUGIN_OUTBOUND_BYTES));
+    expect(FRAME_BYTES_AT_MOST).toBeGreaterThan(ANSWER_BYTES_AT_MOST);
+  });
+
+  it("holds a file and an outbound answer of the longest the console promises, and is not written past its bound", () => {
+    const answers = [
+      {
+        id: "f",
+        name: "whole.bin",
+        contentType: "application/octet-stream",
+        size: MAX_FILE_BYTES,
+        sha256: "0".repeat(64),
+        bytes: new Uint8Array(MAX_FILE_BYTES),
+      },
+      {
+        status: 200,
+        headers: { "content-type": "application/octet-stream" },
+        bytes: new Uint8Array(MAX_PLUGIN_OUTBOUND_BYTES),
+      },
+    ];
+    for (const value of answers) {
+      const frame = frameWithin({ t: "ctx-result", id: "call:1", ok: true, value });
+      // The host reads it as one message, under the same bound.
+      expect(frame === undefined ? [] : new FrameReader().push(frame)).toHaveLength(1);
+    }
+    const over = { bytes: new Uint8Array(FRAME_BYTES_AT_MOST) };
+    expect(frameWithin({ t: "ctx-result", id: "call:1", ok: true, value: over })).toBeUndefined();
+    // A bound of its own, as a reader may be given one.
+    expect(frameWithin("abcdef", 4)).toBeUndefined();
+    expect(frameWithin("ab", 16)).toBeDefined();
   });
 });

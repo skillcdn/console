@@ -1,6 +1,6 @@
 # ADR-0238: Each plugin runs in a host process of its own, and the console reads what it says in frames under a bound
 
-- Status: Accepted
+- Status: Accepted; how long a frame may be, and what the console does with a message of its own that is longer, are amended by [ADR-0266](0266-a-frame-holds-the-longest-answer-the-console-hands-a-plugin-whole-and-an-answer-over-it-is-refused-and-never-written.md)
 - Date: 2026-12-14
 - Amends [ADR-0050](0050-plugin-code-runs-in-a-host-process-of-its-own-and-reaches-the-console-only-through-the-capabilities-it-declared.md) in how many host processes there are and in what they speak over. The rest of it stands. The host is in [specs/plugins.md](../specs/plugins.md), "The host".
 

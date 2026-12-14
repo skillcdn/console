@@ -12,17 +12,20 @@
 // reference and a cycle each time they are met, and one over it is no message.
 import { deserialize, serialize } from "node:v8";
 import type { FromHost } from "./protocol.js";
-import { MESSAGE_BYTES_AT_MOST } from "./protocol.js";
+import { ANSWER_BYTES_AT_MOST, MESSAGE_BYTES_AT_MOST } from "./protocol.js";
 
 /** The length of a frame's length. */
 const HEAD_BYTES = 4;
 
 /**
- * The bytes one frame may hold: twice the bound of a message, which is measured as JSON, and a
- * mebibyte, since V8 writes some values longer than JSON does. A frame longer than this is no
- * message of the console's.
+ * The bytes one frame may hold: the longer of twice the bound of a message, which is measured as
+ * JSON, and the longest answer the console hands a plugin whole, a file or an outbound answer
+ * (ADR-0266), and a mebibyte, since V8 writes some values longer than JSON does and an answer
+ * carries its name or its headers beside its bytes. A frame longer than this is no message of
+ * the console's.
  */
-export const FRAME_BYTES_AT_MOST = 2 * MESSAGE_BYTES_AT_MOST + 1024 * 1024;
+export const FRAME_BYTES_AT_MOST =
+  Math.max(2 * MESSAGE_BYTES_AT_MOST, ANSWER_BYTES_AT_MOST) + 1024 * 1024;
 
 /** The places a value may stand in one message, each element, entry and key counted where it is met. */
 export const VALUE_PLACES_AT_MOST = 1_000_000;
@@ -161,6 +164,18 @@ export function encodeFrame(value: unknown): Buffer {
   const head = Buffer.allocUnsafe(HEAD_BYTES);
   head.writeUInt32BE(body.length);
   return Buffer.concat([head, body]);
+}
+
+/**
+ * A value as one frame, or nothing where the frame would be longer than its reader takes: a host
+ * that reads a frame over the bound ends (ADR-0238), so the console writes none (ADR-0266).
+ */
+export function frameWithin(
+  value: unknown,
+  bytesAtMost: number = FRAME_BYTES_AT_MOST,
+): Buffer | undefined {
+  const frame = encodeFrame(value);
+  return frame.length - HEAD_BYTES > bytesAtMost ? undefined : frame;
 }
 
 /** Reads frames out of a stream's chunks, holding no more than one frame's worth at a time. */

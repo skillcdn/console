@@ -6,6 +6,14 @@ import type { PluginCaller, PluginDescription, PluginInfo } from "@skillcdn/cons
 /** The bytes one message may hold: `MAX_PLUGIN_MESSAGE_BYTES` of the package, measured as JSON. */
 export const MESSAGE_BYTES_AT_MOST = 4 * 1024 * 1024;
 
+/**
+ * The bytes the longest answer the console hands a plugin whole may hold (ADR-0266): a file
+ * (`MAX_FILE_BYTES` of the package) or an outbound answer (`MAX_PLUGIN_OUTBOUND_BYTES`). A host's
+ * own process reads nothing of the package, so the number is written here as a message's is, and
+ * `frames.test.ts` holds both to the package's.
+ */
+export const ANSWER_BYTES_AT_MOST = 10 * 1024 * 1024;
+
 /** A refusal or a failure as it crosses: the console's code, a message a person may read. */
 export interface WireError {
   readonly code: string;

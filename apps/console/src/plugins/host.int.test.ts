@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { Serializer } from "node:v8";
+import { MAX_FILE_BYTES } from "@skillcdn/console/api";
 import {
+  MAX_PLUGIN_OUTBOUND_BYTES,
   type PluginCaller,
   type PluginDescription,
   type PluginInfo,
@@ -19,7 +21,7 @@ import {
   writePluginsDir,
 } from "../testing/plugins.js";
 import { discoverPlugins } from "./discovery.js";
-import { encodeFrame } from "./frames.js";
+import { encodeFrame, FRAME_BYTES_AT_MOST } from "./frames.js";
 import { type ContextCall, PluginHost } from "./host.js";
 import { allowedReadRoots } from "./paths.js";
 import type { CallKind, PluginCall } from "./protocol.js";
@@ -145,6 +147,25 @@ beforeAll(async () => {
       }
       if (call.member === "events" && call.method === "emit") {
         return null;
+      }
+      // The longest answers the console hands a plugin whole, and one no frame holds (ADR-0266).
+      if (call.member === "console.decisions" && call.method === "file") {
+        return {
+          id: "file",
+          name: "whole.bin",
+          contentType: "application/octet-stream",
+          size: MAX_FILE_BYTES,
+          sha256: "0".repeat(64),
+          bytes: new Uint8Array(MAX_FILE_BYTES),
+        };
+      }
+      if (call.member === "fetch" && call.method === "fetch") {
+        const overlong = String(call.args[0]).endsWith("/overlong");
+        return {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+          bytes: new Uint8Array(overlong ? FRAME_BYTES_AT_MOST : MAX_PLUGIN_OUTBOUND_BYTES),
+        };
       }
       throw new PluginRefusal(
         "plugin.forbidden",
@@ -453,6 +474,39 @@ describe("the plugin host", () => {
     expect(holding.mostOf.get("evil")).toBeLessThanOrEqual(4);
     expect(holding.mostOf.get("victim")).toBeLessThanOrEqual(4);
   }, 40_000);
+
+  it("hands a plugin the longest answer the console promises whole, and refuses one no frame holds with the host left up (ADR-0266)", async () => {
+    const loadedAgain = reloaded.length;
+    const ended = threadsEnded.length;
+    expect(await evil("wholeFile", 60_000)).toEqual({
+      ok: true,
+      value: { text: String(MAX_FILE_BYTES) },
+    });
+    expect(await evil("wholeAnswer", 60_000)).toEqual({
+      ok: true,
+      value: { text: String(MAX_PLUGIN_OUTBOUND_BYTES) },
+    });
+    expect(await evil("overlong", 60_000)).toEqual({
+      ok: true,
+      value: { text: "plugin.too_many" },
+    });
+    // The host is the one it was: nothing ended, nothing was loaded again, and the next call is answered.
+    expect(reloaded.length).toBe(loadedAgain);
+    expect(threadsEnded.length).toBe(ended);
+    expect(await evil("secret")).toEqual({ ok: true, value: { text: "deadbeef" } });
+    // What was refused is said by its kind and its size alone: no line holds a byte of it.
+    const said = logs.filter(
+      (line) =>
+        line.msg === "a message to the plugin's host is over what a frame holds; it is not sent",
+    );
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({
+      plugin: "evil",
+      kind: "ctx-result",
+      atMost: FRAME_BYTES_AT_MOST,
+    });
+    expect(JSON.stringify(said[0]).length).toBeLessThan(400);
+  }, 120_000);
 
   it("answers unavailable for a plugin it does not hold, and for an unknown command", async () => {
     expect(await host.call("nobody", callOf("command", "ok"))).toMatchObject({

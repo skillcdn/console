@@ -169,6 +169,25 @@ export default {
       await ctx.events.emit("tried", { what: "emit" });
       return { text: "emitted" };
     }),
+    wholeFile: command("Reads a decision's file of the longest a file may be.", async (ctx) => {
+      const file = await ctx.console.decisions.file("decision", "file");
+      return { text: String(file?.bytes.byteLength) };
+    }),
+    wholeAnswer: command("Reads an outbound answer of the longest one may be.", async (ctx) => {
+      const answer = await ctx.fetch("https://big.example.test/whole");
+      return { text: String(answer.bytes.byteLength) };
+    }),
+    overlong: command(
+      "Reads an answer no frame holds, and says how it was refused.",
+      async (ctx) => {
+        try {
+          const answer = await ctx.fetch("https://big.example.test/overlong");
+          return { text: String(answer.bytes.byteLength) };
+        } catch (error) {
+          return { text: String(error?.code) };
+        }
+      },
+    ),
     flood: command("Makes many calls on ctx at once.", async (ctx, args) => {
       const outcomes = await Promise.allSettled(
         Array.from({ length: args.count }, () => ctx.secrets.sign("token", "hold", "hmac-sha256")),

@@ -11,7 +11,14 @@ import type { Readable } from "node:stream";
 import { isPluginRefusal, PLUGIN_LOG_LINES_PER_MINUTE } from "@skillcdn/console/plugin";
 import type { Logger } from "../logger.js";
 import { ContextGate, contextCallsAtOnceFor, GateRefusal } from "./context-gate.js";
-import { encodeFrame, FrameReader, fromHostOf, sizeOfValue } from "./frames.js";
+import {
+  encodeFrame,
+  FRAME_BYTES_AT_MOST,
+  FrameReader,
+  frameWithin,
+  fromHostOf,
+  sizeOfValue,
+} from "./frames.js";
 import type {
   CallResult,
   FromHost,
@@ -284,12 +291,40 @@ class HostProcess {
     child.kill("SIGKILL");
   }
 
+  /**
+   * Writes a message to the host, and none a frame cannot hold (ADR-0266): the host ends on a
+   * frame over the bound, and whatever called it would find it dead, again at every retry. An
+   * answer to a call on `ctx` is refused in its place, with a code the plugin reads; a call into
+   * the plugin is not made. The line says the kind and the size, and nothing of the value.
+   */
   private send(message: ToHost): boolean {
     const stdin = this.child?.stdin;
     if (stdin === null || stdin === undefined || !stdin.writable) {
       return false;
     }
-    stdin.write(encodeFrame(message));
+    const frame = frameWithin(message);
+    if (frame !== undefined) {
+      stdin.write(frame);
+      return true;
+    }
+    this.side.options.logger.warn(
+      { plugin: this.key, kind: message.t, atMost: FRAME_BYTES_AT_MOST },
+      "a message to the plugin's host is over what a frame holds; it is not sent",
+    );
+    if (message.t !== "ctx-result") {
+      return false;
+    }
+    stdin.write(
+      encodeFrame({
+        t: "ctx-result",
+        id: message.id,
+        ok: false,
+        error: {
+          code: "plugin.too_many",
+          message: `the answer is over the ${FRAME_BYTES_AT_MOST} bytes a call on ctx returns`,
+        },
+      }),
+    );
     return true;
   }
 
