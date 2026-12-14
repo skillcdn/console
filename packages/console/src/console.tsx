@@ -2724,12 +2724,20 @@ function SettingsViews(props: {
   );
 }
 
-/** What is left of the notes past a page read from `offset`: a console from before counts nothing, and a full page says there may be more. */
-function notesLeftAfter(page: RestPackNotes, offset: number): number | undefined {
+/**
+ * What is left of the notes past a page read from `offset`. The listing says no `more`: what it
+ * counts says whether there is, and where a console from before counts nothing, a full page says
+ * there may be.
+ */
+export function notesLeftAfter(
+  page: Pick<RestPackNotes, "items" | "total">,
+  offset: number,
+): number | undefined {
+  const held = offset + page.items.length;
   return restOf({
     total: page.total,
-    more: page.items.length === RECORD_PAGE_SIZE,
-    held: offset + page.items.length,
+    more: page.total === undefined ? page.items.length === RECORD_PAGE_SIZE : page.total > held,
+    held,
   });
 }
 

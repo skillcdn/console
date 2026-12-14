@@ -6,6 +6,7 @@ import {
   type ProjectClient,
   type RestGoal,
   type RestMe,
+  type RestPackNotes,
   type RestPerson,
   type RestProject,
   type RestTask,
@@ -19,6 +20,7 @@ import {
   DEFAULT_COMPONENTS,
   languageToKeep,
   namesReviewers,
+  notesLeftAfter,
   onlyOnOwnPages,
   ProjectMissing,
   ProjectPages,
@@ -1302,5 +1304,22 @@ describe("who may be named to judge a task, as the page offers it (ADR-0215, ADR
     expect(namesReviewers([{ reviewer: undefined }, { reviewer: undefined }])).toBe(false);
     // A board with no task yet says nothing either way: taken to be this page's own console.
     expect(namesReviewers([])).toBe(true);
+  });
+});
+
+describe("what is left of the notes on the skills past a page (ADR-0275)", () => {
+  it("is what the console counts past the page, and none where the page holds the last of them", () => {
+    const page = (length: number, total?: number) => ({
+      items: Array.from({ length }, () => ({}) as RestPackNotes["items"][number]),
+      total,
+    });
+    expect(notesLeftAfter(page(20, 45), 0)).toBe(25);
+    expect(notesLeftAfter(page(5, 45), 40)).toBe(0);
+    // A list exactly a page long, or pages long, offers no press past its last page.
+    expect(notesLeftAfter(page(20, 20), 0)).toBe(0);
+    expect(notesLeftAfter(page(20, 40), 20)).toBe(0);
+    // A console from before counts nothing: a full page may have more behind it, a short one not.
+    expect(notesLeftAfter(page(20), 0)).toBeUndefined();
+    expect(notesLeftAfter(page(7), 20)).toBe(0);
   });
 });
