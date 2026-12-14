@@ -804,6 +804,7 @@ export async function buildPlugins(
       clock: systemClock,
       fileBytesAtMost: config.plugins.fileBytesAtMost,
     }),
+    blobs,
     sql: new PluginSqlService({
       database,
       connectionString: config.database.url,

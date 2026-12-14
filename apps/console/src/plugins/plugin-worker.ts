@@ -224,6 +224,7 @@ function contextOf(
         get: group("console.decisions")("get") as never,
         ask: group("console.decisions")("ask") as never,
         answer: group("console.decisions")("answer") as never,
+        file: group("console.decisions")("file") as never,
       },
       documents: {
         list: group("console.documents")("list") as never,

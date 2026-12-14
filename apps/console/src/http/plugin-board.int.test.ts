@@ -186,6 +186,7 @@ beforeAll(async () => {
       clock,
       fileBytesAtMost: undefined,
     }),
+    blobs: createPgBlobStore(testDatabase.database),
     outbound: new Outbound({
       clock,
       logger,
@@ -1708,6 +1709,60 @@ describe("a plugin on the board", () => {
     // What is no id, and an id of nothing, are none too, before and after the database is asked.
     expect(await read(member, "the latest")).toBeNull();
     expect(await read(member, "01900000-0000-7000-8000-000000000000")).toBeNull();
+  });
+
+  it("reads a file put on a decision it may read, bytes and all, and none of a decision out of reach or of another decision (ADR-0259)", async () => {
+    const raise = async (project: string, name: string, bytes: Uint8Array) => {
+      const form = new FormData();
+      form.set(
+        "decision",
+        JSON.stringify({
+          question: "Which picture goes on the notice?",
+          body: `![the picture](${name})`,
+          options: [{ label: "This one" }, { label: "Another" }],
+        }),
+      );
+      form.append("file", new File([bytes], name, { type: "image/png" }), name);
+      const response = await h.request(projectPath(project, "decisions"), {
+        method: "POST",
+        headers: { cookie: admin, origin: SIGN_IN_URL },
+        body: form,
+      });
+      expect(response.status, await response.clone().text()).toBe(201);
+      return restDecisionSchema.parse(await response.json());
+    };
+    const read = async (cookie: string, decision: string, file: string) =>
+      (await invoked("audit", cookie, ["decisionFile", "--decision", decision, "--file", file]))
+        .data as { name: string; contentType: string; size: number; bytes: number[] } | null;
+    // Every byte there is, so that none is lost on the way to the plugin's thread.
+    const bytes = Uint8Array.from({ length: 1024 }, (_, at) => at % 256);
+    const decision = await raise(BOARD, "notice.png", bytes);
+    const file = decision.files?.[0];
+    expect(file).toBeDefined();
+    const got = await read(member, decision.id, file?.id ?? "");
+    expect(got).toMatchObject({
+      id: file?.id,
+      name: "notice.png",
+      contentType: "image/png",
+      size: 1024,
+      sha256: file?.file.sha256,
+    });
+    expect(got?.bytes).toEqual(Array.from(bytes));
+    // The id in capitals is the same file, as the decision's own address reads it.
+    expect((await read(member, decision.id, (file?.id ?? "").toUpperCase()))?.name).toBe(
+      "notice.png",
+    );
+    // A file of another decision is none of this one's, and what is no id is none.
+    const other = await raise(BOARD, "other.png", Uint8Array.from([1, 2, 3]));
+    expect(await read(member, decision.id, other.files?.[0]?.id ?? "")).toBeNull();
+    expect(await read(member, decision.id, "notice.png")).toBeNull();
+    expect(await read(member, "the latest", file?.id ?? "")).toBeNull();
+    // A decision of a project the plugin is not placed on, and one of its project asked for
+    // by a person the project is closed to and the decision does not reach: none, file and all.
+    const elsewhere = await raise("leave-elsewhere", "elsewhere.png", Uint8Array.from([4, 5]));
+    expect(await read(admin, elsewhere.id, elsewhere.files?.[0]?.id ?? "")).toBeNull();
+    const carol = await h.signIn("carol");
+    expect(await read(carol, decision.id, file?.id ?? "")).toBeNull();
   });
 
   it("reads for a person what they may as a member, whatever they administer, and never as the administrator who enabled it (ADR-0072)", async () => {

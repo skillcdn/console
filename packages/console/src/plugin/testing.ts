@@ -568,7 +568,7 @@ function refusingConsole(given: TestConsoleOptions | undefined): PluginConsole {
   );
   const decisions = fill<PluginConsole["decisions"]>(
     "decisions",
-    ["list", "get", "ask", "answer"],
+    ["list", "get", "ask", "answer", "file"],
     given?.decisions,
   );
   const documents = fill<PluginConsole["documents"]>(

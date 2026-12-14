@@ -129,6 +129,7 @@ import { findTeam } from "../db/queries/teams.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
+import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import { PluginBoard } from "./board.js";
 import type { Discovery } from "./discovery.js";
@@ -174,6 +175,8 @@ export interface PluginsOptions {
   readonly sqlAvailable?: boolean | undefined;
   /** Where the plugins' records live; none, and every record is unavailable, where left out. */
   readonly records?: RecordStore | undefined;
+  /** Where the board's files are kept, for a plugin that reads a file put on a decision; none, and such a read is unavailable, where left out. */
+  readonly blobs?: BlobStore | undefined;
   /** The schemas and roles plugins may have of their own (`storage:sql`); none where left out. */
   readonly sql?: PluginSqlService | undefined;
   /** How long plugin code gets, in milliseconds; the package's bounds when left out, shorter in tests. */
@@ -473,6 +476,7 @@ export class Plugins {
       workspace: options.workspace,
       clock: options.clock,
       records: options.records,
+      blobs: options.blobs,
       publicUrl: options.publicUrl,
       loaded: () => this.loaded(),
     });

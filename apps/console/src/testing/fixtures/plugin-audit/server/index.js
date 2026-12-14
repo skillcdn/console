@@ -88,6 +88,27 @@ export default {
         return { text: "answered", data: decision };
       },
     ),
+    decisionFile: command(
+      "Reads a file put on a decision, and says what it read of it.",
+      { decision: argument("text"), file: argument("text") },
+      async (ctx, args) => {
+        const file = await ctx.console.decisions.file(args.decision, args.file);
+        return {
+          text: file === null ? "none" : file.name,
+          data:
+            file === null
+              ? null
+              : {
+                  id: file.id,
+                  name: file.name,
+                  contentType: file.contentType,
+                  size: file.size,
+                  sha256: file.sha256,
+                  bytes: Array.from(file.bytes),
+                },
+        };
+      },
+    ),
     held: command("The roles granted to this plugin in other plugins.", {}, async (ctx) => ({
       text: String(ctx.plugin.grants.length),
       data: ctx.plugin.grants,

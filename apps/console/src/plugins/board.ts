@@ -93,6 +93,7 @@ import {
   restTask,
   restTeam,
 } from "../http/rest-shapes.js";
+import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { RecordStore } from "./records.js";
 
@@ -182,6 +183,8 @@ export interface PluginBoardOptions {
   readonly clock: Clock;
   /** Where the plugins' records live, for a decision linked to the record it is about. */
   readonly records?: RecordStore | undefined;
+  /** Where the board's files are kept, for a file put on a decision a plugin may read; none, and no file is handed over, where left out. */
+  readonly blobs?: BlobStore | undefined;
   /** The console's public origin, answered as `workspace().url`; none where the deployment names none. */
   readonly publicUrl?: string | undefined;
   /** The plugins this console has, by key; none when left out. */
@@ -796,28 +799,45 @@ export class PluginBoard {
       }
       case "get": {
         needs("board:read");
-        const id = text(args[0], "the decision's id");
-        const decision = UUID.test(id)
-          ? await findDecision(this.options.database, workspace.id, id)
-          : undefined;
-        if (
-          decision === undefined ||
-          !(await this.reaches(context, workspace, decision.projectId))
-        ) {
+        const decision = await this.decisionRead(
+          context,
+          workspace,
+          text(args[0], "the decision's id"),
+        );
+        return decision === undefined ? null : restDecision(decision);
+      }
+      case "file": {
+        // The bytes of one file put on a decision (ADR-0055), for a call that may read the
+        // decision (ADR-0259): the decision found as `get` finds it, and a file of that decision
+        // alone, as its own address serves it; one out of reach and a file not its own are the
+        // same answer, so that neither is learned of.
+        needs("board:read");
+        const decision = await this.decisionRead(
+          context,
+          workspace,
+          text(args[0], "the decision's id"),
+        );
+        const fileId = text(args[1], "the file's id").toLowerCase();
+        const attached = decision?.files.find((candidate) => candidate.id === fileId);
+        if (attached === undefined) {
           return null;
         }
-        if (actsAsPerson(context.caller)) {
-          // For a person, as the decision's own address answers them (ADR-0068): one of a project
-          // they may see, or one that reaches them past it; nothing of a project closed to them.
-          const person = await this.actingPerson(context, workspace);
-          if (
-            (await findDecisionReachable(this.options.database, workspace.id, id, person)) ===
-            undefined
-          ) {
-            return null;
-          }
+        const bytes = await this.options.blobs?.get(attached.file.sha256);
+        if (bytes === undefined) {
+          throw new PluginRefusal(
+            "plugin.unavailable",
+            "the bytes of the file are not where this console keeps its files",
+          );
         }
-        return restDecision(decision);
+        return {
+          id: attached.id,
+          name: attached.file.name,
+          contentType: attached.file.contentType,
+          size: attached.file.size,
+          sha256: attached.file.sha256,
+          // A copy of its own: what the store hands over may be a view of a larger buffer.
+          bytes: new Uint8Array(bytes),
+        };
       }
       case "ask": {
         needs("board:decisions");
@@ -1028,6 +1048,29 @@ export class PluginBoard {
       default:
         throw invalid(`console.documents.${method} is not a call on ctx`);
     }
+  }
+
+  /**
+   * A decision as a call may read it by its id: of a project the plugin reaches; and for a
+   * person, as the decision's own address answers them (ADR-0068), one of a project they may see
+   * or one that reaches them past it, and nothing of a project closed to them.
+   */
+  private async decisionRead(context: BoardContext, workspace: WorkspaceRecord, id: string) {
+    const decision = UUID.test(id)
+      ? await findDecision(this.options.database, workspace.id, id)
+      : undefined;
+    if (decision === undefined || !(await this.reaches(context, workspace, decision.projectId))) {
+      return undefined;
+    }
+    if (actsAsPerson(context.caller)) {
+      const person = await this.actingPerson(context, workspace);
+      if (
+        (await findDecisionReachable(this.options.database, workspace.id, id, person)) === undefined
+      ) {
+        return undefined;
+      }
+    }
+    return decision;
   }
 
   /** A task of the plugin's own in the project, or the refusal: what it may change and comment on. */

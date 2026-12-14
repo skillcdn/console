@@ -399,6 +399,17 @@ export interface PeopleReadOptions {
 }
 
 /** The console's board, as a plugin reaches it with the `board:*` capabilities, each read the caller's own. */
+/** A file put on a decision as a plugin reads it (`ctx.console.decisions.file`): what the decision says of it, and its bytes. */
+export interface DecisionFile {
+  readonly id: string;
+  readonly name: string;
+  /** As whoever put it there said: never sniffed, and no promise of what the bytes are. */
+  readonly contentType: string;
+  readonly size: number;
+  readonly sha256: string;
+  readonly bytes: Uint8Array;
+}
+
 export interface PluginConsole {
   workspace(): Promise<PluginWorkspace>;
   people: {
@@ -502,6 +513,14 @@ export interface PluginConsole {
      * no decision itself.
      */
     answer(id: string, answer: DecisionAnswer, as: { readonly for: string }): Promise<RestDecision>;
+    /**
+     * One file put on a decision (ADR-0055), with its bytes: by the decision's id and the id of
+     * one of its `files`, as `get` lists them. For a call that may read the decision
+     * (`board:read`), and `null` otherwise, as for a file that is not that decision's. A file is
+     * within `MAX_FILE_BYTES`, and `get` says each one's `size` and `contentType` before any is
+     * read. From 0.7.0; a console of before has no such call.
+     */
+    file(decisionId: string, fileId: string): Promise<DecisionFile | null>;
   };
   documents: {
     list(project: string, folder?: string): Promise<readonly RestDocumentSummary[]>;
