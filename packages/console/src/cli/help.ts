@@ -271,16 +271,18 @@ const AGENT_SECRETS: PageHelp = {
 };
 
 const SECRET_CLIPBOARD: PageHelp = {
-  usage: "secret <name> --copy  |  secret <name> --set --from-clipboard [--expires <day|none>]",
+  usage:
+    "secret <name> --copy [--code]  |  secret <name> --set --from-clipboard [--expires <day|none>]",
   synopsis: "A secret by the system's clipboard, for the browser that pastes from it.",
   about: [
-    "For an agent account whose browser is chrome, the product's own browser tool, which no relay stands before (ADR-0207). In headless and window a secret goes into a field and comes from a page by the browser's own tools, fill_secret and keep_secret, and never by the clipboard.",
-    "--copy puts the value on the system's clipboard and prints nothing of it: paste it into its field with the key, through the browser's tool. It is marked to stay out of a clipboard history where the system has such a mark, the history and the cloud clipboard of Windows and the clipboard managers of a Mac, where nothing is copied without it, and is taken off after 30 seconds where the clipboard still holds it, read again every 30 seconds for an hour where it cannot be read then, a locked screen's.\n--set --from-clipboard keeps what the clipboard holds, a line break at its end dropped, and empties the clipboard: for a token a page shows, selected and copied there with the key.",
+    "For an agent account whose browser is chrome, the product's own browser tool, which no relay stands before (ADR-0207). In headless and window a secret goes into a field and comes from a page by the browser's own tools, fill_secret and keep_secret, and never by the clipboard. Where one of the two lists no fill_secret, no relay stands before it, which a runner started by this command names: no secret goes into its pages, by the clipboard or any other tool. Tell your manager, and wait with that sign-in.",
+    "--copy puts the value on the system's clipboard and prints nothing of it: paste it into its field with the key, through the browser's tool. It is marked to stay out of a clipboard history where the system has such a mark, the history and the cloud clipboard of Windows and the clipboard managers of a Mac, where nothing is copied without it, and is taken off after 30 seconds where the clipboard still holds it, read again every 30 seconds for an hour where it cannot be read then, a locked screen's.\n--copy --code puts the one-time code of the moment of an authenticator key there in the key's place (ADR-0258), the next one where under 15 seconds of this one are left: a key goes into no page, and one kept as an otpauth:// address is copied as its code alone.\n--set --from-clipboard keeps what the clipboard holds, a line break at its end dropped, and empties the clipboard: for a token a page shows, selected and copied there with the key.",
     "Through PowerShell on Windows, osascript and pbcopy on a Mac, and wl-clipboard, xclip or xsel on Linux, which has no such mark. Seen run on Windows on 2026-12-06; not on a Mac, nor on Linux.",
   ].join("\n\n"),
   refusals: [
     "no program for the clipboard: on Linux, install wl-clipboard, xclip or xsel; a session with no desktop, a runner in no login among them, has no clipboard, and Windows opens it to nobody while the screen is locked",
     "the clipboard holds no text: nothing is kept",
+    "the secret reads as no authenticator key (--copy --code), or is an authenticator's address (--copy alone): nothing is copied",
     "what takes it off again did not start: it is taken off at once; copy again",
     "secret.not_found: you keep no secret of that name",
   ],
@@ -292,6 +294,7 @@ const SECRET_HOST: PageHelp = {
   about: [
     "A secret belongs to one host (ADR-0208): the host of the page your browser first typed it into, or kept it from, with the port where the address names one. From then on fill_secret types it into a field of that host's pages, by https or on this machine, in a frame only where every page around it is of its host or of a domain its host is under (ADR-0226), and refuses any other with a sentence that says what to do; console secrets says where each belongs. A page that asks for a secret at another host is not its service's: read the address before anything else.",
     "--host says another host yourself, where the service moved its sign-in, as the host it belonged to says when opened by its address and never the page that asks, or before the first use where you know where it belongs: a host as a page's address has it (github.com, localhost:8080), or a whole address, whose host is taken. --host none takes the host away, and the next use says it again. A new value under the name keeps its host; a secret removed and set again has none.",
+    "A service with two hosts has its secret at one (ADR-0258). A key kept from a settings page belongs to that page's host: where your sign-in asks for its code at another, the one console secrets shows for your password, say that host once the settings page took the code it asks for. Where a second host asks for a secret now and then, your password before a change say, and the host it belongs to sends you on to that host or names it, say the second host for the step and the first again after it; or keep the value under a second name for it, console secret <name> | console secret <second> --set, which prints nothing.",
   ].join("\n\n"),
   limits: [
     `host: a name, or an address in numbers, with its port where the page's address has one, up to ${MAX_SECRET_HOST_LENGTH} characters`,
@@ -308,7 +311,7 @@ const RUNNER_BROWSER: PageHelp = {
   synopsis: "The relay before the agent's browser, which the agent's product starts.",
   about: [
     "Started by the agent's product and never by hand: the claude driver names it to the product as the server chrome-devtools where runner.json says headless or window (ADR-0207). It starts the program that drives the browser, chrome-devtools-mcp, with no window or with one (--window), and speaks the Model Context Protocol on its standard input and output: every message is passed on as it came, and two tools are added to the program's own.",
-    "fill_secret { uid, name, code?, pageId? } types a secret of the account's store into the field uid; with code, the one-time code of the moment of an authenticator key.\nkeep_secret { name, uid | selector, pageId? } keeps what an element shows in the store, under the name.\npageId is the page's, where the program's tools take one.",
+    "fill_secret { uid, name, code?, pageId? } types a secret of the account's store into the field uid; with code, the one-time code of the moment of an authenticator key.\nkeep_secret { name, uid | selector, expires?, pageId? } keeps what an element shows in the store, under the name: a line for each line it shows, and with the day it ends on where expires says one, as 2027-03-01 (ADR-0258).\npageId is the page's, where the program's tools take one.",
     "The value goes between the store and the page through this process and is in no answer; whatever the program answers afterwards has it taken out, in the ways a page, an address and a request's body write it, and it writes no file but a picture, of a page that shows no value. A secret is typed only at the host it belongs to (console help secret host), and a page is asked whether it is that host in a way no page answers for another. The store is read on the command signed in as the account (console login --self), when a tool needs it: a browser is there without it.",
   ].join("\n\n"),
   refusals: [

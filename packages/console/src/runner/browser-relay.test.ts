@@ -85,6 +85,8 @@ interface Element {
   /** A field's value; left out for an element that shows words. */
   value?: string;
   words?: string;
+  /** Its words as the page lays them out, a line for each line, where that is another text than its source's. */
+  readonly seen?: string;
   readonly password?: boolean;
   /** How its value came to be there: typed by keys, or set by a script, which tells the page of no key. */
   how?: "keys" | "script";
@@ -113,7 +115,10 @@ interface Stage {
   /** Every line the program was sent. */
   readonly sent: string[];
   readonly elements: Map<string, Element>;
-  readonly store: Map<string, { value: string; host: string | null | undefined }>;
+  readonly store: Map<
+    string,
+    { value: string; host: string | null | undefined; expiresOn?: string | undefined }
+  >;
   readonly storeCalls: string[];
   /** A tool called as the product calls one; its answer. */
   call(name: string, args: unknown): Promise<{ text: string; isError: boolean; whole: Json }>;
@@ -182,7 +187,10 @@ function stage(
   const read: string[] = [];
   const sent: string[] = [];
   const elements = new Map<string, Element>();
-  const store = new Map<string, { value: string; host: string | null | undefined }>();
+  const store = new Map<
+    string,
+    { value: string; host: string | null | undefined; expiresOn?: string | undefined }
+  >();
   const storeCalls: string[] = [];
   const product = linesOf();
   const program = linesOf();
@@ -220,7 +228,10 @@ function stage(
     return {
       get body() {
         return {
-          innerText: [page.text ?? "", ...own().map((element) => element.words ?? "")]
+          innerText: [
+            page.text ?? "",
+            ...own().map((element) => element.seen ?? element.words ?? ""),
+          ]
             .filter((words) => words.length > 0)
             .join("\n"),
         };
@@ -263,7 +274,10 @@ function stage(
       element === undefined
         ? undefined
         : element.value === undefined
-          ? { textContent: element.words ?? "" }
+          ? {
+              textContent: element.words ?? "",
+              ...(element.seen === undefined ? {} : { innerText: element.seen }),
+            }
           : { value: element.value, textContent: "" };
     if (el !== undefined) {
       // The root an element is in says which of its elements holds the focus.
@@ -501,9 +515,14 @@ function stage(
         ? undefined
         : { host: options.olderConsole ? undefined : kept.host };
     },
-    async keep(name, value) {
-      storeCalls.push(`keep ${name}`);
-      store.set(name, { value, host: store.get(name)?.host ?? null });
+    async keep(name, value, expiresOn) {
+      storeCalls.push(`keep ${name}${expiresOn === undefined ? "" : ` until ${expiresOn}`}`);
+      // A value set anew has the day it was set with, and none where none was said.
+      store.set(name, {
+        value,
+        host: store.get(name)?.host ?? null,
+        ...(expiresOn === undefined ? {} : { expiresOn }),
+      });
     },
     async bind(name, host) {
       storeCalls.push(`bind ${name} ${host}`);
@@ -1319,6 +1338,229 @@ describe("the relay before an agent's browser", () => {
     await made.end();
     expect(leaked(made, VALUE)).toEqual([]);
     expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("keeps a value with the day it ends on, and refuses what is no day before it reads the page (ADR-0258)", async () => {
+    const page: Page = { host: "settings.example.com", found: { "#token": PLAIN } };
+    const made = stage({ top: page });
+    // The day the service says goes with the value, in the one call.
+    const dated = await made.call("keep_secret", {
+      selector: "#token",
+      name: "site.token",
+      expires: "2027-03-01",
+    });
+    expect(dated.isError).toBe(false);
+    expect(dated.text).toBe(
+      RELAY_DONE.kept("site.token", PLAIN.length, "settings.example.com", false, false, {
+        expiresOn: "2027-03-01",
+      }),
+    );
+    expect(dated.text).toContain("where it belongs, to end on 2027-03-01.");
+    expect(made.store.get("site.token")).toEqual({
+      value: PLAIN,
+      host: "settings.example.com",
+      expiresOn: "2027-03-01",
+    });
+    expect(made.storeCalls).toContain("keep site.token until 2027-03-01");
+    // Kept again without a day, it has none: a value set anew has a day of its own.
+    const again = await made.call("keep_secret", { selector: "#token", name: "site.token" });
+    expect(again.text).toBe(
+      RELAY_DONE.kept("site.token", PLAIN.length, "settings.example.com", true),
+    );
+    expect(made.store.get("site.token")?.expiresOn).toBeUndefined();
+    // A day of a leap year is a day.
+    expect(
+      (
+        await made.call("keep_secret", {
+          selector: "#token",
+          name: "leap.token",
+          expires: "2028-02-29",
+        })
+      ).isError,
+    ).toBe(false);
+    // What is no day of the calendar keeps nothing, and reads nothing off the page.
+    const before = made.sent.length;
+    const calls = made.storeCalls.length;
+    for (const expires of [
+      "tomorrow",
+      "+90",
+      "none",
+      "",
+      " 2027-03-01",
+      "2027-03-01\n",
+      "2027-03-01T00:00:00Z",
+      "2027-3-1",
+      "2027-02-29",
+      "2027-02-30",
+      "2027-13-01",
+      "2027-00-10",
+      "0000-00-00",
+      "２０２７-03-01",
+      20270301,
+      null,
+      true,
+      ["2027-03-01"],
+      { day: "2027-03-01" },
+      "2027-03-01".repeat(1000),
+    ]) {
+      const refused = await made.call("keep_secret", {
+        selector: "#token",
+        name: "other.token",
+        expires,
+      });
+      expect(refused, JSON.stringify(expires).slice(0, 40)).toMatchObject({
+        isError: true,
+        text: RELAY_WORDS.arguments("keep_secret"),
+      });
+    }
+    expect(RELAY_WORDS.arguments("keep_secret")).toContain("as 2027-03-01");
+    expect(made.sent.length).toBe(before);
+    expect(made.storeCalls.length).toBe(calls);
+    expect(made.store.has("other.token")).toBe(false);
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+  });
+
+  it("keeps a line for each line an element shows, and takes each out of what the browser answers afterwards (ADR-0258)", async () => {
+    const page: Page = { host: "settings.example.com" };
+    const tools = ["fill", "type_text", "evaluate_script", "take_snapshot", "take_screenshot"];
+    // Recovery codes in a list stand in the page's source with nothing between them: they are
+    // kept a line each, as the page shows them, and the answer says how many.
+    const codes = ["a1b2-c3d4", "e5f6-g7h8", "i9j0-k1l2"];
+    const listed = stage({ top: page, tools });
+    listed.elements.set("3_1", { page, words: codes.join(""), seen: codes.join("\n") });
+    const lines = await listed.call("keep_secret", { uid: "3_1", name: "site.recovery" });
+    expect(lines.text).toBe(
+      RELAY_DONE.kept(
+        "site.recovery",
+        codes.join("\n").length,
+        "settings.example.com",
+        false,
+        false,
+        { lines: 3 },
+      ),
+    );
+    expect(lines.text).toContain("characters in 3 lines, from settings.example.com");
+    expect(listed.store.get("site.recovery")?.value).toBe(codes.join("\n"));
+    // The page shows each code in an element of its own: each is taken out of a snapshot,
+    // and no picture is taken of a page that shows one.
+    listed.elements.delete("3_1");
+    listed.elements.set("3_4", { page, words: codes[1] ?? "" });
+    expect((await listed.call("take_snapshot", {})).text).toBe(
+      'uid=3_4 StaticText "[secret site.recovery]"',
+    );
+    expect((await listed.call("take_screenshot", {})).text).toBe(
+      RELAY_WORDS.pictured(["site.recovery"]),
+    );
+    listed.elements.delete("3_4");
+    expect((await listed.call("take_screenshot", {})).isError).toBe(false);
+    // The cells of a table's row stand a tab apart: each is found too.
+    const cells = [
+      ["1234 5678", "8765 4321"],
+      ["1111 2222", "3333 4444"],
+    ];
+    const laid = cells.map((row) => row.join("\t")).join("\n");
+    listed.elements.set("3_5", { page, words: cells.flat().join(""), seen: laid });
+    const tabled = await listed.call("keep_secret", { uid: "3_5", name: "site.backup" });
+    expect(tabled.text).toBe(
+      RELAY_DONE.kept("site.backup", laid.length, "settings.example.com", false, false, {
+        lines: 2,
+      }),
+    );
+    expect(listed.store.get("site.backup")?.value).toBe(laid);
+    listed.elements.delete("3_5");
+    listed.elements.set("3_6", { page, words: "8765 4321" });
+    expect((await listed.call("take_snapshot", {})).text).toBe(
+      'uid=3_6 StaticText "[secret site.backup]"',
+    );
+    listed.elements.delete("3_6");
+    // A line too short to be told from a page's own words is not taken out, and the answer
+    // says so.
+    const pins = ["1234", "5678", "9012"];
+    listed.elements.set("3_7", { page, words: pins.join(""), seen: pins.join("\n") });
+    const short = await listed.call("keep_secret", { uid: "3_7", name: "site.pins" });
+    expect(short.text).toBe(
+      RELAY_DONE.kept("site.pins", pins.join("\n").length, "settings.example.com", false, false, {
+        lines: 3,
+        shortLines: true,
+      }),
+    );
+    expect(short.text).toContain(
+      " A line of under six characters is not taken out of what the browser answers.",
+    );
+    listed.elements.delete("3_7");
+    listed.elements.set("3_8", { page, words: "5678" });
+    expect((await listed.call("take_snapshot", {})).text).toBe('uid=3_8 StaticText "5678"');
+    listed.elements.delete("3_8");
+    // Where the page shows other characters than its source holds, written in capitals by a
+    // style or a part of them not shown, the source's are what is kept, as before; and an
+    // element with no laid-out text, one that is no part of a page's own markup, as well.
+    listed.elements.set("3_2", { page, words: PLAIN, seen: PLAIN.toUpperCase() });
+    listed.elements.set("3_3", { page, words: `  ${PLAIN}  `, seen: PLAIN.slice(0, 5) });
+    listed.elements.set("3_9", { page, words: ` ${PLAIN}\n` });
+    for (const [uid, name] of [
+      ["3_2", "site.cased"],
+      ["3_3", "site.clipped"],
+      ["3_9", "site.plain"],
+    ] as const) {
+      const kept = await listed.call("keep_secret", { uid, name });
+      expect(kept.text, name).toBe(
+        RELAY_DONE.kept(name, PLAIN.length, "settings.example.com", false),
+      );
+      expect(listed.store.get(name)?.value, name).toBe(PLAIN);
+    }
+    await listed.end();
+    for (const value of [
+      codes.join("\n"),
+      codes.join(""),
+      ...codes,
+      laid,
+      ...cells.flat(),
+      PLAIN,
+    ]) {
+      expect(leaked(listed, value), value).toEqual([]);
+    }
+  });
+
+  it("says of a kept value that reads as an authenticator key where its code is asked for, and of no other (ADR-0258)", async () => {
+    const page: Page = { host: "settings.example.com" };
+    const key = ["JBSW", "Y3DP", "EHPK", "3PXP"].join(" ");
+    const address = `otpauth://totp/Example:bolt?secret=${key.replaceAll(" ", "")}`;
+    const keyed = stage({ top: page });
+    keyed.elements.set("5_1", { page, words: key });
+    keyed.elements.set("5_2", { page, words: address });
+    const kept = await keyed.call("keep_secret", { uid: "5_1", name: "site.totp" });
+    expect(kept.text).toBe(
+      RELAY_DONE.kept("site.totp", key.length, "settings.example.com", false, false, { key: true }),
+    );
+    expect(kept.text).toContain(
+      " It reads as an authenticator key. Where your sign-in asks for its code at another host than settings.example.com, the one console secrets shows for your password, say that host once this page took the code it asks for: console secret site.totp --host <host>.",
+    );
+    expect((await keyed.call("keep_secret", { uid: "5_2", name: "site.address" })).text).toBe(
+      RELAY_DONE.kept("site.address", address.length, "settings.example.com", false, false, {
+        key: true,
+      }),
+    );
+    // What only could be a key is said nothing of: a word of base32 letters, a token in both
+    // cases, a value of several lines.
+    const word = ["correct", "horse"].join("");
+    const token = ["Qwer", "tyUi", "opAs", "dfGh", "jkLz"].join("");
+    const twoLines = `${key}\n${key}`;
+    for (const [uid, name, words] of [
+      ["5_3", "site.word", word],
+      ["5_4", "site.token", token],
+      ["5_5", "site.lines", twoLines],
+      ["5_6", "site.value", VALUE],
+    ] as const) {
+      keyed.elements.set(uid, { page, words });
+      const said = await keyed.call("keep_secret", { uid, name });
+      expect(said.isError, name).toBe(false);
+      expect(said.text, name).not.toContain("authenticator key");
+    }
+    await keyed.end();
+    for (const value of [key, address, word, token]) {
+      expect(leaked(keyed, value), value).toEqual([]);
+    }
   });
 
   it("keeps nothing a page that came in the proven page's place answers: it is handed no word to answer a value with", async () => {

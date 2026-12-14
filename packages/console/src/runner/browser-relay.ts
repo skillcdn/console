@@ -35,7 +35,8 @@ export interface RelayStore {
   read(name: string): Promise<{ readonly value: string; readonly host: string | null | undefined }>;
   /** What the account keeps under a name, without its value; nothing where it keeps none. */
   look(name: string): Promise<{ readonly host: string | null | undefined } | undefined>;
-  keep(name: string, value: string): Promise<void>;
+  /** Keeps a value under a name, with the day it ends on where one is said: set anew without, it has none. */
+  keep(name: string, value: string, expiresOn?: string): Promise<void>;
   /**
    * Says a first use's host, which is taken only where the secret has none yet; answers the
    * host it belongs to afterwards, which is another where another session's first use came
@@ -74,7 +75,7 @@ export const SECRET_TOOLS = [
   {
     name: "keep_secret",
     description:
-      "Keeps what an element of the page shows, a token or a key, in your console store under a name, without the value passing you. While the value stands on the page take no snapshot and no screenshot: name its element by a uid you had before, or by a CSS selector.",
+      "Keeps what an element of the page shows, a token, a key or recovery codes a line each, in your console store under a name, without the value passing you. While the value stands on the page take no snapshot and no screenshot: name its element by a uid you had before, or by a CSS selector.",
     inputSchema: {
       type: "object",
       properties: {
@@ -86,6 +87,10 @@ export const SECRET_TOOLS = [
         selector: {
           type: "string",
           description: "Or the element by a CSS selector, in the page's own document",
+        },
+        expires: {
+          type: "string",
+          description: "The day the value ends on, where its service says one: 2027-03-01",
         },
       },
       required: ["name"],
@@ -168,6 +173,57 @@ const hides = (value: string): boolean => value.length >= MIN_HIDDEN_LENGTH;
 export const MAX_PICTURED_LENGTH = 1024 * 1024;
 /** What a tool's answer adds for a value that is not taken out of what the program answers. */
 const SHOWN_SHORT = " A value this short is not taken out of what the browser answers.";
+/** What it adds for a value of several lines, of which a line that short is not taken out either. */
+const SHOWN_SHORT_LINES =
+  " A line of under six characters is not taken out of what the browser answers.";
+/**
+ * What a tool's answer adds for a kept value that reads as an authenticator key: a key is shown
+ * where a second step is turned on and its code asked for where the account signs in, which may
+ * be another host of the service. Which host that is the account reads off its own store, and
+ * off no page (ADR-0258).
+ */
+const KEPT_KEY = (name: string, host: string): string =>
+  ` It reads as an authenticator key. Where your sign-in asks for its code at another host than ${host}, the one console secrets shows for your password, say that host once this page took the code it asks for: console secret ${name} --host <host>.`;
+/**
+ * Whether a kept value is shown as a service shows an authenticator key: one line, an address
+ * of a key, or base32 in one case and sixteen letters or more. Fewer letters, or both cases,
+ * is a word or a token that only could be read as one.
+ */
+function shownAsKey(value: string): boolean {
+  if (/[\r\n]/.test(value.trim()) || oneTimeKeyOf(value) === undefined) {
+    return false;
+  }
+  if (/^\s*otpauth:/i.test(value)) {
+    return true;
+  }
+  const letters = value.replaceAll(/[\s-]/g, "");
+  return (
+    letters.length >= 16 && (letters === letters.toUpperCase() || letters === letters.toLowerCase())
+  );
+}
+/** Whether a text is a day of the calendar as the console takes one: 2027-03-01. */
+function isCalendarDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
+}
+/** The lines of a value, each without the space around it, and none that is empty. */
+const linesOf = (value: string): string[] =>
+  value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+/**
+ * What a page shows apart of a value of several lines: its lines, and the cells of a row, which
+ * a page's text sets a tab between. Recovery codes stand in a list or a table, an element each.
+ */
+const shownApartOf = (value: string): string[] =>
+  value
+    .split(/[\r\n\t]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
 /** A code with less than this left is not typed: the next one is waited for, since a turn takes a while. */
 const CODE_LEAST_LEFT_MS = 8_000;
 /**
@@ -306,7 +362,7 @@ export const RELAY_WORDS = {
   arguments: (tool: string): string =>
     tool === "fill_secret"
       ? "fill_secret takes the field's uid, as the page content snapshot gives it, and the secret's name: lowercase letters, digits, dots, hyphens and underscores; and the page's pageId, a number, where the browser's tools take one. Nothing was typed."
-      : "keep_secret takes the name to keep under, lowercase letters, digits, dots, hyphens and underscores, and the element by its uid or by a CSS selector, one of the two; and the page's pageId, a number, where the browser's tools take one. Nothing was kept.",
+      : "keep_secret takes the name to keep under, lowercase letters, digits, dots, hyphens and underscores, and the element by its uid or by a CSS selector, one of the two; the day the value ends on, where you say one, as 2027-03-01; and the page's pageId, a number, where the browser's tools take one. Nothing was kept.",
   whichPage: (tool: string): string =>
     `Several pages are open, and this browser's tools act on the page their pageId names: call ${tool} again with the pageId of the page, as list_pages lists them. Nothing was done.`,
   noTools: (missing: string): string =>
@@ -369,8 +425,24 @@ export const RELAY_WORDS = {
 export const RELAY_DONE = {
   typed: (name: string, host: string, first: boolean, code: boolean, shown = false): string =>
     `${code ? `The one-time code of ${name} was typed` : `The secret ${name} was typed`} into the field, at ${host}.${first ? ` It belongs to ${host} from now on, and is typed at no other host.` : ""}${shown ? SHOWN_SHORT : ""}`,
-  kept: (name: string, length: number, host: string, replaced: boolean, shown = false): string =>
-    `Kept as ${name}: ${length} characters, from ${host}, where it belongs.${replaced ? " It took the place of the value you kept under that name." : ""}${shown ? SHOWN_SHORT : ""}`,
+  /**
+   * `more`: how many lines a value of several has, the day it ends on where one was said,
+   * whether a line of it is too short to be taken out, and whether it reads as a key.
+   */
+  kept: (
+    name: string,
+    length: number,
+    host: string,
+    replaced: boolean,
+    shown = false,
+    more: {
+      readonly lines?: number | undefined;
+      readonly expiresOn?: string | undefined;
+      readonly shortLines?: boolean | undefined;
+      readonly key?: boolean | undefined;
+    } = {},
+  ): string =>
+    `Kept as ${name}: ${length} characters${more.lines === undefined || more.lines < 2 ? "" : ` in ${more.lines} lines`}, from ${host}, where it belongs${more.expiresOn === undefined ? "" : `, to end on ${more.expiresOn}`}.${replaced ? " It took the place of the value you kept under that name." : ""}${shown ? SHOWN_SHORT : ""}${more.shortLines === true ? SHOWN_SHORT_LINES : ""}${more.key === true ? KEPT_KEY(name, host) : ""}`,
   /** A new secret kept at a console that keeps no host: what was kept, and what it lacks. */
   keptNoHost: (name: string, length: number, host: string, shown = false): string =>
     `Kept as ${name}: ${length} characters, from ${host}.${shown ? SHOWN_SHORT : ""} This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Ask your manager to have it updated to this command's version, which console --version says.`,
@@ -543,8 +615,15 @@ function namesAFile(value: unknown, depth: number): boolean {
 const UID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const MAX_SELECTOR_LENGTH = 500;
 
-/** The text an element shows, as a script in its page reads it: a field's value, or its words. */
-const SHOWN = `("value" in el && typeof el.value === "string" ? el.value : (el.textContent || "")).trim()`;
+/**
+ * The text an element shows, as a script in its page reads it: a field's value, or its words.
+ * The words are the element's text as its source holds it, and a line for each line the page
+ * shows them in where the two are the same characters: recovery codes in a list stand in the
+ * source with nothing between them (ADR-0258). Where the page shows other characters, a style
+ * that writes the words in capitals or a part of them that does not show, the source's text is
+ * what is kept, as it is.
+ */
+const SHOWN = `("value" in el && typeof el.value === "string" ? el.value : ((written, seen) => typeof seen === "string" && seen.replace(/\\s+/g, "") === written.replace(/\\s+/g, "") ? seen : written)(el.textContent || "", el.innerText)).trim()`;
 
 /**
  * A script that reads what a page shows as text, for a value to be looked for in the relay's
@@ -946,7 +1025,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   };
 
   const keep = async (given: Json): Promise<string> => {
-    const { uid, name, selector, pageId } = given;
+    const { uid, name, selector, pageId, expires } = given;
     const byUid = typeof uid === "string" && UID.test(uid);
     const bySelector =
       typeof selector === "string" &&
@@ -958,10 +1037,12 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       byUid === bySelector ||
       (uid !== undefined && !byUid) ||
       (selector !== undefined && !bySelector) ||
-      (pageId !== undefined && !isPageId(pageId))
+      (pageId !== undefined && !isPageId(pageId)) ||
+      (expires !== undefined && !(typeof expires === "string" && isCalendarDay(expires)))
     ) {
       throw new RelayRefusal(RELAY_WORDS.arguments("keep_secret"));
     }
+    const expiresOn = typeof expires === "string" ? expires : undefined;
     const element = byUid ? String(uid) : undefined;
     const page = await pageOf(pageId, "keep_secret");
     const here = await hostOf(
@@ -1020,9 +1101,27 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     if (bytes.length > MAX_AGENT_SECRET_BYTES) {
       throw new RelayRefusal(RELAY_WORDS.tooLong);
     }
+    // What a page shows apart of a value of several lines, recovery codes an element each, is a
+    // value too: each is taken out as the whole is, but one too short to be told from a page's
+    // own words, which the answer says (ADR-0258).
+    const lines = linesOf(value);
+    const apart = lines.length > 1 ? shownApartOf(value) : [];
     if (hides(value)) {
       scrub.add(value, name);
+      for (const part of apart) {
+        if (hides(part)) {
+          scrub.add(part, name);
+        }
+      }
     }
+    const more = {
+      lines: lines.length,
+      expiresOn,
+      shortLines: hides(value) && apart.some((part) => !hides(part)),
+      // A key's code is asked for where the account signs in, which may be another host than
+      // the page that showed it.
+      key: shownAsKey(value),
+    };
     valueHosts.add(here);
     // A secret kept with no host yet is said to be this one's before its value is put; a new
     // one, once it is there.
@@ -1036,7 +1135,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         );
       }
     }
-    await store.keep(name, value);
+    await store.keep(name, value, expiresOn);
     if (kept === undefined) {
       const belongs = await store.bind(name, here);
       // A console of before keeps the value and no host: it is said, since it was kept.
@@ -1051,7 +1150,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         );
       }
     }
-    return RELAY_DONE.kept(name, value.length, here, kept !== undefined, !hides(value));
+    return RELAY_DONE.kept(name, value.length, here, kept !== undefined, !hides(value), more);
   };
 
   /** One call of a tool of the relay's own, answered as a tool answers: its words, and whether it refused. */

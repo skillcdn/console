@@ -82,6 +82,7 @@ import {
 } from "../runner/desk.js";
 import { quotedLines } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
+import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import { ownReader } from "../runner/own.js";
 import {
   createRunner,
@@ -6076,9 +6077,9 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
         const kept = (await console.secrets()).items.find((item) => item.name === name);
         return kept === undefined ? undefined : { host: kept.host };
       }),
-    keep: (name, value) =>
+    keep: (name, value, expiresOn) =>
       asking(name, async (console) => {
-        await console.setSecret(name, { value });
+        await console.setSecret(name, { value, ...(expiresOn === undefined ? {} : { expiresOn }) });
       }),
     bind: async (name, at) => {
       try {
@@ -6578,6 +6579,12 @@ const SECRET_FLAGS: OptionSpec = {
 
 /** How long a secret stays on the clipboard after `secret --copy` (ADR-0207). */
 const CLIPBOARD_SECONDS = 30;
+/**
+ * A one-time code with less than this left is not copied: the next one is waited for. More than
+ * the browser's own tool leaves a code it types itself, since a turn of the agent's passes
+ * between the copy and the paste.
+ */
+const COPIED_CODE_LEAST_MS = 15_000;
 
 /** The system's clipboard, or the sentence that says there is none here. */
 function clipboardOf(io: CliIo): Clipboard {
@@ -6619,7 +6626,7 @@ const secrets: Command = async (args, io) => {
 };
 
 const SECRET_USAGE =
-  "Say which secret: console secret <name>  |  secret <name> --set [--file <path>|--from-clipboard] [--expires <day|none>]  |  secret <name> --copy  |  secret <name> --host <host|none>  |  secret <name> --remove";
+  "Say which secret: console secret <name>  |  secret <name> --set [--file <path>|--from-clipboard] [--expires <day|none>]  |  secret <name> --copy [--code]  |  secret <name> --host <host|none>  |  secret <name> --remove";
 const OFFER_USAGE =
   "Say which offer, by its id as console secrets --offered lists it: console secret --accept <offer id> [--as <name>] [--replace]  |  secret --decline <offer id>";
 
@@ -6673,6 +6680,7 @@ const secret: Command = async (args, io) => {
     as: { type: "string" },
     replace: { type: "boolean" },
     copy: { type: "boolean" },
+    code: { type: "boolean" },
     "from-clipboard": { type: "boolean" },
     host: { type: "string" },
   });
@@ -6690,6 +6698,11 @@ const secret: Command = async (args, io) => {
   if (on(values, "from-clipboard") && (!on(values, "set") || text(values, "file") !== undefined)) {
     throw misuse(
       "--from-clipboard goes with --set, in the place of --file: console secret <name> --set --from-clipboard",
+    );
+  }
+  if (on(values, "code") && !on(values, "copy")) {
+    throw misuse(
+      "--code goes with --copy: console secret <name> --copy --code puts the one-time code of an authenticator key on the clipboard.",
     );
   }
   const name = theOne(positionals, SECRET_USAGE);
@@ -6725,9 +6738,33 @@ const secret: Command = async (args, io) => {
     // Onto the system's clipboard and nowhere else: for the one browser that pastes from it.
     const clipboard = clipboardOf(io);
     const found = await session.client.secret(name);
+    const coded = on(values, "code");
+    let copied = found.value;
+    if (coded) {
+      // The code of the moment in the key's place, as the browser's own tool types one: the
+      // key goes nowhere, and a code about to end is not the one that is pasted a turn later.
+      const key = oneTimeKeyOf(found.value);
+      if (key === undefined) {
+        throw failed(
+          `The secret ${name} does not read as an authenticator key: base32 letters and digits, or an otpauth://totp/ address. Nothing was copied; where it is no key, copy it without --code.`,
+        );
+      }
+      let made = oneTimeCode(key, io.now());
+      // Half the time a code of this key is good for, where that is less.
+      if (made.leftMs < Math.min(COPIED_CODE_LEAST_MS, key.period * 500)) {
+        await io.sleep(made.leftMs + 50);
+        made = oneTimeCode(key, io.now());
+      }
+      copied = made.code;
+    } else if (/^\s*otpauth:/i.test(found.value)) {
+      // A key kept as an authenticator's address says what it is, and goes into no page.
+      throw failed(
+        `The secret ${name} is an authenticator's address, and its key goes into no page: console secret ${name} --copy --code copies its one-time code. Nothing was copied.`,
+      );
+    }
     try {
-      await clipboard.copy(found.value);
-      await clipboard.clearLater(found.value, CLIPBOARD_SECONDS);
+      await clipboard.copy(copied);
+      await clipboard.clearLater(copied, CLIPBOARD_SECONDS);
     } catch (error) {
       throw clipboardWords(error);
     }
@@ -6737,9 +6774,14 @@ const secret: Command = async (args, io) => {
     answer(
       io,
       session,
-      { copied: name, seconds: CLIPBOARD_SECONDS, ...(host === undefined ? {} : { host }) },
+      {
+        copied: name,
+        ...(coded ? { code: true } : {}),
+        seconds: CLIPBOARD_SECONDS,
+        ...(host === undefined ? {} : { host }),
+      },
       () =>
-        `The secret ${name} is on the clipboard, and is taken off in ${CLIPBOARD_SECONDS} seconds: paste it into its field now${host === undefined ? "" : `, in a page of ${host}, where it belongs, and in no other`}.`,
+        `${coded ? `The one-time code of ${name}` : `The secret ${name}`} is on the clipboard, and is taken off in ${CLIPBOARD_SECONDS} seconds: paste it into its field now${host === undefined ? "" : `, in a page of ${host}, where it belongs, and in no other`}.`,
     );
     return EXIT.ok;
   }

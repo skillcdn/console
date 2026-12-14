@@ -16,6 +16,7 @@ import {
   MAX_TITLE_LENGTH,
   MAX_WORKERS,
 } from "../limits.js";
+import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import {
   type CliIo,
   COMMAND_WORDS,
@@ -5270,6 +5271,157 @@ describe("configuring, as the person", () => {
     expect(calls.length).toBe(before + 1);
   });
 
+  it("puts an authenticator key's one-time code on the clipboard, never the key, and no authenticator's address without it (ADR-0258)", async () => {
+    const kept = { name: "site.totp", setAt: WHEN, seeded: false, expiresOn: null };
+    const key = ["JBSW", "Y3DP", "EHPK", "3PXP"].join("");
+    const address = `otpauth://totp/Example:bolt?secret=${key}&digits=8&period=60&algorithm=SHA256`;
+    const password = ["no", "key", "at", "all", "!"].join(" ");
+    const { fetch } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/site.totp": {
+        body: { ...kept, value: key, host: "accounts.example.com" },
+      },
+      "GET /api/v1/agents/me/secrets/site.address": {
+        body: { ...kept, name: "site.address", value: address },
+      },
+      "GET /api/v1/agents/me/secrets/site.password": {
+        body: { ...kept, name: "site.password", value: password },
+      },
+      "GET /api/v1/agents/me/secrets/site.quick": {
+        body: { ...kept, name: "site.quick", value: `otpauth://totp/x?secret=${key}&period=10` },
+      },
+      "GET /api/v1/agents/me/secrets/site.counter": {
+        body: { ...kept, name: "site.counter", value: `otpauth://hotp/x?secret=${key}` },
+      },
+    });
+    const codeOf = (value: string, at: number): string => {
+      const read = oneTimeKeyOf(value);
+      if (read === undefined) {
+        throw new Error("the test's key does not read");
+      }
+      return oneTimeCode(read, at).code;
+    };
+    // The code of the moment is what the clipboard holds, with the host it is pasted at.
+    const plenty = 1_700_000_010_000;
+    const copying = board();
+    const copied = harness({
+      fetch,
+      env: SIGNED_IN,
+      clipboard: copying.clipboard,
+      now: () => plenty,
+    });
+    expect(await runCli(["secret", "site.totp", "--copy", "--code"], copied.io)).toBe(EXIT.ok);
+    expect(copying.held()).toBe(codeOf(key, plenty));
+    expect(copying.held()).toMatch(/^\d{6}$/);
+    expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
+    expect(copied.out()).toBe(
+      "The one-time code of site.totp is on the clipboard, and is taken off in 30 seconds: paste it into its field now, in a page of accounts.example.com, where it belongs, and in no other.\n",
+    );
+    const asJson = harness({
+      fetch,
+      env: SIGNED_IN,
+      clipboard: board().clipboard,
+      now: () => plenty,
+    });
+    expect(await runCli(["secret", "site.totp", "--copy", "--code", "--json"], asJson.io)).toBe(
+      EXIT.ok,
+    );
+    expect(JSON.parse(asJson.out())).toEqual({
+      copied: "site.totp",
+      code: true,
+      seconds: 30,
+      host: "accounts.example.com",
+    });
+    // A code with under fifteen seconds left is not the one copied: the next one is waited for.
+    let clock = 1_700_000_010_000 + 16_000;
+    const slept: number[] = [];
+    const late = board();
+    const waited = harness({
+      fetch,
+      env: SIGNED_IN,
+      clipboard: late.clipboard,
+      now: () => clock,
+      sleep: async (ms) => {
+        slept.push(ms);
+        clock += ms;
+      },
+    });
+    expect(await runCli(["secret", "site.totp", "--copy", "--code"], waited.io)).toBe(EXIT.ok);
+    expect(slept).toEqual([14_050]);
+    expect(late.held()).toBe(codeOf(key, clock));
+    expect(late.held()).not.toBe(codeOf(key, clock - 14_050));
+    // A key kept as an authenticator's address is read with what the address says of its codes,
+    // and is copied as its code alone: without --code nothing is copied.
+    const long = board();
+    const addressed = harness({
+      fetch,
+      env: SIGNED_IN,
+      clipboard: long.clipboard,
+      now: () => plenty,
+    });
+    expect(await runCli(["secret", "site.address", "--copy", "--code"], addressed.io)).toBe(
+      EXIT.ok,
+    );
+    expect(long.held()).toBe(codeOf(address, plenty));
+    expect(long.held()).toMatch(/^\d{8}$/);
+    expect(addressed.out()).toBe(
+      "The one-time code of site.address is on the clipboard, and is taken off in 30 seconds: paste it into its field now.\n",
+    );
+    // A key whose codes are good for less than half a minute waits for under half their time.
+    for (const [left, waits] of [
+      [6_000, []],
+      [4_000, [4_050]],
+    ] as const) {
+      let at = 1_700_000_010_000 - left;
+      const naps: number[] = [];
+      const quick = harness({
+        fetch,
+        env: SIGNED_IN,
+        clipboard: board().clipboard,
+        now: () => at,
+        sleep: async (ms) => {
+          naps.push(ms);
+          at += ms;
+        },
+      });
+      expect(await runCli(["secret", "site.quick", "--copy", "--code"], quick.io)).toBe(EXIT.ok);
+      expect(naps, String(left)).toEqual(waits);
+    }
+    const bare = board();
+    const keyOnly = harness({ fetch, env: SIGNED_IN, clipboard: bare.clipboard });
+    expect(await runCli(["secret", "site.address", "--copy"], keyOnly.io)).toBe(EXIT.failed);
+    expect(keyOnly.err()).toBe(
+      "The secret site.address is an authenticator's address, and its key goes into no page: console secret site.address --copy --code copies its one-time code. Nothing was copied.\n",
+    );
+    expect(bare.done).toEqual([]);
+    // What reads as no key has no code: a password, and a key that counts where it does not tell the time.
+    for (const name of ["site.password", "site.counter"]) {
+      const none = board();
+      const refused = harness({ fetch, env: SIGNED_IN, clipboard: none.clipboard });
+      expect(await runCli(["secret", name, "--copy", "--code"], refused.io), name).toBe(
+        EXIT.failed,
+      );
+      expect(refused.err(), name).toContain("does not read as an authenticator key");
+      expect(none.done, name).toEqual([]);
+    }
+    // Neither the key nor a code is in anything the command printed.
+    for (const said of [copied, asJson, waited, addressed, keyOnly]) {
+      const printed = `${said.out()}${said.err()}`;
+      for (const value of [key, address, codeOf(key, plenty), codeOf(address, plenty)]) {
+        expect(printed).not.toContain(value);
+      }
+    }
+    // --code is the clipboard's alone.
+    for (const words of [
+      ["secret", "site.totp", "--code"],
+      ["secret", "site.totp", "--set", "--code"],
+      ["secret", "site.totp", "--host", "a.example", "--code"],
+      ["secret", "site.totp", "--remove", "--code"],
+    ]) {
+      const refused = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
+      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+    }
+  });
+
   it("says the host a secret belongs to, and lists each secret with its host (ADR-0208)", async () => {
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
     const { fetch, calls } = fakeConsole({
@@ -8970,6 +9122,31 @@ describe("the runner on the command line (ADR-0085)", () => {
       "PUT /api/v1/agents/me/secrets/site.token",
       "PUT /api/v1/agents/me/secrets/site.token/host",
     ]);
+    expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
+  });
+
+  it("keeps a value a page shows with the day it ends on, sent to the console with the value (ADR-0258)", async () => {
+    const value = ["kept", "with", "its", "day"].join("-");
+    const kept = { name: "site.token", setAt: WHEN, seeded: false, expiresOn: "2027-03-01" };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "PUT /api/v1/agents/me/secrets/site.token": { body: kept },
+      "PUT /api/v1/agents/me/secrets/site.token/host": { body: { ...kept, host: "git.example" } },
+    });
+    const done = await relayed({ fetch }, browser("git.example", undefined, value), [
+      call(1, "keep_secret", { uid: "1_2", name: "site.token", expires: "2027-03-01" }),
+      call(2, "keep_secret", { uid: "1_2", name: "site.token", expires: "the first of March" }),
+    ]);
+    expect(done.exit).toBe(EXIT.ok);
+    expect(done.answer(1)?.content?.[0]?.text).toBe(
+      `Kept as site.token: ${value.length} characters, from git.example, where it belongs, to end on 2027-03-01.`,
+    );
+    expect(calls.map((made) => [made.key, made.body])).toEqual([
+      ["GET /api/v1/agents/me/secrets", undefined],
+      ["PUT /api/v1/agents/me/secrets/site.token", { value, expiresOn: "2027-03-01" }],
+      ["PUT /api/v1/agents/me/secrets/site.token/host", { host: "git.example", first: true }],
+    ]);
+    expect(done.answer(2)?.isError).toBe(true);
     expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
   });
 
