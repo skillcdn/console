@@ -5,7 +5,10 @@ import { connect, type PluginFrame, type PluginRecord } from "@skillcdn/console/
 interface Greeting {
   readonly to: string;
   readonly text: string;
+  /** The greeter's name as it was, which is what the page shows. */
   readonly by: string;
+  /** The greeter, by their id; none where the console itself greeted. */
+  readonly personId?: string;
 }
 
 const PREFIX = "pl-hello-";

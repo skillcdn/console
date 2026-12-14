@@ -9,16 +9,22 @@ import {
   z,
 } from "@skillcdn/console/plugin";
 
-/** A greeting: who said what to whom. The schema is checked on every write. */
+/**
+ * A greeting: who said what to whom. The schema is checked on every write. `personId` is the
+ * person whose greeting it is, by their id, and the field `owner` names: a login or a name there
+ * names nobody, and the record is kept with no owner. `by` is the name the page shows, as it was
+ * when they greeted.
+ */
 export const greetings = defineCollection("greetings", {
   schema: z.object({
     to: z.string().min(1).max(80),
     text: z.string().min(1).max(200),
     by: z.string().min(1),
+    personId: z.string().min(1).optional(),
   }),
-  indexes: ["to", "by"],
+  indexes: ["to", "personId"],
   search: ["text"],
-  owner: "by",
+  owner: "personId",
   read: ["greeter"],
 });
 
@@ -37,9 +43,16 @@ export const greet = defineCommand({
     const word =
       typeof ctx.plugin.settings.greeting === "string" ? ctx.plugin.settings.greeting : "Hello";
     const text = args.text ?? `${word}, ${args.to}!`;
-    const by = ctx.caller.kind === "person" ? ctx.caller.person.login : "console";
-    const record = await ctx.records(greetings).create({ to: args.to, text, by });
-    await ctx.events.emit("greeted", { id: record.id, to: args.to });
+    // A person's greeting is their own; what the console greets itself has no owner.
+    const person = ctx.caller.kind === "person" ? ctx.caller.person : undefined;
+    const record = await ctx.records(greetings).create({
+      to: args.to,
+      text,
+      by: person === undefined ? "console" : (person.name ?? person.login),
+      ...(person === undefined ? {} : { personId: person.id }),
+    });
+    // The event says which record, and no more: whoever may read the record reads the rest there.
+    await ctx.events.emit("greeted", { id: record.id });
     return { text: `${text} (kept as ${record.id})`, data: record };
   },
 });

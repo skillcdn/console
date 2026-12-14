@@ -7,7 +7,7 @@ metadata:
 ---
 # Greeting through __name__
 
-The plugin keeps greetings as records of the console. An agent greets as the person whose token it holds; the greeting carries that person's login.
+The plugin keeps greetings as records of the console. An agent greets as the person whose token it holds; the greeting is that person's own, kept by their id, and shows their name.
 
 ## Commands
 

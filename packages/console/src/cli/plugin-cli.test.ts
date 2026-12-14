@@ -36,9 +36,9 @@ const HELLO_DESCRIPTION: PluginDescription = {
   collections: [
     {
       name: "greetings",
-      indexes: ["to", "by"],
+      indexes: ["to", "personId"],
       search: ["text"],
-      owner: "by",
+      owner: "personId",
       project: "none",
       read: ["greeter"],
       readOwn: [],

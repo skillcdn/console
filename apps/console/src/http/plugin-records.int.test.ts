@@ -126,10 +126,18 @@ describe("a plugin's records", () => {
     expect(result.text).toContain("Hello, world!");
     const record = result.data as {
       id: string;
+      owner: string | null;
       data: { to: string; by: string };
       createdBy: string | null;
     };
-    expect(record.data).toEqual({ to: "world", text: "Hello, world!", by: "bob" });
+    expect(record.data).toEqual({
+      to: "world",
+      text: "Hello, world!",
+      by: bob.name ?? "bob",
+      personId: bob.id,
+    });
+    // The owner field holds the person's id: a login there leaves the record with no owner.
+    expect(record.owner).toBe(bob.id);
     expect(record.createdBy).toBe(bob.id);
     await plugins.invoke(
       "hello",
