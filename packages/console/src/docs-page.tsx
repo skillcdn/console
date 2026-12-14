@@ -144,14 +144,16 @@ export function DocsPage(props: DocsPageProps) {
   // An archived project's pages are read (ADR-0193): nothing here leads to a form, which the
   // console would refuse what was written in.
   const written = project.archivedAt === undefined || project.archivedAt === null;
-  const feedLength = data.events.length;
+  // What the feed last brought, by its number: the feed keeps two hundred events at most, so
+  // that its length stops growing while events still come.
+  const heard = data.events.at(-1)?.id;
   const wanted = view.kind === "read" ? view.version : undefined;
   const query = view.kind === "search" ? view.q : undefined;
   const latest = document?.version;
 
   // The folder and the page at the path, asked for again whenever the project's feed grows,
   // and when a person asks after a read that failed.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's length and `asked` are the triggers
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's last event and `asked` are the triggers
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -200,7 +202,7 @@ export function DocsPage(props: DocsPageProps) {
       }
     });
     return () => controller.abort();
-  }, [actions, path, feedLength, asked]);
+  }, [actions, path, heard, asked]);
 
   // The earlier version the address asks for, once the page is known.
   useEffect(() => {

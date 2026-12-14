@@ -149,3 +149,34 @@ describe("a task's runs and decisions", () => {
     await page.context().close();
   });
 });
+
+describe("a page that reads by itself, as the project's feed goes on", () => {
+  it("reads again past the two hundred events the feed keeps: the archive", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "kept", name: "Kept" });
+    const busy = (await sent(page, "POST", "/api/v1/projects/kept/tasks", {
+      title: "Keep busy",
+      state: "ready",
+    })) as Made;
+    const closed = (await sent(page, "POST", "/api/v1/projects/kept/tasks", {
+      title: "Put the old notes away",
+      state: "done",
+    })) as Made;
+    const retitle = async (times: number, from: number) => {
+      for (let step = 0; step < times; step += 1) {
+        await sent(page, "PATCH", `/api/v1/projects/kept/tasks/${busy.id}`, {
+          title: `Keep busy, ${from + step}`,
+        });
+      }
+    };
+    // The feed the page opens with is the newest hundred; as many again while it is open fill
+    // the two hundred it keeps, and what comes after leaves its length as it was.
+    await retitle(110, 0);
+    await page.goto(`${console_.origin}/projects/kept/archive`);
+    await page.locator("text=Nothing is put away").waitFor();
+    await retitle(110, 110);
+    await sent(page, "POST", `/api/v1/projects/kept/tasks/${closed.id}/archive`);
+    await page.locator("text=Put the old notes away").waitFor({ timeout: 10_000 });
+    await page.context().close();
+  });
+});

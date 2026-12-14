@@ -900,9 +900,10 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
   // A read that failed, the first page's or one for more: said, and gone with the next that answers.
   const [unread, setUnread] = useState<Unread>();
   const { archivedTasks } = data.actions;
-  const feedLength = data.events.length;
-  // The first page, read again whenever the project's feed grows: something was put away or brought back.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's length is what triggers the read
+  // The first page, read again whenever the project's feed brings an event: something was put
+  // away or brought back. By the last event's number, since the feed keeps two hundred at most.
+  const heard = data.events.at(-1)?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's last event is what triggers the read
   useEffect(() => {
     const controller = new AbortController();
     archivedTasks({ limit: PAGE_SIZE, offset: 0 }, controller.signal)
@@ -920,7 +921,7 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
         }
       });
     return () => controller.abort();
-  }, [archivedTasks, feedLength]);
+  }, [archivedTasks, heard]);
   const onMore = () =>
     void archivedTasks({ limit: PAGE_SIZE, offset: items.length })
       .then((page) => {
@@ -2196,9 +2197,10 @@ function ProjectSettingsPage(props: {
   // A read of the rules that failed, said in their place: left unsaid, it reads as a wait
   // without end over the project's rules and as no rules of the workspace under them.
   const [rulesUnread, setRulesUnread] = useState<Unread>();
-  const feedLength = data.events.length;
-  // The rules, asked for again whenever the project's feed grows.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's length is the trigger
+  // The rules, asked for again whenever the project's feed brings an event: by the last one's
+  // number, since the feed keeps two hundred at most.
+  const heard = data.events.at(-1)?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's last event is the trigger
   useEffect(() => {
     const controller = new AbortController();
     data.actions
@@ -2215,7 +2217,7 @@ function ProjectSettingsPage(props: {
         }
       });
     return () => controller.abort();
-  }, [data.actions, feedLength]);
+  }, [data.actions, heard]);
   const rulesProblem =
     rulesUnread === undefined
       ? undefined
