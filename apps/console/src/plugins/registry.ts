@@ -2517,7 +2517,8 @@ export class Plugins {
       case "console.tasks":
       case "console.decisions":
       case "console.documents":
-      case "console.runs": {
+      case "console.runs":
+      case "console.comments": {
         if (install === undefined) {
           throw new PluginRefusal("plugin.disabled", "the plugin is not enabled");
         }

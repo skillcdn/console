@@ -234,6 +234,9 @@ function contextOf(
         list: group("console.runs")("list") as never,
         get: group("console.runs")("get") as never,
       },
+      comments: {
+        get: group("console.comments")("get") as never,
+      },
     },
     events: { emit: group("events")("emit") as never },
     fetch: async (url: string, init?: PluginFetchInit) =>

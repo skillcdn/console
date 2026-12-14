@@ -25,6 +25,14 @@ export default {
         return { text: task === null ? "none" : task.title, data: task };
       },
     ),
+    comment: command(
+      "Reads one comment by its id, as an event names it.",
+      { id: argument("text") },
+      async (ctx, args) => {
+        const comment = await ctx.console.comments.get(args.id);
+        return { text: comment === null ? "none" : comment.author.login, data: comment };
+      },
+    ),
     meddle: command(
       "Tries to change a task of the shared board that is not its own.",
       { number: argument("number", { integer: true }) },

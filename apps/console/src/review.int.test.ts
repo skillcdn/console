@@ -259,12 +259,19 @@ describe("a verdict in one act (ADR-0215)", () => {
       {
         kind: "task.commented",
         by: "bob",
-        data: { verdict: "pass", excerpt: "Good work." },
+        data: { verdict: "pass", excerpt: "Good work.", commentId: given.comment?.id },
       },
       {
+        // The move names the comment its words are, for whoever reads past the first of them.
         kind: "task.moved",
         by: "bob",
-        data: { from: "in_review", to: "done", verdict: "pass", excerpt: "Good work." },
+        data: {
+          from: "in_review",
+          to: "done",
+          verdict: "pass",
+          excerpt: "Good work.",
+          commentId: given.comment?.id,
+        },
       },
     ]);
     // Without words it writes no comment, and the move names the verdict alone.
@@ -278,6 +285,7 @@ describe("a verdict in one act (ADR-0215)", () => {
     const [, moved] = await feedOf(quiet.id);
     expect(moved?.data).toMatchObject({ to: "done", verdict: "pass" });
     expect(moved?.data.excerpt).toBeUndefined();
+    expect(moved?.data.commentId).toBeUndefined();
   });
 
   it("sends a task back with what is wanted, and never without it", async () => {

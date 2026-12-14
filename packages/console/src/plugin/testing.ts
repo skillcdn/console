@@ -46,6 +46,7 @@ export interface TestConsoleOptions {
   readonly decisions?: Partial<PluginConsole["decisions"]>;
   readonly documents?: Partial<PluginConsole["documents"]>;
   readonly runs?: Partial<PluginConsole["runs"]>;
+  readonly comments?: Partial<PluginConsole["comments"]>;
   /**
    * The keys of the projects that are archived. What the plugin makes or changes in one, a
    * decision asked, a task left, changed or commented on, a page written, is refused with
@@ -592,6 +593,7 @@ function refusingConsole(given: TestConsoleOptions | undefined): PluginConsole {
     decisions: { ...decisions, ask: written(decisions.ask) },
     documents: { ...documents, write: written(documents.write) },
     runs: fill("runs", ["list", "get"], given?.runs),
+    comments: fill("comments", ["get"], given?.comments),
   };
 }
 

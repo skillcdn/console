@@ -2870,6 +2870,11 @@ export const restEventDataSchema = z.object({
    * the task up for review and the run ended with words, the first of those.
    */
   excerpt: z.optional(z.string()),
+  /**
+   * From 0.7.0, for `task.commented`, and for the `task.moved` of a verdict that came with
+   * words: the id of the comment, which is the one to read where the excerpt is not enough.
+   */
+  commentId: z.optional(uuid),
   /** For `task.commented`, and for `decision.raised` when any came: how many files came with it. */
   files: z.optional(z.int()),
   /** For `plugin.command`: the command, how it ended, the refusal's code where it was refused, how long it ran, and the arguments, a secret one as `[hidden]`. */

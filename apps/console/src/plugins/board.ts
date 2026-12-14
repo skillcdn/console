@@ -35,7 +35,7 @@ import * as z from "zod";
 import { asActedFor, personVisibleTo } from "../auth/policy.js";
 import { type Database, drizzleOf } from "../db/client.js";
 import { listCategories } from "../db/queries/categories.js";
-import { writeComment } from "../db/queries/comments.js";
+import { findComment, writeComment } from "../db/queries/comments.js";
 import {
   answerDecision,
   findDecision,
@@ -594,6 +594,26 @@ export class PluginBoard {
         return this.decisions(context, workspace, method, args, needs);
       case "console.documents":
         return this.documents(context, workspace, method, args, needs);
+      case "console.comments": {
+        needs("board:read");
+        if (method === "get") {
+          // One comment by the id an event names it by (`commentId`): of a project the plugin
+          // reaches, and for a person of one they may see, as an item named by its id is read.
+          const id = text(args[0], "the comment's id");
+          const comment = UUID.test(id)
+            ? await findComment(this.options.database, workspace.id, id)
+            : undefined;
+          if (
+            comment === undefined ||
+            !(await this.reaches(context, workspace, comment.projectId)) ||
+            !(await this.seenBy(context, workspace, comment.projectId))
+          ) {
+            return null;
+          }
+          return restComment(comment);
+        }
+        break;
+      }
       case "console.runs": {
         needs("board:read");
         if (method === "list") {

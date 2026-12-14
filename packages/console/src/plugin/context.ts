@@ -517,6 +517,17 @@ export interface PluginConsole {
     list(project: string): Promise<readonly RestRun[]>;
     get(id: string): Promise<RestRun | null>;
   };
+  /**
+   * One comment of a task by its id (`board:read`), which a `task.commented` and the
+   * `task.moved` of a verdict given with words name as `data.commentId`: its words whole, who
+   * wrote them and the files put in it by name, where the event holds the first line alone
+   * (`excerpt`). `null` for a comment of a project the plugin is not on, and in a person's call
+   * of one they may not see, as an item named by its id is read. Left out by a console older
+   * than 0.7.0, whose events name no comment.
+   */
+  comments: {
+    get(id: string): Promise<RestComment | null>;
+  };
 }
 
 export interface PluginSqlResult<Row> {

@@ -67,7 +67,11 @@ export async function giveVerdict(
       actor,
       taskId,
       patch: { state: STATE_AFTER[verdict] },
-      verdict: { verdict, excerpt: comment === undefined ? undefined : excerptOf(words) },
+      verdict: {
+        verdict,
+        excerpt: comment === undefined ? undefined : excerptOf(words),
+        commentId: comment?.id,
+      },
       now,
     });
     return { task, comment };

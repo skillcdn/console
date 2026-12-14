@@ -134,6 +134,8 @@ export async function writeCommentIn(tx: Transaction, input: CommentWrite): Prom
     data: {
       number: task.number,
       title: task.title,
+      // Which comment, so that whoever is told of it reads that one and not the whole discussion.
+      commentId: written.id,
       excerpt: excerptOf(body),
       files: files.length,
       ...(input.verdict === undefined ? {} : { verdict: input.verdict }),
@@ -154,6 +156,32 @@ export function listComments(
   taskId: string,
 ): Promise<CommentRecord[]> {
   return readComments(drizzleOf(database), scope, { taskId });
+}
+
+/**
+ * One comment of the workspace by its id, as an event names it (`commentId`), in whichever
+ * project it is: whoever asks decides from `projectId` whether it is theirs to read.
+ */
+export async function findComment(
+  database: Database,
+  workspaceId: string,
+  commentId: string,
+): Promise<CommentRecord | undefined> {
+  const handle = drizzleOf(database);
+  const [found] = await handle
+    .select({ projectId: comments.projectId })
+    .from(comments)
+    .where(and(eq(comments.workspaceId, workspaceId), eq(comments.id, commentId)))
+    .limit(1);
+  if (found === undefined) {
+    return undefined;
+  }
+  const [record] = await readComments(
+    handle,
+    { workspaceId, projectId: found.projectId },
+    { commentId },
+  );
+  return record;
 }
 
 /** A file put in a comment of the project, by the file's id. */

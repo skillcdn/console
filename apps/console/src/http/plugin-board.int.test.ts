@@ -9,6 +9,7 @@ import {
   projectPath,
   REST_ROUTES,
   type RestNotificationSettings,
+  restCommentSchema,
   restDecisionSchema,
   restDocumentSchema,
   restErrorSchema,
@@ -1655,6 +1656,58 @@ describe("a plugin on the board", () => {
       data: { option: "Wednesday, after the release" },
     });
     expect(told?.data.optionKey).toBeUndefined();
+  });
+
+  it("reads the one comment an event names, whole and with its author, and none out of its projects or its caller's sight", async () => {
+    const taskOn = async (project: string) =>
+      (await (
+        await h.request(projectPath(project, "tasks"), json({ title: "Draw the page" }, admin))
+      ).json()) as { id: string; number: number };
+    const said = async (project: string, id: string, body: string) => {
+      const written = await h.request(
+        `${projectPath(project, "tasks", id)}/comments`,
+        json({ body }, member),
+      );
+      expect(written.status, await written.clone().text()).toBe(201);
+      return restCommentSchema.parse(await written.json());
+    };
+    const named = async (project: string, id: string) =>
+      restEventsSchema
+        .parse(
+          await (
+            await h.request(`${projectPath(project, "events")}?task=${id}`, {
+              headers: { cookie: admin },
+            })
+          ).json(),
+        )
+        .items.find((event) => event.kind === "task.commented")?.data.commentId;
+    const read = async (cookie: string, id: string) =>
+      (await invoked("audit", cookie, ["comment", "--id", id])).data;
+    // More than a feed's line holds: paragraphs, a list and marks, which the excerpt leaves out.
+    const body =
+      "Three things before this passes:\n\n1. the empty state\n2. a phone's width\n\n**Then** ask again.";
+    const task = await taskOn(BOARD);
+    const comment = await said(BOARD, task.id, body);
+    // The event names the comment, and the plugin reads that one by the name.
+    expect(await named(BOARD, task.id)).toBe(comment.id);
+    expect(restCommentSchema.parse(await read(member, comment.id))).toMatchObject({
+      id: comment.id,
+      taskId: task.id,
+      body,
+      author: { login: "bob" },
+      files: [],
+    });
+    // A comment of a project the plugin is not placed on is none to it, whoever asks.
+    const elsewhere = await taskOn("leave-elsewhere");
+    const outside = await said("leave-elsewhere", elsewhere.id, "Said where audit is not.");
+    expect(await named("leave-elsewhere", elsewhere.id)).toBe(outside.id);
+    expect(await read(admin, outside.id)).toBeNull();
+    // One of the plugin's project is none to a person the project is closed to.
+    const carol = await h.signIn("carol");
+    expect(await read(carol, comment.id)).toBeNull();
+    // What is no id, and an id of nothing, are none too, before and after the database is asked.
+    expect(await read(member, "the latest")).toBeNull();
+    expect(await read(member, "01900000-0000-7000-8000-000000000000")).toBeNull();
   });
 
   it("reads for a person what they may as a member, whatever they administer, and never as the administrator who enabled it (ADR-0072)", async () => {
