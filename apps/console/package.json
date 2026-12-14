@@ -22,7 +22,7 @@
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('web/dist',{recursive:true,force:true})\""
   },
   "devDependencies": {
-    "@skillcdn/cli": "^0.6.6",
+    "@skillcdn/cli": "^0.7.0",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
@@ -41,12 +41,12 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "@skillcdn/brand": "^0.6.6",
-    "@skillcdn/client": "^0.6.6",
+    "@skillcdn/brand": "^0.7.0",
+    "@skillcdn/client": "^0.7.0",
     "@skillcdn/console": "workspace:*",
-    "@skillcdn/core": "^0.6.6",
-    "@skillcdn/indexer": "^0.6.6",
-    "@skillcdn/reader": "^0.6.6",
+    "@skillcdn/core": "^0.7.0",
+    "@skillcdn/indexer": "^0.7.0",
+    "@skillcdn/reader": "^0.7.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "pg": "^8.23.1",

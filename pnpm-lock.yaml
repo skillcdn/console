@@ -191,11 +191,11 @@ importers:
         specifier: ^3.1.0
         version: 3.1.0
       '@skillcdn/cli':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       node:
         specifier: runtime:^24.11.0
-        version: runtime:24.23.0
+        version: runtime:24.24.0
       turbo:
         specifier: ^2.11.13
         version: 2.11.13
@@ -209,26 +209,26 @@ importers:
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
       '@skillcdn/brand':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       '@skillcdn/client':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       '@skillcdn/console':
         specifier: workspace:*
         version: link:../../packages/console
       '@skillcdn/core':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       '@skillcdn/indexer':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       '@skillcdn/reader':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+        version: 0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(pg@8.23.1)
       hono:
         specifier: ^4.13.23
         version: 4.13.23
@@ -243,8 +243,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@skillcdn/cli':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4
@@ -289,7 +289,7 @@ importers:
         version: 8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
   examples/plugin-hello:
     devDependencies:
@@ -307,16 +307,16 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/console:
     dependencies:
       '@skillcdn/cli':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       '@skillcdn/core':
-        specifier: ^0.6.6
-        version: 0.6.6
+        specifier: ^0.7.0
+        version: 0.7.0
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.3.3)(react@19.3.1)
@@ -347,7 +347,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
 packages:
 
@@ -980,13 +980,17 @@ packages:
     resolution: {integrity: sha512-6QEf6yqFbETdwGITKq57aYoPfX/3K8XFNwsAlx0C1M7o8cb79sv1M3w+tWuWvIcSbNqrLF7OD7YpZMVVz335hQ==}
     engines: {node: '>=20.0.0'}
 
-  '@modelcontextprotocol/core@2.4.0':
-    resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
+  '@modelcontextprotocol/core@2.5.0':
+    resolution: {integrity: sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A==}
     engines: {node: '>=20'}
 
-  '@modelcontextprotocol/server@2.4.0':
-    resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
+  '@modelcontextprotocol/server@2.5.0':
+    resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
     engines: {node: '>=20'}
+
+  '@opentelemetry/api@1.9.1':
+    resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
+    engines: {node: '>=8.0.0'}
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -1105,36 +1109,36 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
 
-  '@skillcdn/brand@0.6.6':
-    resolution: {integrity: sha512-iOkv7g+WhI2WuHTO2RGanQ78SwlkXaA6f9y7d/VM3hKOgAA1PrcBGM3VTGJiHpYhaaMQw01mX4SUZ0Qde8VWsw==}
+  '@skillcdn/brand@0.7.0':
+    resolution: {integrity: sha512-tf5q9+LMvanlW+FjF0xrrerd5vEL2MXItPZ0S6ckjBOFwnMqHQqiTDb2vsg2JAgsy8yTM0L0etaRHF/tpWhgJA==}
 
-  '@skillcdn/cli@0.6.6':
-    resolution: {integrity: sha512-cWj77rE+2vdtHmoDtZDINxIbSYM4MjQ/4WB2FqAz7IhuoIy8TnQJLet91H9ZoWjskQD0otLS/4+hfEmNmAZJ0w==}
+  '@skillcdn/cli@0.7.0':
+    resolution: {integrity: sha512-+MjCgUpaDbDCQ8fhVPIqSaNzdgp6Q899esiX8iZf9pjdEPsS4Y9iYrDdgsGUFoWEwHoLOnKd2knGG4DH13dFOA==}
     engines: {node: '>=24'}
     hasBin: true
 
-  '@skillcdn/client@0.6.6':
-    resolution: {integrity: sha512-KfyTBXEFQn1LaK9Fegbd5CursrCuyPse6Db+zryzWGfPR4o4whdGbk9PWf+fffIThIolutvG/OKHVueoePu9Iw==}
+  '@skillcdn/client@0.7.0':
+    resolution: {integrity: sha512-j9ckilxrriaoeJuk2emG/jCcmjR1aV5cZnIcspgAxW1u1Lc3z2JoGtFY4q42bVX5h0X7d8PgMgiD332HGSCnoA==}
     engines: {node: '>=24'}
 
-  '@skillcdn/core@0.6.6':
-    resolution: {integrity: sha512-J7rvHNwQVO3zUd/a6yYeBBQvDfx0FjHpSyD31GM6j4D/hfa7kp3ArALx92mki67CsgeymZWzbzhu6g7g7QwcjA==}
+  '@skillcdn/core@0.7.0':
+    resolution: {integrity: sha512-lBvOhmcgy7ckftTlP7agB7wl7sb5sP0ufHLh4l6M6eVnRbmPgHGtFjEVTz6Iy851JGRiDCXm6yO0suuuf+HTsg==}
     engines: {node: '>=24'}
 
-  '@skillcdn/indexer@0.6.6':
-    resolution: {integrity: sha512-g0derS6QRbj1cilReoZ438lFKvO3+fS4D0LRyt2r71RWGhXsurRDQfwQnNyY0gJoaCwCv136yRssmDqcVGkWOg==}
+  '@skillcdn/indexer@0.7.0':
+    resolution: {integrity: sha512-Dkh3A4vDbdmkCPX8DkrRRws4ZIYfmih8HCNkUk2piMSemezi6R6qLOpILoE2wElmpJsql8xNdD2WbZyvNlrmuQ==}
     engines: {node: '>=24'}
 
-  '@skillcdn/inference@0.6.6':
-    resolution: {integrity: sha512-i4WssD5PtgJf4x0bGbjvV7mvlk+qc9BcMD2vZa5C4DOM0Fw7qRjnmaInINDVZ0ffZjQ8CXGnaU9d3WnH/h6PBw==}
+  '@skillcdn/inference@0.7.0':
+    resolution: {integrity: sha512-GgRwHimjptBxYkkiUr3tS8l4HVwELuZididinGookfESHLBi56N76bTpyPzez6nSAxyD7qoCieQE6+HHVgL0dg==}
     engines: {node: '>=24'}
 
-  '@skillcdn/reader@0.6.6':
-    resolution: {integrity: sha512-NoXm3RbD5Kzhez+XjuK40RzR98YCvuKYVEBrlha2QPW0r59qzeuxmLxgKVXoxRyzoBQzhhdKVI+YIgqz8EJY8g==}
+  '@skillcdn/reader@0.7.0':
+    resolution: {integrity: sha512-vD+KKgfS4EgaKX8I2TbfM53U4X9hz2scvsaJ67RnKsIACp0M3a8TV5kD0DbQNQzDUhTUBsuLMBCjemwWS3Acfw==}
     engines: {node: '>=24'}
 
-  '@skillcdn/serve@0.6.6':
-    resolution: {integrity: sha512-A6NJray9O5E8r0pDxVlKvstYgnlo5WCIjei/gpxEodJzcvRbggyDK+0f1MYwJ+pbpXfNzPp90zL8utLE4XraCw==}
+  '@skillcdn/serve@0.7.0':
+    resolution: {integrity: sha512-udoCABma2zDkXXaCxBo35qm0Fmsc+T/jbHYEhEezY2T0wTQMJmdiWcoX3I6Mo0pqGC8bJEFe0z9qDR/cHAb3GA==}
     engines: {node: '>=24'}
 
   '@turbo/darwin-64@2.11.13':
@@ -1603,6 +1607,10 @@ packages:
     resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.1:
+    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+    engines: {node: '>=22.12.0'}
+
   html-url-attributes@3.0.1:
     resolution: {integrity: sha512-ol6UPyBWqsrO6EJySPz2O7ZSr856WDrEzM5zMqp+FJJLGMW35cLYmmZnl0vztAZxRUoNZJFTCohfjuIJ8I4QBQ==}
 
@@ -1870,7 +1878,7 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  node@runtime:24.23.0:
+  node@runtime:24.24.0:
     resolution:
       type: variations
       variants:
@@ -1878,9 +1886,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-VfZnVsG8CrPFFfUckNMVyTS3Z6Qb686IyqqdysuOl2o=
+            integrity: sha256-xs4Z4eNk3XPpqEjH85kmG522+MCECkvb81BQ1uw7v7o=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-aix-ppc64.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-aix-ppc64.tar.gz
           targets:
             - cpu: ppc64
               os: aix
@@ -1888,9 +1896,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-/O7r9XwfTxiqaqkhFOYOOlX6ijEhD/+sUqKIaySpV8Y=
+            integrity: sha256-pynge3oEeA6vZXVEqwptbCWmSgb4NcvEyvUNn+QSbhQ=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-darwin-arm64.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
           targets:
             - cpu: arm64
               os: darwin
@@ -1898,9 +1906,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-/qdoTtiYsgQRmoQKgoPnBi62HFoYXBllmW0uv8Nu9mY=
+            integrity: sha256-WE6Op6KK5hvXTVUMI4gwJrb+v3wN7zVYig/2ISiHUnI=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-darwin-x64.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-darwin-x64.tar.gz
           targets:
             - cpu: x64
               os: darwin
@@ -1908,9 +1916,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-v2XaFw5DeZYYMJifKujlbMU3eX/4NlaNqVXqZqJnp/0=
+            integrity: sha256-tvZoHjVg5NYf+81mhuJWQGJCdvS2soAVZHu+7g+5pag=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-arm64.tar.gz
           targets:
             - cpu: arm64
               os: linux
@@ -1918,9 +1926,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-aLmIcT6CZH2xPP0VFVTEdQg5dGpbukjFI3EFHgw1jYs=
+            integrity: sha256-pS83c+U1QqLw8ik03MJiuTu3gAfOYNOBGIko3qT11a0=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-ppc64le.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-ppc64le.tar.gz
           targets:
             - cpu: ppc64le
               os: linux
@@ -1928,9 +1936,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-dszhyX7vNtkMktEIqZ/CmHMfYSMJEvb+EyD5pYW4lLY=
+            integrity: sha256-DNJW+vCTknIdPKIn+J3wo3PzQwXaUdviZhfeyesv2Y8=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-s390x.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-s390x.tar.gz
           targets:
             - cpu: s390x
               os: linux
@@ -1938,9 +1946,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-KNCq7b/HTS/7VD2Y1v4fAS0f++P6QvlnYaVmxw9Wb4A=
+            integrity: sha256-0ZJdbmMaIYK0mCsP1pTk6KWu3uPa4myC1fR7E6zGFrY=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-x64-musl.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-x64-musl.tar.gz
           targets:
             - cpu: x64
               os: linux
@@ -1949,9 +1957,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-hyRUgxZOYmvMJnEXQ11WQmCcU983omzFHZVFzJlWtJo=
+            integrity: sha256-3eEKOp3Es6lC7NCu8yLdntOthp7r55iM+6gQHv1uqTc=
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-x64.tar.gz
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-x64.tar.gz
           targets:
             - cpu: x64
               os: linux
@@ -1959,10 +1967,10 @@ packages:
             archive: zip
             bin:
               node: node.exe
-            integrity: sha256-quHXc230qbqNKapOFWkLBn80RNGcGYj/3cnt+n6fw0g=
-            prefix: node-v24.23.0-win-arm64
+            integrity: sha256-4YK9ECamgRxe8i2DgNzAu7eABvdS7pEfgw+bQY4Noi8=
+            prefix: node-v24.24.0-win-arm64
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-win-arm64.zip
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-win-arm64.zip
           targets:
             - cpu: arm64
               os: win32
@@ -1970,10 +1978,10 @@ packages:
             archive: zip
             bin:
               node: node.exe
-            integrity: sha256-f4y1WFs4Dlk5KJSMJflN7eqYf19ajVH7vzsqFRHMh3I=
-            prefix: node-v24.23.0-win-x64
+            integrity: sha256-l83g5vK/xEQizbN+pQfKBvJXuL1whS7lMtRGhORlYfw=
+            prefix: node-v24.24.0-win-x64
             type: binary
-            url: https://nodejs.org/download/release/v24.23.0/node-v24.23.0-win-x64.zip
+            url: https://nodejs.org/download/release/v24.24.0/node-v24.24.0-win-x64.zip
           targets:
             - cpu: x64
               os: win32
@@ -1981,9 +1989,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-4umCxWm/NmMsTqFYhRJoNHmCDoXluxWRjuGBfyafUOU=
+            integrity: sha256-lc2tM90rN0clDUb/DgQ8CL5GUJlpCn1c6C0HdmKTEEk=
             type: binary
-            url: https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-arm64-musl.tar.gz
+            url: https://unofficial-builds.nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-arm64-musl.tar.gz
           targets:
             - cpu: arm64
               os: linux
@@ -1992,14 +2000,14 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-tmbo8h45GyXmuIYks6kKpzqrmVqeBF9Rx8BlZLErrBg=
+            integrity: sha256-iEk6CfbC5cHZYGuWqJIMCWRc75EckMOgnvN8lhPT0/A=
             type: binary
-            url: https://unofficial-builds.nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-x64-musl.tar.gz
+            url: https://unofficial-builds.nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-x64-musl.tar.gz
           targets:
             - cpu: x64
               os: linux
               libc: musl
-    version: 24.23.0
+    version: 24.24.0
     hasBin: true
 
   obug@3.0.0:
@@ -2775,6 +2783,10 @@ snapshots:
     dependencies:
       hono: 4.13.23
 
+  '@hono/node-server@2.1.11(hono@5.0.1)':
+    dependencies:
+      hono: 5.0.1
+
   '@jridgewell/resolve-uri@3.1.2': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
@@ -2799,14 +2811,17 @@ snapshots:
       tinyglobby: 0.2.17
       yaml: 2.9.1
 
-  '@modelcontextprotocol/core@2.4.0':
+  '@modelcontextprotocol/core@2.5.0':
     dependencies:
       zod: 4.6.7
 
-  '@modelcontextprotocol/server@2.4.0':
+  '@modelcontextprotocol/server@2.5.0':
     dependencies:
-      '@modelcontextprotocol/core': 2.4.0
+      '@modelcontextprotocol/core': 2.5.0
+      '@opentelemetry/api': 1.9.1
       zod: 4.6.7
+
+  '@opentelemetry/api@1.9.1': {}
 
   '@oxc-project/types@0.160.0': {}
 
@@ -2868,46 +2883,46 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@skillcdn/brand@0.6.6': {}
+  '@skillcdn/brand@0.7.0': {}
 
-  '@skillcdn/cli@0.6.6':
+  '@skillcdn/cli@0.7.0':
     dependencies:
-      '@skillcdn/client': 0.6.6
-      '@skillcdn/core': 0.6.6
-      '@skillcdn/indexer': 0.6.6
-      '@skillcdn/inference': 0.6.6
-      '@skillcdn/reader': 0.6.6
-      '@skillcdn/serve': 0.6.6
+      '@skillcdn/client': 0.7.0
+      '@skillcdn/core': 0.7.0
+      '@skillcdn/indexer': 0.7.0
+      '@skillcdn/inference': 0.7.0
+      '@skillcdn/reader': 0.7.0
+      '@skillcdn/serve': 0.7.0
 
-  '@skillcdn/client@0.6.6':
+  '@skillcdn/client@0.7.0':
     dependencies:
-      '@skillcdn/core': 0.6.6
+      '@skillcdn/core': 0.7.0
 
-  '@skillcdn/core@0.6.6':
+  '@skillcdn/core@0.7.0':
     dependencies:
       yaml: 2.9.1
       zod: 4.6.7
 
-  '@skillcdn/indexer@0.6.6':
+  '@skillcdn/indexer@0.7.0':
     dependencies:
-      '@skillcdn/core': 0.6.6
+      '@skillcdn/core': 0.7.0
 
-  '@skillcdn/inference@0.6.6':
+  '@skillcdn/inference@0.7.0':
     dependencies:
-      '@skillcdn/core': 0.6.6
+      '@skillcdn/core': 0.7.0
       zod: 4.6.7
 
-  '@skillcdn/reader@0.6.6':
+  '@skillcdn/reader@0.7.0':
     dependencies:
-      '@skillcdn/core': 0.6.6
+      '@skillcdn/core': 0.7.0
 
-  '@skillcdn/serve@0.6.6':
+  '@skillcdn/serve@0.7.0':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.23)
-      '@modelcontextprotocol/server': 2.4.0
-      '@skillcdn/core': 0.6.6
-      '@skillcdn/reader': 0.6.6
-      hono: 4.13.23
+      '@hono/node-server': 2.1.11(hono@5.0.1)
+      '@modelcontextprotocol/server': 2.5.0
+      '@skillcdn/core': 0.7.0
+      '@skillcdn/reader': 0.7.0
+      hono: 5.0.1
       zod: 4.6.7
 
   '@turbo/darwin-64@2.11.13':
@@ -3106,8 +3121,9 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@0.45.4(@types/pg@8.23.1)(pg@8.23.1):
+  drizzle-orm@0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(pg@8.23.1):
     optionalDependencies:
+      '@opentelemetry/api': 1.9.1
       '@types/pg': 8.23.1
       pg: 8.23.1
 
@@ -3254,6 +3270,8 @@ snapshots:
       '@types/hast': 3.0.5
 
   hono@4.13.23: {}
+
+  hono@5.0.1: {}
 
   html-url-attributes@3.0.1: {}
 
@@ -3701,7 +3719,7 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
-  node@runtime:24.23.0: {}
+  node@runtime:24.24.0: {}
 
   obug@3.0.0: {}
 
@@ -4050,7 +4068,7 @@ snapshots:
       tsx: 4.23.15
       yaml: 2.9.1
 
-  vitest@5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
@@ -4067,6 +4085,7 @@ snapshots:
       vite: 8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
+      '@opentelemetry/api': 1.9.1
       '@types/node': 24.19.4
     transitivePeerDependencies:
       - msw
