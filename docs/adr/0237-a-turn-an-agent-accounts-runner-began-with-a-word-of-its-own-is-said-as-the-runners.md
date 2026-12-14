@@ -1,6 +1,6 @@
 # ADR-0237: A turn an agent account's runner began with a word of its own is said as the runner's
 
-- Status: Accepted
+- Status: Accepted; the kinds a turn of the runner's own has are amended by [ADR-0261](0261-a-runner-knows-when-its-products-sign-in-ends-and-says-so-ahead-the-account-renews-it-and-whom-it-reports-to-is-told-when-the-end-is-close.md): `sign_in` is one, the turn a runner begins to say that its product's sign-in ends
 - Date: 2026-12-07
 - Amends [ADR-0233](0233-the-console-reads-what-an-agent-accounts-turns-cost-from-its-transcript-and-shows-the-size-of-its-conversation.md) in what a turn was handed (point 1), and [ADR-0236](0236-an-agent-accounts-turns-are-shown-on-its-page-as-figures-over-a-stretch-its-reader-chooses.md) in what began a turn (point 4): a word of the runner's own is named among them, from the source `runner`. The rest of both stands. The route is in [specs/rest.md](../specs/rest.md), the command in [specs/cli.md](../specs/cli.md).
 
