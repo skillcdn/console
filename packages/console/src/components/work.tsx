@@ -8,10 +8,11 @@ import { PersonChip, Time } from "./ui.js";
 
 // What is on a person's plate (ADR-0019), across the projects they may see: the week at the
 // top, with the open tasks they work on on its days, and what of theirs was done or
-// dropped on them, as a project's calendar shows it; below, the open tasks by when they are
-// due, the tasks that are up for the person's verdict (ADR-0215), and the decisions that wait
-// for a person. Takes its data as props and nothing from the network; the week shown is the
-// address's (ADR-0010).
+// dropped on them, as a project's calendar shows it, and beside them the tasks they review, each
+// with the pack's stamp before its title since it is theirs to judge and not to work on
+// (ADR-0253); below, the open tasks by when they are due, the tasks that are up for the person's
+// verdict (ADR-0215), and the decisions that wait for a person. Takes its data as props and
+// nothing from the network; the week shown is the address's (ADR-0010).
 
 export interface WorkListProps {
   /** The tasks on the plate; and the decisions waiting on the person's own plate, left out on another's. */
@@ -21,10 +22,12 @@ export interface WorkListProps {
     readonly closed?: RestWorkBrief["closed"] | undefined;
     /**
      * The tasks in review that the person judges, the longest there first, each leading to its
-     * task, where the verdict is given: on the person's own plate, left out on another's and by
-     * a console of before. Nothing is shown of them where there is none.
+     * task, where the verdict is given: left out by a console of before. Nothing is shown of
+     * them where there is none.
      */
     readonly reviews?: RestWorkBrief["reviews"] | undefined;
+    /** The open tasks that name the person their reviewer and are not up for review yet: on the week, not in the lists. */
+    readonly reviewing?: RestWorkBrief["reviewing"] | undefined;
     readonly decisions?: RestWorkBrief["decisions"] | undefined;
   };
   /** The day to count from; the browser's today when left out. */
@@ -37,6 +40,8 @@ export interface WorkListProps {
   readonly weekHref: (day: string) => string;
   /** The day the week begins on, as the workspace says (ADR-0035); the language's when left out. */
   readonly weekStart?: WeekStart | undefined;
+  /** Whether the plate is another member's, shown to whoever oversees them: what is up for a verdict is headed as theirs. */
+  readonly theirs?: boolean | undefined;
 }
 
 export function WorkList(props: WorkListProps) {
@@ -49,8 +54,16 @@ export function WorkList(props: WorkListProps) {
   const { tasks, decisions } = props.work;
   const closed = props.work.closed ?? [];
   const reviews = props.work.reviews ?? [];
+  // What the person works on, and what they review and do not work on: a task that is both is
+  // on the week once, as their work.
+  const own = [...tasks, ...closed];
+  const worked = new Set(own.map((item) => item.task.id));
+  const reviewed = [...reviews, ...(props.work.reviewing ?? [])].filter(
+    (item) => !worked.has(item.task.id),
+  );
+  const reviewedIds = new Set(reviewed.map((item) => item.task.id));
   const projectOf = new Map(
-    [...tasks, ...closed, ...reviews].map((item) => [item.task.id, item.project]),
+    [...own, ...reviews, ...reviewed].map((item) => [item.task.id, item.project]),
   );
   const hrefOf = (task: RestTaskBrief) => props.taskHref(projectOf.get(task.id)?.key ?? "", task);
   const markOf = (task: RestTaskBrief) => {
@@ -65,6 +78,7 @@ export function WorkList(props: WorkListProps) {
       </>
     );
   };
+  const reviewsTitle = props.theirs === true ? work.reviewsOfTheirs : work.reviews;
   const groups: { readonly title: string; readonly tasks: RestTaskBrief[] }[] = [
     { title: work.overdue, tasks: [] },
     { title: work.thisWeek, tasks: [] },
@@ -78,7 +92,8 @@ export function WorkList(props: WorkListProps) {
   return (
     <div className="sc-work">
       <Week
-        tasks={[...tasks, ...closed].map((item) => item.task)}
+        tasks={[...own, ...reviewed].map((item) => item.task)}
+        reviewOf={(task) => reviewedIds.has(task.id)}
         day={props.week}
         today={now}
         taskHref={hrefOf}
@@ -104,15 +119,17 @@ export function WorkList(props: WorkListProps) {
             </section>
           ))}
         {reviews.length > 0 && (
-          <section className="sc-task-section" aria-label={work.reviews}>
+          <section className="sc-task-section" aria-label={reviewsTitle}>
             <h2 className="sc-section-title">
-              {work.reviews} <span className="sc-column-count">{reviews.length}</span>
+              {reviewsTitle} <span className="sc-column-count">{reviews.length}</span>
             </h2>
             <TaskList
               tasks={reviews.map((item) => item.task)}
               taskHref={hrefOf}
               projectOf={nameOf}
               today={now}
+              // Every one of them is the person's to judge: a row names who works on it alone.
+              judge={false}
             />
           </section>
         )}

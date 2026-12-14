@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import type { RestTaskBrief } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { ShowMore, usePaged } from "./paged.js";
-import { Badge, CategoryBadge, DueBadge, StateBadge, Workers } from "./ui.js";
+import { TaskPeople } from "./task-people.js";
+import { Badge, CategoryBadge, DueBadge, StateBadge } from "./ui.js";
 
 // A list of tasks as rows, where the board's columns are not the point: the calendar's late
 // and unscheduled tasks, a goal's tasks, a person's own work. Each row says what a card says,
@@ -19,6 +20,11 @@ export interface TaskListProps<T extends RestTaskBrief = RestTaskBrief> {
   readonly projectOf?: ((task: T) => ReactNode) | undefined;
   /** The day to count due days from; the browser's today when left out. */
   readonly today?: string | undefined;
+  /**
+   * Whether each row names who judges its task beside who works on it (ADR-0253); left out, it
+   * does. Not where the list is one member's reviews, every row of which would name them.
+   */
+  readonly judge?: boolean | undefined;
   readonly label?: string | undefined;
   readonly empty?: ReactNode;
 }
@@ -53,7 +59,7 @@ export function TaskList<T extends RestTaskBrief>(props: TaskListProps<T>) {
                 {task.dueOn !== null && (
                   <DueBadge dueOn={task.dueOn} state={task.state} today={props.today} />
                 )}
-                <Workers workers={task.workers} size="sm" />
+                <TaskPeople task={task} judge={props.judge} />
               </span>
             </li>
           );

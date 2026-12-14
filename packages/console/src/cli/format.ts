@@ -1285,15 +1285,29 @@ export function formatWork(work: RestWork): string {
   return lines.join("\n");
 }
 
-/** Another person's plate: their open tasks, each with its project; no decisions, which wait for anyone. */
+/**
+ * Another person's plate: their open tasks, each with its project, and what is up for their
+ * verdict where there is any (ADR-0253), so that whoever oversees them sees what waits on them;
+ * no decisions, which wait for anyone.
+ */
 export function formatPersonWork(person: RestPerson, work: RestPersonWork): string {
-  if (work.tasks.length === 0) {
-    return `No open task is on ${calledOf(person)}'s plate.`;
+  const called = calledOf(person);
+  const lines =
+    work.tasks.length === 0
+      ? [`No open task is on ${called}'s plate.`]
+      : [
+          `tasks ${called} works on:`,
+          ...work.tasks.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
+        ];
+  const reviews = work.reviews ?? [];
+  if (reviews.length > 0) {
+    lines.push(
+      "",
+      `up for ${called}'s verdict:`,
+      ...reviews.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
+    );
   }
-  return [
-    `tasks ${calledOf(person)} works on:`,
-    ...work.tasks.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
-  ].join("\n");
+  return lines.join("\n");
 }
 
 /** The agent a thing came through, beside the person (ADR-0056); nothing when they did it themselves. */

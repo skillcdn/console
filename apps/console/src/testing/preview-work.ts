@@ -437,6 +437,7 @@ async function seedBoard(
         category: task.category ?? null,
         ...(task.body === undefined ? {} : { body: task.body }),
         workerIds: (task.workers ?? []).map(cast.idOf),
+        reviewerId: task.reviewer === undefined ? null : cast.idOf(task.reviewer),
         goalId: task.goal === undefined ? null : (goalIds.get(task.goal) ?? null),
         parentId: task.parent === undefined ? null : (board.get(task.parent)?.id ?? null),
         startsOn: task.starts === undefined ? null : dayFrom(now, task.starts),

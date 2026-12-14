@@ -214,9 +214,9 @@
   flex: 1;
 }
 
-/* The people at work stay at the end of the row, also when the badges push them onto a line of
-   their own. */
-.sc-card-meta .sc-workers {
+/* The task's people, who works on it and who judges it, stay at the end of the row, also when
+   the badges push them onto a line of their own. */
+.sc-card-meta .sc-workers-and-judge {
   margin-inline-start: auto;
 }
 

@@ -385,11 +385,17 @@ export function TaskView(props: TaskViewProps) {
                 <PersonChip person={task.owner} />
               </dd>
             </div>
-            {task.reviewer != null && (
+            {task.reviewer !== undefined && (
+              // Who judges it is a fact of every task (ADR-0253): the reviewer it names, and its
+              // owner where it names none, said in words since the owner stands a row above.
               <div>
                 <dt>{words.task.reviewer}</dt>
                 <dd>
-                  <PersonChip person={task.reviewer} />
+                  {task.reviewer === null ? (
+                    <span className="sc-muted">{words.task.reviewerIsOwner}</span>
+                  ) : (
+                    <PersonChip person={task.reviewer} />
+                  )}
                 </dd>
               </div>
             )}

@@ -26,6 +26,8 @@ import {
   weekOf,
 } from "../dates.js";
 import { useLanguage, useWords } from "../i18n/index.js";
+import { judgeOf, judgeShownOf } from "../judge.js";
+import { Icon } from "./icon.js";
 import { TaskList } from "./task-list.js";
 import { CategoryBadge, cx, PersonChip, personName, StateBadge, Time, Workers } from "./ui.js";
 
@@ -35,7 +37,9 @@ import { CategoryBadge, cx, PersonChip, personName, StateBadge, Time, Workers } 
 // a start, sits on that day as a dot. A task with no day of its plan lies where it was worked,
 // by the moments the board keeps, a bar or a dot the same way (ADR-0159). On a project's
 // calendar the person who has a task stands before its title, since the days hold several
-// people's work. Who has what says whether the work is on its days. The task under the pointer
+// people's work. A task shown for its review, on the days of a member who judges it and does
+// not work on it, carries the pack's stamp before its title (ADR-0253). Who has what says
+// whether the work is on its days, and what waits for whose verdict. The task under the pointer
 // is shown in full within its item, with the facts its own page lists, above or below it where
 // there is more room. Takes its data as props and nothing from the network; the month or the
 // week shown is the address's (ADR-0010).
@@ -103,6 +107,11 @@ export interface CalendarProps<T extends RestTaskBrief = RestTaskBrief> {
   readonly monthHref: (month: string) => string;
   /** The day the weeks begin on, as the workspace says (ADR-0035); the language's when left out. */
   readonly weekStart?: WeekStart | undefined;
+  /**
+   * Whether a task is shown for its review and not as someone's own work (ADR-0253): where it
+   * is, the task carries the pack's stamp before its title, and the legend says what it means.
+   */
+  readonly reviewOf?: ((task: T) => boolean) | undefined;
 }
 
 /** One task's stretch across one week: which columns it covers, and in which lane it lies. */
@@ -285,6 +294,7 @@ export function TaskTip(props: TaskTipProps) {
   const { tag } = useLanguage();
   const { task, place } = props;
   const goal = props.goals?.find((candidate) => candidate.id === task.goalId);
+  const judge = judgeShownOf(task);
   const day = (value: string): string => formatDay(value, tag);
   return (
     <div
@@ -345,6 +355,14 @@ export function TaskTip(props: TaskTipProps) {
             )}
           </dd>
         </div>
+        {judge !== undefined && (
+          <div>
+            <dt>{words.task.reviewer}</dt>
+            <dd>
+              <PersonChip person={judge} />
+            </dd>
+          </div>
+        )}
         {(task.startsOn !== null || task.dueOn !== null) && (
           <div>
             <dt>{words.task.plan}</dt>
@@ -400,6 +418,8 @@ interface WeekRowProps<T extends RestTaskBrief> {
   readonly markOf?: ((task: T) => ReactNode) | undefined;
   /** Whether the person who has a task stands before its title, where the days hold several people's work. */
   readonly people?: boolean | undefined;
+  /** Whether a task is shown for its review: such a task carries the stamp before its title. */
+  readonly reviewOf?: ((task: T) => boolean) | undefined;
   /** The item under the pointer, shown in full within that item, or none. */
   readonly pointed: Pointed | null;
   /** The project's goals, so that the item under the pointer names its goal; none across projects. */
@@ -470,6 +490,16 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
     ) : null;
   const who = (task: RestTaskBrief): ReactNode =>
     props.people === true ? <Workers workers={task.workers} size="xs" shown={2} /> : null;
+  // Without the tint: the item has a colour of its own, its category's.
+  const stamp = (task: T): ReactNode =>
+    props.reviewOf?.(task) === true ? (
+      <Icon
+        name="approval"
+        size="sm"
+        label={words.legend.review}
+        className="sc-icon-plain sc-calendar-stamp"
+      />
+    ) : null;
   const lanes = segments.reduce((most, segment) => Math.max(most, segment.lane + 1), 0);
   const goalsOf = (day: string): readonly RestGoal[] =>
     props.goalHref === undefined ? [] : (props.goalsOn?.get(day) ?? []);
@@ -569,6 +599,7 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                     <>
                       {props.markOf?.(task)}
                       {who(task)}
+                      {stamp(task)}
                       <span
                         className={cx(
                           "sc-calendar-task-title",
@@ -609,6 +640,7 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                           mark
                         )}
                         {who(task)}
+                        {stamp(task)}
                         <span className="sc-calendar-task-title">{task.title}</span>
                         {tipIn(task, cell.day)}
                       </a>
@@ -652,6 +684,8 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
   const on = onDays(props.tasks, now);
   const goalsOn = props.goalHref === undefined ? undefined : goalsOnDays(props.goals ?? []);
   const inMonth = (day: string) => monthOf(day) === props.month;
+  const { reviewOf } = props;
+  const stamped = reviewOf !== undefined && props.tasks.some((task) => reviewOf(task));
   const monthWeeks = weeks.map((week) => ({
     week,
     segments: weekSegments(week, props.tasks, now),
@@ -716,6 +750,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
               onPoint={point}
               onLeave={leave}
               people
+              reviewOf={reviewOf}
               picked={picked}
               onPick={(day) => setPicked((before) => (before === day ? null : day))}
             />
@@ -745,7 +780,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
           />
         </section>
       )}
-      {(props.categories ?? []).length > 0 && (
+      {((props.categories ?? []).length > 0 || stamped) && (
         <dl className="sc-calendar-legend" aria-label={words.legend.title}>
           {(props.categories ?? []).map((category) => (
             <div key={category.key}>
@@ -755,6 +790,14 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
               <dd>{category.name}</dd>
             </div>
           ))}
+          {stamped && (
+            <div>
+              <dt>
+                <Icon name="approval" size="sm" className="sc-icon-plain" />
+              </dt>
+              <dd>{words.legend.review}</dd>
+            </div>
+          )}
         </dl>
       )}
       {nothing && <p className="sc-muted">{words.nothingDue}</p>}
@@ -775,6 +818,8 @@ export interface WeekProps<T extends RestTaskBrief = RestTaskBrief> {
   readonly markOf?: ((task: T) => ReactNode) | undefined;
   /** The day the week begins on, as the workspace says (ADR-0035); the language's when left out. */
   readonly weekStart?: WeekStart | undefined;
+  /** Whether a task is shown for its review and not as the member's own work (ADR-0253): such a task carries the pack's stamp before its title. */
+  readonly reviewOf?: ((task: T) => boolean) | undefined;
 }
 
 /** One week on its own: the days as columns, the tasks on them, and the weeks around a step away. */
@@ -833,6 +878,7 @@ export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
             now={now}
             taskHref={props.taskHref}
             markOf={props.markOf}
+            reviewOf={props.reviewOf}
             pointed={pointed}
             onPoint={point}
             onLeave={leave}
@@ -854,12 +900,15 @@ export interface WorkloadRow {
   readonly dueThisWeek: number;
   /** Open, and past its day. */
   readonly overdue: number;
+  /** Up for review, and theirs to judge (ADR-0253): as the reviewer a task names, or as its owner where it names none. */
+  readonly toReview: number;
 }
 
 /**
  * Who has what, from the open tasks: a task counted for each of its workers, by name, and the
  * tasks with none last; this week is the days from today through the week's last day, the week
- * beginning on `firstDay` (1 for Monday, 7 for Sunday).
+ * beginning on `firstDay` (1 for Monday, 7 for Sunday). A task up for review is counted, apart
+ * from its workers' counts, for whoever judges it (`judgeOf`), who has a row for that alone too.
  */
 export function workloadOf(
   tasks: readonly RestTaskBrief[],
@@ -867,21 +916,27 @@ export function workloadOf(
   firstDay = 1,
 ): WorkloadRow[] {
   const weekEnd = weekOf(today, firstDay).at(-1) ?? today;
-  const rows = new Map<string, { person: RestPerson | undefined; tasks: RestTaskBrief[] }>();
+  const rows = new Map<
+    string,
+    { person: RestPerson | undefined; tasks: RestTaskBrief[]; toReview: number }
+  >();
+  const rowOf = (person: RestPerson | undefined) => {
+    const key = person?.id ?? "";
+    const row = rows.get(key) ?? { person, tasks: [], toReview: 0 };
+    rows.set(key, row);
+    return row;
+  };
   for (const task of tasks.filter(isOpen)) {
     const workers: readonly (RestPerson | undefined)[] =
       task.workers.length === 0 ? [undefined] : task.workers;
     for (const worker of workers) {
-      const key = worker?.id ?? "";
-      const row = rows.get(key);
-      if (row === undefined) {
-        rows.set(key, { person: worker, tasks: [task] });
-      } else {
-        row.tasks.push(task);
-      }
+      rowOf(worker).tasks.push(task);
+    }
+    if (task.state === "in_review") {
+      rowOf(judgeOf(task)).toReview += 1;
     }
   }
-  const count = (list: readonly RestTaskBrief[]): Omit<WorkloadRow, "person"> => ({
+  const count = (list: readonly RestTaskBrief[]): Omit<WorkloadRow, "person" | "toReview"> => ({
     open: list.length,
     inProgress: list.filter((task) => task.state === "in_progress" || task.state === "in_review")
       .length,
@@ -891,7 +946,7 @@ export function workloadOf(
     overdue: list.filter((task) => task.dueOn !== null && task.dueOn < today).length,
   });
   return [...rows.values()]
-    .map((row) => ({ person: row.person, ...count(row.tasks) }))
+    .map((row) => ({ person: row.person, ...count(row.tasks), toReview: row.toReview }))
     .sort((a, b) => {
       if (a.person === undefined) {
         return 1;
@@ -912,7 +967,7 @@ export interface WorkloadProps {
   readonly personHref?: ((person: RestPerson | undefined) => string) | undefined;
 }
 
-/** Who has what: a row per person, and what of theirs is late or due this week. */
+/** Who has what: a row per person, what of theirs is late or due this week, and what waits for their verdict. */
 export function Workload(props: WorkloadProps) {
   const words = useWords().calendar.workload;
   const { tag } = useLanguage();
@@ -925,36 +980,40 @@ export function Workload(props: WorkloadProps) {
     return null;
   }
   return (
-    <table className="sc-workload" aria-label={words.title}>
-      <thead>
-        <tr>
-          <th scope="col">{words.person}</th>
-          <th scope="col">{words.open}</th>
-          <th scope="col">{words.inProgress}</th>
-          <th scope="col">{words.dueThisWeek}</th>
-          <th scope="col">{words.overdue}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          const href = props.personHref?.(row.person);
-          const who =
-            row.person === undefined ? (
-              <span className="sc-muted">{words.unassigned}</span>
-            ) : (
-              <PersonChip person={row.person} />
+    <div className="sc-workload">
+      <table aria-label={words.title}>
+        <thead>
+          <tr>
+            <th scope="col">{words.person}</th>
+            <th scope="col">{words.open}</th>
+            <th scope="col">{words.inProgress}</th>
+            <th scope="col">{words.dueThisWeek}</th>
+            <th scope="col">{words.overdue}</th>
+            <th scope="col">{words.toReview}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const href = props.personHref?.(row.person);
+            const who =
+              row.person === undefined ? (
+                <span className="sc-muted">{words.unassigned}</span>
+              ) : (
+                <PersonChip person={row.person} />
+              );
+            return (
+              <tr key={row.person?.id ?? ""}>
+                <th scope="row">{href === undefined ? who : <a href={href}>{who}</a>}</th>
+                <td>{row.open}</td>
+                <td>{row.inProgress}</td>
+                <td className={cx(row.dueThisWeek > 0 && "sc-workload-soon")}>{row.dueThisWeek}</td>
+                <td className={cx(row.overdue > 0 && "sc-workload-late")}>{row.overdue}</td>
+                <td>{row.toReview}</td>
+              </tr>
             );
-          return (
-            <tr key={row.person?.id ?? ""}>
-              <th scope="row">{href === undefined ? who : <a href={href}>{who}</a>}</th>
-              <td>{row.open}</td>
-              <td>{row.inProgress}</td>
-              <td className={cx(row.dueThisWeek > 0 && "sc-workload-soon")}>{row.dueThisWeek}</td>
-              <td className={cx(row.overdue > 0 && "sc-workload-late")}>{row.overdue}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

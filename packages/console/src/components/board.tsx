@@ -17,11 +17,13 @@ import {
   type TaskState,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { hasPartIn } from "../judge.js";
 import type { BoardFilter } from "../router.js";
 import { Icon } from "./icon.js";
 import { Picker } from "./picker.js";
 import { listSearch } from "./searches.js";
 import { isPlainClick } from "./shell.js";
+import { TaskPeople } from "./task-people.js";
 import {
   Badge,
   Button,
@@ -31,13 +33,13 @@ import {
   PersonChip,
   PriorityBadge,
   personName,
-  Workers,
 } from "./ui.js";
 
 // The board: one column per state, the tasks in it, the sooner due first and the newest after.
 // A card says what a person needs at a glance and nothing more: the number and the title, the
-// category, what is due, who is on it, and what blocks it. Whether an agent is at it is not
-// said, since the board cannot know (ADR-0020); the task's page shows its runs. A card is moved
+// category, what is due, who is on it and who judges it (ADR-0253), and what blocks it. Whether
+// an agent is at it is not said, since the board cannot know (ADR-0020); the task's page shows
+// its runs. A card is moved
 // to another column by hand: pressed anywhere but on its menu, its title included, then dragged
 // whole, with a mouse at once and under a finger once it has rested a moment, so that a finger
 // that moves at once scrolls as it always did; a click on the title opens the task as long as the
@@ -199,7 +201,7 @@ export function TaskCard(props: TaskCardProps) {
           </Badge>
         )}
         <span className="sc-card-spacer" />
-        <Workers workers={task.workers} size="sm" />
+        <TaskPeople task={task} />
       </div>
     </article>
   );
@@ -659,7 +661,7 @@ export function Board(props: BoardProps) {
   );
 }
 
-/** What a task is found by: its title, its number, its owner and its workers, its category. */
+/** What a task is found by: its title, its number, its owner, its workers and its reviewer, its category. */
 function wordsOf(task: RestTask): string {
   return [
     task.title,
@@ -667,6 +669,7 @@ function wordsOf(task: RestTask): string {
     personName(task.owner),
     task.owner.login,
     ...task.workers.flatMap((worker) => [personName(worker), worker.login]),
+    ...(task.reviewer == null ? [] : [personName(task.reviewer), task.reviewer.login]),
     task.category?.name ?? "",
   ]
     .join("\n")
@@ -675,7 +678,9 @@ function wordsOf(task: RestTask): string {
 
 /**
  * What the filter keeps of the board: a category or none, a goal or none, a person, one's own,
- * and the tasks that contain every word typed, whatever the case.
+ * and the tasks that contain every word typed, whatever the case. A person's tasks, and one's
+ * own, are those they work on or review (`hasPartIn`, ADR-0253): what waits for a member's
+ * verdict is theirs as what they work on is.
  */
 export function filterTasks(
   tasks: readonly RestTask[],
@@ -702,16 +707,10 @@ export function filterTasks(
     if (filter.goal !== undefined && (task.goalId ?? "") !== filter.goal) {
       return false;
     }
-    if (
-      filter.person !== undefined &&
-      !task.workers.some((worker) => worker.id === filter.person)
-    ) {
+    if (filter.person !== undefined && !hasPartIn(task, filter.person)) {
       return false;
     }
-    if (
-      filter.mine === true &&
-      (me === undefined || !task.workers.some((worker) => worker.id === me.id))
-    ) {
+    if (filter.mine === true && (me === undefined || !hasPartIn(task, me.id))) {
       return false;
     }
     return true;

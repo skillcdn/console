@@ -1004,6 +1004,39 @@ export async function listReviewsFor(
   return rows.map(toTask);
 }
 
+/**
+ * The tasks a member reviews later (ADR-0253): open, not up for review yet, and naming them the
+ * reviewer who may judge (`reviewerAsRead`), within the projects `viewer` may see, the sooner
+ * due first and those with no day last. An owner's tasks that name nobody are not among them:
+ * they ask nothing of the owner until they are up for review, where `listReviewsFor` has them.
+ */
+export async function listReviewingFor(
+  database: Database,
+  workspaceId: string,
+  reviewer: { readonly id: string },
+  viewer: PersonRecord,
+  limit: number,
+): Promise<TaskRecord[]> {
+  const rows = await selectTasks(drizzleOf(database))
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(
+      and(
+        eq(tasks.workspaceId, workspaceId),
+        inArray(
+          tasks.state,
+          OPEN_TASK_STATES.filter((state) => state !== "in_review"),
+        ),
+        sql`${reviewerAsRead} = ${reviewer.id}`,
+        isNull(tasks.archivedAt),
+        visibleTo(viewer),
+        projectInUse(),
+      ),
+    )
+    .orderBy(sql`${tasks.dueOn} asc nulls last`, desc(tasks.number))
+    .limit(limit);
+  return rows.map(toTask);
+}
+
 /** The tasks that are part of one, oldest first. */
 export async function listSubtasks(
   database: Database,

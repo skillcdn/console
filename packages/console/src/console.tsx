@@ -1561,6 +1561,9 @@ function ProjectPage(props: {
     const overdue = open.filter((task) => task.dueOn !== null && task.dueOn < now).sort(byDue);
     const unscheduled = open.filter((task) => task.dueOn === null).sort(byDue);
     const calendar = words.calendar;
+    // Narrowed to a member, the calendar holds what they work on and what they review
+    // (ADR-0253): a task they do not work on is there for its review, and says so.
+    const whose = route.filter.mine === true ? me?.id : route.filter.person;
     return (
       <>
         <div className="sc-page-head">
@@ -1593,6 +1596,11 @@ function ProjectPage(props: {
           taskHref={href}
           goalHref={(goal) => goalHref(key, goal.id)}
           monthHref={(wanted) => calendarHref(key, wanted, route.filter)}
+          reviewOf={
+            whose === undefined
+              ? undefined
+              : (task) => !task.workers.some((worker) => worker.id === whose)
+          }
         />
         <div className="sc-calendar-below">
           <section className="sc-task-section" aria-label={calendar.overdue}>
@@ -3375,8 +3383,10 @@ function PersonAgentsPage(props: {
 interface Plate {
   readonly tasks: RestWorkBrief["tasks"];
   readonly closed?: RestWorkBrief["closed"] | undefined;
-  /** What is up for the member's verdict (ADR-0215): on their own plate, where the console answers it. */
+  /** What is up for the member's verdict (ADR-0215), where the console answers it: on their own plate, and on another's for whoever oversees them (ADR-0253). */
   readonly reviews?: RestWorkBrief["reviews"] | undefined;
+  /** What names the member its reviewer and is not up for review yet, for the week (ADR-0253). */
+  readonly reviewing?: RestWorkBrief["reviewing"] | undefined;
   readonly decisions?: RestWorkBrief["decisions"] | undefined;
 }
 
@@ -3446,6 +3456,8 @@ function PlatePage(props: {
   readonly refused?: { readonly title: string; readonly body: string } | undefined;
   /** The day the week begins on, as the workspace says (ADR-0035). */
   readonly weekStart?: WeekStart | undefined;
+  /** Whether the plate is another member's: what is up for a verdict is headed as theirs. */
+  readonly theirs?: boolean | undefined;
 }) {
   const words = useWords();
   const { components, load, couldNotLoad, refused, remember, early } = props;
@@ -3508,6 +3520,7 @@ function PlatePage(props: {
       ) : plate.tasks.length === 0 &&
         (plate.closed?.length ?? 0) === 0 &&
         (plate.reviews?.length ?? 0) === 0 &&
+        (plate.reviewing?.length ?? 0) === 0 &&
         (plate.decisions?.length ?? 0) === 0 ? (
         <EmptyState title={props.empty.title} body={props.empty.body} />
       ) : (
@@ -3515,6 +3528,7 @@ function PlatePage(props: {
           work={plate}
           week={props.week}
           weekStart={props.weekStart}
+          theirs={props.theirs}
           taskHref={(projectKey, task) => taskHref(projectKey, task.number)}
           decisionHref={(projectKey, decisionId) => decisionHref(projectKey, decisionId)}
           weekHref={props.weekHref}
@@ -4013,6 +4027,7 @@ function PersonWorkPage(props: {
       couldNotLoad={words.people.couldNotLoadWork}
       empty={{ title: words.people.noWork.title(name), body: words.people.noWork.body }}
       refused={words.people.notOverseen}
+      theirs
     />
   );
 }
@@ -4045,6 +4060,7 @@ function AgentWork(props: {
       couldNotLoad={words.people.couldNotLoadWork}
       empty={{ title: words.people.noWork.title(name), body: words.people.noWork.body }}
       refused={words.people.notOverseen}
+      theirs
     />
   );
 }

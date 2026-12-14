@@ -4585,6 +4585,12 @@ describe("the plan on the command line", () => {
               task: { ...TASK, workers: [bob] },
             },
           ],
+          reviews: [
+            {
+              project: { key: "ops", name: "Operations", color: null, symbol: null, icon: null },
+              task: { ...TASK, number: 9, state: "in_review", title: "Ship the release" },
+            },
+          ],
         },
       },
     });
@@ -4593,6 +4599,10 @@ describe("the plan on the command line", () => {
     expect(seen.out()).toContain("tasks bob works on:");
     expect(seen.out()).toContain("  web  #7  ready  high  Fix the parser");
     expect(seen.out()).not.toContain("decisions waiting");
+    // What waits for their verdict, for whoever oversees them (ADR-0253), after their tasks.
+    expect(seen.out()).toContain(
+      "\n\nup for bob's verdict:\n  ops  #9  in_review  high  Ship the release",
+    );
     const nobody = harness({ fetch, env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" } });
     expect(await runCli(["work", "--person", "dave"], nobody.io)).toBe(EXIT.usage);
     expect(nobody.err()).toContain("Nobody of the workspace is called dave");

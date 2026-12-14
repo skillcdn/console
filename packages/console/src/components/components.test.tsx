@@ -90,7 +90,15 @@ import {
   memberSignedInAs,
   suggestLogin,
 } from "./agents.js";
-import { Board, BoardFilters, byDue, columnStateOf, edgeScrollOf, filterTasks } from "./board.js";
+import {
+  Board,
+  BoardFilters,
+  byDue,
+  columnStateOf,
+  edgeScrollOf,
+  filterTasks,
+  TaskCard,
+} from "./board.js";
 import {
   Calendar,
   daysOf,
@@ -819,9 +827,11 @@ describe("decisions", () => {
     expect(named).toContain("<dt>Reviewer</dt>");
     expect(named.indexOf("<dt>Owner</dt>")).toBeLessThan(named.indexOf("<dt>Reviewer</dt>"));
     expect(named.indexOf("<dt>Reviewer</dt>")).toBeLessThan(named.indexOf("<dt>Workers</dt>"));
-    // Its owner judges where nobody is named, and the page says nothing more; a console of
-    // before answers no such field.
-    expect(taskView(null)).not.toContain("Reviewer");
+    // Its owner judges where nobody is named, and the page says so in words, the owner standing
+    // a row above (ADR-0253); a console of before answers no such field, and nothing is said.
+    expect(taskView(null)).toContain(
+      '<dt>Reviewer</dt><dd><span class="sc-muted">The owner</span></dd>',
+    );
     expect(taskView(undefined)).not.toContain("Reviewer");
   });
 
@@ -9645,7 +9655,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     const at = (label: string) => html.indexOf(`aria-label="${label}"`);
     expect(at("Due this week")).toBeLessThan(at("Up for your review"));
     expect(at("Up for your review")).toBeLessThan(at("Decisions waiting for you"));
-    // What waits for a verdict is no day of the week's: the week is the member's own work.
+    // With no day of its own it is on no day of the week, which holds what has one (ADR-0253).
     expect(html.split("Check the figures").length - 1).toBe(1);
     // Nothing is said of it where there is none, and where a plate carries none: another
     // member's, or a console of before.
@@ -9666,5 +9676,162 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
       </LanguageContext.Provider>,
     );
     expect(korean).toContain('aria-label="내 검토를 기다리는 작업"');
+  });
+});
+
+describe("who judges a task, on the pages (ADR-0253)", () => {
+  const rhea: RestPerson = {
+    ...bob,
+    id: "0199c4d8-0000-7000-8000-000000000003",
+    login: "rhea",
+    name: "Rhea",
+  };
+  // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
+  // nobody and is up for review, which its owner judges.
+  const worked = task({
+    id: "0199c4d8-0000-7000-8000-000000000041",
+    number: 41,
+    title: "Worked",
+    reviewer: null,
+  });
+  const named = task({
+    id: "0199c4d8-0000-7000-8000-000000000042",
+    number: 42,
+    title: "Named",
+    reviewer: rhea,
+    dueOn: TODAY,
+  });
+  const waiting = task({
+    id: "0199c4d8-0000-7000-8000-000000000043",
+    number: 43,
+    title: "Waiting",
+    reviewer: null,
+    state: "in_review",
+    dueOn: TODAY,
+  });
+  const all = [worked, named, waiting];
+  const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+  const count = (html: string, piece: string) => html.split(piece).length - 1;
+
+  it("keeps for a member what they review beside what they work on", () => {
+    expect(filterTasks(all, { person: rhea.id })).toEqual([named]);
+    // An owner's task is theirs to review once it is up for review, and not before.
+    expect(filterTasks(all, { person: alice.id })).toEqual([waiting]);
+    expect(filterTasks(all, { mine: true }, alice)).toEqual([waiting]);
+    expect(filterTasks(all, { person: bob.id })).toEqual(all);
+    // A reviewer is one of the people a task is found by.
+    expect(filterTasks(all, { words: "rhea" })).toEqual([named]);
+  });
+
+  it("names the judge on a card and on a row, apart from the workers", () => {
+    const card = (item: RestTask) =>
+      renderToStaticMarkup(<TaskCard task={item} href="#" onOpen={() => undefined} />);
+    expect(card(named)).toContain('<span class="sc-workers-judge" title="Reviewer: Rhea">');
+    // Up for review, a task names who it waits for, its owner where it names nobody.
+    expect(card(waiting)).toContain('title="Reviewer: Alice Example"');
+    expect(card(worked)).not.toContain("sc-workers-judge");
+    // The workers come first, and the judge is no worker among them.
+    expect(card(named).indexOf('class="sc-workers"')).toBeLessThan(
+      card(named).indexOf("sc-workers-judge"),
+    );
+    const rows = (judge?: boolean) =>
+      renderToStaticMarkup(<TaskList tasks={all} taskHref={() => "#"} judge={judge} />);
+    expect(count(rows(), "sc-workers-judge")).toBe(2);
+    // Not where every row is one member's to judge.
+    expect(rows(false)).not.toContain("sc-workers-judge");
+    expect(count(rows(false), 'class="sc-workers"')).toBe(3);
+  });
+
+  it("names who judges in the item under the pointer", () => {
+    const tip = (item: RestTask) =>
+      renderToStaticMarkup(<TaskTip task={item} place={{ side: "above", shift: 0 }} />);
+    expect(tip(named)).toMatch(/<dt>Reviewer<\/dt><dd>[\s\S]*?Rhea/);
+    expect(tip(waiting)).toMatch(/<dt>Reviewer<\/dt><dd>[\s\S]*?Alice Example/);
+    expect(tip(worked)).not.toContain("Reviewer");
+  });
+
+  it("counts what is up for review for whoever judges it, who has a row for that alone", () => {
+    const reviewed = { ...named, state: "in_review" as const };
+    const rows = workloadOf([worked, reviewed, waiting], TODAY);
+    expect(rows.map((row) => [row.person?.login, row.open, row.toReview])).toEqual([
+      ["alice", 0, 1],
+      ["bob", 3, 0],
+      ["rhea", 0, 1],
+    ]);
+    // Named and not up for review yet, a task waits for nobody's verdict.
+    expect(workloadOf(all, TODAY).map((row) => [row.person?.login, row.toReview])).toEqual([
+      ["alice", 1],
+      ["bob", 0],
+    ]);
+    const html = renderToStaticMarkup(<Workload tasks={[reviewed]} today={TODAY} />);
+    expect(html).toContain('<th scope="col">To review</th>');
+    expect(html).toMatch(
+      /Rhea[\s\S]*?<td>0<\/td><td>0<\/td><td[^>]*>0<\/td><td[^>]*>0<\/td><td>1<\/td>/,
+    );
+  });
+
+  it("marks on a calendar what is shown for its review, and says what the mark means", () => {
+    const calendar = (reviewOf?: (item: RestTask) => boolean) =>
+      renderToStaticMarkup(
+        <Calendar
+          tasks={[named, waiting]}
+          month="2026-10"
+          today={TODAY}
+          taskHref={href}
+          monthHref={(month) => month}
+          reviewOf={reviewOf}
+        />,
+      );
+    const html = calendar((item) => item.id === named.id);
+    expect(count(html, "sc-calendar-stamp")).toBe(1);
+    expect(html).toMatch(
+      /sc-calendar-stamp[^>]*>[\s\S]*?<span class="sc-calendar-task-title">Named</,
+    );
+    expect(html).toMatch(/class="sc-calendar-legend"[\s\S]*?<dd>To review<\/dd>/);
+    // Nothing is said of a mark nothing carries, nor where the calendar is narrowed to nobody.
+    expect(calendar(() => false)).not.toContain("sc-calendar-legend");
+    expect(calendar()).not.toContain("sc-calendar-stamp");
+    expect(calendar()).not.toContain("sc-calendar-legend");
+  });
+
+  it("shows on a member's week what they review, marked, beside what they work on", () => {
+    const plate = (work: Parameters<typeof WorkList>[0]["work"], theirs?: boolean) =>
+      renderToStaticMarkup(
+        <WorkList
+          work={work}
+          today={TODAY}
+          taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
+          decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
+          weekHref={(day) => `/work?week=${day}`}
+          theirs={theirs}
+        />,
+      );
+    const mine = { project: web, task: task({ dueOn: TODAY, title: "Mine to do" }) };
+    const html = plate({
+      tasks: [mine],
+      reviews: [{ project: web, task: waiting }],
+      reviewing: [{ project: web, task: named }],
+      decisions: [],
+    });
+    // Both are on the week on their day, each marked; the member's own work is not.
+    expect(count(html, "sc-calendar-stamp")).toBe(2);
+    expect(count(html, '<span class="sc-calendar-task-title">Waiting<')).toBe(1);
+    expect(count(html, '<span class="sc-calendar-task-title">Named<')).toBe(1);
+    // What waits now is listed too; what is reviewed later is the week's alone.
+    expect(html).toMatch(/aria-label="Up for your review">[\s\S]*?Waiting/);
+    expect(count(html, "Named")).toBe(1);
+    // Every row there is the member's to judge, and names who works on it alone.
+    expect(html).not.toContain("sc-workers-judge");
+    // A task the member works on and judges is on the week once, as their work.
+    const both = plate({
+      tasks: [{ project: web, task: waiting }],
+      reviews: [{ project: web, task: waiting }],
+    });
+    expect(both).not.toContain("sc-calendar-stamp");
+    expect(count(both, '<span class="sc-calendar-task-title">Waiting<')).toBe(1);
+    // On another member's plate, for whoever oversees them, the list is headed as theirs.
+    const theirs = plate({ tasks: [], reviews: [{ project: web, task: waiting }] }, true);
+    expect(theirs).toContain('aria-label="Up for their review"');
+    expect(theirs).not.toContain("Up for your review");
   });
 });

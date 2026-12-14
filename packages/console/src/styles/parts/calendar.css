@@ -155,6 +155,12 @@
   white-space: nowrap;
 }
 
+/* The stamp before the title of a task shown for its review (ADR-0253): the pack's glyph in the
+   item's own colour. A bar has no gap of its own, so the stamp keeps a step before the title. */
+.sc-calendar-bar .sc-calendar-stamp {
+  margin-right: var(--sc-space-1);
+}
+
 /* The task under the pointer is lit a little by its colour, in every piece of its bar and in
    every week it crosses, never one piece alone; by its colour and not by a filter, which would
    light the card within it too. */
@@ -280,7 +286,8 @@
     padding: 0;
   }
 
-  .sc-calendar-task-title {
+  .sc-calendar-task-title,
+  .sc-calendar-stamp {
     display: none;
   }
 

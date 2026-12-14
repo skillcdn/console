@@ -2629,7 +2629,8 @@ const projectRef = z.object({
  * tasks that are up for the asker's verdict (ADR-0215): in review, and theirs to judge as the
  * reviewer a task names or, where it names none who may judge it, as its owner; the longest in
  * review first.
- * Left out by a console older than it too.
+ * Left out by a console older than it too. What the asker reviews later is answered in the
+ * brief form alone (`restWorkBriefSchema`).
  */
 export const restWorkSchema = z.object({
   tasks: z.array(z.object({ project: projectRef, task: restTaskSchema })),
@@ -2663,13 +2664,15 @@ export const restReachedDecisionSchema = z.object({
 export type RestReachedDecision = z.infer<typeof restReachedDecisionSchema>;
 
 /**
- * What `GET /api/v1/people/<id>/work` answers: another person's open tasks, and their closed
- * ones for the week, within the projects the asker may see, for whoever oversees them. No
- * decisions, which wait for anyone.
+ * What `GET /api/v1/people/<id>/work` answers: another person's open tasks, their closed ones
+ * for the week, and `reviews`, the tasks that are up for their verdict (ADR-0253), as the plate
+ * of one's own has them and left out by a console older than it; within the projects the asker
+ * may see, for whoever oversees them. No decisions, which wait for anyone.
  */
 export const restPersonWorkSchema = z.object({
   tasks: restWorkSchema.shape.tasks,
   closed: restWorkSchema.shape.closed,
+  reviews: restWorkSchema.shape.reviews,
 });
 export type RestPersonWork = z.infer<typeof restPersonWorkSchema>;
 
@@ -2697,11 +2700,16 @@ export type RestDecisionBrief = z.infer<typeof restDecisionBriefSchema>;
  * `GET /api/v1/work?brief=true`: the plate as `GET /api/v1/work` answers it, the tasks and the
  * decisions without their bodies, which the plate's page does not show and which weigh more
  * than the rest of the plate together. What the pages read; the command reads the plate whole.
+ * `reviewing` is answered in this form alone, for the week on the plate (ADR-0253): the open
+ * tasks that name the asker their reviewer and are not up for review yet, the sooner due
+ * first, so that a member sees on its days what will ask for their verdict. Left out by a
+ * console older than it.
  */
 export const restWorkBriefSchema = z.object({
   tasks: z.array(z.object({ project: projectRef, task: restTaskBriefSchema })),
   closed: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
   reviews: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
+  reviewing: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
   decisions: z.array(z.object({ project: projectRef, decision: restDecisionBriefSchema })),
 });
 export type RestWorkBrief = z.infer<typeof restWorkBriefSchema>;
@@ -2710,6 +2718,8 @@ export type RestWorkBrief = z.infer<typeof restWorkBriefSchema>;
 export const restPersonWorkBriefSchema = z.object({
   tasks: restWorkBriefSchema.shape.tasks,
   closed: restWorkBriefSchema.shape.closed,
+  reviews: restWorkBriefSchema.shape.reviews,
+  reviewing: restWorkBriefSchema.shape.reviewing,
 });
 export type RestPersonWorkBrief = z.infer<typeof restPersonWorkBriefSchema>;
 

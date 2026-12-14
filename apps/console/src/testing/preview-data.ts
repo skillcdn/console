@@ -256,6 +256,8 @@ export interface TaskData {
   /** The title of its goal. */
   readonly goal?: string;
   readonly workers?: readonly Who[];
+  /** Who judges it (ADR-0215); its owner where left out. */
+  readonly reviewer?: Who;
   readonly starts?: number;
   readonly due?: number;
   /** The title of the task it is a part of. */
@@ -316,6 +318,7 @@ export const WEBSITE_TASKS: readonly TaskData[] = [
     category: "product",
     goal: SIGN_UP,
     workers: ["carol", "dana", "mira"],
+    reviewer: "alice",
     starts: -6,
     due: 3,
     body: FULL_BODY,
@@ -327,6 +330,7 @@ export const WEBSITE_TASKS: readonly TaskData[] = [
     category: "product",
     goal: SIGN_UP,
     workers: ["dana"],
+    reviewer: "alice",
     parent: FULL_TASK,
     due: 1,
   },
@@ -344,6 +348,7 @@ export const WEBSITE_TASKS: readonly TaskData[] = [
     category: "engineering",
     goal: SIGN_UP,
     workers: ["mira"],
+    reviewer: "dana",
     parent: FULL_TASK,
     due: 2,
   },
@@ -353,6 +358,7 @@ export const WEBSITE_TASKS: readonly TaskData[] = [
     category: "product",
     goal: SIGN_UP,
     workers: [],
+    reviewer: "alice",
     parent: FULL_TASK,
     starts: 4,
     due: 11,
@@ -385,6 +391,7 @@ export const WEBSITE_TASKS: readonly TaskData[] = [
     category: "engineering",
     goal: SIGN_UP,
     workers: ["mira"],
+    reviewer: "alice",
     due: -2,
     by: "eli",
   },
@@ -414,6 +421,7 @@ export const WEBSITE_TASKS: readonly TaskData[] = [
     category: "design",
     goal: BRAND,
     workers: ["carol"],
+    reviewer: "dana",
     due: 5,
     by: "carol",
   },

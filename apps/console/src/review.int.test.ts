@@ -1,6 +1,7 @@
 import {
   agentPath,
   MAX_COMMENTS_PER_TASK,
+  personWorkPath,
   projectPath,
   REST_ROUTES,
   restAgentSchema,
@@ -9,6 +10,8 @@ import {
   restEventsSchema,
   restMeSchema,
   restNotificationsSchema,
+  restPersonWorkBriefSchema,
+  restPersonWorkSchema,
   restRunSchema,
   restSignalsSchema,
   restTaskSchema,
@@ -892,5 +895,96 @@ describe("what is up for a member's verdict, on their plate (ADR-0215)", () => {
       "ops Plate: up first, retitled",
       "ops Plate: up second",
     ]);
+  });
+});
+
+describe("what a member reviews, on their week and for whoever oversees them (ADR-0253)", () => {
+  const titled = (
+    items: readonly { readonly task: { readonly title: string } }[] | undefined,
+    prefix: string,
+  ) => (items ?? []).map((one) => one.task.title).filter((title) => title.startsWith(prefix));
+
+  it("answers in the brief plate what names the member its reviewer and is not up for review yet, the sooner due first", async () => {
+    await task(alice, { title: "Week: reviewed later", reviewerId: miraId, dueOn: "2026-11-20" });
+    await task(alice, { title: "Week: reviewed soon", reviewerId: miraId, dueOn: "2026-11-12" });
+    await task(alice, { title: "Week: no day", reviewerId: miraId });
+    // A task that names nobody asks nothing of its owner until it is up for review.
+    await task(mira, { title: "Week: its owner's alone" });
+    const up = await task(alice, { title: "Week: up already", reviewerId: miraId });
+    expect((await change(alice, up.id, { state: "in_review" })).status).toBe(200);
+    const over = await task(alice, { title: "Week: over", reviewerId: miraId });
+    expect((await change(alice, over.id, { state: "done" })).status).toBe(200);
+    const brief = restWorkBriefSchema.parse(
+      await (await get(mira, `${REST_ROUTES.work}?brief=true`)).json(),
+    );
+    expect(titled(brief.reviewing, "Week:")).toEqual([
+      "Week: reviewed soon",
+      "Week: reviewed later",
+      "Week: no day",
+    ]);
+    expect(brief.reviewing?.[0]?.task).not.toHaveProperty("body");
+    // Up for review, a task is among what waits, and not among what is reviewed later.
+    expect(titled(brief.reviews, "Week:")).toEqual(["Week: up already"]);
+    // Nobody else's: its owner, who does not judge it, is answered none of them.
+    const owners = restWorkBriefSchema.parse(
+      await (await get(alice, `${REST_ROUTES.work}?brief=true`)).json(),
+    );
+    expect(titled(owners.reviewing, "Week:")).toEqual([]);
+    // The command reads the plate whole, and its plate is what waits now: no such list.
+    const whole: unknown = await (await get(mira, REST_ROUTES.work)).json();
+    expect(whole).not.toHaveProperty("reviewing");
+    expect(titled(restWorkSchema.parse(whole).reviews, "Week:")).toEqual(["Week: up already"]);
+  });
+
+  it("answers on another member's plate what is up for their verdict, within what the asker may see", async () => {
+    const path = personWorkPath(miraId);
+    // The lab is private and Alice's: Mira is listed in it, so that a task there may name her.
+    const listed = await send(alice, "POST", `${projectPath("lab")}/members`, {
+      personId: miraId,
+    });
+    expect(listed.status).toBe(201);
+    const hidden = restTaskSchema.parse(
+      await (
+        await send(alice, "POST", projectPath("lab", "tasks"), {
+          title: "Theirs: in the lab",
+          reviewerId: miraId,
+        })
+      ).json(),
+    );
+    const moved = await send(alice, "PATCH", projectPath("lab", "tasks", hidden.id), {
+      state: "in_review",
+    });
+    expect(moved.status).toBe(200);
+    const open = await task(alice, { title: "Theirs: in the open", reviewerId: miraId });
+    expect((await change(alice, open.id, { state: "in_review" })).status).toBe(200);
+    await task(alice, { title: "Theirs: later", reviewerId: miraId });
+    // An administrator sees everyone's, in every project.
+    const whole = restPersonWorkSchema.parse(await (await get(alice, path)).json());
+    expect(titled(whole.reviews, "Theirs:").sort()).toEqual([
+      "Theirs: in the lab",
+      "Theirs: in the open",
+    ]);
+    expect(whole).not.toHaveProperty("reviewing");
+    expect(whole).not.toHaveProperty("decisions");
+    const brief = restPersonWorkBriefSchema.parse(
+      await (await get(alice, `${path}?brief=true`)).json(),
+    );
+    expect(titled(brief.reviews, "Theirs:").sort()).toEqual([
+      "Theirs: in the lab",
+      "Theirs: in the open",
+    ]);
+    expect(titled(brief.reviewing, "Theirs:")).toEqual(["Theirs: later"]);
+    expect(brief.reviews?.[0]?.task).not.toHaveProperty("body");
+    // Bob oversees nobody, and is answered nothing of it.
+    expect(await errorOf(await get(bob, path))).toBe("auth.forbidden");
+    // An owner of a project Mira is in sees her plate within what he may see: the lab is not.
+    await h.project(bob, { key: "bobs", name: "Bob's own", visibility: "private" });
+    const joined = await send(bob, "POST", `${projectPath("bobs")}/members`, { personId: miraId });
+    expect(joined.status).toBe(201);
+    const bobs = restPersonWorkBriefSchema.parse(
+      await (await get(bob, `${path}?brief=true`)).json(),
+    );
+    expect(titled(bobs.reviews, "Theirs:")).toEqual(["Theirs: in the open"]);
+    expect(titled(bobs.reviewing, "Theirs:")).toEqual(["Theirs: later"]);
   });
 });

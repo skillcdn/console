@@ -28,6 +28,25 @@
   font-weight: var(--sc-weight-medium);
 }
 
+/* Who judges the task, apart from who works on it: the pack's stamp, quiet, before their
+   picture, a step off the workers so that the two are not read as one row of pictures. */
+.sc-workers-judge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.125rem;
+  color: var(--sc-color-text-muted);
+}
+
+/* A task's people in one piece, its workers and then who judges it: they stay together where
+   the row they stand in wraps, a step between the two. */
+.sc-workers-and-judge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sc-space-2);
+}
+
 .sc-worker-list {
   display: grid;
   gap: var(--sc-space-1);

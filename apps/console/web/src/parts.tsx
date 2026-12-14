@@ -65,6 +65,7 @@ import {
   TASK_STATES,
   TaskBell,
   TaskList,
+  TaskPeople,
   Time,
   useWords,
   Workers,
@@ -1706,7 +1707,7 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
     <Part
       name="workers"
       classes="sc-workers*, sc-worker*"
-      use="The people at work on one thing, as pictures side by side with a count of the rest."
+      use="The people at work on one thing, as pictures side by side with a count of the rest; and apart from them who judges it, behind the pack's stamp."
     >
       <Specimen label="One, a few, and more than are shown" row>
         <Workers workers={[bob]} />
@@ -1716,6 +1717,16 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
       <Specimen label="Smallest, as on a day of the calendar" row>
         <Workers workers={[bob, mira]} size="xs" shown={2} />
         <Workers workers={[erin, bob, alice, mira]} size="xs" shown={2} />
+      </Specimen>
+      <Specimen label="With who judges the task: a reviewer named, and nobody at work yet" row>
+        <span>
+          <TaskPeople
+            task={{ workers: [mira, juno], owner: alice, reviewer: bob, state: "ready" }}
+          />
+        </span>
+        <span>
+          <TaskPeople task={{ workers: [], owner: alice, reviewer: carol, state: "ready" }} />
+        </span>
       </Specimen>
       <Specimen label="By name, one under the other">
         <ul className="sc-worker-list">

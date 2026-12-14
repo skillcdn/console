@@ -766,6 +766,8 @@ export const en = {
     partOf: "Part of",
     owner: "Owner",
     reviewer: "Reviewer",
+    /** Who judges a task that names no reviewer (ADR-0215), said where the reviewer would be. */
+    reviewerIsOwner: "The owner",
     writtenThrough: "Written through",
     workers: "Workers",
     written: "Written",
@@ -998,7 +1000,8 @@ export const en = {
   calendar: {
     title: "Calendar",
     grid: "The month",
-    legend: { title: "Category colours" },
+    /** `review` is what the stamp before a task's title says: shown for its review, not as someone's own work (ADR-0253). */
+    legend: { title: "Category colours", review: "To review" },
     previous: "The month before",
     next: "The month after",
     thisMonth: "This month",
@@ -1026,6 +1029,8 @@ export const en = {
       inProgress: "In progress",
       dueThisWeek: "Due this week",
       overdue: "Overdue",
+      /** The tasks up for review that the person judges (ADR-0253). */
+      toReview: "To review",
       unassigned: "Nobody's yet",
     },
   },
@@ -1100,7 +1105,7 @@ export const en = {
     couldNotLoad: "Your work could not be loaded.",
     empty: {
       title: "Nothing is on your plate",
-      body: "A task you work on, in any project you may see, shows up here.",
+      body: "A task you work on or review, in any project you may see, shows up here.",
     },
     overdue: "Overdue",
     thisWeek: "Due this week",
@@ -1108,6 +1113,8 @@ export const en = {
     noDay: "No day set",
     /** The tasks in review that the reader judges (ADR-0215), over the decisions. */
     reviews: "Up for your review",
+    /** The same on another member's work, for whoever oversees them (ADR-0253). */
+    reviewsOfTheirs: "Up for their review",
     decisions: "Decisions waiting for you",
     noDecisions: "No decision waits for your answer.",
     inProject: (project: string) => `in ${project}`,
@@ -2253,7 +2260,7 @@ export const en = {
     couldNotLoadWork: "The work could not be loaded.",
     noWork: {
       title: (name: string) => `Nothing is on ${name}'s plate`,
-      body: "An open task they work on, in a project you may see, shows up here.",
+      body: "An open task they work on or review, in a project you may see, shows up here.",
     },
     notOverseen: {
       title: "Not yours to see",

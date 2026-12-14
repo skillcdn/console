@@ -285,6 +285,7 @@ import {
   getTask,
   listClosedTasksOf,
   listGlanceTasks,
+  listReviewingFor,
   listReviewsFor,
   listTasks,
   listTasksOf,
@@ -2246,17 +2247,20 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (person instanceof Response) {
       return person;
     }
-    const [projects, tasks, closed, reviews, decisions] = await Promise.all([
+    // The pages ask for the plate brief: without the bodies, which they do not show and which
+    // weigh more than the rest of the plate together; the command reads it whole. What the
+    // asker reviews later is the week's on the page (ADR-0253), and the brief form's alone: the
+    // command's plate is what waits now.
+    const brief = c.req.query("brief") === "true";
+    const [projects, tasks, closed, reviews, reviewing, decisions] = await Promise.all([
       listProjectsFor(database, person.workspaceId, person),
       listTasksOf(database, person.workspaceId, person, person, LIST_LIMIT),
       listClosedTasksOf(database, person.workspaceId, person, person, LIST_LIMIT),
       listReviewsFor(database, person.workspaceId, person, person, LIST_LIMIT),
+      brief ? listReviewingFor(database, person.workspaceId, person, person, LIST_LIMIT) : [],
       listWaitingDecisionsFor(database, person.workspaceId, person, LIST_LIMIT),
     ]);
     const projectOf = await projectsOfDecisions(person, projects, decisions);
-    // The pages ask for the plate brief: without the bodies, which they do not show and which
-    // weigh more than the rest of the plate together; the command reads it whole.
-    const brief = c.req.query("brief") === "true";
     const taskOf: typeof restTaskBrief = brief ? restTaskBrief : restTask;
     const decisionOf: typeof restDecisionBrief = brief ? restDecisionBrief : restDecision;
     const withProject = (task: TaskRecord) => {
@@ -2267,6 +2271,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       tasks: tasks.flatMap(withProject),
       closed: closed.flatMap(withProject),
       reviews: reviews.flatMap(withProject),
+      ...(brief ? { reviewing: reviewing.flatMap(withProject) } : {}),
       decisions: decisions.flatMap((decision) => {
         const project = projectOf(decision.projectId);
         return project === undefined ? [] : [{ project, decision: decisionOf(decision) }];
@@ -2276,8 +2281,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   });
 
   // Another person's plate, for whoever oversees them: an administrator, or an owner of a
-  // project the person is in; the tasks within the projects the asker may see and no other.
-  // The decisions are left out, since they wait for anyone.
+  // project the person is in; the tasks within the projects the asker may see and no other,
+  // those up for the person's verdict among them (ADR-0253). The decisions are left out, since
+  // they wait for anyone.
   app.get(`${REST_ROUTES.people}/:id/work`, async (c) => {
     const asker = await asking(c);
     if (asker instanceof Response) {
@@ -2300,13 +2306,16 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         403,
       );
     }
-    const [projects, tasks, closed] = await Promise.all([
+    const brief = c.req.query("brief") === "true";
+    const [projects, tasks, closed, reviews, reviewing] = await Promise.all([
       listProjectsFor(database, asker.workspaceId, asker),
       listTasksOf(database, asker.workspaceId, subject, asker, LIST_LIMIT),
       listClosedTasksOf(database, asker.workspaceId, subject, asker, LIST_LIMIT),
+      listReviewsFor(database, asker.workspaceId, subject, asker, LIST_LIMIT),
+      brief ? listReviewingFor(database, asker.workspaceId, subject, asker, LIST_LIMIT) : [],
     ]);
     const projectOf = projectRefsOf(projects);
-    const taskOf: typeof restTaskBrief = c.req.query("brief") === "true" ? restTaskBrief : restTask;
+    const taskOf: typeof restTaskBrief = brief ? restTaskBrief : restTask;
     const withProject = (task: TaskRecord) => {
       const project = projectOf(task.projectId);
       return project === undefined ? [] : [{ project, task: taskOf(task) }];
@@ -2314,6 +2323,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     const body: RestPersonWorkBrief = {
       tasks: tasks.flatMap(withProject),
       closed: closed.flatMap(withProject),
+      reviews: reviews.flatMap(withProject),
+      ...(brief ? { reviewing: reviewing.flatMap(withProject) } : {}),
     };
     return c.json(body);
   });

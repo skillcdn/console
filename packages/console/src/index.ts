@@ -309,6 +309,7 @@ export {
   taskLabel,
 } from "./components/task-form.js";
 export { TaskList, type TaskListProps } from "./components/task-list.js";
+export { JudgeMark, TaskPeople } from "./components/task-people.js";
 export { TaskView, type TaskViewProps } from "./components/task-view.js";
 export {
   NewToken,
@@ -493,6 +494,7 @@ export {
   useLanguage,
   useWords,
 } from "./i18n/index.js";
+export { awaitsVerdictOf, hasPartIn, judgeOf, judgeShownOf, reviewsTask } from "./judge.js";
 export {
   AGENTS_VIEWS,
   type AgentsView,
