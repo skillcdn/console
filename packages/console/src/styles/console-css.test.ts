@@ -10,6 +10,8 @@ const read = (name: string): string => readFileSync(new URL(name, import.meta.ur
 const css = read("./console.css")
   .replace(/@import "(\.\/[\w/-]+\.css)";/g, (_line, name: string) => read(name))
   .replace(/\/\*[\s\S]*?\*\//g, "");
+/** The rules that hold at every width: the stylesheet without its blocks of `@media`. */
+const everyWidth = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
 
 // Set by the components on an element's style, not in the stylesheet: a glance's heights are
 // the ones its rows are fitted by (`GLANCE_REM`, ADR-0105).
@@ -69,8 +71,9 @@ describe("console.css", () => {
     expect(hidden).not.toContain(".sc-calendar-legend .sc-calendar-stamp");
     // The stamp a bar wears again on its later days is a phone's: a wide month shows it once.
     expect(hidden).toContain(".sc-calendar-bar .sc-calendar-stamp-again");
-    // On a phone the stamp stands where the dot was, and the dot goes.
+    // The stamp stands where the dot was, and the dot goes, at every width (ADR-0282).
     expect(hidden).toContain(".sc-calendar-review > .sc-calendar-dot");
+    expect(everyWidth).toMatch(/\.sc-calendar-review > \.sc-calendar-dot \{\s*display: none;/);
     expect(css).toMatch(
       /\.sc-calendar-cell \.sc-calendar-review \.sc-calendar-stamp \{\s*display: block;\s*width: 100%;/,
     );
@@ -134,24 +137,62 @@ describe("console.css", () => {
     expect(css).toMatch(
       /\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-calendar-dot \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.125rem/,
     );
+    // The legend's open mark is drawn by the same rule as the week's (ADR-0282).
     expect(css).toMatch(
-      /\.sc-calendar-task\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.125rem/,
+      /\.sc-calendar-task\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark,\s*\.sc-calendar-legend \.sc-calendar-in-review > \.sc-mark \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.125rem/,
     );
-    // A bar the same: its line in its own colour and its fill the day's, a ring on a phone.
+    // A bar the same: its line in its own colour and its fill the day's, whatever the day, a
+    // picked one or one of another month; a ring on a phone.
     expect(css).toMatch(
-      /\.sc-calendar-bar\.sc-calendar-in-review:not\(\.sc-calendar-review\) \{\s*border-color: var\(--sc-category-mark, var\(--sc-category-line\)\);\s*background: var\(--sc-color-sheet\);/,
+      /\.sc-calendar-bar\.sc-calendar-in-review:not\(\.sc-calendar-review\) \{\s*border-color: var\(--sc-category-mark, var\(--sc-category-line\)\);\s*background: transparent;/,
     );
+    expect(css).not.toContain("color-mix(in srgb, var(--sc-color-sheet), var(--sc-category-line)");
     expect(css).toMatch(
       /\.sc-calendar-bar\.sc-calendar-in-review:not\(\.sc-calendar-review\),\s*\.sc-calendar-bar-pointed\.sc-calendar-in-review:not\(\.sc-calendar-review\) \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.09375rem/,
     );
-    // The verdict its judge's now: the stamp inked, by more classes than the glyph's part takes
-    // a tint away with.
-    expect(css).toMatch(
-      /\.sc-calendar-review\.sc-calendar-in-review \.sc-calendar-stamp \.sc-icon-tint \{\s*display: inline;\s*fill: currentColor;\s*fill-opacity: 1;/,
+    // The verdict its judge's now: the stamp inked, its body filled, grip and plate, and not its
+    // plate's tint alone, which a phone's narrowest day drew a pixel tall (ADR-0282).
+    expect(everyWidth).toMatch(
+      /\.sc-calendar-review\.sc-calendar-in-review \.sc-calendar-stamp > path:first-of-type \{\s*fill: currentColor;/,
+    );
+    expect(css).not.toContain(
+      ".sc-calendar-review.sc-calendar-in-review .sc-calendar-stamp .sc-icon-tint",
+    );
+    // A stamp shown in a dot's place takes the dot's colour at every width (ADR-0282).
+    expect(everyWidth).toMatch(
+      /\.sc-calendar-task\.sc-calendar-review:where\(:has\(> \.sc-calendar-dot\)\) > \.sc-calendar-stamp \{\s*color: var\(--sc-category-mark/,
+    );
+    expect(everyWidth).toMatch(
+      /\.sc-calendar-task\.sc-calendar-review\.sc-calendar-late:where\(:has\(> \.sc-calendar-dot\)\)\s*> \.sc-calendar-stamp \{\s*color: var\(--sc-color-danger\);/,
     );
     // Over, a bar's title is struck through as a day's own is: the bar's rule took it away.
     expect(css).toMatch(
       /\.sc-calendar-bar\.sc-calendar-over \{[^}]*text-decoration: line-through;/,
+    );
+  });
+
+  it("draws a project's mark that stands for a dot as the dot is, and the legend's open marks as the items are (ADR-0282)", () => {
+    // Over, the mark is paler at every width, as a dot is; on a phone, whose day has no title,
+    // a late one is in the danger colour, and an open one's ring the same, as a dot's are.
+    expect(everyWidth).toMatch(/\.sc-calendar-over > \.sc-mark \{\s*opacity: 0\.45;/);
+    const phone = css.slice(css.indexOf(".sc-calendar-late > .sc-mark"));
+    expect(everyWidth).not.toContain(".sc-calendar-late > .sc-mark");
+    expect(phone).toMatch(
+      /^\.sc-calendar-late > \.sc-mark \{\s*background: var\(--sc-color-danger-subtle\);\s*color: var\(--sc-color-danger\);/,
+    );
+    expect(css).toMatch(
+      /\.sc-calendar-task\.sc-calendar-late\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark \{\s*box-shadow: inset 0 0 0 0\.125rem var\(--sc-color-danger\);/,
+    );
+    // The legend's open bar is a short piece of a bar, and on a phone a ring said once beside
+    // an open dot; its mark stands without the step a mark keeps before a title.
+    expect(everyWidth).toMatch(
+      /\.sc-calendar-legend \.sc-calendar-bar \{\s*width: 1\.5rem;\s*height: 0\.75rem;\s*margin: 0;\s*padding: 0;/,
+    );
+    expect(css).toMatch(
+      /\.sc-calendar-legend \.sc-calendar-dot ~ \.sc-calendar-bar \{\s*display: none;/,
+    );
+    expect(css).toMatch(
+      /\.sc-calendar-task \.sc-mark,\s*\.sc-calendar-legend \.sc-mark \{\s*margin-right: 0;/,
     );
   });
 

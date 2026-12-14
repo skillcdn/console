@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   Calendar,
+  ProjectMark,
   type RestCategory,
   type RestGoal,
   type RestPerson,
   type RestTask,
+  shownForReviewOf,
   Week,
 } from "@skillcdn/console";
 import { type Browser, chromium, type Page } from "playwright";
@@ -120,7 +122,16 @@ const goal: RestGoal = {
   createdAt: "2026-12-01T10:00:00.000Z",
   updatedAt: "2026-12-01T10:00:00.000Z",
 };
-const reviewOf = (item: RestTask) => !item.workers.some((worker) => worker.id === me.id);
+const reviewOf = (item: RestTask) => shownForReviewOf(item, me.id);
+// A member's week, where a task on its day wears its project's mark: at work, late, late and up
+// for review, and over.
+const plated = [
+  task("2026-12-06", "own"),
+  task("2026-12-02", "own"),
+  task("2026-12-02", "own", "in_review"),
+  task("2026-12-03", "own", "done"),
+];
+const web = { key: "WEB", name: "Web", color: "teal", symbol: "W" } as const;
 const html = `<!doctype html><html><head><style>${css}</style></head><body>
 <section id="month">${renderToStaticMarkup(
   createElement(Calendar<RestTask>, {
@@ -142,6 +153,18 @@ const html = `<!doctype html><html><head><style>${css}</style></head><body>
     today: TODAY,
     taskHref: (item) => `#${item.number}`,
     weekHref: (day) => `#${day}`,
+    reviewOf,
+    weekStart: "monday",
+  }),
+)}</section>
+<section id="plate">${renderToStaticMarkup(
+  createElement(Week<RestTask>, {
+    tasks: plated,
+    day: "2026-12-02",
+    today: TODAY,
+    taskHref: (item) => `#${item.number}`,
+    weekHref: (day) => `#${day}`,
+    markOf: () => createElement(ProjectMark, { project: web, size: "sm" }),
     reviewOf,
     weekStart: "monday",
   }),
@@ -260,10 +283,13 @@ describe("a phone's calendar", () => {
 /** How the marks of the tasks up for review are drawn, and a bar of one that is over. */
 interface Turns {
   readonly dot: readonly [string, string];
-  readonly tint: readonly [string, string];
+  /** The fill of the inked stamp's body, the stamp's colour, and the fill of a plain one's body. */
+  readonly body: readonly [string, string, string];
   readonly bar: readonly [string, string];
   readonly fullBar: string;
   readonly doneBar: string;
+  /** What the legend's open line draws, as it stands: its class, its fill, and its ring and line. */
+  readonly keys: readonly (readonly [string, string, string])[];
 }
 
 const turnsOf = async (page: Page): Promise<Turns> =>
@@ -276,22 +302,68 @@ const turnsOf = async (page: Page): Promise<Turns> =>
         !item.classList.contains("sc-calendar-review"),
     );
     const judged = up.find((item) => item.classList.contains("sc-calendar-review"));
+    const plain = month.querySelector(
+      ".sc-calendar-task.sc-calendar-review:not(.sc-calendar-in-review) .sc-calendar-stamp path",
+    );
     const bar = up.find((item) => item.classList.contains("sc-calendar-bar"));
     const full = month.querySelector(
       ".sc-calendar-bar:not(.sc-calendar-in-review):not(.sc-calendar-over):not(.sc-calendar-review)",
     );
     const done = month.querySelector(".sc-calendar-bar.sc-calendar-over");
     const dot = getComputedStyle(worked.querySelector(".sc-calendar-dot"));
-    const tint = getComputedStyle(judged.querySelector(".sc-calendar-stamp .sc-icon-tint"));
+    const stamp = judged.querySelector(".sc-calendar-stamp");
     const open = getComputedStyle(bar);
+    const keys = [
+      ...month.querySelectorAll(
+        ".sc-calendar-legend dt.sc-calendar-in-review:not(.sc-calendar-review) > *",
+      ),
+    ]
+      .filter((key) => getComputedStyle(key).display !== "none")
+      .map((key) => {
+        const style = getComputedStyle(key);
+        return [
+          key.getAttribute("class"),
+          style.backgroundColor,
+          style.boxShadow + " " + style.borderTopColor,
+        ];
+      });
     return {
       dot: [dot.backgroundColor, dot.boxShadow],
-      tint: [tint.display, tint.fillOpacity],
+      body: [
+        getComputedStyle(stamp.querySelector("path")).fill,
+        getComputedStyle(stamp).color,
+        getComputedStyle(plain).fill,
+      ],
       bar: [open.backgroundColor, open.boxShadow],
       fullBar: getComputedStyle(full).backgroundColor,
       doneBar: getComputedStyle(done).textDecorationLine,
+      keys,
     };
   })()`)) as Turns;
+
+/** A task on its day as it stands: its class, and its dot's fill and its stamp's colour, where it has them. */
+const dayItemsOf = async (page: Page, section: string): Promise<[string, string, string][]> =>
+  (await page.evaluate(`(() =>
+    [...document.querySelectorAll("#${section} a.sc-calendar-task")].map((item) => {
+      const dot = item.querySelector(".sc-calendar-dot");
+      const stamp = item.querySelector(".sc-calendar-stamp");
+      return [
+        item.className,
+        dot && getComputedStyle(dot).display !== "none" ? getComputedStyle(dot).backgroundColor : "",
+        stamp ? getComputedStyle(stamp).color : "",
+      ];
+    }))()`)) as [string, string, string][];
+
+/** A project's mark standing for a dot, by its item's tone: its opacity, its fill and its ring. */
+const marksOnPlate = async (page: Page): Promise<Map<string, [string, string, string]>> =>
+  new Map(
+    (await page.evaluate(`(() =>
+      [...document.querySelectorAll("#plate a.sc-calendar-task")].map((item) => {
+        const style = getComputedStyle(item.querySelector(".sc-mark"));
+        const tone = item.className.replace("sc-calendar-task", "").trim() || "at work";
+        return [tone, [style.opacity, style.backgroundColor, style.boxShadow]];
+      }))()`)) as [string, [string, string, string]][],
+  );
 
 describe("a calendar's marks of a task up for review (ADR-0276)", () => {
   for (const width of [1100, 390]) {
@@ -302,18 +374,83 @@ describe("a calendar's marks of a task up for review (ADR-0276)", () => {
       // Off the worker's hands: the dot is a ring, nothing within it.
       expect(turns.dot[0]).toBe("rgba(0, 0, 0, 0)");
       expect(turns.dot[1]).toContain("inset");
-      // The judge's turn: the stamp's body filled, whole.
-      expect(turns.tint).toEqual(["inline", "1"]);
+      // The judge's turn: the stamp's body filled, grip and plate, in the stamp's colour; a
+      // stamp before its review is drawn in lines alone (ADR-0282).
+      expect(turns.body[0]).toBe(turns.body[1]);
+      expect(turns.body[2]).toBe("none");
+      // A bar is open as its dot is: filled as the day is, whatever the day is, and not as a
+      // bar at work is.
+      expect(turns.bar[0]).toBe("rgba(0, 0, 0, 0)");
+      expect(turns.bar[0]).not.toBe(turns.fullBar);
+      // The legend draws what is open as the month draws it: a dot, and a bar on a wide month;
+      // on a phone, where a bar's day is a dot, the one ring.
+      expect(turns.keys.map(([name]) => name.split(" ")[0])).toEqual(
+        width > 640 ? ["sc-calendar-dot", "sc-calendar-bar"] : ["sc-calendar-dot"],
+      );
+      for (const [, fill] of turns.keys) {
+        expect(fill).toBe("rgba(0, 0, 0, 0)");
+      }
       if (width > 640) {
-        // A bar is open as its dot is: filled as the day is, not as a bar at work is; and one
-        // that is over is struck through, as a task on its day is.
-        expect(turns.bar[0]).not.toBe(turns.fullBar);
+        // A bar that is over is struck through, as a task on its day is.
         expect(turns.doneBar).toBe("line-through");
       } else {
         // On a phone a bar's day is a dot, and this one a ring.
-        expect(turns.bar[0]).toBe("rgba(0, 0, 0, 0)");
         expect(turns.bar[1]).toContain("inset");
       }
+      await page.close();
+    });
+  }
+
+  for (const width of [1100, 390, 280]) {
+    it(`draws a task shown for its review as its stamp in its dot's place and colour, at ${width} wide (ADR-0282)`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.setContent(html);
+      const items = await dayItemsOf(page, "month");
+      const own = items.find(([name]) => name === "sc-calendar-task");
+      const judged = items.filter(([name]) => name.includes("sc-calendar-review"));
+      expect(judged.length).toBeGreaterThan(0);
+      for (const [name, dot, stamp] of judged) {
+        // The dot goes, its fill said a turn the stamp says otherwise.
+        expect(dot).toBe("");
+        // The stamp takes the dot's colour, a late one the danger colour.
+        expect(stamp).toBe(name.includes("sc-calendar-late") ? await danger(page) : own?.[1]);
+      }
+      await page.close();
+    });
+  }
+
+  for (const width of [1100, 390]) {
+    it(`draws a project's mark that stands for a dot as the dot is, at ${width} wide (ADR-0282)`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.setContent(html);
+      const marks = await marksOnPlate(page);
+      const atWork = marks.get("at work");
+      const late = marks.get("sc-calendar-late");
+      const open = marks.get("sc-calendar-late sc-calendar-in-review");
+      const over = marks.get("sc-calendar-over");
+      expect(atWork?.[0]).toBe("1");
+      // Over: paler, the mark whole.
+      expect(over?.[0]).toBe("0.45");
+      // Up for review, off the worker's hands: a ring with nothing within it.
+      expect(open?.[1]).toBe("rgba(0, 0, 0, 0)");
+      expect(open?.[2]).toContain("inset");
+      const red = await danger(page);
+      if (width > 640) {
+        // A wide day says late by its title, as a dot's day does.
+        expect(late?.[1]).toBe(atWork?.[1]);
+        expect(open?.[2]).not.toContain(red);
+      } else {
+        // A phone's day has no title: the mark in the danger colour, as a dot is, and an open
+        // one's ring the same.
+        expect(late?.[1]).not.toBe(atWork?.[1]);
+        expect(open?.[2]).toContain(red);
+      }
+      // The legend draws the open mark as the week does: a mark, open.
+      const key = (await page.evaluate(`(() => {
+        const mark = document.querySelector("#plate .sc-calendar-legend dt.sc-calendar-in-review > .sc-mark");
+        return mark ? getComputedStyle(mark).boxShadow : "";
+      })()`)) as string;
+      expect(key).toContain("inset");
       await page.close();
     });
   }

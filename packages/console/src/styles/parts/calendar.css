@@ -144,17 +144,24 @@
   );
 }
 
+/* A project's mark standing for a task's dot is drawn as the dot is (ADR-0282): paler once the
+   task is over, the mark whole, its picture with it. */
+.sc-calendar-over > .sc-mark {
+  opacity: 0.45;
+}
+
 /* A task up for review says by its mark's fill whose turn it is (ADR-0276). Off its workers'
    hands, its dot is open, a ring in its own colour; where a project's mark stands for the dot,
-   the mark is open the same way, its image drawn smaller so that the ring stands clear of it.
-   The verdict its judge's now, the stamp of a task shown for its review is inked. */
+   the mark is open the same way, its image drawn smaller so that the ring stands clear of it,
+   and so is the legend's mark. */
 .sc-calendar-in-review:not(.sc-calendar-review) > .sc-calendar-dot {
   background: transparent;
   box-shadow: inset 0 0 0 0.125rem
     var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
 }
 
-.sc-calendar-task.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark {
+.sc-calendar-task.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark,
+.sc-calendar-legend .sc-calendar-in-review > .sc-mark {
   background: transparent;
   box-shadow: inset 0 0 0 0.125rem var(--sc-category-mark, var(--sc-category-line));
 }
@@ -165,10 +172,38 @@
   height: auto;
 }
 
-.sc-calendar-review.sc-calendar-in-review .sc-calendar-stamp .sc-icon-tint {
-  display: inline;
+/* The verdict its judge's now, the stamp of a task shown for its review is inked: its body,
+   the glyph's first line and the one that closes, filled in the stamp's colour, the grip and
+   the plate alike, so that it is told from a stamp drawn in lines down to a phone's narrowest
+   day (ADR-0282). A glyph's shapes stand in a fixed order, each told apart by its place. */
+.sc-calendar-review.sc-calendar-in-review .sc-calendar-stamp > path:first-of-type {
   fill: currentColor;
-  fill-opacity: 1;
+}
+
+/* A task shown for its review is its stamp in its dot's place at every width (ADR-0274,
+   ADR-0282): the dot goes, since its fill said a turn the stamp says otherwise, and the stamp
+   takes its colour, the late one's the danger colour and the one that is over paler. Where a
+   project's mark stands for the dot, the mark stays, and the stamp is in the item's colour. */
+.sc-calendar-review > .sc-calendar-dot {
+  display: none;
+}
+
+.sc-calendar-task.sc-calendar-review:where(:has(> .sc-calendar-dot)) > .sc-calendar-stamp {
+  color: var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
+}
+
+.sc-calendar-task.sc-calendar-review.sc-calendar-late:where(:has(> .sc-calendar-dot))
+  > .sc-calendar-stamp {
+  color: var(--sc-color-danger);
+}
+
+.sc-calendar-task.sc-calendar-review.sc-calendar-over:where(:has(> .sc-calendar-dot))
+  > .sc-calendar-stamp {
+  color: color-mix(
+    in srgb,
+    var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint))) 45%,
+    transparent
+  );
 }
 
 /* A task planned across days lies across them: a bar in a lane of its own, in its category's
@@ -257,10 +292,12 @@
 }
 
 /* A bar of a task up for review and off its workers' hands is open as its dot is (ADR-0276):
-   its line in its own colour, its fill the day's, lit as any bar under the pointer. */
+   its line in its own colour, its fill the day's whatever the day is, a picked one or one of
+   another month, the card within it being filled of its own; lit as any bar under the
+   pointer. */
 .sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review) {
   border-color: var(--sc-category-mark, var(--sc-category-line));
-  background: var(--sc-color-sheet);
+  background: transparent;
 }
 
 .sc-calendar-bar.sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review) {
@@ -268,7 +305,7 @@
 }
 
 .sc-calendar-bar-pointed.sc-calendar-in-review:not(.sc-calendar-review) {
-  background: color-mix(in srgb, var(--sc-color-sheet), var(--sc-category-line) 10%);
+  background: color-mix(in srgb, var(--sc-category-line) 10%, transparent);
 }
 
 .sc-calendar-legend {
@@ -289,6 +326,15 @@
 .sc-calendar-legend dt {
   display: flex;
   align-items: center;
+  gap: var(--sc-space-1);
+}
+
+/* The legend's open bar: a short piece of one, begun and ended, drawn by a bar's own rules. */
+.sc-calendar-legend .sc-calendar-bar {
+  width: 1.5rem;
+  height: 0.75rem;
+  margin: 0;
+  padding: 0;
 }
 
 .sc-calendar-legend dd {
@@ -435,6 +481,17 @@
     gap: var(--sc-space-1) var(--sc-space-3);
   }
 
+  /* The legend's open bar is a ring as each day of a bar is here, and said once beside an open
+     dot, which it is then drawn as. */
+  .sc-calendar-legend .sc-calendar-bar {
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+
+  .sc-calendar-legend .sc-calendar-dot ~ .sc-calendar-bar {
+    display: none;
+  }
+
   .sc-calendar-below {
     gap: var(--sc-space-6);
   }
@@ -565,12 +622,24 @@
     box-shadow: inset 0 0 0 0.09375rem var(--sc-color-danger);
   }
 
+  /* A project's mark standing for the dot is drawn as the dot is here (ADR-0282): a late one's
+     in the danger colour, and an open one's ring the same. */
+  .sc-calendar-late > .sc-mark {
+    background: var(--sc-color-danger-subtle);
+    color: var(--sc-color-danger);
+  }
+
+  .sc-calendar-task.sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark {
+    box-shadow: inset 0 0 0 0.125rem var(--sc-color-danger);
+  }
+
   /* A task shown for its review (ADR-0274): its stamp in its dot's place, in the colour the
-     dot would have, the late one's in the danger colour and a finished one's paler. As tall as
-     the row the dots stand centred in, and as wide as a third of the day allows, with the room
-     after it shrunk to fit: a day's three stand on one row down to the narrowest phone, stamps
-     or dots. The condition that it stands for a dot weighs nothing: a day's fourth task is
-     hidden by a rule of two classes and an element, and a third class showed it. */
+     dot would have, the late one's in the danger colour and a finished one's paler, a bar's
+     piece as a day's own. As tall as the row the dots stand centred in, and as wide as a third
+     of the day allows, with the room after it shrunk to fit: a day's three stand on one row
+     down to the narrowest phone, stamps or dots. The condition that it stands for a dot weighs
+     nothing: a day's fourth task is hidden by a rule of three classes read after this one,
+     which a fourth here would outweigh. */
   .sc-calendar-bar.sc-calendar-review,
   .sc-calendar-task.sc-calendar-review:where(:has(> .sc-calendar-dot)) {
     display: inline-flex;
@@ -598,10 +667,6 @@
       var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint))) 45%,
       transparent
     );
-  }
-
-  .sc-calendar-review > .sc-calendar-dot {
-    display: none;
   }
 
   /* The glyph's part, read after this one, sizes the stamp for a line of text: here it fills

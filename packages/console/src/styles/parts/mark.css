@@ -99,7 +99,8 @@
   margin-right: var(--sc-space-1);
 }
 
-.sc-calendar-task .sc-mark {
+.sc-calendar-task .sc-mark,
+.sc-calendar-legend .sc-mark {
   margin-right: 0;
 }
 

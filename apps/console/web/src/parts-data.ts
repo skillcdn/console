@@ -1,10 +1,11 @@
-import type {
-  RestCategory,
-  RestGoal,
-  RestPerson,
-  RestTask,
-  RestTaskCounts,
-  RestTeam,
+import {
+  type RestCategory,
+  type RestGoal,
+  type RestPerson,
+  type RestTask,
+  type RestTaskCounts,
+  type RestTeam,
+  shownForReviewOf,
 } from "@skillcdn/console";
 
 // The invented organization the parts are shown with (parts.tsx): Acme, its people, its
@@ -297,9 +298,8 @@ export const erinsTasks: readonly RestTask[] = [
   }),
 ];
 
-/** Whether a task of {@link erinsTasks} is one she judges and does not work on. */
-export const judgedByErin = (item: RestTask): boolean =>
-  !item.workers.some((worker) => worker.id === erin.id);
+/** Whether a task of {@link erinsTasks} is shown for its review on her month, as the console says it. */
+export const judgedByErin = (item: RestTask): boolean => shownForReviewOf(item, erin.id);
 
 /** The project the marks are drawn for, and one with a symbol and a colour of its own. */
 export const ledger = { key: "LEDGER", name: "Ledger", color: null, symbol: null };

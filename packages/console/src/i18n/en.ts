@@ -1007,13 +1007,18 @@ export const en = {
   calendar: {
     title: "Calendar",
     grid: "The month",
-    /** `review` is what the stamp before a task's title says: shown for its review, not as someone's own work (ADR-0253). */
-    /** What a calendar's marks mean: its categories' colours, and the mark of a task the member is on as who judges it, whatever its state (ADR-0253). */
+    /**
+     * What a calendar's marks mean, beside its categories' colours. `inReview` is a task up for
+     * review off its workers' hands, drawn open, and is said, unseen, by such an item too;
+     * `review` is what the stamp of a task shown for its review says, not as someone's own work
+     * (ADR-0253); `verdict`, what that stamp says inked, its verdict its judge's now (ADR-0276),
+     * read alike on one's own calendar and on another member's (ADR-0282).
+     */
     legend: {
       title: "Legend",
       review: "As reviewer",
       inReview: "In review",
-      verdict: "Your turn to review",
+      verdict: "To review now",
       goal: "A goal's target day",
     },
     previous: "The month before",

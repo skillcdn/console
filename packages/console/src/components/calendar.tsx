@@ -38,11 +38,11 @@ import { CategoryBadge, cx, PersonChip, personName, StateBadge, Time, Workers } 
 // by the moments the board keeps, a bar or a dot the same way (ADR-0159). On a project's
 // calendar the person who has a task stands before its title, since the days hold several
 // people's work. A task shown for its review, on the days of a member who judges it and does
-// not work on it, carries the pack's stamp before its title (ADR-0253). Who has what says
-// whether the work is on its days, and what waits for whose verdict. The task under the pointer
-// is shown in full within its item, with the facts its own page lists, above or below it where
-// there is more room. Takes its data as props and nothing from the network; the month or the
-// week shown is the address's (ADR-0010).
+// not work on it, carries the pack's stamp in its dot's place (ADR-0253, ADR-0282). Who has
+// what says whether the work is on its days, and what waits for whose verdict. The task under
+// the pointer is shown in full within its item, with the facts its own page lists, above or
+// below it where there is more room. Takes its data as props and nothing from the network; the
+// month or the week shown is the address's (ADR-0010).
 
 const isOpen = (task: RestTaskBrief): boolean => OPEN_TASK_STATES.includes(task.state);
 
@@ -109,7 +109,8 @@ export interface CalendarProps<T extends RestTaskBrief = RestTaskBrief> {
   readonly weekStart?: WeekStart | undefined;
   /**
    * Whether a task is shown for its review and not as someone's own work (ADR-0253): where it
-   * is, the task carries the pack's stamp before its title, and the legend says what it means.
+   * is, the task carries the pack's stamp in its dot's place, and the legend says what it means;
+   * `shownForReviewOf` says it for a calendar narrowed to a member.
    */
   readonly reviewOf?: ((task: T) => boolean) | undefined;
 }
@@ -422,7 +423,7 @@ interface WeekRowProps<T extends RestTaskBrief> {
   readonly markOf?: ((task: T) => ReactNode) | undefined;
   /** Whether the person who has a task stands before its title, where the days hold several people's work. */
   readonly people?: boolean | undefined;
-  /** Whether a task is shown for its review: such a task carries the stamp before its title. */
+  /** Whether a task is shown for its review: such a task carries the stamp in its dot's place. */
   readonly reviewOf?: ((task: T) => boolean) | undefined;
   /** The item under the pointer, shown in full within that item, or none. */
   readonly pointed: Pointed | null;
@@ -494,13 +495,14 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
     ) : null;
   const who = (task: RestTaskBrief): ReactNode =>
     props.people === true ? <Workers workers={task.workers} size="xs" shown={2} /> : null;
-  // A task shown for its review wears the pack's stamp before its title, without the tint, since
-  // the item has a colour of its own, its category's; the item says so by a class too, for a
-  // phone's month, where a task is a dot and such a task is its stamp in the dot's place, on
-  // every day it covers (ADR-0274). Up for review, the verdict is its judge's now: the stamp is
-  // inked, and says so to a reader who does not see it (ADR-0276).
+  // A task shown for its review wears the pack's stamp in its dot's place, without the tint, in
+  // the colour the dot would have, at every width (ADR-0274, ADR-0282); the item says so by a
+  // class, and on a phone's month such a task is its stamp on every day it covers. Up for review,
+  // the verdict is its judge's now: the stamp is inked, and says so to a reader who does not see
+  // it (ADR-0276). Any other task up for review is drawn open, off its workers' hands, and says
+  // so in words that are not seen.
   const reviewed = (task: T): boolean => props.reviewOf?.(task) === true;
-  const stamp = (task: T): ReactNode =>
+  const turn = (task: T): ReactNode =>
     reviewed(task) ? (
       <Icon
         name="approval"
@@ -508,6 +510,8 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
         label={task.state === "in_review" ? words.legend.verdict : words.legend.review}
         className="sc-icon-plain sc-calendar-stamp"
       />
+    ) : task.state === "in_review" ? (
+      <span className="sc-visually-hidden">{`${words.legend.inReview} `}</span>
     ) : null;
   const lanes = segments.reduce((most, segment) => Math.max(most, segment.lane + 1), 0);
   const goalsOf = (day: string): readonly RestGoal[] =>
@@ -608,8 +612,8 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                   {segment.from === column && (
                     <>
                       {props.markOf?.(task)}
+                      {turn(task)}
                       {who(task)}
-                      {stamp(task)}
                       <span
                         className={cx(
                           "sc-calendar-task-title",
@@ -645,7 +649,7 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                         className={cx(
                           "sc-calendar-task",
                           reviewed(task) && "sc-calendar-review",
-                          // On a phone such a task is its stamp, in the colour its dot has.
+                          // Such a task is its stamp, in the colour its dot would have.
                           reviewed(task) &&
                             (mark === undefined || mark === null) &&
                             `sc-category-${task.category?.color ?? "gray"}`,
@@ -664,8 +668,8 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                         ) : (
                           mark
                         )}
+                        {turn(task)}
                         {who(task)}
-                        {stamp(task)}
                         <span className="sc-calendar-task-title">{task.title}</span>
                         {tipIn(task, cell.day)}
                       </a>
@@ -836,19 +840,22 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
 
 /** Which marks of a task's turn the weeks shown hold, each a line of the legend where it does. */
 interface Turns {
-  /** A task shown for its review: the stamp (ADR-0253). */
+  /** A task shown for its review before its review or once over: the stamp (ADR-0253). */
   readonly stamp: boolean;
   /** Such a task up for review, the verdict now its judge's: the stamp inked (ADR-0276). */
   readonly inked: boolean;
-  /** Any other task up for review, off its workers' hands: the dot open (ADR-0276). */
-  readonly open: boolean;
+  /**
+   * Any other task up for review, off its workers' hands, by what is drawn open (ADR-0276): a
+   * dot, a project's mark standing for one, a bar.
+   */
+  readonly open: { readonly dot: boolean; readonly mark: boolean; readonly bar: boolean };
   readonly any: boolean;
 }
 
 /**
  * Which marks of a task's turn the weeks shown hold, as a bar or on one of their days: the
  * legend says what a mark means only where the mark is, so a week or a month that holds none
- * says nothing of it.
+ * says nothing of it, and an open mark is drawn there as the items that wear it are.
  */
 function turnsShown<T extends RestTaskBrief>(
   weeks: readonly {
@@ -857,35 +864,52 @@ function turnsShown<T extends RestTaskBrief>(
   }[],
   on: ReadonlyMap<string, readonly T[]>,
   reviewOf: ((task: T) => boolean) | undefined,
+  markOf?: ((task: T) => ReactNode) | undefined,
 ): Turns {
-  const tasks = weeks.flatMap(({ week, segments }) => [
-    ...segments.map((segment) => segment.task),
-    ...week.flatMap(({ day }) => on.get(day) ?? []),
-  ]);
+  const barred = weeks.flatMap(({ segments }) => segments.map((segment) => segment.task));
+  const onDay = weeks.flatMap(({ week }) => week.flatMap(({ day }) => on.get(day) ?? []));
+  const tasks = [...barred, ...onDay];
   const reviewed = (task: T): boolean => reviewOf?.(task) === true;
   const up = (task: T): boolean => task.state === "in_review";
-  const stamp = tasks.some(reviewed);
+  const opened = (task: T): boolean => !reviewed(task) && up(task);
+  const marked = (task: T): boolean => {
+    const mark = markOf?.(task);
+    return mark !== undefined && mark !== null;
+  };
+  // A task the reader judges that names no reviewer is shown only while it is up for review,
+  // its stamp then always inked: the plain stamp is said only where one is drawn.
+  const stamp = tasks.some((task) => reviewed(task) && !up(task));
   const inked = tasks.some((task) => reviewed(task) && up(task));
-  const open = tasks.some((task) => !reviewed(task) && up(task));
-  return { stamp, inked, open, any: stamp || open };
+  const open = {
+    dot: onDay.some((task) => opened(task) && !marked(task)),
+    mark: onDay.some((task) => opened(task) && marked(task)),
+    bar: barred.some(opened),
+  };
+  return { stamp, inked, open, any: stamp || inked || open.dot || open.mark || open.bar };
 }
 
 /**
- * The legend's lines for a task's turn: the dot open for a task up for review, off its workers'
- * hands; the stamp for a task shown for its review (ADR-0253), as the items wear it before their
- * titles and, on a phone, in their dots' place (ADR-0274); and the stamp inked for one whose
- * verdict is its judge's now (ADR-0276). Each line is drawn as its items are, by the same rules.
+ * The legend's lines for a task's turn: what is drawn open for a task up for review, off its
+ * workers' hands, a dot, a project's mark or a bar as the items shown are; the stamp for a task
+ * shown for its review (ADR-0253), as the items wear it in their dots' place (ADR-0274,
+ * ADR-0282); and the stamp inked for one whose verdict is its judge's now (ADR-0276). Each line
+ * is drawn as its items are, by the same rules.
  */
 function TurnKeys(props: {
   readonly turns: Turns;
   readonly words: { readonly review: string; readonly inReview: string; readonly verdict: string };
 }) {
+  const { open } = props.turns;
   return (
     <>
-      {props.turns.open && (
+      {(open.dot || open.mark || open.bar) && (
         <div>
           <dt className="sc-calendar-in-review">
-            <span className="sc-calendar-dot sc-category-gray" />
+            {open.dot && <span className="sc-calendar-dot sc-category-gray" />}
+            {open.mark && <span className="sc-mark sc-mark-sm sc-category-gray" />}
+            {open.bar && (
+              <span className="sc-calendar-bar sc-calendar-bar-begins sc-calendar-bar-ends sc-category-gray sc-calendar-in-review" />
+            )}
           </dt>
           <dd>{props.words.inReview}</dd>
         </div>
@@ -923,7 +947,7 @@ export interface WeekProps<T extends RestTaskBrief = RestTaskBrief> {
   readonly markOf?: ((task: T) => ReactNode) | undefined;
   /** The day the week begins on, as the workspace says (ADR-0035); the language's when left out. */
   readonly weekStart?: WeekStart | undefined;
-  /** Whether a task is shown for its review and not as the member's own work (ADR-0253): such a task carries the pack's stamp before its title. */
+  /** Whether a task is shown for its review and not as the member's own work (ADR-0253): such a task carries the pack's stamp in its dot's place. */
   readonly reviewOf?: ((task: T) => boolean) | undefined;
 }
 
@@ -942,7 +966,7 @@ export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
   const on = onDays(props.tasks, now);
   const segments = weekSegments(week, props.tasks, now);
   const nothing = segments.length === 0 && days.every((day) => !on.has(day));
-  const turns = turnsShown([{ week, segments }], on, props.reviewOf);
+  const turns = turnsShown([{ week, segments }], on, props.reviewOf, props.markOf);
   return (
     <div className="sc-calendar sc-week">
       <div className="sc-calendar-head">

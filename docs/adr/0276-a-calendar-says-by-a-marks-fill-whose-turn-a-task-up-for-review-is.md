@@ -1,6 +1,6 @@
 # ADR-0276: A calendar says by a mark's fill whose turn a task up for review is
 
-- Status: Accepted
+- Status: Accepted; points 2 and 4 are amended by [ADR-0282](0282-a-stamp-stands-in-its-dots-place-at-every-width-is-inked-whole-and-reads-alike-on-anyones-calendar-and-a-projects-mark-is-drawn-as-a-dot-is.md): the inked stamp is filled whole and says *To review now*, alike on anyone's calendar; a project's mark is drawn as a dot is and an open bar filled as the day is; the legend says the plain stamp only where one is drawn and draws what is open as the calendar does
 - Date: 2026-12-14
 - Amends [ADR-0274](0274-on-a-phone-a-task-shown-for-its-review-is-its-stamp-in-its-dots-place-and-a-goals-target-day-is-the-packs-flag.md), in its consequence that the `calendar` part draws no open dot and the `mark` part no open ring. Amends [ADR-0253](0253-who-judges-a-task-is-shown-wherever-its-people-are-and-a-members-tasks-are-those-they-work-on-or-review.md), points 5 and 6, in how a task a member both works on and judges is shown while its verdict is theirs, and keeps the stamp it gives a task shown for its review.
 

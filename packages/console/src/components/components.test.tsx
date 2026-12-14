@@ -7878,15 +7878,16 @@ describe("a task with no day of its plan (ADR-0159)", () => {
       />,
     );
     expect(html).toMatch(/class="sc-calendar-task"[^>]*>[\s\S]{0,400}?Taken at once/);
-    // One dot, the day's task's. The bar waits for its review, off its worker's hands, and the
-    // legend says what its open mark means (ADR-0276).
+    // One dot, the day's task's. The bar waits for its review, off its worker's hands, and says
+    // so in words that are not seen; the legend says what its open mark means, drawn as the bar
+    // is, and no open dot, which the month does not hold (ADR-0276, ADR-0282).
     const [grid, legend = ""] = html.split('class="sc-calendar-legend"');
     expect(grid?.match(/sc-calendar-dot/g)).toHaveLength(1);
     expect(html).toMatch(
-      /class="sc-calendar-bar[^"]*sc-calendar-in-review"[^>]*>[\s\S]{0,400}?Worked for days/,
+      /class="sc-calendar-bar[^"]*sc-calendar-in-review"[^>]*>[\s\S]{0,400}?<span class="sc-visually-hidden">In review <\/span>[\s\S]{0,200}?Worked for days/,
     );
     expect(legend).toContain(
-      '<dt class="sc-calendar-in-review"><span class="sc-calendar-dot sc-category-gray"></span></dt><dd>In review</dd>',
+      '<dt class="sc-calendar-in-review"><span class="sc-calendar-bar sc-calendar-bar-begins sc-calendar-bar-ends sc-category-gray sc-calendar-in-review"></span></dt><dd>In review</dd>',
     );
     expect(html).toContain("sc-calendar-bar sc-category-blue sc-calendar-bar-begins");
     expect(html).toContain("Worked for days");
@@ -10005,27 +10006,41 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     // told so, and the legend has a line for it after the stamp's.
     const judged = month([named, waiting], () => true);
     expect(judged).toMatch(
-      /class="sc-calendar-task sc-calendar-review sc-category-[a-z]+ sc-calendar-in-review"[^>]*>[\s\S]*?aria-label="Your turn to review"[\s\S]*?Waiting/,
+      /class="sc-calendar-task sc-calendar-review sc-category-[a-z]+ sc-calendar-in-review"[^>]*>[\s\S]*?aria-label="To review now"[\s\S]*?Waiting/,
     );
     expect(judged).toMatch(/aria-label="As reviewer"[\s\S]*?Named/);
-    expect(count(judged, 'aria-label="Your turn to review"')).toBe(1);
+    expect(count(judged, 'aria-label="To review now"')).toBe(1);
     expect(judged).toMatch(
-      /<dd>As reviewer<\/dd><\/div><div><dt class="sc-calendar-review sc-calendar-in-review"><svg[\s\S]*?sc-calendar-stamp[\s\S]*?<\/dt><dd>Your turn to review<\/dd>/,
+      /<dd>As reviewer<\/dd><\/div><div><dt class="sc-calendar-review sc-calendar-in-review"><svg[\s\S]*?sc-calendar-stamp[\s\S]*?<\/dt><dd>To review now<\/dd>/,
     );
     expect(judged).not.toContain("<dd>In review</dd>");
-    // Off its workers' hands: the dot is open, and the legend says what an open dot is; a task
-    // not up for review keeps its dot, and nothing inked is told of.
+    // The stamp stands in the dot's place, before who works on the task (ADR-0282).
+    expect(judged).toMatch(
+      /<span class="sc-calendar-dot[^"]*"><\/span><svg[^>]*class="[^"]*sc-calendar-stamp"[\s\S]*?<\/svg><[^>]*class="sc-workers/,
+    );
+    // Where every stamp shown is inked, as the stamp of an owner who judges and does not work
+    // on a task is, the legend has no line for a stamp it does not draw.
+    const inkedOnly = month([waiting], () => true);
+    expect(inkedOnly).toContain("<dd>To review now</dd>");
+    expect(inkedOnly).not.toContain("<dd>As reviewer</dd>");
+    // Off its workers' hands: the dot is open, says so in words that are not seen, and the
+    // legend says what an open dot is; a task not up for review keeps its dot, says nothing
+    // more, and nothing inked is told of.
     const worked = month([named, waiting], () => false);
     expect(worked).toMatch(
-      /class="sc-calendar-task sc-calendar-in-review"[^>]*><span class="sc-calendar-dot[^"]*"><\/span>[\s\S]*?Waiting/,
+      /class="sc-calendar-task sc-calendar-in-review"[^>]*><span class="sc-calendar-dot[^"]*"><\/span><span class="sc-visually-hidden">In review <\/span>[\s\S]*?Waiting/,
     );
+    expect(count(worked, "sc-visually-hidden")).toBe(1);
     expect(worked).toMatch(/class="sc-calendar-task"[^>]*><span class="sc-calendar-dot/);
-    expect(worked).toContain("<dd>In review</dd>");
-    expect(worked).not.toContain("Your turn to review");
+    expect(worked).toContain(
+      '<dt class="sc-calendar-in-review"><span class="sc-calendar-dot sc-category-gray"></span></dt><dd>In review</dd>',
+    );
+    expect(worked).not.toContain("To review now");
     // Before its review, a task the member judges wears the stamp as it did, not inked.
     const before = month([named], () => true);
     expect(before).not.toContain("sc-calendar-in-review");
-    expect(before).not.toContain("Your turn to review");
+    expect(before).not.toContain("To review now");
+    expect(before).not.toContain("sc-visually-hidden");
   });
 
   it("shows on a member's week what they review, marked, beside what they work on", () => {
@@ -10058,7 +10073,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     expect(count(html, 'class="sc-calendar-task sc-calendar-review sc-calendar-in-review"')).toBe(
       1,
     );
-    expect(html).toMatch(/<dd>As reviewer<\/dd>[\s\S]*?<dd>Your turn to review<\/dd>/);
+    expect(html).toMatch(/<dd>As reviewer<\/dd>[\s\S]*?<dd>To review now<\/dd>/);
     // Two on the days, and the legend's two: the stamp and the stamp inked.
     expect(count(html, "sc-calendar-stamp")).toBe(4);
     expect(count(html, '<span class="sc-calendar-task-title">Waiting<')).toBe(1);
@@ -10081,9 +10096,22 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     expect(count(both, 'class="sc-calendar-task sc-calendar-review sc-calendar-in-review"')).toBe(
       1,
     );
-    expect(both).toContain('aria-label="Your turn to review"');
+    expect(both).toContain('aria-label="To review now"');
     expect(both).not.toContain("<dd>In review</dd>");
+    // Its stamp is inked and no stamp is drawn plain: the legend says the one it draws.
+    expect(both).toContain("<dd>To review now</dd>");
+    expect(both).not.toContain("<dd>As reviewer</dd>");
     expect(count(both, '<span class="sc-calendar-task-title">Waiting<')).toBe(1);
+    // Handed to its review and judged by someone else, it is off their hands: its project's mark
+    // is open, says so unseen, and the legend draws an open mark, as the week does (ADR-0282).
+    const handed = plate({ tasks: [{ project: web, task: waiting }] });
+    expect(handed).toMatch(
+      /class="sc-calendar-task sc-calendar-in-review"[^>]*><span class="sc-mark[^"]*"[\s\S]*?<\/span><span class="sc-visually-hidden">In review <\/span>/,
+    );
+    expect(handed).toContain(
+      '<dt class="sc-calendar-in-review"><span class="sc-mark sc-mark-sm sc-category-gray"></span></dt><dd>In review</dd>',
+    );
+    expect(handed).not.toContain("sc-calendar-dot");
     // Once judged it is their work again, as before its review.
     const judged = plate({ tasks: [{ project: web, task: { ...waiting, state: "in_progress" } }] });
     expect(judged).not.toContain("sc-calendar-stamp");
@@ -10092,5 +10120,9 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     const theirs = plate({ tasks: [], reviews: [{ project: web, task: waiting }] }, true);
     expect(theirs).toContain('aria-label="Up for their review"');
     expect(theirs).not.toContain("Up for your review");
+    // The inked stamp's words read alike on their week and one's own (ADR-0282).
+    expect(theirs).toContain('aria-label="To review now"');
+    expect(theirs).toContain("<dd>To review now</dd>");
+    expect(theirs).not.toMatch(/[Yy]our turn/);
   });
 });

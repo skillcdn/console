@@ -497,7 +497,14 @@ export {
   useLanguage,
   useWords,
 } from "./i18n/index.js";
-export { awaitsVerdictOf, hasPartIn, judgeOf, judgeShownOf, reviewsTask } from "./judge.js";
+export {
+  awaitsVerdictOf,
+  hasPartIn,
+  judgeOf,
+  judgeShownOf,
+  reviewsTask,
+  shownForReviewOf,
+} from "./judge.js";
 export {
   AGENTS_VIEWS,
   type AgentsView,

@@ -48,6 +48,16 @@ describe("the icon pack", () => {
     expect(ICON_GRID).toBe(20);
   });
 
+  it("draws the stamp's body as its first line, closed, which a calendar inks (ADR-0282)", () => {
+    // The calendar fills the first path of the stamp, by its place: the grip and the plate in
+    // one closed line, under the line it stands on.
+    const paths = GLYPHS.approval.flatMap(([tag, measures]) =>
+      tag === "path" && "d" in measures ? [measures.d] : [],
+    );
+    expect(paths).toHaveLength(2);
+    expect(paths[0]).toMatch(/^M10 3[\s\S]*z$/);
+  });
+
   it("knows a name of the pack from anything else", () => {
     expect(isIconName("calendar")).toBe(true);
     expect(isIconName("arrow-right")).toBe(true);
