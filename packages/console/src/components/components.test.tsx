@@ -1856,6 +1856,149 @@ describe("tokens", () => {
     );
   });
 
+  it("lists the sessions that ended under the living ones, each with how it ended and through what it signed in (ADR-0256)", () => {
+    const seoul = { address: "203.0.113.5", country: "KR", region: "Seoul", city: "Seoul" };
+    const nowhere = { address: null, country: null, region: null, city: null };
+    const living = {
+      id: "0199c4d8-0000-7000-8000-000000000045",
+      current: true,
+      createdAt: "2026-12-01T09:00:00.000Z",
+      lastSeenAt: "2026-12-14T02:00:00.000Z",
+      expiresAt: "2027-01-13T02:00:00.000Z",
+      browser: "Chrome",
+      browserVersion: "142",
+      platform: "Windows",
+      device: "desktop" as const,
+      address: "203.0.113.5",
+      seenFrom: seoul,
+      signedInFrom: seoul,
+      signedInWith: "gh" as const,
+    };
+    const ended = {
+      id: "0199c4d8-0000-7000-8000-000000000046",
+      createdAt: "2026-12-02T09:00:00.000Z",
+      lastSeenAt: "2026-12-05T10:00:00.000Z",
+      endedAt: "2026-12-05T10:30:00.000Z",
+      endedBy: "sign_out" as const,
+      kind: "browser" as const,
+      name: null,
+      browser: "Safari",
+      browserVersion: "18",
+      platform: "iOS",
+      device: "phone" as const,
+      seenFrom: { address: "198.51.100.4", country: "KR", region: "Busan", city: "<b>Busan</b>" },
+      signedInFrom: seoul,
+      signedInWith: "google" as const,
+    };
+    const past = [
+      ended,
+      { ...ended, id: "0199c4d8-0000-7000-8000-000000000047", endedBy: "ended" as const },
+      {
+        ...ended,
+        id: "0199c4d8-0000-7000-8000-000000000048",
+        endedBy: "supervisor" as const,
+        kind: "command" as const,
+        name: "console on <a> mac-mini",
+        browser: null,
+        browserVersion: null,
+        platform: null,
+        device: null,
+        seenFrom: seoul,
+        signedInWith: null,
+      },
+      {
+        ...ended,
+        id: "0199c4d8-0000-7000-8000-000000000049",
+        endedBy: "expired" as const,
+        browser: null,
+        browserVersion: null,
+        platform: null,
+        device: null,
+        // Begun before the console kept where a session signed in from.
+        signedInFrom: nowhere,
+        signedInWith: null,
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <SessionList sessions={[living]} idleDays={30} past={past} historyDays={90} />,
+    );
+    // A living session says through what it signed in, right after when.
+    expect(html).toMatch(/<span>Signed in <time[^>]*>[^<]+<\/time> with GitHub<\/span>/);
+    // The past sign-ins have a section of their own, under the living ones, that says how long
+    // they are kept.
+    expect(html.indexOf('aria-label="Sessions"')).toBeLessThan(
+      html.indexOf('aria-label="Past sign-ins"'),
+    );
+    expect(html).toContain(
+      '<p class="sc-settings-hint">The sessions that ended in the last 90 days, and how each ended.</p>',
+    );
+    const section = html.slice(html.indexOf('aria-label="Past sign-ins"'));
+    expect(section.match(/class="sc-divider sc-session"/g)).toHaveLength(4);
+    // What it was and how it ended, a word each of the four ways.
+    expect(section).toContain(
+      '<span>Safari 18 on iOS</span><span class="sc-badge sc-badge-neutral">Signed out</span>',
+    );
+    expect(section).toContain(">Ended from another session</span>");
+    expect(section).toContain(
+      '<span>The console command: console on &lt;a&gt; mac-mini</span><span class="sc-badge sc-badge-neutral">Ended by a supervisor</span>',
+    );
+    expect(section).toContain(
+      '<span>Unknown browser</span><span class="sc-badge sc-badge-neutral">Expired unused</span>',
+    );
+    // When it signed in and through what, from where, where it was last seen where that is
+    // elsewhere, and when it ended: a place is text, whatever it holds.
+    expect(section).toMatch(
+      /<span>Signed in <time[^>]*dateTime="2026-12-02T09:00:00\.000Z"[^>]*>[^<]+<\/time> with Google<\/span><span>Seoul, South Korea<\/span><span>IP 203\.0\.113\.5<\/span><span>Last seen from &lt;b&gt;Busan&lt;\/b&gt;, Busan, South Korea · IP 198\.51\.100\.4<\/span><span>Ended <time[^>]*dateTime="2026-12-05T10:30:00\.000Z"/,
+    );
+    expect(section).not.toContain("<b>");
+    // The command's says no provider, and seen where it signed in says where once.
+    expect(section.split(" with ")).toHaveLength(3);
+    expect(section.split("Last seen from")).toHaveLength(3);
+    // One begun before the console kept where it signed in says where it was last seen.
+    expect(section).toMatch(
+      /Expired unused<\/span><\/p><p class="sc-session-meta"><span>Signed in <time[^>]*>[^<]+<\/time><\/span><span>&lt;b&gt;Busan&lt;\/b&gt;, Busan, South Korea<\/span><span>IP 198\.51\.100\.4<\/span><span>Ended /,
+    );
+    // Nothing is ended from a past sign-in, and none is the current one.
+    const ending = renderToStaticMarkup(
+      <SessionList
+        sessions={[living]}
+        past={past}
+        historyDays={90}
+        onEnd={() => undefined}
+        onEndOthers={() => undefined}
+      />,
+    );
+    expect(ending).not.toContain(">Sign out<");
+    expect(ending.match(/Current session/g)).toHaveLength(1);
+    // None ended yet: the section says so. A console that keeps none, or one of before that
+    // says nothing of it, has no such section.
+    const none = renderToStaticMarkup(
+      <SessionList sessions={[living]} past={[]} historyDays={90} />,
+    );
+    expect(none).toContain('<p class="sc-muted">No session has ended yet.</p>');
+    for (const kept of [0, undefined]) {
+      expect(
+        renderToStaticMarkup(<SessionList sessions={[living]} past={past} historyDays={kept} />),
+      ).not.toContain("Past sign-ins");
+    }
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <SessionList sessions={[living]} past={past} historyDays={90} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("지난 로그인");
+    expect(korean).toMatch(/<span>로그인 <time[^>]*>[^<]+<\/time> \(GitHub\)<\/span>/);
+    for (const word of [
+      "로그아웃함",
+      "다른 세션에서 종료함",
+      "감독자가 종료함",
+      "쓰지 않아 만료됨",
+    ]) {
+      expect(korean).toContain(`<span class="sc-badge sc-badge-neutral">${word}</span>`);
+    }
+    expect(korean).toContain("마지막으로 활동한 곳: 대한민국 Busan &lt;b&gt;Busan&lt;/b&gt;");
+  });
+
   it("asks for a name and a span, and shows a new token's secret this once", () => {
     const form = renderToStaticMarkup(<TokenForm onSubmit={() => undefined} />);
     expect(form).toContain("Name");
@@ -5281,7 +5424,7 @@ describe("connecting an agent", () => {
       region: "Seoul",
       city: "<i>Seoul</i>",
     };
-    const told = { ...request, from, command: { version: "0.6.8", platform: "Linux" } };
+    const told = { ...request, from, command: { version: "0.7.0", platform: "Linux" } };
     const same = renderToStaticMarkup(
       <ConnectApproval
         request={{ ...told, sameAddress: true }}
@@ -5293,7 +5436,7 @@ describe("connecting an agent", () => {
       "It asked from: <strong>&lt;i&gt;Seoul&lt;/i&gt;, Seoul, South Korea · IP 203.0.113.7</strong>",
     );
     expect(same).not.toContain("<i>");
-    expect(same).toContain("Its command: <strong>console 0.6.8 on Linux</strong>");
+    expect(same).toContain("Its command: <strong>console 0.7.0 on Linux</strong>");
     expect(same).toContain("It asked from the address you are on now.");
     expect(same).not.toContain("another address");
     const other = renderToStaticMarkup(
@@ -5307,8 +5450,8 @@ describe("connecting an agent", () => {
     expect(other).toContain('role="alert"');
     expect(other).toContain("remote server or a container");
     expect(other).not.toContain("the address you are on now");
-    expect(other).toContain("Its command: <strong>console 0.6.8 on Linux</strong>");
-    // Approved, or not known, neither line; nor anything a server before 0.6.8 does not say.
+    expect(other).toContain("Its command: <strong>console 0.7.0 on Linux</strong>");
+    // Approved, or not known, neither line; nor anything a server before 0.7.0 does not say.
     const approved = renderToStaticMarkup(
       <ConnectApproval
         request={{ ...told, approved: true, sameAddress: false }}
@@ -5344,7 +5487,7 @@ describe("connecting an agent", () => {
     expect(korean).toContain(
       "요청한 곳: <strong>대한민국 Seoul &lt;i&gt;Seoul&lt;/i&gt; · IP 203.0.113.7</strong>",
     );
-    expect(korean).toContain("명령: <strong>console 0.6.8 · Linux</strong>");
+    expect(korean).toContain("명령: <strong>console 0.7.0 · Linux</strong>");
     expect(korean).toContain("내 주소와 다른 곳에서 요청했습니다");
   });
 });

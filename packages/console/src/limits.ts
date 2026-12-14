@@ -228,3 +228,5 @@ export const MAX_RUNS_PER_TASK = 500;
 /** How many streams of the live feed one person holds at once, across their tabs, and how many one process of the console holds for everyone. */
 export const MAX_STREAMS_PER_PERSON = 20;
 export const MAX_STREAMS = 1_000;
+/** How many of a person's past sign-ins their sessions page lists, the last ended first (ADR-0256). */
+export const PAST_SIGN_INS_LISTED = 50;

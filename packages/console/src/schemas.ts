@@ -122,6 +122,7 @@ import {
   SESSION_ENDS,
   SESSION_KINDS,
   type ServiceRole,
+  SIGN_IN_ENDS,
   SIGNAL_KINDS,
   SIGNAL_SOURCES,
   SKILLS_STATUSES,
@@ -3220,22 +3221,67 @@ export const restSessionSchema = z.object({
   kind: z.optional(z.enum(SESSION_KINDS)),
   /** For the command's: what it called itself when it signed in, and where it runs; `null` for a browser's. Optional as above. */
   name: z.optional(z.nullable(z.string())),
-  /** The browser's major version, as what it called itself states it (ADR-0241). Answered from 0.6.8 and read as optional. */
+  /** The browser's major version, as what it called itself states it (ADR-0241). Answered from 0.7.0 and read as optional. */
   browserVersion: z.optional(z.nullable(z.string())),
   /** What the browser runs on, as what it called itself says, or `null`. Optional as above. */
   device: z.optional(z.nullable(z.enum(SESSION_DEVICES))),
   /** Where it was last seen: the address above, with its place. Optional as above. */
   seenFrom: z.optional(restPlaceSchema),
-  /** Where it signed in from; every part `null` for a session begun before 0.6.8. Optional as above. */
+  /** Where it signed in from; every part `null` for a session begun before 0.7.0. Optional as above. */
   signedInFrom: z.optional(restPlaceSchema),
+  /**
+   * The provider its person signed in through (ADR-0256), or `null`: for the command's, which a
+   * browser signed in already approved, and for a session begun before 0.7.0. Optional as above.
+   */
+  signedInWith: z.optional(z.nullable(z.enum(PROVIDER_KEYS))),
 });
 export type RestSession = z.infer<typeof restSessionSchema>;
 
-/** `GET /api/v1/sessions`: the sessions of whoever asks, the current first and then the last used first, and how long one lives unused. */
+/**
+ * A session that ended, kept as a past sign-in for the deployment's `SESSION_HISTORY_DAYS`
+ * (ADR-0256): what a living session says of itself, with when and how it ended. Its token is
+ * gone with its end, and what the browser called itself is answered as read, never as sent.
+ */
+export const restPastSessionSchema = z.object({
+  id: uuid,
+  createdAt: instant,
+  /** When it was last used, noted at most hourly. */
+  lastSeenAt: instant,
+  /** When it ended; for one left unused, when its time ran out. */
+  endedAt: instant,
+  /** How it ended: signed out there, ended from another session, ended by a supervisor, or left unused. */
+  endedBy: z.enum(SIGN_IN_ENDS),
+  kind: z.enum(SESSION_KINDS),
+  /** For the command's: what it called itself when it signed in; `null` for a browser's. */
+  name: z.nullable(z.string()),
+  browser: z.nullable(z.string()),
+  browserVersion: z.nullable(z.string()),
+  platform: z.nullable(z.string()),
+  device: z.nullable(z.enum(SESSION_DEVICES)),
+  /** Where it was last seen, and where it signed in from: each part `null` when unknown. */
+  seenFrom: restPlaceSchema,
+  signedInFrom: restPlaceSchema,
+  /** The provider its person signed in through, or `null`, as a living session says it. */
+  signedInWith: z.nullable(z.enum(PROVIDER_KEYS)),
+});
+export type RestPastSession = z.infer<typeof restPastSessionSchema>;
+
+/**
+ * `GET /api/v1/sessions`: the sessions of whoever asks, the current first and then the last used
+ * first, and how long one lives unused; and their past sign-ins, the last ended first.
+ */
 export const restSessionsSchema = z.object({
   items: z.array(restSessionSchema),
   /** How many days a session lasts without being used: the deployment's `SESSION_TTL_DAYS`. */
   idleDays: z.int(),
+  /**
+   * The sessions of whoever asks that ended (ADR-0256), the last ended first and
+   * `PAST_SIGN_INS_LISTED` at most; none where the deployment keeps none. Answered from 0.7.0 and
+   * read as optional.
+   */
+  past: z.optional(z.array(restPastSessionSchema)),
+  /** How many days a past sign-in is kept: the deployment's `SESSION_HISTORY_DAYS`, `0` where none is. Optional as above. */
+  historyDays: z.optional(z.int()),
 });
 export type RestSessions = z.infer<typeof restSessionsSchema>;
 
@@ -3301,7 +3347,7 @@ export const restConnectRequestSchema = z.object({
   approved: z.boolean(),
   /** What it asks to be: an agent of the approver's, or the approver themselves. Answered from 0.5.0 and read as optional; an agent then. */
   as: z.optional(z.enum(CONNECT_AS)),
-  /** Where the request came from: the address and its place (ADR-0240). Answered from 0.6.8 and read as optional. */
+  /** Where the request came from: the address and its place (ADR-0240). Answered from 0.7.0 and read as optional. */
   from: z.optional(restPlaceSchema),
   /**
    * The console command that sent it, by the version and the system its user agent names, or

@@ -60,7 +60,7 @@ export function ConnectCodeForm(props: ConnectCodeFormProps) {
 /**
  * Where a request came from and what sent it (ADR-0240): the place and the address, and the
  * console command by its version and system; and, while it waits, whether that is the address
- * the person looks from. Nothing of what a server before 0.6.8 does not say.
+ * the person looks from. Nothing of what a server before 0.7.0 does not say.
  */
 function RequestOrigin(props: { readonly request: RestConnectRequest }) {
   const pack = useWords();

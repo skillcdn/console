@@ -575,6 +575,13 @@
       "when": 1797181566128,
       "tag": "0081_member_directories",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797218133641,
+      "tag": "0082_past_sign_ins",
+      "breakpoints": true
     }
   ]
 }

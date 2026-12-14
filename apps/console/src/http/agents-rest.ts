@@ -309,7 +309,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     const outcome =
       sessions === undefined || !UUID.test(id)
         ? undefined
-        : await sessions.endOne(found.agent, id, undefined);
+        : await sessions.endOne(found.agent, id, undefined, "supervisor");
     if (outcome === undefined || !outcome.ended) {
       return c.json(errorBody("session.not_found", "The session was not found."), 404);
     }

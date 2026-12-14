@@ -15,6 +15,7 @@ import type {
   RestListing,
   RestMember,
   RestNotificationSettings,
+  RestPastSession,
   RestPerson,
   RestPlace,
   RestProject,
@@ -35,7 +36,7 @@ import {
   NOTIFICATION_DEFAULTS,
   notificationSettingsOf,
 } from "@skillcdn/console/api";
-import type { SessionView } from "../auth/sessions.js";
+import type { PastSessionView, SessionView } from "../auth/sessions.js";
 import { describeUserAgent } from "../auth/user-agent.js";
 import type { RunnerRecord } from "../db/queries/agent-runners.js";
 import type { AgentRecord } from "../db/queries/agents.js";
@@ -445,6 +446,32 @@ export function restSession(session: SessionView): RestSession {
     device,
     seenFrom: restPlace(session.seen),
     signedInFrom: restPlace(session.signedIn),
+    signedInWith: session.signedInWith,
+  };
+}
+
+/**
+ * A session that ended as its person reads it (ADR-0256): what it was, read from what the
+ * browser called itself, where it signed in and was last seen, and when and how it ended; never
+ * a token, which went with its end, nor what the browser called itself as it was sent.
+ */
+export function restPastSession(session: PastSessionView): RestPastSession {
+  const { browser, browserVersion, platform, device } = describeUserAgent(session.userAgent);
+  return {
+    id: session.id,
+    createdAt: session.createdAt.toISOString(),
+    lastSeenAt: session.lastSeenAt.toISOString(),
+    endedAt: session.endedAt.toISOString(),
+    endedBy: session.endedBy,
+    kind: session.kind,
+    name: session.name,
+    browser,
+    browserVersion,
+    platform,
+    device,
+    seenFrom: restPlace(session.seen),
+    signedInFrom: restPlace(session.signedIn),
+    signedInWith: session.signedInWith,
   };
 }
 

@@ -4,14 +4,16 @@ import type { Database } from "../db/client.js";
 import { deleteExpiredConnectRequests } from "../db/queries/connect.js";
 import { deleteNotificationsBefore } from "../db/queries/notifications.js";
 import { sweepPluginEvents } from "../db/queries/plugin-board.js";
-import { deleteExpiredSessions } from "../db/queries/sessions.js";
+import { sweepSessions } from "../db/queries/sessions.js";
 import { deleteExpiredTokens } from "../db/queries/tokens.js";
 import type { Logger } from "../logger.js";
 import { deleteExpiredUploads } from "../plugins/records.js";
 import type { Clock } from "../ports/clock.js";
 
 /**
- * Removes what time has ended: sessions, tokens and connection requests past their end, and
+ * Removes what time has ended: tokens and connection requests past their end, the sessions past
+ * theirs, which it marks as past sign-ins first where the deployment keeps a history of them and
+ * removes once that history is over (ADR-0256), and
  * the notifications older than a member's list keeps (ADR-0157), whose record is the feed. None of it is needed for correctness,
  * since every read checks the time itself; this only keeps the tables from growing. Every
  * process may run it: deleting twice deletes once. The worker runs it on a schedule, and so
@@ -21,6 +23,7 @@ export class Janitor {
   readonly #database: Database;
   readonly #clock: Clock;
   readonly #logger: Logger;
+  readonly #sessionHistoryMs: number;
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<void> = Promise.resolve();
 
@@ -28,10 +31,13 @@ export class Janitor {
     readonly database: Database;
     readonly clock: Clock;
     readonly logger: Logger;
+    /** How many days a session that ended is kept as a past sign-in; 0 keeps none. */
+    readonly sessionHistoryDays: number;
   }) {
     this.#database = options.database;
     this.#clock = options.clock;
     this.#logger = options.logger;
+    this.#sessionHistoryMs = options.sessionHistoryDays * 86_400_000;
   }
 
   /** One pass. Resolves when it is done, or given up on: a failed pass is the next one's work. */
@@ -39,7 +45,11 @@ export class Janitor {
     this.#running = this.#running.then(async () => {
       try {
         const now = this.#clock.now();
-        const sessions = await deleteExpiredSessions(this.#database, now);
+        const { expired: sessionsExpired, removed: sessions } = await sweepSessions(
+          this.#database,
+          now,
+          this.#sessionHistoryMs,
+        );
         const tokens = await deleteExpiredTokens(this.#database, now);
         const requests = await deleteExpiredConnectRequests(this.#database, now);
         const uploads = await deleteExpiredUploads(this.#database, now);
@@ -53,6 +63,7 @@ export class Janitor {
         );
         if (
           sessions > 0 ||
+          sessionsExpired > 0 ||
           tokens > 0 ||
           requests > 0 ||
           uploads > 0 ||
@@ -60,7 +71,15 @@ export class Janitor {
           notifications > 0
         ) {
           this.#logger.info(
-            { sessions, tokens, requests, uploads, pluginEvents, notifications },
+            {
+              sessions,
+              sessionsExpired,
+              tokens,
+              requests,
+              uploads,
+              pluginEvents,
+              notifications,
+            },
             "what time has ended was removed",
           );
         }

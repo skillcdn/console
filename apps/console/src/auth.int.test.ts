@@ -7,11 +7,14 @@ import {
   restSessionsSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
+import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { latestEventId, listEventsAfter } from "./db/queries/events.js";
+import { listPastSessionsOf } from "./db/queries/sessions.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
+import { Janitor } from "./jobs/janitor.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider, type FixtureProvider } from "./testing/fixture-provider.js";
 import {
@@ -505,6 +508,134 @@ describe("a session", () => {
     expect(out.status).toBe(204);
     expect(out.headers.getSetCookie()[0]).toMatch(/console_session=; .*Max-Age=0/);
     expect((await me(h, second)).person).toBeNull();
+  });
+
+  it("is kept as a past sign-in when it ends, with how it ended and what it signed in through, for its person alone (ADR-0256)", async () => {
+    const MINUTE = 60_000;
+    const DAY = 86_400_000;
+    const clock = movableClock();
+    // A person nobody else in this file signs in as, on a deployment that keeps two days.
+    const h = harness({
+      clock,
+      listed: ["alice", "dana"],
+      sessionTtlMs: 6 * 60 * MINUTE,
+      sessionHistoryMs: 2 * DAY,
+    });
+    const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
+    const sessionsOf = async (cookie: string, on: Harness = h) =>
+      restSessionsSchema.parse(
+        await (await on.request(REST_ROUTES.sessions, { headers: { cookie } })).json(),
+      );
+    const idOf = async (cookie: string) =>
+      (await sessionsOf(cookie)).items.find((session) => session.current)?.id ?? "";
+    const end = (cookie: string, id: string) =>
+      h.request(`${REST_ROUTES.sessions}/${id}`, { method: "DELETE", headers: fromPages(cookie) });
+    const signOut = (cookie: string, on: Harness = h) =>
+      on.request(AUTH_ROUTES.logout, { method: "POST", headers: fromPages(cookie) });
+
+    // Two browsers: nothing is past yet, and each says what it signed in through.
+    const first = await h.signIn("dana");
+    const kept = await h.signIn("dana");
+    const begun = await sessionsOf(kept);
+    expect(begun.historyDays).toBe(2);
+    expect(begun.past).toEqual([]);
+    expect(begun.items.map((session) => session.signedInWith)).toEqual(["gh", "gh"]);
+    const firstId = await idOf(first);
+    const keptId = await idOf(kept);
+
+    // Signed out there; ended from another session, one by its id and then every other at
+    // once; and its own row ended from the browser it is, which is signing out.
+    clock.advance(MINUTE);
+    expect((await signOut(first)).status).toBe(204);
+    clock.advance(MINUTE);
+    const second = await idOf(await h.signIn("dana"));
+    expect((await end(kept, second)).status).toBe(204);
+    clock.advance(MINUTE);
+    const third = await idOf(await h.signIn("dana"));
+    expect(
+      (
+        await h.request(`${REST_ROUTES.sessions}/others`, {
+          method: "DELETE",
+          headers: fromPages(kept),
+        })
+      ).status,
+    ).toBe(204);
+    clock.advance(MINUTE);
+    const fourthCookie = await h.signIn("dana");
+    const fourth = await idOf(fourthCookie);
+    expect((await end(fourthCookie, fourth)).status).toBe(204);
+
+    const listed = await sessionsOf(kept);
+    expect(listed.items.map((session) => session.id)).toEqual([keptId]);
+    expect(listed.past?.map((session) => [session.id, session.endedBy])).toEqual([
+      [fourth, "sign_out"],
+      [third, "ended"],
+      [second, "ended"],
+      [firstId, "sign_out"],
+    ]);
+    for (const session of listed.past ?? []) {
+      expect(session).toMatchObject({ kind: "browser", name: null, signedInWith: "gh" });
+      expect(Date.parse(session.endedAt)).toBeGreaterThanOrEqual(Date.parse(session.createdAt));
+    }
+    // Nothing of the secret, of its hash or of what the browser called itself is answered.
+    const answered = JSON.stringify(listed);
+    expect(answered).not.toContain("cns_s_");
+    expect(answered).not.toMatch(/tokenHash|token_hash|userAgent|user_agent/);
+    // One that ended signs nobody in, and is not there to end again.
+    expect((await me(h, first)).person).toBeNull();
+    expect((await me(h, fourthCookie)).person).toBeNull();
+    expect((await end(kept, second)).status).toBe(404);
+    // Each reads their own: another member's answer holds none of them.
+    const others = await sessionsOf(await h.signIn("alice"));
+    const mine = new Set(listed.past?.map((session) => session.id));
+    expect(others.past?.some((session) => mine.has(session.id))).toBe(false);
+    expect(others.items.some((session) => session.id === keptId)).toBe(false);
+
+    // Left unused past its time, the last one is past too, expired when it ran out, before any
+    // sweep has said so; the sweep then says it, and changes nothing its person reads.
+    clock.advance(7 * 60 * MINUTE);
+    expect((await me(h, kept)).person).toBeNull();
+    const again = await h.signIn("dana");
+    const later = await sessionsOf(again);
+    expect(later.items).toHaveLength(1);
+    expect(later.past).toHaveLength(5);
+    expect(later.past?.[0]).toMatchObject({ id: keptId, endedBy: "expired" });
+    const janitor = new Janitor({
+      database: testDatabase.database,
+      clock,
+      logger: pino({ level: "silent" }),
+      sessionHistoryDays: 2,
+    });
+    await janitor.sweep();
+    expect((await sessionsOf(again)).past).toEqual(later.past);
+
+    // Past the days the deployment keeps them, they are listed no more, and the sweep removes
+    // them: what is left is the one that ran out since.
+    clock.advance(2 * DAY);
+    const last = await h.signIn("dana");
+    expect((await sessionsOf(last)).past?.map((session) => session.endedBy)).toEqual(["expired"]);
+    const danaId = (await me(h, last)).person?.id ?? "";
+    const rows = () =>
+      listPastSessionsOf(testDatabase.database, danaId, {
+        now: clock.now(),
+        since: new Date(0),
+        limit: 50,
+      });
+    expect(await rows()).toHaveLength(6);
+    await janitor.sweep();
+    expect((await rows()).map((row) => row.endedBy)).toEqual(["expired"]);
+
+    // Where a deployment keeps none, a session is removed when it ends, and the page is told
+    // that there is no history to show.
+    const none = harness({ clock, listed: ["alice", "dana"], sessionHistoryMs: 0 });
+    const here = await none.signIn("dana");
+    const there = await none.signIn("dana");
+    expect((await signOut(there, none)).status).toBe(204);
+    const bare = await sessionsOf(here, none);
+    expect(bare.historyDays).toBe(0);
+    expect(bare.past).toEqual([]);
+    expect((await me(none, there)).person).toBeNull();
+    expect((await rows()).map((row) => row.endedBy)).toEqual(["expired"]);
   });
 
   it("keeps where it signed in from and where it was last seen, as a trusted proxy names the place (ADR-0241)", async () => {

@@ -2605,8 +2605,9 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
 }
 
 /**
- * The browsers whoever is signed in is signed in on (board #309): read when the page opens, and
- * again once one of them, or all the others, are signed out.
+ * The browsers whoever is signed in is signed in on (board #309), and their past sign-ins
+ * (ADR-0256): read when the page opens, and again once one of them, or all the others, are
+ * signed out, which is then among the past ones.
  */
 function SessionsPage(props: {
   readonly data: ConsoleData;
@@ -2650,6 +2651,8 @@ function SessionsPage(props: {
         <components.SessionList
           sessions={sessions.items}
           idleDays={sessions.idleDays}
+          past={sessions.past}
+          historyDays={sessions.historyDays}
           busy={busy}
           onEnd={(session) =>
             void act(async () => {

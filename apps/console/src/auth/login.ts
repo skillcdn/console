@@ -191,7 +191,7 @@ export class Login {
       // Checked when it was sealed, and again here: where a browser is sent never rests on the
       // seal alone.
       redirect: safeReturnTo(returnTo, origin),
-      cookies: [forget, await this.#options.sessions.start(person, client)],
+      cookies: [forget, await this.#options.sessions.start(person, client, provider.key)],
     };
   }
 

@@ -1,14 +1,22 @@
-import type { SessionKind } from "@skillcdn/console/api";
+import {
+  PAST_SIGN_INS_LISTED,
+  type ProviderKey,
+  type SessionKind,
+  type SignInEnd,
+} from "@skillcdn/console/api";
 import type { Database } from "../db/client.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import {
   createSession,
-  deleteOtherSessionsOf,
-  deleteSession,
-  deleteSessionById,
-  deleteSessionOf,
+  endOtherSessionsOf,
+  endSession,
+  endSessionById,
+  endSessionOf,
   findSession,
+  listPastSessionsOf,
   listSessionsOf,
+  type PastSessionRow,
+  type SessionEnding,
   type SessionPlace,
   type SessionRow,
   touchSession,
@@ -25,7 +33,9 @@ import { readBearer } from "./tokens.js";
 // and ends any of them (board #309). The command signed in as the account itself (ADR-0084)
 // holds a session too: kept while it is used and ended when left unused, as a browser's is, and
 // presented in the authorization header as a token is, so that it is held to what a token may
-// ask. Neither kind is ever read as the other.
+// ask. Neither kind is ever read as the other. A session that ended is kept for a while as a
+// past sign-in, with how it ended and without its hash (ADR-0256), where the deployment keeps a
+// history; where it keeps none, a session is removed the moment it ends.
 
 /** How often a session in use is noted as used, and its end moved: not on every request. */
 const TOUCH_INTERVAL_MS = 60 * 60_000;
@@ -75,6 +85,14 @@ export interface SessionView {
   readonly seen: SessionPlace;
   /** Where it signed in from; every part null for a session begun before this was kept. */
   readonly signedIn: SessionPlace;
+  /** The provider its person signed in through; null for the command's, and where it was not kept. */
+  readonly signedInWith: ProviderKey | null;
+}
+
+/** A session that ended, as its person reads it among their past sign-ins (ADR-0256). */
+export interface PastSessionView extends Omit<SessionView, "current" | "expiresAt"> {
+  readonly endedAt: Date;
+  readonly endedBy: SignInEnd;
 }
 
 /** The command's session a request was made on: what the request is attributed by, and what it gives up when it signs out. */
@@ -96,6 +114,22 @@ const viewOf = (row: SessionRow, current: boolean): SessionView => ({
   name: row.name,
   seen: row.seen,
   signedIn: row.signedIn,
+  signedInWith: row.signedInWith,
+});
+
+const pastViewOf = (row: PastSessionRow): PastSessionView => ({
+  id: row.id,
+  createdAt: row.createdAt,
+  lastSeenAt: row.lastSeenAt,
+  endedAt: row.endedAt,
+  endedBy: row.endedBy,
+  userAgent: row.userAgent,
+  address: row.address,
+  kind: row.kind,
+  name: row.name,
+  seen: row.seen,
+  signedIn: row.signedIn,
+  signedInWith: row.signedInWith,
 });
 
 /** The value of the cookie `name` in a Cookie header, or nothing. */
@@ -139,6 +173,8 @@ export interface SessionsOptions {
   readonly logger: Logger;
   /** How long a session lasts without being used. */
   readonly ttlMs: number;
+  /** How long a session that ended is kept as a past sign-in (ADR-0256); nothing keeps none. */
+  readonly historyMs: number;
   /** Whether the deployment is served over TLS, which is what the cookie is then bound to. */
   readonly secure: boolean;
 }
@@ -158,8 +194,25 @@ export class Sessions {
     return Math.max(1, Math.round(this.#options.ttlMs / DAY_MS));
   }
 
-  /** Starts a session for the person, from the browser the request names, and answers with the cookie that carries it. */
-  async start(person: PersonRecord, client: SessionClient): Promise<string> {
+  /** How many days a session that ended is kept as a past sign-in; 0 where none is. */
+  get historyDays(): number {
+    return Math.max(0, Math.round(this.#options.historyMs / DAY_MS));
+  }
+
+  /** How a session ends now: kept as a past sign-in where the deployment keeps a history. */
+  #ending(): SessionEnding {
+    return { now: this.#options.clock.now(), keep: this.#options.historyMs > 0 };
+  }
+
+  /**
+   * Starts a session for the person, from the browser the request names, signed in through the
+   * provider named, and answers with the cookie that carries it.
+   */
+  async start(
+    person: PersonRecord,
+    client: SessionClient,
+    signedInWith?: ProviderKey,
+  ): Promise<string> {
     const { database, clock, ttlMs, secure } = this.#options;
     const token = newToken(SESSION_TOKEN_PREFIX);
     const now = clock.now();
@@ -171,6 +224,7 @@ export class Sessions {
       userAgent:
         client.userAgent === undefined ? null : client.userAgent.slice(0, MAX_USER_AGENT_LENGTH),
       from: placeOf(client),
+      signedInWith,
     });
     return writeCookie(this.#cookie, token, {
       path: "/",
@@ -278,7 +332,7 @@ export class Sessions {
 
   /** The command's session ends: what `console logout` does of one. True when it was there. */
   endCommand(command: CommandSession): Promise<boolean> {
-    return deleteSessionById(this.#options.database, command.id);
+    return endSessionById(this.#options.database, command.id, this.#ending());
   }
 
   /** The person's live sessions: the one the request was made on first, then the last used first. */
@@ -305,36 +359,62 @@ export class Sessions {
   }
 
   /**
+   * The person's past sign-ins (ADR-0256), the last ended first: the sessions of theirs that
+   * ended within the history the deployment keeps, a bounded many; none where it keeps none.
+   */
+  async past(person: PersonRecord): Promise<PastSessionView[]> {
+    const { database, clock, historyMs } = this.#options;
+    if (historyMs <= 0) {
+      return [];
+    }
+    const now = clock.now();
+    const rows = await listPastSessionsOf(database, person.id, {
+      now,
+      since: new Date(now.getTime() - historyMs),
+      limit: PAST_SIGN_INS_LISTED,
+    });
+    return rows.map(pastViewOf);
+  }
+
+  /**
    * Ends one of the person's sessions by its id: whether it was there, and whether it was the
-   * one the request was made on, whose cookie the caller then takes away.
+   * one the request was made on, whose cookie the caller then takes away. `by` says who ends
+   * another than that one: its member from elsewhere, or a supervisor of an agent account.
    */
   async endOne(
     person: PersonRecord,
     sessionId: string,
     cookieHeader: string | null | undefined,
+    by: Extract<SignInEnd, "ended" | "supervisor"> = "ended",
   ): Promise<{ readonly ended: boolean; readonly current: boolean }> {
-    const ended = await deleteSessionOf(
+    const ended = await endSessionOf(
       this.#options.database,
-      person.id,
-      sessionId,
-      this.#options.clock.now(),
+      {
+        personId: person.id,
+        sessionId,
+        currentTokenHash: this.#hashOf(cookieHeader),
+        by,
+      },
+      this.#ending(),
     );
-    return {
-      ended: ended !== undefined,
-      current: ended !== undefined && ended === this.#hashOf(cookieHeader),
-    };
+    return { ended: ended !== undefined, current: ended?.current === true };
   }
 
   /** Ends every session of the person but the one the request was made on; how many went. */
   async endOthers(person: PersonRecord, cookieHeader: string | null | undefined): Promise<number> {
-    return deleteOtherSessionsOf(this.#options.database, person.id, this.#hashOf(cookieHeader));
+    return endOtherSessionsOf(
+      this.#options.database,
+      person.id,
+      this.#hashOf(cookieHeader),
+      this.#ending(),
+    );
   }
 
   /** Ends the session the cookie names, and answers with the cookie that takes it away. */
   async end(cookieHeader: string | null | undefined): Promise<string> {
     const token = readCookie(cookieHeader, this.#cookie);
     if (token !== undefined) {
-      await deleteSession(this.#options.database, hashToken(token));
+      await endSession(this.#options.database, hashToken(token), this.#ending());
     }
     return this.clear();
   }

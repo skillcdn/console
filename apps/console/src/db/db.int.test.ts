@@ -46,13 +46,15 @@ import {
 } from "./queries/runs.js";
 import {
   createSession,
-  deleteExpiredSessions,
-  deleteOtherSessionsOf,
-  deleteSession,
-  deleteSessionOf,
   deleteSessionsOf,
+  endOtherSessionsOf,
+  endSession,
+  endSessionById,
+  endSessionOf,
   findSession,
+  listPastSessionsOf,
   listSessionsOf,
+  sweepSessions,
   touchSession,
 } from "./queries/sessions.js";
 import {
@@ -73,7 +75,7 @@ import {
   touchToken,
 } from "./queries/tokens.js";
 import { ensureWorkspace } from "./queries/workspaces.js";
-import { decisions, runs } from "./schema.js";
+import { decisions, runs, sessions } from "./schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
 let testDatabase: TestDatabase;
@@ -284,7 +286,7 @@ describe("sessions", () => {
     // goes with the sweep; nobody else's is listed.
     const listed = await listSessionsOf(database, alice.id, minutes(10));
     const hashes = listed.map((session) => session.tokenHash);
-    expect(hashes.filter((hash) => hash.startsWith("hash-list-"))).toEqual([
+    expect(hashes.filter((hash) => hash?.startsWith("hash-list-"))).toEqual([
       "hash-list-2",
       "hash-list-1",
     ]);
@@ -292,25 +294,227 @@ describe("sessions", () => {
       userAgent: "a browser",
       address: "203.0.113.9",
     });
-    expect(await deleteExpiredSessions(database, minutes(10))).toBe(1);
+    // Where no history is kept, what time has ended is removed, and an end removes the row.
+    expect(await sweepSessions(database, minutes(10), 0)).toEqual({ expired: 0, removed: 1 });
     expect(await listSessionsOf(database, bob.id, minutes(10))).toHaveLength(0);
-    // Ended by id for its person alone, answering the hash so that the caller knows which went.
+    // Ended by id for its person alone, saying whether it was the one the request came on.
     const second = listed.find((session) => session.tokenHash === "hash-list-2");
-    const at = minutes(10);
-    expect(await deleteSessionOf(database, bob.id, second?.id ?? "", at)).toBeUndefined();
+    const gone = { now: minutes(10), keep: false };
+    const one = (personId: string, currentTokenHash: string | undefined, ending = gone) =>
+      endSessionOf(
+        database,
+        { personId, sessionId: second?.id ?? "", currentTokenHash, by: "ended" },
+        ending,
+      );
+    expect(await one(bob.id, undefined)).toBeUndefined();
     // One whose time ended, ended already: as if it were not there.
     expect(
-      await deleteSessionOf(database, alice.id, second?.id ?? "", minutes(24 * 60 * 365)),
+      await one(alice.id, undefined, { now: minutes(24 * 60 * 365), keep: false }),
     ).toBeUndefined();
-    expect(await deleteSessionOf(database, alice.id, second?.id ?? "", at)).toBe("hash-list-2");
-    expect(await deleteSessionOf(database, alice.id, second?.id ?? "", at)).toBeUndefined();
+    expect(await one(alice.id, "hash-list-1")).toEqual({ current: false });
+    expect(await one(alice.id, "hash-list-1")).toBeUndefined();
     // Every other but the one kept, by the hash of its token.
-    const others = await deleteOtherSessionsOf(database, alice.id, "hash-list-1");
+    const others = await endOtherSessionsOf(database, alice.id, "hash-list-1", gone);
     expect(others).toBeGreaterThanOrEqual(1);
     expect(
       (await listSessionsOf(database, alice.id, minutes(10))).map((session) => session.tokenHash),
     ).toEqual(["hash-list-1"]);
-    expect(await deleteOtherSessionsOf(database, alice.id, undefined)).toBe(1);
+    expect(await endOtherSessionsOf(database, alice.id, undefined, gone)).toBe(1);
+    // Nothing of them is left where no history is kept.
+    expect(
+      await listPastSessionsOf(database, alice.id, { now: minutes(11), since: T0, limit: 50 }),
+    ).toEqual([]);
+  });
+
+  it("are kept as past sign-ins when they end, with how and without their hash (ADR-0256)", async () => {
+    const DAY = 24 * 60;
+    const carol = signedIn(
+      await savePerson(database, {
+        workspaceId,
+        host: "gh",
+        source: "listed",
+        account: {
+          hostAccountId: "1009",
+          login: "carol-past",
+          name: undefined,
+          avatarUrl: undefined,
+        },
+        now: T0,
+      }),
+    ).person;
+    const begin = (tokenHash: string, expiresAt: Date, more: object = {}) =>
+      createSession(database, {
+        personId: carol.id,
+        tokenHash,
+        expiresAt,
+        now: T0,
+        userAgent: "a browser",
+        from: placeAt("203.0.113.9"),
+        signedInWith: "gh",
+        ...more,
+      });
+    const out = await begin("hash-past-out", minutes(DAY));
+    const other = await begin("hash-past-other", minutes(DAY));
+    const mine = await begin("hash-past-mine", minutes(DAY));
+    const watched = await begin("hash-past-watched", minutes(DAY));
+    const command = await begin("hash-past-command", minutes(DAY), {
+      kind: "command",
+      name: "console on a machine",
+      signedInWith: null,
+    });
+    const idle = await begin("hash-past-idle", minutes(5));
+    const kept = await begin("hash-past-kept", minutes(DAY));
+    expect(kept.signedInWith).toBe("gh");
+    expect(command.signedInWith).toBeNull();
+    const keep = (at: number) => ({ now: minutes(at), keep: true });
+    const end = (
+      sessionId: string,
+      at: number,
+      by: "ended" | "supervisor",
+      currentTokenHash?: string,
+    ) => endSessionOf(database, { personId: carol.id, sessionId, currentTokenHash, by }, keep(at));
+
+    // Signed out there, by the hash of its token: found by that hash no more, from that moment.
+    expect(await findSession(database, "hash-past-out", minutes(9))).toBeDefined();
+    expect(await endSession(database, "hash-past-out", keep(10))).toBe(true);
+    expect(await findSession(database, "hash-past-out", minutes(10))).toBeUndefined();
+    expect(await endSession(database, "hash-past-out", keep(11))).toBe(false);
+    // Ended from another session of its member's, by a supervisor, and its own row ended from
+    // the session it is: the last signed out.
+    expect(await end(other.id, 20, "ended", "hash-past-mine")).toEqual({ current: false });
+    expect(await end(watched.id, 30, "supervisor")).toEqual({ current: false });
+    expect(await end(mine.id, 40, "ended", "hash-past-mine")).toEqual({ current: true });
+    // Ended once: one that ended is not there to end again, nor another person's.
+    expect(await end(other.id, 41, "ended")).toBeUndefined();
+    expect(
+      await endSessionOf(
+        database,
+        { personId: alice.id, sessionId: kept.id, currentTokenHash: undefined, by: "ended" },
+        keep(41),
+      ),
+    ).toBeUndefined();
+    // The command gives its own up.
+    expect(await endSessionById(database, command.id, keep(50))).toBe(true);
+    expect(await endSessionById(database, command.id, keep(51))).toBe(false);
+
+    // What lives is what did not end, and whose time has not run out.
+    const livingAt = async (at: number) =>
+      (await listSessionsOf(database, carol.id, minutes(at))).map((session) => session.id);
+    expect(await livingAt(60)).toEqual([kept.id]);
+    // The past sign-ins, the last ended first: one whose time ran out is among them before any
+    // sweep said so, expired when it ran out.
+    const pastAt = (at: number, since = T0) =>
+      listPastSessionsOf(database, carol.id, { now: minutes(at), since, limit: 50 });
+    const past = await pastAt(60);
+    expect(past.map((session) => [session.id, session.endedBy, session.endedAt])).toEqual([
+      [command.id, "sign_out", minutes(50)],
+      [mine.id, "sign_out", minutes(40)],
+      [watched.id, "supervisor", minutes(30)],
+      [other.id, "ended", minutes(20)],
+      [out.id, "sign_out", minutes(10)],
+      [idle.id, "expired", minutes(5)],
+    ]);
+    expect(past[0]).toMatchObject({ kind: "command", name: "console on a machine" });
+    expect(past[4]).toMatchObject({
+      kind: "browser",
+      userAgent: "a browser",
+      signedInWith: "gh",
+      signedIn: placeAt("203.0.113.9"),
+      createdAt: out.createdAt,
+    });
+    // A row answers no hash, and the table keeps none of one that ended: only what lives, and
+    // what ran out and no sweep has marked yet, still holds one.
+    expect(Object.keys(past[0] ?? {})).not.toContain("tokenHash");
+    const hashesOf = async () =>
+      (
+        await drizzleOf(database)
+          .select({ tokenHash: sessions.tokenHash })
+          .from(sessions)
+          .where(eq(sessions.personId, carol.id))
+          .orderBy(sql`${sessions.tokenHash} asc nulls last`)
+      ).map((row) => row.tokenHash);
+    expect(await hashesOf()).toEqual([
+      "hash-past-idle",
+      "hash-past-kept",
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    // Bounded: the newest of them, and none that ended at the window's start or before.
+    expect((await pastAt(60, minutes(30))).map((session) => session.id)).toEqual([
+      command.id,
+      mine.id,
+    ]);
+    expect(
+      (await listPastSessionsOf(database, carol.id, { now: minutes(60), since: T0, limit: 2 })).map(
+        (session) => session.id,
+      ),
+    ).toEqual([command.id, mine.id]);
+    expect(await pastAt(60)).toHaveLength(6);
+    expect(
+      await listPastSessionsOf(database, alice.id, { now: minutes(60), since: T0, limit: 50 }),
+    ).not.toContainEqual(expect.objectContaining({ id: out.id }));
+
+    // The sweep says what ran out, at the moment it did, and takes its hash; nothing is old
+    // enough to go. A second pass finds nothing to say.
+    const history = 30 * DAY * 60_000;
+    const mineOf = async (pass: () => Promise<{ expired: number; removed: number }>) => {
+      const before = (await pastAt(100 * DAY)).length;
+      const swept = await pass();
+      return { swept, removed: before - (await pastAt(100 * DAY)).length };
+    };
+    expect((await sweepSessions(database, minutes(60), history)).expired).toBeGreaterThanOrEqual(1);
+    expect(await hashesOf()).toEqual(["hash-past-kept", null, null, null, null, null, null]);
+    expect((await pastAt(60)).at(-1)).toMatchObject({
+      id: idle.id,
+      endedBy: "expired",
+      endedAt: minutes(5),
+    });
+    // Every other but the one kept, each ended from another session; all of them where none is.
+    await begin("hash-past-more", minutes(DAY));
+    expect(await endOtherSessionsOf(database, carol.id, "hash-past-kept", keep(70))).toBe(1);
+    expect(await livingAt(71)).toEqual([kept.id]);
+    expect((await pastAt(71))[0]).toMatchObject({ endedBy: "ended", endedAt: minutes(70) });
+    expect(await endOtherSessionsOf(database, carol.id, undefined, keep(80))).toBe(1);
+    expect(await livingAt(81)).toEqual([]);
+    expect(await pastAt(81)).toHaveLength(8);
+    // Past the history, a past sign-in is removed: those that ended thirty days before, and
+    // not the ones after.
+    const later = await mineOf(() => sweepSessions(database, minutes(30 * DAY + 45), history));
+    expect(later.removed).toBe(5);
+    expect((await pastAt(100 * DAY)).map((session) => session.endedAt)).toEqual([
+      minutes(80),
+      minutes(70),
+      minutes(50),
+    ]);
+    // With no history, everything past its time goes at once.
+    expect((await mineOf(() => sweepSessions(database, minutes(30 * DAY + 45), 0))).removed).toBe(
+      3,
+    );
+    expect(await hashesOf()).toEqual([]);
+    // What a row may be is held by the table too: ended with how, and with no hash, or neither.
+    const broken = (values: object) =>
+      drizzleOf(database)
+        .insert(sessions)
+        .values({
+          personId: carol.id,
+          tokenHash: "hash-past-broken",
+          createdAt: T0,
+          lastSeenAt: T0,
+          expiresAt: minutes(5),
+          ...values,
+        });
+    await expect(broken({ endedAt: minutes(5) })).rejects.toThrow();
+    await expect(broken({ endedAt: minutes(5), endedBy: "sign_out" })).rejects.toThrow();
+    await expect(broken({ tokenHash: null })).rejects.toThrow();
+    await expect(
+      broken({ tokenHash: null, endedAt: minutes(5), endedBy: "a whim" }),
+    ).rejects.toThrow();
+    await expect(broken({ signedInWith: "a card" })).rejects.toThrow();
+    await broken({ tokenHash: null, endedAt: minutes(5), endedBy: "sign_out" });
+    expect(await deleteSessionsOf(database, carol.id)).toBe(1);
   });
 
   it("end when deleted, when the person signs out of everything, and when time has ended them", async () => {
@@ -330,9 +534,10 @@ describe("sessions", () => {
       userAgent: null,
       from: nowhere,
     });
-    expect(await deleteSession(database, "hash-bob-1")).toBe(true);
-    expect(await deleteSession(database, "hash-bob-1")).toBe(false);
-    expect(await deleteExpiredSessions(database, minutes(10))).toBe(1);
+    const gone = { now: minutes(1), keep: false };
+    expect(await endSession(database, "hash-bob-1", gone)).toBe(true);
+    expect(await endSession(database, "hash-bob-1", gone)).toBe(false);
+    expect((await sweepSessions(database, minutes(10), 0)).removed).toBe(1);
     await createSession(database, {
       personId: bob.id,
       tokenHash: "hash-bob-3",

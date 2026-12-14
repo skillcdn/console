@@ -277,6 +277,24 @@ describe("the command signed in as the account itself (ADR-0084)", () => {
     expect(again.status).toBe(404);
     // The first is untouched.
     expect((await get(bearer(secret), REST_ROUTES.people)).status).toBe(200);
+    // The account reads what was ended for it among its own past sign-ins, ended by a
+    // supervisor (ADR-0256); a supervisor reads what is signed in now, and no more.
+    const after = restSessionsSchema.parse(
+      await (await get({ cookie: mira }, REST_ROUTES.sessions)).json(),
+    );
+    expect(after.past?.[0]).toMatchObject({
+      id: second.session.id,
+      kind: "command",
+      name: "console on a lost machine",
+      endedBy: "supervisor",
+      signedInWith: null,
+    });
+    expect(after.items.find((item) => item.current)?.signedInWith).toBe("gh");
+    const watched = (await (
+      await get({ cookie: bob }, agentPath("mira", "sign-ins"))
+    ).json()) as Record<string, unknown>;
+    expect(Object.keys(watched).sort()).toEqual(["idleDays", "items"]);
+    expect(JSON.stringify(watched)).not.toContain(second.session.id);
   });
 
   it("is kept while it is used, and ends when left unused, as a browser's session is", async () => {
@@ -318,6 +336,15 @@ describe("the command signed in as the account itself (ADR-0084)", () => {
     // What `console logout` asks: the session is good for nothing from then on.
     expect((await send(bearer(held.secret), "DELETE", REST_ROUTES.meToken)).status).toBe(204);
     expect((await get(bearer(held.secret), REST_ROUTES.people)).status).toBe(401);
+    // Given up by the command itself: signed out there, as a browser's is (ADR-0256).
+    const given = restSessionsSchema.parse(
+      await (await get({ cookie: mira }, REST_ROUTES.sessions)).json(),
+    );
+    expect(given.past?.[0]).toMatchObject({
+      id: held.session.id,
+      kind: "command",
+      endedBy: "sign_out",
+    });
 
     const kept = await signInCommand(mira, "console on mac-mini");
     const out = await send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${miraId}`, {

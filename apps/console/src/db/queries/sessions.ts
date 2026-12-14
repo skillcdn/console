@@ -1,5 +1,5 @@
-import type { SessionKind } from "@skillcdn/console/api";
-import { and, desc, eq, gt, lte, ne } from "drizzle-orm";
+import type { ProviderKey, SessionKind, SignInEnd } from "@skillcdn/console/api";
+import { and, desc, eq, gt, isNull, lte, ne, type SQL, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { people, sessions } from "../schema.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
@@ -15,6 +15,9 @@ export interface SessionPlace {
 // Where members are signed in: the browsers, each by its cookie's token, and the commands
 // signed in as an account itself (ADR-0084), each by the secret it presents. The database holds
 // the hash, so the `api` role keeps no session of its own and any replica answers any request.
+// A session that ended is kept for a while as a past sign-in (ADR-0256), with when and how it
+// ended and without its hash, which goes with the end: nothing a past sign-in keeps signs
+// anybody in, and no lookup by a hash finds one.
 
 export interface SessionRecord {
   readonly id: string;
@@ -30,7 +33,8 @@ export interface SessionRecord {
 /** One of a person's sessions as the table has it, for the person's own view of them (board #309). */
 export interface SessionRow {
   readonly id: string;
-  readonly tokenHash: string;
+  /** The hash of its token; null for one that ended, whose hash went with its end. */
+  readonly tokenHash: string | null;
   readonly createdAt: Date;
   readonly lastSeenAt: Date;
   readonly expiresAt: Date;
@@ -45,6 +49,24 @@ export interface SessionRow {
   readonly seen: SessionPlace;
   /** Where it signed in from; every part null for a session begun before this was kept. */
   readonly signedIn: SessionPlace;
+  /** The provider its person signed in through; null for the command's, and for one begun before this was kept. */
+  readonly signedInWith: ProviderKey | null;
+}
+
+/** A session that ended, as its person's past sign-ins list it (ADR-0256). */
+export interface PastSessionRow extends Omit<SessionRow, "tokenHash" | "expiresAt"> {
+  /** When it ended; for one left unused, when its time ran out. */
+  readonly endedAt: Date;
+  readonly endedBy: SignInEnd;
+}
+
+/**
+ * How a session is ended (ADR-0256): at which moment, and whether it is kept as a past sign-in
+ * or removed, as a deployment that keeps no history has it.
+ */
+export interface SessionEnding {
+  readonly now: Date;
+  readonly keep: boolean;
 }
 
 const selected = {
@@ -64,11 +86,12 @@ const selected = {
   signedInCountry: sessions.signedInCountry,
   signedInRegion: sessions.signedInRegion,
   signedInCity: sessions.signedInCity,
+  signedInWith: sessions.signedInWith,
 };
 
 const toRow = (row: {
   readonly id: string;
-  readonly tokenHash: string;
+  readonly tokenHash: string | null;
   readonly createdAt: Date;
   readonly lastSeenAt: Date;
   readonly expiresAt: Date;
@@ -83,6 +106,7 @@ const toRow = (row: {
   readonly signedInCountry: string | null;
   readonly signedInRegion: string | null;
   readonly signedInCity: string | null;
+  readonly signedInWith: ProviderKey | null;
 }): SessionRow => ({
   id: row.id,
   tokenHash: row.tokenHash,
@@ -100,7 +124,23 @@ const toRow = (row: {
     region: row.signedInRegion,
     city: row.signedInCity,
   },
+  signedInWith: row.signedInWith,
 });
+
+/**
+ * What ending writes on a row: when and how, the hash gone with it, and its time over from that
+ * moment, so that every read that asks for a session still in its time passes it by, the
+ * previous release's among them.
+ */
+const ended = (now: Date, by: SignInEnd | SQL<SignInEnd>) => ({
+  endedAt: now,
+  endedBy: by,
+  expiresAt: now,
+  tokenHash: null,
+});
+
+/** A session that lives at `now`: not ended, and within its time. */
+const living = (now: Date) => and(isNull(sessions.endedAt), gt(sessions.expiresAt, now));
 
 export async function createSession(
   database: Database,
@@ -115,6 +155,8 @@ export async function createSession(
     /** A browser's when left out. */
     readonly kind?: SessionKind | undefined;
     readonly name?: string | null | undefined;
+    /** The provider the person signed in through, for a browser's; none for the command's. */
+    readonly signedInWith?: ProviderKey | null | undefined;
   },
 ): Promise<SessionRow> {
   const [row] = await drizzleOf(database)
@@ -136,6 +178,7 @@ export async function createSession(
       signedInCity: session.from.city,
       kind: session.kind ?? "browser",
       name: session.name ?? null,
+      signedInWith: session.signedInWith ?? null,
     })
     .returning(selected);
   if (row === undefined) {
@@ -166,9 +209,7 @@ export async function findSession(
     })
     .from(sessions)
     .innerJoin(people, eq(people.id, sessions.personId))
-    .where(
-      and(eq(sessions.tokenHash, tokenHash), eq(sessions.kind, kind), gt(sessions.expiresAt, now)),
-    )
+    .where(and(eq(sessions.tokenHash, tokenHash), eq(sessions.kind, kind), living(now)))
     .limit(1);
   return row === undefined
     ? undefined
@@ -182,12 +223,25 @@ export async function findSession(
       };
 }
 
-/** Ends one session by its id, whoever holds it: what a command does of its own when it signs out. True when it was there. */
-export async function deleteSessionById(database: Database, sessionId: string): Promise<boolean> {
-  const rows = await drizzleOf(database)
-    .delete(sessions)
-    .where(eq(sessions.id, sessionId))
-    .returning({ id: sessions.id });
+/**
+ * Ends one session by its id, whoever holds it: what a command does of its own when it signs
+ * out, which is how the row says it ended. True when it was there.
+ */
+export async function endSessionById(
+  database: Database,
+  sessionId: string,
+  ending: SessionEnding,
+): Promise<boolean> {
+  const rows = ending.keep
+    ? await drizzleOf(database)
+        .update(sessions)
+        .set(ended(ending.now, "sign_out"))
+        .where(and(eq(sessions.id, sessionId), living(ending.now)))
+        .returning({ id: sessions.id })
+    : await drizzleOf(database)
+        .delete(sessions)
+        .where(eq(sessions.id, sessionId))
+        .returning({ id: sessions.id });
   return rows.length > 0;
 }
 
@@ -218,16 +272,27 @@ export async function touchSession(
     .where(eq(sessions.id, sessionId));
 }
 
-/** True when the session was there. */
-export async function deleteSession(database: Database, tokenHash: string): Promise<boolean> {
-  const rows = await drizzleOf(database)
-    .delete(sessions)
-    .where(eq(sessions.tokenHash, tokenHash))
-    .returning({ id: sessions.id });
+/** Ends the session a token's hash names, signed out by whoever holds it. True when it was there. */
+export async function endSession(
+  database: Database,
+  tokenHash: string,
+  ending: SessionEnding,
+): Promise<boolean> {
+  const rows = ending.keep
+    ? await drizzleOf(database)
+        .update(sessions)
+        .set(ended(ending.now, "sign_out"))
+        // One whose time ran out ended then, and the sweep says so.
+        .where(and(eq(sessions.tokenHash, tokenHash), living(ending.now)))
+        .returning({ id: sessions.id })
+    : await drizzleOf(database)
+        .delete(sessions)
+        .where(eq(sessions.tokenHash, tokenHash))
+        .returning({ id: sessions.id });
   return rows.length > 0;
 }
 
-/** Every session of a person: what signing them out of everything means. */
+/** Removes every session of a person, the past sign-ins with them. */
 export async function deleteSessionsOf(database: Database, personId: string): Promise<number> {
   const rows = await drizzleOf(database)
     .delete(sessions)
@@ -245,55 +310,137 @@ export async function listSessionsOf(
   const rows = await drizzleOf(database)
     .select(selected)
     .from(sessions)
-    .where(and(eq(sessions.personId, personId), gt(sessions.expiresAt, now)))
+    .where(and(eq(sessions.personId, personId), living(now)))
     .orderBy(desc(sessions.lastSeenAt), desc(sessions.createdAt));
   return rows.map(toRow);
 }
 
 /**
- * Ends one session of a person, by its id: the hash of its token when it was there, so that
- * the caller knows whether it was the one the request came on; nothing for another person's,
- * which is as if it were not there, and nothing for one whose time ended, which ended already
- * and goes with the sweep.
+ * The past sign-ins of a person (ADR-0256), the last ended first: the sessions that ended, and
+ * those whose time ran out that no sweep has marked yet, which ended when it ran out. None that
+ * ended at `since` or before, and `limit` at most. An ended row's time is the moment it ended,
+ * so the one column orders and bounds both.
  */
-export async function deleteSessionOf(
+export async function listPastSessionsOf(
   database: Database,
   personId: string,
-  sessionId: string,
-  now: Date,
-): Promise<string | undefined> {
+  window: { readonly now: Date; readonly since: Date; readonly limit: number },
+): Promise<PastSessionRow[]> {
   const rows = await drizzleOf(database)
-    .delete(sessions)
-    .where(
-      and(eq(sessions.id, sessionId), eq(sessions.personId, personId), gt(sessions.expiresAt, now)),
-    )
-    .returning({ tokenHash: sessions.tokenHash });
-  return rows[0]?.tokenHash;
-}
-
-/** Ends every session of a person but the one whose token hashes to `keptTokenHash`; all of them when none is kept. */
-export async function deleteOtherSessionsOf(
-  database: Database,
-  personId: string,
-  keptTokenHash: string | undefined,
-): Promise<number> {
-  const rows = await drizzleOf(database)
-    .delete(sessions)
+    .select({ ...selected, endedAt: sessions.endedAt, endedBy: sessions.endedBy })
+    .from(sessions)
     .where(
       and(
         eq(sessions.personId, personId),
-        keptTokenHash === undefined ? undefined : ne(sessions.tokenHash, keptTokenHash),
+        lte(sessions.expiresAt, window.now),
+        gt(sessions.expiresAt, window.since),
       ),
     )
-    .returning({ id: sessions.id });
+    .orderBy(desc(sessions.expiresAt), desc(sessions.createdAt))
+    .limit(window.limit);
+  return rows.map((row) => {
+    const { tokenHash: _hash, expiresAt, ...kept } = toRow(row);
+    return { ...kept, endedAt: row.endedAt ?? expiresAt, endedBy: row.endedBy ?? "expired" };
+  });
+}
+
+/**
+ * Ends one living session of a person, by its id, and says whether it was the one whose token
+ * hashes to `currentTokenHash`, the one the request came on: that one signed out, and any other
+ * was ended `by` its member from elsewhere, or by a supervisor. Nothing for another person's,
+ * which is as if it were not there, and nothing for one that ended or whose time ran out.
+ */
+export async function endSessionOf(
+  database: Database,
+  session: {
+    readonly personId: string;
+    readonly sessionId: string;
+    readonly currentTokenHash: string | undefined;
+    readonly by: Extract<SignInEnd, "ended" | "supervisor">;
+  },
+  ending: SessionEnding,
+): Promise<{ readonly current: boolean } | undefined> {
+  const { personId, sessionId, currentTokenHash: current, by } = session;
+  const mine = and(eq(sessions.id, sessionId), eq(sessions.personId, personId), living(ending.now));
+  if (!ending.keep) {
+    const [gone] = await drizzleOf(database)
+      .delete(sessions)
+      .where(mine)
+      .returning({ tokenHash: sessions.tokenHash });
+    return gone === undefined
+      ? undefined
+      : { current: current !== undefined && gone.tokenHash === current };
+  }
+  const [row] = await drizzleOf(database)
+    .update(sessions)
+    .set(
+      ended(
+        ending.now,
+        // The hash is read as it was before this statement took it away.
+        current === undefined
+          ? by
+          : sql<SignInEnd>`case when ${sessions.tokenHash} = ${current} then 'sign_out' else ${by} end`,
+      ),
+    )
+    .where(mine)
+    .returning({ endedBy: sessions.endedBy });
+  return row === undefined
+    ? undefined
+    : { current: current !== undefined && row.endedBy === "sign_out" };
+}
+
+/**
+ * Ends every session of a person but the one whose token hashes to `keptTokenHash`, all of them
+ * when none is kept: ended from another session of theirs. How many went.
+ */
+export async function endOtherSessionsOf(
+  database: Database,
+  personId: string,
+  keptTokenHash: string | undefined,
+  ending: SessionEnding,
+): Promise<number> {
+  const others = and(
+    eq(sessions.personId, personId),
+    keptTokenHash === undefined ? undefined : ne(sessions.tokenHash, keptTokenHash),
+  );
+  const rows = ending.keep
+    ? await drizzleOf(database)
+        .update(sessions)
+        .set(ended(ending.now, "ended"))
+        .where(and(others, living(ending.now)))
+        .returning({ id: sessions.id })
+    : await drizzleOf(database).delete(sessions).where(others).returning({ id: sessions.id });
   return rows.length;
 }
 
-/** Removes what time has ended; every read checks the time itself, so this only keeps the table small. */
-export async function deleteExpiredSessions(database: Database, now: Date): Promise<number> {
-  const rows = await drizzleOf(database)
-    .delete(sessions)
-    .where(lte(sessions.expiresAt, now))
+/**
+ * What time has ended (ADR-0256). The sessions whose time ran out are marked as past sign-ins,
+ * expired at the moment it ran out, their hashes removed; the past sign-ins that ended
+ * `historyMs` ago or longer are removed. With a history of nothing, both are removed as they
+ * were before any was kept. Every read checks the time itself, so this only says how a session
+ * ended and keeps the table small.
+ */
+export async function sweepSessions(
+  database: Database,
+  now: Date,
+  historyMs: number,
+): Promise<{ readonly expired: number; readonly removed: number }> {
+  const db = drizzleOf(database);
+  if (historyMs <= 0) {
+    const removed = await db
+      .delete(sessions)
+      .where(lte(sessions.expiresAt, now))
+      .returning({ id: sessions.id });
+    return { expired: 0, removed: removed.length };
+  }
+  const expired = await db
+    .update(sessions)
+    .set({ endedAt: sql`${sessions.expiresAt}`, endedBy: "expired", tokenHash: null })
+    .where(and(isNull(sessions.endedAt), lte(sessions.expiresAt, now)))
     .returning({ id: sessions.id });
-  return rows.length;
+  const removed = await db
+    .delete(sessions)
+    .where(lte(sessions.endedAt, new Date(now.getTime() - historyMs)))
+    .returning({ id: sessions.id });
+  return { expired: expired.length, removed: removed.length };
 }

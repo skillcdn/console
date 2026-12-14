@@ -42,6 +42,7 @@ describe("loadConfig", () => {
         archiveAfterDays: 30,
         endRunsAfterHours: 12,
         transcriptAwayAfterDays: 30,
+        sessionHistoryDays: 90,
       },
       quotas: { fileBytesPerProject: undefined },
       auth: undefined,
@@ -92,6 +93,21 @@ describe("loadConfig", () => {
       expect(
         problemsOf({ DATABASE_URL, TRANSCRIPT_PUT_AWAY_AFTER_DAYS: value }).problems[0],
       ).toContain("TRANSCRIPT_PUT_AWAY_AFTER_DAYS");
+    }
+  });
+
+  it("keeps a session that ended for ninety days as a past sign-in, for the days set, or not at all (ADR-0256)", () => {
+    // The sweep reads it wherever it runs, with or without a provider to sign in through.
+    const daysOf = (value: string | undefined) =>
+      loadConfig({ DATABASE_URL, SESSION_HISTORY_DAYS: value }, noFiles).worker.sessionHistoryDays;
+    expect(daysOf(undefined)).toBe(90);
+    expect(daysOf("")).toBe(90);
+    expect(daysOf("0")).toBe(0);
+    expect(daysOf("3650")).toBe(3650);
+    for (const value of ["-1", "3651", "1.5", "a season"]) {
+      expect(problemsOf({ DATABASE_URL, SESSION_HISTORY_DAYS: value }).problems[0]).toContain(
+        "SESSION_HISTORY_DAYS",
+      );
     }
   });
 
@@ -276,6 +292,7 @@ describe("signing in", () => {
       formerAdmins: [],
       domains: [],
       sessionTtlMs: 30 * 86_400_000,
+      sessionHistoryMs: 90 * 86_400_000,
     });
   });
 
@@ -345,6 +362,7 @@ describe("signing in", () => {
         GITHUB_WEB_URL: "https://github.example.test/",
         GITHUB_API_URL: "https://github.example.test/api/v3/",
         SESSION_TTL_DAYS: "7",
+        SESSION_HISTORY_DAYS: "14",
         TOKEN_DAYS_AT_MOST: "30",
       },
       (path) => (path === "/run/secrets/client" ? "from-file\n" : noFiles()),
@@ -356,6 +374,7 @@ describe("signing in", () => {
         apiUrl: "https://github.example.test/api/v3",
       },
       sessionTtlMs: 7 * 86_400_000,
+      sessionHistoryMs: 14 * 86_400_000,
       tokenDaysAtMost: 30,
     });
   });

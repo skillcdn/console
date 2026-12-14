@@ -11,6 +11,7 @@ import type {
   ProjectVisibility,
   ProviderKey,
   RunStatus,
+  SignInEnd,
   SkillsStatus,
   TaskPriority,
   TaskState,
@@ -2947,8 +2948,28 @@ export const en = {
     from: (address: string) => `IP ${address}`,
     /** Where a session signed in from, where it is not where it was last seen: a place, its address, or both. */
     signedInFrom: (where: string) => `Signed in from ${where}`,
+    /** Through what a session signed in (ADR-0256), right after when it did: "Signed in Dec 1 with GitHub". */
+    signedInWith: (provider: string) => `with ${provider}`,
+    providers: { gh: "GitHub", google: "Google" } satisfies Record<ProviderKey, string>,
     end: "Sign out",
     endOthers: "Sign out of all other sessions",
+    // The sessions that ended, kept for a while (ADR-0256): how each ended, and when.
+    past: {
+      title: "Past sign-ins",
+      list: "Your past sign-ins",
+      intro: (days: string) =>
+        `The sessions that ended in the last ${days} days, and how each ended.`,
+      empty: "No session has ended yet.",
+      endedBy: {
+        sign_out: "Signed out",
+        ended: "Ended from another session",
+        supervisor: "Ended by a supervisor",
+        expired: "Expired unused",
+      } satisfies Record<SignInEnd, string>,
+      ended: "Ended",
+      /** Where a past sign-in was last seen, where that is not where it signed in from. */
+      lastSeenFrom: (where: string) => `Last seen from ${where}`,
+    },
   },
 
   setup: {

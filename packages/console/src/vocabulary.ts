@@ -171,6 +171,15 @@ export const SESSION_DEVICES = ["desktop", "phone", "tablet"] as const;
 export type SessionDevice = (typeof SESSION_DEVICES)[number];
 
 /**
+ * How a member's sign-in ended (ADR-0256): its holder signed out there, a browser or the command;
+ * its member ended it from another session of theirs; a supervisor of an agent account ended it;
+ * or it was left unused for the idle time.
+ */
+export const SIGN_IN_ENDS = ["sign_out", "ended", "supervisor", "expired"] as const;
+
+export type SignInEnd = (typeof SIGN_IN_ENDS)[number];
+
+/**
  * Why an agent account stands as it does (ADR-0085), one of a short list and never what was
  * said: the runner's word for what it reports, `stop` for a supervisor's, `no_heartbeat` for an
  * account the console has not heard from. `usage_limit` is the product's subscription used up

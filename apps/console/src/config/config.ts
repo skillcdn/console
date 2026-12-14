@@ -237,6 +237,7 @@ const environmentSchema = z.object({
     .optional(),
   ADMINS: loginList,
   SESSION_TTL_DAYS: integer(30, 1, 365),
+  SESSION_HISTORY_DAYS: integer(90, 0, 3650),
   TOKEN_DAYS_AT_MOST: z.coerce.number().int().min(1).max(MAX_TOKEN_DAYS).optional(),
 
   WEB_ROOT: z.string().min(1).optional(),
@@ -344,6 +345,8 @@ export interface AuthConfig {
   readonly domains: readonly string[];
   /** How long a browser stays signed in without being used. */
   readonly sessionTtlMs: number;
+  /** How long a session that ended is kept as a past sign-in (ADR-0256); 0 keeps none. */
+  readonly sessionHistoryMs: number;
   /** The most days a token may be good for, when the organization requires an expiry. */
   readonly tokenDaysAtMost?: number | undefined;
 }
@@ -427,6 +430,8 @@ export interface Config {
     readonly endRunsAfterHours: number;
     /** How many days after a month's last session ended the console puts the month of the transcript away (ADR-0230); 0 never. */
     readonly transcriptAwayAfterDays: number;
+    /** How many days the sweep keeps a session that ended, as a past sign-in (ADR-0256); 0 keeps none. */
+    readonly sessionHistoryDays: number;
   };
   /** The bounds the deployment sets beyond the package's own; each nothing where it set none. */
   readonly quotas: {
@@ -601,6 +606,7 @@ function authOf(
     formerAdmins: env.ADMINS,
     domains,
     sessionTtlMs: env.SESSION_TTL_DAYS * 86_400_000,
+    sessionHistoryMs: env.SESSION_HISTORY_DAYS * 86_400_000,
     tokenDaysAtMost: env.TOKEN_DAYS_AT_MOST,
   };
 }
@@ -840,6 +846,7 @@ export function loadConfig(
       archiveAfterDays: env.TASK_ARCHIVE_AFTER_DAYS,
       endRunsAfterHours: env.RUN_ENDED_AFTER_HOURS,
       transcriptAwayAfterDays: env.TRANSCRIPT_PUT_AWAY_AFTER_DAYS,
+      sessionHistoryDays: env.SESSION_HISTORY_DAYS,
     },
     quotas: { fileBytesPerProject: env.PROJECT_FILE_BYTES_AT_MOST },
     auth,

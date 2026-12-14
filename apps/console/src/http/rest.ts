@@ -351,6 +351,7 @@ import {
   restListing,
   restMember,
   restNotificationSettings,
+  restPastSession,
   restPerson,
   restPersonWithEmail,
   restProject,
@@ -2444,9 +2445,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return c.body(null, 204);
   });
 
-  // The browsers whoever is signed in is signed in on (board #309): seen and ended by a person
-  // on the console's own pages, never with a token, so that a token which leaks reaches no
-  // browser of its person's.
+  // The browsers whoever is signed in is signed in on (board #309), and their past sign-ins
+  // (ADR-0256): seen and ended by a person on the console's own pages, never with a token, so
+  // that a token which leaks reaches no browser of its person's, nor says where they sign in.
   app.get(REST_ROUTES.sessions, async (c) => {
     const person = await signedIn(c);
     if (person instanceof Response) {
@@ -2458,6 +2459,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     const body: RestSessions = {
       items: (await sessions.list(person, c.req.header("cookie"))).map(restSession),
       idleDays: sessions.idleDays,
+      past: (await sessions.past(person)).map(restPastSession),
+      historyDays: sessions.historyDays,
     };
     return c.json(body);
   });

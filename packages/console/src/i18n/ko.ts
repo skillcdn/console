@@ -2775,8 +2775,24 @@ export const ko: Messages = {
     signedIn: "로그인",
     from: (address) => `IP ${address}`,
     signedInFrom: (where) => `로그인한 곳: ${where}`,
+    signedInWith: (provider) => `(${provider})`,
+    providers: { gh: "GitHub", google: "Google" },
     end: "로그아웃",
     endOthers: "다른 세션 모두 로그아웃",
+    past: {
+      title: "지난 로그인",
+      list: "내 지난 로그인",
+      intro: (days) => `최근 ${days}일 동안 끝난 세션과 각각 끝난 이유입니다.`,
+      empty: "아직 끝난 세션이 없습니다.",
+      endedBy: {
+        sign_out: "로그아웃함",
+        ended: "다른 세션에서 종료함",
+        supervisor: "감독자가 종료함",
+        expired: "쓰지 않아 만료됨",
+      },
+      ended: "종료",
+      lastSeenFrom: (where) => `마지막으로 활동한 곳: ${where}`,
+    },
   },
 
   setup: {

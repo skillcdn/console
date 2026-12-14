@@ -118,6 +118,8 @@ export interface HarnessOptions {
   /** The time everything is told; the system's when left out. */
   readonly clock?: Clock;
   readonly sessionTtlMs?: number;
+  /** How long a session that ended is kept as a past sign-in (ADR-0256); ninety days when left out, and 0 keeps none. */
+  readonly sessionHistoryMs?: number;
   /** The most days a token may be good for, when the organization requires an expiry. */
   readonly tokenDaysAtMost?: number;
   /** Listen on the database's channel, so that the feed is woken as a deployment's is. */
@@ -216,6 +218,7 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
               previousSecret: options.previousSecret,
               domains: options.domains ?? [],
               sessionTtlMs: options.sessionTtlMs ?? 30 * 86_400_000,
+              sessionHistoryMs: options.sessionHistoryMs ?? 90 * 86_400_000,
               tokenDaysAtMost: options.tokenDaysAtMost,
             },
           }),

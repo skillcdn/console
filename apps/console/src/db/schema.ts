@@ -28,6 +28,7 @@ import {
   SECRET_OFFER_STATES,
   SESSION_ENDS,
   SESSION_KINDS,
+  SIGN_IN_ENDS,
   SIGNAL_KINDS,
   SIGNAL_SOURCES,
   TASK_FOLLOW_STATES,
@@ -360,6 +361,8 @@ export const listings = pgTable(
  * signed in as the account itself (ADR-0084), by the SHA-256 of the secret it presents as a
  * token is presented; never the token or the secret. The end moves while the session is used,
  * and the member sees each of theirs, what it is and where it was last used from (board #309).
+ * One that ended is kept for a while as a past sign-in (ADR-0256): when and how it ended, and no
+ * hash, which goes with the end.
  */
 export const sessions = pgTable(
   "sessions",
@@ -372,7 +375,9 @@ export const sessions = pgTable(
     kind: text({ enum: SESSION_KINDS }).notNull().default("browser"),
     /** For the command's: what it called itself when it signed in, and where it runs; null for a browser's. */
     name: text(),
-    tokenHash: text().notNull(),
+    /** Null once the session ended: nothing a past sign-in keeps signs anybody in. */
+    tokenHash: text(),
+    /** When it ends unless it is used before; for one that ended, the moment it did, so that it is past its time to every read. */
     expiresAt: instant().notNull(),
     lastSeenAt: instant().notNull(),
     /** What the browser called itself when the session began, cut to a line; null for one begun before this was kept. */
@@ -388,6 +393,11 @@ export const sessions = pgTable(
     signedInCountry: text(),
     signedInRegion: text(),
     signedInCity: text(),
+    /** The provider its person signed in through (ADR-0256); null for the command's, and for one begun before this was kept. */
+    signedInWith: text({ enum: PROVIDER_KEYS }),
+    /** When it ended and how (ADR-0256): null each while it lives, and while its time ran out and no sweep has said so yet. */
+    endedAt: instant(),
+    endedBy: text({ enum: SIGN_IN_ENDS }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -395,6 +405,16 @@ export const sessions = pgTable(
     index("sessions_person_idx").on(table.personId),
     index("sessions_expires_idx").on(table.expiresAt),
     check("sessions_kind_check", sql`${table.kind} in (${sql.raw(literals(SESSION_KINDS))})`),
+    check(
+      "sessions_signed_in_with_check",
+      sql`${table.signedInWith} in (${sql.raw(literals(PROVIDER_KEYS))})`,
+    ),
+    check("sessions_ended_by_check", sql`${table.endedBy} in (${sql.raw(literals(SIGN_IN_ENDS))})`),
+    // One that ended says how, and holds no hash; one that has not holds one.
+    check(
+      "sessions_ended_check",
+      sql`(${table.endedAt} is null) = (${table.endedBy} is null) and (${table.endedAt} is null) = (${table.tokenHash} is not null)`,
+    ),
   ],
 );
 

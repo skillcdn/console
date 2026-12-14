@@ -208,6 +208,7 @@ export function createApi(
       clock,
       logger,
       ttlMs: config.auth.sessionTtlMs,
+      historyMs: config.auth.sessionHistoryMs,
       secure,
     });
     const secrets = createSecrets(config.auth.secret, config.auth.previousSecret);
@@ -534,7 +535,12 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
   });
   // A single-container install has no worker; the flag makes this process carry its work.
   const janitor = config.worker.inProcess
-    ? new Janitor({ database, clock: systemClock, logger })
+    ? new Janitor({
+        database,
+        clock: systemClock,
+        logger,
+        sessionHistoryDays: config.worker.sessionHistoryDays,
+      })
     : undefined;
   janitor?.start(JANITOR_INTERVAL_MS);
   // The plugins' hooks and jobs run here when this process carries the worker (WORKER_IN_PROCESS).

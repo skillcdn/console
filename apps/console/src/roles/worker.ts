@@ -49,7 +49,12 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
     applicationName: `${APP_NAME}-worker`,
   });
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
-  const janitor = new Janitor({ database, clock: systemClock, logger });
+  const janitor = new Janitor({
+    database,
+    clock: systemClock,
+    logger,
+    sessionHistoryDays: config.worker.sessionHistoryDays,
+  });
   const archivist =
     config.worker.archiveAfterDays > 0
       ? new Archivist({
