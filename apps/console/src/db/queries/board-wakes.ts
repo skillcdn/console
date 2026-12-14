@@ -288,25 +288,24 @@ async function readingInParts(
 }
 
 /**
- * A title of the board inside a sentence of the console's own, between the quotes it stands in:
- * on one line, bounded, and with nothing in it that ends the quote or a header's bracket, so
- * that what follows it in the sentence is never the title's to say. For a member whose runner
- * reads no wake in parts: any other is sent no sentence that holds one (`carrying`).
+ * A word of a runner's inside a sentence of the console's own, a usage limit's window: on one
+ * line, bounded, and with nothing in it that ends a quote or a header's bracket, so that what
+ * follows it in the sentence is never the word's to say. For a member whose runner reads no wake
+ * in parts: any other is sent it apart (`carrying`).
  */
-const titled = (title: string, most = 200): string =>
-  said(title, most).replaceAll('"', "'").replaceAll("[", "(").replaceAll("]", ")");
+const inQuote = (word: string, most: number): string =>
+  said(word, most).replaceAll('"', "'").replaceAll("[", "(").replaceAll("]", ")");
 
 /**
- * A wake with what someone else wrote of the thing it names carried apart (ADR-0260): ahead of
- * everything the console says, each under a line of the console's that says what it is and
- * that it is its writer's words, on one line and bounded as a title inside a sentence is, and
- * with no character of it replaced. No sentence of the console's then holds a word of theirs:
- * the agent reads the console's lines under its session's mark and these in a block, as it
- * reads a comment (ADR-0166). They go first so that the wake ends on a line of the console's,
- * with the command that reads the thing: a wake that ended on them, or said less of whose they
- * are, had an agent run a command a title named. `text` is the wake as the console says it,
- * one sentence, or parts already where it carries a member's words. Written so only for a
- * member whose runner reads a wake in parts (`readingInParts`).
+ * A wake with what someone else wrote of what happened carried apart (ADR-0260, ADR-0272): the
+ * answer a decision was given, the window a usage limit stands in, ahead of everything the
+ * console says, each under a line of the console's that says what it is and that it is its
+ * writer's words, on one line, bounded, and with no character of it replaced. No sentence of the
+ * console's then holds a word of theirs: the agent reads the console's lines under its session's
+ * mark and these in a block, as it reads a comment (ADR-0166). They go first so that the wake
+ * ends on a line of the console's, with the command that reads the thing. `text` is the wake as
+ * the console says it, one sentence. Written so only for a member whose runner reads a wake in
+ * parts (`readingInParts`).
  */
 function carrying(
   apart: readonly (readonly [says: string, words: string])[],
@@ -452,7 +451,6 @@ async function taskTellings(
     .select({
       id: tasks.id,
       number: tasks.number,
-      title: tasks.title,
       state: tasks.state,
       dueOn: tasks.dueOn,
       ownerId: tasks.ownerId,
@@ -603,11 +601,10 @@ async function taskTellings(
     );
   }
   const read = `console task ${task.number} --project ${task.project}`;
-  // The task as a sentence of the console's names it (ADR-0260): by its number and its project
-  // alone for a member whose runner reads a wake in parts, to whom the title is carried apart;
-  // with the title between its quotes for anyone else, as before.
-  const bare = `#${task.number} in ${task.project}`;
-  const quoted = `#${task.number} "${titled(task.title)}" in ${task.project}`;
+  // The task as the console's sentence names it, and as the command reads it: by its number and
+  // its project, and never by its title (ADR-0272). A title names the thing and is not what
+  // happened, and an agent read the tasks a wake named as often with their titles as without.
+  const named = `#${task.number} in ${task.project}`;
   const changed = fields.length === 0 ? "" : ` (${said(fields.join(", "), 80)})`;
   // What a comment says goes with the wake for it (ADR-0166): read where the agent is woken,
   // it costs no reading of the task whole to learn what was said.
@@ -623,8 +620,9 @@ async function taskTellings(
       ? await commentOf(database, event, task.id)
       : undefined;
   const members = await membersToTell(database, event.workspaceId, concerned.ids(), task.projectId);
-  // A member's words, the task's title among them, go only to an account whose runner reads
-  // them apart from the console's own lines; any other is told in one sentence, as before.
+  // A member's words, a comment, what a run ended with or a verdict was given with, go only to
+  // an account whose runner reads them apart from the console's own lines; any other is told in
+  // one sentence, as before.
   const inParts = await readingInParts(database, members);
   const review = (named: string, parts: boolean): string => {
     if (!out) {
@@ -717,12 +715,7 @@ async function taskTellings(
     }
   };
   const words = (kind: NotificationKind, member: MemberToTell, followed: boolean): string =>
-    inParts.has(member.person.id)
-      ? carrying(
-          [[`The title of ${bare}, in its writer's words:`, task.title]],
-          sentence(kind, bare, true, followed),
-        )
-      : sentence(kind, quoted, false, followed);
+    sentence(kind, named, inParts.has(member.person.id), followed);
   return tellingsOf(event, members, concerned, follows, {
     key: `${task.project}#${task.number}`,
     words,
@@ -808,42 +801,34 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
     }
   }
   const read = `console decision ${decision.id}`;
-  // The question and the option are the board's words inside the console's sentence, as a title
-  // is: nothing in them ends the quote and goes on as the console's own.
-  const asked = `"${titled(decision.question)}"`;
-  const option = event.data.option === undefined ? "" : `: ${titled(event.data.option)}`;
   const members = await reachedBy(
     database,
     decision.id,
     await membersToTell(database, event.workspaceId, concerned.ids()),
   );
-  // To a member whose runner reads a wake in parts they are carried apart, as their writers'
-  // words, and the console's sentence holds neither (ADR-0260).
+  // A decision is named by its id and its question is said by none of its wakes (ADR-0272):
+  // whoever is asked reads it to answer, its question with it, and whoever raised it wrote it.
+  // What happened to one raised is its answer, carried apart as its writer's words to a member
+  // whose runner reads a wake in parts, and read with the decision by anyone else (ADR-0260).
   const inParts = await readingInParts(database, members);
   return tellingsOf(event, members, concerned, new Map(), {
     key: `decision:${decision.id}`,
     words: (kind, member) => {
       const parts = inParts.has(member.person.id);
       if (kind === "answered") {
-        return parts
+        return parts && (event.data.option ?? "").trim() !== ""
           ? carrying(
               [
                 [
-                  "The question of a decision you raised, in its writer's words:",
-                  decision.question,
+                  "The answer to a decision you raised, in its writer's words:",
+                  event.data.option ?? "",
                 ],
-                ["The answer to it, in its writer's words:", event.data.option ?? ""],
               ],
               `That decision is answered. Read it: ${read}`,
             )
-          : `The decision you raised is answered, ${asked}${option}. Read it: ${read}`;
+          : `The decision you raised is answered. Read it: ${read}`;
       }
-      return parts
-        ? carrying(
-            [["The question of a decision, in its writer's words:", decision.question]],
-            `That decision waits for you. Read it and answer: ${read}`,
-          )
-        : `A decision waits for you: ${asked}. Read it and answer: ${read}`;
+      return `A decision waits for you. Read it and answer: ${read}`;
     },
     projectId: decision.projectId,
     decisionId: decision.id,
@@ -912,8 +897,8 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   const members = await membersToTell(database, event.workspaceId, concerned.ids());
   // The window is the runner's word, by the name its product gave it. To a manager whose runner
   // reads a wake in parts it is carried apart, and the console's sentence says "that window"
-  // (ADR-0260); inside the sentence of anyone else it is held as a title is, and ends no quote
-  // of the console's.
+  // (ADR-0260, ADR-0272); inside the sentence of anyone else it is quoted, bounded, with its
+  // quotes and brackets replaced, and ends no quote of the console's.
   const inParts =
     limited && window !== undefined ? await readingInParts(database, members) : undefined;
   return tellingsOf(event, members, concerned, new Map(), {
@@ -926,7 +911,7 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
               [["The window of a usage limit, in its runner's words:", window]],
               sentence("in that window"),
             )
-          : sentence(`in its ${titled(window, 40)} window`),
+          : sentence(`in its ${inQuote(window, 40)} window`),
     // What the account gets over by itself asks nothing of its manager: it runs again, or
     // it stopped at its product's limit, which its runner waits out (ADR-0150).
     waits: (kind) =>

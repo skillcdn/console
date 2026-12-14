@@ -260,12 +260,10 @@ describe("what a review that waits on a decision is told and shown (ADR-0255)", 
       {
         key: `decision:${decision.id}`,
         waits: false,
-        // Its runner reads a wake in parts: the question and the answer are carried apart,
-        // as their writers' words (ADR-0260).
+        // Its runner reads a wake in parts: the answer is carried apart, as its writer's words,
+        // and the question, which the account wrote itself, is read with the decision (ADR-0272).
         text: [
-          "# The question of a decision you raised, in its writer's words:",
-          "> Is the fallback enough?",
-          "# The answer to it, in its writer's words:",
+          "# The answer to a decision you raised, in its writer's words:",
           "> Send it back",
           `# That decision is answered. Read it: console decision ${decision.id}`,
         ].join("\n"),

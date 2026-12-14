@@ -1408,7 +1408,7 @@ export const SESSION_SCRIPT: readonly {
   },
   {
     kind: "wake",
-    text: `A comment on #{errors} "${FIELD_ERRORS}" in website. Read it: console task {errors} --project website`,
+    text: "A comment on #{errors} in website. Read it: console task {errors} --project website",
     data: { kind: "wake", source: "board", key: "website#{errors}" },
     after: 2,
   },
@@ -1634,7 +1634,7 @@ export const SESSION_SCRIPT: readonly {
   },
   {
     kind: "wake",
-    text: `A comment on #{link} "${CONFIRMATION_LINK}" in website. Read it: console task {link} --project website`,
+    text: "A comment on #{link} in website. Read it: console task {link} --project website",
     data: { kind: "wake", source: "board", key: "website#{link}" },
     after: 600,
   },

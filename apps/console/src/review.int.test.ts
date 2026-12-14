@@ -429,8 +429,6 @@ describe("what the board tells of a review (ADR-0215)", () => {
       key: `ops#${owned.number}`,
       waits: false,
       text: [
-        `# The title of #${owned.number} in ops, in its writer's words:`,
-        "> Rotate the keys",
         `# #${owned.number} in ops is up for review, and its verdict is yours. Its run finished, and ended with`,
         "> Rotated, and the old ones revoked.",
         ">",
@@ -438,7 +436,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
         `# The task, with its runs and what was handed in: ${read_}`,
       ].join("\n"),
     });
-    expect(wakePartsOf(told?.text ?? "")?.[3]).toEqual({
+    expect(wakePartsOf(told?.text ?? "")?.[1]).toEqual({
       words: "Rotated, and the old ones revoked.\n\n# Not the console's line",
     });
     // Whoever ended the run is told nothing of where that left the task.
@@ -455,7 +453,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
     await ran(mira, named.id, "failed", "The registrar refused the request.");
     const [asked] = await passed("noor");
     expect(asked?.waits).toBe(false);
-    expect(asked?.text.split("\n")[2]).toBe(
+    expect(asked?.text.split("\n")[0]).toBe(
       `# #${named.number} in ops is up for review, and its verdict is yours. Its run failed, and ended with`,
     );
     expect(await passed("mira")).toEqual([]);
@@ -470,20 +468,12 @@ describe("what the board tells of a review (ADR-0215)", () => {
     await settled();
     await ran(noor, silent.id, "finished");
     expect((await passed("mira")).map((one) => one.text)).toEqual([
-      [
-        `# The title of #${silent.number} in ops, in its writer's words:`,
-        "> Check the backups",
-        `# #${silent.number} in ops is up for review, and its verdict is yours. Read it: console task ${silent.number} --project ops`,
-      ].join("\n"),
+      `#${silent.number} in ops is up for review, and its verdict is yours. Read it: console task ${silent.number} --project ops`,
     ]);
     const byHand = await task(mira, { title: "Read the audit" });
     await change(alice, byHand.id, { state: "in_review" });
     expect((await passed("mira")).map((one) => one.text)).toEqual([
-      [
-        `# The title of #${byHand.number} in ops, in its writer's words:`,
-        "> Read the audit",
-        `# #${byHand.number} in ops is up for review, and its verdict is yours. Read it: console task ${byHand.number} --project ops`,
-      ].join("\n"),
+      `#${byHand.number} in ops is up for review, and its verdict is yours. Read it: console task ${byHand.number} --project ops`,
     ]);
     await runnerSays(miraId, "0.6.2");
     const older = await task(mira, {
@@ -494,7 +484,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
     await settled();
     await ran(noor, older.id, "finished", "Tidied.");
     expect((await passed("mira")).map((one) => one.text)).toEqual([
-      `#${older.number} "Tidy the queue" in ops is up for review, and its verdict is yours. Read it: console task ${older.number} --project ops`,
+      `#${older.number} in ops is up for review, and its verdict is yours. Read it: console task ${older.number} --project ops`,
     ]);
     await runnerSays(miraId, "0.6.3");
   });
@@ -529,8 +519,6 @@ describe("what the board tells of a review (ADR-0215)", () => {
           key: `ops#${worked.number}`,
           waits: false,
           text: [
-            `# The title of #${worked.number} in ops, in its writer's words:`,
-            "> Write the runbook",
             `# #${worked.number} in ops came back from review, and is ready again. What is wanted`,
             "> The rollback steps are missing.",
             `# The task: ${read_}`,
@@ -548,8 +536,6 @@ describe("what the board tells of a review (ADR-0215)", () => {
           key: `ops#${worked.number}`,
           waits: true,
           text: [
-            `# The title of #${worked.number} in ops, in its writer's words:`,
-            "> Write the runbook",
             `# #${worked.number} in ops passed review, and is done. What was said`,
             "> Good.",
             `# The task: ${read_}`,
@@ -569,11 +555,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
       {
         key: `ops#${quiet.number}`,
         waits: true,
-        text: [
-          `# The title of #${quiet.number} in ops, in its writer's words:`,
-          "> Sort the tags",
-          `# #${quiet.number} in ops passed review, and is done. Read it: console task ${quiet.number} --project ops`,
-        ].join("\n"),
+        text: `#${quiet.number} in ops passed review, and is done. Read it: console task ${quiet.number} --project ops`,
       },
     ]);
     const long = await task(alice, {
@@ -585,8 +567,6 @@ describe("what the board tells of a review (ADR-0215)", () => {
     await verdict(alice, long.id, { verdict: "back", words: `${"more ".repeat(500)}end` });
     const [cut] = await passed("mira");
     expect(cut?.text.split("\n")).toEqual([
-      `# The title of #${long.number} in ops, in its writer's words:`,
-      "> Trim the logs",
       `# #${long.number} in ops came back from review, and is ready again. What is wanted, cut here after 2000 of its 2503 characters`,
       `> ${"more ".repeat(400)}…`,
       `# The task, with those words whole: console task ${long.number} --project ops`,
@@ -609,7 +589,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
       workerIds: [miraId],
     });
     await settled();
-    const named = `# The title of #${moved.number} in ops, in its writer's words:\n> Plan the cutover\n# #${moved.number} in ops`;
+    const named = `#${moved.number} in ops`;
     const read_ = `Read it: console task ${moved.number} --project ops`;
     const stepped = async (from: string, to: string) => {
       await change(alice, moved.id, { state: from });
@@ -650,11 +630,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
   it("tells a reviewer named on a task that is up for review already, and once where one act did both", async () => {
     const up = await task(alice, { title: "Weigh the options", state: "in_review" });
     await settled();
-    const line = [
-      `# The title of #${up.number} in ops, in its writer's words:`,
-      "> Weigh the options",
-      `# #${up.number} in ops is up for review, and its verdict is yours. Read it: console task ${up.number} --project ops`,
-    ].join("\n");
+    const line = `#${up.number} in ops is up for review, and its verdict is yours. Read it: console task ${up.number} --project ops`;
     await change(alice, up.id, { reviewerId: miraId });
     expect(await passed("mira")).toEqual([{ key: `ops#${up.number}`, waits: false, text: line }]);
     // Another is named: theirs now, and the one before is told nothing more.
@@ -694,8 +670,8 @@ describe("what the board tells of a review (ADR-0215)", () => {
     const told = await passed("noor");
     expect(told).toHaveLength(1);
     expect(told[0]?.waits).toBe(false);
-    expect(told[0]?.text.split("\n")[2]).toBe(`# #${together.number} in ops ${first}`);
-    expect(wakePartsOf(told[0]?.text ?? "")?.[3]).toEqual({
+    expect(told[0]?.text.split("\n")[0]).toBe(`# #${together.number} in ops ${first}`);
+    expect(wakePartsOf(told[0]?.text ?? "")?.[1]).toEqual({
       words: "Mended, and the old files kept.",
     });
     expect(await passed("mira")).toEqual([]);
@@ -714,7 +690,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
     await change(mira, apart.id, { reviewerId: noorId });
     const [named, ...more] = await passed("noor");
     expect(more).toEqual([]);
-    expect(named?.text.split("\n")[2]).toBe(`# #${apart.number} in ops ${first}`);
+    expect(named?.text.split("\n")[0]).toBe(`# #${apart.number} in ops ${first}`);
     later();
   });
 
@@ -738,7 +714,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
       await ran(noor, left.id, "finished", "Counted: 41 in use.");
       const [told, ...more] = await passed("mira");
       expect(more).toEqual([]);
-      expect(told?.text.split("\n")[2]).toBe(
+      expect(told?.text.split("\n")[0]).toBe(
         `# #${left.number} in ops is up for review, and its verdict is yours. Its run finished, and ended with`,
       );
       // On her plate, and counted where her briefing counts it.
@@ -797,8 +773,6 @@ describe("what the board tells of a review (ADR-0215)", () => {
         key: `ops#${sent.number}`,
         waits: true,
         text: [
-          `# The title of #${sent.number} in ops, in its writer's words:`,
-          "> Index the archive",
           `# #${sent.number} in ops came back from review, and is dropped now. What is wanted`,
           "> Still missing.",
           `# The task: console task ${sent.number} --project ops`,

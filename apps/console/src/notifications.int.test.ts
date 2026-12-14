@@ -350,7 +350,7 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(await unreadOf(mira)).toBe(0);
     const woken = await signals("mira");
     expect(woken.at(-1)).toBe(
-      `#${work.number} "Rotate the keys" in ops is ready, and you are at work on it. Read it: console task ${work.number} --project ops`,
+      `#${work.number} in ops is ready, and you are at work on it. Read it: console task ${work.number} --project ops`,
     );
     // A second pass over nothing new tells nobody again.
     await wakes.sweep();
@@ -369,7 +369,7 @@ describe("what a member is told of (ADR-0157)", () => {
     });
     expect((await told(mira)).said[0]).toMatchObject({ kind: "changed", number: work.number });
     expect((await signals("mira")).at(-1)).toBe(
-      `#${work.number} "Rotate the keys" in ops changed (body). Read it: console task ${work.number} --project ops`,
+      `#${work.number} in ops changed (body). Read it: console task ${work.number} --project ops`,
     );
   });
 
