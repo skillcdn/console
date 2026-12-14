@@ -98,7 +98,7 @@ const SECRET_TOOL_NAMES: readonly string[] = SECRET_TOOLS.map((tool) => tool.nam
 
 /** The program's tools each of the two calls on the page it acts on. */
 const CALLS_ON_A_PAGE: Readonly<Record<string, readonly string[]>> = {
-  fill_secret: ["evaluate_script", "fill"],
+  fill_secret: ["evaluate_script", "fill", "type_text"],
   keep_secret: ["evaluate_script"],
 };
 
@@ -170,6 +170,20 @@ export const MAX_PICTURED_LENGTH = 1024 * 1024;
 const SHOWN_SHORT = " A value this short is not taken out of what the browser answers.";
 /** A code with less than this left is not typed: the next one is waited for, since a turn takes a while. */
 const CODE_LEAST_LEFT_MS = 8_000;
+/**
+ * A value of fewer characters than this the program's `fill` types by keys, into a field it
+ * emptied by a script first. One of as many or more it sets by a script, with the events of an
+ * input and of a change and no key: the bound of the locator it fills with, which its tool
+ * hands no other, read in its source from 0.23.0 to 1.16.0 (ADR-0254).
+ */
+const KEYED_BELOW = 100;
+/**
+ * How much of a longer value of one line goes by `fill`, and so by keys: its beginning, far
+ * enough under the bound to stay under one the program moves. The rest goes by `type_text`.
+ */
+const KEYED_FIRST = 50;
+/** How much longer the program has to answer for each character its keys type, as it gives itself. */
+const KEY_MS = 10;
 /** How long the program has to answer a call of the relay's own. */
 const DEFAULT_CALL_MS = 120_000;
 /** How long the program has to end by itself once the product closed its side. */
@@ -322,6 +336,11 @@ export const RELAY_WORDS = {
     `The secret ${name} is an authenticator's address, and its key is never typed: fill again with code: true, which types its one-time code. Nothing was typed.`,
   notTyped: (said: string): string =>
     `The browser did not take the text${said.length === 0 ? "" : ` (${said})`}: nothing more was done. Take a snapshot and see what the field is.`,
+  /** A value typed in two parts whose second did not go in; `emptied` where the field was emptied of the first. */
+  partTyped: (emptied: boolean): string =>
+    emptied
+      ? "The field did not take the whole secret: it lost the focus, or the browser stopped, while the secret was typed, and the field was emptied again. Take a snapshot, see that the field is there with nothing over it, and fill again."
+      : "The field did not take the whole secret, and the browser did not empty it again: a part of the secret may stand in the field, where a snapshot or a picture of the page may show it. Leave the page, or fill again, which empties the field first, before you look at it.",
   noElement: (selector: boolean): string =>
     selector
       ? "No element of the selected page's own document matches the selector: nothing was kept. An element in a frame is named by its uid."
@@ -608,14 +627,17 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   const onPage = (name: string, page: number | undefined): Json =>
     page !== undefined && offered?.paged.has(name) === true ? { pageId: page } : {};
 
-  const ask = (method: string, params: Json): Promise<Json> => {
+  const ask = (method: string, params: Json, moreMs = 0): Promise<Json> => {
     const id = `${mine}-${next}`;
     next += 1;
     return new Promise<Json>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        waiting.delete(id);
-        reject(new RelayRefusal(RELAY_WORDS.unanswered));
-      }, options.callMs ?? DEFAULT_CALL_MS);
+      const timer = setTimeout(
+        () => {
+          waiting.delete(id);
+          reject(new RelayRefusal(RELAY_WORDS.unanswered));
+        },
+        (options.callMs ?? DEFAULT_CALL_MS) + moreMs,
+      );
       const done = (): void => {
         clearTimeout(timer);
         waiting.delete(id);
@@ -637,12 +659,12 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     });
   };
 
-  const tool = async (name: string, args: Json): Promise<Answered> => {
+  const tool = async (name: string, args: Json, moreMs = 0): Promise<Answered> => {
     const { tools } = await offers();
     if (!tools.has(name)) {
       throw new RelayRefusal(RELAY_WORDS.noTools(name));
     }
-    return answeredOf(await ask("tools/call", { name, arguments: args }));
+    return answeredOf(await ask("tools/call", { name, arguments: args }, moreMs));
   };
 
   /**
@@ -775,6 +797,89 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     return host;
   };
 
+  /**
+   * Has the program type a value into a field, by keys wherever a key can say it (ADR-0254): a
+   * field that a page's framework manages takes what is typed, and may not take what a script
+   * set. The program's `fill` types a value of under a hundred characters, and sets a longer
+   * one by a script. So a longer value of one line goes in two parts: its beginning by `fill`,
+   * which empties the field, gives it the focus and types, and the rest by the program's
+   * `type_text`, whose keys go wherever the focus is: between the two the field's page is
+   * asked, as it was asked for its host, whether it is still that host and the field still
+   * holds the focus. Nothing of the product's goes to the program meanwhile. A value of several
+   * lines is no text for keys, to which the end of a line is the key that sends a form: one of
+   * a hundred characters or more goes whole by `fill`, as the program sets it.
+   *
+   * A part is a value too: each is taken out of what the program answers afterwards, and what
+   * the program says of its keys, which is what they typed, is said on in no words. Where the
+   * rest did not go in, the field is emptied of the beginning, and the refusal says which.
+   */
+  const type = async (
+    uid: string,
+    page: number | undefined,
+    value: string,
+    name: string,
+    host: string,
+  ): Promise<void> => {
+    const filling = (text: string): Promise<Answered> =>
+      tool("fill", { ...onPage("fill", page), uid, value: text });
+    if (value.length < KEYED_BELOW || /[\r\n]/.test(value)) {
+      const taken = await filling(value);
+      if (taken.failed) {
+        throw new RelayRefusal(RELAY_WORDS.notTyped(saidOf(taken)));
+      }
+      return;
+    }
+    // Asked before anything is typed: a beginning with no way to the rest would stand in the field.
+    if (!(await offers()).tools.has("type_text")) {
+      throw new RelayRefusal(RELAY_WORDS.noTools("type_text"));
+    }
+    // No part ends between the two units of one character.
+    const second = value.charCodeAt(KEYED_FIRST);
+    const at = second >= 0xdc00 && second <= 0xdfff ? KEYED_FIRST + 1 : KEYED_FIRST;
+    const parts = [value.slice(0, at), value.slice(at)] as const;
+    for (const part of parts) {
+      scrub.add(part, name);
+    }
+    const begun = await filling(parts[0]);
+    if (begun.failed) {
+      throw new RelayRefusal(RELAY_WORDS.notTyped(saidOf(begun)));
+    }
+    let waited = true;
+    let whole = false;
+    try {
+      const proof = options.nonce();
+      const held = await script(
+        `(el) => { "use strict"; return location.host === ${JSON.stringify(host)} && el.getRootNode().activeElement === el ? ${JSON.stringify(proof)} : ""; }`,
+        uid,
+        page,
+      );
+      if (!held.failed && held.text.includes(proof)) {
+        const keyed = await tool(
+          "type_text",
+          { ...onPage("type_text", page), text: parts[1] },
+          parts[1].length * KEY_MS,
+        );
+        whole = !keyed.failed;
+      }
+    } catch (error) {
+      if (!(error instanceof RelayRefusal)) {
+        throw error;
+      }
+      // A program that did not answer, or ended, is not waited for a second time.
+      waited = false;
+    }
+    if (whole) {
+      return;
+    }
+    const emptied =
+      waited &&
+      (await filling("").then(
+        (answered) => !answered.failed,
+        () => false,
+      ));
+    throw new RelayRefusal(RELAY_WORDS.partTyped(emptied));
+  };
+
   const fill = async (given: Json): Promise<string> => {
     const { uid, name, code, pageId } = given;
     if (
@@ -836,10 +941,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       }
     }
     valueHosts.add(here);
-    const taken = await tool("fill", { ...onPage("fill", page), uid, value: typed });
-    if (taken.failed) {
-      throw new RelayRefusal(RELAY_WORDS.notTyped(saidOf(taken)));
-    }
+    await type(uid, page, typed, name, here);
     return RELAY_DONE.typed(name, here, first, code === true, !hides(typed));
   };
 

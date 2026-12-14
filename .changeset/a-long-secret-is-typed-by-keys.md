@@ -1,0 +1,5 @@
+---
+"@skillcdn/console": patch
+---
+
+`fill_secret` types a secret of one line by keys whatever its length ([ADR-0254](https://github.com/skillcdn/console/blob/main/docs/adr/0254-fill-secret-types-a-value-of-one-line-by-keys-whatever-its-length-a-long-one-in-two-parts.md)). The browser's program types a value of under a hundred characters and sets a longer one by a script, which a field that a page's framework manages may not take: a long token filled into such a form stood in the field and could be missing from what the form sent. The relay now types a value of a hundred characters or more in two parts, the first by the program's `fill` and the rest by its `type_text`, once the field's page answered that the field still holds the focus; where the rest did not go in, the field is emptied and the answer says to fill again. A value of several lines of that length is set as before. The program needs its `type_text` tool for it, which every version the command starts has. Nothing is asked of an agent account set up before.

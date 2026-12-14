@@ -86,11 +86,17 @@ interface Element {
   value?: string;
   words?: string;
   readonly password?: boolean;
+  /** How its value came to be there: typed by keys, or set by a script, which tells the page of no key. */
+  how?: "keys" | "script";
+  /** A field whose page takes the focus off it as soon as it was filled. */
+  readonly blurs?: boolean;
 }
 
 /** A value with what each way of writing it trips on, made of parts so that it reads as no credential. */
 const VALUE = ["Zx", "9", '"', "\\", "&", "<", " ", "é", "#", "tail"].join("");
 const PLAIN = ["plain", "0", "value", "7"].join("-");
+/** A value of one line and a hundred and fifty characters, no part of it twice. */
+const LONG = Array.from({ length: 30 }, (_, at) => `q${String(at).padStart(2, "0")}z-`).join("");
 const writings = (value: string): string[] => [
   value,
   JSON.stringify(value).slice(1, -1),
@@ -124,6 +130,8 @@ interface Stage {
   slept: number[];
   /** The signals the program was ended with. */
   killed: string[];
+  /** What was typed by keys while no field held the focus: it went wherever the focus was. */
+  astray: string[];
 }
 
 function stage(
@@ -134,6 +142,10 @@ function stage(
     readonly tools?: readonly string[];
     /** Whether the program answers a script at all. */
     readonly silent?: boolean;
+    /** How many characters the program's keys type before it stops with an error; all, where left out. */
+    readonly keysStopAfter?: number;
+    /** How late the program answers what its keys typed, in milliseconds; never, with `Infinity`. */
+    readonly keysLateMs?: number;
     /** The scripts from the `after`th on are answered so many milliseconds late. */
     readonly late?: { readonly after: number; readonly ms: number };
     readonly callMs?: number;
@@ -161,6 +173,7 @@ function stage(
   /** The tools that act on a page, which a program that names pages must be given one for. */
   const onAPage = new Set([
     "fill",
+    "type_text",
     "evaluate_script",
     "take_snapshot",
     "take_screenshot",
@@ -180,6 +193,8 @@ function stage(
   });
   let ids = 0;
   let scripts = 0;
+  /** The field that holds the focus, by its uid: the one the program last filled. */
+  let focused: string | undefined;
 
   const text = (words: string, isError = false): Json => ({
     content: [{ type: "text", text: words }],
@@ -244,12 +259,16 @@ function stage(
       return text("This uid is coming from a stale snapshot. Call take_snapshot.", true);
     }
     const page = element?.page ?? pages.find((open) => open.id === tab)?.page ?? top;
-    const el =
+    const el: Json | undefined =
       element === undefined
         ? undefined
         : element.value === undefined
           ? { textContent: element.words ?? "" }
           : { value: element.value, textContent: "" };
+    if (el !== undefined) {
+      // The root an element is in says which of its elements holds the focus.
+      el.getRootNode = () => ({ activeElement: focused === uid ? el : null });
+    }
     // The script is the relay's own; it is run as a browser runs it, in a world that holds
     // the page's address, its document and nothing of this process.
     const host = page.host;
@@ -276,8 +295,8 @@ function stage(
   const tools =
     options.tools ??
     (options.paged
-      ? ["list_pages", "fill", "evaluate_script", "take_snapshot", "everything"]
-      : ["fill", "evaluate_script", "take_snapshot", "everything"]);
+      ? ["list_pages", "fill", "type_text", "evaluate_script", "take_snapshot", "everything"]
+      : ["fill", "type_text", "evaluate_script", "take_snapshot", "everything"]);
   /** A page's id, as a program that names pages takes it on a tool that acts on one, written in its schema. */
   const pageIdOf = (name: string): Json =>
     options.paged && onAPage.has(name)
@@ -386,8 +405,33 @@ function stage(
       if (element === undefined || element.value === undefined) {
         say(text("No such element found in the snapshot.", true));
       } else {
-        element.value = String(args.value);
+        // As chrome-devtools-mcp fills, from 0.23 to 1.16: a value of under a hundred characters
+        // is typed by keys into the field, emptied first, and a longer one is set by a script,
+        // which tells the page of no key. Either way the field holds the focus afterwards.
+        const value = String(args.value);
+        element.value = value;
+        element.how = value.length < 100 ? "keys" : "script";
+        focused = element.blurs ? undefined : String(args.uid);
         say(text("Successfully filled out the element"));
+      }
+    } else if (call.name === "type_text") {
+      // Keys go to whatever holds the focus, and the program says back what it typed.
+      const given = String(args.text);
+      const typed = given.slice(0, options.keysStopAfter ?? given.length);
+      const element = focused === undefined ? undefined : elementOf(focused, tab);
+      if (element === undefined || element.value === undefined) {
+        made.astray.push(typed);
+      } else {
+        element.value += typed;
+      }
+      const said =
+        typed.length < given.length
+          ? text(`Typing text "${given}" failed: the page closed.`, true)
+          : text(`Typed text "${given}"`);
+      if (options.keysLateMs === undefined) {
+        say(said);
+      } else if (Number.isFinite(options.keysLateMs)) {
+        setTimeout(() => say(said), options.keysLateMs);
       }
     } else if (call.name === "take_snapshot") {
       say(
@@ -486,6 +530,7 @@ function stage(
     clock: 1_000_000_000_000,
     slept: [],
     killed: [],
+    astray: [],
     async ask(message) {
       const id = message.id;
       const answered = new Promise<Json>((resolve) => {
@@ -569,6 +614,7 @@ describe("the relay before an agent's browser", () => {
     const tools = (listed.result as { tools: { name: string }[] }).tools;
     expect(tools.map((tool) => tool.name)).toEqual([
       "fill",
+      "type_text",
       "evaluate_script",
       "take_snapshot",
       "everything",
@@ -622,6 +668,182 @@ describe("the relay before an agent's browser", () => {
     expect(made.storeCalls.filter((call) => call.startsWith("bind"))).toHaveLength(1);
     await made.end();
     expect(leaked(made, VALUE)).toEqual([]);
+  });
+
+  it("types a value of a hundred characters or more by keys too: its beginning by the program's fill, the rest by its keys once the field proved to hold the focus (ADR-0254)", async () => {
+    const calls = (made: Stage): { name: string; arguments: Json }[] =>
+      made.sent
+        .map((line) => JSON.parse(line) as { method?: string; params: never })
+        .filter((message) => message.method === "tools/call")
+        .map((message) => message.params);
+    const made = stage();
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "what was there" });
+    made.store.set("site.token", { value: LONG, host: null });
+    const typed = await made.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(typed.isError).toBe(false);
+    expect(typed.text).toBe(RELAY_DONE.typed("site.token", "accounts.example.com", true, false));
+    // The field holds the whole value, and every character of it came by a key: the program's
+    // fill, which sets a hundred characters by a script, was never handed as many.
+    expect(made.elements.get("1_4")).toMatchObject({ value: LONG, how: "keys" });
+    expect(made.astray).toEqual([]);
+    const own = calls(made);
+    const filled = own.filter((call) => call.name === "fill");
+    const keyed = own.filter((call) => call.name === "type_text");
+    expect(filled).toHaveLength(1);
+    expect(keyed).toHaveLength(1);
+    const head = String(filled[0]?.arguments.value);
+    const rest = String(keyed[0]?.arguments.text);
+    expect(head.length).toBeLessThan(100);
+    expect(head + rest).toBe(LONG);
+    // Between the two, the field's page is asked whether it is still the host and the field
+    // still holds the focus, which the keys follow.
+    const names = own.map((call) => call.name);
+    expect(names.slice(names.indexOf("fill"))).toEqual(["fill", "evaluate_script", "type_text"]);
+    expect(String(own[names.indexOf("fill") + 1]?.arguments.function)).toContain("activeElement");
+    // The program says back what its keys typed, and neither the value nor a part of it is in
+    // anything the product reads, the next snapshot among it.
+    expect((await made.call("take_snapshot", {})).text).toBe(
+      'uid=1_4 textbox value="[secret site.token]"',
+    );
+    made.elements.set("1_5", { page: { host: "accounts.example.com" }, value: head });
+    made.elements.set("1_6", { page: { host: "accounts.example.com" }, value: rest });
+    expect((await made.call("take_snapshot", {})).text.split("\n").slice(1)).toEqual([
+      'uid=1_5 textbox value="[secret site.token]"',
+      'uid=1_6 textbox value="[secret site.token]"',
+    ]);
+    await made.end();
+    for (const part of [LONG, head, rest]) {
+      expect(leaked(made, part)).toEqual([]);
+    }
+
+    // A value of ninety-nine characters is the program's fill alone, and one of a hundred is not.
+    for (const [length, keys] of [
+      [99, 0],
+      [100, 1],
+    ] as const) {
+      const edge = stage();
+      edge.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+      edge.store.set("site.token", { value: LONG.slice(0, length), host: null });
+      expect((await edge.call("fill_secret", { uid: "1_4", name: "site.token" })).isError).toBe(
+        false,
+      );
+      expect(edge.elements.get("1_4")).toMatchObject({ value: LONG.slice(0, length), how: "keys" });
+      expect(calls(edge).filter((call) => call.name === "type_text")).toHaveLength(keys);
+      await edge.end();
+    }
+
+    // No part ends in the middle of a character that takes two units.
+    const paired = `${"a".repeat(49)}\u{1F511}${"b".repeat(70)}`;
+    const pair = stage();
+    pair.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    pair.store.set("site.token", { value: paired, host: null });
+    await pair.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(pair.elements.get("1_4")?.value).toBe(paired);
+    for (const call of calls(pair).filter((one) => ["fill", "type_text"].includes(one.name))) {
+      expect(String(call.arguments.value ?? call.arguments.text).isWellFormed()).toBe(true);
+    }
+    await pair.end();
+
+    // A program that names pages is told the page for its keys as for everything else.
+    const two: Page = { host: "git.example" };
+    const paged = stage({
+      paged: true,
+      pages: [
+        { id: 1, page: { host: "accounts.example.com" }, selected: true },
+        { id: 2, page: two },
+      ],
+    });
+    paged.elements.set("2_7", { page: two, tab: 2, value: "" });
+    paged.store.set("git.token", { value: LONG, host: null });
+    const there = await paged.call("fill_secret", { uid: "2_7", name: "git.token", pageId: 2 });
+    expect(there.isError).toBe(false);
+    expect(paged.elements.get("2_7")).toMatchObject({ value: LONG, how: "keys" });
+    for (const call of calls(paged)) {
+      expect(call.arguments, call.name).toHaveProperty("pageId", 2);
+    }
+    await paged.end();
+
+    // The program is given longer to answer the more its keys type, as it gives itself.
+    const slow = stage({ callMs: 20, keysLateMs: 80 });
+    slow.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    slow.store.set("site.token", { value: LONG, host: null });
+    expect((await slow.call("fill_secret", { uid: "1_4", name: "site.token" })).isError).toBe(
+      false,
+    );
+    expect(slow.elements.get("1_4")?.value).toBe(LONG);
+    await slow.end();
+  });
+
+  it("types the rest of a long value nowhere once the field lost the focus, empties the field where the keys stopped, and says which (ADR-0254)", async () => {
+    const programWasSent = (made: Stage, what: string): boolean =>
+      made.sent.some((line) => line.includes(what));
+    // A page that takes the focus off the field once it was typed into: the keys would go
+    // wherever the focus went, so none is typed, and what the field took is taken out again.
+    const moved = stage();
+    moved.elements.set("1_4", {
+      page: { host: "accounts.example.com" },
+      value: "",
+      blurs: true,
+    });
+    moved.store.set("site.token", { value: LONG, host: null });
+    const refused = await moved.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(refused).toMatchObject({ isError: true, text: RELAY_WORDS.partTyped(true) });
+    expect(RELAY_WORDS.partTyped(true)).toContain("fill again");
+    expect(moved.elements.get("1_4")?.value).toBe("");
+    expect(moved.astray).toEqual([]);
+    expect(programWasSent(moved, '"name":"type_text"')).toBe(false);
+    expect(programWasSent(moved, LONG.slice(60))).toBe(false);
+    await moved.end();
+    expect(leaked(moved, LONG)).toEqual([]);
+
+    // Keys that stop in the middle: the program's words say what it was typing, and are not
+    // said on; the field is emptied of the part it took.
+    const stopped = stage({ keysStopAfter: 10 });
+    stopped.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    stopped.store.set("site.token", { value: LONG, host: null });
+    const half = await stopped.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(half).toMatchObject({ isError: true, text: RELAY_WORDS.partTyped(true) });
+    expect(stopped.elements.get("1_4")?.value).toBe("");
+    await stopped.end();
+    for (const part of [LONG, LONG.slice(0, 50), LONG.slice(50), LONG.slice(50, 60)]) {
+      expect(leaked(stopped, part)).toEqual([]);
+    }
+
+    // A program that does not answer for its keys is waited for once, not a second time for
+    // the emptying, and the answer says that a part may stand in the field.
+    const silent = stage({ callMs: 20, keysLateMs: Number.POSITIVE_INFINITY });
+    silent.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    silent.store.set("site.token", { value: LONG.slice(0, 100), host: null });
+    const waited = await silent.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(waited).toMatchObject({ isError: true, text: RELAY_WORDS.partTyped(false) });
+    expect(RELAY_WORDS.partTyped(false)).toContain("may stand in the field");
+    expect(silent.sent.filter((line) => line.includes('"name":"fill"'))).toHaveLength(1);
+    await silent.end();
+    expect(leaked(silent, LONG.slice(0, 100))).toEqual([]);
+
+    // A program with no keys of its own is asked for nothing: the field is left as it was.
+    const keyless = stage({ tools: ["fill", "evaluate_script", "take_snapshot"] });
+    keyless.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "as it was" });
+    keyless.store.set("site.token", { value: LONG, host: null });
+    const none = await keyless.call("fill_secret", { uid: "1_4", name: "site.token" });
+    expect(none).toMatchObject({ isError: true, text: RELAY_WORDS.noTools("type_text") });
+    expect(keyless.elements.get("1_4")?.value).toBe("as it was");
+    expect(programWasSent(keyless, LONG.slice(0, 20))).toBe(false);
+    await keyless.end();
+
+    // A value of several lines is no text for keys, to which the end of a line is the key that
+    // sends a form: it goes whole by the program's fill, which sets it by a script.
+    const lines = `${LONG.slice(0, 70)}\n${LONG.slice(70)}`;
+    const several = stage();
+    several.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    several.store.set("site.key", { value: lines, host: null });
+    expect((await several.call("fill_secret", { uid: "1_4", name: "site.key" })).isError).toBe(
+      false,
+    );
+    expect(several.elements.get("1_4")).toMatchObject({ value: lines, how: "script" });
+    expect(programWasSent(several, '"name":"type_text"')).toBe(false);
+    await several.end();
+    expect(leaked(several, lines)).toEqual([]);
   });
 
   it("types at no other host than the secret's own, and sends the value to no page there", async () => {
@@ -1640,7 +1862,7 @@ describe("the relay before an agent's browser", () => {
     made.raw(JSON.stringify({ jsonrpc: "2.0", id: 6, method: "tools/call" }));
     made.raw(JSON.stringify({ jsonrpc: "2.0", id: 7, method: 9 }));
     const listed = await made.ask({ jsonrpc: "2.0", id: 8, method: "tools/list", params: [] });
-    expect((listed.result as { tools: unknown[] }).tools).toHaveLength(6);
+    expect((listed.result as { tools: unknown[] }).tools).toHaveLength(7);
     // A later page of the list is the program's own, and is given no tool.
     const next = await made.ask({
       jsonrpc: "2.0",
@@ -1648,7 +1870,7 @@ describe("the relay before an agent's browser", () => {
       method: "tools/list",
       params: { cursor: "2" },
     });
-    expect((next.result as { tools: unknown[] }).tools).toHaveLength(4);
+    expect((next.result as { tools: unknown[] }).tools).toHaveLength(5);
     await made.end();
     expect(made.sent.slice(0, 3)).toEqual([
       "not json",
