@@ -3386,7 +3386,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       limit: query.data.limit,
       offset: query.data.offset,
     });
-    const body: RestDecisions = { items: page.items.map(restDecision), more: page.more };
+    const body: RestDecisions = {
+      items: page.items.map(restDecision),
+      more: page.more,
+      total: page.total,
+    };
     return c.json(body);
   });
 

@@ -771,6 +771,9 @@ export const ko: Messages = {
     raiseAria: "결정 요청",
     one: "결정",
     all: "모든 결정",
+    loading: "결정을 불러오는 중",
+    notRead: "결정을 불러오지 못했습니다.",
+    recordNotRead: "기록을 불러오지 못했습니다.",
     noSuch: {
       title: "그런 결정이 없습니다",
       body: "다른 프로젝트의 것이거나, 링크가 잘못됐습니다.",

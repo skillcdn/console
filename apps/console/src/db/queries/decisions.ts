@@ -4,7 +4,7 @@ import {
   MAX_FILES_PER_DECISION,
   type RestDecisionOption,
 } from "@skillcdn/console/api";
-import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   decisionAddressedTo,
   decisionAnswerableBy,
@@ -974,7 +974,11 @@ export async function listDecisionsFor(
   return { items: rows.slice(0, filter.limit).map(toDecision), more: rows.length > filter.limit };
 }
 
-/** A page of the decisions of the project, the ones that wait first and newest first within each, or only those that wait; and whether there is more. */
+/**
+ * A page of the decisions of the project, the ones that wait first and newest first within
+ * each; only those that wait, or only those answered, the record; whether there is more, and how
+ * many the listing holds, for a page that turns the record a page at a time and says where it is.
+ */
 export async function listDecisions(
   database: Database,
   scope: Scope,
@@ -984,21 +988,31 @@ export async function listDecisions(
     readonly limit: number;
     readonly offset?: number | undefined;
   },
-): Promise<{ readonly items: DecisionRecord[]; readonly more: boolean }> {
-  const rows = await selectDecisions(drizzleOf(database))
-    .where(
-      and(
-        eq(decisions.projectId, scope.projectId),
-        filter.open === true ? isNull(decisions.answeredAt) : undefined,
-        filter.taskId === undefined ? undefined : eq(decisions.taskId, filter.taskId),
-      ),
-    )
-    .orderBy(
-      asc(sql`(${decisions.answeredAt} is not null)`),
-      desc(decisions.createdAt),
-      desc(decisions.id),
-    )
-    .limit(filter.limit + 1)
-    .offset(filter.offset ?? 0);
-  return { items: rows.slice(0, filter.limit).map(toDecision), more: rows.length > filter.limit };
+): Promise<{ readonly items: DecisionRecord[]; readonly more: boolean; readonly total: number }> {
+  const where = and(
+    eq(decisions.projectId, scope.projectId),
+    filter.open === undefined
+      ? undefined
+      : filter.open
+        ? isNull(decisions.answeredAt)
+        : isNotNull(decisions.answeredAt),
+    filter.taskId === undefined ? undefined : eq(decisions.taskId, filter.taskId),
+  );
+  const [rows, [counted]] = await Promise.all([
+    selectDecisions(drizzleOf(database))
+      .where(where)
+      .orderBy(
+        asc(sql`(${decisions.answeredAt} is not null)`),
+        desc(decisions.createdAt),
+        desc(decisions.id),
+      )
+      .limit(filter.limit + 1)
+      .offset(filter.offset ?? 0),
+    drizzleOf(database).select({ total: count() }).from(decisions).where(where),
+  ]);
+  return {
+    items: rows.slice(0, filter.limit).map(toDecision),
+    more: rows.length > filter.limit,
+    total: counted?.total ?? 0,
+  };
 }

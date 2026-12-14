@@ -180,3 +180,76 @@ describe("a page that reads by itself, as the project's feed goes on", () => {
     await page.context().close();
   });
 });
+
+describe("the record of a project's decisions", () => {
+  it("is read a page at a time, with how many it holds, and a decision answered by itself", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "record", name: "Record" });
+    const raised: { readonly id: string }[] = [];
+    for (let n = 1; n <= 25; n += 1) {
+      raised.push(
+        (await sent(page, "POST", "/api/v1/projects/record/decisions", {
+          question: `Question ${n}?`,
+          options: [{ label: "Yes" }, { label: "No" }],
+        })) as { readonly id: string },
+      );
+    }
+    // Twenty-three answered, the first of them first: the record holds them newest first.
+    for (const decision of raised.slice(0, 23)) {
+      await sent(page, "POST", `/api/v1/projects/record/decisions/${decision.id}/answer`, {
+        option: "1",
+      });
+    }
+    const seen = reads(page);
+
+    await page.goto(`${console_.origin}/projects/record/decisions`);
+    const record = page.locator("ol.sc-decision-record");
+    await record.waitFor();
+    expect(await record.locator("li").count()).toBe(20);
+    await page.locator(".sc-pager-range >> text=1-20 of 23").waitFor();
+    expect(await page.locator("article.sc-decision").count()).toBe(2);
+    const listed = seen.filter((url) => url.pathname === "/api/v1/projects/record/decisions");
+    // The decisions that wait, whole; the record a page at a time; never every decision at once.
+    expect(listed.every((url) => url.searchParams.has("open"))).toBe(true);
+    expect(
+      listed.some(
+        (url) =>
+          url.searchParams.get("open") === "false" &&
+          url.searchParams.get("limit") === "20" &&
+          url.searchParams.get("offset") === "0",
+      ),
+    ).toBe(true);
+
+    // The next page is the next twenty, read when it is turned to.
+    await page.locator("nav.sc-pager >> text=Next page").click();
+    await page.waitForURL((url) => url.search === "?page=2");
+    await page.locator(".sc-pager-range >> text=21-23 of 23").waitFor();
+    expect(await record.locator("li").count()).toBe(3);
+    expect(
+      seen.some(
+        (url) =>
+          url.pathname === "/api/v1/projects/record/decisions" &&
+          url.searchParams.get("offset") === "20",
+      ),
+    ).toBe(true);
+
+    // A page past the end is the last.
+    await page.goto(`${console_.origin}/projects/record/decisions?page=9`);
+    await page.waitForURL((url) => url.search === "?page=2");
+    await page.locator(".sc-pager-range >> text=21-23 of 23").waitFor();
+
+    // A decision answered is read on its own page by itself, with its answer.
+    const answered = raised[0]?.id ?? "";
+    await page.goto(`${console_.origin}/projects/record/decisions/${answered}`);
+    await page.locator("article.sc-decision >> text=Question 1?").waitFor();
+    expect(
+      seen.some((url) => url.pathname === `/api/v1/projects/record/decisions/${answered}`),
+    ).toBe(true);
+    // And one that is not there is said to be none.
+    await page.goto(
+      `${console_.origin}/projects/record/decisions/0199c4d8-0000-7000-8000-00000000ffff`,
+    );
+    await page.locator("text=No such decision").waitFor();
+    await page.context().close();
+  });
+});

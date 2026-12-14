@@ -83,7 +83,7 @@ import { MemberDirectories } from "./components/member-directory.js";
 import { MyDecisions, ReachedDecision } from "./components/my-decisions.js";
 import { NotificationSettings, NotificationsMenu } from "./components/notifications.js";
 import { PackTokenWays } from "./components/pack-token.js";
-import { PAGE_SIZE } from "./components/paged.js";
+import { PAGE_SIZE, RECORD_PAGE_SIZE } from "./components/paged.js";
 import {
   ListingForm,
   PeopleList,
@@ -1425,6 +1425,140 @@ function TaskPage(props: {
   );
 }
 
+/** The number of the last event of the feed that `about` says is of interest: what a page that reads by itself reads again on. */
+function lastEventOf(data: ConsoleData, about: (event: RestEvent) => boolean): number | undefined {
+  return data.events.findLast(about)?.id;
+}
+
+/**
+ * The record of a project's decisions, the answered, as its page shows it: a page of it read from
+ * the console, with how many it holds, and read again whenever a decision of the project changes;
+ * never every decision ever made at once. A page past the end goes to the last; a read that
+ * failed is said over the page, which still shows the decisions that wait.
+ */
+function DecisionRecordRead(props: {
+  readonly data: ConsoleData;
+  /** The page asked for by the address, from 1; the first when left out. */
+  readonly page: number | undefined;
+  /** Goes to the last page, where the one asked for is past the end. */
+  readonly onPastEnd: (last: number) => void;
+  /** The page read last, which stands while the next is read, so that turning a page moves nothing. */
+  readonly children: (
+    record:
+      | { readonly page: number; readonly items: readonly RestDecision[]; readonly total: number }
+      | undefined,
+  ) => ReactNode;
+}) {
+  const words = useWords();
+  const { data, onPastEnd } = props;
+  const page = props.page ?? 1;
+  const [read, setRead] = useState<
+    | { readonly page: number; readonly items: readonly RestDecision[]; readonly total: number }
+    | undefined
+  >(undefined);
+  const [unread, setUnread] = useState<Unread>();
+  const { decisionRecord } = data.actions;
+  const heard = lastEventOf(data, (event) => event.decisionId !== null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the last decision's event is the trigger
+  useEffect(() => {
+    const controller = new AbortController();
+    decisionRecord(page, controller.signal)
+      .then((found) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setUnread(undefined);
+        const last = Math.max(1, Math.ceil(found.total / RECORD_PAGE_SIZE));
+        if (page > last) {
+          onPastEnd(last);
+          return;
+        }
+        setRead({ page, ...found });
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setUnread({ failure });
+        }
+      });
+    return () => controller.abort();
+  }, [decisionRecord, page, heard]);
+  return (
+    <>
+      {unread !== undefined && (
+        <Callout tone="danger">
+          {errorWords(unread.failure, words.decisions.recordNotRead, words)}
+        </Callout>
+      )}
+      {props.children(read)}
+    </>
+  );
+}
+
+/**
+ * One decision of a project, as its page shows it: one that waits as the project holds it, and
+ * any other read by itself from the console, again whenever something happens to it. That there
+ * is none is said apart from a read that failed.
+ */
+function OneDecisionRead(props: {
+  readonly id: string;
+  readonly data: ConsoleData;
+  readonly children: (decision: RestDecision) => ReactNode;
+}) {
+  const words = useWords();
+  const { id, data } = props;
+  const waiting = data.decisions.find((candidate) => candidate.id === id);
+  const [read, setRead] = useState<RestDecision | undefined>(undefined);
+  const [unread, setUnread] = useState<
+    { readonly id: string; readonly gone: boolean; readonly failure: unknown } | undefined
+  >(undefined);
+  const { fetchDecision } = data.actions;
+  const wanted = waiting === undefined && data.projectLoaded ? id : undefined;
+  const heard = lastEventOf(data, (event) => event.decisionId === id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the decision's last event is the trigger
+  useEffect(() => {
+    if (wanted === undefined) {
+      return;
+    }
+    const controller = new AbortController();
+    fetchDecision(wanted, controller.signal)
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setRead(found);
+          setUnread(undefined);
+        }
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setUnread({ id: wanted, gone: saysGone(failure), failure });
+        }
+      });
+    return () => controller.abort();
+  }, [wanted, fetchDecision, heard]);
+  const decision = waiting ?? (read?.id === id ? read : undefined);
+  const missing = unread?.id === id ? unread : undefined;
+  if (decision !== undefined) {
+    return (
+      <>
+        {missing !== undefined && !missing.gone && (
+          <Callout tone="danger">
+            {errorWords(missing.failure, words.decisions.notRead, words)}
+          </Callout>
+        )}
+        {props.children(decision)}
+      </>
+    );
+  }
+  if (missing?.gone === true) {
+    return <EmptyState title={words.decisions.noSuch.title} body={words.decisions.noSuch.body} />;
+  }
+  if (missing !== undefined) {
+    return (
+      <Callout tone="danger">{errorWords(missing.failure, words.decisions.notRead, words)}</Callout>
+    );
+  }
+  return <Spinner label={words.decisions.loading} />;
+}
+
 function ProjectPage(props: {
   readonly route: Route;
   readonly project: RestProject;
@@ -1877,23 +2011,32 @@ function ProjectPage(props: {
           )}
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
-        <components.DecisionList
-          decisions={data.decisions}
-          tasks={tasksById}
-          taskHref={href}
-          docHref={toDoc}
-          fileHref={(fileId) => projectPath(key, "files", fileId)}
-          decisionHref={(decision) => decisionHref(key, decision.id)}
+        <DecisionRecordRead
+          data={data}
           page={route.page}
-          pageHref={(page) => decisionsHref(key, page)}
-          onAnswer={onAnswer}
-          onUpdate={onUpdate}
-          addressing={addressing}
-          busy={busy}
-          empty={
-            <EmptyState title={words.decisions.empty.title} body={words.decisions.empty.body} />
-          }
-        />
+          onPastEnd={(last) => navigation.replace(decisionsHref(key, last))}
+        >
+          {(record) => (
+            <components.DecisionList
+              decisions={data.decisions}
+              record={record}
+              tasks={tasksById}
+              taskHref={href}
+              docHref={toDoc}
+              fileHref={(fileId) => projectPath(key, "files", fileId)}
+              decisionHref={(decision) => decisionHref(key, decision.id)}
+              page={record?.page ?? route.page}
+              pageHref={(page) => decisionsHref(key, page)}
+              onAnswer={onAnswer}
+              onUpdate={onUpdate}
+              addressing={addressing}
+              busy={busy}
+              empty={
+                <EmptyState title={words.decisions.empty.title} body={words.decisions.empty.body} />
+              }
+            />
+          )}
+        </DecisionRecordRead>
       </>
     );
   }
@@ -1923,7 +2066,6 @@ function ProjectPage(props: {
     );
   }
   if (route.name === "decision") {
-    const decision = data.decisions.find((candidate) => candidate.id === route.id);
     return (
       <>
         <div className="sc-page-head">
@@ -1931,21 +2073,21 @@ function ProjectPage(props: {
           <LinkButton href={projectHref(key, "decisions")}>{words.decisions.all}</LinkButton>
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
-        {decision === undefined ? (
-          <EmptyState title={words.decisions.noSuch.title} body={words.decisions.noSuch.body} />
-        ) : (
-          <DecisionCard
-            decision={decision}
-            task={decision.taskId === null ? undefined : tasksById.get(decision.taskId)}
-            taskHref={href}
-            docHref={toDoc}
-            fileHref={(fileId) => projectPath(key, "files", fileId)}
-            onAnswer={onAnswer}
-            onUpdate={onUpdate}
-            addressing={addressing}
-            busy={busy}
-          />
-        )}
+        <OneDecisionRead id={route.id} data={data}>
+          {(decision) => (
+            <DecisionCard
+              decision={decision}
+              task={decision.taskId === null ? undefined : tasksById.get(decision.taskId)}
+              taskHref={href}
+              docHref={toDoc}
+              fileHref={(fileId) => projectPath(key, "files", fileId)}
+              onAnswer={onAnswer}
+              onUpdate={onUpdate}
+              addressing={addressing}
+              busy={busy}
+            />
+          )}
+        </OneDecisionRead>
       </>
     );
   }

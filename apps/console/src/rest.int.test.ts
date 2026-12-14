@@ -748,12 +748,12 @@ describe("decisions", () => {
       restDecisionsSchema.parse(
         await (await get(bob, `${IN}/decisions?task=${task.id}&limit=1`)).json(),
       ),
-    ).toEqual({ items: about.items, more: false });
+    ).toEqual({ items: about.items, more: false, total: 1 });
     expect(
       restDecisionsSchema.parse(
         await (await get(bob, `${IN}/decisions?task=${task.id}&offset=1`)).json(),
       ),
-    ).toEqual({ items: [], more: false });
+    ).toEqual({ items: [], more: false, total: 1 });
     // Another project does not find it.
     expect((await get(alice, `${projectPath("docs")}/decisions/${decision.id}`)).status).toBe(404);
 

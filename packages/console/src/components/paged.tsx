@@ -2,10 +2,9 @@ import { useState } from "react";
 import { useWords } from "../i18n/index.js";
 import { Button } from "./ui.js";
 
-// A long list shown a page at a time, from what the page already holds: the feed and the tasks
-// with no day grow by a page on a click; the record of the decisions turns its pages, each with
-// an address. Nothing is asked of the server either way; the API's own pages (`limit`, `offset`)
-// are for the command and scripts.
+// A long list shown a page at a time: the feed and the tasks with no day grow by a page on a
+// click, from what the page already holds; the record of the decisions turns its pages, each with
+// an address, and the decisions page reads each from the server as it is turned to (ADR-0271).
 
 /** How many items a list shows before it asks to be told to show more. */
 export const PAGE_SIZE = 50;

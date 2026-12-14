@@ -1059,6 +1059,16 @@ describe("decisions", () => {
     expect((await listDecisions(database, scope, { open: true, limit: 100 })).items).toEqual(
       waiting,
     );
+    // The record alone, a page at a time, says how many it holds: what a page that turns it
+    // says it is a page of, without reading the rest.
+    const record = await listDecisions(database, scope, { open: false, limit: 1 });
+    expect(record.items).toEqual(done.slice(0, 1));
+    expect(record.total).toBe(done.length);
+    expect(record.more).toBe(done.length > 1);
+    expect((await listDecisions(database, scope, { limit: 1 })).total).toBe(all.length);
+    expect((await listDecisions(database, scope, { open: true, limit: 1 })).total).toBe(
+      waiting.length,
+    );
   });
 
   it("are addressed anew while they wait, to people of the project, and the board is told who it is for now (ADR-0096)", async () => {

@@ -565,7 +565,13 @@ export function DecisionCard(props: DecisionCardProps) {
 }
 
 export interface DecisionListProps {
+  /** The decisions of the page: those that wait, as cards, and, without `record`, the answered too. */
   readonly decisions: readonly RestDecision[];
+  /**
+   * The record read a page at a time: the page `page` of the answered decisions, and how many
+   * they are. Left out, the answered among `decisions` are the record, whose pages turn here.
+   */
+  readonly record?: { readonly items: readonly RestDecision[]; readonly total: number } | undefined;
   /** The tasks the decisions may be about, by id, for the cards to name them. */
   readonly tasks: ReadonlyMap<string, RestTask>;
   readonly taskHref?: ((task: RestTask) => string) | undefined;
@@ -596,6 +602,11 @@ export interface DecisionLogProps {
   readonly docHref?: ((path: string) => string) | undefined;
   /** The page shown, from 1; the first when left out, the last for one past the end. Read with `pageHref`. */
   readonly page?: number | undefined;
+  /**
+   * How many the record holds where `decisions` is the page shown, read a page at a time; left
+   * out, `decisions` is the whole record, and the pages are turned over it.
+   */
+  readonly total?: number | undefined;
   /** Where each page of the record is, so that a page has an address; left out, the pages turn in place. */
   readonly pageHref?: ((page: number) => string) | undefined;
   /** The project a decision is in, named where the record holds the decisions of several. */
@@ -664,11 +675,16 @@ function RecordRow(props: {
 export function DecisionLog(props: DecisionLogProps) {
   const words = useWords();
   const [turned, setTurned] = useState(1);
-  const { shown, page, pages } = pageOf(
-    props.decisions,
-    props.pageHref === undefined ? turned : props.page,
-    RECORD_PAGE_SIZE,
-  );
+  const asked = props.pageHref === undefined ? turned : props.page;
+  const total = props.total ?? props.decisions.length;
+  const { shown, page, pages } =
+    props.total === undefined
+      ? pageOf(props.decisions, asked, RECORD_PAGE_SIZE)
+      : {
+          shown: props.decisions,
+          page: asked ?? 1,
+          pages: Math.max(1, Math.ceil(props.total / RECORD_PAGE_SIZE)),
+        };
   return (
     <>
       <ol className="sc-decision-record" aria-label={words.decisions.record}>
@@ -687,7 +703,7 @@ export function DecisionLog(props: DecisionLogProps) {
       <Pager
         page={page}
         pages={pages}
-        total={props.decisions.length}
+        total={total}
         pageSize={RECORD_PAGE_SIZE}
         pageHref={props.pageHref}
         onPage={setTurned}
@@ -699,7 +715,9 @@ export function DecisionLog(props: DecisionLogProps) {
 export function DecisionList(props: DecisionListProps) {
   const words = useWords();
   const waiting = props.decisions.filter((decision) => decision.answer === null);
-  const answered = props.decisions.filter((decision) => decision.answer !== null);
+  const answered =
+    props.record?.items ?? props.decisions.filter((decision) => decision.answer !== null);
+  const answeredCount = props.record?.total ?? answered.length;
   const card = (decision: RestDecision) => (
     <DecisionCard
       key={decision.id}
@@ -723,13 +741,14 @@ export function DecisionList(props: DecisionListProps) {
         </h2>
         {waiting.length === 0 ? (props.empty ?? null) : waiting.map(card)}
       </section>
-      {answered.length > 0 && (
+      {answeredCount > 0 && (
         <section aria-label={words.decisions.answered}>
           <h2 className="sc-section-title">
-            {words.decisions.record} <span className="sc-column-count">{answered.length}</span>
+            {words.decisions.record} <span className="sc-column-count">{answeredCount}</span>
           </h2>
           <DecisionLog
             decisions={answered}
+            total={props.record?.total}
             tasks={props.tasks}
             taskHref={props.taskHref}
             decisionHref={props.decisionHref}

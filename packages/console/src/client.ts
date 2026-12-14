@@ -479,7 +479,7 @@ export interface ProjectClient {
   restoreTask(id: string): Promise<RestTask>;
   /** Puts every done or dropped task of a goal away at once; for an owner. Answers how many. */
   archiveTasksOfGoal(goalId: string): Promise<RestArchivedTasks>;
-  /** The decisions, or only those that wait, or only those about one task; a page of them. */
+  /** The decisions, or only those that wait (`open: true`) or the answered (`open: false`), or only those about one task; a page of them, with how many over all its pages. */
   decisions(
     filter?: { readonly open?: boolean; readonly task?: string } & Page,
     signal?: AbortSignal,

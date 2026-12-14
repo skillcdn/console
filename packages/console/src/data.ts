@@ -85,12 +85,16 @@ import {
   type RestWorkspacePackConnect,
   type RestWorkspacePatch,
 } from "./api.js";
+import { RECORD_PAGE_SIZE } from "./components/paged.js";
 import { followFeed, whileFeedSettles } from "./feed-stream.js";
 
 // What the console shows, and how it stays current: the workspace (who is signed in, the
-// projects, the people, the tokens) is loaded once; the project the page is on is loaded whole,
-// its feed as it stands, the newest page, and from then on the project's stream says when something
-// changed: on every event the lists are loaded again, which is the boring way to be right.
+// projects, the people, the tokens) is loaded once; the project the page is on is loaded whole
+// in what it has in hand, its tasks, the decisions that wait and its goals, with its feed as it
+// stands, the newest page, and from then on the project's stream says when something changed: on
+// every event those lists are loaded again, which is the boring way to be right. What grows with
+// every day the project lives, its runs, its record of decisions, what happened to a task, is read
+// by the page that shows it, a page at a time.
 
 /** How many events the feed keeps on the page. */
 const FEED_KEEP = 200;
@@ -286,6 +290,16 @@ export interface ConsoleActions {
   taskRuns(taskId: string, signal?: AbortSignal): Promise<RestRun[]>;
   /** The decisions about one task of the project, the waiting first: read by its page, as its discussion is. */
   taskDecisions(taskId: string, signal?: AbortSignal): Promise<RestDecision[]>;
+  /**
+   * A page of the record of the project's decisions, those answered, newest first, counted from
+   * one and `RECORD_PAGE_SIZE` long, with how many the record holds: read by its page.
+   */
+  decisionRecord(
+    page: number,
+    signal?: AbortSignal,
+  ): Promise<{ readonly items: readonly RestDecision[]; readonly total: number }>;
+  /** One decision of the project, waiting or answered, by its id: the page of one asks for it. */
+  fetchDecision(id: string, signal?: AbortSignal): Promise<RestDecision>;
   /** A word in the discussion on a task, with the files put in it. */
   comment(taskId: string, input: CommentInput): Promise<RestComment>;
   /** Makes a token for whoever is signed in; the answer carries the secret, this once. */
@@ -365,6 +379,7 @@ export interface ConsoleData {
   /** Whether the project's stream of events is connected. */
   readonly live: boolean;
   readonly tasks: readonly RestTask[];
+  /** The decisions of the project that wait for their answer: the answered are read a page at a time, `decisionRecord`. */
   readonly decisions: readonly RestDecision[];
   /** The roadmap of the project: its goals, the active first. */
   readonly goals: readonly RestGoal[];
@@ -451,12 +466,13 @@ async function readGoals(
 const searchWordsOf = (query: string): { readonly q?: string } =>
   query.trim() === "" ? {} : { q: query.trim() };
 
-/** How many pages of the decisions are read before the record is shown as it stands. */
+/** How many pages of the decisions that wait are read before the page is shown as it stands. */
 const DECISIONS_MAX_PAGES = 20;
 
 /**
- * The decisions of a project, whole: page after page while the server says there is more, so
- * that the record is read to its end and the pages turn it without asking again.
+ * The decisions of a project that wait for their answer, whole: page after page while the server
+ * says there is more. The answered, the record, grow with every decision ever made: the page of
+ * the record reads them a page at a time, and a task's page those about it.
  */
 async function readDecisions(
   scope: ProjectClient,
@@ -464,7 +480,10 @@ async function readDecisions(
 ): Promise<{ readonly items: RestDecision[] }> {
   const items: RestDecision[] = [];
   for (let page = 0; page < DECISIONS_MAX_PAGES; page += 1) {
-    const result = await scope.decisions({ limit: LIST_LIMIT, offset: page * LIST_LIMIT }, signal);
+    const result = await scope.decisions(
+      { open: true, limit: LIST_LIMIT, offset: page * LIST_LIMIT },
+      signal,
+    );
     items.push(...result.items);
     if (!result.more) {
       break;
@@ -1137,6 +1156,19 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         }
         return items;
       },
+      async decisionRecord(page, signal) {
+        const offset = (Math.max(page, 1) - 1) * RECORD_PAGE_SIZE;
+        const read = await scope().decisions(
+          { open: false, limit: RECORD_PAGE_SIZE, offset },
+          signal,
+        );
+        // A console from before `total` is counted as far as it was read.
+        return {
+          items: read.items,
+          total: read.total ?? offset + read.items.length + (read.more ? 1 : 0),
+        };
+      },
+      fetchDecision: (id, signal) => scope().decision(id, signal),
       comment: (taskId, input) => scope().comment(taskId, input),
       async createToken(input) {
         const made = await client.createToken(input);

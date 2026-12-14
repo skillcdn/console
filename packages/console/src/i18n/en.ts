@@ -850,6 +850,10 @@ export const en = {
     raiseAria: "Raise a decision",
     one: "Decision",
     all: "All decisions",
+    /** While a decision is read by itself: one answered, which the project's page does not hold. */
+    loading: "Loading the decision",
+    notRead: "The decision could not be read.",
+    recordNotRead: "The record could not be read.",
     noSuch: {
       title: "No such decision",
       body: "It may belong to another project, or the link is wrong.",

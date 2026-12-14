@@ -2631,6 +2631,11 @@ export type RestDecision = z.infer<typeof restDecisionSchema>;
 export const restDecisionsSchema = z.object({
   items: z.array(restDecisionSchema),
   more: z.boolean(),
+  /**
+   * How many decisions the listing holds, every page of it: what a page that turns the record
+   * says it is a page of. Read as optional, for a console from before it.
+   */
+  total: z.optional(count),
 });
 export type RestDecisions = z.infer<typeof restDecisionsSchema>;
 
