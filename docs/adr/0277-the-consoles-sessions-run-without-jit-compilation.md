@@ -1,6 +1,6 @@
 # ADR-0277: The console's sessions run without JIT compilation
 
-- Status: Accepted
+- Status: Accepted; point 2 and what it says of a pooler are amended by [ADR-0280](0280-a-pooler-before-the-database-lets-the-consoles-options-through-and-pgoptions-is-read-no-more.md): a pooler before the database lets `options` through or ignores it, and `PGOPTIONS` is read no more
 - Date: 2026-12-14
 
 ## Context

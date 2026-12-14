@@ -51,10 +51,13 @@ export function sslOf(
 
 /**
  * What a session the console opens asks of the server as it begins: no JIT compilation
- * (ADR-0277), for the board's pool and for a plugin's role alike. A query that asks of each row whether its reader may still see it is estimated by its rows, a
- * member's long record of notifications among them, and past `jit_above_cost` the server spent a
- * second and more compiling what then ran in milliseconds. Sent where the session starts, so it
- * costs no round trip. An `options` parameter of the database's address is read over this one.
+ * (ADR-0277), for the board's pool and for a plugin's role alike. A query that asks of each row
+ * whether its reader may still see it is estimated by its rows, a member's long record of
+ * notifications among them, and past `jit_above_cost` the server spent a second and more
+ * compiling what then ran in milliseconds. Sent where the session starts, so it costs no round
+ * trip; a pooler in between lets it through or ignores it. An `options` parameter of the
+ * database's address is read over this one, and the environment's `PGOPTIONS` not at all
+ * (ADR-0280).
  */
 export const SESSION_OPTIONS = "-c jit=off";
 
