@@ -34,6 +34,7 @@ import {
   formatTaskLine,
   formatTaskNumbered,
   formatTaskWritten,
+  formatVerdict,
   formatWork,
   rulesMark,
   setMomentZone,
@@ -807,5 +808,48 @@ describe("what a command that wrote on a goal, a project or a decision answers",
     for (const typed of ["A long body", "Said in chat", "What followed, typed", "options:"]) {
       expect(stands).not.toContain(typed);
     }
+  });
+});
+
+describe("a review that waits on a decision (ADR-0255)", () => {
+  const project = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+
+  it("says on the plate that a task with a decision waiting is judged after its answer, only where there is one", () => {
+    const waiting = task({ number: 9, state: "in_review", openDecisions: 1 });
+    const plain = task({ state: "in_review" });
+    const plate = formatWork({
+      tasks: [],
+      reviews: [
+        { project, task: plain },
+        { project, task: waiting },
+      ],
+      decisions: [],
+    });
+    expect(plate).toContain(
+      "up for your verdict, given with console task pass or console task back; one with a decision waiting, after its answer:\n",
+    );
+    expect(plate).toContain(
+      "  web  #9  in_review  normal  Fix the parser  (owner alice; 1 decision waiting)",
+    );
+    // Where no review waits on one, the line is as before.
+    expect(formatWork({ tasks: [], reviews: [{ project, task: plain }], decisions: [] })).toContain(
+      "up for your verdict, given with console task pass or console task back:\n",
+    );
+  });
+
+  it("says after a verdict that a decision about the task still waits, with the line that names it", () => {
+    const read = "console task 7 --brief --project web";
+    const done = task({ state: "done", openDecisions: 1 });
+    expect(formatVerdict({ task: done, comment: null }, "pass", read)).toBe(
+      `Passed #7 Fix the parser: it is done now.\n1 decision about it still waits for an answer: ${read}`,
+    );
+    const back = task({ state: "ready", openDecisions: 2 });
+    expect(formatVerdict({ task: back, comment: null }, "back", read)).toBe(
+      `Sent back #7 Fix the parser: it is ready now.\n2 decisions about it still wait for an answer: ${read}`,
+    );
+    // Nothing more is said where none waits.
+    expect(formatVerdict({ task: task({ state: "done" }), comment: null }, "pass", read)).toBe(
+      "Passed #7 Fix the parser: it is done now.",
+    );
   });
 });

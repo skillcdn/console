@@ -904,11 +904,17 @@ export function formatCommented(
 /**
  * What `console task pass` and `console task back` answer (ADR-0215): the verdict and where it
  * left the task, on one line, and that the words are on the task as a comment where there were
- * any; never the words, which the caller typed.
+ * any; never the words, which the caller typed. Where a decision about the task still waits
+ * (ADR-0255), a second line says so, with the line that names it: a verdict is held to no
+ * answer, and whoever gave one learns that a question was left open.
  */
-export function formatVerdict(given: RestVerdict, verdict: TaskVerdict): string {
+export function formatVerdict(given: RestVerdict, verdict: TaskVerdict, read?: string): string {
   const { task, comment } = given;
-  return `${verdict === "pass" ? "Passed" : "Sent back"} #${task.number} ${task.title}: it is ${task.state} now${comment === null ? "" : ", and your words are a comment on it"}.`;
+  const waiting =
+    task.openDecisions > 0 && read !== undefined
+      ? `\n${plural(task.openDecisions, "decision")} about it still ${task.openDecisions === 1 ? "waits" : "wait"} for an answer: ${read}`
+      : "";
+  return `${verdict === "pass" ? "Passed" : "Sent back"} #${task.number} ${task.title}: it is ${task.state} now${comment === null ? "" : ", and your words are a comment on it"}.${waiting}`;
 }
 
 /** What stands in a task's lines in place of a body left out, where the caller has just written it (ADR-0218). */
@@ -1258,7 +1264,13 @@ export function formatWork(work: RestWork): string {
   }
   const reviews = work.reviews ?? [];
   if (reviews.length > 0) {
-    lines.push("", "up for your verdict, given with console task pass or console task back:");
+    // A review with a decision about its task waiting (ADR-0255) is judged after the answer:
+    // said where there is one, since a session that begins here asked nothing itself.
+    const waits = reviews.some(({ task }) => task.openDecisions > 0);
+    lines.push(
+      "",
+      `up for your verdict, given with console task pass or console task back${waits ? "; one with a decision waiting, after its answer" : ""}:`,
+    );
     for (const { project, task } of reviews) {
       lines.push(`  ${project.key}  ${formatTaskLine(task)}`);
     }

@@ -853,6 +853,8 @@ async function currentRun(
   session: Session,
   project: ProjectClient,
   values: Values,
+  /** What the command does with no run at all, where it has such a form: said after the refusal. */
+  otherwise = "",
 ): Promise<string> {
   const given = text(values, "run");
   if (given !== undefined) {
@@ -877,12 +879,12 @@ async function currentRun(
         [
           `run.none: no run begun through this agent is open in this project; ${theirs.length} of yours begun through another agent, or before a new sign-in, ${one ? "is" : "are"} open:`,
           ...theirs.map((run) => `  ${formatRunLine(run)}`),
-          `Go on with ${one ? "it" : "one of them"}: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.`,
+          `Go on with ${one ? "it" : "one of them"}: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.${otherwise === "" ? "" : ` Or${otherwise}`}`,
         ].join("\n"),
       );
     }
     throw failed(
-      "run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>",
+      `run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>${otherwise === "" ? "" : `; or${otherwise}`}`,
     );
   }
   throw failed(
@@ -1214,8 +1216,9 @@ async function waitForAnswer(
   }
 }
 
-const stillWaiting = (id: string): string =>
-  `Decision ${id} still waits for a person; the run waits with it. Keep waiting with: console decision ${id} --wait 100, as often as needed. Meanwhile, go on only with work that does not depend on the answer.`;
+/** A decision raised about a task with no run (ADR-0255) is waited for the same way, and no run waits with it. */
+const stillWaiting = (decision: RestDecision): string =>
+  `Decision ${decision.id} still waits for a person${decision.run === null ? "." : "; the run waits with it."} Keep waiting with: console decision ${decision.id} --wait 100, as often as needed. Meanwhile, go on only with work that does not depend on the answer.`;
 
 /**
  * Waits for the answer and says what it is, or that it is still to come. On `--json`, a decision
@@ -1241,7 +1244,7 @@ async function settle(
     }
   } else {
     io.stdout(
-      `${outcome.answer === null ? (waiting ?? stillWaiting(outcome.id)) : formatAnswer(outcome)}\n`,
+      `${outcome.answer === null ? (waiting ?? stillWaiting(outcome)) : formatAnswer(outcome)}\n`,
     );
   }
   return outcome.answer === null ? EXIT.waiting : EXIT.ok;
@@ -4249,7 +4252,11 @@ const taskVerdict =
       }
       throw error;
     }
-    answer(io, session, given, () => formatVerdict(given, verdict));
+    // A verdict is held to no answer (ADR-0255): where a decision about the task still waits,
+    // the answer says so, with the line that names it.
+    answer(io, session, given, () =>
+      formatVerdict(given, verdict, lineToRun(`console task ${given.task.number} --brief`, values)),
+    );
     return EXIT.ok;
   };
 
@@ -4977,10 +4984,19 @@ const ask: Command = async (args, io) => {
     body: { type: "string" },
     file: { type: "string" },
     run: { type: "string" },
+    task: { type: "string" },
     wait: { type: "string" },
     to: { type: "string", multiple: true },
     attach: { type: "string", multiple: true },
   });
+  // A decision is asked from a run, which then waits, or about a task the asker holds no run
+  // on (ADR-0255), as whoever judges it does: one of the two, and the command guesses neither.
+  const about = text(values, "task");
+  if (about !== undefined && text(values, "run") !== undefined) {
+    throw misuse(
+      "Say one of --run and --task: --run asks from a run of yours, which then waits; --task asks about a task you hold no run on.",
+    );
+  }
   const question = theOne(
     positionals,
     'Say the question: console ask "<question>" --option "<label>" --option "<label>"',
@@ -5014,7 +5030,17 @@ const ask: Command = async (args, io) => {
   const files = await attachmentsOf(io, texts(values, "attach"));
   const session = await open(io, values);
   const project = await session.project();
-  const runId = await currentRun(session, project, values);
+  // The task asked about, read for its id and for where it stands; else the run that asks.
+  const task = about === undefined ? undefined : await project.task(about);
+  const runId =
+    task === undefined
+      ? await currentRun(
+          session,
+          project,
+          values,
+          " ask about a task you hold no run on, one that is up for your verdict say: --task <number|id>",
+        )
+      : undefined;
   // Whom the decision is for (ADR-0042, ADR-0057): the person the agent works for, unless --to
   // names others of the project, each once; several, and any of them may answer.
   const deciderIds: string[] = [];
@@ -5028,7 +5054,7 @@ const ask: Command = async (args, io) => {
     {
       question,
       options: options.map((label) => ({ label })),
-      runId,
+      ...(task === undefined ? { runId } : { taskId: task.id }),
       ...(body === undefined ? {} : { body }),
       ...(deciderIds.length === 0
         ? {}
@@ -5045,16 +5071,24 @@ const ask: Command = async (args, io) => {
   io.stdout(
     session.json
       ? `${JSON.stringify(raised, null, 2)}\n`
-      : `Decision ${raised.id} raised on run ${runId}${withFiles}; the run waits for ${deciderLogins(raised)}.\ndecision id: ${raised.id}\n${pageLine(await decisionPage(session, raised.id))}\n${formatOptions(raised)}\n`,
+      : `Decision ${raised.id} raised ${task === undefined ? `on run ${runId}${withFiles}; the run waits for ${deciderLogins(raised)}.` : `about task #${task.number}${withFiles}; it waits for ${deciderLogins(raised)}, and no run waits with it.`}\ndecision id: ${raised.id}\n${pageLine(await decisionPage(session, raised.id))}\n${formatOptions(raised)}\n`,
   );
   // An agent account is attended by nobody, and the answer wakes it (ADR-0085): it waits at no
   // terminal unless it asked to, and is told to go on with other work, where an attended
   // agent is told how to keep waiting. A wait it asked for that runs out ends in the same
-  // words: waiting on is not what it is told to do then either.
+  // words: waiting on is not what it is told to do then either. Asked about a task, it is told
+  // what the answer wakes it for: the verdict, where the task is up for review and the account
+  // judges it, as its reviewer or else its owner (ADR-0215).
+  const judged =
+    task !== undefined &&
+    task.state === "in_review" &&
+    (task.reviewer ?? task.owner).id === raised.raisedBy.id;
   const wakes =
-    raised.raisedBy.kind === "agent"
-      ? `The answer wakes you: go on with other work meanwhile, and with this run when it comes (--run ${runId}). The run stays open while the decision waits.`
-      : undefined;
+    raised.raisedBy.kind !== "agent"
+      ? undefined
+      : task === undefined
+        ? `The answer wakes you: go on with other work meanwhile, and with this run when it comes (--run ${runId}). The run stays open while the decision waits.`
+        : `The answer wakes you: go on with other work meanwhile, and with ${judged ? `the verdict on #${task.number} when it comes. The task stays in review while the decision waits.` : `#${task.number} when it comes.`}`;
   if (wakes !== undefined && text(values, "wait") === undefined) {
     if (!session.json) {
       io.stdout(`${wakes}\n`);
@@ -5259,7 +5293,7 @@ const decision: Command = async (args, io) => {
   // wait for a decision an account raised, and is told how to keep waiting.
   const wakes =
     signedInAsItself(session) && found.raisedBy.login === session.account
-      ? `Decision ${found.id} still waits for a person. The answer wakes you: go on with other work meanwhile, and with its run when it comes${found.run === null ? "" : ` (--run ${found.run.id})`}. The run stays open while the decision waits.`
+      ? `Decision ${found.id} still waits for a person. The answer wakes you: go on with other work meanwhile${found.run === null ? "." : `, and with its run when it comes (--run ${found.run.id}). The run stays open while the decision waits.`}`
       : undefined;
   return settle(io, session, waiter, found, seconds, false, wakes);
 };

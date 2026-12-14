@@ -5,7 +5,7 @@ license: MIT
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person. Nothing else; the command needs no key of its own and the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.54"
+  version: "1.55"
 skillcdn:
   translations:
     ko:
@@ -23,7 +23,7 @@ A run is worked from what `console take <number>` prints: the task with its disc
 - **Go-ahead:** the task's body is the go-ahead. What it says the agent may decide alone is decided within that; anything else that changes scope, cost or a trade-off is a decision.
 - **Checkpoints:** on the board, as decisions (phase 4). What the task leaves open is asked there, where its people answer, and never in chat.
 - **Changes mid-run:** a person changes the task or answers a decision on the board; the run takes it from there and says so in its next report.
-- **A review:** a task whose run finished or failed is up for review, and the verdict is its judge's, the reviewer it names or else its owner. Where whoever did the work is its judge, nobody is asked: whether a member passes work they did is the project's rules' to say, and where they say nothing an agent names a reviewer, one the rules name or else its manager. Told a verdict, that it passes, to drop it or that more is wanted, or woken with one that is yours to give, [a-review.md](references/a-review.md) says what is written for each.
+- **A review:** a task whose run finished or failed is up for review, and the verdict is its judge's, the reviewer it names or else its owner. Where whoever did the work is its judge, nobody is asked: whether a member passes work they did is the project's rules' to say, and where they say nothing an agent names a reviewer, one the rules name or else its manager. Told a verdict, that it passes, to drop it or that more is wanted, or woken with one that is yours to give, [a-review.md](references/a-review.md) says what is written for each, and how a judge asks a person first where the verdict needs their word.
 - **With a person in the conversation:** [with-a-person-in-chat.md](references/with-a-person-in-chat.md) has what is asked in chat, how a decision is told and waited for there, an answer that came in chat, the closing message, a briefing of their plate and what the board told them ([what-they-were-told.md](references/what-they-were-told.md)).
 - **Work given in chat,** naming no task, goes on the board before it is done, unless the board's rules say otherwise: [work-given-in-chat.md](references/work-given-in-chat.md).
 - **A pack skill's own questions:** a skill of the pack the work is done with has a "How the person is involved" of its own, and work that is on the board skips none of it: [a-pack-skills-questions.md](references/a-pack-skills-questions.md).

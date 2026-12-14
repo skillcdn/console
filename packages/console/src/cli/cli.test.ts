@@ -2621,9 +2621,14 @@ describe("the console command", () => {
         ),
         args.join(" "),
       ).toBe(true);
+      // A question is asked about a task too, with no run (ADR-0255): ask alone says so.
+      const or =
+        args[0] === "ask"
+          ? " Or ask about a task you hold no run on, one that is up for your verdict say: --task <number|id>"
+          : "";
       expect(
         err.endsWith(
-          ")\nGo on with it: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.\n",
+          `)\nGo on with it: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.${or}\n`,
         ),
         args.join(" "),
       ).toBe(true);
@@ -3112,6 +3117,20 @@ describe("the console command", () => {
     expect(account.out()).toBe(
       `Decision ${DECISION.id} still waits for a person. The answer wakes you: go on with other work meanwhile, and with its run when it comes (--run ${RUN.id}). The run stays open while the decision waits.\n`,
     );
+    // A decision raised about a task with no run (ADR-0255) names no run that waits.
+    const about = harness({
+      fetch: fakeConsole({
+        [`GET ${IN}/decisions/${DECISION.id}`]: { body: { ...raised, run: null } },
+        [`GET ${IN}/decisions/${DECISION.id}?wait=5`]: { body: { ...raised, run: null } },
+      }).fetch,
+      store: memoryStore(itself).store,
+      env: { CONSOLE_PROJECT: "web" },
+      now: passing(),
+    });
+    expect(await runCli(["decision", DECISION.id, "--wait", "5"], about.io)).toBe(EXIT.waiting);
+    expect(about.out()).toBe(
+      `Decision ${DECISION.id} still waits for a person. The answer wakes you: go on with other work meanwhile.\n`,
+    );
     // A person's agent that waits for the same decision is told how to wait on: the decision
     // says an account raised it, and not who asks.
     const agent = harness({
@@ -3136,6 +3155,124 @@ describe("the console command", () => {
     });
     expect(await runCli(["decision", DECISION.id, "--wait", "5"], other.io)).toBe(EXIT.waiting);
     expect(other.out()).toContain("Keep waiting with");
+  });
+
+  it("asks about a task without a run, as whoever judges it does: --task (ADR-0255)", async () => {
+    const up = { ...TASK, state: "in_review" };
+    const bob = {
+      ...PERSON,
+      id: "0199c4d8-0000-7000-8000-000000000002",
+      login: "bob",
+      name: "Bob",
+    };
+    const about = { ...DECISION, run: null, decider: bob };
+    const table = {
+      [`GET ${IN}/tasks/7`]: { body: up },
+      "GET /api/v1/people?login=bob": { body: { items: [bob], listed: [], organization: null } },
+      [`POST ${IN}/decisions`]: { status: 201, body: about },
+      [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: {
+        body: { ...ANSWERED, run: null, decider: bob },
+      },
+    };
+    const ask = ["ask", "Which?", "--option", "a", "--option", "b", "--to", "bob", "--task", "7"];
+    const { fetch, calls } = fakeConsole(table);
+    const h = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(ask, h.io)).toBe(EXIT.ok);
+    // No run is looked for: the task is read for its id, and the decision is about it alone.
+    expect(calls.map((call) => call.key)).toEqual([
+      `GET ${IN}/tasks/7`,
+      "GET /api/v1/people?login=bob",
+      `POST ${IN}/decisions`,
+      `GET ${IN}/decisions/${DECISION.id}?wait=50`,
+    ]);
+    expect(calls.find((call) => call.key === `POST ${IN}/decisions`)?.body).toEqual({
+      question: "Which?",
+      options: [{ label: "a" }, { label: "b" }],
+      taskId: TASK.id,
+      deciderId: bob.id,
+    });
+    expect(h.out().split("\n").slice(0, 5)).toEqual([
+      `Decision ${DECISION.id} raised about task #7; it waits for bob, and no run waits with it.`,
+      `decision id: ${DECISION.id}`,
+      `page: ${ORIGIN}/projects/web/decisions/${DECISION.id}`,
+      "  1) Keep it",
+      "  2) Change it",
+    ]);
+    expect(h.out()).toContain("Answered: 2) Change it, by bob");
+    // An agent account is told what the answer wakes it for: the verdict, where the task is up
+    // for review, which it stays while the decision waits.
+    const mira = { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" };
+    const asked = fakeConsole({
+      ...table,
+      [`POST ${IN}/decisions`]: { status: 201, body: { ...about, raisedBy: mira } },
+    });
+    const account = harness({ fetch: asked.fetch, env: SIGNED_IN });
+    expect(await runCli(ask, account.io)).toBe(EXIT.waiting);
+    expect(asked.calls.some((call) => call.key.includes("?wait="))).toBe(false);
+    expect(account.out()).toContain(
+      "The answer wakes you: go on with other work meanwhile, and with the verdict on #7 when it comes. The task stays in review while the decision waits.\n",
+    );
+    expect(account.out()).not.toContain("--run");
+    // Another member judges it: the answer wakes the account for the task, and no verdict of its.
+    const others = fakeConsole({
+      ...table,
+      [`GET ${IN}/tasks/7`]: { body: { ...up, reviewer: bob } },
+      [`POST ${IN}/decisions`]: { status: 201, body: { ...about, raisedBy: mira } },
+    });
+    const beside = harness({ fetch: others.fetch, env: SIGNED_IN });
+    expect(await runCli(ask, beside.io)).toBe(EXIT.waiting);
+    expect(beside.out()).toContain(
+      "The answer wakes you: go on with other work meanwhile, and with #7 when it comes.\n",
+    );
+    expect(beside.out()).not.toContain("verdict");
+    // About a task in another state, the same without a word of a verdict.
+    const ready = fakeConsole({
+      ...table,
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`POST ${IN}/decisions`]: { status: 201, body: { ...about, raisedBy: mira } },
+    });
+    const early = harness({ fetch: ready.fetch, env: SIGNED_IN });
+    expect(await runCli(ask, early.io)).toBe(EXIT.waiting);
+    expect(early.out()).toContain(
+      "The answer wakes you: go on with other work meanwhile, and with #7 when it comes.\n",
+    );
+    expect(early.out()).not.toContain("verdict");
+    // A person's agent whose wait runs out is told how to wait on, and of no run that waits.
+    const still = fakeConsole({
+      ...table,
+      [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: { body: about },
+    });
+    const attended = harness({ fetch: still.fetch, env: SIGNED_IN });
+    expect(await runCli([...ask, "--wait", "0"], attended.io)).toBe(EXIT.waiting);
+    expect(attended.out()).toContain(
+      `Decision ${DECISION.id} still waits for a person. Keep waiting with: console decision ${DECISION.id} --wait 100, as often as needed.`,
+    );
+    expect(attended.out()).not.toContain("the run waits");
+    // A run and a task are two ways to ask, and one is said: nothing is sent.
+    const both = fakeConsole(table);
+    const twice = harness({ fetch: both.fetch, env: SIGNED_IN });
+    expect(await runCli([...ask, "--run", RUN.id], twice.io)).toBe(EXIT.usage);
+    expect(twice.err()).toContain("--run asks from a run of yours, which then waits");
+    expect(both.calls).toEqual([]);
+  });
+
+  it("says, where a question is asked with no open run, how one is asked about a task", async () => {
+    const none = fakeConsole({
+      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      "GET /api/v1/me": { body: ME },
+      [`GET ${IN}/runs?open=true&limit=500&brief=true`]: { body: { more: false, items: [] } },
+    });
+    const h = harness({ fetch: none.fetch, env: SIGNED_IN });
+    expect(await runCli(["ask", "Which?", "--option", "a", "--option", "b"], h.io)).toBe(
+      EXIT.failed,
+    );
+    expect(h.err()).toBe(
+      "run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>; or ask about a task you hold no run on, one that is up for your verdict say: --task <number|id>\n",
+    );
+    // Another command on a run is told nothing of it.
+    const report = harness({ fetch: none.fetch, env: SIGNED_IN });
+    expect(await runCli(["report", "x"], report.io)).toBe(EXIT.failed);
+    expect(report.err()).not.toContain("--task");
   });
 
   it("asks, waits for the answer, and says when the decision still waits", async () => {
@@ -16040,6 +16177,20 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     expect(JSON.parse(asJson.out())).toEqual({ task: { ...UP, state: "done" }, comment });
   });
 
+  it("gives a verdict while a decision about the task waits, and says that it does (ADR-0255)", async () => {
+    const waiting = { ...UP, openDecisions: 1 };
+    const { fetch, calls } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: waiting },
+      [VERDICT]: { body: { task: { ...waiting, state: "done" }, comment: null } },
+    });
+    const h = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["task", "pass", "7", "--project", "web"], h.io)).toBe(EXIT.ok);
+    // The verdict is given: nothing holds it to the answer.
+    expect(calls.map((call) => call.key)).toEqual([`GET ${IN}/tasks/7`, VERDICT]);
+    expect(h.out()).toBe(
+      "Passed #7 Fix the parser: it is done now.\n1 decision about it still waits for an answer: console task 7 --brief --project web\n",
+    );
+  });
   it("sends a task back with what is wanted, and never without it", async () => {
     const comment = { ...COMMENT, author: PERSON, agent: null, files: [], body: "The edge case." };
     const { fetch, calls } = fakeConsole({
