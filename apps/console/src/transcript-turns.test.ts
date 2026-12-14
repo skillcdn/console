@@ -266,6 +266,68 @@ describe("an account's turns", () => {
     expect(kept.conversation).toMatchObject({ since: at(60), from: "kept" });
   });
 
+  it("says the context of the last counted turn where that turn is of the conversation as it stands, by where it lies and not by the two clocks (ADR-0270)", () => {
+    /** A session's events as a runner wrote them whose clock is `minutes` off the console's. */
+    const off = (minutes: number, from: number, said: TurnEvent[]): TurnEvent[] =>
+      said.map((event, index) => ({ ...event, at: at(from + minutes + index) }));
+    const lastOf = (...sessions: Parameters<typeof readTurns>[0]) => {
+      const { conversation } = readTurns(sessions);
+      return {
+        from: conversation?.from,
+        since: conversation?.since,
+        at: conversation?.last?.at,
+        read: conversation?.last?.read,
+        context: conversation?.last?.context,
+      };
+    };
+    // A runner ten minutes ahead: the last turn of the first conversation ended, by its clock,
+    // after the console says the next one began. It is of the conversation before all the same.
+    const ahead = { session: session("s1"), events: off(10, 0, events(["wake"], done(100, 40))) };
+    const next = session("s2", { startedAt: at(5) });
+    expect(lastOf(ahead, { session: next, events: off(10, 6, events(["wake"])) })).toEqual({
+      from: "begun",
+      since: at(5),
+      at: at(11),
+      read: 100,
+      context: undefined,
+    });
+    // A runner ten minutes behind: the first turn of the new conversation ended, by its clock,
+    // before the console says the conversation began. It is of this conversation all the same.
+    const behind = { session: session("s1"), events: off(-10, 0, events(["wake"], done(100, 40))) };
+    expect(
+      lastOf(behind, { session: next, events: off(-10, 6, events(["wake"], done(200, 50))) }),
+    ).toEqual({ from: "begun", since: at(5), at: at(-3), read: 200, context: 50 });
+    // A session that went on with the conversation keeps what the turn before said of it.
+    expect(
+      lastOf(ahead, {
+        session: { ...next, resumed: true },
+        events: off(10, 6, events(["wake"])),
+      }),
+    ).toMatchObject({ from: "begun", since: at(0), read: 100, context: 40 });
+    // A compaction, as before: a turn that ended before it says nothing of what is left, and
+    // the turn it was made in says it once it ends.
+    const compacted = events(["wake"], done(100, 40), ["wake"], ["status", { compacted: true }]);
+    expect(lastOf({ session: session("s1"), events: compacted })).toEqual({
+      from: "compacted",
+      since: at(3),
+      at: at(1),
+      read: 100,
+      context: undefined,
+    });
+    expect(
+      lastOf({
+        session: session("s1"),
+        events: events(
+          ["wake"],
+          done(100, 40),
+          ["wake"],
+          ["status", { compacted: true }],
+          done(300, 20),
+        ),
+      }),
+    ).toEqual({ from: "compacted", since: at(3), at: at(4), read: 300, context: 20 });
+  });
+
   it("reads from a turn's boundary inside a session as the whole read does, and past the last turn only what a sub-agent called", () => {
     const all = events(
       ["wake"],

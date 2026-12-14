@@ -109,9 +109,22 @@ export interface ReadConversation {
   since: Date;
   from: "begun" | "compacted" | "kept";
   sessions: number;
-  /** The last turn the product counted: when it completed, and what it cost. */
+  /**
+   * The last turn the product counted: when it completed, and what it cost. Its `context` is
+   * said where the turn is of the conversation as it stands, and is none for a turn that lies
+   * before where the conversation began anew or was compacted (ADR-0270).
+   */
   last: CountedTurn | undefined;
 }
+
+/**
+ * A counted turn that lies before where the conversation as it stands began or was compacted:
+ * what it read stands, and it says nothing of how large what came after it is. Which turn that
+ * is is told by where it lies among the events, never by its moment: a turn's moment is its
+ * runner's clock, and the moment a session began the console's.
+ */
+export const countedEarlier = (turn: CountedTurn | undefined): CountedTurn | undefined =>
+  turn === undefined ? undefined : { ...turn, context: undefined };
 
 /** What of the session's own begins a turn where none is under way: the product at work by itself. */
 const AT_WORK: ReadonlySet<TranscriptKind> = new Set([
@@ -181,7 +194,7 @@ export function readTurns(
         since: session.startedAt,
         from: conversation === undefined && kept ? "kept" : "begun",
         sessions: 1,
-        last: conversation?.last,
+        last: countedEarlier(conversation?.last),
       };
     } else if (!inside) {
       conversation.sessions += 1;
@@ -204,6 +217,7 @@ export function readTurns(
         conversation.since = event.at;
         conversation.from = "compacted";
         conversation.sessions = 1;
+        conversation.last = countedEarlier(conversation.last);
       }
       if (open !== undefined && failed && own && begins(event)) {
         open.how = "failed";

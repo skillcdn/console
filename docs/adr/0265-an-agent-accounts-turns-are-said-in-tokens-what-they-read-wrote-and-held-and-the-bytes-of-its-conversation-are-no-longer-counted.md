@@ -1,6 +1,6 @@
 # ADR-0265: An agent account's turns are said in tokens, what they read, wrote and held, and the bytes of its conversation are no longer counted
 
-- Status: Accepted
+- Status: Accepted; how it is told whether the last turn the product counted is of the conversation as it stands (point 3) is amended by [ADR-0270](0270-which-counted-turn-says-how-large-a-conversation-is-is-told-by-its-place-in-the-transcript-and-the-console-says-it.md): by the turn's place in the transcript, which the console answers in `context`, and not by setting `last.at` beside `since`, which are two clocks
 - Date: 2026-12-14
 - Amends [ADR-0233](0233-the-console-reads-what-an-agent-accounts-turns-cost-from-its-transcript-and-shows-the-size-of-its-conversation.md) in how a conversation and a turn are measured (the size of points 1, 2, 4 and 5, the counts of point 3, and what its consequences say of bytes), and [ADR-0236](0236-an-agent-accounts-turns-are-shown-on-its-page-as-figures-over-a-stretch-its-reader-chooses.md) in which figures the page shows (point 3). The rest of both stands: a turn is read off the transcript without its content, by whoever reads the transcript, and shown over a stretch its reader chooses. The route is in [specs/rest.md](../specs/rest.md), the command in [specs/cli.md](../specs/cli.md), the facts a runner writes in [specs/runner.md](../specs/runner.md).
 

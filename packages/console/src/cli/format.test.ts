@@ -13,6 +13,7 @@ import {
   calledOf,
   formatAgentState,
   formatCommented,
+  formatConversation,
   formatDecision,
   formatDecisionLine,
   formatDecisionStands,
@@ -897,5 +898,39 @@ describe("a wake source's gathering, in the line of its source (ADR-0216)", () =
       `${formatWakeSource(other)}, gathers nothing: its store keeps no token of its member to read a conversation with`,
     );
     expect(formatWakeSource(source)).not.toContain("gather");
+  });
+});
+
+describe("an agent account's conversation, in a line (ADR-0270)", () => {
+  const conversation = {
+    since: "2031-03-03T09:00:00.000Z",
+    from: "begun",
+    sessions: 1,
+  } as const;
+
+  it("says the context the console answers of its last counted turn, whatever the runner's clock says beside the console's", () => {
+    // The turn's moment is its runner's, ten minutes behind here: it ended a turn of this
+    // conversation "before" the console says the conversation began.
+    expect(
+      formatConversation({
+        ...conversation,
+        last: { at: "2031-03-03T08:55:00.000Z", read: 512_331, context: 43_093 },
+      }),
+    ).toBe(
+      "context 43,093 tokens at its last counted turn, done 2031-03-03T08:55:00.000Z; began 2031-03-03T09:00:00.000Z",
+    );
+  });
+
+  it("says that no turn of it has a count where the console answers no context: none counted, or the last of a conversation before", () => {
+    const none = "began 2031-03-03T09:00:00.000Z; no turn of it has a token count yet";
+    // A runner ten minutes ahead ended the last turn of the conversation before "after" this
+    // one began: the console answers no context of it.
+    expect(
+      formatConversation({
+        ...conversation,
+        last: { at: "2031-03-03T09:05:00.000Z", read: 512_331, context: null },
+      }),
+    ).toBe(none);
+    expect(formatConversation({ ...conversation, last: null })).toBe(none);
   });
 });

@@ -2524,6 +2524,8 @@ export const ko: Messages = {
         written: "출력 토큰",
         countedOf: (counted: string, turns: string) =>
           `토큰은 턴 ${turns}개 중 토큰 수가 기록된 ${counted}개의 합입니다.`,
+        saidOf: (written: string, cached: string, counted: string) =>
+          `토큰 수가 기록된 턴 ${counted}개 중 출력 토큰은 ${written}개, 캐시된 입력은 ${cached}개 턴에 기록되어 있습니다.`,
         context: "현재 컨텍스트",
         bySteps: { day: "시간별 턴", week: "일별 턴", month: "일별 턴" },
         worked: "도구를 쓴 턴",

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   calledNoTool,
+  contextOf,
+  partlySaid,
   periodStart,
   readTurnsSince,
   turnDays,
@@ -145,6 +147,53 @@ describe("the figures of a stretch", () => {
     expect(over.cachedShare).toBe(1);
   });
 
+  // A stretch a runner was updated in: two turns of one that says what was read alone, then
+  // one of a runner that says all four counts.
+  const mixed = [
+    turn({ begun: at(7, 16), read: 500_000, cached: 450_000, written: 1_200, context: 90_000 }),
+    turn({ begun: at(7, 9), read: 600_000 }),
+    turn({ begun: at(6, 9), read: 400_000 }),
+  ];
+
+  it("says of how many counted turns what was written and what came from the cache are", () => {
+    const figures = turnFigures(mixed, "week", now);
+    expect(figures).toMatchObject({
+      turns: 3,
+      counted: 3,
+      read: 1_500_000,
+      written: 1_200,
+      cachedShare: 0.9,
+      saidWritten: 1,
+      saidCached: 1,
+    });
+    // Every turn was counted, and two of the three said neither: the two figures are of one.
+    expect(partlySaid(figures)).toBe(true);
+    // With a turn the product did not count, the same of the three it counted.
+    const withUncounted = turnFigures([...mixed, turn({ begun: at(5, 9) })], "week", now);
+    expect(withUncounted).toMatchObject({ turns: 4, counted: 3, saidWritten: 1, saidCached: 1 });
+    expect(partlySaid(withUncounted)).toBe(true);
+    // A day's sums say the same of the day.
+    expect(turnDays(mixed).map((day) => [day.counted, day.saidWritten, day.saidCached])).toEqual([
+      [2, 1, 1],
+      [1, 0, 0],
+    ]);
+  });
+
+  it("says no figure is of fewer turns where every counted turn said it, or none did", () => {
+    const [whole, older] = mixed as [RestAgentTurn, RestAgentTurn, RestAgentTurn];
+    expect(partlySaid(turnFigures([whole, { ...whole, n: whole.n + 100 }], "week", now))).toBe(
+      false,
+    );
+    // No figure of what was written or cached is shown where no turn said them.
+    const silent = turnFigures([older], "week", now);
+    expect(silent).toMatchObject({ counted: 1, saidWritten: 0, saidCached: 0 });
+    expect(partlySaid(silent)).toBe(false);
+    // One of the two alone: a turn that says what it wrote and nothing of its cache.
+    const half = turnFigures([whole, { ...older, written: 10 }], "week", now);
+    expect(half).toMatchObject({ counted: 2, saidWritten: 2, saidCached: 1 });
+    expect(partlySaid(half)).toBe(true);
+  });
+
   it("puts each turn in the step it began in, and says no tokens where none were counted", () => {
     const figures = turnFigures(turns, "week", now);
     expect(figures.steps.map((step) => step.turns)).toEqual([0, 0, 1, 0, 0, 1, 2]);
@@ -188,6 +237,32 @@ describe("the figures of a stretch", () => {
       ["2026-12-06", 1, 0, 800],
       ["2026-12-03", 1, 1, undefined],
     ]);
+  });
+});
+
+describe("how large a conversation is now", () => {
+  const conversation = (last: RestAgentConversation["last"]): RestAgentConversation => ({
+    since: at(7, 12),
+    from: "begun",
+    sessions: 1,
+    last,
+  });
+
+  it("is the context the console answers of its last counted turn, whatever the two clocks say", () => {
+    // The turn's moment is its runner's and the conversation's the console's: a runner whose
+    // clock is ten minutes behind ends a turn of this conversation "before" it began.
+    expect(contextOf(conversation({ at: at(7, 11, 55), read: 9_000, context: 4_000 }))).toBe(4_000);
+    expect(contextOf(conversation({ at: at(7, 12, 5), read: 9_000, context: 4_000 }))).toBe(4_000);
+  });
+
+  it("is nothing where the console answers none: no turn counted, or the last one of a conversation before", () => {
+    // A runner ten minutes ahead ended the last turn of the conversation before "after" this
+    // one began: the console answers no context for it, and its moment decides nothing.
+    expect(contextOf(conversation({ at: at(7, 12, 5), read: 9_000, context: null }))).toBe(
+      undefined,
+    );
+    expect(contextOf(conversation(null))).toBe(undefined);
+    expect(contextOf(null)).toBe(undefined);
   });
 });
 

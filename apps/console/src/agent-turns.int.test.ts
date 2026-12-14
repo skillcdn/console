@@ -224,11 +224,13 @@ describe("an agent account's turns (ADR-0233)", () => {
     // The answer as it was sent says nowhere how many bytes the conversation is: it is said in
     // tokens (ADR-0265).
     expect(await (await get({ cookie: alice }, TURNS)).text()).not.toContain('"size"');
+    // The turn the product last counted ended before the compaction: what it read stands, and
+    // it says nothing of how large what is left is.
     expect(read.conversation).toEqual({
       since: moment(10, 1),
       from: "compacted",
       sessions: 1,
-      last: { at: moment(0, 10), read: 86_098, context: 43_093 },
+      last: { at: moment(0, 10), read: 86_098, context: null },
     });
 
     // A page at a time, the newest first; and from a moment on.
@@ -313,7 +315,7 @@ describe("an agent account's turns (ADR-0233)", () => {
     };
     const woken = { signal: null, kind: "tell", source: "person", key: null };
     const done = (read: number) =>
-      ["status", "The turn completed.", { turn: "completed", read }] as const;
+      ["status", "The turn completed.", { turn: "completed", read, context: read / 2 }] as const;
     const one = await open(false);
     // A sub-agent of the first turn goes on in the background of the two after it.
     await batch(one, [
@@ -366,37 +368,56 @@ describe("an agent account's turns (ADR-0233)", () => {
       ["completed", 1, 3],
     ]);
     expect(whole.conversation).toMatchObject({ from: "compacted", sessions: 2 });
-    expect(whole.conversation?.last?.read).toBe(400);
+    // The last counted turn ended after the compaction: it says how large the conversation is.
+    expect(whole.conversation?.last).toMatchObject({ read: 400, context: 200 });
     // Every page from and before each turn's moment, a turn or two of it or all: as the whole
     // read filtered, though it reads from the boundary before it and to the turn's end after it.
     const moments = [undefined, ...whole.items.map((turn) => turn.received)];
     // The pages of one `since` are read side by side: the test is of what each page holds, and
     // read one after another its hundred and fifty reads took the whole of the test's time on a
     // machine that was busy.
-    for (const since of moments) {
-      await Promise.all(
-        moments.flatMap((before) =>
-          [1, 2, 200].map(async (limit) => {
-            const query = [
-              since === undefined ? "" : `since=${encodeURIComponent(since)}`,
-              before === undefined ? "" : `before=${encodeURIComponent(before)}`,
-              `limit=${limit}`,
-            ]
-              .filter((part) => part !== "")
-              .join("&");
-            const read = await turnsOf({ cookie: alice }, `?${query}`, PATH);
-            const asked = whole.items.filter(
-              (turn) =>
-                (since === undefined || turn.received >= since) &&
-                (before === undefined || turn.received < before),
-            );
-            expect(read.items, query).toEqual(asked.slice(0, limit));
-            expect(read.more, query).toBe(asked.length > limit);
-            expect(read.conversation, query).toEqual(whole.conversation);
-          }),
-        ),
-      );
-    }
+    const everyPage = async (all: typeof whole, limits: readonly number[]) => {
+      for (const since of moments) {
+        await Promise.all(
+          moments.flatMap((before) =>
+            limits.map(async (limit) => {
+              const query = [
+                since === undefined ? "" : `since=${encodeURIComponent(since)}`,
+                before === undefined ? "" : `before=${encodeURIComponent(before)}`,
+                `limit=${limit}`,
+              ]
+                .filter((part) => part !== "")
+                .join("&");
+              const read = await turnsOf({ cookie: alice }, `?${query}`, PATH);
+              const asked = all.items.filter(
+                (turn) =>
+                  (since === undefined || turn.received >= since) &&
+                  (before === undefined || turn.received < before),
+              );
+              expect(read.items, query).toEqual(asked.slice(0, limit));
+              expect(read.more, query).toBe(asked.length > limit);
+              expect(read.conversation, query).toEqual(all.conversation);
+            }),
+          ),
+        );
+      }
+    };
+    await everyPage(whole, [1, 2, 200]);
+
+    // The product compacts in the turn under way, and no turn was counted since: the last
+    // counted turn lies before it, wherever a page begins and ends, and says no context
+    // (ADR-0270). The turns are the same ones.
+    await batch(two, [["status", "Compacted.", { compacted: true, before: 2_000 }]]);
+    const after = await turnsOf({ cookie: alice }, "?limit=200", PATH);
+    expect(after.items.map((turn) => [turn.session, turn.n])).toEqual(
+      whole.items.map((turn) => [turn.session, turn.n]),
+    );
+    expect(after.conversation).toMatchObject({
+      from: "compacted",
+      sessions: 1,
+      last: { read: 400, context: null },
+    });
+    await everyPage(after, [1, 200]);
   });
 
   it("names a word of the runner's own that began a turn among what woke it (ADR-0237)", async () => {
@@ -483,5 +504,113 @@ describe("an agent account's turns (ADR-0233)", () => {
       }
       expect(read, `limit ${limit}`).toEqual(whole.items.map(named));
     }
+  });
+
+  it("says the context of the last counted turn by where the turn lies, whatever the runner's clock says beside the console's (ADR-0270)", async () => {
+    const woken = { signal: null, kind: "tell", source: "person", key: null };
+    const MINUTE = 60_000;
+    const numbered = new Map<string, number>();
+    /** More events of a session, as a runner reports them whose clock is `minutes` off the console's. */
+    const report = async (
+      session: string,
+      minutes: number,
+      events: readonly (readonly [string, string, Record<string, unknown>?])[],
+    ) => {
+      const from = numbered.get(session) ?? 0;
+      numbered.set(session, from + events.length);
+      const sent = events.map(([kind, text, data], index) => ({
+        n: from + index + 1,
+        kind,
+        at: new Date(Date.now() + minutes * MINUTE + (from + index) * 1_000).toISOString(),
+        text,
+        ...(data === undefined ? {} : { data }),
+      }));
+      const answered = await send(
+        bearer(command),
+        "POST",
+        agentPath("me", "sessions", session, "events"),
+        { events: sent },
+      );
+      expect(answered.status).toBe(200);
+      return sent;
+    };
+    const counted = (read: number, context: number) =>
+      ["status", "The turn completed.", { turn: "completed", read, context }] as const;
+    const end = async (session: string) =>
+      expect(
+        (
+          await send(bearer(command), "POST", agentPath("me", "sessions", session, "end"), {
+            how: "stopped",
+          })
+        ).status,
+      ).toBe(200);
+    /** The conversation as every way of reading it answers it: whole, the latest turn alone, and with no turn at all. */
+    const conversationOf = async () => {
+      const whole = await turnsOf({ cookie: alice }, "?limit=200");
+      for (const query of ["?limit=1", "?since=2099-01-01T00:00:00.000Z"]) {
+        expect((await turnsOf({ cookie: alice }, query)).conversation, query).toEqual(
+          whole.conversation,
+        );
+      }
+      return whole.conversation;
+    };
+
+    // A runner whose clock is ten minutes ahead of the console's. Its turn ends, and a new
+    // conversation begins: by the two clocks the turn ended after the conversation began, and
+    // it is the last turn of the conversation before all the same.
+    const one = await begin(false);
+    const first = await report(one, 10, [
+      ["wake", "One.", woken],
+      ["assistant", "One."],
+      counted(5_000, 2_000),
+    ]);
+    await end(one);
+    const two = await begin(false);
+    await report(two, 10, [
+      ["wake", "Two.", woken],
+      ["assistant", "Two."],
+    ]);
+    const ahead = await conversationOf();
+    expect(ahead).toMatchObject({
+      from: "begun",
+      sessions: 1,
+      last: { at: first[2]?.at, read: 5_000, context: null },
+    });
+    expect(Date.parse(ahead?.last?.at ?? "")).toBeGreaterThan(Date.parse(ahead?.since ?? ""));
+    // The turn of the new conversation ends, counted: its context is the conversation's.
+    await report(two, 10, [counted(7_000, 3_000)]);
+    expect((await conversationOf())?.last).toMatchObject({ read: 7_000, context: 3_000 });
+    await end(two);
+
+    // A runner whose clock is ten minutes behind. The first turn of a new conversation ends,
+    // by its runner's clock, before the console says the conversation began, and it is of
+    // that conversation all the same.
+    const three = await begin(false);
+    const third = await report(three, -10, [
+      ["wake", "Three.", woken],
+      ["assistant", "Three."],
+      counted(9_000, 4_000),
+    ]);
+    const behind = await conversationOf();
+    expect(behind).toMatchObject({
+      from: "begun",
+      sessions: 1,
+      last: { at: third[2]?.at, read: 9_000, context: 4_000 },
+    });
+    expect(Date.parse(behind?.last?.at ?? "")).toBeLessThan(Date.parse(behind?.since ?? ""));
+
+    // A compaction is as it was: the turn that ended before it says nothing of what is left,
+    // and the turn it was made in says it once it ends.
+    const fourth = await report(three, -10, [
+      ["wake", "Four.", woken],
+      ["status", "Compacted.", { compacted: true, before: 4_000 }],
+    ]);
+    expect(await conversationOf()).toMatchObject({
+      since: fourth[1]?.at,
+      from: "compacted",
+      last: { at: third[2]?.at, read: 9_000, context: null },
+    });
+    await report(three, -10, [counted(11_000, 1_500)]);
+    expect((await conversationOf())?.last).toMatchObject({ read: 11_000, context: 1_500 });
   });
 });

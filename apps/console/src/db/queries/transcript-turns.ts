@@ -7,6 +7,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, lt, lte, type SQL, sql } from "drizzle-orm";
 import {
   type CountedTurn,
+  countedEarlier,
   type ReadConversation,
   type ReadTurn,
   readTurns,
@@ -25,7 +26,9 @@ import { attachedMonths } from "./transcript.js";
 // apart. Only the events of the turns asked for come out of the database, from the turn's
 // boundary before the first of them on, and no further than the turn under way at the end of
 // the page; since when the conversation is counted before and after them, and the turn it last
-// counted, is looked up there.
+// counted, is looked up there. Whether that turn is of the conversation as it stands, and so
+// says how large it is, is told by where the turn lies among the events and never by its
+// moment: a turn's moment is its runner's clock, and the moment a session began the console's.
 
 const data = transcriptEvents.data;
 const kind = transcriptEvents.kind;
@@ -408,10 +411,17 @@ export async function readAccountTurns(
     }
   }
 
-  /** The conversation as it stood at a place, or at the end: since when it is counted, and through how many sessions. */
+  /**
+   * The conversation as it stood at a place, or at the end: since when it is counted, and
+   * through how many sessions; and `reset`, the place it is counted from, its last compaction
+   * or the beginning of the session that began it.
+   */
   const conversationAt = async (
     place: Place | undefined,
-  ): Promise<Omit<ReadConversation, "last">> => {
+  ): Promise<{
+    readonly conversation: Omit<ReadConversation, "last">;
+    readonly reset: Place;
+  }> => {
     const last = place?.index ?? start.length - 1;
     // The last compaction at the place or before it: each session's last, unless the place's
     // own came after the place, where the one before it in that session is asked for.
@@ -461,28 +471,32 @@ export async function readAccountTurns(
           ? { index: begun, n: 0 }
           : origin;
     return {
-      since:
-        compactedAt !== undefined && reset === compactedAt
-          ? compactedAt.at
-          : (start[reset.index]?.startedAt ?? first.startedAt),
-      from:
-        compactedAt !== undefined && reset === compactedAt
-          ? "compacted"
-          : reset === origin && fromStart
-            ? "kept"
-            : "begun",
-      sessions: last - reset.index + 1,
+      conversation: {
+        since:
+          compactedAt !== undefined && reset === compactedAt
+            ? compactedAt.at
+            : (start[reset.index]?.startedAt ?? first.startedAt),
+        from:
+          compactedAt !== undefined && reset === compactedAt
+            ? "compacted"
+            : reset === origin && fromStart
+              ? "kept"
+              : "begun",
+        sessions: last - reset.index + 1,
+      },
+      reset: { index: reset.index, n: reset.n },
     };
   };
 
   /**
-   * The last turn the product counted after one place and up to another, or to the end. A
-   * place that is a turn's boundary is that turn's end, which is the last where it was counted.
+   * The last turn the product counted after one place and up to another, or to the end, and
+   * the place of the `status` that counted it. A place that is a turn's boundary is that
+   * turn's end, which is the last where it was counted.
    */
   const countedIn = async (
     from: Place,
     to: Place | undefined,
-  ): Promise<CountedTurn | undefined> => {
+  ): Promise<{ readonly turn: CountedTurn; readonly place: Place } | undefined> => {
     const COUNT = {
       session: transcriptEvents.sessionId,
       n: transcriptEvents.n,
@@ -517,8 +531,17 @@ export async function readAccountTurns(
     const cost = found === undefined ? undefined : turnCost(costOf(found));
     return found === undefined || cost === undefined
       ? undefined
-      : { at: found.at, received: found.receivedAt, ...cost };
+      : {
+          turn: { at: found.at, received: found.receivedAt, ...cost },
+          place: { index: found.index, n: found.n },
+        };
   };
+  /** A counted turn as a conversation counted from `reset` says it: with its context where it lies after that place. */
+  const standing = (
+    found: { readonly turn: CountedTurn; readonly place: Place },
+    reset: Place,
+  ): CountedTurn | undefined =>
+    isAfter(found.place, reset) ? found.turn : countedEarlier(found.turn);
 
   /** The turns read from a turn's boundary, up to `until` where it is said. */
   const readFrom = async (boundary: Place) => {
@@ -578,7 +601,7 @@ export async function readAccountTurns(
         after: tailOf.get(session.id),
       })),
       fromStart,
-      { conversation: midway ? await conversationAt(boundary) : undefined, calls },
+      { conversation: midway ? (await conversationAt(boundary)).conversation : undefined, calls },
     );
   };
 
@@ -636,20 +659,40 @@ export async function readAccountTurns(
           ).map((row) => [row.number, row.waits]),
         );
   // The conversation at the end: as the turns read leave it, or summed past them.
+  const end = until === undefined ? undefined : await conversationAt(undefined);
   const conversation: ReadConversation | undefined =
-    until === undefined
-      ? read.conversation
-      : { ...(await conversationAt(undefined)), last: undefined };
+    end === undefined ? read.conversation : { ...end.conversation, last: undefined };
   if (conversation !== undefined) {
-    conversation.last =
-      (until === undefined ? undefined : await countedIn(until, undefined)) ??
-      read.conversation?.last ??
-      (isAfter(boundary, origin) ? await countedIn(origin, boundary) : undefined) ??
-      (await countedBefore(database, sessions.slice(0, sessions.indexOf(start[0] ?? first)), {
-        session: start[0],
-        upTo: after,
-        reach: page.reach,
-      }));
+    // The last turn counted, looked for from the end back: past the turns read, among them,
+    // between where the conversation is read from and them, then before that. Each says its
+    // context where it lies after the place the conversation at the end is counted from
+    // (ADR-0270).
+    const past =
+      until === undefined || end === undefined ? undefined : await countedIn(until, undefined);
+    if (past !== undefined && end !== undefined) {
+      conversation.last = standing(past, end.reset);
+    } else if (read.conversation?.last !== undefined) {
+      // The turns read leave it as the conversation stood at their end: what began anew or
+      // was compacted after `until` is not among them.
+      conversation.last =
+        until !== undefined && end !== undefined && isAfter(end.reset, until)
+          ? countedEarlier(read.conversation.last)
+          : read.conversation.last;
+    } else {
+      const between = isAfter(boundary, origin) ? await countedIn(origin, boundary) : undefined;
+      conversation.last =
+        between !== undefined
+          ? standing(between, (end ?? (await conversationAt(undefined))).reset)
+          : // Before where the conversation is read from: of a conversation before, or of
+            // before the compaction the read begins after.
+            countedEarlier(
+              await countedBefore(
+                database,
+                sessions.slice(0, sessions.indexOf(start[0] ?? first)),
+                { session: start[0], upTo: after, reach: page.reach },
+              ),
+            );
+    }
     if (conversation.last !== undefined && conversation.last.received < page.reach) {
       conversation.last = undefined;
     }

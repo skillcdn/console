@@ -1539,8 +1539,11 @@ export const restAgentConversationSchema = z.object({
   sessions: count,
   /**
    * The last turn the product counted, of this conversation or one before: when it completed,
-   * the tokens it read, and the conversation as its last request read it. `null` where none
-   * was counted, or none the asker reads that far back.
+   * the tokens it read, and the conversation as its last request read it. `context` is `null`
+   * where the product said none, and where the turn lies before the session that began this
+   * conversation or before its last compaction: the console tells which by the turn's place in
+   * the transcript, so a reader compares no `at`, the runner's clock, with `since`. `null`
+   * where none was counted, or none the asker reads that far back.
    */
   last: z.nullable(z.object({ at: instant, read: count, context: z.nullable(count) })),
 });

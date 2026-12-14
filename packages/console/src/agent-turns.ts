@@ -102,18 +102,14 @@ export function wakersOf(turn: Pick<RestAgentTurn, "woke">): readonly TurnWaker[
 
 /**
  * How large a conversation is now, in tokens (ADR-0265): the conversation as the last request
- * of the last turn the product counted read it, where that turn completed in this conversation.
- * Nothing where no turn of it was counted yet: after it began or was compacted, the count of a
- * turn before says nothing of it.
+ * of the last turn the product counted read it, which the console answers where that turn is
+ * of the conversation as it stands. Nothing where it answers none: no turn of it was counted
+ * yet, and after it began or was compacted the count of a turn before says nothing of it. The
+ * console decides which by where the turn lies in the transcript (ADR-0270). The turn's moment
+ * is its runner's and the conversation's may be the console's, so the two are never compared.
  */
 export function contextOf(conversation: RestAgentConversation | null): number | undefined {
-  const last = conversation?.last ?? null;
-  return conversation === null ||
-    last === null ||
-    last.context === null ||
-    Date.parse(last.at) < Date.parse(conversation.since)
-    ? undefined
-    : last.context;
+  return conversation?.last?.context ?? undefined;
 }
 
 /** Whether a turn called no tool, by itself or through a sub-agent: a turn that asked nothing of it. */
@@ -136,6 +132,26 @@ export interface TurnSums {
    * that said it; nothing where none did, or where those read nothing.
    */
   readonly cachedShare: number | undefined;
+  /**
+   * Of the counted turns, how many said what they wrote, and how many what they read from the
+   * cache: a turn written by a runner before 0.7.0 says neither, so each is `counted` at most.
+   */
+  readonly saidWritten: number;
+  readonly saidCached: number;
+}
+
+/**
+ * Whether a figure shown, what was written or the share from the cache, is of fewer turns than
+ * the product counted (ADR-0265): a sum over the turns that said it is said with of how many,
+ * where its reader sees no turn beside it that said nothing.
+ */
+export function partlySaid(
+  sums: Pick<TurnSums, "counted" | "written" | "cachedShare" | "saidWritten" | "saidCached">,
+): boolean {
+  return (
+    (sums.written !== undefined && sums.saidWritten < sums.counted) ||
+    (sums.cachedShare !== undefined && sums.saidCached < sums.counted)
+  );
 }
 
 export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
@@ -144,9 +160,10 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
   let subagentTools = 0;
   let counted = 0;
   let read = 0;
-  let wrote = 0;
+  let saidWritten = 0;
   let written = 0;
   // What the turns that said their cache read, and how much of it came from there.
+  let saidCached = 0;
   let cachedOf = 0;
   let cached = 0;
   for (const turn of turns) {
@@ -157,10 +174,11 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
       counted += 1;
       read += turn.read;
       if (turn.written !== null) {
-        wrote += 1;
+        saidWritten += 1;
         written += turn.written;
       }
       if (turn.cached !== null) {
+        saidCached += 1;
         cachedOf += turn.read;
         cached += Math.min(turn.cached, turn.read);
       }
@@ -173,8 +191,10 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
     subagentTools,
     counted,
     read: counted === 0 ? undefined : read,
-    written: wrote === 0 ? undefined : written,
+    written: saidWritten === 0 ? undefined : written,
     cachedShare: cachedOf === 0 ? undefined : cached / cachedOf,
+    saidWritten,
+    saidCached,
   };
 }
 

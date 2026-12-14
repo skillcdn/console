@@ -2695,6 +2695,9 @@ export const en = {
         /** Where the product counted some of the turns and not all: of how many, of all there were. */
         countedOf: (counted: string, turns: string) =>
           `Tokens are summed over the ${counted} of ${turns} turns whose count was recorded.`,
+        /** Where some of the counted turns said what they wrote or read from the cache and not all: each of how many, of those counted. */
+        saidOf: (written: string, cached: string, counted: string) =>
+          `Output tokens were recorded for ${written} and cached input for ${cached} of the ${counted} turns whose count was recorded.`,
         /** The conversation as the last counted request read it, in tokens. */
         context: "Current context",
         bySteps: { day: "Turns by hour", week: "Turns by day", month: "Turns by day" },

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   contextOf,
+  partlySaid,
   TURN_PERIODS,
   type TurnPeriod,
   type TurnsRead,
@@ -98,11 +99,12 @@ export interface AgentTurnsViewProps {
 /**
  * An account's turns over a stretch: the few figures first, how many turns, how many called no
  * tool, the tokens they read, how much of that from the product's cache, the tokens they wrote
- * and the context now, each with its run; the turns step by step as stacked columns, those that
- * called no tool on those that called one, beside what began them as one whole in its parts;
- * the context turn by turn; and the turns themselves under their days, a row each with the
- * day's sums at its foot. A count of tokens is written short from ten thousand on, as its
- * magnitude is read, and whole under that: the command prints each whole.
+ * and the context now, each with its run, and under them of how many turns a sum is where it is
+ * not of all; the turns step by step as stacked columns, those that called no tool on those
+ * that called one, beside what began them as one whole in its parts; the context turn by turn;
+ * and the turns themselves under their days, a row each with the day's sums at its foot. A
+ * count of tokens is written short from ten thousand on, as its magnitude is read, and whole
+ * under that: the command prints each whole.
  */
 export function AgentTurnsView(props: AgentTurnsViewProps) {
   const words = useWords().agents.page.turns;
@@ -132,6 +134,17 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
     ...(read.cut ? [words.cut(count(read.items.length))] : []),
     ...(figures.read !== undefined && figures.counted < figures.turns
       ? [words.countedOf(count(figures.counted), count(figures.turns))]
+      : []),
+    // The output and the cached share stand alone among the figures, with no turn beside them
+    // that said neither: where they are of fewer turns than were counted, of how many each.
+    ...(partlySaid(figures)
+      ? [
+          words.saidOf(
+            count(figures.saidWritten),
+            count(figures.saidCached),
+            count(figures.counted),
+          ),
+        ]
       : []),
   ];
   const stats = (

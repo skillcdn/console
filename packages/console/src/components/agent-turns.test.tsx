@@ -94,19 +94,66 @@ describe("an account's turns on its page", () => {
     expect(page).toContain('Current context</dt><dd class="sc-stat-value">310K');
     // Two of the three turns were counted: the tokens say so.
     expect(page).toContain("Tokens are summed over the 2 of 3 turns whose count was recorded.");
+    // And one of those two said what it wrote and read from the cache: the two figures say so.
+    expect(page).toContain(
+      "Output tokens were recorded for 1 and cached input for 1 of the 2 turns whose count was recorded.",
+    );
     // Nothing on the page is said in bytes.
     expect(page).not.toMatch(/\d\s?(KB|MB|B)\b|bytes|[Cc]onversation size/);
   });
 
-  it("says no context where no turn was counted since the conversation began or was compacted", () => {
+  it("says of how many counted turns the output and the cached input are, where a runner of before counted some (ADR-0265)", () => {
+    // A stretch a runner was updated in: two turns that say what was read alone, then one
+    // that says all four counts.
+    const mixed = [
+      turn({
+        begun: at(7, 16),
+        read: 500_000,
+        cached: 450_000,
+        written: 1_200,
+        context: 90_000,
+      }),
+      turn({ begun: at(7, 9), read: 600_000 }),
+      turn({ begun: at(6, 9), read: 400_000 }),
+    ];
+    const said =
+      "Output tokens were recorded for 1 and cached input for 1 of the 3 turns whose count was recorded.";
+    const page = html({ read: read({ items: mixed }) });
+    expect(page).toContain('Input tokens</dt><dd class="sc-stat-value">1.5M');
+    expect(page).toContain('Cached input</dt><dd class="sc-stat-value">90%');
+    expect(page).toContain('Output tokens</dt><dd class="sc-stat-value">1,200');
+    // Every turn was counted, so nothing says "of how many turns": the two figures still do.
+    expect(page).not.toContain("Tokens are summed over");
+    expect(page).toContain(said);
+    // With a turn the product did not count: the tokens of three of four, the two figures of one.
+    const uncounted = html({ read: read({ items: [...mixed, turn({ begun: at(5, 9) })] }) });
+    expect(uncounted).toContain(
+      "Tokens are summed over the 3 of 4 turns whose count was recorded.",
+    );
+    expect(uncounted).toContain(said);
+    expect(html({ read: read({ items: mixed }), korean: true })).toContain(
+      "토큰 수가 기록된 턴 3개 중 출력 토큰은 1개, 캐시된 입력은 1개 턴에 기록되어 있습니다.",
+    );
+    // Nothing is said where every counted turn said both, or where none said either, whose
+    // figures are not shown.
+    const whole = html({ read: read({ items: [mixed[0] as RestAgentTurn] }) });
+    const silent = html({ read: read({ items: mixed.slice(1) }) });
+    for (const one of [whole, silent]) {
+      expect(one).not.toContain("were recorded for");
+    }
+    expect(silent).not.toContain("Output tokens");
+  });
+
+  it("says no context where the console answers none of the last counted turn: one of the conversation before, or before a compaction", () => {
     const before = read();
+    const last = before.conversation?.last ?? null;
     const page = html({
       read: read({
         conversation: {
           since: at(7, 17),
           from: "compacted",
           sessions: 1,
-          last: before.conversation?.last ?? null,
+          last: last === null ? null : { ...last, context: null },
         },
       }),
     });
@@ -115,6 +162,24 @@ describe("an account's turns on its page", () => {
     // It says so where the conversation is said, and says nothing of it where one was counted.
     expect(page).toContain("1 session · no token count yet");
     expect(html({ read: before })).not.toContain("no token count yet");
+  });
+
+  it("says the context the console answers, whatever the runner's clock says beside the console's", () => {
+    // A turn of a conversation that began at 17:00 by the console's clock, ended at 16:07 by
+    // its runner's, which is behind: the console says it is of this conversation, by where it
+    // lies and not by the two clocks.
+    const page = html({
+      read: read({
+        conversation: {
+          since: at(7, 17),
+          from: "begun",
+          sessions: 1,
+          last: read().conversation?.last ?? null,
+        },
+      }),
+    });
+    expect(page).toContain('Current context</dt><dd class="sc-stat-value">310K');
+    expect(page).not.toContain("no token count yet");
   });
 
   it("says that no turn was counted in the chart's place, and none of the tokens' figures", () => {
