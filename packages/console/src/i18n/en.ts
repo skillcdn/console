@@ -200,6 +200,8 @@ export const en = {
     "file.not_text": "This file can't be read as text.",
     "file.store_unavailable": "Files can't be reached right now. Try again later.",
     "file.too_large": "The file is too large.",
+    "file.unreadable_picture":
+      "This picture can't be read to its end. Save it again as a picture and send that.",
     "goal.invalid_category": "The category is not one of the workspace's.",
     "goal.invalid_dates": "The target day is before the start.",
     "goal.not_found": "The goal was not found.",

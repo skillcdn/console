@@ -165,6 +165,9 @@ const ON_THE_RUN = "On your one open run in the project, or the one --run <id> n
 const MARKDOWN = `Markdown, up to ${MAX_BODY_LENGTH} characters`;
 
 const DOCUMENT_PATH = `a path of lowercase letters, digits and hyphens, with slashes between its folders (guides/onboarding), up to ${MAX_DOCUMENT_PATH_LENGTH} characters; it does not change once written`;
+/** A picture handed in is kept without what is written beside its image (ADR-0263); one that cannot be taken apart is not kept. */
+const UNREADABLE_PICTURE =
+  "file.unreadable_picture: a picture that cannot be read to its end; save it again and send that";
 const DOCUMENT_REFUSALS = ["document.not_found: no page has that path in this project"];
 
 const DAY = "a day as 2026-10-24, today, tomorrow, or +7 for seven days from today";
@@ -967,6 +970,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "project.not_found: no project has that key, or it is not yours to see",
           "auth.forbidden: only an owner changes a project",
           "project.invalid_icon: the file is not an image of those kinds, by its bytes",
+          UNREADABLE_PICTURE,
           "request.too_large: the image is over the limit",
         ],
       },
@@ -1237,6 +1241,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       ...RUN_REFUSALS,
       "run.too_many_artifacts: the run carries as many as one may",
       "request.too_large: the file is over the limit",
+      UNREADABLE_PICTURE,
       "project.too_many_bytes: the project's files hold as many bytes together as this console allows; hand in a link instead",
     ],
   },
@@ -1360,6 +1365,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "comment.too_many: the task carries as many comments as one may",
       "comment.too_many_files: more files than one comment may carry",
       "request.too_large: the files are over the limit together",
+      UNREADABLE_PICTURE,
       "project.too_many_bytes: the project's files hold as many bytes together as this console allows; say where the file is instead",
     ],
   },
@@ -1420,6 +1426,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "document.archived: the page is archived; restore it first",
           "document.too_many_files: the page carries as many files as one may",
           "request.too_large: the file is over the limit",
+          UNREADABLE_PICTURE,
           "project.too_many_bytes: the project's files hold as many bytes together as this console allows; link to where the file is instead",
         ],
       },

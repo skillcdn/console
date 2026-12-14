@@ -67,6 +67,12 @@ import { writersFor } from "../db/queries/messenger-accounts.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
+import {
+  type KeptBytes,
+  keepHandedIn,
+  keptBytesOf,
+  UnreadablePictureError,
+} from "../picture-bytes.js";
 import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
@@ -729,37 +735,47 @@ export function registerAgentRunnerRest(
     if (parts.length > MAX_SIGNAL_ATTACHMENTS) {
       return invalid(c, `file: at most ${MAX_SIGNAL_ATTACHMENTS} files with one signal.`);
     }
-    const read: { name: string; contentType: string; bytes: Uint8Array }[] = [];
+    const named: { name: string; declared: string | undefined; part: File }[] = [];
     let total = 0;
     for (const part of parts) {
       if (!(part instanceof File)) {
         return invalid(c, "file: every part called file is a file.");
       }
       const declared = part.type.split(";")[0]?.trim() ?? "";
-      const named = restFileInputSchema.safeParse({
+      const file = restFileInputSchema.safeParse({
         name: part.name,
         ...(declared.length === 0 ? {} : { contentType: declared }),
       });
-      if (!named.success || named.data === undefined) {
-        return invalid(c, problemOf(named.success ? [] : named.error.issues));
+      if (!file.success || file.data === undefined) {
+        return invalid(c, problemOf(file.success ? [] : file.error.issues));
       }
       total += part.size;
       if (part.size === 0 || total > MAX_FILE_BYTES) {
         return part.size === 0
-          ? invalid(c, `file: ${named.data.name} is empty.`)
+          ? invalid(c, `file: ${file.data.name} is empty.`)
           : c.json(errorBody("request.too_large", "The files are too large together."), 413);
       }
-      const bytes = new Uint8Array(await part.arrayBuffer());
-      // A picture is read off its bytes, whatever the form called it.
-      read.push({
-        name: named.data.name,
-        contentType: keptTypeOf(bytes, named.data.contentType),
-        bytes,
-      });
+      named.push({ name: file.data.name, declared: file.data.contentType, part });
+    }
+    // A picture is read off its bytes, whatever the form called it, and kept without what is
+    // written beside its image (ADR-0263); one that cannot be read to its end refuses them all,
+    // before any is kept.
+    const read: { name: string; contentType: string; bytes: KeptBytes }[] = [];
+    for (const { name, declared, part } of named) {
+      let bytes: KeptBytes;
+      try {
+        bytes = keptBytesOf(new Uint8Array(await part.arrayBuffer()));
+      } catch (error) {
+        if (error instanceof UnreadablePictureError) {
+          return c.json(errorBody(error.code, error.message), 400);
+        }
+        throw error;
+      }
+      read.push({ name, contentType: keptTypeOf(bytes, declared), bytes });
     }
     const kept = [];
     for (const file of read) {
-      const stored = await blobs.put(file.bytes, clock.now());
+      const stored = await keepHandedIn(blobs, file.bytes, clock.now());
       kept.push({
         name: file.name,
         size: stored.size,

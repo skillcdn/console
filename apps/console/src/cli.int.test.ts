@@ -29,6 +29,7 @@ import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/te
 import { PackError } from "./ports/skill-source.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { tinyPng } from "./testing/picture-bytes.js";
 
 // The command line against the app, through its `fetch` and no socket: an agent working a task
 // as its person, in the project the environment or the directory names, from taking it to
@@ -41,10 +42,8 @@ let bob: string;
 let aliceToken: string;
 /** The project the tests work in, under its key. */
 const IN = projectPath("web");
-/** The first bytes of a PNG, which is all the console reads of an image's kind. */
-const PNG = Uint8Array.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
-]);
+/** A PNG one pixel large: the console reads an image's kind off its bytes, and reads it to its end. */
+const PNG = tinyPng();
 
 const JSON_HEADERS = { origin: SIGN_IN_URL, "content-type": "application/json" };
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

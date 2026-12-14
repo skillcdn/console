@@ -54,6 +54,7 @@ import { FeedUnsettledError } from "../db/queries/event-order.js";
 import { PluginStoreError } from "../db/queries/plugins.js";
 import { ProjectError } from "../db/queries/projects.js";
 import type { Logger } from "../logger.js";
+import { UnreadablePictureError } from "../picture-bytes.js";
 import { frameFile } from "../plugins/frame-holds.js";
 import type { Caller, Invocation, Plugins } from "../plugins/registry.js";
 import { createPluginSkills, pluginSkillsAddress } from "../plugins/skills.js";
@@ -368,6 +369,9 @@ export function registerPluginsRest(
         errorBody(error.code, error.message),
         error.code === "project.not_found" ? 404 : 409,
       );
+    }
+    if (error instanceof UnreadablePictureError) {
+      return c.json(errorBody(error.code, error.message), 400);
     }
     throw error;
   };

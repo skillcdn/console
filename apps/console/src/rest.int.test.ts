@@ -110,6 +110,7 @@ import { type Pack, type PackConnector, PackError, type PackSource } from "./por
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, HARNESS_VERSION, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { tinyPng } from "./testing/picture-bytes.js";
 
 let testDatabase: TestDatabase;
 let h: Harness;
@@ -285,9 +286,7 @@ describe("projects", () => {
   });
 
   it("carry an image for their mark: set and taken away by an owner, served to whoever may see the project, and never believed to be what it says", async () => {
-    const png = Uint8Array.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
-    ]);
+    const png = tinyPng();
     const upload = (cookie: string, bytes: Uint8Array, type = "image/png", at = IN) => {
       const form = new FormData();
       form.set("file", new File([bytes], "mark.png", { type }), "mark.png");
@@ -896,7 +895,7 @@ describe("decisions", () => {
   });
 
   it("carry the files put on them when raised, as one form, read back at the project's address (ADR-0055)", async () => {
-    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const png = tinyPng();
     const headers = { cookie: alice, origin: SIGN_IN_URL };
     const task = await createTask(alice, { title: "Choose a look" });
     const formOf = (
@@ -4107,7 +4106,7 @@ describe("the rules", () => {
 });
 
 describe("the discussion on a task", () => {
-  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+  const png = tinyPng();
   const form = (
     body: string,
     files: readonly { name: string; type: string; bytes: Uint8Array | string }[],

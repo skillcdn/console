@@ -12,8 +12,10 @@ import { findPerson, type PersonRecord } from "../db/queries/people.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { pluginRecords, pluginRecordVersions } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { keptBytesOf } from "../picture-bytes.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { createHarness, type Harness } from "../testing/harness.js";
+import { PLANTED, readAsText, webpFromACamera } from "../testing/picture-bytes.js";
 import { type RecordScope, RecordStore, type Writer } from "./records.js";
 
 // The record store against a real database: the rules of a collection, the quotas, the reads by
@@ -419,6 +421,45 @@ describe("the record store", () => {
     });
     await store.removeFile(own, record.id, file.id);
     expect(await store.listFiles(own, record.id)).toEqual([]);
+  });
+
+  it("keeps an uploaded picture without what its camera wrote beside the image, and none that cannot be read to its end (ADR-0263)", async () => {
+    const sent = webpFromACamera(6);
+    const handle = await store.upload(
+      workspaceId,
+      "album",
+      alice.id,
+      sent,
+      "door.webp",
+      "image/webp",
+    );
+    const kept = keptBytesOf(sent);
+    expect(kept.length).toBeLessThan(sent.length);
+    // What the plugin is told of the file is of the bytes kept.
+    expect(handle).toMatchObject({ name: "door.webp", type: "image/webp", bytes: kept.length });
+    const own = { ...scope, plugin: "album" };
+    const record = await store.create(
+      own,
+      { personId: alice.id, state: "requested", days: 1 },
+      {},
+      CONSOLE,
+    );
+    const file = await store.attachFile(
+      own,
+      record.id,
+      handle,
+      {},
+      { personId: alice.id, agent: undefined },
+    );
+    const bytes = new Uint8Array((await store.bytesOf(file.sha256)) ?? []);
+    expect(bytes).toEqual(kept);
+    for (const word of PLANTED) {
+      expect(readAsText(bytes)).not.toContain(word);
+    }
+    await expect(
+      store.upload(workspaceId, "album", alice.id, sent.subarray(0, 40), "cut.webp", "image/webp"),
+    ).rejects.toMatchObject({ code: "file.unreadable_picture" });
+    expect(await store.fileBytes(workspaceId, "album")).toBe(kept.length);
   });
 
   it("forgets what is past a collection's retention, by a day its records name or by their own moment", async () => {

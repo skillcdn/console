@@ -10248,6 +10248,8 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "The skills address is not one as SkillCDN spells it; none makes the organization's skills the project's.\n";
     case "project.invalid_icon":
       return "The image must be a PNG, a JPEG, a GIF or a WebP, known by its bytes.\n";
+    case "file.unreadable_picture":
+      return "A file begins as a picture and cannot be read to its end, so nothing was kept. Save the picture again with a program that opens it, and send that.\n";
     case "member.exists":
       return "The person is listed already. console member role <member> <owner|member> changes what they are.\n";
     case "member.not_found":

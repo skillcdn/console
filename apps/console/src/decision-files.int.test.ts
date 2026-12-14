@@ -18,6 +18,7 @@ import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { tinyPng } from "./testing/picture-bytes.js";
 
 // A file put on a decision (ADR-0055), read at the decision's own address (ADR-0068): by whoever
 // the decision reaches wherever it is, for a plugin's the person it is addressed to outside its
@@ -42,7 +43,7 @@ afterAll(async () => {
   await testDatabase?.drop();
 });
 
-const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+const PNG = tinyPng();
 
 /** A request from the console's own pages, as the browser of a signed-in person sends one. */
 const send = (cookie: string, method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) =>

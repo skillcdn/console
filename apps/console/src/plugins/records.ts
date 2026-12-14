@@ -36,6 +36,7 @@ import {
   pluginUploads,
   projects,
 } from "../db/schema.js";
+import { keepHandedIn, keptBytesOf } from "../picture-bytes.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 
@@ -871,7 +872,8 @@ export class RecordStore {
       );
     }
     const now = this.clock.now();
-    const kept = await this.blobs.put(bytes, now);
+    // A picture without what is written beside its image, whichever plugin it is for (ADR-0263).
+    const kept = await keepHandedIn(this.blobs, keptBytesOf(bytes), now);
     const [row] = await drizzleOf(this.database)
       .insert(pluginUploads)
       .values({

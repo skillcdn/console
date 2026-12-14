@@ -32,9 +32,11 @@ import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { agentRunners, people, pluginInstalls } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { RUNNER_UNHEARD_MS, RunnerWatch } from "./jobs/runner-watch.js";
+import { keptBytesOf } from "./picture-bytes.js";
 import { Plugins } from "./plugins/registry.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { jpegFromACamera, PLANTED, readAsText, tinyGif, tinyPng } from "./testing/picture-bytes.js";
 
 // What passes between the console and an agent account's runner (ADR-0085, docs/specs/runner.md):
 // the heartbeat, which says how the agent stands; the signals its supervisors send, a record
@@ -864,8 +866,8 @@ describe("an agent account's runner (ADR-0085)", () => {
   });
 
   it("carries the files a supervisor sends with a tell, read by the account's runner and its supervisors", async () => {
-    const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-    const GIF = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2, 3]);
+    const PNG = tinyPng();
+    const GIF = tinyGif();
     const form = (signal: unknown, files: readonly [Uint8Array, string, string][]) => {
       const body = new FormData();
       if (signal !== undefined) {
@@ -987,6 +989,33 @@ describe("an agent account's runner (ADR-0085)", () => {
       [PNG, "this.png", "image/png"],
     ]);
     expect(restSignalSchema.parse(await interrupt.json()).number).toBe(told.number + 1);
+    // A picture is carried without what its camera wrote beside the image (ADR-0263): the
+    // account's runner, and whoever supervises the account, read the image and how it is turned.
+    const photo = jpegFromACamera(6);
+    const pictured = restSignalSchema.parse(
+      await (
+        await form({ kind: "tell", text: "Where we met." }, [[photo, "met.jpg", "image/jpeg"]])
+      ).json(),
+    );
+    expect(pictured.attachments[0]?.size).toBe(keptBytesOf(photo).length);
+    const bare = new Uint8Array(
+      await (
+        await get(bearer(command), file(pictured.number, pictured.attachments[0]?.id ?? "", "me"))
+      ).arrayBuffer(),
+    );
+    expect(bare).toEqual(keptBytesOf(photo));
+    for (const word of PLANTED) {
+      expect(readAsText(bare)).not.toContain(word);
+    }
+    // One that cannot be read to its end refuses the tell, with whatever came beside it.
+    const cut = await form({ kind: "tell", text: "And this." }, [
+      [CSV, "export.csv", "text/csv"],
+      [photo.subarray(0, 120), "cut.jpg", "image/jpeg"],
+    ]);
+    expect(cut.status).toBe(400);
+    expect(await errorOf(cut)).toBe("file.unreadable_picture");
+    const next = await form({ kind: "tell", text: "Still here." }, []);
+    expect(restSignalSchema.parse(await next.json()).number).toBe(pictured.number + 1);
   });
 
   it("takes a wake its own runner raises, from the messenger and from nowhere else", async () => {

@@ -16,6 +16,7 @@ import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { tinyPng } from "./testing/picture-bytes.js";
 
 // How old a signal of an agent account's record is, and which supervisor reads it then
 // (ADR-0245): the transcript's window (ADR-0230), a week for a manager who administers nothing,
@@ -45,7 +46,7 @@ let command: string;
 /** The numbers of the signals sent forty, ten, nine and two days back, and a file of each. */
 const sent: { number: number; file: string }[] = [];
 
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG = tinyPng();
 const JSON_HEADERS = { "content-type": "application/json" };
 const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
 const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });

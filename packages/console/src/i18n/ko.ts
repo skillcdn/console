@@ -154,6 +154,8 @@ export const ko: Messages = {
     "file.not_text": "글로 읽을 수 없는 파일입니다.",
     "file.store_unavailable": "지금은 파일을 불러올 수 없습니다. 잠시 후 다시 시도하세요.",
     "file.too_large": "파일이 너무 큽니다.",
+    "file.unreadable_picture":
+      "이 사진은 끝까지 읽을 수 없습니다. 사진을 다시 저장한 뒤 올려 주세요.",
     "goal.invalid_category": "워크스페이스에 없는 카테고리입니다.",
     "goal.invalid_dates": "목표일이 시작일보다 빠릅니다.",
     "goal.not_found": "목표를 찾을 수 없습니다.",

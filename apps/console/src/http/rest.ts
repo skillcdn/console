@@ -317,6 +317,7 @@ import {
 } from "../db/queries/workspaces.js";
 import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
+import { keepHandedIn, keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
 import type { Plugins } from "../plugins/registry.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
@@ -990,6 +991,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         error.code === "category.not_found" ? 404 : 409,
       );
     }
+    if (error instanceof UnreadablePictureError) {
+      return c.json(errorBody(error.code, error.message), 400);
+    }
     if (error instanceof BlobStoreError) {
       // The store is the deployment's to fix; a client can only try again later.
       logger.error({ err: error, requestId: c.get("requestId") }, "the blob store failed");
@@ -1161,11 +1165,18 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return { input: parsed.data, files };
   };
 
-  /** The files of a form kept in the blob store, each as a row names it. */
+  /**
+   * The files of a form kept in the blob store, each as a row names it. Every one is read before
+   * any is kept: a picture that cannot be read to its end refuses them all (ADR-0263).
+   */
   const keepFiles = async (sent: readonly FilePart[]) => {
-    const files = [];
+    const read = [];
     for (const file of sent) {
-      const kept = await blobs.put(new Uint8Array(await file.part.arrayBuffer()), clock.now());
+      read.push({ file, bytes: keptBytesOf(new Uint8Array(await file.part.arrayBuffer())) });
+    }
+    const files = [];
+    for (const { file, bytes } of read) {
+      const kept = await keepHandedIn(blobs, bytes, clock.now());
       files.push({
         name: file.name,
         size: kept.size,
@@ -2863,7 +2874,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       );
     }
     try {
-      const kept = await blobs.put(bytes, clock.now());
+      const kept = await keepHandedIn(blobs, keptBytesOf(bytes), clock.now());
       const project = await setProjectIcon(database, {
         projectId: found.project.id,
         actor: found.actor,
@@ -3749,7 +3760,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return failure(c, new ProjectError("project.too_many_bytes"));
     }
     try {
-      const kept = await blobs.put(new Uint8Array(await sent.part.arrayBuffer()), clock.now());
+      const kept = await keepHandedIn(
+        blobs,
+        keptBytesOf(new Uint8Array(await sent.part.arrayBuffer())),
+        clock.now(),
+      );
       const written = await addArtifact(database, {
         scope: found.scope,
         actor: found.actor,
@@ -4989,7 +5004,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return failure(c, new ProjectError("project.too_many_bytes"));
     }
     try {
-      const kept = await blobs.put(new Uint8Array(await sent.part.arrayBuffer()), clock.now());
+      const kept = await keepHandedIn(
+        blobs,
+        keptBytesOf(new Uint8Array(await sent.part.arrayBuffer())),
+        clock.now(),
+      );
       const written = await attachFile(database, {
         scope: found.scope,
         actor: found.actor,
