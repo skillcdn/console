@@ -29,6 +29,16 @@ describe("the pool", () => {
     }
   });
 
+  it("runs its sessions without JIT compilation (ADR-0277)", async () => {
+    const database = createDatabase({ connectionString: testDatabase.connectionString });
+    try {
+      const shown = await drizzleOf(database).execute<{ jit: string }>(sql`show jit`);
+      expect(shown.rows).toEqual([{ jit: "off" }]);
+    } finally {
+      await database.close();
+    }
+  });
+
   it("fails the transaction whose session the server ended while it waited, and goes on", async () => {
     const database = createDatabase({
       connectionString: testDatabase.connectionString,

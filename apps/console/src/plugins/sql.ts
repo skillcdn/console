@@ -24,7 +24,7 @@ import {
 } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
 import { Client, Pool, type PoolClient, type QueryConfig } from "pg";
-import { type Database, drizzleOf, sslOf } from "../db/client.js";
+import { type Database, drizzleOf, SESSION_OPTIONS, sslOf } from "../db/client.js";
 import type { Logger } from "../logger.js";
 
 /** The bytes a result may hold as JSON: `MAX_PLUGIN_MESSAGE_BYTES`, measured before it crosses to the host. */
@@ -632,6 +632,7 @@ export class PluginSqlService {
     pool = new Pool({
       connectionString: url.href,
       ssl: sslOf(this.options.ca),
+      options: SESSION_OPTIONS,
       max: PLUGIN_SQL_CONNECTIONS,
       application_name: `console-${sqlNameOf(key)}`,
       connectionTimeoutMillis: 5_000,

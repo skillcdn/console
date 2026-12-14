@@ -93,6 +93,9 @@ describe("a plugin's schema", () => {
     expect(setting.rows[0]).toEqual({ statement_timeout: "10s" });
     const path = await service.query("tallytest", "show search_path", []);
     expect(path.rows[0]).toEqual({ search_path: "plugin_tallytest" });
+    // As the console's own sessions (ADR-0277).
+    const jit = await service.query("tallytest", "show jit", []);
+    expect(jit.rows[0]).toEqual({ jit: "off" });
   });
 
   it("uses no schema of the console's or of another plugin's, and is refused a table there before any lock (ADR-0133)", async () => {

@@ -49,11 +49,21 @@ export function sslOf(
   return ca === undefined ? undefined : { ca, rejectUnauthorized: true };
 }
 
+/**
+ * What a session the console opens asks of the server as it begins: no JIT compilation
+ * (ADR-0277), for the board's pool and for a plugin's role alike. A query that asks of each row whether its reader may still see it is estimated by its rows, a
+ * member's long record of notifications among them, and past `jit_above_cost` the server spent a
+ * second and more compiling what then ran in milliseconds. Sent where the session starts, so it
+ * costs no round trip. An `options` parameter of the database's address is read over this one.
+ */
+export const SESSION_OPTIONS = "-c jit=off";
+
 export function createDatabase(options: DatabaseOptions): Database {
   const maxConnections = options.maxConnections ?? 10;
   const pool = new Pool({
     connectionString: options.connectionString,
     ssl: sslOf(options.ca),
+    options: SESSION_OPTIONS,
     max: maxConnections,
     application_name: options.applicationName ?? "console",
     connectionTimeoutMillis: 5000,
