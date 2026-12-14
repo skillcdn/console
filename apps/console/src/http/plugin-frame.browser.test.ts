@@ -226,7 +226,8 @@ describe("the example plugin in a browser", () => {
       `${await outcome.textContent()}\n${troubles.join("\n")}`,
     ).toBe("pl-hello-greeting");
     expect(await frame.textContent(".pl-hello-text")).toBe("Hello, Bob!");
-    expect(await frame.textContent(".pl-hello-by")).toBe("by Alice");
+    // The name the greeter is read by, kept beside the id the greeting is theirs by.
+    expect(await frame.textContent(".pl-hello-by")).toBe("by Alice Example");
     // Every request the bridge made on the frame's behalf went to the plugin's own routes.
     const ofPlugins = requests
       .map((url) => new URL(url).pathname)
