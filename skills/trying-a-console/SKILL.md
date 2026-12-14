@@ -59,7 +59,7 @@ git clone --depth 1 --branch "@skillcdn/console@<version>" https://github.com/sk
 bash console/deploy/install.sh
 ```
 
-It pulls the image, which takes a minute or two the first time, writes `console/deploy/.env` with a database password of its own making, and ends once the console answers at `http://127.0.0.1:11199`, saying that nobody can sign in yet. Never open that file.
+It pulls the image, which takes a minute or two the first time, writes `console/deploy/.env` with a database password of its own making, and ends once the console answers at `http://127.0.0.1:11199`, saying that nobody can sign in yet. Never open that file. The image is written there by its digest, so the console runs that one image until the script is run again. Where the person wants it checked that the image is the one the console's repository built, add `--verify` to this run of the script and to every later one: it needs `gh` signed in or `cosign` on the machine, and installs nothing where the check cannot be made ([the deploy guide](/deploy/README.md#verifying-a-release)).
 
 ### 3. Signing in, with one press
 
@@ -126,7 +126,7 @@ On the person's word, each step said before it is done:
 2. The GitHub App, which only they delete: at the app's page the script printed, or GitHub's Settings, Developer settings, GitHub Apps, the app, Advanced, **Delete GitHub App**.
 3. `console logout --url http://127.0.0.1:11199`, and the folder they chose, with the clone, its `console/deploy/.env` and `first-project` in it.
 
-What else is theirs to choose: `npm uninstall -g @skillcdn/console`, only where the command was not on the machine before; and the images, `docker image rm ghcr.io/skillcdn/console:<version>`, and `postgres:18` only where nothing else on the machine runs from it (`docker ps --filter ancestor=postgres:18`).
+What else is theirs to choose: `npm uninstall -g @skillcdn/console`, only where the command was not on the machine before; and the images, `docker image rm ghcr.io/skillcdn/console:<version>`, and the database's, `postgres@sha256:<digest>` with the digest `console/deploy/compose.yaml` names, only where nothing else on the machine runs from it (`docker ps --filter ancestor=postgres@sha256:<digest>`).
 
 ## Hard rules
 

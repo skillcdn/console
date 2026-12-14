@@ -7,9 +7,12 @@
 # Never pass secrets through ARG or ENV: they end up in image history.
 # If a build ever needs a credential, use a BuildKit secret mount.
 
-ARG NODE_VERSION=24
+# The base of both stages, named once, by its version and by its digest (ADR-0249): the digest is
+# what is built from, whatever the tag means later, and the version is there for whoever reads
+# this and for Dependabot, which moves both together when a new version of this major is out.
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
 
-FROM node:${NODE_VERSION}-bookworm-slim AS build
+FROM base AS build
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true \
@@ -30,7 +33,7 @@ RUN pnpm turbo run build --filter=@skillcdn/console-app...
 # Self-contained production tree: built output, the migrations, and production dependencies only.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm --filter=@skillcdn/console-app --prod deploy /out
 
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+FROM base AS runtime
 LABEL org.opencontainers.image.title="SkillCDN Console" \
       org.opencontainers.image.source="https://github.com/skillcdn/console" \
       org.opencontainers.image.licenses="MIT"

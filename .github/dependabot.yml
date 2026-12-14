@@ -50,6 +50,8 @@ updates:
       actions:
         patterns: ["*"]
 
+  # The images are named by their version and their digest (ADR-0249), and a proposal here moves
+  # the two together: the base of the Dockerfile, then what the compose files run.
   - package-ecosystem: docker
     directory: /deploy
     schedule:

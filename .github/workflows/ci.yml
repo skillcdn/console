@@ -198,11 +198,17 @@ jobs:
       - name: A bundle is made, and the smallest install comes up from it offline
         run: |
           bundle="$RUNNER_TEMP/bundle"
+          # The database's image as compose.yaml names it, by its digest (ADR-0249): the bundle
+          # takes what this host has, and the installation then runs it under its name.
+          POSTGRES_PASSWORD=ci-example-only docker compose -f deploy/compose.yaml pull --quiet postgres
           deploy/bundle.sh --image skillcdn-console:ci --no-pull --no-command "$bundle"
           (cd "$bundle" && sha256sum -c --quiet SHA256SUMS)
           grep -qx 'image=skillcdn-console:ci' "$bundle/VERSION"
+          grep -q '^database_image=postgres:[0-9.]*$' "$bundle/VERSION"
           "$bundle/install.sh" --offline
           curl -fsS http://127.0.0.1:11199/readyz
+          grep -qx 'CONSOLE_IMAGE=skillcdn-console:ci' "$bundle/.env"
+          grep -qx "POSTGRES_IMAGE=$(sed -n 's/^database_image=//p' "$bundle/VERSION")" "$bundle/.env"
           # Nobody signs in until a person registers a provider, and the console says so.
           curl -fsS 'http://127.0.0.1:11199/api/v1/me' | grep -qF '"signIn":[]'
           # The settings are its owner's alone, hold the password it made, and are kept by a second run.
@@ -216,7 +222,20 @@ jobs:
           "$bundle/install.sh" --offline --url http://127.0.0.1:11199 --admins octo
           (cd "$bundle" && docker compose run --rm --no-deps -T api admin list) | grep -qF '  octo (gh)'
           if grep -q '^ADMINS=' "$bundle/.env"; then exit 1; fi
-          # A file that is not what the bundle was made with stops the installation.
+          # A bundle whose image nobody verified is not taken where that is asked for, and no
+          # image built here is verified: neither is attested by the release workflow.
+          if "$bundle/install.sh" --offline --verify --no-start; then exit 1; fi
+          if deploy/bundle.sh --image skillcdn-console:ci --no-pull --no-command --verify "$RUNNER_TEMP/unverified"; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/unverified"
+          # A bundle without its digests stops the installation, and so do an archive of images
+          # the digests do not name and a file that is not what the bundle was made with.
+          mv "$bundle/SHA256SUMS" "$RUNNER_TEMP/SHA256SUMS"
+          if "$bundle/install.sh" --offline --no-start; then exit 1; fi
+          mv "$RUNNER_TEMP/SHA256SUMS" "$bundle/SHA256SUMS"
+          "$bundle/install.sh" --offline --no-start
+          touch "$bundle/images/beside.tar"
+          if "$bundle/install.sh" --offline --no-start; then exit 1; fi
+          rm "$bundle/images/beside.tar"
           echo >> "$bundle/compose.yaml"
           if "$bundle/install.sh" --offline --no-start; then exit 1; fi
           (cd "$bundle" && docker compose down --volumes)

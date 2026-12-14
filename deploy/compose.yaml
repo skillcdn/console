@@ -30,7 +30,9 @@ x-console: &console
 
 services:
   postgres:
-    image: postgres:18
+    # Named by its digest, which is what runs whatever the tag means later (ADR-0249).
+    # POSTGRES_IMAGE names another: install.sh --offline names there the image its bundle carried.
+    image: ${POSTGRES_IMAGE:-postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328}
     # An init process, so that a health check Docker timed out and left behind is reaped by it:
     # reparented to PostgreSQL, a pg_isready that ends "no response" under load reads as a crashed
     # child, and the server restarts every process and recovers for minutes.

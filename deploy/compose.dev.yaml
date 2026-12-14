@@ -11,7 +11,8 @@ name: skillcdn-console-dev
 
 services:
   postgres:
-    image: postgres:18
+    # Named by its digest, as every image a compose file runs is (ADR-0249).
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     # An init process, so that a health check Docker timed out and left behind is reaped by it:
     # reparented to PostgreSQL, a pg_isready that ends "no response" under load reads as a crashed
     # child, and the server restarts every process and recovers for minutes.
@@ -31,7 +32,7 @@ services:
       retries: 10
 
   bucket:
-    image: versity/versitygw:v1.11.0
+    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
     command: ["posix", "/data"]
     environment:
       ROOT_ACCESS_KEY: console

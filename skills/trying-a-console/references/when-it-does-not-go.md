@@ -8,6 +8,7 @@
 | Port 11199 is taken, or `docker compose` says a port is allocated | `bash console/deploy/install.sh --port <another>`: the console is then at `http://127.0.0.1:<another>`, the address of every later step. |
 | `port 11196 of this host must be free` | Whatever listens on 11196 is stopped; the page that registers the app has no other port. |
 | `no image ... could be pulled` | The registry is not reached, or holds no image of that version: `bash console/deploy/install.sh --build` builds it from the clone, which takes some minutes. |
+| `--verify needs gh, signed in ... or cosign`, or `where ... came from could not be verified` | Nothing was installed. The machine has neither tool, or the release has no attestation, as those up to 0.6.7 have none. Tell the person which; without `--verify` the script installs the image and does not check who built it, which is theirs to choose. |
 | `unknown option: --github-app` | The release is older than this skill. The app is registered by hand, below. |
 | `the image ... does not carry the script that registers a GitHub App` | An image of an older release was named: leave `--image` out, or register by hand, below. |
 | `Nobody pressed "Create GitHub App" within 600 seconds` | Nothing was registered. Say the address to the person again, and run step 3 again. |
