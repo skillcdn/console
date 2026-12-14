@@ -10,6 +10,7 @@ import {
   type RestAgentSecret,
   type RestAgentSecretAccess,
   type RestAgentSession,
+  type RestAgentSessions,
   type RestProvider,
   type RestSession,
   type RestSignal,
@@ -51,6 +52,7 @@ import {
 } from "./components/agent-page.js";
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
 import { AgentPictureSave } from "./components/agents.js";
+import { RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { AgentInvitationPanel, AgentStartSteps } from "./components/setup.js";
 import {
   Avatar,
@@ -621,13 +623,17 @@ function AgentSessions(props: {
   const words = useWords().agents.page;
   const { client, handle, session } = props;
   const [older, setOlder] = useState<readonly RestAgentSession[]>([]);
-  const [more, setMore] = useState<boolean | undefined>(undefined);
+  // The last page of those before the first that was read: it says what is left (ADR-0275).
+  const [last, setLast] = useState<RestAgentSessions | undefined>(undefined);
   /** Whether the last read of the sessions before those shown failed. */
   const [unread, setUnread] = useState(false);
   const read = useCallback(
     async (signal: AbortSignal) =>
       session === undefined
-        ? { list: await client.agentSessions(handle, {}, signal), one: undefined }
+        ? {
+            list: await client.agentSessions(handle, { limit: RECORD_PAGE_SIZE }, signal),
+            one: undefined,
+          }
         : { list: undefined, one: await client.agentSession(handle, session, signal) },
     [client, handle, session],
   );
@@ -666,15 +672,20 @@ function AgentSessions(props: {
   }
   const first = found.value.list?.items ?? [];
   const all = [...first, ...older];
-  const hasMore = more ?? found.value.list?.more ?? false;
+  const lastPage = last ?? found.value.list;
+  // A page before a moment counts what is from there on: what is left is past its own rows.
+  const rest =
+    lastPage === undefined
+      ? 0
+      : restOf({ total: lastPage.total, more: lastPage.more, held: lastPage.items.length });
   const earlier = () => {
     const before = all.at(-1)?.startedAt;
     setUnread(false);
     void client
-      .agentSessions(handle, { before })
+      .agentSessions(handle, { before, limit: RECORD_PAGE_SIZE })
       .then((page) => {
         setOlder((current) => [...current, ...page.items]);
-        setMore(page.more);
+        setLast(page);
       })
       // A read that failed is said and ends nothing: the sessions before are there to ask for again.
       .catch(() => setUnread(true));
@@ -686,7 +697,12 @@ function AgentSessions(props: {
       ) : (
         <div className="sc-panel sc-agent-session-panel">
           <AgentSessionList sessions={all} href={(one) => agentHref(handle, "sessions", one.id)} />
-          <AgentSessionsMore more={hasMore} failed={unread} onMore={earlier} />
+          <AgentSessionsMore
+            more={rest === undefined || rest > 0}
+            rest={rest}
+            failed={unread}
+            onMore={earlier}
+          />
         </div>
       )}
     </>
@@ -749,9 +765,6 @@ function AgentTurns(props: {
   );
 }
 
-/** How many lines of an account's record of its secret store the page reads at a time. */
-const ACCESSES_SHOWN = 10;
-
 /**
  * The account's record of its secret store (ADR-0087), under its secrets: the last lines, read
  * when the page opens and again when a secret was put in or removed here, and the ones before
@@ -769,12 +782,15 @@ function AgentSecretRecord(props: {
   const [earlier, setEarlier] = useState<{
     readonly items: readonly RestAgentSecretAccess[];
     readonly more: boolean;
+    /** What is left past the last page read, as the console counts it (ADR-0275). */
+    readonly rest: number | undefined;
   }>();
   const [reading, setReading] = useState(false);
   /** Whether the last read of the lines before those shown failed. */
   const [unread, setUnread] = useState(false);
   const read = useCallback(
-    (signal: AbortSignal) => client.agentSecretAccesses(handle, { limit: ACCESSES_SHOWN }, signal),
+    (signal: AbortSignal) =>
+      client.agentSecretAccesses(handle, { limit: RECORD_PAGE_SIZE }, signal),
     [client, handle],
   );
   const found = useRead(read);
@@ -790,6 +806,16 @@ function AgentSecretRecord(props: {
   }, [turn]);
   const lines = [...(found.value?.items ?? []), ...(earlier?.items ?? [])];
   const more = earlier?.more ?? found.value?.more ?? false;
+  const rest =
+    earlier === undefined
+      ? found.value === undefined
+        ? 0
+        : restOf({
+            total: found.value.total,
+            more: found.value.more,
+            held: found.value.items.length,
+          })
+      : earlier.rest;
   const readEarlier = () => {
     const before = lines.at(-1)?.id;
     if (before === undefined || reading) {
@@ -798,11 +824,13 @@ function AgentSecretRecord(props: {
     setReading(true);
     setUnread(false);
     void client
-      .agentSecretAccesses(handle, { before, limit: ACCESSES_SHOWN })
+      .agentSecretAccesses(handle, { before, limit: RECORD_PAGE_SIZE })
       .then((page) =>
         setEarlier((current) => ({
           items: [...(current?.items ?? []), ...page.items],
           more: page.more,
+          // A page before a line counts what is from there on: what is left is past its rows.
+          rest: restOf({ total: page.total, more: page.more, held: page.items.length }),
         })),
       )
       // A read that failed is said and ends nothing: the lines before are there to ask for again.
@@ -822,6 +850,7 @@ function AgentSecretRecord(props: {
         <AgentSecretAccessList
           accesses={lines}
           more={more}
+          rest={rest}
           busy={reading}
           failed={unread}
           onMore={readEarlier}

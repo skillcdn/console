@@ -892,18 +892,36 @@ function narrowing(filter: Omit<TaskFilter, "limit">): (SQL | undefined)[] {
   ];
 }
 
-/** A page of the board of the project, newest first, or of what the filter keeps of it; and whether there is more. */
+/**
+ * A page of the board of the project, newest first, or of what the filter keeps of it; whether
+ * there is more, and how many the filter keeps, every page of it: what a page that grows by a
+ * press says is left (ADR-0275).
+ */
 export async function listTasks(
   database: Database,
   scope: Scope,
   filter: TaskFilter,
-): Promise<{ readonly items: TaskRecord[]; readonly more: boolean }> {
-  const rows = await selectTasks(drizzleOf(database))
-    .where(and(eq(tasks.projectId, scope.projectId), ...narrowing(filter)))
-    .orderBy(desc(tasks.number))
-    .limit(filter.limit + 1)
-    .offset(filter.offset ?? 0);
-  return { items: rows.slice(0, filter.limit).map(toTask), more: rows.length > filter.limit };
+): Promise<{ readonly items: TaskRecord[]; readonly more: boolean; readonly total: number }> {
+  const handle = drizzleOf(database);
+  const where = and(eq(tasks.projectId, scope.projectId), ...narrowing(filter));
+  const [rows, [counted]] = await Promise.all([
+    selectTasks(handle)
+      .where(where)
+      .orderBy(desc(tasks.number))
+      .limit(filter.limit + 1)
+      .offset(filter.offset ?? 0),
+    // The category is the one filter of another table's, joined by its key: one row a task.
+    handle
+      .select({ total: count() })
+      .from(tasks)
+      .leftJoin(categories, eq(categories.id, tasks.categoryId))
+      .where(where),
+  ]);
+  return {
+    items: rows.slice(0, filter.limit).map(toTask),
+    more: rows.length > filter.limit,
+    total: counted?.total ?? 0,
+  };
 }
 
 /** A task as a project's glance shows it (ADR-0107): what a row of it draws and no more. */

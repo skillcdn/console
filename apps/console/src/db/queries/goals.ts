@@ -193,13 +193,14 @@ export function getGoal(
 /**
  * A page of the roadmap, or of what the filter keeps of it: the active goals first, then the
  * planned, the reached and the dropped; the sooner due first within each, then the older; and
- * whether there is more after the page.
+ * whether there is more after the page, and how many the filter keeps, every page of it
+ * (ADR-0275).
  */
 export async function listGoals(
   database: Database,
   scope: Scope,
   filter: GoalFilter,
-): Promise<{ readonly items: GoalRecord[]; readonly more: boolean }> {
+): Promise<{ readonly items: GoalRecord[]; readonly more: boolean; readonly total: number }> {
   const conditions = [
     eq(goals.projectId, scope.projectId),
     filter.state === undefined ? undefined : eq(goals.state, filter.state),
@@ -211,12 +212,24 @@ export async function listGoals(
     filter.category === undefined ? undefined : eq(categories.key, filter.category),
     filter.query === undefined ? undefined : titleMatches(goals.title, filter.query),
   ].filter((condition): condition is SQL => condition !== undefined);
-  const rows = await selectGoals(drizzleOf(database))
-    .where(and(...conditions))
-    .orderBy(stateRank, sql`${goals.dueOn} asc nulls last`, asc(goals.createdAt))
-    .limit(filter.limit + 1)
-    .offset(filter.offset ?? 0);
-  return { items: rows.slice(0, filter.limit).map(toGoal), more: rows.length > filter.limit };
+  const handle = drizzleOf(database);
+  const [rows, [counted]] = await Promise.all([
+    selectGoals(handle)
+      .where(and(...conditions))
+      .orderBy(stateRank, sql`${goals.dueOn} asc nulls last`, asc(goals.createdAt))
+      .limit(filter.limit + 1)
+      .offset(filter.offset ?? 0),
+    handle
+      .select({ total: count() })
+      .from(goals)
+      .leftJoin(categories, eq(categories.id, goals.categoryId))
+      .where(and(...conditions)),
+  ]);
+  return {
+    items: rows.slice(0, filter.limit).map(toGoal),
+    more: rows.length > filter.limit,
+    total: counted?.total ?? 0,
+  };
 }
 
 /** How many goals of the roadmap are ahead, the active and the planned: what a glance says is left past its rows (ADR-0107). */

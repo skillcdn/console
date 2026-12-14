@@ -8,8 +8,8 @@ import {
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { type DecisionAddressing, DecisionCard, DecisionLog } from "./decision-list.js";
+import { RECORD_PAGE_SIZE, ShowMore } from "./paged.js";
 import { ProjectMark } from "./projects.js";
-import { Button } from "./ui.js";
 
 // A person's decisions (ADR-0042), across the projects they may see, laid out as a project's
 // decisions page is: in the first column the decisions that wait for their answer, as cards
@@ -26,6 +26,11 @@ export interface DecisionsPage {
   readonly items: RestMyDecisions["items"];
   /** Whether there is more after what is shown; `onMore` reads it. */
   readonly more?: boolean | undefined;
+  /**
+   * How many there are after what is shown, as the console counts them (ADR-0275): the way to
+   * them says it, and how many a press reads, `RECORD_PAGE_SIZE`. Given, `more` is not looked at.
+   */
+  readonly rest?: number | undefined;
   readonly onMore?: (() => void) | undefined;
 }
 
@@ -64,21 +69,18 @@ function InProject(props: { readonly project: Item["project"] }) {
   );
 }
 
-function More(props: {
-  readonly page: DecisionsPage;
-  readonly label: string;
-  readonly busy?: boolean | undefined;
-}) {
+function More(props: { readonly page: DecisionsPage; readonly busy?: boolean | undefined }) {
   const { page } = props;
-  if (page.more !== true || page.onMore === undefined) {
+  if (page.onMore === undefined) {
     return null;
   }
   return (
-    <div>
-      <Button variant="secondary" size="sm" disabled={props.busy} onClick={page.onMore}>
-        {props.label}
-      </Button>
-    </div>
+    <ShowMore
+      rest={page.rest ?? (page.more === true ? undefined : 0)}
+      onMore={page.onMore}
+      pageSize={RECORD_PAGE_SIZE}
+      busy={props.busy}
+    />
   );
 }
 
@@ -124,7 +126,7 @@ export function MyDecisions(props: MyDecisionsProps) {
           ) : (
             waiting.map((item) => card(item, true))
           )}
-          <More page={props.addressed} label={own.more} busy={props.busy} />
+          <More page={props.addressed} busy={props.busy} />
         </section>
         <section aria-label={own.raised}>
           <h2 className="sc-section-title">
@@ -135,7 +137,7 @@ export function MyDecisions(props: MyDecisionsProps) {
           ) : (
             asked.map((item) => card(item, false))
           )}
-          <More page={props.raised} label={own.more} busy={props.busy} />
+          <More page={props.raised} busy={props.busy} />
         </section>
       </div>
       <section aria-label={words.decisions.record}>

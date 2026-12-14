@@ -5,12 +5,44 @@ import { Button } from "./ui.js";
 // A long list shown a page at a time: the feed and the tasks with no day grow by a page on a
 // click, from what the page already holds; the record of the decisions turns its pages, each with
 // an address, and the decisions page reads each from the server as it is turned to (ADR-0271).
+// A list that grows by a press says how many are left and how many the press shows, whether it
+// holds them or the console counts them, and a press that reads from the console reads one page
+// as long as the step it shows (ADR-0275). A list is a page of one of three lengths, by what a
+// row of it is: about a screen more of such rows a press.
 
-/** How many items a list shows before it asks to be told to show more. */
+/** How many lines a list shows at a time, each read at a glance: the feed, a task's history, the tasks with no day, the archive, an account's turns. */
 export const PAGE_SIZE = 50;
 
-/** How many rows the record of the decisions shows on a page: each says what was asked and what was answered. */
+/** How many rows a list shows at a time, each with something to read: the record of the decisions, one's own decisions, the notifications, an account's sessions and its record of secrets, the notes on the skills. */
 export const RECORD_PAGE_SIZE = 20;
+
+/** How many a small place shows at a time, or a list looked at seldom: a picker's choices, the past sign-ins. */
+export const SHORT_PAGE_SIZE = 10;
+
+/**
+ * How many of a list read from the console a page at a time are not shown yet: what it counts
+ * (`total`) less what the page holds of it, none below nothing; `undefined` where there is more
+ * and a console from before counted none. Where the count is `atLeast`, one the console stopped
+ * at a limit, what is left is at least that many while there is more, and not known once what
+ * is held reaches it.
+ */
+export function restOf(page: {
+  readonly total?: number | undefined;
+  readonly more: boolean;
+  readonly held: number;
+  readonly atLeast?: boolean | undefined;
+}): number | undefined {
+  if (page.total === undefined) {
+    return page.more ? undefined : 0;
+  }
+  if (page.atLeast === true) {
+    if (!page.more) {
+      return 0;
+    }
+    return page.total > page.held ? page.total - page.held : undefined;
+  }
+  return Math.max(0, page.total - page.held);
+}
 
 /** The first `shown` items of a list, and the way to show the next page of it. */
 export function usePaged<T>(
@@ -26,21 +58,44 @@ export function usePaged<T>(
   };
 }
 
+/**
+ * What the way to more says: how many a press shows of how many are left, as `rest` and the
+ * page's length have it, or of at least how many, where the console counted no further than a
+ * limit; that there is more, where a console from before said no more than that.
+ */
+export function useMoreWords(): (
+  rest: number | undefined,
+  pageSize?: number | undefined,
+  atLeast?: boolean | undefined,
+) => string {
+  const words = useWords().common;
+  return (rest, pageSize, atLeast) => {
+    if (rest === undefined) {
+      return words.more;
+    }
+    const step = Math.min(rest, pageSize ?? PAGE_SIZE);
+    return atLeast === true ? words.showMoreOfAtLeast(step, rest) : words.showMore(step, rest);
+  };
+}
+
 /** The button under a paged list, saying how many more there are; nothing when there are none. */
 export function ShowMore(props: {
-  readonly rest: number;
+  /** How many are not shown yet; `undefined` where there is more and a console from before did not say how many. */
+  readonly rest: number | undefined;
   readonly onMore: () => void;
-  /** How many a press shows, as the list's `usePaged` was told; `PAGE_SIZE` when left out. */
+  /** How many a press shows, as the list's `usePaged` was told or the console is asked for; `PAGE_SIZE` when left out. */
   readonly pageSize?: number | undefined;
+  /** Whether what a press read is still on its way: the button waits for it. */
+  readonly busy?: boolean | undefined;
 }) {
-  const words = useWords();
-  if (props.rest <= 0) {
+  const said = useMoreWords();
+  if (props.rest !== undefined && props.rest <= 0) {
     return null;
   }
   return (
     <div className="sc-show-more">
-      <Button variant="secondary" size="sm" onClick={props.onMore}>
-        {words.common.showMore(Math.min(props.rest, props.pageSize ?? PAGE_SIZE), props.rest)}
+      <Button variant="secondary" size="sm" disabled={props.busy === true} onClick={props.onMore}>
+        {said(props.rest, props.pageSize)}
       </Button>
     </div>
   );

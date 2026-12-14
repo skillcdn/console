@@ -1,6 +1,11 @@
-import type { ChosenNotifications, NotificationKind, TaskFollowState } from "@skillcdn/console/api";
+import {
+  type ChosenNotifications,
+  COUNT_LIMIT,
+  type NotificationKind,
+  type TaskFollowState,
+} from "@skillcdn/console/api";
 import type { PluginHookTold } from "@skillcdn/console/plugin";
-import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   configuresWorkspace,
@@ -201,6 +206,10 @@ function stillSeenBy(person: PersonRecord) {
     else false end)`;
 }
 
+/** On a `notifications` row: whether `person` may still read it, whoever's row it is. */
+const readable = (person: PersonRecord) =>
+  and(stillSeenBy(person), ofProjectInUse(notifications.projectId));
+
 /**
  * The notifications of one member that they may still read, those of an archived project left
  * out (ADR-0193): they are of work nobody does now, and are theirs again once it is restored.
@@ -209,27 +218,64 @@ const of = (person: PersonRecord) =>
   and(
     eq(notifications.personId, person.id),
     eq(notifications.workspaceId, person.workspaceId),
-    stillSeenBy(person),
-    ofProjectInUse(notifications.projectId),
+    readable(person),
   );
 
 /**
- * A page of a member's notifications, the newest first, and whether there is more; with
- * `unread`, those they have not read alone.
+ * A page of a member's notifications, the newest first, whether there is more, and how many
+ * they have, every page of it, counted up to `COUNT_LIMIT`, which reads as that many or more
+ * (ADR-0275); with `unread`, those they have not read alone.
  */
 export async function listNotificationsFor(
   database: Database,
   person: PersonRecord,
   page: { readonly unread: boolean; readonly limit: number; readonly offset: number },
-): Promise<{ readonly items: NotificationRecord[]; readonly more: boolean }> {
-  const rows = await drizzleOf(database)
-    .select()
+): Promise<{
+  readonly items: NotificationRecord[];
+  readonly more: boolean;
+  readonly total: number;
+}> {
+  const handle = drizzleOf(database);
+  const where = and(of(person), page.unread ? isNull(notifications.readAt) : undefined);
+  // Counted among the member's newest, one past the limit, and each of those held to what they
+  // may still read: what they may read is asked of a row at a time, by its key, which a count of
+  // every row of a long record turns into a read of every decision of the workspace. The window
+  // is named as the table, so that the same conditions read its rows.
+  const newest = handle
+    .select({
+      decisionId: notifications.decisionId,
+      projectId: notifications.projectId,
+      aboutId: notifications.aboutId,
+      kind: notifications.kind,
+    })
     .from(notifications)
-    .where(and(of(person), page.unread ? isNull(notifications.readAt) : undefined))
+    .where(
+      and(
+        eq(notifications.personId, person.id),
+        eq(notifications.workspaceId, person.workspaceId),
+        page.unread ? isNull(notifications.readAt) : undefined,
+      ),
+    )
     .orderBy(desc(notifications.createdAt), desc(notifications.eventId))
-    .limit(page.limit + 1)
-    .offset(page.offset);
-  return { items: rows.slice(0, page.limit).map(toNotification), more: rows.length > page.limit };
+    .limit(COUNT_LIMIT + 1)
+    .as("notifications");
+  const [rows, [counted]] = await Promise.all([
+    handle
+      .select()
+      .from(notifications)
+      .where(where)
+      .orderBy(desc(notifications.createdAt), desc(notifications.eventId))
+      .limit(page.limit + 1)
+      .offset(page.offset),
+    handle
+      .select({ seen: count(), kept: count(sql`case when ${readable(person)} then 1 end`) })
+      .from(newest),
+  ]);
+  return {
+    items: rows.slice(0, page.limit).map(toNotification),
+    more: rows.length > page.limit,
+    total: (counted?.seen ?? 0) > COUNT_LIMIT ? COUNT_LIMIT : (counted?.kept ?? 0),
+  };
 }
 
 /** How many notifications a member has not read, of those they may still read. */

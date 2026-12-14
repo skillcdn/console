@@ -363,6 +363,8 @@ export interface EventFilter {
   readonly latest?: boolean | undefined;
   /** With `latest`, the newest of those before this event's number: the page before one read. */
   readonly before?: number | undefined;
+  /** How many a page holds at most; the console's most when left out. */
+  readonly limit?: number | undefined;
 }
 
 /** One page of a listing: how many items, from which one on; the server's bounds apply. */
@@ -1554,6 +1556,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
             after: String(after),
             latest: filter.latest === true ? "true" : undefined,
             before: filter.before === undefined ? undefined : String(filter.before),
+            limit: filter.limit === undefined ? undefined : String(filter.limit),
             task: filter.task,
             run: filter.run,
             decision: filter.decision,

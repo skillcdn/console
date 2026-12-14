@@ -177,6 +177,20 @@ describe("the bell a member's notifications open under", () => {
     const more = menu({ notifications: [notification()], more: true, onMore: () => undefined });
     expect(more).toContain('<button type="button" class="sc-menu-link">Show more</button>');
     expect(menu({ notifications: [notification()] })).not.toContain("Show more");
+    // As the console counts them (ADR-0275): how many are left, and how many a press reads.
+    expect(
+      menu({ notifications: [notification()], more: true, rest: 31, onMore: () => undefined }),
+    ).toContain('<button type="button" class="sc-menu-link">Show 20 more of 31</button>');
+    // Counted up to the console's limit: at least so many.
+    expect(
+      menu({
+        notifications: [notification()],
+        more: true,
+        rest: 480,
+        restAtLeast: true,
+        onMore: () => undefined,
+      }),
+    ).toContain('<button type="button" class="sc-menu-link">Show 20 more of 480+</button>');
   });
 
   it("reads in Korean", () => {

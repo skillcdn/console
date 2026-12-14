@@ -85,7 +85,7 @@ import {
   type RestWorkspacePackConnect,
   type RestWorkspacePatch,
 } from "./api.js";
-import { RECORD_PAGE_SIZE } from "./components/paged.js";
+import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { followFeed, whileFeedSettles } from "./feed-stream.js";
 
 // What the console shows, and how it stays current: the workspace (who is signed in, the
@@ -283,14 +283,15 @@ export interface ConsoleActions {
   /** Marks a run that will not come back as abandoned. */
   abandonRun(id: string): Promise<RestRun>;
   /**
-   * What happened to one task of the project, a page of it, oldest first: the newest page, or the
-   * newest before an event's number (`before`), and whether anything happened before it.
+   * What happened to one task of the project, a page of it `PAGE_SIZE` long, oldest first: the
+   * newest page, or the newest before an event's number (`before`), and how many events happened
+   * before it (ADR-0275); `undefined` where some did and a console from before counted none.
    */
   taskHistory(
     taskId: string,
     before: number | undefined,
     signal?: AbortSignal,
-  ): Promise<{ readonly items: readonly RestEvent[]; readonly earlier: boolean }>;
+  ): Promise<{ readonly items: readonly RestEvent[]; readonly earlier: number | undefined }>;
   /** What happened to one task of the project after an event's number, oldest first: what its page has not heard of yet. */
   taskHistoryAfter(taskId: string, after: number, signal?: AbortSignal): Promise<RestEvent[]>;
   /** The discussion on one task of the project, oldest first (ADR-0024). */
@@ -1132,10 +1133,13 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       },
       async taskHistory(taskId, before, signal) {
         const page = await whileFeedSettles(
-          () => scope().events(0, { task: taskId, latest: true, before }, signal),
+          () => scope().events(0, { task: taskId, latest: true, before, limit: PAGE_SIZE }, signal),
           { signal },
         );
-        return { items: page.items, earlier: page.more };
+        return {
+          items: page.items,
+          earlier: restOf({ total: page.total, more: page.more, held: page.items.length }),
+        };
       },
       async taskHistoryAfter(taskId, from, signal) {
         const history: RestEvent[] = [];

@@ -89,6 +89,8 @@ export const ko: Messages = {
     copied: "복사됨",
     place: (smallToLarge) => [...smallToLarge].reverse().join(" "),
     showMore: (n, of) => `${of}개 중 ${n}개 더 보기`,
+    showMoreOfAtLeast: (n, of) => `${of}+개 중 ${n}개 더 보기`,
+    more: "더 보기",
     pager: {
       label: "페이지",
       previous: "이전",
@@ -98,7 +100,6 @@ export const ko: Messages = {
     picker: {
       nothingFound: "맞는 것이 없습니다",
       searching: "검색 중",
-      more: "더 보기",
     },
   },
 
@@ -847,7 +848,6 @@ export const ko: Messages = {
     couldNotLoad: "알림을 불러오지 못했습니다.",
     fresh: "새 알림",
     followed: "직접 활성화한 작업",
-    more: "더 보기",
     settingsLink: "알림 설정",
     empty: {
       title: "아직 알림이 없습니다",
@@ -915,7 +915,6 @@ export const ko: Messages = {
     noneRaised: "다른 사람에게 올린 결정이 없습니다.",
     answered: "답변됨",
     noneAnswered: "아직 답한 결정이 없습니다.",
-    more: "더 보기",
   },
 
   calendar: {
@@ -1402,7 +1401,6 @@ export const ko: Messages = {
     title: "피드",
     list: "일어난 일",
     empty: "아직 아무 일도 없었습니다",
-    earlier: "이전에 일어난 일 보기",
     console: "콘솔",
     as: (agent) => `${asWay(agent)}`,
     asTitle: "그 사람이 사용한 에이전트",
@@ -1592,7 +1590,6 @@ export const ko: Messages = {
     },
     since: "보관",
     restore: "되살리기",
-    more: "더 보기",
   },
 
   runs: {
@@ -1801,7 +1798,6 @@ export const ko: Messages = {
       done: "완료",
       drop: "중단",
       takeBack: "철회",
-      more: "메모 더 보기",
     },
   },
 
@@ -2496,7 +2492,6 @@ export const ko: Messages = {
           administrators: (count: number) => `앞의 ${count}개는 관리자만 볼 수 있음`,
           away: (count: number) => `앞의 ${count}개는 보관됨`,
         },
-        more: "이전 세션",
         couldNotLoadMore: "이전 세션을 불러오지 못했습니다.",
         back: "모든 세션",
         ends: {
@@ -2649,7 +2644,6 @@ export const ko: Messages = {
           couldNotLoad: "기록을 불러오지 못했습니다.",
           someone: "지금은 없는 사람",
           action: { set: "넣음", read: "읽음", removed: "삭제함" },
-          more: "이전 기록",
         },
         hours: {
           title: "일과",

@@ -1,5 +1,18 @@
 import { EVENT_KINDS, type EventKind, type RestEventData } from "@skillcdn/console/api";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { pluginEventReadableBy } from "../../auth/policy.js";
 import { ProjectArchivedError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -320,20 +333,42 @@ export async function listEventsByIds(
  * whether there are earlier ones: how a page shows the feed as it stands without reading it
  * from the beginning, which on a board with a long history was a round trip per hundred events.
  * The page's stream goes on from the last number it is given here, so that number is never
- * beyond the end.
+ * beyond the end. Of one thing's events, a task's, a run's, a decision's, a document's or a
+ * goal's, also how many there are up to that end, this page and the earlier ones: what a page
+ * that reads them a page at a time says is left (ADR-0275). The project's feed read whole is
+ * counted by nobody: the page that shows it holds its newest and grows by no press.
  */
 export async function listLatestEvents(
   database: Database,
   scope: EventScope,
   limit: number,
   through?: number,
-): Promise<{ readonly items: EventRecord[]; readonly more: boolean }> {
+): Promise<{
+  readonly items: EventRecord[];
+  readonly more: boolean;
+  readonly total: number | undefined;
+}> {
   const end = await endOf(database, through);
-  const rows = await selectEvents(database)
-    .where(and(within(scope), lte(events.id, end)))
-    .orderBy(desc(events.id))
-    .limit(limit + 1);
-  return { items: rows.slice(0, limit).reverse().map(toEvent), more: rows.length > limit };
+  const where = and(within(scope), lte(events.id, end));
+  const one = scope.taskId ?? scope.runId ?? scope.decisionId ?? scope.documentId ?? scope.goalId;
+  const [rows, total] = await Promise.all([
+    selectEvents(database)
+      .where(where)
+      .orderBy(desc(events.id))
+      .limit(limit + 1),
+    one === undefined
+      ? undefined
+      : drizzleOf(database)
+          .select({ total: count() })
+          .from(events)
+          .where(where)
+          .then(([row]) => row?.total ?? 0),
+  ]);
+  return {
+    items: rows.slice(0, limit).reverse().map(toEvent),
+    more: rows.length > limit,
+    total,
+  };
 }
 
 /**

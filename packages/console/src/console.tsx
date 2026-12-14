@@ -83,7 +83,7 @@ import { MemberDirectories } from "./components/member-directory.js";
 import { MyDecisions, ReachedDecision } from "./components/my-decisions.js";
 import { NotificationSettings, NotificationsMenu } from "./components/notifications.js";
 import { PackTokenWays } from "./components/pack-token.js";
-import { PAGE_SIZE, RECORD_PAGE_SIZE } from "./components/paged.js";
+import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf, ShowMore, useMoreWords } from "./components/paged.js";
 import {
   ListingForm,
   PeopleList,
@@ -162,6 +162,7 @@ import {
   type Messages,
   useWords,
 } from "./i18n/index.js";
+import { COUNT_LIMIT } from "./limits.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
 import {
@@ -895,7 +896,8 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
   const key = project.key;
   const { busy, error, act } = useAction();
   const [items, setItems] = useState<readonly RestTask[]>([]);
-  const [more, setMore] = useState(false);
+  // How many are put away past those shown, as the console counts them (ADR-0275).
+  const [rest, setRest] = useState<number | undefined>(0);
   const [loaded, setLoaded] = useState(false);
   // A read that failed, the first page's or one for more: said, and gone with the next that answers.
   const [unread, setUnread] = useState<Unread>();
@@ -910,7 +912,7 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
       .then((page) => {
         if (!controller.signal.aborted) {
           setItems(page.items);
-          setMore(page.more);
+          setRest(restOf({ total: page.total, more: page.more, held: page.items.length }));
           setLoaded(true);
           setUnread(undefined);
         }
@@ -926,7 +928,13 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
     void archivedTasks({ limit: PAGE_SIZE, offset: items.length })
       .then((page) => {
         setItems((current) => [...current, ...page.items]);
-        setMore(page.more);
+        setRest(
+          restOf({
+            total: page.total,
+            more: page.more,
+            held: items.length + page.items.length,
+          }),
+        );
         setUnread(undefined);
       })
       // The way to more stays: a read that failed is not the archive's end.
@@ -962,13 +970,7 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
                   })
                 }
               />
-              {more && (
-                <div className="sc-show-more">
-                  <Button variant="secondary" size="sm" onClick={onMore}>
-                    {archive.more}
-                  </Button>
-                </div>
-              )}
+              <ShowMore rest={rest} onMore={onMore} />
             </>
           )
         }
@@ -1190,7 +1192,12 @@ function TaskPage(props: {
   // the reader asks, and from then on what happens to it, read as the feed tells of it; a task
   // that has lived long is never read whole to be shown.
   const [history, setHistory] = useState<
-    | { readonly task: string; readonly items: readonly RestEvent[]; readonly earlier: boolean }
+    | {
+        readonly task: string;
+        readonly items: readonly RestEvent[];
+        /** How many happened before the items, as the console counts them (ADR-0275). */
+        readonly earlier: number | undefined;
+      }
     | undefined
   >(undefined);
   const heldHistory = useRef(history);
@@ -1355,8 +1362,9 @@ function TaskPage(props: {
         runs={thread?.runs ?? []}
         comments={thread?.comments}
         history={history?.task === task.id ? history.items : undefined}
+        earlierHistory={history?.task === task.id ? history.earlier : undefined}
         onEarlierHistory={
-          history?.task === task.id && history.earlier ? readEarlierHistory : undefined
+          history?.task === task.id && history.earlier !== 0 ? readEarlierHistory : undefined
         }
         categories={data.categories}
         goals={data.goals}
@@ -2719,8 +2727,14 @@ function SettingsViews(props: {
   );
 }
 
-/** How many notes on the skills the page reads at a time. */
-const NOTES_SHOWN = 20;
+/** What is left of the notes past a page read from `offset`: a console from before counts nothing, and a full page says there may be more. */
+function notesLeftAfter(page: RestPackNotes, offset: number): number | undefined {
+  return restOf({
+    total: page.total,
+    more: page.items.length === RECORD_PAGE_SIZE,
+    held: offset + page.items.length,
+  });
+}
 
 /**
  * The notes on the skills (ADR-0178), a view of the settings: what a run showed a skill to
@@ -2738,19 +2752,21 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
   const [closed, setClosed] = useState(false);
   const [found, setFound] = useState<RestPackNotes | undefined>(undefined);
   const [notes, setNotes] = useState<readonly RestPackNote[]>([]);
-  const [more, setMore] = useState(false);
+  // How many the console holds past those read, as it counts them (ADR-0275).
+  const [rest, setRest] = useState<number | undefined>(0);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const { busy, error, act } = useAction();
+  const moreWords = useMoreWords();
   const state = closed ? "all" : "open";
   useEffect(() => {
     const controller = new AbortController();
     setProblem(undefined);
-    packNotes({ state, limit: NOTES_SHOWN }, controller.signal)
+    packNotes({ state, limit: RECORD_PAGE_SIZE }, controller.signal)
       .then((answer) => {
         if (!controller.signal.aborted) {
           setFound(answer);
           setNotes(answer.items);
-          setMore(answer.items.length === NOTES_SHOWN);
+          setRest(notesLeftAfter(answer, 0));
         }
       })
       .catch((failure: unknown) => {
@@ -2764,9 +2780,9 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
     void act(async () => {
       // A note closed here is still shown, and is no longer among the open ones the console counts from.
       const offset = closed ? notes.length : notes.filter((note) => note.state === "open").length;
-      const page = await packNotes({ state, limit: NOTES_SHOWN, offset });
+      const page = await packNotes({ state, limit: RECORD_PAGE_SIZE, offset });
       setNotes((current) => [...current, ...page.items]);
-      setMore(page.items.length === NOTES_SHOWN);
+      setRest(notesLeftAfter(page, offset));
     });
   const shownProblem = problem ?? error;
   return (
@@ -2833,10 +2849,10 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
               }
             />
           )}
-          {more && (
+          {(rest === undefined || rest > 0) && (
             <div className="sc-skill-notes-more">
               <Button variant="ghost" size="sm" disabled={busy} onClick={readMore}>
-                {said.more}
+                {moreWords(rest, RECORD_PAGE_SIZE)}
               </Button>
             </div>
           )}
@@ -3852,13 +3868,11 @@ function MyDecisionPage(props: { readonly id: string; readonly data: ConsoleData
 }
 
 /** What is on the person's own plate, across their projects. */
-/** How many of a person's decisions are read at a time. */
-const MY_DECISIONS_PAGE = 50;
-
 /** One kind of a person's decisions, read a page at a time, as the page shows it. */
 interface DecisionsRead {
   readonly items: RestMyDecisions["items"] | undefined;
-  readonly more: boolean;
+  /** How many the console holds past those read, as it counts them (ADR-0275). */
+  readonly rest: number | undefined;
   readonly busy: boolean;
   readonly problem: string | undefined;
   readonly readMore: () => void;
@@ -3870,7 +3884,7 @@ interface DecisionsRead {
 /** The first page of a person's decisions as it was shown last, remembered for the next time. */
 interface RememberedDecisions {
   readonly items: RestMyDecisions["items"];
-  readonly more: boolean;
+  readonly rest: number | undefined;
 }
 
 function useMyDecisions(
@@ -3884,8 +3898,8 @@ function useMyDecisions(
   const [items, setItems] = useState<RestMyDecisions["items"] | undefined>(
     () => rememberedAs<RememberedDecisions>(remember)?.items,
   );
-  const [more, setMore] = useState(
-    () => rememberedAs<RememberedDecisions>(remember)?.more ?? false,
+  const [rest, setRest] = useState<number | undefined>(
+    () => rememberedAs<RememberedDecisions>(remember)?.rest ?? 0,
   );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -3893,7 +3907,7 @@ function useMyDecisions(
     async (offset: number, signal?: AbortSignal) => {
       setBusy(true);
       try {
-        const ask = () => myDecisions({ raised, limit: MY_DECISIONS_PAGE, offset }, signal);
+        const ask = () => myDecisions({ raised, limit: RECORD_PAGE_SIZE, offset }, signal);
         // The first page may have been asked for as the console opened: taken, else read now.
         const asked =
           offset === 0
@@ -3903,11 +3917,16 @@ function useMyDecisions(
         if (signal?.aborted === true) {
           return;
         }
+        const left = restOf({
+          total: page.total,
+          more: page.more,
+          held: offset + page.items.length,
+        });
         if (offset === 0) {
-          shownBefore.set(remember, { items: page.items, more: page.more });
+          shownBefore.set(remember, { items: page.items, rest: left });
         }
         setItems((before) => (offset === 0 ? page.items : [...(before ?? []), ...page.items]));
-        setMore(page.more);
+        setRest(left);
       } catch (failure: unknown) {
         if (signal?.aborted !== true) {
           setProblem(errorWords(failure, couldNotLoad, words));
@@ -3924,18 +3943,15 @@ function useMyDecisions(
     const controller = new AbortController();
     const kept = rememberedAs<RememberedDecisions>(remember);
     setItems(kept?.items);
-    setMore(kept?.more ?? false);
+    setRest(kept?.rest ?? 0);
     setProblem(undefined);
     void read(0, controller.signal);
     return () => controller.abort();
   }, [read, remember]);
   const readMore = useCallback(() => void read(items?.length ?? 0), [read, items]);
   const reload = useCallback(() => void read(0), [read]);
-  return { items, more, busy, problem, readMore, reload };
+  return { items, rest, busy, problem, readMore, reload };
 }
-
-/** How many notifications the list under the bell reads at a time. */
-const NOTIFICATIONS_READ = 20;
 
 /** Whether the console keeps what a member is told of (ADR-0157): an older one answers none of it. */
 const keepsNotifications = (data: ConsoleData): boolean =>
@@ -3956,7 +3972,10 @@ function NotificationsBell(props: {
   const { data } = props;
   const { notifications, readNotifications } = data.actions;
   const [items, setItems] = useState<RestNotifications["items"] | undefined>(undefined);
-  const [more, setMore] = useState(false);
+  // How many the person has past those read, as the console counts them, and whether that is
+  // at least so many: a count the console stopped at its limit (ADR-0275).
+  const [rest, setRest] = useState<number | undefined>(0);
+  const [atLeast, setAtLeast] = useState(false);
   const [since, setSince] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   // The opening whose answer is shown: one that answers after a later one began is let go.
@@ -3972,14 +3991,18 @@ function NotificationsBell(props: {
       // new, and one that arrives between the two is not read yet, and new all the same.
       const read = await readNotifications({ all: true });
       unseen.current = unseenSince(unseen.current, read);
-      const page = await notifications({ limit: NOTIFICATIONS_READ, offset: 0 });
+      const page = await notifications({ limit: RECORD_PAGE_SIZE, offset: 0 });
       if (mine !== turn.current) {
         return;
       }
       setSince(unseen.current ?? read.at);
       unseen.current = undefined;
       setItems(page.items);
-      setMore(page.more);
+      const counted = page.total === COUNT_LIMIT;
+      setAtLeast(counted);
+      setRest(
+        restOf({ total: page.total, more: page.more, held: page.items.length, atLeast: counted }),
+      );
     } catch (failure: unknown) {
       if (mine === turn.current) {
         setProblem(errorWords(failure, said.couldNotLoad, words));
@@ -3989,7 +4012,8 @@ function NotificationsBell(props: {
   const readMore = useCallback(async () => {
     const mine = turn.current;
     try {
-      const page = await notifications({ limit: NOTIFICATIONS_READ, offset: items?.length ?? 0 });
+      const offset = items?.length ?? 0;
+      const page = await notifications({ limit: RECORD_PAGE_SIZE, offset });
       if (mine !== turn.current) {
         return;
       }
@@ -3999,7 +4023,16 @@ function NotificationsBell(props: {
         const shown = new Set((before ?? []).map((one) => one.id));
         return [...(before ?? []), ...page.items.filter((one) => !shown.has(one.id))];
       });
-      setMore(page.more);
+      const counted = page.total === COUNT_LIMIT;
+      setAtLeast(counted);
+      setRest(
+        restOf({
+          total: page.total,
+          more: page.more,
+          held: offset + page.items.length,
+          atLeast: counted,
+        }),
+      );
     } catch {
       // The rows that are shown stay: more is still offered, and asked for again by a press.
     }
@@ -4030,7 +4063,9 @@ function NotificationsBell(props: {
       problem={problem}
       href={hrefOf}
       settingsHref={PATHS.notificationSettings}
-      more={more}
+      more={rest === undefined || rest > 0}
+      rest={rest}
+      restAtLeast={atLeast}
       onMore={() => void readMore()}
       onOpen={() => void open()}
       onNavigate={props.onNavigate}
@@ -4146,8 +4181,8 @@ function MyDecisionsPage(props: { readonly data: ConsoleData }) {
         <EmptyState title={words.myDecisions.empty.title} body={words.myDecisions.empty.body} />
       ) : (
         <MyDecisions
-          addressed={{ items: addressed.items, more: addressed.more, onMore: addressed.readMore }}
-          raised={{ items: raised.items, more: raised.more, onMore: raised.readMore }}
+          addressed={{ items: addressed.items, rest: addressed.rest, onMore: addressed.readMore }}
+          raised={{ items: raised.items, rest: raised.rest, onMore: raised.readMore }}
           decisionHref={(projectKey, decisionId) =>
             props.data.projects.some((project) => project.key === projectKey)
               ? decisionHref(projectKey, decisionId)
@@ -4912,10 +4947,10 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         askEarly("work", () => client.plate());
       } else if (route.name === "my-decisions") {
         askEarly("decisions:addressed", () =>
-          client.myDecisions({ limit: MY_DECISIONS_PAGE, offset: 0 }),
+          client.myDecisions({ limit: RECORD_PAGE_SIZE, offset: 0 }),
         );
         askEarly("decisions:raised", () =>
-          client.myDecisions({ raised: true, limit: MY_DECISIONS_PAGE, offset: 0 }),
+          client.myDecisions({ raised: true, limit: RECORD_PAGE_SIZE, offset: 0 }),
         );
       }
     }, []);

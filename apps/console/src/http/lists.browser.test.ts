@@ -279,28 +279,31 @@ describe("what happened to a task", () => {
     await page.goto(`${console_.origin}/projects/lived/tasks/${task.number}`);
     const history = page.locator('section.sc-task-section[aria-label="What happened"]');
     await history.waitFor();
-    // One read: the newest page, never the whole of it page after page.
-    expect(historyReads().map((url) => url.searchParams.get("latest"))).toEqual(["true"]);
+    // One read: the newest page, as long as the feed's step, never the whole of it page after page.
+    expect(
+      historyReads().map((url) => [url.searchParams.get("latest"), url.searchParams.get("limit")]),
+    ).toEqual([["true", "50"]]);
 
-    // The page's fifty, the rest of what was read, and then what happened before it, read then.
-    await history.locator("button >> text=Show 50 more of 50").click();
-    const earlier = history.locator("button >> text=Show what happened before");
-    await earlier.click();
+    // One way to more, which says how many happened before what is shown, as the console
+    // counts them (ADR-0275), and reads the page before it with each press.
+    await history.locator("button >> text=Show 50 more of 71").click();
     await expect.poll(() => historyReads().length).toBe(2);
     const back = historyReads()[1];
     expect(back?.searchParams.get("latest")).toBe("true");
     expect(Number(back?.searchParams.get("before"))).toBeGreaterThan(0);
+    await expect.poll(() => history.locator("li.sc-feed-item").count()).toBe(100);
     await history.locator("button >> text=Show 21 more of 21").click();
+    await expect.poll(() => historyReads().length).toBe(3);
     // Every one of them now, its making among them, and nothing before it to ask for.
     await expect.poll(() => history.locator("li.sc-feed-item").count()).toBe(121);
-    expect(await earlier.count()).toBe(0);
+    expect(await history.locator(".sc-show-more button").count()).toBe(0);
 
     // What happens to it now is read after what the page holds, and shown.
     await sent(page, "PATCH", `/api/v1/projects/lived/tasks/${task.id}`, {
       title: "Keep the notes, at last",
     });
-    await expect.poll(() => historyReads().length, { timeout: 10_000 }).toBe(3);
-    expect(Number(historyReads()[2]?.searchParams.get("after"))).toBeGreaterThan(0);
+    await expect.poll(() => historyReads().length, { timeout: 10_000 }).toBe(4);
+    expect(Number(historyReads()[3]?.searchParams.get("after"))).toBeGreaterThan(0);
     await page.context().close();
   });
 });

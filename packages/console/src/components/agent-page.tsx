@@ -51,6 +51,7 @@ import { today } from "../dates.js";
 import { type Messages, useWords } from "../i18n/index.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
+import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
 import { Lightbox, type PictureState, PictureThumb, usePicture } from "./pictures.js";
 import { afterRecorded, afterTold, takenBy } from "./taken.js";
 import {
@@ -2633,6 +2634,12 @@ export function SessionOlder(props: { readonly session: RestAgentSession }) {
 export interface AgentSessionsMoreProps {
   /** Whether the account has sessions before those shown. */
   readonly more: boolean;
+  /**
+   * How many sessions the account has before those shown, as the console counts them
+   * (ADR-0275): the way to them says it, and how many a press reads, `RECORD_PAGE_SIZE`; left
+   * out, only that there are more.
+   */
+  readonly rest?: number | undefined;
   /** Whether the last read of the sessions before those shown failed: said under the way to read them, which stays. */
   readonly failed?: boolean | undefined;
   /** Reads the sessions before those shown. */
@@ -2646,11 +2653,12 @@ export interface AgentSessionsMoreProps {
  */
 export function AgentSessionsMore(props: AgentSessionsMoreProps) {
   const words = useWords().agents.page.sessions;
+  const moreWords = useMoreWords();
   return (
     <>
       {props.more && (
         <Button variant="ghost" size="sm" onClick={props.onMore}>
-          {words.more}
+          {moreWords(props.rest, RECORD_PAGE_SIZE)}
         </Button>
       )}
       {props.failed === true && (
@@ -3410,6 +3418,12 @@ export interface AgentSecretAccessListProps {
   readonly accesses: readonly RestAgentSecretAccess[];
   /** Whether the record has lines before these. */
   readonly more?: boolean | undefined;
+  /**
+   * How many lines the record has before these, as the console counts them (ADR-0275): the way
+   * to them says it, and how many a press reads, `RECORD_PAGE_SIZE`; left out, only that there
+   * are more.
+   */
+  readonly rest?: number | undefined;
   readonly busy?: boolean | undefined;
   /** Reads the lines before these; left out, the list offers no way to. */
   readonly onMore?: (() => void) | undefined;
@@ -3425,6 +3439,7 @@ export interface AgentSecretAccessListProps {
 export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
   const all = useWords();
   const words = all.agents.page.settings.record;
+  const moreWords = useMoreWords();
   return (
     <div>
       {props.accesses.length === 0 ? (
@@ -3456,7 +3471,7 @@ export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
       )}
       {props.more === true && props.onMore !== undefined && (
         <Button variant="ghost" size="sm" disabled={props.busy === true} onClick={props.onMore}>
-          {words.more}
+          {moreWords(props.rest, RECORD_PAGE_SIZE)}
         </Button>
       )}
       {props.failed === true && (

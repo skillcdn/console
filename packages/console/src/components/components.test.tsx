@@ -116,7 +116,7 @@ import { ConnectApproval, ConnectCodeForm, ConnectWords } from "./connect.js";
 import { DecisionForm } from "./decision-form.js";
 import { DecisionAddressForm, DecisionCard, DecisionList, DecisionLog } from "./decision-list.js";
 import { DocumentForm, DocumentList, DocumentView, FolderView } from "./documents.js";
-import { describeEvent, EventFeed } from "./event-feed.js";
+import { describeEvent, EventFeed, feedStep } from "./event-feed.js";
 import { GoalForm, GoalList, GoalView, goalMonth } from "./goals.js";
 import { HomeGrid, type HomeGridProps, type ProjectGlance } from "./home.js";
 import { Markdown } from "./markdown.js";
@@ -619,6 +619,7 @@ describe("decisions", () => {
             },
           ],
           more: true,
+          rest: 45,
           onMore: () => undefined,
         }}
         raised={{
@@ -640,7 +641,8 @@ describe("decisions", () => {
     // A decision waiting for the person is answered here; one asked of someone else says whom it waits for.
     expect(mine).toContain('role="radiogroup"');
     expect(mine).toContain("Waiting for bob.");
-    expect(mine).toContain("Show more");
+    // The way to more says how many are left and how many a press reads (ADR-0275).
+    expect(mine).toContain("Show 20 more of 45");
     expect(mine).toContain("/projects/web/decisions/0199c4d8-0000-7000-8000-000000000022");
     expect(mine).toContain("/projects/web/decisions/0199c4d8-0000-7000-8000-000000000023");
     expect(mine).toContain("in The web app");
@@ -4764,11 +4766,22 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("keeps the way to its earlier sessions where a read of them failed, and says so", () => {
     const way =
-      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Earlier sessions</button>';
-    const more = renderToStaticMarkup(<AgentSessionsMore more onMore={() => undefined} />);
+      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Show 20 more of 45</button>';
+    const more = renderToStaticMarkup(
+      <AgentSessionsMore more rest={45} onMore={() => undefined} />,
+    );
     expect(more).toBe(way);
+    // The last page says how many it reads; a console from before, only that there are more.
+    expect(
+      renderToStaticMarkup(<AgentSessionsMore more rest={7} onMore={() => undefined} />),
+    ).toContain(">Show 7 more of 7<");
+    expect(renderToStaticMarkup(<AgentSessionsMore more onMore={() => undefined} />)).toContain(
+      ">Show more<",
+    );
     // A read that failed is said under the way, which stays: a failure is not the first session.
-    expect(renderToStaticMarkup(<AgentSessionsMore more failed onMore={() => undefined} />)).toBe(
+    expect(
+      renderToStaticMarkup(<AgentSessionsMore more rest={45} failed onMore={() => undefined} />),
+    ).toBe(
       `${way}<p class="sc-field-hint" role="alert">The earlier sessions could not be read.</p>`,
     );
     // Nothing where there is none before, and nothing failed.
@@ -5019,32 +5032,39 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain("never a value");
     // The lines before these are read on asking, where the record has any.
     expect(seen).not.toContain("<button");
+    // How many are left, as the console counts them (ADR-0275), and how many a press reads.
     const more = renderToStaticMarkup(
-      <AgentSecretAccessList accesses={lines} more onMore={() => undefined} />,
+      <AgentSecretAccessList accesses={lines} more rest={64} onMore={() => undefined} />,
     );
     expect(more).toContain(
-      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Earlier</button>',
+      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Show 20 more of 64</button>',
     );
     expect(more).not.toContain("could not be read");
+    // A console from before says only that there is more.
+    expect(
+      renderToStaticMarkup(
+        <AgentSecretAccessList accesses={lines} more onMore={() => undefined} />,
+      ),
+    ).toContain(">Show more</button>");
     // A read of the lines before that failed is said, and the way to read them stays: a
     // failure is not the end of the record.
     const unread = renderToStaticMarkup(
-      <AgentSecretAccessList accesses={lines} more failed onMore={() => undefined} />,
+      <AgentSecretAccessList accesses={lines} more rest={64} failed onMore={() => undefined} />,
     );
     expect(unread).toContain(
-      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Earlier</button><p class="sc-field-hint" role="alert">The record could not be read.</p>',
+      '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Show 20 more of 64</button><p class="sc-field-hint" role="alert">The record could not be read.</p>',
     );
     expect(renderToStaticMarkup(<AgentSecretAccessList accesses={[]} />)).toContain(
       "Nothing was done to its secrets yet.",
     );
     const korean = renderToStaticMarkup(
       <LanguageContext.Provider value={KOREAN}>
-        <AgentSecretAccessList accesses={lines} more onMore={() => undefined} />
+        <AgentSecretAccessList accesses={lines} more rest={64} onMore={() => undefined} />
       </LanguageContext.Provider>,
     );
     expect(korean).toContain(">넣음</span>");
     expect(korean).toContain(">읽음</span>");
-    expect(korean).toContain(">이전 기록</button>");
+    expect(korean).toContain(">64개 중 20개 더 보기</button>");
   });
 
   it("takes a secret's value from a file a person chose, and says the day it ends on (ADR-0184)", () => {
@@ -7966,16 +7986,38 @@ describe("a run and the feed, a page at a time", () => {
     expect(feed).toContain("wrote #6 Task 6");
     expect(feed).not.toContain("wrote #5 Task 5");
     expect(feed).toContain("Show 5 more of 5");
-    // What happened before the events given is offered once every one of them is shown.
+    // One way to more (ADR-0275): what is given and not shown yet, counted with what happened
+    // before it, which a press reads.
     const earlier = () => undefined;
-    const before = "Show what happened before";
-    expect(renderToStaticMarkup(<EventFeed events={events} onEarlier={earlier} />)).not.toContain(
-      before,
-    );
+    expect(
+      renderToStaticMarkup(<EventFeed events={events} earlier={71} onEarlier={earlier} />),
+    ).toContain("Show 50 more of 76");
+    expect(
+      renderToStaticMarkup(
+        <EventFeed events={events.slice(0, 10)} earlier={21} onEarlier={earlier} />,
+      ),
+    ).toContain("Show 21 more of 21");
+    // Before it, nothing: none is offered; a console from before says only that there is more.
+    expect(
+      renderToStaticMarkup(
+        <EventFeed events={events.slice(0, 10)} earlier={0} onEarlier={earlier} />,
+      ),
+    ).not.toContain("more");
     expect(
       renderToStaticMarkup(<EventFeed events={events.slice(0, 10)} onEarlier={earlier} />),
-    ).toContain(before);
-    expect(renderToStaticMarkup(<EventFeed events={events.slice(0, 10)} />)).not.toContain(before);
+    ).toContain(">Show more<");
+    expect(renderToStaticMarkup(<EventFeed events={events.slice(0, 10)} />)).not.toContain("Show");
+  });
+
+  it("reads what happened before once a press would show past what is given (ADR-0275)", () => {
+    // Fifty given and not shown yet: a press shows them, and reads nothing.
+    expect(feedStep(50, 30)).toEqual({ rest: 80, reads: false });
+    // Ten: a press shows them, and reads the page before them, which fills the step.
+    expect(feedStep(10, 30)).toEqual({ rest: 40, reads: true });
+    expect(feedStep(0, 21)).toEqual({ rest: 21, reads: true });
+    // Nothing before: none is read; uncounted: read, and the count left unsaid.
+    expect(feedStep(5, 0)).toEqual({ rest: 5, reads: false });
+    expect(feedStep(0, undefined)).toEqual({ rest: undefined, reads: true });
   });
 
   it("lets a project choose its mark, and shows it as it will be", () => {

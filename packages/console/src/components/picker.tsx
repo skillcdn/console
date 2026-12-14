@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useWords } from "../i18n/index.js";
+import { restOf, SHORT_PAGE_SIZE, useMoreWords } from "./paged.js";
 import { cx } from "./ui.js";
 
 // Choosing one thing out of a listing too long to offer whole (ADR-0037): the task a new one is
@@ -19,13 +20,15 @@ import { cx } from "./ui.js";
 // nothing else from the network.
 
 /** How many items one page of a picker holds: enough to find the one meant, few enough to read at a glance. */
-export const PICKER_PAGE_LIMIT = 10;
+export const PICKER_PAGE_LIMIT = SHORT_PAGE_SIZE;
 /** How long the typing rests before the words are searched. */
 const SEARCH_DELAY_MS = 200;
 
 export interface PickerPage<T> {
   readonly items: readonly T[];
   readonly more: boolean;
+  /** How many the words find, every page of them (ADR-0275): the way to more says how many are left; left out, only that there are more. */
+  readonly total?: number | undefined;
 }
 
 /** What the words find, from `offset` on; the first page of everything while the words are empty. */
@@ -113,7 +116,11 @@ export function Picker<T>(props: PickerProps<T>) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<readonly T[]>([]);
-  const [more, setMore] = useState(false);
+  // How many the search answered, those left out of the list among them, so that the next page
+  // is read from where the last ended; and how many it holds past them.
+  const [read, setRead] = useState(0);
+  const [rest, setRest] = useState<number | undefined>(0);
+  const moreWords = useMoreWords();
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(-1);
   const [above, setAbove] = useState(false);
@@ -149,7 +156,7 @@ export function Picker<T>(props: PickerProps<T>) {
         window.innerHeight,
       ),
     );
-  }, [open, items, loading, more]);
+  }, [open, items, loading, rest]);
 
   // The words' page once the typing rests; the first page of everything at once on entering.
   useEffect(() => {
@@ -165,7 +172,8 @@ export function Picker<T>(props: PickerProps<T>) {
           .then((page) => {
             if (!controller.signal.aborted) {
               setItems(page.items.filter((item) => exclude.current?.(item) !== true));
-              setMore(page.more);
+              setRead(page.items.length);
+              setRest(restOf({ total: page.total, more: page.more, held: page.items.length }));
               setActive(-1);
               setLoading(false);
             }
@@ -173,7 +181,8 @@ export function Picker<T>(props: PickerProps<T>) {
           .catch(() => {
             if (!controller.signal.aborted) {
               setItems([]);
-              setMore(false);
+              setRead(0);
+              setRest(0);
               setLoading(false);
             }
           });
@@ -190,12 +199,9 @@ export function Picker<T>(props: PickerProps<T>) {
   const loadMore = () => {
     const wanted = query;
     setLoading(true);
+    const offset = read;
     search
-      .current(
-        wanted,
-        { limit: PICKER_PAGE_LIMIT, offset: items.length },
-        new AbortController().signal,
-      )
+      .current(wanted, { limit: PICKER_PAGE_LIMIT, offset }, new AbortController().signal)
       .then((page) => {
         if (wanted !== latest.current) {
           return;
@@ -204,12 +210,13 @@ export function Picker<T>(props: PickerProps<T>) {
           ...current,
           ...page.items.filter((item) => exclude.current?.(item) !== true),
         ]);
-        setMore(page.more);
+        setRead(offset + page.items.length);
+        setRest(restOf({ total: page.total, more: page.more, held: offset + page.items.length }));
         setLoading(false);
       })
       .catch(() => {
         if (wanted === latest.current) {
-          setMore(false);
+          setRest(0);
           setLoading(false);
         }
       });
@@ -369,7 +376,7 @@ export function Picker<T>(props: PickerProps<T>) {
             <div className="sc-picker-note sc-muted">{words.picker.nothingFound}</div>
           )}
           {loading && <div className="sc-picker-note sc-muted">{words.picker.searching}</div>}
-          {more && !loading && (
+          {(rest === undefined || rest > 0) && !loading && (
             <div className="sc-picker-note">
               <button
                 type="button"
@@ -379,7 +386,7 @@ export function Picker<T>(props: PickerProps<T>) {
                   loadMore();
                 }}
               >
-                {words.picker.more}
+                {moreWords(rest, PICKER_PAGE_LIMIT)}
               </button>
             </div>
           )}

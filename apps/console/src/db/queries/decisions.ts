@@ -939,7 +939,8 @@ export async function findDecisionReachable(
  * A page of the decisions addressed to `person` (ADR-0042), wherever they are (ADR-0068), or,
  * with `raised`, of those they raised, through their agent or not, for someone else: the ones
  * that wait first, oldest first among them, since those are the ones to answer; then the
- * answered, newest first, as the record; or only those that wait. And whether there is more.
+ * answered, newest first, as the record; or only those that wait. And whether there is more,
+ * and how many there are, every page of it (ADR-0275).
  */
 export async function listDecisionsFor(
   database: Database,
@@ -952,26 +953,33 @@ export async function listDecisionsFor(
     readonly limit: number;
     readonly offset?: number | undefined;
   },
-): Promise<{ readonly items: DecisionRecord[]; readonly more: boolean }> {
-  const rows = await selectDecisions(drizzleOf(database))
-    .where(
-      and(
-        eq(decisions.workspaceId, workspaceId),
-        filter.raised === true
-          ? and(decisionRaisedBy(person), sql`not ${decisionAddressedTo(person.id)}`)
-          : decisionWaitsFor(person),
-        filter.open === true ? isNull(decisions.answeredAt) : undefined,
-      ),
-    )
-    .orderBy(
-      asc(sql`(${decisions.answeredAt} is not null)`),
-      sql`case when ${decisions.answeredAt} is null then ${decisions.createdAt} end asc`,
-      desc(decisions.createdAt),
-      desc(decisions.id),
-    )
-    .limit(filter.limit + 1)
-    .offset(filter.offset ?? 0);
-  return { items: rows.slice(0, filter.limit).map(toDecision), more: rows.length > filter.limit };
+): Promise<{ readonly items: DecisionRecord[]; readonly more: boolean; readonly total: number }> {
+  const handle = drizzleOf(database);
+  const where = and(
+    eq(decisions.workspaceId, workspaceId),
+    filter.raised === true
+      ? and(decisionRaisedBy(person), sql`not ${decisionAddressedTo(person.id)}`)
+      : decisionWaitsFor(person),
+    filter.open === true ? isNull(decisions.answeredAt) : undefined,
+  );
+  const [rows, [counted]] = await Promise.all([
+    selectDecisions(handle)
+      .where(where)
+      .orderBy(
+        asc(sql`(${decisions.answeredAt} is not null)`),
+        sql`case when ${decisions.answeredAt} is null then ${decisions.createdAt} end asc`,
+        desc(decisions.createdAt),
+        desc(decisions.id),
+      )
+      .limit(filter.limit + 1)
+      .offset(filter.offset ?? 0),
+    handle.select({ total: count() }).from(decisions).where(where),
+  ]);
+  return {
+    items: rows.slice(0, filter.limit).map(toDecision),
+    more: rows.length > filter.limit,
+    total: counted?.total ?? 0,
+  };
 }
 
 /**

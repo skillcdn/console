@@ -3,7 +3,7 @@ import type { RestPastSession, RestPlace, RestSession } from "../api.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { knownPlace, placeText, samePlace } from "../place.js";
 import { Icon } from "./icon.js";
-import { ShowMore, usePaged } from "./paged.js";
+import { SHORT_PAGE_SIZE, ShowMore, usePaged } from "./paged.js";
 import { Badge, Button, cx, Time } from "./ui.js";
 
 // The browsers a person is signed in on (board #309), on a page of the settings of their own: each
@@ -47,9 +47,9 @@ type Held = Pick<
 
 /**
  * How many past sign-ins the page shows before it is asked for more: the console reads fifty at
- * most (ADR-0256), and the newest are what a person looks for.
+ * most (ADR-0256), and the newest are what a person looks for (ADR-0275).
  */
-export const PAST_SIGN_INS_SHOWN = 10;
+const PAST_SIGN_INS_SHOWN = SHORT_PAGE_SIZE;
 
 const handheld = (session: Held): boolean =>
   session.device === undefined || session.device === null

@@ -184,7 +184,10 @@ export {
   Pager,
   pageOf,
   RECORD_PAGE_SIZE,
+  restOf,
+  SHORT_PAGE_SIZE,
   ShowMore,
+  useMoreWords,
   usePaged,
 } from "./components/paged.js";
 export {

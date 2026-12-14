@@ -207,6 +207,8 @@ describe("an agent account's secret store (ADR-0087)", () => {
       await (await get({ cookie: bob }, agentPath("mira", "secret-accesses"))).json(),
     );
     expect(page.more).toBe(false);
+    // How many, every page of it, for the page to say what is left (ADR-0275).
+    expect(page.total).toBe(11);
     // The newest first: what happened above, one line each, and no value anywhere.
     expect(
       page.items.map((line) => [line.name, line.action, line.by?.login, line.agent, line.seeded]),
@@ -230,6 +232,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
     );
     expect(first.items).toHaveLength(2);
     expect(first.more).toBe(true);
+    expect(first.total).toBe(11);
     const next = restAgentSecretAccessesSchema.parse(
       await (
         await get(
@@ -239,6 +242,8 @@ describe("an agent account's secret store (ADR-0087)", () => {
       ).json(),
     );
     expect(next.items.map((line) => line.action)).toEqual(["read", "set"]);
+    // A page from before a line counts what is from there on: it and every older one.
+    expect(next.total).toBe(9);
     // For its supervisors alone; the account does not read its own record here.
     expect((await get({ cookie: mira }, agentPath("mira", "secret-accesses"))).status).toBe(403);
     for (const query of ["?limit=0", "?limit=201", "?before=x"]) {

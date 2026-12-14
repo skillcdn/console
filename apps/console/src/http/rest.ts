@@ -1967,6 +1967,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         return project === undefined ? [] : [{ project, decision: restDecision(decision) }];
       }),
       more: page.more,
+      total: page.total,
     };
     return c.json(body);
   });
@@ -2025,6 +2026,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
             ];
       }),
       more: found.more,
+      total: found.total,
       unread,
     };
     return c.json(body);
@@ -3070,10 +3072,14 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     // The brief form: without the bodies, which a listing does not show and which weigh more
     // than everything else of a page together.
     if (query.data.brief === "true") {
-      const brief: RestTaskBriefs = { items: page.items.map(restTaskBrief), more: page.more };
+      const brief: RestTaskBriefs = {
+        items: page.items.map(restTaskBrief),
+        more: page.more,
+        total: page.total,
+      };
       return c.json(brief);
     }
-    const body: RestTasks = { items: page.items.map(restTask), more: page.more };
+    const body: RestTasks = { items: page.items.map(restTask), more: page.more, total: page.total };
     return c.json(body);
   });
 
@@ -3883,7 +3889,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       limit: query.data.limit,
       offset: query.data.offset,
     });
-    const body: RestGoals = { items: page.items.map(restGoal), more: page.more };
+    const body: RestGoals = { items: page.items.map(restGoal), more: page.more, total: page.total };
     return c.json(body);
   });
 
@@ -5079,11 +5085,29 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (through === undefined) {
       return feedUnsettled(c);
     }
-    const page =
-      query.data.latest === "true"
-        ? await listLatestEvents(database, scope, query.data.limit, endBefore(through, query.data))
-        : await listEventsAfter(database, scope, query.data.after, query.data.limit, through);
-    const body: RestEvents = { items: page.items.map(restEvent), more: page.more };
+    if (query.data.latest !== "true") {
+      const page = await listEventsAfter(
+        database,
+        scope,
+        query.data.after,
+        query.data.limit,
+        through,
+      );
+      const body: RestEvents = { items: page.items.map(restEvent), more: page.more };
+      return c.json(body);
+    }
+    const page = await listLatestEvents(
+      database,
+      scope,
+      query.data.limit,
+      endBefore(through, query.data),
+    );
+    // Of one thing's events, how many there are up to where the page ends (ADR-0275).
+    const body: RestEvents = {
+      items: page.items.map(restEvent),
+      more: page.more,
+      ...(page.total === undefined ? {} : { total: page.total }),
+    };
     return c.json(body);
   });
 

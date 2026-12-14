@@ -504,6 +504,7 @@ export function registerAgentTranscriptRest(
         return restAgentSession(session, attached, read);
       }),
       more: listed.more,
+      total: listed.total,
     };
     return c.json(body);
   });

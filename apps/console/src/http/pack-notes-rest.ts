@@ -265,6 +265,7 @@ export function registerPackNotesRest(
     const body: RestPackNotes = {
       items: listed.items.map((note) => restNote(note, visible)),
       open: listed.open,
+      total: listed.total,
       everyones,
       ...keeper,
       roundAt: settings.packRoundAt,

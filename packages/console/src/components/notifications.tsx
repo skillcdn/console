@@ -9,6 +9,7 @@ import {
 import { useWords } from "../i18n/index.js";
 import { describeEvent } from "./event-feed.js";
 import { Icon } from "./icon.js";
+import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
 import { isPlainClick } from "./shell.js";
 import { Avatar, Button, cx, personName, Spinner, Time } from "./ui.js";
 
@@ -85,6 +86,14 @@ export interface NotificationsMenuProps {
   /** Where what the reader is told of is chosen. */
   readonly settingsHref: string;
   readonly more?: boolean | undefined;
+  /**
+   * How many the reader has past those listed, as the console counts them (ADR-0275): the way
+   * to more says it, and how many a press reads, `RECORD_PAGE_SIZE`; left out, only that there
+   * is more.
+   */
+  readonly rest?: number | undefined;
+  /** Whether `rest` is at least so many: the console counts the notifications up to `COUNT_LIMIT`. */
+  readonly restAtLeast?: boolean | undefined;
   readonly onMore?: (() => void) | undefined;
   /** Called as the list opens: it is read then, and all of it counts as read from then on. */
   readonly onOpen: () => void;
@@ -102,6 +111,7 @@ export interface NotificationsMenuProps {
 export function NotificationsMenu(props: NotificationsMenuProps) {
   const words = useWords();
   const said = words.notifications;
+  const moreWords = useMoreWords();
   const kinds: Readonly<Record<string, string>> = said.kinds;
   const details = useRef<HTMLDetailsElement>(null);
   const close = () => {
@@ -260,7 +270,7 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
         {props.more === true && props.onMore !== undefined && (
           <div className="sc-menu-foot">
             <button type="button" className="sc-menu-link" onClick={props.onMore}>
-              {said.more}
+              {moreWords(props.rest, RECORD_PAGE_SIZE, props.restAtLeast)}
             </button>
           </div>
         )}

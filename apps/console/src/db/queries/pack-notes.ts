@@ -226,7 +226,8 @@ export async function leavePackNote(
 /**
  * A page of the notes the reader reads, the oldest first, so that what waited longest is read
  * first: all of them, or one author's alone; the open ones, or all; and those on a path or
- * under a folder. With how many of the same reader's are open, whatever the page and the path.
+ * under a folder. With how many of the same reader's are open, whatever the page and the path,
+ * and how many the listing holds, every page of it (ADR-0275).
  */
 export async function listPackNotes(
   database: Database,
@@ -241,7 +242,7 @@ export async function listPackNotes(
     readonly limit: number;
     readonly offset: number;
   },
-): Promise<{ readonly items: PackNoteRecord[]; readonly open: number }> {
+): Promise<{ readonly items: PackNoteRecord[]; readonly open: number; readonly total: number }> {
   const handle = drizzleOf(database);
   const theirs = and(
     eq(packNotes.workspaceId, input.workspaceId),
@@ -249,17 +250,16 @@ export async function listPackNotes(
     input.authorId === undefined ? undefined : eq(packNotes.authorId, input.authorId),
   );
   const folder = input.path?.replace(/\/+$/, "");
-  const [rows, [open]] = await Promise.all([
+  const listed = and(
+    theirs,
+    input.state === "open" ? eq(packNotes.state, "open") : undefined,
+    folder === undefined || folder.length === 0
+      ? undefined
+      : or(eq(packNotes.path, folder), like(packNotes.path, `${likeLiteral(folder)}/%`)),
+  );
+  const [rows, [open], [counted]] = await Promise.all([
     selectNotes(handle, input.reader)
-      .where(
-        and(
-          theirs,
-          input.state === "open" ? eq(packNotes.state, "open") : undefined,
-          folder === undefined || folder.length === 0
-            ? undefined
-            : or(eq(packNotes.path, folder), like(packNotes.path, `${likeLiteral(folder)}/%`)),
-        ),
-      )
+      .where(listed)
       .orderBy(asc(packNotes.createdAt), asc(packNotes.id))
       .limit(input.limit)
       .offset(input.offset),
@@ -267,8 +267,9 @@ export async function listPackNotes(
       .select({ count: count() })
       .from(packNotes)
       .where(and(theirs, eq(packNotes.state, "open"))),
+    handle.select({ count: count() }).from(packNotes).where(listed),
   ]);
-  return { items: rows.map(toRecord), open: open?.count ?? 0 };
+  return { items: rows.map(toRecord), open: open?.count ?? 0, total: counted?.count ?? 0 };
 }
 
 /**

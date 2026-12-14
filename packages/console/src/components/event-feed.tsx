@@ -3,8 +3,8 @@ import { agentLabel, type RestEvent } from "../api.js";
 import { dayOf } from "../dates.js";
 import { describeEvent } from "../feed-words.js";
 import { useLanguage, useWords } from "../i18n/index.js";
-import { ShowMore, usePaged } from "./paged.js";
-import { Button, formatInstant, PersonChip } from "./ui.js";
+import { PAGE_SIZE, ShowMore, usePaged } from "./paged.js";
+import { formatInstant, PersonChip } from "./ui.js";
 
 // The feed: one line per event, newest first, as a sentence a person reads at a glance: who,
 // as which agent when through one, and what. It takes its data as props and nothing from the
@@ -20,10 +20,33 @@ export interface EventFeedProps {
   readonly href?: ((event: RestEvent) => string | undefined) | undefined;
   readonly empty?: ReactNode;
   /**
-   * Reads what happened before the events given, where there is more than they are: offered once
-   * every one of them is shown. Left out, the events given are all there is to show.
+   * How many events happened before those given, as the console counts them (ADR-0275): the way
+   * to more counts them with those given and not shown yet; `undefined` where some did and a
+   * console from before counted none. Read only with `onEarlier`.
+   */
+  readonly earlier?: number | undefined;
+  /**
+   * Reads what happened before the events given, a page as long as the feed's step, put before
+   * them: asked for by the one way to more once a press would show past what is given. Left
+   * out, the events given are all there is to show.
    */
   readonly onEarlier?: (() => void) | undefined;
+}
+
+/**
+ * The feed's one way to more (ADR-0275), from how many of the events given are not shown yet and
+ * how many happened before them, `undefined` where some did and nobody counted them: how many
+ * are left, and whether a press reads the page before what is given, which it does once what is
+ * given would not fill a step.
+ */
+export function feedStep(
+  given: number,
+  before: number | undefined,
+): { readonly rest: number | undefined; readonly reads: boolean } {
+  return {
+    rest: before === undefined ? undefined : given + before,
+    reads: given < PAGE_SIZE && before !== 0,
+  };
 }
 
 /** The day an event fell on, by this machine's clock, as the calendar spells a day. */
@@ -90,7 +113,14 @@ export function EventFeed(props: EventFeedProps) {
   const words = useWords();
   const { tag } = useLanguage();
   const newestFirst = [...props.events].reverse();
-  const { shown, rest, more } = usePaged(newestFirst);
+  const { shown, rest: given, more } = usePaged(newestFirst);
+  const step = feedStep(given, props.onEarlier === undefined ? 0 : props.earlier);
+  const onMore = () => {
+    if (step.reads) {
+      props.onEarlier?.();
+    }
+    more();
+  };
   if (props.events.length === 0) {
     // Named as the feed with events is, so that a feed with nothing in it is still found.
     return (
@@ -160,14 +190,7 @@ export function EventFeed(props: EventFeedProps) {
           </section>
         ))}
       </section>
-      <ShowMore rest={rest} onMore={more} />
-      {rest <= 0 && props.onEarlier !== undefined && (
-        <div className="sc-show-more">
-          <Button variant="secondary" size="sm" onClick={props.onEarlier}>
-            {words.feed.earlier}
-          </Button>
-        </div>
-      )}
+      <ShowMore rest={step.rest} onMore={onMore} />
     </>
   );
 }

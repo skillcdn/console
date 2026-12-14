@@ -358,32 +358,42 @@ export async function removeSecret(
   });
 }
 
-/** The account's record of its store, the newest first: a page of it, from before `before` on. */
+/**
+ * The account's record of its store, the newest first: a page of it, from before `before` on,
+ * and how many lines there are from there on, this page and every one after it (ADR-0275).
+ */
 export async function listSecretAccesses(
   database: Database,
   accountId: string,
   page: { readonly before: number | undefined; readonly limit: number },
-): Promise<{ readonly items: SecretAccessRecord[]; readonly more: boolean }> {
-  const rows = await drizzleOf(database)
-    .select({
-      id: agentSecretAccesses.id,
-      name: agentSecretAccesses.name,
-      action: agentSecretAccesses.action,
-      agent: agentSecretAccesses.agent,
-      seeded: agentSecretAccesses.seeded,
-      createdAt: agentSecretAccesses.createdAt,
-      by: personColumns(people),
-    })
-    .from(agentSecretAccesses)
-    .leftJoin(people, eq(people.id, agentSecretAccesses.actorId))
-    .where(
-      and(
-        eq(agentSecretAccesses.personId, accountId),
-        page.before === undefined ? undefined : lt(agentSecretAccesses.id, page.before),
-      ),
-    )
-    .orderBy(desc(agentSecretAccesses.id))
-    .limit(page.limit + 1);
+): Promise<{
+  readonly items: SecretAccessRecord[];
+  readonly more: boolean;
+  readonly total: number;
+}> {
+  const handle = drizzleOf(database);
+  const where = and(
+    eq(agentSecretAccesses.personId, accountId),
+    page.before === undefined ? undefined : lt(agentSecretAccesses.id, page.before),
+  );
+  const [rows, [counted]] = await Promise.all([
+    handle
+      .select({
+        id: agentSecretAccesses.id,
+        name: agentSecretAccesses.name,
+        action: agentSecretAccesses.action,
+        agent: agentSecretAccesses.agent,
+        seeded: agentSecretAccesses.seeded,
+        createdAt: agentSecretAccesses.createdAt,
+        by: personColumns(people),
+      })
+      .from(agentSecretAccesses)
+      .leftJoin(people, eq(people.id, agentSecretAccesses.actorId))
+      .where(where)
+      .orderBy(desc(agentSecretAccesses.id))
+      .limit(page.limit + 1),
+    handle.select({ total: count() }).from(agentSecretAccesses).where(where),
+  ]);
   return {
     items: rows.slice(0, page.limit).map((row) => ({
       id: row.id,
@@ -395,5 +405,6 @@ export async function listSecretAccesses(
       at: row.createdAt,
     })),
     more: rows.length > page.limit,
+    total: counted?.total ?? 0,
   };
 }

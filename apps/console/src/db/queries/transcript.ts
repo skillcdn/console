@@ -509,24 +509,34 @@ export async function openSessionOf(
   return row === undefined ? undefined : toSession(row);
 }
 
-/** The account's sessions, the newest first: a page of them, from before a moment on. */
+/**
+ * The account's sessions, the newest first: a page of them, from before a moment on, and how
+ * many there are from there on, this page and every one after it (ADR-0275).
+ */
 export async function listSessions(
   database: Database,
   personId: string,
   page: { readonly before: Date | undefined; readonly limit: number },
-): Promise<{ readonly items: SessionRecord[]; readonly more: boolean }> {
-  const rows = await drizzleOf(database)
-    .select()
-    .from(transcriptSessions)
-    .where(
-      and(
-        eq(transcriptSessions.personId, personId),
-        page.before === undefined ? undefined : lt(transcriptSessions.startedAt, page.before),
-      ),
-    )
-    .orderBy(desc(transcriptSessions.startedAt), desc(transcriptSessions.id))
-    .limit(page.limit + 1);
-  return { items: rows.slice(0, page.limit).map(toSession), more: rows.length > page.limit };
+): Promise<{ readonly items: SessionRecord[]; readonly more: boolean; readonly total: number }> {
+  const handle = drizzleOf(database);
+  const where = and(
+    eq(transcriptSessions.personId, personId),
+    page.before === undefined ? undefined : lt(transcriptSessions.startedAt, page.before),
+  );
+  const [rows, [counted]] = await Promise.all([
+    handle
+      .select()
+      .from(transcriptSessions)
+      .where(where)
+      .orderBy(desc(transcriptSessions.startedAt), desc(transcriptSessions.id))
+      .limit(page.limit + 1),
+    handle.select({ total: count() }).from(transcriptSessions).where(where),
+  ]);
+  return {
+    items: rows.slice(0, page.limit).map(toSession),
+    more: rows.length > page.limit,
+    total: counted?.total ?? 0,
+  };
 }
 
 /**

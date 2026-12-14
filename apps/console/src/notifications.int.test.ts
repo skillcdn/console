@@ -190,6 +190,11 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(page.items[0]?.event.data).toMatchObject({ from: "idea", to: "ready" });
     expect(page.items[0]?.project).toMatchObject({ key: "ops", name: "Operations" });
     expect(page.unread).toBe(2);
+    // How many, every page of it, for the list to say what is left (ADR-0275).
+    expect(page.total).toBe(page.items.length);
+    const first = await told(bob, "?limit=1");
+    expect(first.said).toHaveLength(1);
+    expect(first.total).toBe(page.items.length);
     expect(await unreadOf(bob)).toBe(2);
     // Whoever does a thing is told nothing of it.
     await comment(bob, mine.id, "Friday is fine.");
@@ -462,6 +467,7 @@ describe("what a member is told of (ADR-0157)", () => {
     ).toBe(false);
     expect(after.items.some((one) => one.project?.key === "vault")).toBe(false);
     expect(after.unread).toBe(unread - 1);
+    expect(after.total).toBe((before.total ?? 0) - 1);
     expect(await unreadOf(bob)).toBe(unread - 1);
     await inVault(alice, "POST", `/${kept.id}/comments`, { body: "And it is in the safe." });
     expect((await told(bob)).unread).toBe(unread - 1);

@@ -67,6 +67,8 @@ export interface TaskViewProps {
   readonly comments?: readonly RestComment[] | undefined;
   /** What happened to the task, oldest first, when the page has read it: all of it, or the newest of it. */
   readonly history?: readonly RestEvent[] | undefined;
+  /** How many events happened to the task before the `history` given, as the console counts them (ADR-0275); `undefined` where some did and the console counted none. */
+  readonly earlierHistory?: number | undefined;
   /** Reads what happened to the task before the `history` given, where there is more; left out, the history given is the whole of it. */
   readonly onEarlierHistory?: (() => void) | undefined;
   /** The categories of the workspace, for the form. */
@@ -314,7 +316,11 @@ export function TaskView(props: TaskViewProps) {
           {props.history !== undefined && props.history.length > 0 && (
             <section className="sc-task-section" aria-label={words.task.history}>
               <h2 className="sc-section-title">{words.task.history}</h2>
-              <EventFeed events={props.history} onEarlier={props.onEarlierHistory} />
+              <EventFeed
+                events={props.history}
+                earlier={props.earlierHistory}
+                onEarlier={props.onEarlierHistory}
+              />
             </section>
           )}
           {subtasks.length > 0 && (

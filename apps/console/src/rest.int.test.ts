@@ -64,6 +64,7 @@ import {
   restSkillLoadSchema,
   restSkillRowsSchema,
   restSkillsSchema,
+  restTaskBriefsSchema,
   restTaskSchema,
   restTasksSchema,
   restTeamSchema,
@@ -578,10 +579,21 @@ describe("tasks", () => {
     const ready = restTasksSchema.parse(await (await get(alice, `${IN}/tasks?state=ready`)).json());
     expect(ready.items.every((task) => task.state === "ready")).toBe(true);
     expect(ready.items.some((task) => task.id === second.id)).toBe(true);
+    // How many the filter keeps, every page of it (ADR-0275).
+    expect(listed.total).toBe(listed.items.length);
+    expect(ready.total).toBe(ready.items.length);
+    expect(ready.total).toBeLessThan(listed.items.length);
     // A page at a time, the newest first, and whether there is more after it.
     const page = restTasksSchema.parse(await (await get(alice, `${IN}/tasks?limit=1`)).json());
     expect(page.items.map((task) => task.id)).toEqual([second.id]);
     expect(page.more).toBe(true);
+    expect(page.total).toBe(listed.items.length);
+    // The brief form counts as the whole one does.
+    expect(
+      restTaskBriefsSchema.parse(
+        await (await get(alice, `${IN}/tasks?state=ready&brief=true&limit=1`)).json(),
+      ).total,
+    ).toBe(ready.total);
     const next = restTasksSchema.parse(
       await (await get(alice, `${IN}/tasks?limit=1&offset=1`)).json(),
     );
@@ -591,7 +603,7 @@ describe("tasks", () => {
       restTasksSchema.parse(
         await (await get(alice, `${IN}/tasks?offset=${listed.items.length}`)).json(),
       ),
-    ).toEqual({ items: [], more: false });
+    ).toEqual({ items: [], more: false, total: listed.items.length });
     for (const query of ["limit=0", "limit=501", "limit=x", "offset=-1"]) {
       const refused = await get(alice, `${IN}/tasks?${query}`);
       expect(refused.status, query).toBe(400);
@@ -697,6 +709,24 @@ describe("tasks", () => {
       "task.moved",
       "task.updated",
     ]);
+    // Read from its newest, it is counted up to where the page ends (ADR-0275): read after a
+    // number, as the stream reads, it is not.
+    expect(history.total).toBeUndefined();
+    const newest = restEventsSchema.parse(
+      await (await get(alice, `${IN}/events?task=${task.id}&latest=true&limit=1`)).json(),
+    );
+    expect(newest.items.map((event) => event.kind)).toEqual(["task.updated"]);
+    expect(newest.total).toBe(3);
+    const earlier = restEventsSchema.parse(
+      await (
+        await get(
+          alice,
+          `${IN}/events?task=${task.id}&latest=true&limit=1&before=${newest.items[0]?.id}`,
+        )
+      ).json(),
+    );
+    expect(earlier.items.map((event) => event.kind)).toEqual(["task.moved"]);
+    expect(earlier.total).toBe(2);
   });
 
   it("are not found by an id that is nothing, and never by a non-id", async () => {
@@ -1940,6 +1970,8 @@ describe("the feed read from the end", () => {
     );
     expect(newest.items.map((event) => event.id)).toEqual(all.slice(-2).map((event) => event.id));
     expect(newest.more).toBe(true);
+    // The project's feed read whole is counted by nobody: no page grows it by a press (ADR-0275).
+    expect(newest.total).toBeUndefined();
     const page = restEventsSchema.parse(
       await (await get(alice, `${IN}/events?latest=true&after=5`)).json(),
     );
@@ -3111,9 +3143,12 @@ describe("the schedule and the roadmap", () => {
     const whole = await page("");
     expect(whole.more).toBe(false);
     expect(whole.items.length).toBeGreaterThan(1);
+    // How many the filter keeps, every page of it (ADR-0275).
+    expect(whole.total).toBe(whole.items.length);
     const first = await page("limit=1");
     expect(first.items.map((goal) => goal.id)).toEqual([whole.items[0]?.id]);
     expect(first.more).toBe(true);
+    expect(first.total).toBe(whole.items.length);
     const second = await page("limit=1&offset=1");
     expect(second.items.map((goal) => goal.id)).toEqual([whole.items[1]?.id]);
     const open = await page("open=true");
@@ -3121,6 +3156,7 @@ describe("the schedule and the roadmap", () => {
       true,
     );
     expect(open.items.map((goal) => goal.id)).toContain(moon.id);
+    expect(open.total).toBe(open.items.length);
     const closed = await page("open=false");
     expect(closed.items.every((goal) => goal.state === "done" || goal.state === "dropped")).toBe(
       true,
@@ -3266,6 +3302,12 @@ describe("the schedule and the roadmap", () => {
     );
     expect(bobsOwn.items.every((item) => item.decision.decider.id === bobId)).toBe(true);
     expect(bobsOwn.more).toBe(false);
+    // How many, every page of it, for the page to say what is left (ADR-0275).
+    expect(bobsOwn.total).toBe(bobsOwn.items.length);
+    expect(
+      restMyDecisionsSchema.parse(await (await get(bob, `${REST_ROUTES.decisions}?limit=1`)).json())
+        .total,
+    ).toBe(bobsOwn.items.length);
     const alicesOwn = restMyDecisionsSchema.parse(
       await (await get(alice, REST_ROUTES.decisions)).json(),
     );
@@ -3275,6 +3317,7 @@ describe("the schedule and the roadmap", () => {
       await (await get(alice, `${REST_ROUTES.decisions}?raised=true`)).json(),
     );
     expect(alicesAsked.items.map((item) => item.decision.id)).toEqual([forBob.id]);
+    expect(alicesAsked.total).toBe(1);
     // How many wait for each is said with who is signed in, for the My decisions tab: Bob's
     // unanswered ones, nothing of Bob's for Alice, and one fewer once Bob has answered.
     const bobsMe = restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json());

@@ -1469,10 +1469,16 @@ export const restAgentSessionSchema = z.object({
 });
 export type RestAgentSession = z.infer<typeof restAgentSessionSchema>;
 
-/** `GET /api/v1/agents/<handle>/sessions?before=&limit=`: the sessions, the newest first, and whether there are more before. */
+/** `GET /api/v1/agents/<handle>/sessions?before=&limit=`: the sessions, the newest first, whether there are more before, and how many. */
 export const restAgentSessionsSchema = z.object({
   items: z.array(restAgentSessionSchema),
   more: z.boolean(),
+  /**
+   * How many there are from where this page begins (`before`), it and every older page after
+   * it: what a page that grows the list by a press says is left (ADR-0275). Read as optional,
+   * for a console from before it.
+   */
+  total: z.optional(count),
 });
 export type RestAgentSessions = z.infer<typeof restAgentSessionsSchema>;
 
@@ -1749,10 +1755,16 @@ export const restAgentSecretAccessSchema = z.object({
 });
 export type RestAgentSecretAccess = z.infer<typeof restAgentSecretAccessSchema>;
 
-/** `GET /api/v1/agents/<handle>/secret-accesses?before=&limit=`: the record, the newest first, and whether there is more before. */
+/** `GET /api/v1/agents/<handle>/secret-accesses?before=&limit=`: the record, the newest first, whether there is more before, and how many lines. */
 export const restAgentSecretAccessesSchema = z.object({
   items: z.array(restAgentSecretAccessSchema),
   more: z.boolean(),
+  /**
+   * How many there are from where this page begins (`before`), it and every older page after
+   * it: what a page that grows the list by a press says is left (ADR-0275). Read as optional,
+   * for a console from before it.
+   */
+  total: z.optional(count),
 });
 export type RestAgentSecretAccesses = z.infer<typeof restAgentSecretAccessesSchema>;
 
@@ -1870,6 +1882,11 @@ export type RestPackNote = z.infer<typeof restPackNoteSchema>;
 export const restPackNotesSchema = z.object({
   items: z.array(restPackNoteSchema),
   open: count,
+  /**
+   * How many the listing holds, every page of it: what a page that grows it by a press says is
+   * left (ADR-0275). Read as optional, for a console from before it.
+   */
+  total: z.optional(count),
   everyones: z.boolean(),
   kept: z.boolean(),
   keeper: z.nullable(restPersonSchema),
@@ -2367,8 +2384,16 @@ export type RestArchiveTasksInput = z.infer<typeof restArchiveTasksInputSchema>;
 export const restArchivedTasksSchema = z.object({ archived: count });
 export type RestArchivedTasks = z.infer<typeof restArchivedTasksSchema>;
 
-/** `GET /api/v1/projects/<key>/tasks`: a page of the board, newest first, and whether there is more after it. */
-export const restTasksSchema = z.object({ items: z.array(restTaskSchema), more: z.boolean() });
+/** `GET /api/v1/projects/<key>/tasks`: a page of the board, newest first, whether there is more after it, and how many. */
+export const restTasksSchema = z.object({
+  items: z.array(restTaskSchema),
+  more: z.boolean(),
+  /**
+   * How many the listing holds, every page of it: what a page that grows it by a press says is
+   * left (ADR-0275). Read as optional, for a console from before it.
+   */
+  total: z.optional(count),
+});
 export type RestTasks = z.infer<typeof restTasksSchema>;
 
 const taskLinkInput = z.object({
@@ -2443,8 +2468,16 @@ export const restGoalSchema = z.object({
 });
 export type RestGoal = z.infer<typeof restGoalSchema>;
 
-/** `GET /api/v1/projects/<key>/goals`: a page of the roadmap, the active goals first, and whether there is more after it. */
-export const restGoalsSchema = z.object({ items: z.array(restGoalSchema), more: z.boolean() });
+/** `GET /api/v1/projects/<key>/goals`: a page of the roadmap, the active goals first, whether there is more after it, and how many. */
+export const restGoalsSchema = z.object({
+  items: z.array(restGoalSchema),
+  more: z.boolean(),
+  /**
+   * How many the listing holds, every page of it: what a page that grows it by a press says is
+   * left (ADR-0275). Read as optional, for a console from before it.
+   */
+  total: z.optional(count),
+});
 export type RestGoals = z.infer<typeof restGoalsSchema>;
 
 /** A task as a project's glance shows it (ADR-0107): its title, its day and who is at work on it. */
@@ -2672,11 +2705,16 @@ export type RestWork = z.infer<typeof restWorkSchema>;
 /**
  * `GET /api/v1/decisions`: a page of the decisions addressed to the asker (ADR-0042) across the
  * projects they may see, each with its project: the ones that wait first, oldest first among
- * them, then the answered, newest first; and whether there is more.
+ * them, then the answered, newest first; whether there is more, and how many.
  */
 export const restMyDecisionsSchema = z.object({
   items: z.array(z.object({ project: projectRef, decision: restDecisionSchema })),
   more: z.boolean(),
+  /**
+   * How many the listing holds, every page of it: what a page that grows it by a press says is
+   * left (ADR-0275). Read as optional, for a console from before it.
+   */
+  total: z.optional(count),
 });
 export type RestMyDecisions = z.infer<typeof restMyDecisionsSchema>;
 
@@ -2718,6 +2756,7 @@ export type RestTaskBrief = z.infer<typeof restTaskBriefSchema>;
 export const restTaskBriefsSchema = z.object({
   items: z.array(restTaskBriefSchema),
   more: z.boolean(),
+  total: restTasksSchema.shape.total,
 });
 export type RestTaskBriefs = z.infer<typeof restTaskBriefsSchema>;
 
@@ -3033,10 +3072,16 @@ export const restNotificationSchema = z.object({
 });
 export type RestNotification = z.infer<typeof restNotificationSchema>;
 
-/** `GET /api/v1/notifications`: a page of the asker's notifications, the newest first, whether there is more, and how many they have not read. */
+/** `GET /api/v1/notifications`: a page of the asker's notifications, the newest first, whether there is more, how many, and how many they have not read. */
 export const restNotificationsSchema = z.object({
   items: z.array(restNotificationSchema),
   more: z.boolean(),
+  /**
+   * How many the listing holds, every page of it, counted up to `COUNT_LIMIT`: that many reads
+   * as that many or more. What a page that grows it by a press says is left (ADR-0275). Read as
+   * optional, for a console from before it.
+   */
+  total: z.optional(count),
   unread: count,
 });
 export type RestNotifications = z.infer<typeof restNotificationsSchema>;
@@ -3239,6 +3284,13 @@ export const restEventsSchema = z.object({
   items: z.array(restEventSchema),
   /** True when there is more after the last item than one page carries. */
   more: z.boolean(),
+  /**
+   * On a read of the newest (`latest`) of one thing's events, a task's, a run's, a decision's,
+   * a document's or a goal's: how many there are up to where the page ends, it and the earlier
+   * ones, what a page that reads them a page at a time says is left (ADR-0275). Left out
+   * elsewhere, and by a console from before it.
+   */
+  total: z.optional(count),
 });
 export type RestEvents = z.infer<typeof restEventsSchema>;
 

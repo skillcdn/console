@@ -18,6 +18,7 @@ export function listSearch<T>(
     return {
       items: found.slice(page.offset, page.offset + page.limit),
       more: found.length > page.offset + page.limit,
+      total: found.length,
     };
   };
 }

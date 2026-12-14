@@ -808,6 +808,7 @@ export function registerAgentSecretsRest(
         at: line.at.toISOString(),
       })),
       more: listed.more,
+      total: listed.total,
     };
     return c.json(body);
   });

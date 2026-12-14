@@ -37,6 +37,11 @@ export const LIST_LIMIT = 500;
 export const GLANCE_ROWS = 20;
 /** How many events one page of the feed carries. */
 export const EVENTS_PAGE_LIMIT = 100;
+/**
+ * The most a listing counts where counting every one would ask too much of each (ADR-0275): a
+ * `total` of this many reads as this many or more. The notifications alone are counted so.
+ */
+export const COUNT_LIMIT = 500;
 /** What an agent calls itself when it takes a task: its kind, where it runs. One line. */
 export const MAX_AGENT_LENGTH = 80;
 /** What an agent says when it ends a run. Markdown. */

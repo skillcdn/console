@@ -374,6 +374,10 @@ describe("a note on the pack (ADR-0178)", () => {
     expect((await notesOf("mira")).items.map((note) => note.path)).toEqual(["docs/pack/jobs.md"]);
     expect((await notesOf("mira", "?state=all")).items).toHaveLength(3);
     expect((await notesOf("bob", "?state=all")).items.map((note) => note.state)).toEqual(["done"]);
+    // How many the listing holds, every page of it, as it is asked for (ADR-0275).
+    expect((await notesOf("mira")).total).toBe(1);
+    expect((await notesOf("mira", "?state=all&limit=1")).total).toBe(3);
+    expect((await notesOf("bob", "?state=all")).total).toBe(1);
   });
 
   it("is bounded by how many one member has open", async () => {
@@ -539,6 +543,7 @@ describe("what a keeper who is no administrator reads (ADR-0178, ADR-0035)", () 
         query,
       ).not.toContain(vaults.id);
       expect(JSON.stringify(kept), query).not.toContain("vault");
+      expect(kept.total, query).toBe(kept.items.length);
     }
     expect((await notesOf("mira")).open).toBe(before.open);
     // Nor is it theirs to close, by an id they were never given.

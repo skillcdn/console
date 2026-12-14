@@ -130,6 +130,10 @@ export const en = {
     /** A place where a client was, its parts given from the smallest (a city) to the largest (a country). */
     place: (smallToLarge: readonly string[]) => smallToLarge.join(", "),
     showMore: (n: number, of: number) => `Show ${n} more of ${of}`,
+    /** The same where the console counted no further than a limit: `of` or more are left. */
+    showMoreOfAtLeast: (n: number, of: number) => `Show ${n} more of ${of}+`,
+    /** The way to more where a console from before said there is more and not how much. */
+    more: "Show more",
     pager: {
       label: "Pages",
       previous: "Previous page",
@@ -139,7 +143,6 @@ export const en = {
     picker: {
       nothingFound: "Nothing matches",
       searching: "Searching",
-      more: "Show more",
     },
   },
 
@@ -931,7 +934,6 @@ export const en = {
     /** What the dot at the end of a row says. */
     fresh: "New",
     followed: "A task you turned on",
-    more: "Show more",
     settingsLink: "Settings",
     empty: {
       title: "No notifications yet",
@@ -1000,7 +1002,6 @@ export const en = {
     noneRaised: "You have asked nothing of others.",
     answered: "Answered",
     noneAnswered: "Nothing answered yet.",
-    more: "Show more",
   },
 
   calendar: {
@@ -1512,8 +1513,6 @@ export const en = {
     title: "Feed",
     list: "What happened",
     empty: "Nothing happened yet",
-    /** Under what happened to a task, where more happened before what is shown. */
-    earlier: "Show what happened before",
     console: "The console",
     as: (agent: string) => `as ${agent}`,
     asTitle: "The agent the person acted through",
@@ -1709,7 +1708,6 @@ export const en = {
     },
     since: "put away",
     restore: "Bring back",
-    more: "Show more",
   },
 
   runs: {
@@ -1920,7 +1918,6 @@ export const en = {
       done: "Done",
       drop: "Drop",
       takeBack: "Take back",
-      more: "More notes",
     },
   },
 
@@ -2662,7 +2659,6 @@ export const en = {
           administrators: (count: number) => `the first ${count} for administrators`,
           away: (count: number) => `the first ${count} put away`,
         },
-        more: "Earlier sessions",
         couldNotLoadMore: "The earlier sessions could not be read.",
         back: "All sessions",
         ends: {
@@ -2830,7 +2826,6 @@ export const en = {
           couldNotLoad: "The record could not be read.",
           someone: "Someone who is gone",
           action: { set: "put in", read: "read", removed: "removed" },
-          more: "Earlier",
         },
         hours: {
           title: "Its day",

@@ -530,11 +530,14 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       [false, "taken_over", 1],
     ]);
     expect(listed.more).toBe(false);
+    // How many, for the page to say what is left past those shown (ADR-0275).
+    expect(listed.total).toBe(2);
     const page = restAgentSessionsSchema.parse(
       await (await get({ cookie: alice }, `${THEIRS}?limit=1`)).json(),
     );
     expect(page.items.map((item) => item.id)).toEqual([session]);
     expect(page.more).toBe(true);
+    expect(page.total).toBe(2);
     const before = restAgentSessionsSchema.parse(
       await (
         await get(
@@ -544,6 +547,8 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       ).json(),
     );
     expect(before.items.map((item) => item.ended)).toEqual(["taken_over"]);
+    // From before a moment, what is from there on: none after its one.
+    expect(before.total).toBe(1);
     for (const query of ["limit=0", "limit=1000", "limit=x", "before=yesterday"]) {
       expect((await get({ cookie: alice }, `${THEIRS}?${query}`)).status, query).toBe(400);
     }
