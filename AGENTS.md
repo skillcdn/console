@@ -32,14 +32,14 @@ Public repository hygiene
 ## Repository map
 
 ```
-apps/console      the single deployable; roles: api | worker | migrate | verify
-packages/console  @skillcdn/console, on npm: schemas, client, components, the command
-examples/         a plugin and two desks, each held equal to the package's template
-deploy/           the image, the compose files, the contract for its operator
-docs/             architecture, roadmap, specs, ADRs, this agreement's pages
-skills/           the console's skills; SKILLCDN.md is their manifest
-listing/          what the directories of AI apps list the console with
-scripts/          the checks of `pnpm check`, and what packing needs
+apps/console     the single deployable; roles: api | worker | migrate | verify | admin
+packages/console @skillcdn/console, on npm: schemas, client, components, the command
+examples/        a plugin and two desks, each held equal to the package's template
+deploy/          the image, the compose files, the contract for its operator
+docs/            architecture, roadmap, specs, ADRs, this agreement's pages
+skills/          the console's skills; SKILLCDN.md is their manifest
+listing/         what the directories of AI apps list the console with
+scripts/         the checks of `pnpm check`, and what packing needs
 ```
 
 ## Commands

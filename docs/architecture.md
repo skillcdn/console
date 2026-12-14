@@ -56,7 +56,7 @@ Signing in through an identity provider, membership as the console's own record,
 
 ## Runtime: one image, several roles
 
-The one image and the role its command selects, `api`, `worker`, `migrate` or `verify`, with what each does and how it scales. Page: [runtime.md](architecture/runtime.md#runtime-one-image-several-roles).
+The one image and the role its command selects, `api`, `worker`, `migrate`, `verify` or `admin`, with what each does and how it scales. Page: [runtime.md](architecture/runtime.md#runtime-one-image-several-roles).
 
 ## The package and custom consoles
 
