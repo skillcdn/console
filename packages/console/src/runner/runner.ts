@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ApiError, type ConsoleClient } from "../client.js";
 import { compareVersions, judgeClient, parseVersion } from "../compat.js";
 import {
@@ -38,6 +39,7 @@ import {
   makeMark,
   type Slept,
   signalWaits,
+  sizeOf,
   sleptOf,
   wakeTextOf,
 } from "./message.js";
@@ -96,6 +98,16 @@ const LAST_STATUS: AgentStatus = { state: "idle", last: true };
 export const HEARTBEAT_MS = 30_000;
 /** How often what the product did is sent, while there is something to send. */
 export const BATCH_MS = 1000;
+/**
+ * How long the runner waits for the console to take one picture of a transcript, and, when a
+ * session ends, for all the pictures left of it together: one the console did not take by then
+ * is let go with a line that says why, and what waits behind it is sent (ADR-0252).
+ */
+export const PICTURE_MS = 60_000;
+/** How many times a picture is sent that did not reach a console which answers everything else. */
+const PICTURE_TRIES = 3;
+/** How many pictures the console did not take the runner remembers, the oldest forgotten first. */
+const MAX_PICTURES_NOT_TAKEN = 256;
 /** How long what arrives by itself waits after the agent could not go on: at first, and at most, twice as long after each try that ends the same way. */
 export const COOL_DOWN_MS = 15 * 60_000;
 export const MAX_COOL_DOWN_MS = 4 * 60 * 60_000;
@@ -443,6 +455,7 @@ export interface RunnerOptions {
     reportMs: number;
     productEveryMs: number;
     installAgainMs: number;
+    pictureMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number }>;
@@ -470,6 +483,12 @@ interface Outgoing {
   readonly pictures: readonly Picture[];
   /** The ids its pictures were kept under, once they were handed in: a batch sent again hands none in twice. */
   files?: readonly string[];
+  /**
+   * How far the handing in of its pictures is, until it is done: the ids the console answered,
+   * and how many of its pictures are settled, kept or let go. A batch put together again goes
+   * on from there, and sends the console no picture it has.
+   */
+  handing?: { readonly ids: string[]; settled: number } | undefined;
   /** What it holds of the runner's memory while it waits: its text and its pictures. */
   held: number;
   /** How many events it stands for, where it says that the runner let some go unsent. */
@@ -495,6 +514,22 @@ const sentBytes = (event: Outgoing): number =>
   ) +
   event.pictures.length * FILE_ID_BYTES +
   16;
+
+/** A word that is somebody else's, on one line of the runner's own and no longer than a line takes. */
+const oneLine = (text: string, most = 160): string => {
+  const flat = [...text]
+    .map((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code < 0x20 || code === 0x7f ? " " : character;
+    })
+    .join("")
+    .trim();
+  return flat.length > most ? `${flat.slice(0, most)}…` : flat;
+};
+
+/** A picture as a line of the runner names it: its name, its kind and its size. */
+const pictured = (picture: Picture): string =>
+  `${oneLine(picture.name, 80)} (${oneLine(picture.contentType, 40)}, ${sizeOf(picture.bytes.byteLength)})`;
 
 /** What an event holds of memory: its text, its facts roughly, and the bytes of its pictures. */
 const heldBytes = (event: Pick<Outgoing, "text" | "pictures">): number =>
@@ -591,6 +626,10 @@ interface OpenSession {
   hold?: { readonly until: number; readonly pause: number } | undefined;
   /** Why the console did not take what waits, in its code: said where the session ends with it unsent. */
   unsent?: string | undefined;
+  /** The handing in of a picture under way: given up where the session's end waited for its pictures as long as it does. */
+  uploading?: AbortController | undefined;
+  /** Whether the session's end waited for its pictures as long as it does: none is begun after. */
+  cut?: boolean | undefined;
   running: { model: string | null; effort: string | null };
   /** The kinds of output the driver said it has no reading for, in this session (ADR-0182). */
   readonly unknown: string[];
@@ -735,6 +774,7 @@ export function createRunner(options: RunnerOptions): Runner {
     reportMs: REPORT_MS,
     productEveryMs: PRODUCT_EVERY_MS,
     installAgainMs: INSTALL_AGAIN_MS,
+    pictureMs: PICTURE_MS,
     ...options.timing,
   };
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
@@ -911,6 +951,17 @@ export function createRunner(options: RunnerOptions): Runner {
   /** The number of the last signal the runner acted on itself. */
   let acted = 0;
   let flushing = false;
+  /**
+   * The sending of a transcript under way, where one is. The loop begins it and does not wait:
+   * a console slow to take a picture or a batch holds neither the heartbeat nor what a
+   * supervisor sends. A session's end waits for it (ADR-0252).
+   */
+  let sending: Promise<void> | undefined;
+  /**
+   * The pictures the console did not take as they are, by a digest of their bytes, with why in
+   * a word: none of them is sent, or waited for, again while the runner runs (ADR-0252).
+   */
+  const notTaken = new Map<string, string>();
   /** The values of the account's store, by what the store said of them last. */
   let secretsStamp: string | undefined;
   let secretValues = new Map<string, string>();
@@ -1307,6 +1358,116 @@ export function createRunner(options: RunnerOptions): Runner {
   const codeOf = (error: unknown): string =>
     error instanceof ApiError ? error.code : error instanceof Error ? error.name : "error";
 
+  const digestOf = (picture: Picture): string =>
+    createHash("sha256").update(picture.bytes).digest("base64url");
+
+  /** Keeps that the console did not take a picture as it is, and why, within what the runner remembers. */
+  const remember = (picture: Picture, why: string): void => {
+    notTaken.set(digestOf(picture), why);
+    const [oldest] = notTaken.keys();
+    if (notTaken.size > MAX_PICTURES_NOT_TAKEN && oldest !== undefined) {
+      notTaken.delete(oldest);
+    }
+  };
+
+  /**
+   * Whether the console answers at all: asked where a picture did not reach it, to tell a
+   * console that is away, for which everything waits, from one that takes all but the picture.
+   */
+  const answers = async (target: OpenSession): Promise<boolean> => {
+    try {
+      await client.agentSession("me", target.id, abort.signal);
+      return true;
+    } catch (error) {
+      return error instanceof ApiError && error.status !== 0;
+    }
+  };
+
+  /**
+   * Hands one picture of a transcript in (ADR-0252): the id the console keeps it under, or
+   * nothing where it is let go, with a line that says why in the console's own words where it
+   * gave any. It waits as long as the runner waits for a picture and no longer. A picture the
+   * console did not take as it is, is not sent again. One that did not reach a console which
+   * is away is thrown back, and goes with the next batch.
+   */
+  const handIn = async (target: OpenSession, picture: Picture): Promise<string | undefined> => {
+    const about = `a picture of session ${target.id}`;
+    const lost = (why: string): undefined => {
+      log(`${about} was not kept, ${pictured(picture)}: ${why}`);
+      return undefined;
+    };
+    const before = notTaken.size === 0 ? undefined : notTaken.get(digestOf(picture));
+    if (before !== undefined) {
+      log(
+        `${about} was not sent, ${pictured(picture)}: the console did not take the same picture before (${before})`,
+      );
+      return undefined;
+    }
+    const ended = "the session ended before the console took it";
+    const within = `within ${timing.pictureMs / 1000} seconds`;
+    for (let tries = 1; ; tries += 1) {
+      if (target.cut === true) {
+        return lost(ended);
+      }
+      const given = new AbortController();
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        given.abort();
+      }, timing.pictureMs);
+      target.uploading = given;
+      try {
+        return (await client.uploadTranscriptFile(target.id, picture, given.signal)).id;
+      } catch (error) {
+        if (late) {
+          remember(picture, within);
+          return lost(`the console did not take it ${within}`);
+        }
+        if (given.signal.aborted) {
+          return lost(ended);
+        }
+        if (!(error instanceof ApiError)) {
+          return lost(codeOf(error));
+        }
+        if (error.status === 0) {
+          // Nothing answered. A console that is away takes the picture when it is back, as
+          // it does the events; one that answers everything else is sent it a few times.
+          if (!(await answers(target))) {
+            throw error;
+          }
+          if (tries < PICTURE_TRIES) {
+            continue;
+          }
+          remember(picture, error.code);
+          return lost(
+            `it did not reach the console in ${PICTURE_TRIES} tries, while the console answered everything else (${error.code})`,
+          );
+        }
+        if (error.code === "invalid_response") {
+          // What stands before the console answered, a proxy say: its status is all it said.
+          // Too large for it, the picture is too large the next time too.
+          if (error.status === 413) {
+            remember(picture, `HTTP ${error.status}`);
+          }
+          return lost(
+            `what answered was not the console's own answer (${error.code}, HTTP ${error.status})`,
+          );
+        }
+        // The console's own refusal. What it says of the request is so of the picture
+        // whenever it is sent; what it says of the session or of the minute is not.
+        if (error.code.startsWith("request.")) {
+          remember(picture, error.code);
+        }
+        return lost(
+          `the console refused it (${error.code}, HTTP ${error.status}: ${oneLine(error.message)})`,
+        );
+      } finally {
+        clearTimeout(timer);
+        target.uploading = undefined;
+      }
+    }
+  };
+
   /**
    * Sends what the product did, a batch at a time, the pictures first. What the console has
    * already is left there. Nothing is sent while the console holds the session to its hour
@@ -1334,24 +1495,32 @@ export function createRunner(options: RunnerOptions): Runner {
           if (batch.length >= most || (batch.length > 0 && bytes + size > BATCH_ROOM_BYTES)) {
             break;
           }
+          // What came before a picture does not wait for the picture: an event with pictures
+          // still to hand in begins a batch.
+          if (batch.length > 0 && event.files === undefined && event.pictures.length > 0) {
+            break;
+          }
           batch.push(event);
           bytes += size;
         }
         const events: RestTranscriptEventInput[] = [];
         for (const event of batch) {
           if (event.files === undefined) {
-            const files: string[] = [];
-            for (const picture of event.pictures) {
-              try {
-                files.push((await client.uploadTranscriptFile(target.id, picture)).id);
-              } catch (error) {
-                if (error instanceof ApiError && error.status === 0) {
-                  throw error;
-                }
-                log(`a picture of session ${target.id} was not kept (${codeOf(error)})`);
+            event.handing ??= { ids: [], settled: 0 };
+            const handing = event.handing;
+            for (
+              let picture = event.pictures[handing.settled];
+              picture !== undefined;
+              picture = event.pictures[handing.settled]
+            ) {
+              const id = await handIn(target, picture);
+              if (id !== undefined) {
+                handing.ids.push(id);
               }
+              handing.settled += 1;
             }
-            event.files = files;
+            event.files = handing.ids;
+            event.handing = undefined;
           }
           const files = event.files;
           events.push({
@@ -1733,7 +1902,15 @@ export function createRunner(options: RunnerOptions): Runner {
     // the record as never read.
     await leave(target, stopped ? "after" : already || target.took ? undefined : "next");
     record(target, "status", `The session ended: ${how}.`, { ended: how });
+    // The pictures left of the session get one wait together, counted from here: the end
+    // holds the loop, and so the heartbeat, no longer than that for them (ADR-0252).
+    const cut = setTimeout(() => {
+      target.cut = true;
+      target.uploading?.abort();
+    }, timing.pictureMs);
+    await sending;
     await flush(target, true);
+    clearTimeout(cut);
     // What the console did not take by now goes with the session: nothing of it is sent
     // later, and the runner's line says how many, where an earlier one said they were kept.
     const unsent = target.outbox.length;
@@ -4337,8 +4514,12 @@ export function createRunner(options: RunnerOptions): Runner {
                 await deliver("next");
               }
             } else if (message.t === "flush") {
-              if (session !== undefined) {
-                await flush(session);
+              // Begun, and not waited for (ADR-0252): the next tick finds it under way.
+              if (session !== undefined && sending === undefined) {
+                const over = (): void => {
+                  sending = undefined;
+                };
+                sending = flush(session).then(over, over);
               }
               await keepKept();
             } else if (message.t === "shown") {

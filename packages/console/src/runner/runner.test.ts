@@ -517,6 +517,8 @@ function setup(
     productEveryMs?: number;
     /** How long the first cool-down lasts; 200 milliseconds where left out. */
     coolDownMs?: number;
+    /** How long the runner waits for the console to take a picture; its own duration where left out. */
+    pictureMs?: number;
   } = {},
 ) {
   const console = fakeConsole();
@@ -608,6 +610,7 @@ function setup(
       ...(over.reportMs === undefined ? {} : { reportMs: over.reportMs }),
       ...(over.productEveryMs === undefined ? {} : { productEveryMs: over.productEveryMs }),
       ...(over.installAgainMs === undefined ? {} : { installAgainMs: over.installAgainMs }),
+      ...(over.pictureMs === undefined ? {} : { pictureMs: over.pictureMs }),
     },
   });
   const done = runner.run();
@@ -2438,6 +2441,314 @@ describe("the runner", () => {
     await until("the transcript", () => console.events().length === 1);
     expect(console.uploads).toEqual(["screen.png"]);
     expect(console.kept.values().next().value?.[0]?.data).toMatchObject({ unseen: "screen.png" });
+  });
+
+  /** An upload the test holds: nothing is answered until the test lets it go, or the runner gives it up. */
+  const heldUpload = (at: ReturnType<typeof fakeConsole>) => {
+    const upload = at.client.uploadTranscriptFile;
+    const held = { begun: 0, given: 0, release: () => {} };
+    at.client.uploadTranscriptFile = async (id, file, signal) => {
+      held.begun += 1;
+      await new Promise<void>((resolve, reject) => {
+        held.release = resolve;
+        signal?.addEventListener(
+          "abort",
+          () => {
+            held.given += 1;
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+      return upload(id, file);
+    };
+    return held;
+  };
+
+  it("goes on with its heartbeat and takes a signal while the console is slow to take a picture", async () => {
+    let held: ReturnType<typeof heldUpload> | undefined;
+    const { console, product } = setup({
+      before: (at) => {
+        held = heldUpload(at);
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the picture to be on its way", () => held?.begun === 1);
+    // The heartbeat goes on while the console has not answered for the picture.
+    const beats = console.beats.length;
+    await until("heartbeats meanwhile", () => console.beats.length >= beats + 3);
+    // So does what a supervisor sends: the agent has it while the picture is still on its way.
+    console.signal({ text: "And this?" });
+    await until("the second message", () => session.sent.length === 2);
+    session.emit({ type: "taken" }, { type: "taken" });
+    expect(console.events()).toEqual([]);
+    // Once the console took the picture, the record goes on in order.
+    held?.release();
+    await until("the transcript", () => console.events().length === 2);
+    expect(console.uploads).toEqual(["screen.png"]);
+    expect(console.events().map(([, kind, text]) => [kind, text])).toEqual([
+      ["person", "Look at this."],
+      ["person", "And this?"],
+    ]);
+  });
+
+  it("sends what came before a picture without waiting for the picture", async () => {
+    let held: ReturnType<typeof heldUpload> | undefined;
+    let first: (() => void) | undefined;
+    const { console, product } = setup({
+      before: (at) => {
+        held = heldUpload(at);
+        // The first batch is held, so that what follows waits together for the next one.
+        const send = at.client.sendTranscript;
+        at.client.sendTranscript = async (id, input) => {
+          if (first === undefined) {
+            await new Promise<void>((resolve) => {
+              first = resolve;
+            });
+          }
+          return send(id, input);
+        };
+      },
+    });
+    console.signal({ text: "Hello." });
+    const session = await sessionOf(product);
+    await until("the first batch to be on its way", () => first !== undefined);
+    session.emit({ type: "taken" }, { type: "event", kind: "assistant", text: "On it." });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    await until("the second message", () => session.sent.length === 2);
+    session.emit({ type: "taken" });
+    // What the product said and the picture after it are both written by now.
+    await sleep(100);
+    first?.();
+    await until("the picture to be on its way", () => held?.begun === 1);
+    await until("what came before it", () => console.events().length === 2);
+    expect(console.events()[1]).toEqual([2, "assistant", "On it."]);
+    held?.release();
+    await until("the picture's event", () => console.events().length === 3);
+  });
+
+  it("lets go of a picture the console did not take within the time it waits, and says so", async () => {
+    let held: ReturnType<typeof heldUpload> | undefined;
+    const { console, product, log } = setup({
+      pictureMs: 60,
+      before: (at) => {
+        held = heldUpload(at);
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    // The event is sent without the picture: nothing waits behind it for ever.
+    await until("the transcript", () => console.events().length === 1);
+    expect(held?.given).toBe(1);
+    expect(console.kept.values().next().value?.[0]).not.toHaveProperty("files");
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
+      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): the console did not take it within 0.06 seconds",
+    ]);
+    // The same picture is not waited for again: it is left out at once, and the line says why.
+    console.signal({ text: "Once more.", attachments: [PICTURE] });
+    await until("the second message", () => session.sent.length === 2);
+    session.emit({ type: "taken" }, { type: "taken" });
+    await until("the second event", () => console.events().length === 2);
+    expect(held?.begun).toBe(1);
+    expect(log.filter((line) => line.includes("a picture of session"))[1]).toBe(
+      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not sent, screen.png (image/png, 3 B): the console did not take the same picture before (within 0.06 seconds)",
+    );
+  });
+
+  it("says the console's own reason where it refused a picture, and does not send the same picture again", async () => {
+    let asked = 0;
+    const { console, product, log } = setup({
+      before: (at) => {
+        at.client.uploadTranscriptFile = async () => {
+          asked += 1;
+          throw new ApiError(413, "request.too_large", "The file is larger than 10 MiB.");
+        };
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the transcript", () => console.events().length === 1);
+    console.signal({ text: "Once more.", attachments: [PICTURE] });
+    await until("the second message", () => session.sent.length === 2);
+    session.emit({ type: "taken" }, { type: "taken" });
+    await until("the second event", () => console.events().length === 2);
+    expect(asked).toBe(1);
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
+      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): the console refused it (request.too_large, HTTP 413: The file is larger than 10 MiB.)",
+      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not sent, screen.png (image/png, 3 B): the console did not take the same picture before (request.too_large)",
+    ]);
+  });
+
+  it("says the status where what answered for a picture was not the console, and tries the picture when it comes again", async () => {
+    let asked = 0;
+    const { console, product, log } = setup({
+      before: (at) => {
+        const upload = at.client.uploadTranscriptFile;
+        at.client.uploadTranscriptFile = async (id, file) => {
+          asked += 1;
+          if (asked === 1) {
+            throw new ApiError(504, "invalid_response", "The server answered unexpectedly.");
+          }
+          return upload(id, file);
+        };
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the transcript", () => console.events().length === 1);
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
+      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): what answered was not the console's own answer (invalid_response, HTTP 504)",
+    ]);
+    // Nothing says the picture itself was at fault: it is sent when it comes again.
+    console.signal({ text: "Once more.", attachments: [PICTURE] });
+    await until("the second message", () => session.sent.length === 2);
+    session.emit({ type: "taken" }, { type: "taken" });
+    await until("the second event", () => console.events().length === 2);
+    expect(asked).toBe(2);
+    expect(console.uploads).toEqual(["screen.png"]);
+  });
+
+  it("tries a picture again that did not reach the console, and lets it go where the console answers everything else", async () => {
+    let asked = 0;
+    const { console, product, log } = setup({
+      before: (at) => {
+        at.client.uploadTranscriptFile = async () => {
+          asked += 1;
+          throw new ApiError(0, "network", "The server could not be reached.");
+        };
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    // Three times; then the event goes without it.
+    await until("the transcript", () => console.events().length === 1);
+    expect(asked).toBe(3);
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
+      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): it did not reach the console in 3 tries, while the console answered everything else (network)",
+    ]);
+    // And the same picture is not tried a fourth time.
+    console.signal({ text: "Once more.", attachments: [PICTURE] });
+    await until("the second message", () => session.sent.length === 2);
+    session.emit({ type: "taken" }, { type: "taken" });
+    await until("the second event", () => console.events().length === 2);
+    expect(asked).toBe(3);
+  });
+
+  it("keeps a picture for as long as the console itself is away, and sends it once it is back", async () => {
+    let asked = 0;
+    let away = true;
+    const { console, product, log } = setup({
+      before: (at) => {
+        const upload = at.client.uploadTranscriptFile;
+        const read = at.client.agentSession;
+        at.client.uploadTranscriptFile = async (id, file) => {
+          asked += 1;
+          if (away) {
+            throw new ApiError(0, "network", "The server could not be reached.");
+          }
+          return upload(id, file);
+        };
+        at.client.agentSession = async (handle, id, signal) => {
+          if (away) {
+            throw new ApiError(0, "network", "The server could not be reached.");
+          }
+          return read(handle, id, signal);
+        };
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    // More tries than a picture gets where the console is there: it is the console that is away.
+    await until("more tries", () => asked >= 5);
+    expect(console.events()).toEqual([]);
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([]);
+    expect(log).toContain(
+      "the transcript of session 0199c4d8-0000-7000-8000-000000000001 waits to be sent (network)",
+    );
+    away = false;
+    await until("the transcript", () => console.events().length === 1);
+    expect(console.uploads).toEqual(["screen.png"]);
+    expect(console.kept.values().next().value?.[0]).toMatchObject({
+      files: ["0199c4d8-0000-7000-8000-0000000000f1"],
+    });
+  });
+
+  it("does not send a picture twice that the console took, where one after it did not reach the console", async () => {
+    const second = { ...PICTURE, id: "0199c4d8-0000-7000-8000-0000000000a3", name: "second.png" };
+    let failed = false;
+    const { console, product } = setup({
+      before: (at) => {
+        const upload = at.client.uploadTranscriptFile;
+        at.client.uploadTranscriptFile = async (id, file) => {
+          if (file.name === "second.png" && !failed) {
+            failed = true;
+            throw new ApiError(0, "network", "The server could not be reached.");
+          }
+          return upload(id, file);
+        };
+      },
+    });
+    console.signal({ text: "Look at these.", attachments: [PICTURE, second] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the transcript", () => console.events().length === 1);
+    expect(console.uploads).toEqual(["screen.png", "second.png"]);
+    expect(console.kept.values().next().value?.[0]).toMatchObject({
+      files: ["0199c4d8-0000-7000-8000-0000000000f1", "0199c4d8-0000-7000-8000-0000000000f2"],
+    });
+  });
+
+  it("ends a session without waiting for a picture longer than it waits for one", async () => {
+    let held: ReturnType<typeof heldUpload> | undefined;
+    const { console, product, runner, done, log } = setup({
+      pictureMs: 400,
+      before: (at) => {
+        held = heldUpload(at);
+        // Three pictures, each with bytes of its own.
+        at.client.readSignalFile = async (_number, fileId) => ({
+          name: fileId,
+          contentType: "image/png",
+          bytes: Uint8Array.from(Buffer.from(fileId.slice(-3))),
+        });
+      },
+    });
+    const names = ["second.png", "third.png"];
+    const more = names.map((name, index) => ({
+      ...PICTURE,
+      id: `0199c4d8-0000-7000-8000-0000000000b${index}`,
+      name,
+    }));
+    console.signal({ text: "Look at these.", attachments: [PICTURE, ...more] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the first picture to be on its way", () => held?.begun === 1);
+    // The session ends half way through the first picture's own wait.
+    await sleep(200);
+    const began = Date.now();
+    runner.stop();
+    await done;
+    // One wait for all that was left, counted from the end: the second picture is given up
+    // with it, and the third is not begun.
+    expect(Date.now() - began).toBeLessThan(2000);
+    expect(held?.begun).toBe(2);
+    expect(console.ended).toEqual(["exited"]);
+    // What the session did is on the record without them.
+    expect(console.events()[0]).toEqual([1, "person", "Look at these."]);
+    expect(console.kept.values().next().value?.[0]).not.toHaveProperty("files");
+    expect(console.events().at(-1)?.[2]).toBe("The session ended: exited.");
+    const about = "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept";
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
+      `${about}, screen.png (image/png, 3 B): the console did not take it within 0.4 seconds`,
+      `${about}, second.png (image/png, 3 B): the session ended before the console took it`,
+      `${about}, third.png (image/png, 3 B): the session ended before the console took it`,
+    ]);
   });
 
   it("writes a file under a name that is one, and says what could not be handed over", async () => {

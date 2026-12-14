@@ -382,6 +382,25 @@ describe("createClient", () => {
     await expect(client.me(controller.signal)).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("gives up the handing in of a transcript's picture where it is told to (ADR-0252)", async () => {
+    const controller = new AbortController();
+    const client = createClient({
+      baseUrl: "https://console.test",
+      token: "cns_t_x",
+      fetch: async (_url, init) => {
+        controller.abort();
+        throw init?.signal?.reason ?? new Error("aborted without a reason");
+      },
+    });
+    await expect(
+      client.uploadTranscriptFile(
+        "0199c4d8-0000-7000-8000-000000000001",
+        { name: "screen.png", contentType: "image/png", bytes: Uint8Array.from([9, 8, 7]) },
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("presents a token as a bearer, leaves the cookies at home, and manages tokens", async () => {
     const token = {
       id: "0199c4d8-0000-7000-8000-000000000030",

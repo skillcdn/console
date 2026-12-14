@@ -77,7 +77,7 @@ export interface Attached {
 }
 
 /** A size as a line says it: bytes, then kilobytes and megabytes to a tenth. */
-function sizeOf(bytes: number): string {
+export function sizeOf(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes} B`;
   }

@@ -952,7 +952,11 @@ export interface ConsoleClient {
   /** The runner reports a batch of a session's events, in order; the same number sent again changes nothing. */
   sendTranscript(sessionId: string, input: RestTranscriptBatchInput): Promise<RestTranscriptBatch>;
   /** The runner hands in a picture of a session, and is answered the id an event names it by. */
-  uploadTranscriptFile(sessionId: string, input: FileUpload): Promise<RestTranscriptFile>;
+  uploadTranscriptFile(
+    sessionId: string,
+    input: FileUpload,
+    signal?: AbortSignal,
+  ): Promise<RestTranscriptFile>;
   /** The runner ends a session, and says how. */
   endAgentSession(sessionId: string, input: RestAgentSessionEndInput): Promise<RestAgentSession>;
   /** The sessions of an agent account, the newest first; for its supervisors, and as `me` for the account itself. */
@@ -2089,12 +2093,13 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         input,
         restTranscriptBatchSchema,
       ),
-    uploadTranscriptFile: (sessionId, input) =>
+    uploadTranscriptFile: (sessionId, input, signal) =>
       request(
         "POST",
         `${base}${agentPath("me", "sessions", sessionId, "files")}`,
         formOf(input),
         restTranscriptFileSchema,
+        signal,
       ),
     endAgentSession: (sessionId, input) =>
       request(
