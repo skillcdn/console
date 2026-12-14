@@ -486,6 +486,10 @@ const DAY_MS = 86_400_000;
 /** The board of one project: `/api/v1/projects/:key/...`. */
 const PROJECT = `${REST_ROUTES.projects}/:key`;
 
+/** Where the newest page of events ends: at the feed's settled end, or before the number asked for (`before`), whichever is sooner. */
+const endBefore = (through: number, query: { readonly before?: number | undefined }): number =>
+  query.before === undefined ? through : Math.min(through, query.before - 1);
+
 /** One page of a listing: at most `LIST_LIMIT`, the whole listing when nothing is asked. */
 const page = {
   limit: z.coerce.number().int().min(1).max(LIST_LIMIT).default(LIST_LIMIT),
@@ -545,6 +549,8 @@ const eventsQuery = z.object({
   after: z.coerce.number().int().min(0).default(0),
   /** `true` for the newest events, oldest first, and whether there are earlier ones; `after` is not looked at then. */
   latest: z.enum(["true", "false"]).optional(),
+  /** With `latest`, the newest of those before this number: the page before one read, read back a page at a time. */
+  before: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(EVENTS_PAGE_LIMIT).default(EVENTS_PAGE_LIMIT),
   task: z.string().regex(UUID).optional(),
   run: z.string().regex(UUID).optional(),
@@ -2368,7 +2374,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     const page =
       query.data.latest === "true"
-        ? await listLatestEvents(database, scope, query.data.limit, through)
+        ? await listLatestEvents(database, scope, query.data.limit, endBefore(through, query.data))
         : await listEventsAfter(database, scope, query.data.after, query.data.limit, through);
     const body: RestEvents = { items: page.items.map(restEvent), more: page.more };
     return c.json(body);
@@ -5075,7 +5081,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     const page =
       query.data.latest === "true"
-        ? await listLatestEvents(database, scope, query.data.limit, through)
+        ? await listLatestEvents(database, scope, query.data.limit, endBefore(through, query.data))
         : await listEventsAfter(database, scope, query.data.after, query.data.limit, through);
     const body: RestEvents = { items: page.items.map(restEvent), more: page.more };
     return c.json(body);

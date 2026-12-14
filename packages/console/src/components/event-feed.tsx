@@ -4,7 +4,7 @@ import { dayOf } from "../dates.js";
 import { describeEvent } from "../feed-words.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { ShowMore, usePaged } from "./paged.js";
-import { formatInstant, PersonChip } from "./ui.js";
+import { Button, formatInstant, PersonChip } from "./ui.js";
 
 // The feed: one line per event, newest first, as a sentence a person reads at a glance: who,
 // as which agent when through one, and what. It takes its data as props and nothing from the
@@ -19,6 +19,11 @@ export interface EventFeedProps {
   /** Where the line of an event leads, when it is about a task or a decision. */
   readonly href?: ((event: RestEvent) => string | undefined) | undefined;
   readonly empty?: ReactNode;
+  /**
+   * Reads what happened before the events given, where there is more than they are: offered once
+   * every one of them is shown. Left out, the events given are all there is to show.
+   */
+  readonly onEarlier?: (() => void) | undefined;
 }
 
 /** The day an event fell on, by this machine's clock, as the calendar spells a day. */
@@ -156,6 +161,13 @@ export function EventFeed(props: EventFeedProps) {
         ))}
       </section>
       <ShowMore rest={rest} onMore={more} />
+      {rest <= 0 && props.onEarlier !== undefined && (
+        <div className="sc-show-more">
+          <Button variant="secondary" size="sm" onClick={props.onEarlier}>
+            {words.feed.earlier}
+          </Button>
+        </div>
+      )}
     </>
   );
 }

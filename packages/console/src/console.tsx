@@ -1186,7 +1186,15 @@ function TaskPage(props: {
     return () => controller.abort();
   }, [parentWanted, fetchTask, settle]);
   const parent = parentOnBoard ?? (parentFetched?.id === parentId ? parentFetched : undefined);
-  const [history, setHistory] = useState<readonly RestEvent[] | undefined>(undefined);
+  // What happened to the task as its page shows it: the newest page, the pages before it when
+  // the reader asks, and from then on what happens to it, read as the feed tells of it; a task
+  // that has lived long is never read whole to be shown.
+  const [history, setHistory] = useState<
+    | { readonly task: string; readonly items: readonly RestEvent[]; readonly earlier: boolean }
+    | undefined
+  >(undefined);
+  const heldHistory = useRef(history);
+  heldHistory.current = history;
   // The discussion as the page shows it (ADR-0024): the words, the runs on the task with their
   // reports and the decisions about it, read for the task alone, together, and said not to have
   // been read together. The project's runs and its record of decisions are never read for it.
@@ -1198,7 +1206,7 @@ function TaskPage(props: {
       }
     | undefined
   >(undefined);
-  const { taskHistory, taskComments, taskRuns, taskDecisions } = data.actions;
+  const { taskHistory, taskHistoryAfter, taskComments, taskRuns, taskDecisions } = data.actions;
   const taskId = task?.id;
   const number = task?.number;
   // A task named by its id is shown at its number's address.
@@ -1223,10 +1231,30 @@ function TaskPage(props: {
       return;
     }
     const controller = new AbortController();
-    taskHistory(taskId, controller.signal)
-      .then((events) => {
+    const held = heldHistory.current?.task === taskId ? heldHistory.current : undefined;
+    const last = held?.items.at(-1)?.id;
+    (held === undefined || last === undefined
+      ? taskHistory(taskId, undefined, controller.signal).then((page) => () => ({
+          task: taskId,
+          items: page.items,
+          earlier: page.earlier,
+        }))
+      : taskHistoryAfter(taskId, last, controller.signal).then(
+          (heardOf) => (current: typeof history) =>
+            current?.task === taskId
+              ? {
+                  ...current,
+                  items: [
+                    ...current.items,
+                    ...heardOf.filter((event) => event.id > (current.items.at(-1)?.id ?? 0)),
+                  ],
+                }
+              : current,
+        )
+    )
+      .then((next) => {
         if (!controller.signal.aborted) {
-          setHistory(events);
+          setHistory(next);
           settle("history", undefined);
         }
       })
@@ -1248,7 +1276,33 @@ function TaskPage(props: {
         }
       });
     return () => controller.abort();
-  }, [taskId, taskHistory, readThread, heard, settle]);
+  }, [taskId, taskHistory, taskHistoryAfter, readThread, heard, settle]);
+  /** The page of what happened before what the page holds, put before it; a read that failed is said as the history's. */
+  const readEarlierHistory = () => {
+    const held = heldHistory.current;
+    const first = held?.items[0]?.id;
+    if (taskId === undefined || held?.task !== taskId || first === undefined) {
+      return;
+    }
+    taskHistory(taskId, first).then(
+      (page) => {
+        setHistory((current) =>
+          current?.task === taskId
+            ? {
+                ...current,
+                items: [
+                  ...page.items.filter((event) => event.id < (current.items[0]?.id ?? first)),
+                  ...current.items,
+                ],
+                earlier: page.earlier,
+              }
+            : current,
+        );
+        settle("history", undefined);
+      },
+      () => settle("history", taskId),
+    );
+  };
   /**
    * The discussion read again once the page changed something in it: a word taken into it, a
    * decision raised, answered or addressed, a run given up. That is another request: where it
@@ -1300,7 +1354,10 @@ function TaskPage(props: {
         decisions={thread?.decisions ?? []}
         runs={thread?.runs ?? []}
         comments={thread?.comments}
-        history={history}
+        history={history?.task === task.id ? history.items : undefined}
+        onEarlierHistory={
+          history?.task === task.id && history.earlier ? readEarlierHistory : undefined
+        }
         categories={data.categories}
         goals={data.goals}
         taskHref={(candidate) => taskHref(key, candidate.number)}

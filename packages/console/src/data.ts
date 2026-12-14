@@ -282,8 +282,17 @@ export interface ConsoleActions {
   findPerson(login: string, signal?: AbortSignal): Promise<RestPerson | undefined>;
   /** Marks a run that will not come back as abandoned. */
   abandonRun(id: string): Promise<RestRun>;
-  /** Everything that happened to one task of the project, oldest first. */
-  taskHistory(taskId: string, signal?: AbortSignal): Promise<RestEvent[]>;
+  /**
+   * What happened to one task of the project, a page of it, oldest first: the newest page, or the
+   * newest before an event's number (`before`), and whether anything happened before it.
+   */
+  taskHistory(
+    taskId: string,
+    before: number | undefined,
+    signal?: AbortSignal,
+  ): Promise<{ readonly items: readonly RestEvent[]; readonly earlier: boolean }>;
+  /** What happened to one task of the project after an event's number, oldest first: what its page has not heard of yet. */
+  taskHistoryAfter(taskId: string, after: number, signal?: AbortSignal): Promise<RestEvent[]>;
   /** The discussion on one task of the project, oldest first (ADR-0024). */
   taskComments(taskId: string, signal?: AbortSignal): Promise<RestComment[]>;
   /** The runs on one task of the project, newest first, with their reports: read by its page, as its discussion is. */
@@ -1121,9 +1130,16 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         await refreshProject();
         return run;
       },
-      async taskHistory(taskId, signal) {
+      async taskHistory(taskId, before, signal) {
+        const page = await whileFeedSettles(
+          () => scope().events(0, { task: taskId, latest: true, before }, signal),
+          { signal },
+        );
+        return { items: page.items, earlier: page.more };
+      },
+      async taskHistoryAfter(taskId, from, signal) {
         const history: RestEvent[] = [];
-        let after = 0;
+        let after = from;
         for (let page = 0; page < FEED_MAX_PAGES; page += 1) {
           const from = after;
           const result = await whileFeedSettles(

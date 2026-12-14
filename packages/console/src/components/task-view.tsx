@@ -65,8 +65,10 @@ export interface TaskViewProps {
   readonly runs?: readonly RestRun[] | undefined;
   /** The comments on the task, oldest first, when the page has read them. */
   readonly comments?: readonly RestComment[] | undefined;
-  /** Everything that happened to the task, oldest first, when the page has read it. */
+  /** What happened to the task, oldest first, when the page has read it: all of it, or the newest of it. */
   readonly history?: readonly RestEvent[] | undefined;
+  /** Reads what happened to the task before the `history` given, where there is more; left out, the history given is the whole of it. */
+  readonly onEarlierHistory?: (() => void) | undefined;
   /** The categories of the workspace, for the form. */
   readonly categories?: readonly RestCategory[] | undefined;
   /** The goals of the project, for the form and for naming the one the task works towards. */
@@ -312,7 +314,7 @@ export function TaskView(props: TaskViewProps) {
           {props.history !== undefined && props.history.length > 0 && (
             <section className="sc-task-section" aria-label={words.task.history}>
               <h2 className="sc-section-title">{words.task.history}</h2>
-              <EventFeed events={props.history} />
+              <EventFeed events={props.history} onEarlier={props.onEarlierHistory} />
             </section>
           )}
           {subtasks.length > 0 && (

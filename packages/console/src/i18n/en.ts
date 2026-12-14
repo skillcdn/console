@@ -1512,6 +1512,8 @@ export const en = {
     title: "Feed",
     list: "What happened",
     empty: "Nothing happened yet",
+    /** Under what happened to a task, where more happened before what is shown. */
+    earlier: "Show what happened before",
     console: "The console",
     as: (agent: string) => `as ${agent}`,
     asTitle: "The agent the person acted through",

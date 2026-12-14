@@ -1946,6 +1946,21 @@ describe("the feed read from the end", () => {
     expect(page.items.map((event) => event.id)).toEqual(all.slice(-100).map((event) => event.id));
     expect(page.more).toBe(all.length > 100);
     expect((await get(alice, `${IN}/events?latest=maybe`)).status).toBe(400);
+    // Read back a page at a time: the newest of those before the first one read, and then none.
+    const first = newest.items[0]?.id ?? 0;
+    const before = restEventsSchema.parse(
+      await (await get(alice, `${IN}/events?latest=true&limit=2&before=${first}`)).json(),
+    );
+    expect(before.items.map((event) => event.id)).toEqual(
+      all.slice(-4, -2).map((event) => event.id),
+    );
+    expect(before.more).toBe(all.length > 4);
+    const start = all[0]?.id ?? 1;
+    const none = restEventsSchema.parse(
+      await (await get(alice, `${IN}/events?latest=true&before=${start}`)).json(),
+    );
+    expect(none).toEqual({ items: [], more: false });
+    expect((await get(alice, `${IN}/events?latest=true&before=0`)).status).toBe(400);
   });
 });
 

@@ -253,3 +253,54 @@ describe("the record of a project's decisions", () => {
     await page.context().close();
   });
 });
+
+describe("what happened to a task", () => {
+  it("is read from its newest page, the earlier when asked, and what follows as it is heard of", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "lived", name: "Lived" });
+    const task = (await sent(page, "POST", "/api/v1/projects/lived/tasks", {
+      title: "Keep the notes",
+      state: "ready",
+    })) as Made;
+    // More than a page of what happened to it: its making and a hundred and twenty changes.
+    for (let step = 1; step <= 120; step += 1) {
+      await sent(page, "PATCH", `/api/v1/projects/lived/tasks/${task.id}`, {
+        title: `Keep the notes, ${step}`,
+      });
+    }
+    const seen = reads(page);
+    const historyReads = () =>
+      seen.filter(
+        (url) =>
+          url.pathname === "/api/v1/projects/lived/events" &&
+          url.searchParams.get("task") === task.id,
+      );
+
+    await page.goto(`${console_.origin}/projects/lived/tasks/${task.number}`);
+    const history = page.locator('section.sc-task-section[aria-label="What happened"]');
+    await history.waitFor();
+    // One read: the newest page, never the whole of it page after page.
+    expect(historyReads().map((url) => url.searchParams.get("latest"))).toEqual(["true"]);
+
+    // The page's fifty, the rest of what was read, and then what happened before it, read then.
+    await history.locator("button >> text=Show 50 more of 50").click();
+    const earlier = history.locator("button >> text=Show what happened before");
+    await earlier.click();
+    await expect.poll(() => historyReads().length).toBe(2);
+    const back = historyReads()[1];
+    expect(back?.searchParams.get("latest")).toBe("true");
+    expect(Number(back?.searchParams.get("before"))).toBeGreaterThan(0);
+    await history.locator("button >> text=Show 21 more of 21").click();
+    // Every one of them now, its making among them, and nothing before it to ask for.
+    await expect.poll(() => history.locator("li.sc-feed-item").count()).toBe(121);
+    expect(await earlier.count()).toBe(0);
+
+    // What happens to it now is read after what the page holds, and shown.
+    await sent(page, "PATCH", `/api/v1/projects/lived/tasks/${task.id}`, {
+      title: "Keep the notes, at last",
+    });
+    await expect.poll(() => historyReads().length, { timeout: 10_000 }).toBe(3);
+    expect(Number(historyReads()[2]?.searchParams.get("after"))).toBeGreaterThan(0);
+    await page.context().close();
+  });
+});

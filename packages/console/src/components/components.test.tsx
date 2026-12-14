@@ -7954,6 +7954,16 @@ describe("a run and the feed, a page at a time", () => {
     expect(feed).toContain("wrote #6 Task 6");
     expect(feed).not.toContain("wrote #5 Task 5");
     expect(feed).toContain("Show 5 more of 5");
+    // What happened before the events given is offered once every one of them is shown.
+    const earlier = () => undefined;
+    const before = "Show what happened before";
+    expect(renderToStaticMarkup(<EventFeed events={events} onEarlier={earlier} />)).not.toContain(
+      before,
+    );
+    expect(
+      renderToStaticMarkup(<EventFeed events={events.slice(0, 10)} onEarlier={earlier} />),
+    ).toContain(before);
+    expect(renderToStaticMarkup(<EventFeed events={events.slice(0, 10)} />)).not.toContain(before);
   });
 
   it("lets a project choose its mark, and shows it as it will be", () => {

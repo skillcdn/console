@@ -1402,6 +1402,7 @@ export const ko: Messages = {
     title: "피드",
     list: "일어난 일",
     empty: "아직 아무 일도 없었습니다",
+    earlier: "이전에 일어난 일 보기",
     console: "콘솔",
     as: (agent) => `${asWay(agent)}`,
     asTitle: "그 사람이 사용한 에이전트",
