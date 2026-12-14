@@ -304,3 +304,31 @@ describe("what happened to a task", () => {
     await page.context().close();
   });
 });
+
+describe("the past sign-ins on the sessions page (ADR-0256)", () => {
+  it("are shown ten at a time, the rest when asked", async () => {
+    // Twelve browsers signed in as one person, then ended from a thirteenth.
+    const browsers: Page[] = [];
+    for (let n = 0; n < 12; n += 1) {
+      browsers.push(await signedIn("carol"));
+    }
+    const page = await signedIn("carol");
+    await sent(page, "DELETE", "/api/v1/sessions/others");
+    for (const one of browsers) {
+      await one.context().close();
+    }
+
+    await page.goto(`${console_.origin}/settings/sessions`);
+    const past = page.locator('ul[aria-label="Your past sign-ins"] > li');
+    await past.first().waitFor();
+    expect(await past.count()).toBe(10);
+    const more = page.locator('section[aria-label="Past sign-ins"] .sc-show-more button');
+    // The twelve ended here, and any the fixture's sign-in ended on its way.
+    const rest = Number(/^Show (\d+) more of \1$/.exec((await more.textContent()) ?? "")?.[1]);
+    expect(rest).toBeGreaterThanOrEqual(2);
+    await more.click();
+    await expect.poll(() => past.count()).toBe(10 + rest);
+    expect(await more.count()).toBe(0);
+    await page.context().close();
+  });
+});

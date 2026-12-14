@@ -27,7 +27,12 @@ export function usePaged<T>(
 }
 
 /** The button under a paged list, saying how many more there are; nothing when there are none. */
-export function ShowMore(props: { readonly rest: number; readonly onMore: () => void }) {
+export function ShowMore(props: {
+  readonly rest: number;
+  readonly onMore: () => void;
+  /** How many a press shows, as the list's `usePaged` was told; `PAGE_SIZE` when left out. */
+  readonly pageSize?: number | undefined;
+}) {
   const words = useWords();
   if (props.rest <= 0) {
     return null;
@@ -35,7 +40,7 @@ export function ShowMore(props: { readonly rest: number; readonly onMore: () => 
   return (
     <div className="sc-show-more">
       <Button variant="secondary" size="sm" onClick={props.onMore}>
-        {words.common.showMore(Math.min(props.rest, PAGE_SIZE), props.rest)}
+        {words.common.showMore(Math.min(props.rest, props.pageSize ?? PAGE_SIZE), props.rest)}
       </Button>
     </div>
   );

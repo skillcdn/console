@@ -3,6 +3,7 @@ import type { RestPastSession, RestPlace, RestSession } from "../api.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { knownPlace, placeText, samePlace } from "../place.js";
 import { Icon } from "./icon.js";
+import { ShowMore, usePaged } from "./paged.js";
 import { Badge, Button, cx, Time } from "./ui.js";
 
 // The browsers a person is signed in on (board #309), on a page of the settings of their own: each
@@ -44,6 +45,12 @@ type Held = Pick<
   "kind" | "name" | "browser" | "browserVersion" | "platform" | "device" | "signedInWith"
 >;
 
+/**
+ * How many past sign-ins the page shows before it is asked for more: the console reads fifty at
+ * most (ADR-0256), and the newest are what a person looks for.
+ */
+export const PAST_SIGN_INS_SHOWN = 10;
+
 const handheld = (session: Held): boolean =>
   session.device === undefined || session.device === null
     ? session.platform !== null && HANDHELD.has(session.platform)
@@ -63,6 +70,7 @@ export function SessionList(props: SessionListProps) {
   const { tag } = useLanguage();
   const others = props.sessions.filter((session) => !session.current);
   const past = props.past ?? [];
+  const pastPaged = usePaged(past, PAST_SIGN_INS_SHOWN);
   const historyDays = props.historyDays ?? 0;
   const browserOf = (session: Held): string | null =>
     session.browser !== null &&
@@ -173,44 +181,51 @@ export function SessionList(props: SessionListProps) {
           {past.length === 0 ? (
             <p className="sc-muted">{words.past.empty}</p>
           ) : (
-            <ul className="sc-session-list" aria-label={words.past.list}>
-              {past.map((session) => {
-                // Where it signed in from, or where it was last seen for one begun before the
-                // console kept the first; and where it was last seen, where that is elsewhere.
-                const from = knownPlace(session.signedInFrom)
-                  ? session.signedInFrom
-                  : session.seenFrom;
-                const lastSeenFrom =
-                  knownPlace(session.signedInFrom) &&
-                  knownPlace(session.seenFrom) &&
-                  !samePlace(session.signedInFrom, session.seenFrom)
-                    ? whereOf(session.seenFrom)
-                    : undefined;
-                const fromPlace = placeText(from, tag, pack.common.place);
-                return (
-                  <li key={session.id} className="sc-divider sc-session">
-                    <DeviceIcon handheld={handheld(session)} />
-                    <div className="sc-session-body">
-                      <p className="sc-session-name sc-name">
-                        <span>{deviceOf(session)}</span>
-                        <Badge>{words.past.endedBy[session.endedBy]}</Badge>
-                      </p>
-                      <p className="sc-session-meta">
-                        {signedIn(session)}
-                        {fromPlace !== undefined && <span>{fromPlace}</span>}
-                        {from.address !== null && <span>{words.from(from.address)}</span>}
-                        {lastSeenFrom !== undefined && (
-                          <span>{words.past.lastSeenFrom(lastSeenFrom)}</span>
-                        )}
-                        <span>
-                          {words.past.ended} <Time iso={session.endedAt} />
-                        </span>
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              <ul className="sc-session-list" aria-label={words.past.list}>
+                {pastPaged.shown.map((session) => {
+                  // Where it signed in from, or where it was last seen for one begun before the
+                  // console kept the first; and where it was last seen, where that is elsewhere.
+                  const from = knownPlace(session.signedInFrom)
+                    ? session.signedInFrom
+                    : session.seenFrom;
+                  const lastSeenFrom =
+                    knownPlace(session.signedInFrom) &&
+                    knownPlace(session.seenFrom) &&
+                    !samePlace(session.signedInFrom, session.seenFrom)
+                      ? whereOf(session.seenFrom)
+                      : undefined;
+                  const fromPlace = placeText(from, tag, pack.common.place);
+                  return (
+                    <li key={session.id} className="sc-divider sc-session">
+                      <DeviceIcon handheld={handheld(session)} />
+                      <div className="sc-session-body">
+                        <p className="sc-session-name sc-name">
+                          <span>{deviceOf(session)}</span>
+                          <Badge>{words.past.endedBy[session.endedBy]}</Badge>
+                        </p>
+                        <p className="sc-session-meta">
+                          {signedIn(session)}
+                          {fromPlace !== undefined && <span>{fromPlace}</span>}
+                          {from.address !== null && <span>{words.from(from.address)}</span>}
+                          {lastSeenFrom !== undefined && (
+                            <span>{words.past.lastSeenFrom(lastSeenFrom)}</span>
+                          )}
+                          <span>
+                            {words.past.ended} <Time iso={session.endedAt} />
+                          </span>
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <ShowMore
+                rest={pastPaged.rest}
+                onMore={pastPaged.more}
+                pageSize={PAST_SIGN_INS_SHOWN}
+              />
+            </>
           )}
         </section>
       )}

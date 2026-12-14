@@ -2004,6 +2004,18 @@ describe("tokens", () => {
     );
     expect(ending).not.toContain(">Sign out<");
     expect(ending.match(/Current session/g)).toHaveLength(1);
+    // The last ten are shown, and the rest of the fifty kept when asked (ADR-0256).
+    expect(section).not.toContain(" more of ");
+    const many = Array.from({ length: 12 }, (_, n) => ({
+      ...ended,
+      id: `0199c4d8-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`,
+    }));
+    const tens = renderToStaticMarkup(
+      <SessionList sessions={[living]} past={many} historyDays={90} />,
+    );
+    const ten = tens.slice(tens.indexOf('aria-label="Past sign-ins"'));
+    expect(ten.match(/class="sc-divider sc-session"/g)).toHaveLength(10);
+    expect(ten).toContain("Show 2 more of 2");
     // None ended yet: the section says so. A console that keeps none, or one of before that
     // says nothing of it, has no such section.
     const none = renderToStaticMarkup(
