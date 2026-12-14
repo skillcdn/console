@@ -4,21 +4,19 @@ import { judgeShownOf } from "../judge.js";
 import { Icon } from "./icon.js";
 import { Avatar, personName, Workers } from "./ui.js";
 
-// The people of a task where a card, a row or a bar has room for pictures alone (ADR-0253): who
-// works on it, and apart from them who judges it. Takes its data as props and nothing from the
+// The people of a task where a row has room for pictures alone (ADR-0253): who works on it, and
+// apart from them who judges it. Takes its data as props and nothing from the
 // network.
 
-/** Who judges a task, apart from who works on it: the pack's stamp before their picture, with their name on hover. */
+/** Who judges a task, apart from who works on it: the pack's stamp before their picture, with their name on hover and as what the stamp says to a screen reader, which hears no picture. */
 export function JudgeMark(props: { readonly judge: RestPerson; readonly size?: "xs" | "sm" }) {
   const words = useWords();
   const { judge } = props;
   const mark = judge.kind === "agent" ? ` (${words.people.kindMark.agent})` : "";
+  const said = `${words.task.reviewer}: ${personName(judge)}${mark}`;
   return (
-    <span
-      className="sc-workers-judge"
-      title={`${words.task.reviewer}: ${personName(judge)}${mark}`}
-    >
-      <Icon name="approval" size="sm" label={words.task.reviewer} />
+    <span className="sc-workers-judge" title={said}>
+      <Icon name="approval" size="sm" label={said} />
       <Avatar person={judge} size={props.size ?? "sm"} />
     </span>
   );

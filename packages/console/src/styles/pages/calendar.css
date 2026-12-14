@@ -53,9 +53,14 @@
   border-start-end-radius: var(--sc-radius-lg);
 }
 
-/* A name breaks between its words, never within one. */
+/* A name breaks between its words, never within one: said for what the cell holds too, the
+   link and the name in it, which a language that breaks anywhere says of every element. */
 .sc-workload tbody th {
   font-weight: var(--sc-weight-medium);
+}
+
+.sc-workload tbody th,
+.sc-workload tbody th * {
   overflow-wrap: normal;
 }
 

@@ -490,9 +490,12 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
     ) : null;
   const who = (task: RestTaskBrief): ReactNode =>
     props.people === true ? <Workers workers={task.workers} size="xs" shown={2} /> : null;
-  // Without the tint: the item has a colour of its own, its category's.
+  // A task shown for its review wears the pack's stamp before its title, without the tint, since
+  // the item has a colour of its own, its category's; the item says so by a class too, for a
+  // phone's month, where a task is a dot and the dot of such a task is drawn open.
+  const reviewed = (task: T): boolean => props.reviewOf?.(task) === true;
   const stamp = (task: T): ReactNode =>
-    props.reviewOf?.(task) === true ? (
+    reviewed(task) ? (
       <Icon
         name="approval"
         size="sm"
@@ -589,6 +592,7 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                     segment.to === column && segment.ends && "sc-calendar-bar-ends",
                     spanning && "sc-calendar-bar-spanning",
                     pointed && "sc-calendar-bar-pointed",
+                    reviewed(task) && "sc-calendar-review",
                     tone(task, now),
                   )}
                   style={spanning ? spanStyle(span) : undefined}
@@ -625,7 +629,11 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
                     return (
                       <a
                         key={task.id}
-                        className={cx("sc-calendar-task", tone(task, now))}
+                        className={cx(
+                          "sc-calendar-task",
+                          reviewed(task) && "sc-calendar-review",
+                          tone(task, now),
+                        )}
                         href={props.taskHref(task)}
                         {...pointing(task, cell.day)}
                       >
@@ -790,19 +798,27 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
               <dd>{category.name}</dd>
             </div>
           ))}
-          {stamped && (
-            // A line of its own class: a phone's month draws a dot per task and no stamp, and
-            // its legend leaves the line out with it.
-            <div className="sc-calendar-legend-stamp">
-              <dt>
-                <Icon name="approval" size="sm" className="sc-icon-plain" />
-              </dt>
-              <dd>{words.legend.review}</dd>
-            </div>
-          )}
+          {stamped && <ReviewKey word={words.legend.review} />}
         </dl>
       )}
       {nothing && <p className="sc-muted">{words.nothingDue}</p>}
+    </div>
+  );
+}
+
+/**
+ * The legend's line for a task shown for its review (ADR-0253): the stamp, as the items wear it
+ * before their titles, and an open dot, as a phone's month draws such a task. The stylesheet
+ * shows the one the calendar draws at that width.
+ */
+function ReviewKey(props: { readonly word: string }) {
+  return (
+    <div>
+      <dt>
+        <Icon name="approval" size="sm" className="sc-icon-plain sc-calendar-stamp" />
+        <span className="sc-calendar-dot sc-calendar-review" />
+      </dt>
+      <dd>{props.word}</dd>
     </div>
   );
 }
@@ -826,7 +842,8 @@ export interface WeekProps<T extends RestTaskBrief = RestTaskBrief> {
 
 /** One week on its own: the days as columns, the tasks on them, and the weeks around a step away. */
 export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
-  const words = useWords().calendar.week;
+  const calendar = useWords().calendar;
+  const words = calendar.week;
   const { tag } = useLanguage();
   const [pointed, point, leave] = usePointed();
   const now = props.today ?? todayOf();
@@ -838,6 +855,8 @@ export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
   const on = onDays(props.tasks, now);
   const segments = weekSegments(week, props.tasks, now);
   const nothing = segments.length === 0 && days.every((day) => !on.has(day));
+  const { reviewOf } = props;
+  const stamped = reviewOf !== undefined && props.tasks.some((task) => reviewOf(task));
   return (
     <div className="sc-calendar sc-week">
       <div className="sc-calendar-head">
@@ -887,6 +906,11 @@ export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
           />
         </tbody>
       </table>
+      {stamped && (
+        <dl className="sc-calendar-legend" aria-label={calendar.legend.title}>
+          <ReviewKey word={calendar.legend.review} />
+        </dl>
+      )}
       {nothing && <p className="sc-muted">{words.nothing}</p>}
     </div>
   );

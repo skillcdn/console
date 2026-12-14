@@ -10,11 +10,12 @@
   margin-left: -0.375rem;
 }
 
-/* On a phone a calendar's bar shows no pictures (parts/avatar.css), and so no count of the
-   ones left out. */
+/* On a phone a calendar's item is a dot and shows no pictures (parts/avatar.css): the workers
+   go whole, the count of the ones left out with them. Left empty they still took a step of the
+   item's room, and a day's third dot fell to a line of its own. */
 @media (max-width: 40rem) {
-  .sc-calendar-bar .sc-workers-more,
-  .sc-calendar-task .sc-workers-more {
+  .sc-calendar-bar .sc-workers,
+  .sc-calendar-task .sc-workers {
     display: none;
   }
 }

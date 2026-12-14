@@ -61,12 +61,49 @@ describe("console.css", () => {
   it("hides a calendar's stamp on a phone by more than its one class, so the glyph's own display does not bring it back (ADR-0253)", () => {
     // The stamp is a glyph of the pack: `.sc-icon`, read after the calendar's part, says a
     // `display` of its own, and a rule of one class is undone by it. A phone's day is a dot per
-    // task and no more, and its legend says nothing of a mark its month does not draw.
+    // task and no more, and its legend shows the open dot in the stamp's place.
     const hidden = [...css.matchAll(/([^{}]+)\{\s*display:\s*none;\s*\}/g)].flatMap((rule) =>
       (rule[1] ?? "").split(",").map((selector) => selector.trim()),
     );
     expect(hidden).toContain(".sc-calendar-cell .sc-calendar-stamp");
-    expect(hidden).toContain(".sc-calendar-legend .sc-calendar-legend-stamp");
+    expect(hidden).toContain(".sc-calendar-legend .sc-calendar-stamp");
     expect(hidden).not.toContain(".sc-calendar-stamp");
+    // The open dot is the legend's on a phone alone: left out where the items have titles.
+    expect(hidden).toContain(".sc-calendar-legend .sc-calendar-review");
+    // A dot's workers go whole on a phone: an empty box of them still took a step beside the
+    // dot, and a day's third dot fell to a second line.
+    expect(hidden).toContain(".sc-calendar-task .sc-workers");
+  });
+
+  it("draws the dot of a task shown for its review open on a phone, a day's and a bar's alike (ADR-0253)", () => {
+    const open = /([^{}]+)\{\s*background:\s*none;\s*box-shadow:\s*inset 0 0 0 0\.125rem([^;]+);/g;
+    const rules = [...css.matchAll(open)].map((rule) => ({
+      selectors: (rule[1] ?? "").split(",").map((selector) => selector.trim()),
+      colour: (rule[2] ?? "").replace(/\s+/g, " ").trim(),
+    }));
+    // A task on its day, the legend's key and a bar's dot: one ring, in the dot's own colour.
+    expect(rules[0]?.selectors).toEqual([
+      ".sc-calendar-review .sc-calendar-dot",
+      ".sc-calendar-dot.sc-calendar-review",
+      ".sc-calendar-bar.sc-calendar-review",
+    ]);
+    expect(rules[0]?.colour).toContain("--sc-category-mark");
+    // A late bar's dot is filled in the danger colour by two classes: its ring takes three.
+    expect(rules[1]?.selectors).toEqual([".sc-calendar-bar.sc-calendar-review.sc-calendar-late"]);
+    expect(rules[1]?.colour).toBe("var(--sc-color-danger)");
+    expect(rules[2]?.selectors).toEqual([".sc-calendar-bar.sc-calendar-review.sc-calendar-over"]);
+  });
+
+  it("keeps a row's title wide enough to read, and a name of who has what whole (ADR-0253)", () => {
+    // A row's people and badges wrap within their column before the title is squeezed to a
+    // letter a line, which it was where the lists stand two abreast.
+    expect(css).toMatch(
+      /\.sc-task-row \{[^}]*grid-template-columns: minmax\(12rem, 1fr\) minmax\(0, max-content\);/,
+    );
+    // A language that breaks anywhere says so of every element: the name's own elements are
+    // told otherwise, not their cell alone.
+    expect(css).toMatch(
+      /\.sc-workload tbody th,\s*\.sc-workload tbody th \* \{\s*overflow-wrap: normal;/,
+    );
   });
 });

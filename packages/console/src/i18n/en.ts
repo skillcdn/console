@@ -1003,7 +1003,8 @@ export const en = {
     title: "Calendar",
     grid: "The month",
     /** `review` is what the stamp before a task's title says: shown for its review, not as someone's own work (ADR-0253). */
-    legend: { title: "Category colours", review: "To review" },
+    /** What a calendar's marks mean: its categories' colours, and the mark of a task the member is on as who judges it, whatever its state (ADR-0253). */
+    legend: { title: "Legend", review: "As reviewer" },
     previous: "The month before",
     next: "The month after",
     thisMonth: "This month",

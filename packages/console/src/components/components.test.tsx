@@ -7583,7 +7583,7 @@ describe("a task planned across days", () => {
       html.match(/--sc-span:/g)?.length ?? 0,
     );
     expect(html).toContain("sc-calendar-lane");
-    expect(html).toContain('aria-label="Category colours"');
+    expect(html).toContain('aria-label="Legend"');
     expect(html).toContain("Engineering");
     expect(html).not.toContain("Planned from");
     // A task with a start alone sits on that day as any task on its day: a dot, and never late.
@@ -9747,17 +9747,25 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     expect(filterTasks(all, { words: "rhea" })).toEqual([named]);
   });
 
-  it("names the judge on a card and on a row, apart from the workers", () => {
+  it("names the judge on a row, apart from the workers, and pictures the workers alone on a card", () => {
+    const row = (item: RestTask) =>
+      renderToStaticMarkup(<TaskList tasks={[item]} taskHref={() => "#"} />);
+    expect(row(named)).toContain('<span class="sc-workers-judge" title="Reviewer: Rhea">');
+    // The stamp says the name too: a screen reader hears no picture and no title.
+    expect(row(named)).toContain('aria-label="Reviewer: Rhea"');
+    // Up for review, a task names who it waits for, its owner where it names nobody.
+    expect(row(waiting)).toContain('title="Reviewer: Alice Example"');
+    expect(row(worked)).not.toContain("sc-workers-judge");
+    // The workers come first, and the judge is no worker among them.
+    expect(row(named).indexOf('class="sc-workers"')).toBeLessThan(
+      row(named).indexOf("sc-workers-judge"),
+    );
+    // A card has room for who works on the task and no more: who judges is the row's to say.
     const card = (item: RestTask) =>
       renderToStaticMarkup(<TaskCard task={item} href="#" onOpen={() => undefined} />);
-    expect(card(named)).toContain('<span class="sc-workers-judge" title="Reviewer: Rhea">');
-    // Up for review, a task names who it waits for, its owner where it names nobody.
-    expect(card(waiting)).toContain('title="Reviewer: Alice Example"');
-    expect(card(worked)).not.toContain("sc-workers-judge");
-    // The workers come first, and the judge is no worker among them.
-    expect(card(named).indexOf('class="sc-workers"')).toBeLessThan(
-      card(named).indexOf("sc-workers-judge"),
-    );
+    expect(card(named)).toContain('class="sc-workers"');
+    expect(card(named)).not.toContain("sc-workers-judge");
+    expect(card(waiting)).not.toContain("sc-workers-judge");
     const rows = (judge?: boolean) =>
       renderToStaticMarkup(<TaskList tasks={all} taskHref={() => "#"} judge={judge} />);
     expect(count(rows(), "sc-workers-judge")).toBe(2);
@@ -9807,16 +9815,21 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
         />,
       );
     const html = calendar((item) => item.id === named.id);
-    expect(count(html, "sc-calendar-stamp")).toBe(1);
     expect(html).toMatch(
       /sc-calendar-stamp[^>]*>[\s\S]*?<span class="sc-calendar-task-title">Named</,
     );
-    expect(html).toMatch(/class="sc-calendar-legend"[\s\S]*?<dd>To review<\/dd>/);
-    // The line has a class of its own: a phone's month draws no stamp and leaves the line out.
-    expect(count(html, 'class="sc-calendar-legend-stamp"')).toBe(1);
+    // The item says so by a class too: a phone's month draws a dot per task, and this one's open.
+    expect(count(html, 'class="sc-calendar-task sc-calendar-review"')).toBe(1);
+    // The legend's line holds both marks, the stamp and the open dot, for the stylesheet to
+    // show the one the month draws at that width.
+    expect(html).toMatch(
+      /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?sc-calendar-stamp[\s\S]*?<span class="sc-calendar-dot sc-calendar-review"><\/span><\/dt><dd>As reviewer<\/dd>/,
+    );
+    expect(count(html, "sc-calendar-stamp")).toBe(2);
     // Nothing is said of a mark nothing carries, nor where the calendar is narrowed to nobody.
     expect(calendar(() => false)).not.toContain("sc-calendar-legend");
     expect(calendar()).not.toContain("sc-calendar-stamp");
+    expect(calendar()).not.toContain("sc-calendar-review");
     expect(calendar()).not.toContain("sc-calendar-legend");
   });
 
@@ -9839,8 +9852,11 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       reviewing: [{ project: web, task: named }],
       decisions: [],
     });
-    // Both are on the week on their day, each marked; the member's own work is not.
-    expect(count(html, "sc-calendar-stamp")).toBe(2);
+    // Both are on the week on their day, each marked; the member's own work is not. The week
+    // says under it what the mark means, as a month does.
+    expect(count(html, 'class="sc-calendar-task sc-calendar-review"')).toBe(2);
+    expect(html).toMatch(/class="sc-calendar-legend" aria-label="Legend">[\s\S]*?<dd>As reviewer</);
+    expect(count(html, "sc-calendar-stamp")).toBe(3);
     expect(count(html, '<span class="sc-calendar-task-title">Waiting<')).toBe(1);
     expect(count(html, '<span class="sc-calendar-task-title">Named<')).toBe(1);
     // What waits now is listed too; what is reviewed later is the week's alone.
@@ -9854,6 +9870,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       reviews: [{ project: web, task: waiting }],
     });
     expect(both).not.toContain("sc-calendar-stamp");
+    expect(both).not.toContain("sc-calendar-legend");
     expect(count(both, '<span class="sc-calendar-task-title">Waiting<')).toBe(1);
     // On another member's plate, for whoever oversees them, the list is headed as theirs.
     const theirs = plate({ tasks: [], reviews: [{ project: web, task: waiting }] }, true);

@@ -23,7 +23,6 @@ import { Icon } from "./icon.js";
 import { Picker } from "./picker.js";
 import { listSearch } from "./searches.js";
 import { isPlainClick } from "./shell.js";
-import { TaskPeople } from "./task-people.js";
 import {
   Badge,
   Button,
@@ -33,13 +32,14 @@ import {
   PersonChip,
   PriorityBadge,
   personName,
+  Workers,
 } from "./ui.js";
 
 // The board: one column per state, the tasks in it, the sooner due first and the newest after.
 // A card says what a person needs at a glance and nothing more: the number and the title, the
-// category, what is due, who is on it and who judges it (ADR-0253), and what blocks it. Whether
-// an agent is at it is not said, since the board cannot know (ADR-0020); the task's page shows
-// its runs. A card is moved
+// category, what is due, who is on it, and what blocks it. Who judges it is a row's and its
+// page's to say, not a card's (ADR-0253). Whether an agent is at it is not said, since the board
+// cannot know (ADR-0020); the task's page shows its runs. A card is moved
 // to another column by hand: pressed anywhere but on its menu, its title included, then dragged
 // whole, with a mouse at once and under a finger once it has rested a moment, so that a finger
 // that moves at once scrolls as it always did; a click on the title opens the task as long as the
@@ -201,7 +201,7 @@ export function TaskCard(props: TaskCardProps) {
           </Badge>
         )}
         <span className="sc-card-spacer" />
-        <TaskPeople task={task} />
+        <Workers workers={task.workers} size="sm" />
       </div>
     </article>
   );
