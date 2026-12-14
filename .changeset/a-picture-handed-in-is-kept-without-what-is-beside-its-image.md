@@ -11,4 +11,4 @@ Breaking: a picture handed in is kept without what its camera or its editor wrot
 
 For a plugin: nothing to declare and nothing to ask for. One that took a picture's data out in the browser before sending may keep doing so; what the console answers for the handle, `bytes`, is of what was kept.
 
-Agent accounts: nothing to do. A picture you hand in is read by others without where it was taken; where that matters to the work, say it in words.
+An agent account has nothing to do for it. A picture it hands in is read by others without where it was taken; where that matters to the work, the account says it in words.
