@@ -37,10 +37,12 @@ import { attachedMonths } from "./db/queries/transcript.js";
 import { checkTranscript } from "./db/queries/transcript-check.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { RunnerWatch } from "./jobs/runner-watch.js";
+import { keptBytesOf } from "./picture-bytes.js";
 import { type BlobStore, BlobStoreError } from "./ports/blob-store.js";
 import { runVerify } from "./roles/verify.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { jpegFromACamera, PLANTED, readAsText, tinyPng } from "./testing/picture-bytes.js";
 
 // The sessions of an agent account's runner and their transcript (ADR-0086,
 // docs/specs/runner.md): begun and ended by the runner, reported in numbered batches that may be
@@ -115,7 +117,8 @@ const eventsOf = async (headers: Record<string, string>, id: string, query = "")
   );
 const sessionOf = async (headers: Record<string, string>, id: string) =>
   restAgentSessionSchema.parse(await (await get(headers, theirs(id))).json());
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+/** A whole picture with nothing beside its image, which is kept as it was sent. */
+const PNG = tinyPng();
 const upload = (id: string, bytes: Uint8Array, name: string, type: string, secret = command) => {
   const form = new FormData();
   form.set("file", new File([Uint8Array.from(bytes)], name, { type }));
@@ -519,6 +522,30 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       404,
     );
     expect((await get({ cookie: alice }, theirs(session, "files", "x"))).status).toBe(404);
+  });
+
+  it("keeps a picture of a session without what its camera wrote, and refuses one that cannot be read to its end (ADR-0278)", async () => {
+    const sent = jpegFromACamera(6);
+    const handed = await upload(session, sent, "photo.jpg", "image/jpeg");
+    expect(handed.status, await handed.clone().text()).toBe(201);
+    const picture = restTranscriptFileSchema.parse(await handed.json());
+    const read = await get({ cookie: alice }, theirs(session, "files", picture.id));
+    expect(read.status).toBe(200);
+    const kept = new Uint8Array(await read.arrayBuffer());
+    expect(kept).toEqual(keptBytesOf(sent));
+    expect(kept.length).toBeLessThan(sent.length);
+    expect(picture.size).toBe(kept.length);
+    for (const word of PLANTED) {
+      expect(readAsText(kept)).not.toContain(word);
+    }
+    // Cut short: what is beside its image cannot be told from it, and nothing of it is kept.
+    const refused = await upload(session, sent.subarray(0, 200), "photo.jpg", "image/jpeg");
+    expect(refused.status).toBe(400);
+    expect(await errorOf(refused)).toBe("file.unreadable_picture");
+    const files = await raw(
+      `select count(*)::int as n from transcript.files where session_id = '${session}'`,
+    );
+    expect(files.rows).toEqual([{ n: 2 }]);
   });
 
   it("is read by the account's supervisors and by the account, and by nobody else", async () => {

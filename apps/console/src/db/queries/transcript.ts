@@ -8,6 +8,7 @@ import {
 } from "@skillcdn/console/api";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
+import type { KeptBytes } from "../../picture-bytes.js";
 import { type BlobStore, isMonth } from "../../ports/blob-store.js";
 import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
 import { type Database, drizzleOf } from "../client.js";
@@ -541,7 +542,9 @@ export async function listSessions(
 
 /**
  * Keeps a picture a session's runner hands in, on the month's shelf, and answers what an event
- * names it by. Of an open session of the account; at a bounded rate.
+ * names it by. Of an open session of the account; at a bounded rate. The bytes are those
+ * `keptBytesOf` answered, without what is written beside the image, which the type holds
+ * (ADR-0278).
  */
 export async function addTranscriptFile(
   database: Database,
@@ -551,7 +554,7 @@ export async function addTranscriptFile(
     readonly sessionId: string;
     readonly name: string;
     readonly contentType: string;
-    readonly bytes: Uint8Array;
+    readonly bytes: KeptBytes;
     readonly now: Date;
   },
 ): Promise<TranscriptFileRecord> {

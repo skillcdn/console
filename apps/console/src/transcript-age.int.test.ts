@@ -26,6 +26,7 @@ import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/te
 import { TranscriptArchivist } from "./jobs/transcript-archivist.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { tinyPng } from "./testing/picture-bytes.js";
 
 // How old an event of a transcript is, and who reads it then (ADR-0230): whoever reads the
 // account's transcript reads its last week, an administrator its last thirty days, and nobody
@@ -86,7 +87,8 @@ const idOf = async (cookie: string) =>
     ?.id ?? "";
 const raw = (statement: string) => drizzleOf(testDatabase.database).execute(sql.raw(statement));
 
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+/** A whole picture, as a session's pictures are kept without what is beside their image (ADR-0278). */
+const PNG = tinyPng();
 /** A long text, whose whole is read apart from its event. */
 const LONG = "w".repeat(40_000);
 

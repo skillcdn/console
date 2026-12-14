@@ -647,6 +647,13 @@ describe("the ways into the board's files", () => {
     for (const [put] of transcript.matchAll(/\bblobs\.put\([^;]*;/g)) {
       expect(put).toMatch(/shelf|transcript:/);
     }
+    // Its pictures among it, which are kept without what is beside their image as well
+    // (ADR-0278): the one put of a picture there takes what keptBytesOf answered.
+    const pictures = [...transcript.matchAll(/\bblobs\.put\(input\.bytes\b/g)];
+    expect(pictures).toHaveLength(1);
+    expect(transcript).toMatch(
+      /export async function addTranscriptFile\([^)]*readonly bytes: KeptBytes;[^)]*\)/s,
+    );
   });
 });
 

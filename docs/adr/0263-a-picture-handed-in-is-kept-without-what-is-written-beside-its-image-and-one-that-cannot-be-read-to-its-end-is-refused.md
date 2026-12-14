@@ -1,6 +1,6 @@
 # ADR-0263: A picture handed in is kept without what is written beside its image, and one that cannot be read to its end is refused
 
-- Status: Accepted; what is kept of each kind (points 1 to 3) and what keeping a picture costs are amended by [ADR-0268](0268-what-is-kept-of-a-picture-is-the-parts-its-layout-names-none-longer-than-the-layout-gives-it-at-the-cost-of-one-copy-of-the-file.md): the parts are the ones each kind's layout names, none is kept longer than the layout gives it, and keeping costs one copy of the file
+- Status: Accepted; what is kept of each kind (points 1 to 3) and what keeping a picture costs are amended by [ADR-0268](0268-what-is-kept-of-a-picture-is-the-parts-its-layout-names-none-longer-than-the-layout-gives-it-at-the-cost-of-one-copy-of-the-file.md): the parts are the ones each kind's layout names, none is kept longer than the layout gives it, and keeping costs one copy of the file; point 7, the transcript, is amended by [ADR-0278](0278-a-picture-of-a-transcript-is-kept-without-what-is-written-beside-its-image-and-one-that-cannot-be-read-to-its-end-is-let-go-alone.md): a picture a session's runner hands in is kept the same way, and one that cannot be read to its end is refused alone, its event kept without it
 - Date: 2026-12-14
 
 ## Context
