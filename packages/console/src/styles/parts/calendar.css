@@ -410,14 +410,16 @@
   }
 
   /* A task planned across days: a dot on each of its days, in its category's colour, the
-     late one in the danger colour; nothing of the bar remains. */
+     late one in the danger colour; nothing of the bar remains. A day shows three dots, and
+     they stand on one row down to the narrowest phone: the room after a dot is three pixels
+     where the day has it, and what a third of the day leaves where it does not. */
   .sc-calendar-bar,
   .sc-calendar-bar-begins,
   .sc-calendar-bar-ends {
     display: inline-block;
     width: 0.5rem;
     height: 0.5rem;
-    margin: 2px 3px 0 0;
+    margin: 2px clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px) 0 0;
     padding: 0;
     border: 0;
     border-radius: var(--sc-radius-full);
@@ -431,7 +433,7 @@
 
   /* A task on its day: the same dot. */
   .sc-calendar-task {
-    margin: 2px 3px 0 0;
+    margin: 2px clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px) 0 0;
     vertical-align: top;
   }
 

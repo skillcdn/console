@@ -124,6 +124,25 @@ describe("console.css", () => {
     );
   });
 
+  it("keeps a phone's three dots of a day on one row, and draws a reviewed task's mark open (ADR-0253)", () => {
+    // The room after a dot is three pixels where the day has it and less where it does not:
+    // on a phone three hundred and sixty wide the third dot stood under the first two.
+    const gap = "clamp(0px, calc((100% - 1.5rem) / 3 - 0.5px), 3px)";
+    expect(css).toContain(`.sc-calendar-task {\n    margin: 2px ${gap} 0 0;`);
+    expect(css).toMatch(
+      /\.sc-calendar-bar,\s*\.sc-calendar-bar-begins,\s*\.sc-calendar-bar-ends \{[^}]*margin: 2px clamp\(0px, calc\(\(100% - 1\.5rem\) \/ 3 - 0\.5px\), 3px\) 0 0;/,
+    );
+    // Where a project's mark stands for the dot, on the week of a member's work, the mark of a
+    // task shown for its review is a ring too, and an image of the project's stands inside it.
+    const mark =
+      css.match(/\.sc-calendar-task\.sc-calendar-review \.sc-mark \{([^}]*)\}/)?.[1] ?? "";
+    expect(mark).toContain("background: none");
+    expect(mark).toMatch(/box-shadow: inset 0 0 0 0\.125rem\s+var\(--sc-category-mark/);
+    expect(css).toMatch(
+      /\.sc-calendar-task\.sc-calendar-review \.sc-mark-image \{\s*inset: 0\.25rem;/,
+    );
+  });
+
   it("keeps a chart's name at an end inside the chart where the names stand a step apart, in a wide box too", () => {
     // A name a step apart is wider than its point's share: centred under the last point it ran
     // past the plot's edge, and out of the card.

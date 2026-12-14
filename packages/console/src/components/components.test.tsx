@@ -9836,14 +9836,28 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     expect(calendar()).not.toContain("sc-calendar-stamp");
     expect(calendar()).not.toContain("sc-calendar-review");
     expect(calendar()).not.toContain("sc-calendar-legend");
+    // Nor of a mark the month shown does not hold: the task is reviewed in another month.
+    const later = renderToStaticMarkup(
+      <Calendar
+        tasks={[named, waiting]}
+        month="2027-03"
+        today={TODAY}
+        taskHref={href}
+        monthHref={(month) => month}
+        reviewOf={(item) => item.id === named.id}
+      />,
+    );
+    expect(later).not.toContain("sc-calendar-review");
+    expect(later).not.toContain("sc-calendar-legend");
   });
 
   it("shows on a member's week what they review, marked, beside what they work on", () => {
-    const plate = (work: Parameters<typeof WorkList>[0]["work"], theirs?: boolean) =>
+    const plate = (work: Parameters<typeof WorkList>[0]["work"], theirs?: boolean, week?: string) =>
       renderToStaticMarkup(
         <WorkList
           work={work}
           today={TODAY}
+          week={week}
           taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
           decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
           weekHref={(day) => `/work?week=${day}`}
@@ -9851,12 +9865,13 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
         />,
       );
     const mine = { project: web, task: task({ dueOn: TODAY, title: "Mine to do" }) };
-    const html = plate({
+    const plateful = {
       tasks: [mine],
       reviews: [{ project: web, task: waiting }],
       reviewing: [{ project: web, task: named }],
       decisions: [],
-    });
+    };
+    const html = plate(plateful);
     // Both are on the week on their day, each marked; the member's own work is not. The week
     // says under it what the mark means, as a month does.
     expect(count(html, 'class="sc-calendar-task sc-calendar-review"')).toBe(2);
@@ -9867,6 +9882,10 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     // What waits now is listed too; what is reviewed later is the week's alone.
     expect(html).toMatch(/aria-label="Up for your review">[\s\S]*?Waiting/);
     expect(count(html, "Named")).toBe(1);
+    // A week that holds nothing marked says nothing of the mark: the legend is of what is shown.
+    const another = plate(plateful, undefined, "2027-03-03");
+    expect(another).not.toContain("sc-calendar-review");
+    expect(another).not.toContain("sc-calendar-legend");
     // Every row there is the member's to judge, and names who works on it alone.
     expect(html).not.toContain("sc-workers-judge");
     // A task the member works on and judges is on the week once, as their work.

@@ -692,12 +692,11 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
   const on = onDays(props.tasks, now);
   const goalsOn = props.goalHref === undefined ? undefined : goalsOnDays(props.goals ?? []);
   const inMonth = (day: string) => monthOf(day) === props.month;
-  const { reviewOf } = props;
-  const stamped = reviewOf !== undefined && props.tasks.some((task) => reviewOf(task));
   const monthWeeks = weeks.map((week) => ({
     week,
     segments: weekSegments(week, props.tasks, now),
   }));
+  const stamped = showsReview(monthWeeks, on, props.reviewOf);
   const nothing =
     [...on.keys()].every((day) => !inMonth(day)) &&
     monthWeeks.every(({ week, segments }) =>
@@ -758,7 +757,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
               onPoint={point}
               onLeave={leave}
               people
-              reviewOf={reviewOf}
+              reviewOf={props.reviewOf}
               picked={picked}
               onPick={(day) => setPicked((before) => (before === day ? null : day))}
             />
@@ -803,6 +802,29 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
       )}
       {nothing && <p className="sc-muted">{words.nothingDue}</p>}
     </div>
+  );
+}
+
+/**
+ * Whether the weeks shown hold a task shown for its review, as a bar or on one of their days:
+ * the legend says what the mark means only where a mark is, so a week or a month that holds
+ * none says nothing of it.
+ */
+function showsReview<T extends RestTaskBrief>(
+  weeks: readonly {
+    readonly week: readonly GridDay[];
+    readonly segments: readonly WeekSegment<T>[];
+  }[],
+  on: ReadonlyMap<string, readonly T[]>,
+  reviewOf: ((task: T) => boolean) | undefined,
+): boolean {
+  return (
+    reviewOf !== undefined &&
+    weeks.some(
+      ({ week, segments }) =>
+        segments.some((segment) => reviewOf(segment.task)) ||
+        week.some(({ day }) => (on.get(day) ?? []).some((task) => reviewOf(task))),
+    )
   );
 }
 
@@ -855,8 +877,7 @@ export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
   const on = onDays(props.tasks, now);
   const segments = weekSegments(week, props.tasks, now);
   const nothing = segments.length === 0 && days.every((day) => !on.has(day));
-  const { reviewOf } = props;
-  const stamped = reviewOf !== undefined && props.tasks.some((task) => reviewOf(task));
+  const stamped = showsReview([{ week, segments }], on, props.reviewOf);
   return (
     <div className="sc-calendar sc-week">
       <div className="sc-calendar-head">
