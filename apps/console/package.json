@@ -48,7 +48,7 @@
     "@skillcdn/indexer": "^0.7.0",
     "@skillcdn/reader": "^0.7.0",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
+    "hono": "^5.0.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "zod": "catalog:"
