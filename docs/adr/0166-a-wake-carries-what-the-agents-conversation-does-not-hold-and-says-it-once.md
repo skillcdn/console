@@ -1,6 +1,6 @@
 # ADR-0166: A wake carries what the agent's conversation does not hold, and says it once
 
-- Status: Accepted
+- Status: Accepted; how a task's title stands in a wake of the board's for a runner that reads the parts (point 9) is amended by [ADR-0260](0260-a-wake-carries-what-someone-else-wrote-of-the-thing-it-names-apart-from-the-consoles-own-lines-and-a-briefing-names-a-task-by-its-number.md): it is carried apart, ahead of the console's own lines, and no sentence of the console's holds it
 - Date: 2026-11-27
 - Amends [ADR-0163](0163-a-wake-from-the-messenger-is-carried-in-parts-with-what-was-said-before-it-and-an-agent-account-judges-whether-to-answer-where-several-were-woken.md), points 6 and 9, and takes up what it rejected last; [ADR-0164](0164-a-plugin-says-which-account-at-a-messenger-is-a-members-and-a-wake-says-by-it-whether-a-supervisor-wrote.md), point 7, in one case; and [ADR-0150](0150-a-runner-waits-out-its-products-usage-limit-and-tells-its-agent-before-it.md), point 3. Adds to [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), point 10: a wake of the board's for a comment carries it. Rests on ADR-0163, points 1 to 3.
 

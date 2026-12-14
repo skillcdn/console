@@ -260,7 +260,15 @@ describe("what a review that waits on a decision is told and shown (ADR-0255)", 
       {
         key: `decision:${decision.id}`,
         waits: false,
-        text: `The decision you raised is answered, "Is the fallback enough?": Send it back. Read it: console decision ${decision.id}`,
+        // Its runner reads a wake in parts: the question and the answer are carried apart,
+        // as their writers' words (ADR-0260).
+        text: [
+          "# The question of a decision you raised, in its writer's words:",
+          "> Is the fallback enough?",
+          "# The answer to it, in its writer's words:",
+          "> Send it back",
+          `# That decision is answered. Read it: console decision ${decision.id}`,
+        ].join("\n"),
       },
     ]);
     // The task waited where it was, and is its judge's to give a verdict on still.

@@ -1,12 +1,15 @@
 import {
+  AGENT_STATE_REASONS,
   BOARD_PARTS_FROM,
   compareVersions,
+  isDirectoryFailure,
   type NotificationKind,
   notificationKindFor,
   notificationSettingsOf,
   notificationWaits,
   parseVersion,
   type TaskFollowState,
+  wakePartsOf,
   wakeTextOf,
 } from "@skillcdn/console/api";
 import {
@@ -287,10 +290,38 @@ async function readingInParts(
 /**
  * A title of the board inside a sentence of the console's own, between the quotes it stands in:
  * on one line, bounded, and with nothing in it that ends the quote or a header's bracket, so
- * that what follows it in the sentence is never the title's to say.
+ * that what follows it in the sentence is never the title's to say. For a member whose runner
+ * reads no wake in parts: any other is sent no sentence that holds one (`carrying`).
  */
 const titled = (title: string, most = 200): string =>
   said(title, most).replaceAll('"', "'").replaceAll("[", "(").replaceAll("]", ")");
+
+/**
+ * A wake with what someone else wrote of the thing it names carried apart (ADR-0260): ahead of
+ * everything the console says, each under a line of the console's that says what it is and
+ * that it is its writer's words, on one line and bounded as a title inside a sentence is, and
+ * with no character of it replaced. No sentence of the console's then holds a word of theirs:
+ * the agent reads the console's lines under its session's mark and these in a block, as it
+ * reads a comment (ADR-0166). They go first so that the wake ends on a line of the console's,
+ * with the command that reads the thing: a wake that ended on them, or said less of whose they
+ * are, had an agent run a command a title named. `text` is the wake as the console says it,
+ * one sentence, or parts already where it carries a member's words. Written so only for a
+ * member whose runner reads a wake in parts (`readingInParts`).
+ */
+function carrying(
+  apart: readonly (readonly [says: string, words: string])[],
+  text: string,
+): string {
+  const carried = apart
+    .map(([says, words]) => [says, said(words)] as const)
+    .filter(([, words]) => words !== "");
+  return carried.length === 0
+    ? text
+    : wakeTextOf([
+        ...carried.flatMap(([says, words]) => [{ says }, { words }]),
+        ...(wakePartsOf(text) ?? [{ says: text }]),
+      ]);
+}
 
 /** The fields of a task whose change its people are told of: what it says and when it is planned. */
 const TOLD_OF_FIELDS: readonly string[] = ["title", "body", "startsOn", "dueOn"];
@@ -572,7 +603,11 @@ async function taskTellings(
     );
   }
   const read = `console task ${task.number} --project ${task.project}`;
-  const named = `#${task.number} "${titled(task.title)}" in ${task.project}`;
+  // The task as a sentence of the console's names it (ADR-0260): by its number and its project
+  // alone for a member whose runner reads a wake in parts, to whom the title is carried apart;
+  // with the title between its quotes for anyone else, as before.
+  const bare = `#${task.number} in ${task.project}`;
+  const quoted = `#${task.number} "${titled(task.title)}" in ${task.project}`;
   const changed = fields.length === 0 ? "" : ` (${said(fields.join(", "), 80)})`;
   // What a comment says goes with the wake for it (ADR-0166): read where the agent is woken,
   // it costs no reading of the task whole to learn what was said.
@@ -588,14 +623,10 @@ async function taskTellings(
       ? await commentOf(database, event, task.id)
       : undefined;
   const members = await membersToTell(database, event.workspaceId, concerned.ids(), task.projectId);
-  // A member's words go only to an account whose runner reads them apart from the console's
-  // own lines; any other is told that there is something to read, as before.
-  const inParts =
-    comment === undefined && closing === undefined && verdict === undefined
-      ? undefined
-      : await readingInParts(database, members);
-  const review = (member: MemberToTell): string => {
-    const parts = inParts?.has(member.person.id) === true;
+  // A member's words, the task's title among them, go only to an account whose runner reads
+  // them apart from the console's own lines; any other is told in one sentence, as before.
+  const inParts = await readingInParts(database, members);
+  const review = (named: string, parts: boolean): string => {
     if (!out) {
       const asked = `${named} is up for review, and its verdict is yours`;
       return closing !== undefined && parts
@@ -631,8 +662,7 @@ async function taskTellings(
    * What whoever follows the task on purpose is told of its end (ADR-0234): what came of it,
    * with the words it came with, as its judge or its workers are told them (ADR-0215).
    */
-  const followedEnd = (member: MemberToTell): string => {
-    const parts = inParts?.has(member.person.id) === true;
+  const followedEnd = (named: string, parts: boolean): string => {
     const of = `${named}, which you follow,`;
     if (to === "in_review" && closing !== undefined && parts) {
       return wordsWake(
@@ -659,21 +689,26 @@ async function taskTellings(
         )
       : `${of} ${came}. Read it: ${read}`;
   };
-  const words = (kind: NotificationKind, member: MemberToTell, followed: boolean): string => {
+  const sentence = (
+    kind: NotificationKind,
+    named: string,
+    parts: boolean,
+    followed: boolean,
+  ): string => {
     switch (kind) {
       case "ready":
         return `${named} is ready, and you are at work on it. Read it: ${read}`;
       case "review":
-        return review(member);
+        return review(named, parts);
       case "assigned":
         return `${named} was given to you. Read it: ${read}`;
       case "commented":
-        return comment !== undefined && inParts?.has(member.person.id) === true
+        return comment !== undefined && parts
           ? commentWake(named, read, comment)
           : `A comment on ${named}. Read it: ${read}`;
       case "moved":
         return followed && ends
-          ? followedEnd(member)
+          ? followedEnd(named, parts)
           : `${named} went from ${from ?? "one state"} to ${to ?? "another"}. Read it: ${read}`;
       case "archived":
         return `${named} was put away. Read it: ${read}`;
@@ -681,6 +716,13 @@ async function taskTellings(
         return `${named} changed${changed}. Read it: ${read}`;
     }
   };
+  const words = (kind: NotificationKind, member: MemberToTell, followed: boolean): string =>
+    inParts.has(member.person.id)
+      ? carrying(
+          [[`The title of ${bare}, in its writer's words:`, task.title]],
+          sentence(kind, bare, true, followed),
+        )
+      : sentence(kind, quoted, false, followed);
   return tellingsOf(event, members, concerned, follows, {
     key: `${task.project}#${task.number}`,
     words,
@@ -775,12 +817,34 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
     decision.id,
     await membersToTell(database, event.workspaceId, concerned.ids()),
   );
+  // To a member whose runner reads a wake in parts they are carried apart, as their writers'
+  // words, and the console's sentence holds neither (ADR-0260).
+  const inParts = await readingInParts(database, members);
   return tellingsOf(event, members, concerned, new Map(), {
     key: `decision:${decision.id}`,
-    words: (kind) =>
-      kind === "answered"
-        ? `The decision you raised is answered, ${asked}${option}. Read it: ${read}`
-        : `A decision waits for you: ${asked}. Read it and answer: ${read}`,
+    words: (kind, member) => {
+      const parts = inParts.has(member.person.id);
+      if (kind === "answered") {
+        return parts
+          ? carrying(
+              [
+                [
+                  "The question of a decision you raised, in its writer's words:",
+                  decision.question,
+                ],
+                ["The answer to it, in its writer's words:", event.data.option ?? ""],
+              ],
+              `That decision is answered. Read it: ${read}`,
+            )
+          : `The decision you raised is answered, ${asked}${option}. Read it: ${read}`;
+      }
+      return parts
+        ? carrying(
+            [["The question of a decision, in its writer's words:", decision.question]],
+            `That decision waits for you. Read it and answer: ${read}`,
+          )
+        : `A decision waits for you: ${asked}. Read it and answer: ${read}`;
+    },
     projectId: decision.projectId,
     decisionId: decision.id,
   });
@@ -819,43 +883,59 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   // A usage limit says in its own words which window it stands in and until when, where the
   // console knows (ADR-0232): a manager who reads the week where a few hours stand plans again.
   const limited = state === "failed" && event.data.detail === "usage_limit";
-  const limit = [
-    "stopped at its product's usage limit",
-    // The window is the runner's word, held as a title is: it ends no quote of the console's.
-    ...(event.data.window === undefined ? [] : [`in its ${titled(event.data.window, 40)} window`]),
-    ...(event.data.until === undefined ? [] : [`until ${event.data.until}`]),
-  ].join(", ");
-  const detail =
-    limited || event.data.detail === undefined ? "" : ` (${titled(event.data.detail, 120)})`;
-  const stands =
-    state === "running"
-      ? "runs again"
-      : state === "unheard"
-        ? "is not heard from"
-        : state === "refused"
-          ? "was refused"
-          : limited
-            ? `${limit}; its runner brings it back by itself`
-            : state;
-  return tellingsOf(
-    event,
-    await membersToTell(database, event.workspaceId, concerned.ids()),
-    concerned,
-    new Map(),
-    {
-      key: `agent:${account.handle ?? login}`,
-      words: () =>
-        `The agent account ${called}, which reports to you, ${stands}${detail}. See how it stands: console agent ${account.handle ?? login}`,
-      // What the account gets over by itself asks nothing of its manager: it runs again, or
-      // it stopped at its product's limit, which its runner waits out (ADR-0150).
-      waits: (kind) =>
-        notificationWaits(kind, {
-          asksNothing:
-            state === "running" || (state === "failed" && event.data.detail === "usage_limit"),
-        }),
-      aboutId: account.id,
-    },
-  );
+  const { window } = event.data;
+  const limitOf = (inWindow: string | undefined): string =>
+    [
+      "stopped at its product's usage limit",
+      ...(inWindow === undefined ? [] : [inWindow]),
+      ...(event.data.until === undefined ? [] : [`until ${event.data.until}`]),
+    ].join(", ");
+  // Why it stands so is one of the words the console keeps for it, which a heartbeat is held to
+  // where it is taken in: anything else is no word of the console's, and no sentence says it.
+  const reason = (AGENT_STATE_REASONS as readonly string[]).includes(event.data.detail ?? "")
+    ? event.data.detail
+    : undefined;
+  const detail = limited || reason === undefined ? "" : ` (${reason})`;
+  const sentence = (inWindow: string | undefined): string => {
+    const stands =
+      state === "running"
+        ? "runs again"
+        : state === "unheard"
+          ? "is not heard from"
+          : state === "refused"
+            ? "was refused"
+            : limited
+              ? `${limitOf(inWindow)}; its runner brings it back by itself`
+              : state;
+    return `The agent account ${called}, which reports to you, ${stands}${detail}. See how it stands: console agent ${account.handle ?? login}`;
+  };
+  const members = await membersToTell(database, event.workspaceId, concerned.ids());
+  // The window is the runner's word, by the name its product gave it. To a manager whose runner
+  // reads a wake in parts it is carried apart, and the console's sentence says "that window"
+  // (ADR-0260); inside the sentence of anyone else it is held as a title is, and ends no quote
+  // of the console's.
+  const inParts =
+    limited && window !== undefined ? await readingInParts(database, members) : undefined;
+  return tellingsOf(event, members, concerned, new Map(), {
+    key: `agent:${account.handle ?? login}`,
+    words: (_kind, member) =>
+      window === undefined
+        ? sentence(undefined)
+        : inParts?.has(member.person.id) === true
+          ? carrying(
+              [["The window of a usage limit, in its runner's words:", window]],
+              sentence("in that window"),
+            )
+          : sentence(`in its ${titled(window, 40)} window`),
+    // What the account gets over by itself asks nothing of its manager: it runs again, or
+    // it stopped at its product's limit, which its runner waits out (ADR-0150).
+    waits: (kind) =>
+      notificationWaits(kind, {
+        asksNothing:
+          state === "running" || (state === "failed" && event.data.detail === "usage_limit"),
+      }),
+    aboutId: account.id,
+  });
 }
 
 /**
@@ -930,7 +1010,8 @@ async function directoryTellings(database: Database, event: EventRecord): Promis
   );
   const which =
     host === "google" ? "The Google Workspace directory" : "The organization at the git host";
-  const why = detail === undefined ? "" : ` (${titled(detail, 40)})`;
+  // Why a reading failed is one of the words the console keeps for it, and nothing else is said.
+  const why = isDirectoryFailure(detail) ? ` (${detail})` : "";
   const text =
     directory === "read"
       ? `${which} is read again: who is in is checked again.`

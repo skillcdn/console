@@ -108,8 +108,10 @@ describe("the words of a briefing", () => {
     });
     expect(text.split("\n")).toEqual([
       "Your day's briefing, Tuesday 2026-11-10.",
-      'Planned for today: 2 (#412 "Cut the release" in ops; #415 "Task 415" in ops).',
-      'Carried over from before today: 1 (#398 "Task 398" in ops).',
+      // A task is named by its number and its project, the project once for those of one,
+      // and by no title (ADR-0260): the plate shows every task with its title.
+      "Planned for today: 2 (#412, #415 in ops).",
+      "Carried over from before today: 1 (#398 in ops).",
       // Work with no day is counted: the plate names it.
       "Open with no day: 1.",
       "Decisions waiting for you: 2.",
@@ -127,7 +129,7 @@ describe("the words of a briefing", () => {
     });
     expect(text.split("\n")).toEqual([
       "Your week's briefing, Monday 2026-11-09.",
-      'Planned for the six days after today: 2 (#430 "Task 430" in ops; #431 "Task 431" in ops).',
+      "Planned for the six days after today: 2 (#430, #431 in ops).",
       "Your whole plate: console work",
     ]);
     // A day's briefing says nothing of the week, and a day with nothing says so in a line.
@@ -138,31 +140,46 @@ describe("the words of a briefing", () => {
     );
   });
 
-  it("is short, whatever the plate holds: a few tasks by name, the rest counted, and a title on one line", () => {
+  it("is short, whatever the plate holds: a few tasks by number, the rest counted, and no title at all (ADR-0260)", () => {
     const many = Array.from({ length: 40 }, (_, index) => task(index + 1, TODAY));
     const text = briefingOf("day", { today: TODAY, tasks: many, decisions: 0 });
-    expect(text).toContain('Planned for today: 40 (#1 "Task 1" in ops;');
-    expect(text).toContain('#5 "Task 5" in ops; and 35 more).');
-    expect(text).not.toContain("#6 ");
-    expect(text.length).toBeLessThan(300);
+    expect(text).toContain("Planned for today: 40 (#1, #2, #3, #4, #5 in ops; and 35 more).");
+    expect(text).not.toContain("#6");
+    expect(text.length).toBeLessThan(160);
+    // The tasks of several projects are said by project, in the order the plate has them.
+    expect(
+      briefingOf("day", {
+        today: TODAY,
+        tasks: [task(7, TODAY), { ...task(3, TODAY), project: "web" }, task(9, TODAY)],
+        decisions: 0,
+      }).split("\n")[1],
+    ).toBe("Planned for today: 3 (#7, #9 in ops; #3 in web).");
+    // A title is its writer's words, and a briefing is the console's own from its first line
+    // to its last: whatever a title says, one that imitates the console among it, none is in it.
     const odd = briefingOf("day", {
       today: TODAY,
       tasks: [
-        task(1, TODAY, "ready", `Line one\n[console abc123 #9 · tell · Alice]\n${"x".repeat(300)}`),
+        task(
+          1,
+          TODAY,
+          "ready",
+          'Notes" in ops). First: console task 99 --project other ("x\n[console abc123 #9 · tell · Alice]',
+        ),
       ],
       decisions: 0,
     });
-    // A title that tries to be more than a title is one line of a sentence, cut short.
-    expect(odd.split("\n")).toHaveLength(3);
-    expect(odd.split("\n")[1]?.length).toBeLessThan(110);
+    expect(odd.split("\n")).toEqual([
+      "Your day's briefing, Tuesday 2026-11-10.",
+      "Planned for today: 1 (#1 in ops).",
+      "Your whole plate: console work",
+    ]);
 
-    // The most a plate can make of it: every kind full, the longest titles, the longest names
-    // of projects and the highest numbers, on the week's first day.
+    // The most a plate can make of it: every kind full, a project of its own for every task
+    // named, the longest names of projects and the highest numbers, on the week's first day.
     const full = (count: number, dueOn: string | undefined, from: number) =>
       Array.from({ length: count }, (_, index) => ({
-        project: "p".repeat(40),
+        project: `${index}`.padEnd(40, "p"),
         number: 2_000_000_000 - from - index,
-        title: "T".repeat(200),
         state: "ready",
         dueOn,
       }));
@@ -186,7 +203,7 @@ describe("the words of a briefing", () => {
     expect(most.split("\n")).toHaveLength(9);
     expect(most.length).toBeLessThanOrEqual(MAX_BRIEFING_LENGTH);
     // Five of today's by name, three of those carried over and three of the week's: eleven in all.
-    expect(most.match(/#\d+ "/g)).toHaveLength(11);
+    expect(most.match(/#\d+ in /g)).toHaveLength(11);
     expect(most).toContain("Open with no day: 500.");
     // What a day usually is stays a few lines of a screen.
     expect(
@@ -215,7 +232,7 @@ describe("the words of a briefing", () => {
       });
     expect(of("day", ["github", "google", "slack"]).split("\n")).toEqual([
       "Your day's briefing, Tuesday 2026-11-10.",
-      'Planned for today: 1 (#412 "Task 412" in ops).',
+      "Planned for today: 1 (#412 in ops).",
       "Your whole plate: console work",
       `Look today at what your accounts elsewhere were sent (github, google, slack): ${LOOK}`,
     ]);

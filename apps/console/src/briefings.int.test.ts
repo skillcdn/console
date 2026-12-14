@@ -136,7 +136,7 @@ describe("the briefings of an agent account (ADR-0085)", () => {
         key: "day",
         text: [
           "Your day's briefing, Tuesday 2026-11-10.",
-          `Planned for today: 1 (#${planned.number} "Cut the release" in ops).`,
+          `Planned for today: 1 (#${planned.number} in ops).`,
           // The task that has no day: counted, and named by its plate.
           "Open with no day: 1.",
           "Your whole plate: console work",
@@ -151,12 +151,13 @@ describe("the briefings of an agent account (ADR-0085)", () => {
     expect(next.map((signal) => signal.key)).toEqual(["day"]);
     expect(next[0]?.text).toContain("Your day's briefing, Wednesday 2026-11-11.");
     expect(next[0]?.text).toContain(
-      `Carried over from before today: 1 (#${planned.number} "Cut the release" in ops).`,
+      `Carried over from before today: 1 (#${planned.number} in ops).`,
     );
   });
 
   it("sends the week's briefing in the day's place on the week's first day", async () => {
-    // A title that would end the quote it stands in, and open a header's bracket: neither does.
+    // A title that would end a quote and open a header's bracket: a briefing says no title
+    // (ADR-0260), so the task is named by its number and its project, and nothing of this.
     await send(alice, "POST", projectPath("ops", "tasks"), {
       title: 'Write "the" [notes]',
       state: "ready",
@@ -166,9 +167,8 @@ describe("the briefings of an agent account (ADR-0085)", () => {
     const monday = await at("2026-11-16T00:00:00.000Z");
     expect(monday.map((signal) => signal.key)).toEqual(["week"]);
     expect(monday[0]?.text).toContain("Your week's briefing, Monday 2026-11-16.");
-    expect(monday[0]?.text).toMatch(
-      /Planned for the six days after today: 1 \(#\d+ "Write 'the' \(notes\)" in ops\)\./,
-    );
+    expect(monday[0]?.text).toMatch(/Planned for the six days after today: 1 \(#\d+ in ops\)\./);
+    expect(monday[0]?.text).not.toContain("notes");
   });
 
   it("keeps the hours of its day, by the account or a supervisor, and acts on them", async () => {

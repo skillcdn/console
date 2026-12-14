@@ -1,6 +1,6 @@
 # ADR-0232: A usage limit is said with the window it stands in, which the console reads from what the product said of its windows
 
-- Status: Accepted
+- Status: Accepted; how the board's notice says the window (point 4) is amended by [ADR-0260](0260-a-wake-carries-what-someone-else-wrote-of-the-thing-it-names-apart-from-the-consoles-own-lines-and-a-briefing-names-a-task-by-its-number.md) for a manager whose runner reads a wake in parts: it is carried apart, as the runner's word
 - Date: 2026-12-07
 - Adds to [ADR-0150](0150-a-runner-waits-out-its-products-usage-limit-and-tells-its-agent-before-it.md), point 1, by which the account's page, `console agent <handle>` and `agent.state_changed` say why an account stands as `failed` and until when, and to [ADR-0156](0156-an-agent-account-shows-what-its-products-allowance-has-used-and-when-it-resets.md), whose windows it reads.
 

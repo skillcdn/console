@@ -7,15 +7,13 @@
 import { DEFAULT_DAY_START } from "@skillcdn/console/api";
 
 // A briefing is read by an agent at the start of every day, so it is kept short: what the day
-// is, in a few lines, and the command that reads the rest. What it names at most, a title's
-// length included, is what bounds it, whatever the plate holds.
+// is, in a few lines, and the command that reads the rest. What it names at most is what
+// bounds it, whatever the plate holds.
 
 /** How many tasks a briefing names of those planned for today, before it counts the rest. */
 const NAMED_TODAY = 5;
 /** How many it names of those carried over, and of those planned for the week. */
 const NAMED_OTHERS = 3;
-/** How much of a title it says. */
-const TITLE_LENGTH = 60;
 /**
  * How much room the names of the accounts held elsewhere take in a briefing, in characters:
  * a dozen of a usual length, two of the longest a service's name may be, and the rest counted.
@@ -65,11 +63,10 @@ const weekdayOf = (day: string): string =>
     new Date(`${day}T00:00:00.000Z`).getUTCDay()
   ] ?? "";
 
-/** A task as a briefing names one. */
+/** A task as a briefing names one: by its number and its project, and by no title (ADR-0260). */
 export interface BriefedTask {
   readonly project: string;
   readonly number: number;
-  readonly title: string;
   readonly state: string;
   readonly dueOn: string | undefined;
 }
@@ -96,27 +93,19 @@ export interface BriefingInput {
 }
 
 /**
- * A title inside the briefing's sentence, between the quotes it stands in: on one line, bounded,
- * and with nothing in it that ends the quote or a header's bracket, as a wake names a task, so
- * that what follows it is never the title's to say.
+ * How many tasks there are, and the first few by their numbers, the project said once for those
+ * of one: a briefing says where the rest is. No title is said (ADR-0260): a title is its
+ * writer's words, a briefing is the console's own from its first line to its last, which no
+ * runner reads in parts, and the plate it names shows every task with its title.
  */
-const inline = (text: string): string => {
-  const line = text
-    .replaceAll(/\s+/g, " ")
-    .trim()
-    .replaceAll('"', "'")
-    .replaceAll("[", "(")
-    .replaceAll("]", ")");
-  return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line;
-};
-
-/** How many tasks there are, and the first few by name: a briefing says where the rest is. */
 function named(tasks: readonly BriefedTask[], most: number): string {
-  const first = tasks
-    .slice(0, most)
-    .map((task) => `#${task.number} "${inline(task.title)}" in ${task.project}`);
+  const first = tasks.slice(0, most);
+  const groups = [...new Set(first.map((task) => task.project))].map((project) => {
+    const numbers = first.filter((task) => task.project === project);
+    return `${numbers.map((task) => `#${task.number}`).join(", ")} in ${project}`;
+  });
   const more = tasks.length - first.length;
-  return `${tasks.length} (${first.join("; ")}${more > 0 ? `; and ${more} more` : ""})`;
+  return `${tasks.length} (${groups.join("; ")}${more > 0 ? `; and ${more} more` : ""})`;
 }
 
 /**
@@ -146,10 +135,10 @@ export function elsewhereLine(elsewhere: {
 
 /**
  * The words of a `day` briefing, and of a `week` briefing, which adds the week: the tasks
- * planned for today and those carried over, a few by name; how many are open with no day; how
+ * planned for today and those carried over, a few by number; how many are open with no day; how
  * many decisions wait, and how many tasks are up for the account's verdict (ADR-0215), which
  * no wake says twice; and the command that reads the whole plate. A line for what there is
- * and none for what there is not; a task's title on one line; nothing else of the board.
+ * and none for what there is not; no word a member wrote (ADR-0260); nothing else of the board.
  * Where the account records accounts it holds elsewhere, a last line says to look at what
  * they were sent (ADR-0211): the day's briefing is where its day begins.
  */
