@@ -78,6 +78,8 @@ const service: OutboundSend = async (input) => {
       access_token: `xoxb-${code}-s3cret`,
       team: { id: code === "bad" ? 42 : `T-${code}` },
       expires_in: 3600,
+      // A credential the plugin has no use for, which it names to withhold (ADR-0264).
+      verification_token: `v3r1fy-${code}-s3cret`,
     });
   }
   return answered(200, { authorization: input.headers.authorization ?? null });
@@ -164,6 +166,9 @@ describe("a secret kept per key", () => {
       access_token: "[sealed]",
       team: { id: "T-one" },
       expires_in: 3600,
+      // Taken out before the plugin's thread read the answer, with what became of it.
+      verification_token: "[withheld]",
+      withheld: { "$.verification_token": "withheld" },
     });
     const posted = await run(["post", "T-one"]);
     expect(sent.at(-1)?.headers.authorization).toBe("Bearer xoxb-one-s3cret");

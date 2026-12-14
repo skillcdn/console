@@ -1,13 +1,6 @@
-import type { SecretPlacement } from "@skillcdn/console/plugin";
+import { readAnswerPath, type SecretPlacement } from "@skillcdn/console/plugin";
 import { describe, expect, it } from "vitest";
-import {
-  formsOf,
-  placeSecret,
-  readPath,
-  scrubAnswer,
-  sealAnswer,
-  validateSeal,
-} from "./placements.js";
+import { formsOf, placeSecret, scrubAnswer, sealAnswer, validateSeal } from "./placements.js";
 
 const text = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
 const at = (headers: Record<string, string> = {}, body?: string) => ({
@@ -167,9 +160,9 @@ describe("what of an answer is sealed", () => {
     const nothing = sealAnswer(empty, { a: "$.none", b: "$.blank", c: "$.list.0" }, now, 10);
     expect(nothing.outcomes).toEqual({ a: "absent", b: "absent", c: "absent" });
     expect(nothing.bytes).toBe(empty);
-    expect(readPath({ a: [{ b: "c" }] }, "$.a.0.b")).toBe("c");
-    expect(readPath({ a: [{ b: "c" }] }, "$.a.1.b")).toBeUndefined();
-    expect(() => readPath({}, "a.b")).toThrow(/path/);
+    expect(readAnswerPath({ a: [{ b: "c" }] }, "$.a.0.b")).toBe("c");
+    expect(readAnswerPath({ a: [{ b: "c" }] }, "$.a.1.b")).toBeUndefined();
+    expect(() => readAnswerPath({}, "a.b")).toThrow(/path/);
   });
 
   it("reads a key the answer holds itself, never one every object inherits", () => {
@@ -182,7 +175,7 @@ describe("what of an answer is sealed", () => {
     );
     expect(outcomes).toEqual({ a: "absent", b: "absent", c: "absent", d: "absent" });
     expect(bytes).toBe(plain);
-    expect(readPath({}, "$.constructor")).toBeUndefined();
+    expect(readAnswerPath({}, "$.constructor")).toBeUndefined();
   });
 
   it("reads every value before it takes any out, so that no seal reads another's mark", () => {

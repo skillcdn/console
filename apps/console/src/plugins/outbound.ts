@@ -12,6 +12,9 @@ import {
   PluginRefusal,
   type SealOutcome,
   type SecretUse,
+  validateWithhold,
+  type WithholdOutcome,
+  withholdAnswer,
 } from "@skillcdn/console/plugin";
 import { isPublicAddress } from "../adapters/https-pictures.js";
 import type { Logger } from "../logger.js";
@@ -37,8 +40,10 @@ import { createRateLimiter, type RateLimiter } from "./rate.js";
 // put in by the console, each where the plugin said and to the hosts its setting allows, and
 // never cross to the plugin, the answer scrubbed of them; what the plugin names of the answer is
 // sealed as a secret by the console, from the hosts its setting allows, and the plugin reads the
-// answer without it, or without the body where it cannot be read. What comes back is read whole,
-// to the bound, and handed over as bytes; a redirect is handed over as it is, never followed.
+// answer without it, or without the body where it cannot be read; what the plugin names to
+// withhold is taken out of the answer the same way and kept nowhere (ADR-0264). What comes back is
+// read whole, to the bound, and handed over as bytes; a redirect is handed over as it is, never
+// followed.
 
 /** What an outbound request answered, whole. */
 export interface OutboundAnswer {
@@ -50,6 +55,8 @@ export interface OutboundAnswer {
 /** What the plugin reads of an answer: scrubbed, and what became of each value it named to seal, there where it named any. */
 export interface PluginAnswer extends OutboundAnswer {
   readonly sealed?: Readonly<Record<string, SealOutcome>>;
+  /** What became of each value it named to withhold, by its path, there where it named any (ADR-0264). */
+  readonly withheld?: Readonly<Record<string, WithholdOutcome>>;
 }
 
 /** The methods a request may use: none that has a server send the request back, as TRACE does, or opens a tunnel. */
@@ -290,6 +297,9 @@ export class Outbound {
     // What the answer is to give up is checked before anything is sent: a request with a side
     // elsewhere is not made for a seal that would be refused after it.
     const seal = validateSeal(init.seal);
+    // What the plugin is not to read of the answer is checked here too, and refused where it names
+    // the value the same request seals (ADR-0264).
+    const withhold = validateWithhold(init.withhold, seal);
     const keyed = new Map<string, NonNullable<Sealable["keyed"]>>();
     for (const [name, wanted] of Object.entries(seal)) {
       const { hosts, keyed: keeps } = await secrets.sealable(name);
@@ -399,11 +409,15 @@ export class Outbound {
         outcomes[one.name] = "too_many";
       }
     }
+    // What the plugin named to withhold is taken out after what the request seals was read, a
+    // seal's key among it, and is kept nowhere: not sealed, not stored, not logged (ADR-0264).
+    const withholding = withholdAnswer(sealing.bytes, withhold);
     // What the console put into the request, or took out of the answer, is taken out of the rest
     // of it in every form it knows: an echo of the request, a redirect carrying its URL.
-    const scrubbed = scrubAnswer(answer.headers, sealing.bytes, [
+    const scrubbed = scrubAnswer(answer.headers, withholding.bytes, [
       ...carried.flatMap((one) => one.forms),
       ...sealing.taken.flatMap((value) => formsOf(value)),
+      ...withholding.taken.flatMap((value) => formsOf(value)),
     ]);
     this.options.logger.info(
       {
@@ -413,6 +427,7 @@ export class Outbound {
         status: answer.status,
         bytes: answer.bytes.byteLength,
         sealed: outcomes,
+        withheld: withholding.outcomes,
         durationMs: Math.round(performance.now() - startedAt),
       },
       "plugin outbound request",
@@ -422,6 +437,7 @@ export class Outbound {
       headers: scrubbed.headers,
       bytes: scrubbed.bytes,
       ...(Object.keys(seal).length === 0 ? {} : { sealed: outcomes }),
+      ...(withhold.length === 0 ? {} : { withheld: withholding.outcomes }),
     };
   }
 }

@@ -1,5 +1,12 @@
 import type { SealOutcome, SecretPlacement, SecretSeal } from "@skillcdn/console/plugin";
-import { isPluginSecretKey, PluginRefusal } from "@skillcdn/console/plugin";
+import {
+  ANSWER_PATH,
+  isPluginSecretKey,
+  markAnswerPath,
+  PluginRefusal,
+  readAnswerPath,
+  WITHHELD_MARK,
+} from "@skillcdn/console/plugin";
 
 // Where a secret goes into an outbound request, and what of an answer is sealed as one
 // (docs/specs/plugins.md, "The context", `ctx.fetch`; ADR-0070): pure, so that the tests need no
@@ -122,9 +129,6 @@ export const SECRETS_PER_REQUEST = 5;
 /** The longest a sealed secret lives where the answer names a longer time: ten years, as a collection's retention goes. */
 const MAX_SECRET_LIFE_SECONDS = 3650 * 86_400;
 
-/** A path into the answer's JSON, as `$.a.b.0.c` spells one: the keys and indexes it names. */
-const PATH = /^\$(?:\.[A-Za-z0-9_-]+)+$/;
-
 /**
  * The seals a request names, read at the edge before it goes out: each the name of a secret
  * setting to a path into the answer, or to the path with how long the value lasts, in seconds or
@@ -161,7 +165,7 @@ export function validateSeal(value: unknown): Readonly<Record<string, SecretSeal
           : {};
     const { path, expiresIn } = given;
     const key = "key" in given ? given.key : undefined;
-    if (typeof path !== "string" || !PATH.test(path)) {
+    if (typeof path !== "string" || !ANSWER_PATH.test(path)) {
       throw new PluginRefusal(
         "plugin.invalid_args",
         `the seal of ${name} names no path into the answer as $.a.b spells one`,
@@ -170,7 +174,7 @@ export function validateSeal(value: unknown): Readonly<Record<string, SecretSeal
     const lasts =
       expiresIn === undefined ||
       (typeof expiresIn === "number" && Number.isFinite(expiresIn) && expiresIn > 0) ||
-      (typeof expiresIn === "string" && PATH.test(expiresIn));
+      (typeof expiresIn === "string" && ANSWER_PATH.test(expiresIn));
     if (!lasts) {
       throw new PluginRefusal(
         "plugin.invalid_args",
@@ -180,7 +184,7 @@ export function validateSeal(value: unknown): Readonly<Record<string, SecretSeal
     // A key is a path into the answer or the key itself, which no path is spelled as (ADR-0111).
     if (
       key !== undefined &&
-      !(typeof key === "string" && (PATH.test(key) || isPluginSecretKey(key)))
+      !(typeof key === "string" && (ANSWER_PATH.test(key) || isPluginSecretKey(key)))
     ) {
       throw new PluginRefusal(
         "plugin.invalid_args",
@@ -202,30 +206,6 @@ export function validateSeal(value: unknown): Readonly<Record<string, SecretSeal
 /** The key a seal names (ADR-0111), as a path into the answer or as the key itself; none for a secret that is not keyed. */
 export function sealKeyOf(seal: SecretSeal): string | undefined {
   return typeof seal === "string" ? undefined : seal.key;
-}
-
-/**
- * The value at a path in parsed JSON, or nothing where the path leads nowhere: a key the answer
- * holds itself, never one every object inherits (`$.constructor`).
- */
-export function readPath(value: unknown, path: string): unknown {
-  if (!PATH.test(path)) {
-    throw new PluginRefusal("plugin.invalid_args", `${path} is not a path as $.a.b spells one`);
-  }
-  let current: unknown = value;
-  for (const step of path.slice(2).split(".")) {
-    if (Array.isArray(current)) {
-      const index = Number(step);
-      current = Number.isInteger(index) && index >= 0 ? current[index] : undefined;
-    } else if (typeof current === "object" && current !== null) {
-      current = Object.hasOwn(current, step)
-        ? (current as Record<string, unknown>)[step]
-        : undefined;
-    } else {
-      return undefined;
-    }
-  }
-  return current;
 }
 
 /** The path a seal names, how long its value lasts, in seconds or as a path to them, and its key. */
@@ -252,9 +232,6 @@ export interface Sealed {
 
 /** What the plugin reads where the console sealed a value of the answer. */
 const SEALED_MARK = "[sealed]";
-
-/** What the plugin reads where the console withheld a value: one it could not seal, or a secret the request carried. */
-const WITHHELD_MARK = "[withheld]";
 
 /** A secret a request carried, by its setting and the key of a keyed one, as the forms it may come back in. */
 export interface Carried {
@@ -321,14 +298,14 @@ export function sealAnswer(
   const named = entries.map(([name, wanted]) => {
     const { path, expiresIn, key } = sealOf(wanted);
     const found =
-      key === undefined ? undefined : key.startsWith("$.") ? readPath(parsed, key) : key;
+      key === undefined ? undefined : key.startsWith("$.") ? readAnswerPath(parsed, key) : key;
     return {
       name,
       path,
       expiresIn,
       keyed: key !== undefined,
       key: isPluginSecretKey(found) ? found : undefined,
-      value: readPath(parsed, path),
+      value: readAnswerPath(parsed, path),
     };
   });
   const sealed: Sealed[] = [];
@@ -372,7 +349,7 @@ export function sealAnswer(
       typeof expiresIn === "number"
         ? expiresIn
         : typeof expiresIn === "string"
-          ? readPath(parsed, expiresIn)
+          ? readAnswerPath(parsed, expiresIn)
           : undefined;
     const expiresAt =
       typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
@@ -383,7 +360,7 @@ export function sealAnswer(
     marks.push([path, SEALED_MARK]);
   }
   for (const [path, mark] of marks) {
-    replacePath(parsed, path, mark);
+    markAnswerPath(parsed, path, mark);
   }
   return {
     bytes: marks.length === 0 ? bytes : encoder.encode(JSON.stringify(parsed)),
@@ -391,29 +368,6 @@ export function sealAnswer(
     outcomes,
     taken,
   };
-}
-
-function replacePath(value: unknown, path: string, replacement: string): void {
-  const steps = path.slice(2).split(".");
-  const last = steps.pop();
-  let current: unknown = value;
-  for (const step of steps) {
-    if (Array.isArray(current)) {
-      current = current[Number(step)];
-    } else if (typeof current === "object" && current !== null) {
-      current = (current as Record<string, unknown>)[step];
-    } else {
-      return;
-    }
-  }
-  if (last === undefined) {
-    return;
-  }
-  if (Array.isArray(current)) {
-    current[Number(last)] = replacement;
-  } else if (typeof current === "object" && current !== null) {
-    (current as Record<string, unknown>)[last] = replacement;
-  }
 }
 
 /** The fewest bytes a value is looked for in base64 by: a shorter one's letters turn up in any base64 by chance. */

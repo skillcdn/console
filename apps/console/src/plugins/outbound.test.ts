@@ -415,3 +415,120 @@ describe("a secret kept per key (ADR-0111)", () => {
     ]);
   });
 });
+
+describe("what a plugin names of an answer to withhold (ADR-0264)", () => {
+  const TOKEN = "v3r1fy/t0k3n-9";
+  /** A service that hands out, beside what was asked for, a credential the plugin has no use for. */
+  const made = (): OutboundAnswer => ({
+    status: 200,
+    headers: { "content-type": "application/json", "x-verification": TOKEN },
+    bytes: encode(
+      JSON.stringify({
+        ok: true,
+        access_token: "xoxb-1",
+        app: { id: "A1" },
+        credentials: { verification_token: TOKEN, client_id: "c1" },
+        echo: `token=${encodeURIComponent(TOKEN)}`,
+        packed: Buffer.from(TOKEN, "utf8").toString("base64"),
+      }),
+    ),
+  });
+
+  it("is never read by the plugin, where it stood or wherever else the answer held it, and is kept nowhere", async () => {
+    const { fetch, sealed } = harness(made);
+    const answer = await fetch("https://api.example.test/apps.create", {
+      method: "POST",
+      withhold: ["$.credentials.verification_token", "$.app", "$.credentials.signing_secret"],
+    });
+    expect(answer.withheld).toEqual({
+      "$.credentials.verification_token": "withheld",
+      "$.app": "not_a_string",
+      "$.credentials.signing_secret": "absent",
+    });
+    expect(JSON.parse(text(answer.bytes))).toEqual({
+      ok: true,
+      access_token: "xoxb-1",
+      app: "[withheld]",
+      credentials: { verification_token: "[withheld]", client_id: "c1" },
+      echo: "token=[withheld]",
+      packed: "[withheld]",
+    });
+    expect(answer.headers["x-verification"]).toBe("[withheld]");
+    expect(text(answer.bytes)).not.toContain("v3r1fy");
+    // Nothing was sealed, and a request that seals nothing says nothing of seals.
+    expect(sealed).toEqual([]);
+    expect(answer.sealed).toBeUndefined();
+    // A request that names nothing to withhold reads the answer whole, and no word of it.
+    const whole = await fetch("https://api.example.test/apps.create", { method: "POST" });
+    expect(text(whole.bytes)).toContain(TOKEN);
+    expect(whole.withheld).toBeUndefined();
+  });
+
+  it("no body of an answer that is no JSON, whatever it held", async () => {
+    const { fetch } = harness(() => ({
+      status: 200,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      bytes: encode(`verification_token=${TOKEN}&ok=1`),
+    }));
+    const answer = await fetch("https://api.example.test/apps.create", {
+      method: "POST",
+      withhold: ["$.verification_token"],
+    });
+    expect(answer.status).toBe(200);
+    expect(answer.bytes.byteLength).toBe(0);
+    expect(answer.withheld).toEqual({ "$.verification_token": "not_json" });
+  });
+
+  it("is refused before the request goes out where a path is sealed too, spelled otherwise, or one of more than five", async () => {
+    const { fetch, sent } = harness(made);
+    const refused: readonly unknown[] = [
+      { seal: { botToken: "$.access_token" }, withhold: ["$.access_token"] },
+      {
+        seal: { botToken: { path: "$.access_token", expiresIn: 60 } },
+        withhold: ["$.ok", "$.access_token"],
+      },
+      { withhold: ["credentials.verification_token"] },
+      { withhold: ["$.credentials..verification_token"] },
+      { withhold: "$.credentials.verification_token" },
+      { withhold: ["$.a", "$.b", "$.c", "$.d", "$.e", "$.f"] },
+    ];
+    for (const init of refused) {
+      expect(
+        await codeOf(fetch("https://api.example.test/apps.create", init as PluginFetchInit)),
+      ).toBe("plugin.invalid_args");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("after what the same request seals was read: a seal's key is read by the console, then withheld", async () => {
+    const { fetch, sealed } = harness(() => ({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      bytes: encode(
+        JSON.stringify({
+          access_token: "xoxb-t9-s3cret",
+          team: { id: "T9" },
+          credentials: { verification_token: TOKEN },
+        }),
+      ),
+    }));
+    const answer = await fetch("https://api.example.test/oauth.access", {
+      method: "POST",
+      seal: { teamToken: { path: "$.access_token", key: "$.team.id" } },
+      withhold: ["$.team.id", "$.credentials.verification_token"],
+    });
+    expect(answer.sealed).toEqual({ teamToken: "sealed" });
+    expect(sealed).toEqual([
+      { name: "teamToken", key: "T9", value: "xoxb-t9-s3cret", host: "api.example.test" },
+    ]);
+    expect(answer.withheld).toEqual({
+      "$.team.id": "withheld",
+      "$.credentials.verification_token": "withheld",
+    });
+    expect(JSON.parse(text(answer.bytes))).toEqual({
+      access_token: "[sealed]",
+      team: { id: "[withheld]" },
+      credentials: { verification_token: "[withheld]" },
+    });
+  });
+});

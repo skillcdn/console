@@ -41,8 +41,13 @@ export default {
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify({ code: args.code }),
           seal: { tokens: { path: "$.access_token", key: "$.team.id", expiresIn: "$.expires_in" } },
+          // What the service hands out beside the token, and the plugin has no use for (ADR-0264).
+          withhold: ["$.verification_token"],
         });
-        return { text: answer.sealed?.tokens ?? "none", data: answer.json() };
+        return {
+          text: answer.sealed?.tokens ?? "none",
+          data: { ...answer.json(), withheld: answer.withheld ?? null },
+        };
       },
     ),
     post: command("Posts in a workspace with its token.", team, async (ctx, args) => {

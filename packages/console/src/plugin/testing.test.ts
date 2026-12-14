@@ -329,3 +329,74 @@ describe("createTestContext", () => {
     expect(ctx.all("requests")).toHaveLength(1);
   });
 });
+
+describe("the test context's fetch, where a request names what to withhold (ADR-0264)", () => {
+  const answered = (body: string, headers: Record<string, string> = {}) => {
+    const bytes = new TextEncoder().encode(body);
+    const text = () => new TextDecoder().decode(bytes);
+    return { status: 200, headers, bytes, text, json: () => JSON.parse(text()) as unknown };
+  };
+
+  it("takes the values out of the test's answer before the plugin's code reads it, as the console does", async () => {
+    const ctx = createTestContext({
+      fetch: async () =>
+        answered(
+          JSON.stringify({
+            credentials: { verification_token: 'v3r1fy"t0k3n' },
+            again: 'said v3r1fy"t0k3n twice',
+            ok: true,
+          }),
+          { "x-token": 'v3r1fy"t0k3n' },
+        ),
+    });
+    const answer = await ctx.fetch("https://api.example.com/apps", {
+      method: "POST",
+      withhold: ["$.credentials.verification_token", "$.credentials.none"],
+    });
+    expect(answer.json()).toEqual({
+      credentials: { verification_token: "[withheld]" },
+      again: "said [withheld] twice",
+      ok: true,
+    });
+    expect(answer.text()).not.toContain("v3r1fy");
+    expect(new TextDecoder().decode(answer.bytes)).toBe(answer.text());
+    expect(answer.headers["x-token"]).toBe("[withheld]");
+    expect(answer.status).toBe(200);
+    expect(answer.withheld).toEqual({
+      "$.credentials.verification_token": "withheld",
+      "$.credentials.none": "absent",
+    });
+    // A request that names nothing to withhold reads the answer as the test gave it.
+    const whole = await ctx.fetch("https://api.example.com/apps");
+    expect(whole.json()).toMatchObject({ credentials: { verification_token: 'v3r1fy"t0k3n' } });
+    expect(whole.withheld).toBeUndefined();
+  });
+
+  it("refuses what the console refuses before the test's fetch is asked, and withholds a body that is no JSON whole", async () => {
+    let asked = 0;
+    const ctx = createTestContext({
+      fetch: async () => {
+        asked += 1;
+        return answered("verification_token=v3r1fy");
+      },
+    });
+    const refused: readonly Parameters<typeof ctx.fetch>[1][] = [
+      { seal: { token: "$.access_token" }, withhold: ["$.access_token"] },
+      { withhold: ["verification_token"] },
+      { withhold: ["$.a", "$.b", "$.c", "$.d", "$.e", "$.f"] },
+    ];
+    for (const init of refused) {
+      await expect(ctx.fetch("https://api.example.com/apps", init)).rejects.toMatchObject({
+        code: "plugin.invalid_args",
+      });
+    }
+    expect(asked).toBe(0);
+    const answer = await ctx.fetch("https://api.example.com/apps", {
+      withhold: ["$.verification_token"],
+    });
+    expect(asked).toBe(1);
+    expect(answer.bytes.byteLength).toBe(0);
+    expect(answer.text()).toBe("");
+    expect(answer.withheld).toEqual({ "$.verification_token": "not_json" });
+  });
+});

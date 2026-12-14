@@ -128,11 +128,12 @@ function records<T extends Record<string, unknown>>(
 }
 
 function response(raw: unknown): PluginFetchResponse {
-  const { status, headers, bytes, sealed } = raw as {
+  const { status, headers, bytes, sealed, withheld } = raw as {
     status: number;
     headers: Record<string, string>;
     bytes: Uint8Array;
     sealed?: PluginFetchResponse["sealed"];
+    withheld?: PluginFetchResponse["withheld"];
   };
   const body = bytes instanceof Uint8Array ? bytes : new Uint8Array(0);
   const text = () => new TextDecoder().decode(body);
@@ -142,6 +143,8 @@ function response(raw: unknown): PluginFetchResponse {
     bytes: body,
     // What became of each value the request named to seal (ADR-0070).
     ...(sealed === undefined ? {} : { sealed }),
+    // What became of each value the request named to withhold (ADR-0264).
+    ...(withheld === undefined ? {} : { withheld }),
     text,
     json: () => JSON.parse(text()) as unknown,
   };

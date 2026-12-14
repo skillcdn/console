@@ -625,6 +625,15 @@ export type SealOutcome =
   | "too_many"
   | "not_json";
 
+/**
+ * What became of a value `withhold` named (ADR-0264). `withheld`: a string, never handed over,
+ * the answer saying `"[withheld]"` in its place and wherever else it held it. `not_a_string`: a
+ * value that is no string, `"[withheld]"` in its place, and looked for nowhere else. `absent`:
+ * nothing at the path (no such key, `null` or an empty string); nothing taken out. `not_json`: an
+ * answer that is no JSON object or array, whose body is withheld whole.
+ */
+export type WithholdOutcome = "withheld" | "not_a_string" | "absent" | "not_json";
+
 export interface PluginFetchInit {
   /** `GET` unless said; `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, and no other. */
   readonly method?: string;
@@ -636,6 +645,12 @@ export interface PluginFetchInit {
   readonly secrets?: readonly SecretUse[];
   /** Values of the answer to seal as secret settings, by the setting's name, never handed to the plugin. */
   readonly seal?: Readonly<Record<string, SecretSeal>>;
+  /**
+   * Values of the answer the plugin is never to read and the console keeps nowhere (ADR-0264):
+   * five paths at most into the answer's JSON, each spelled as `seal` spells one
+   * (`$.credentials.verification_token`). A path `seal` names as its value too is refused.
+   */
+  readonly withhold?: readonly string[];
 }
 
 /**
@@ -649,6 +664,8 @@ export interface PluginFetchResponse {
   readonly bytes: Uint8Array;
   /** What became of each value `seal` named, by the setting's name; there where the request named `seal`. */
   readonly sealed?: Readonly<Record<string, SealOutcome>>;
+  /** What became of each value `withhold` named, by its path; there where the request named `withhold`. */
+  readonly withheld?: Readonly<Record<string, WithholdOutcome>>;
   text(): string;
   json(): unknown;
 }

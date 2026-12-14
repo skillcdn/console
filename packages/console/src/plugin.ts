@@ -153,3 +153,13 @@ export {
   type Triple,
   versionOfDependency,
 } from "./plugin/semver.js";
+export {
+  ANSWER_PATH,
+  markAnswerPath,
+  readAnswerPath,
+  validateWithhold,
+  WITHHELD_MARK,
+  WITHHOLD_PER_REQUEST,
+  type WithheldAnswer,
+  withholdAnswer,
+} from "./plugin/withhold.js";

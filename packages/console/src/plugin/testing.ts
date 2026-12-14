@@ -34,6 +34,7 @@ import {
   PLUGIN_LIST_LIMIT,
 } from "./limits.js";
 import { PluginRefusal } from "./refusals.js";
+import { validateWithhold, WITHHELD_MARK, withholdAnswer } from "./withhold.js";
 
 export interface TestConsoleOptions {
   readonly workspace?: PluginConsole["workspace"];
@@ -76,6 +77,10 @@ export interface TestContextOptions {
   /** What the console answers; what is left out is refused as `plugin.forbidden`. */
   readonly console?: TestConsoleOptions;
   readonly sql?: PluginSql;
+  /**
+   * What `ctx.fetch` answers. Where a request names `withhold`, the context takes those values out
+   * of the answer before the plugin's code reads it, by the console's own code (ADR-0264).
+   */
   readonly fetch?: (url: string, init?: PluginFetchInit) => Promise<PluginFetchResponse>;
   /**
    * The secrets by name; `sign` and `verify` use them, and never hand them over. A keyed secret
@@ -130,6 +135,47 @@ const DEFAULT_CALLER: PluginCaller = {
   run: null,
   project: null,
 };
+
+/**
+ * The test's `fetch`, its answer handed over as the console hands one over where the request names
+ * `withhold` (ADR-0264): refused before the test's function is asked where the console refuses
+ * it, `"[withheld]"` where each value named stood and, for a string, wherever else the answer
+ * holds it as it stands or as JSON spells it, the headers among it, and `withheld` saying what
+ * became of each. The other encodings a service sends a value back in are the console's to take
+ * out, and `seal` is the test's own to answer.
+ */
+function withholding(
+  fetch: NonNullable<TestContextOptions["fetch"]>,
+): NonNullable<TestContextOptions["fetch"]> {
+  return async (url, init) => {
+    const paths = validateWithhold(init?.withhold, init?.seal);
+    const answer = await fetch(url, init);
+    if (paths.length === 0) {
+      return answer;
+    }
+    const left = withholdAnswer(answer.bytes, paths);
+    const forms = [
+      ...new Set(left.taken.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)])),
+    ].sort((a, b) => b.length - a.length);
+    const scrub = (words: string) =>
+      forms.reduce((scrubbed, form) => scrubbed.replaceAll(form, WITHHELD_MARK), words);
+    const bytes =
+      forms.length === 0
+        ? left.bytes
+        : new TextEncoder().encode(scrub(new TextDecoder().decode(left.bytes)));
+    const text = () => new TextDecoder().decode(bytes);
+    return {
+      ...answer,
+      headers: Object.fromEntries(
+        Object.entries(answer.headers).map(([name, value]) => [scrub(name), scrub(value)]),
+      ),
+      bytes,
+      withheld: left.outcomes,
+      text,
+      json: () => JSON.parse(text()) as unknown,
+    };
+  };
+}
 
 function forbidden(what: string, give: string): never {
   throw new PluginRefusal(
@@ -691,7 +737,10 @@ function build(store: Store, options: TestContextOptions, caller: PluginCaller):
         store.emitted.push({ kind, data });
       },
     },
-    fetch: options.fetch ?? (async () => forbidden("fetch", "fetch")),
+    fetch:
+      options.fetch === undefined
+        ? async () => forbidden("fetch", "fetch")
+        : withholding(options.fetch),
     secrets: {
       has: async (name, key) => secretValue(name, key) !== undefined,
       status: async (name, key) => secretStatus(name, key),
