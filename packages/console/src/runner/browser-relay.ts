@@ -290,9 +290,19 @@ function writingsOf(value: string): string[] {
   return [...written];
 }
 
+/** What the marks of one message have added to it so far, and how much they may. */
+interface Grown {
+  added: number;
+  readonly room: number;
+}
+
 /**
  * What takes the values that went through the relay out of what the program answers: each in
- * the ways it may be written, the longest first, so that no part of one is left standing.
+ * the ways it may be written, the longest first, so that no part of one is left standing. A text
+ * is searched once for each way, and a value is looked for in it as it came: never in a mark
+ * written for another, whose words a value may hold. What the marks add to a message is counted
+ * as the places are found, and a message they would make longer by more than the room it is
+ * given is not gone through, before anything of it is built.
  */
 export function createScrubber(): {
   add(value: string, name: string): void;
@@ -300,28 +310,66 @@ export function createScrubber(): {
   text(text: string): string;
   /** The names of the values a text holds, in any of the ways one is written. */
   found(text: string): string[];
-  /** A message with every text of it scrubbed; a picture's or a file's own bytes are left as they are. */
-  message(value: unknown): unknown;
+  /**
+   * A message with every text of it scrubbed; a picture's or a file's own bytes are left as they
+   * are. Throws a `RangeError` for a message that nests too deep, or that its marks would make
+   * longer by more than `room` characters.
+   */
+  message(value: unknown, room?: number): unknown;
 } {
   let marks: { readonly find: string; readonly put: string; readonly name: string }[] = [];
-  const text = (given: string): string => {
-    let out = given;
-    for (const mark of marks) {
-      if (out.includes(mark.find)) {
-        out = out.split(mark.find).join(mark.put);
+  const text = (given: string, grown: Grown): string => {
+    const sought = marks;
+    // The text in pieces: what is still searched, and, by its place in `sought`, the mark that
+    // stands where a value was, which no later search goes into or across.
+    let pieces: (string | number)[] | undefined;
+    for (const [index, { find, put }] of sought.entries()) {
+      if (find.length > given.length) {
+        continue;
       }
+      const from = pieces ?? [given];
+      let next: (string | number)[] | undefined;
+      for (const [at, piece] of from.entries()) {
+        let found = typeof piece === "string" ? piece.indexOf(find) : -1;
+        if (typeof piece !== "string" || found < 0) {
+          next?.push(piece);
+          continue;
+        }
+        next ??= from.slice(0, at);
+        let start = 0;
+        while (found >= 0) {
+          grown.added += put.length - find.length;
+          if (grown.added > grown.room) {
+            throw new RangeError("the message would be longer than a line");
+          }
+          if (found > start) {
+            next.push(piece.slice(start, found));
+          }
+          next.push(index);
+          start = found + find.length;
+          found = piece.indexOf(find, start);
+        }
+        if (start < piece.length) {
+          next.push(piece.slice(start));
+        }
+      }
+      pieces = next ?? pieces;
     }
-    return out;
+    return pieces === undefined
+      ? given
+      : pieces
+          .map((piece) => (typeof piece === "string" ? piece : (sought[piece]?.put ?? "")))
+          .join("");
   };
-  const deep = (value: unknown, depth: number): unknown => {
+  const deep = (value: unknown, depth: number, grown: Grown): unknown => {
     if (typeof value === "string") {
-      return text(value);
+      return text(value, grown);
     }
     if (depth > MAX_DEPTH) {
       throw new RangeError("the message nests too deep");
     }
     if (Array.isArray(value)) {
-      return value.map((item) => deep(item, depth + 1));
+      return value.map((item) => deep(item, depth + 1, grown));
     }
     if (isObject(value)) {
       // Bytes in base64 are no text: a short value would be found in them by chance.
@@ -329,10 +377,10 @@ export function createScrubber(): {
         typeof value.mimeType === "string" || value.type === "image" || value.type === "audio";
       return Object.fromEntries(
         Object.entries(value).map(([key, item]) => [
-          text(key),
+          text(key, grown),
           bytes && (key === "data" || key === "blob") && typeof item === "string"
             ? item
-            : deep(item, depth + 1),
+            : deep(item, depth + 1, grown),
         ]),
       );
     }
@@ -349,11 +397,11 @@ export function createScrubber(): {
       marks = marks.sort((a, b) => b.find.length - a.find.length);
     },
     holds: () => marks.length > 0,
-    text,
+    text: (given) => text(given, { added: 0, room: Number.POSITIVE_INFINITY }),
     found: (given) => [
       ...new Set(marks.filter((mark) => given.includes(mark.find)).map((mark) => mark.name)),
     ],
-    message: (value) => deep(value, 0),
+    message: (value, room = Number.POSITIVE_INFINITY) => deep(value, 0, { added: 0, room }),
   };
 }
 
@@ -1260,6 +1308,28 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
 
   const keyOf = (id: unknown): string => JSON.stringify(id);
   const say = (message: unknown): void => options.output(JSON.stringify(message));
+  /**
+   * A message of the program's, every value that went through taken out, passed on. One that
+   * could not be gone through, too deep, or longer with its marks than the longest line the
+   * relay reads, is not passed on (ADR-0207, point 8), and what waited for it is told.
+   */
+  const passOn = (line: unknown, length: number): void => {
+    let out: string | undefined;
+    try {
+      out = JSON.stringify(scrub.message(line, MAX_LINE_LENGTH - length));
+    } catch {
+      out = undefined;
+    }
+    if (out !== undefined && out.length <= MAX_LINE_LENGTH) {
+      options.output(out);
+    } else if (isObject(line) && line.method === undefined && line.id !== undefined) {
+      say({
+        jsonrpc: "2.0",
+        id: line.id,
+        error: { code: -32603, message: "The browser's answer could not be read." },
+      });
+    }
+  };
 
   const fromProgram = (async (): Promise<void> => {
     try {
@@ -1293,7 +1363,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
               ),
               ...secretToolsFor(offered.paged),
             ];
-            say(scrub.message(line));
+            passOn(line, text.length);
             continue;
           }
         }
@@ -1302,18 +1372,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           options.output(text);
           continue;
         }
-        try {
-          say(scrub.message(line));
-        } catch {
-          // A message that could not be gone through is not passed on; what waited for it is told.
-          if (isObject(line) && line.method === undefined && line.id !== undefined) {
-            say({
-              jsonrpc: "2.0",
-              id: line.id,
-              error: { code: -32603, message: "The browser's answer could not be read." },
-            });
-          }
-        }
+        passOn(line, text.length);
       }
     } catch {
       // The output closed in the middle of a line: how the program ended says the rest.

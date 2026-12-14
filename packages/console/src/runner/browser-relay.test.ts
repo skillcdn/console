@@ -2039,6 +2039,33 @@ describe("the relay before an agent's browser", () => {
     expect(made.read.some((line) => line.includes("notifications/deep"))).toBe(false);
   });
 
+  it("passes on no message its marks would make longer than the longest line it reads, and tells what waited for it", async () => {
+    const made = stage();
+    made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    made.store.set("site.password", { value: PLAIN, host: null });
+    await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+    // The value is shorter than its mark, which makes the line seven characters longer where it
+    // stood: a line within three of the longest is not passed on, and one within seven is.
+    const longest = 64 * 1024 * 1024;
+    const line = (id: string, room: number): string => {
+      const head = `{"jsonrpc":"2.0","id":"${id}","result":{"text":"`;
+      const tail = `${PLAIN}"}}`;
+      return `${head}${"x".repeat(longest - room - head.length - tail.length)}${tail}`;
+    };
+    made.says(line("long-1", 3));
+    made.says(line("long-2", 7));
+    await made.call("take_snapshot", {});
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+    expect(made.read).toContain(
+      '{"jsonrpc":"2.0","id":"long-1","error":{"code":-32603,"message":"The browser\'s answer could not be read."}}',
+    );
+    const passed = made.read.filter((said) => said.startsWith('{"jsonrpc":"2.0","id":"long-2"'));
+    expect(passed.map((said) => [said.length, said.endsWith('[secret site.password]"}}')])).toEqual(
+      [[longest, true]],
+    );
+  });
+
   it("hands the program no file's path once a value went through, a picture's and a file to upload aside", async () => {
     const made = stage({
       tools: ["fill", "evaluate_script", "take_snapshot", "take_screenshot", "upload_file"],
@@ -2295,6 +2322,33 @@ describe("what takes a value out of an answer", () => {
     expect(() => scrub.message(JSON.parse(`${"[".repeat(600)}${"]".repeat(600)}`))).toThrow(
       RangeError,
     );
+  });
+
+  it("looks for a value in an answer as it came, never in a mark another value left, and counts what the marks add", () => {
+    // A value that is one of a mark's words is not looked for in the marks of the values before
+    // it: each mark stands as it was written.
+    const scrub = createScrubber();
+    scrub.add("abcdefghij", "one");
+    scrub.add("secret", "two");
+    expect(scrub.text("abcdefghij and a secret")).toBe("[secret one] and a [secret two]");
+    expect(scrub.message({ said: "secret abcdefghij" })).toEqual({
+      said: "[secret two] [secret one]",
+    });
+    // What the marks add to a message is counted as the places are found: a message they would
+    // make longer by more than the room it is given is not gone through.
+    const short = createScrubber();
+    short.add("abcdef", "n");
+    const said = { text: "abcdef ".repeat(100), more: ["abcdef"] };
+    expect(() => short.message(said, 403)).toThrow(RangeError);
+    expect(short.message(said, 404)).toEqual({
+      text: "[secret n] ".repeat(100),
+      more: ["[secret n]"],
+    });
+    // A value longer than its mark makes room for one shorter.
+    short.add("abcdefghijklmnopqrstuvwxyz", "long");
+    expect(() =>
+      short.message({ a: "abcdefghijklmnopqrstuvwxyz", b: "abcdef abcdef" }, 0),
+    ).not.toThrow();
   });
 
   it("looks for a value by the forms the runner takes out of a transcript: inside a longer run of base64, a line at a time, and without the space around it", () => {
