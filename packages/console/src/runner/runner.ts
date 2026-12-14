@@ -970,8 +970,6 @@ export function createRunner(options: RunnerOptions): Runner {
   const reread = new Set<number>();
   let rereadBy = 0;
   let keptSaved = "";
-  /** The console is one of before the word `usage_limit`: it is said the nearest word it takes. */
-  let plainWords = false;
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
   let resetBy: { by: string; own?: boolean; number?: number } | undefined;
   /** The account's own reset (ADR-0154), which waits for the turn under way to end: owed until then, so not delivered. */
@@ -3161,10 +3159,6 @@ export function createRunner(options: RunnerOptions): Runner {
     const named =
       until !== undefined && until > now && until - now <= MAX_LIMIT_MS ? until : undefined;
     const known = named ?? (tried ? undefined : before.until);
-    if (before === undefined) {
-      // A limit met anew is said in its own word first, whatever a console of before took last.
-      plainWords = false;
-    }
     limited = {
       since: before?.since ?? now,
       until: known,
@@ -4037,10 +4031,7 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /**
    * Why the agent stands as it does, and until when where the runner knows: when its usage
-   * limit resets. A console of before the word `usage_limit` refuses a heartbeat that says it,
-   * and with it everything else the heartbeat carries: such a console is said `crashed`, the
-   * nearest word it takes, and no moment. With it, when the runner said so, which a console of
-   * before reads past.
+   * limit resets. With it, when the runner said so.
    */
   const saidOfState = (): {
     reason: AgentStateReason;
@@ -4054,34 +4045,11 @@ export function createRunner(options: RunnerOptions): Runner {
     if (stands.reason !== "usage_limit") {
       return { reason: stands.reason, reasonAt };
     }
-    if (plainWords) {
-      return { reason: "crashed", reasonAt };
-    }
     return {
       reason: stands.reason,
       until: limited?.until === undefined ? null : new Date(limited.until).toISOString(),
       reasonAt,
     };
-  };
-
-  /**
-   * Whether a heartbeat was refused for the word `usage_limit`, by a console of before it: such
-   * a console is said the nearest word it takes from then on, and the runner says so in a line.
-   */
-  const wordRefused = (error: unknown): boolean => {
-    if (
-      !(error instanceof ApiError) ||
-      error.code !== "request.invalid" ||
-      stands.reason !== "usage_limit" ||
-      plainWords
-    ) {
-      return false;
-    }
-    plainWords = true;
-    log(
-      "the console does not take the word usage_limit, being one of before it: the agent is said to it as failed, crashed, until the console is updated",
-    );
-    return true;
   };
 
   const beat = async (): Promise<void> => {
@@ -4122,13 +4090,6 @@ export function createRunner(options: RunnerOptions): Runner {
       }
     } catch (error) {
       if (stopped) {
-        return;
-      }
-      if (wordRefused(error)) {
-        // Said again at once in a word that console takes, so that the account is heard from
-        // and its count of what is delivered goes on.
-        said = "";
-        push({ t: "heartbeat" });
         return;
       }
       if (error instanceof ApiError && error.code === "client.outdated") {
@@ -4281,9 +4242,8 @@ export function createRunner(options: RunnerOptions): Runner {
   /**
    * Where the account listens by its own word (ADR-0190, ADR-0216), as the console keeps it,
    * with how many times it was said anew: read when the runner starts, and again when a
-   * heartbeat's answer counts another saying. Nothing until it was read, and at a console of
-   * before, which keeps none. The channels a `runner.json` of before names say nothing any
-   * more: no conversation is heard whole.
+   * heartbeat's answer counts another saying. Nothing until it was read. The channels a
+   * `runner.json` of before names say nothing any more: no conversation is heard whole.
    */
   let listens: RestListens | undefined;
   let listensRead: Promise<void> | undefined;
@@ -4401,8 +4361,7 @@ export function createRunner(options: RunnerOptions): Runner {
               source: "messenger",
               key: raised.key,
               text,
-              // Said to whatever console this is: one of before drops the word, and records a
-              // wake that wakes (ADR-0214).
+              // Said where the wake waits, and left out where it wakes (ADR-0214).
               ...(raised.waits === true ? { waits: true } : {}),
             })
           ).number;
@@ -4693,41 +4652,31 @@ export function createRunner(options: RunnerOptions): Runner {
       await readSecrets();
       await lookAtSignIn();
       // The first heartbeat says the runner is there, and learns where the console's record stands.
-      for (;;) {
-        try {
-          const first = await client.runnerHeartbeat({
-            state: stands.state,
-            ...saidOfState(),
-            delivered,
-            session: null,
-            machine: options.machine,
-            runner: options.version,
-            product: productOf(),
-            offers: offersOf(),
-            running: { model: null, effort: null },
-            signIn: signInSaid(),
-          });
-          settings = first.settings;
-          // Where the account listens is read before a source listens (ADR-0190).
-          if (first.listens !== undefined) {
-            await readListens();
-          }
-          delivered = Math.max(delivered, first.delivered);
-          if (first.state === "stopped") {
-            held = true;
-            stands = { state: "stopped", reason: "stop", at: options.now() };
-          }
-          break;
-        } catch (error) {
-          // A runner started under a usage limit, at a console of before the word: said once more, in a word it takes.
-          if (wordRefused(error)) {
-            continue;
-          }
-          log(
-            `the console did not take the first heartbeat (${codeOf(error)}); the runner goes on`,
-          );
-          break;
+      try {
+        const first = await client.runnerHeartbeat({
+          state: stands.state,
+          ...saidOfState(),
+          delivered,
+          session: null,
+          machine: options.machine,
+          runner: options.version,
+          product: productOf(),
+          offers: offersOf(),
+          running: { model: null, effort: null },
+          signIn: signInSaid(),
+        });
+        settings = first.settings;
+        // Where the account listens is read before a source listens (ADR-0190).
+        if (first.listens !== undefined) {
+          await readListens();
         }
+        delivered = Math.max(delivered, first.delivered);
+        if (first.state === "stopped") {
+          held = true;
+          stands = { state: "stopped", reason: "stop", at: options.now() };
+        }
+      } catch (error) {
+        log(`the console did not take the first heartbeat (${codeOf(error)}); the runner goes on`);
       }
       if (keepsVersion) {
         // Kept from here on, with where the console's record stands: the next update is held

@@ -111,10 +111,8 @@ import {
   type RestRules,
   type RestRun,
   type RestRunBrief,
-  type RestSignal,
   type RestTask,
   type RestTaskPatch,
-  type RestVerdict,
   type RestWorkspace,
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
@@ -2375,8 +2373,7 @@ async function readSkills(
   const loading = `A skill is loaded, its rules first, with ${skillCommand} <the path of its SKILL.md>, a long one in parts; --file reads a file of the pack as it is, without the rules.`;
   const words = searchTyped(parsed);
   // A folder is taken as the pack prints it, `design/`, and as it is named, `design`, as a
-  // folder of the documents is: a console before SkillCDN 0.6.6 refuses a path that ends with
-  // a slash, and the command works with every console of its line.
+  // folder of the documents is: asked for without the slash either way.
   const within = folderOf(text(values, "path"));
   const full = on(values, "full");
   const limit = text(values, "limit");
@@ -2683,25 +2680,6 @@ function answerPack(
   );
 }
 
-/**
- * What the console answers of the notes on the pack (ADR-0178), where it has them: one of
- * before answers their path as nothing, which is said as what it is, with where the finding
- * goes meanwhile, since a skill's load named the command whatever the console is.
- */
-async function ofPackNotes<T>(io: CliIo, asked: Promise<T>): Promise<T> {
-  try {
-    return await asked;
-  } catch (error) {
-    if (noSuchRoute(error)) {
-      const version = io.consoleVersion?.();
-      throw failed(
-        `This console${version === undefined ? "" : `, ${version},`} takes no notes on the pack yet: it is older than the command. Say what the run showed where the work is reported.`,
-      );
-    }
-    throw error;
-  }
-}
-
 /** What `console skills --notes` takes beside what a read of the pack takes. */
 const SKILLS_NOTES_OPTIONS: OptionSpec = {
   notes: { type: "boolean" },
@@ -2748,16 +2726,13 @@ async function listNotes(
   const offset = numberOf(text(values, "offset"), "offset", 0, 1_000_000);
   const all = on(values, "all");
   const page = { limit: limit ?? PACK_NOTES_PAGE_LIMIT, offset: offset ?? 0, all };
-  const found = await ofPackNotes(
-    io,
-    session.client.packNotes({
-      state: all ? "all" : "open",
-      mine: on(values, "mine"),
-      path: positionals[0] === undefined ? undefined : notePathOf(positionals[0]),
-      limit: page.limit,
-      offset: page.offset,
-    }),
-  );
+  const found = await session.client.packNotes({
+    state: all ? "all" : "open",
+    mine: on(values, "mine"),
+    path: positionals[0] === undefined ? undefined : notePathOf(positionals[0]),
+    limit: page.limit,
+    offset: page.offset,
+  });
   const closing = found.everyones
     ? [
         NOTE_CLOSING,
@@ -3044,13 +3019,10 @@ async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
       );
     }
     const session = await open(io, values);
-    const closed = await ofPackNotes(
-      io,
-      session.client.closePackNote(id, {
-        state: done === undefined ? "dropped" : "done",
-        outcome,
-      }),
-    );
+    const closed = await session.client.closePackNote(id, {
+      state: done === undefined ? "dropped" : "done",
+      outcome,
+    });
     answer(io, session, closed, () => formatPackNoteClosed(closed));
     return EXIT.ok;
   }
@@ -3066,14 +3038,11 @@ async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
   const on_ = path === undefined ? undefined : notePathOf(path);
   const session = await open(io, values);
   const project = await session.projectKey();
-  const left = await ofPackNotes(
-    io,
-    session.client.leavePackNote({
-      ...(on_ === undefined ? {} : { path: on_ }),
-      body,
-      ...(project === undefined ? {} : { project }),
-    }),
-  );
+  const left = await session.client.leavePackNote({
+    ...(on_ === undefined ? {} : { path: on_ }),
+    body,
+    ...(project === undefined ? {} : { project }),
+  });
   answer(io, session, left, () => formatPackNoteLeft(left));
   return EXIT.ok;
 }
@@ -4041,20 +4010,6 @@ async function taskFieldsOf(
   };
 }
 
-/**
- * Says so where `--reviewer` was given to a console of before, which reads a task without the
- * field and kept nothing of it (ADR-0215): the rest of the command stands, and this alone is
- * said, since an answer without the reviewer would read as one that named them.
- */
-function sayReviewerKept(io: CliIo, values: Values, task: RestTask): void {
-  if (text(values, "reviewer") !== undefined && task.reviewer === undefined) {
-    const version = io.consoleVersion?.();
-    io.stderr(
-      `This console${version === undefined ? "" : `, ${version},`} is older than the command and names no reviewer on a task: --reviewer changed nothing, and its owner judges it.\n`,
-    );
-  }
-}
-
 const newTask: Command = async (args, io) => {
   const { values, positionals } = parse(args, {
     ...TASK_FIELDS,
@@ -4093,7 +4048,6 @@ const newTask: Command = async (args, io) => {
     ...(taken && said === undefined ? { state: "ready" as const } : {}),
     ...fields,
   });
-  sayReviewerKept(io, values, made);
   if (!taken) {
     // The number first, then where the task stands as the console wrote it, the state among it
     // where none was said, and the address of its page, for a person told of the task; never
@@ -4159,14 +4113,10 @@ const editTask: Command = async (args, io) => {
   }
   const found = await project.task(ref);
   const changed = await project.updateTask(found.id, patch);
-  sayReviewerKept(io, values, changed);
   const page = await taskPage(session, changed.number);
   // The fields sent, and the task's head as it stands now: never its body, which is either
-  // what the caller has just typed or what it did not ask to read (ADR-0218). A reviewer a
-  // console of before kept nothing of is not among them.
-  const sent = Object.keys(patch).filter(
-    (field) => field !== "reviewerId" || changed.reviewer !== undefined,
-  );
+  // what the caller has just typed or what it did not ask to read (ADR-0218).
+  const sent = Object.keys(patch);
   answer(io, session, changed, () => formatTaskChanged(changed, sent.map(fieldWord), page));
   return EXIT.ok;
 };
@@ -4236,25 +4186,7 @@ const taskVerdict =
     const session = await open(io, values);
     const project = await session.project();
     const found = await project.task(ref);
-    let given: RestVerdict;
-    try {
-      given = await project.giveVerdict(found.id, { verdict, ...(said ? { words } : {}) });
-    } catch (error) {
-      // A console of before has no such route: the two acts it does take are named, each a
-      // whole line, in the order that leaves the words on the task before it moves.
-      if (noSuchRoute(error)) {
-        const version = io.consoleVersion?.();
-        const move = lineToRun(
-          `console task edit ${found.number} --state ${verdict === "pass" ? "done" : "ready"}`,
-          values,
-        );
-        const say = lineToRun(`console comment ${found.number} "<markdown>"`, values);
-        throw failed(
-          `This console${version === undefined ? "" : `, ${version},`} takes no verdict in one act yet: it is older than the command. Nothing was written. ${said ? `Say the words first: ${say}\nThen move the task: ${move}` : `Move the task: ${move}`}`,
-        );
-      }
-      throw error;
-    }
+    const given = await project.giveVerdict(found.id, { verdict, ...(said ? { words } : {}) });
     // A verdict is held to no answer (ADR-0255): where a decision about the task still waits,
     // the answer says so, with the line that names it.
     answer(io, session, given, () =>
@@ -4356,17 +4288,8 @@ const task: Command = async (args, io) => {
     // for the console's own answer.
     session.json ? project.runs({ task: found.id }) : project.runBriefs({ task: found.id }),
     project.comments(found.id),
-    // Whether the task tells the member anything (ADR-0157). A console of before has no such
-    // route, and nothing is said of it then.
-    project.taskFollow(found.id).then(
-      (kept) => kept,
-      (error: unknown) => {
-        if (noSuchRoute(error)) {
-          return null;
-        }
-        throw error;
-      },
-    ),
+    // Whether the task tells the member anything (ADR-0157).
+    project.taskFollow(found.id),
   ]);
   const page = await taskPage(session, found.number);
   answer(
@@ -4377,29 +4300,6 @@ const task: Command = async (args, io) => {
   );
   return EXIT.ok;
 };
-
-/** Whether a console answered that it has nothing at a path: what one of before a route does. */
-const noSuchRoute = (error: unknown): boolean =>
-  error instanceof ApiError && error.status === 404 && error.code === "not_found";
-
-/**
- * What the console answers of the notifications (ADR-0157), where it has them: one of before
- * answers their paths as nothing, which is said as what it is, since "nothing at this path"
- * says nothing of why.
- */
-async function ofNotifications<T>(io: CliIo, asked: Promise<T>): Promise<T> {
-  try {
-    return await asked;
-  } catch (error) {
-    if (noSuchRoute(error)) {
-      const version = io.consoleVersion?.();
-      throw failed(
-        `This console${version === undefined ? "" : `, ${version},`} has no notifications yet: it is older than the command.`,
-      );
-    }
-    throw error;
-  }
-}
 
 const NOTIFICATIONS_USAGE =
   "console notifications [--unread] [--limit <n>] [--offset <n>]  |  notifications --read <id> [<id>...]  |  notifications --read-all";
@@ -4435,9 +4335,8 @@ const notifications: Command = async (args, io) => {
       );
     }
     const session = await open(io, values);
-    const marked = await ofNotifications(
-      io,
-      session.client.readNotifications(all ? { all: true } : { ids: [...new Set(positionals)] }),
+    const marked = await session.client.readNotifications(
+      all ? { all: true } : { ids: [...new Set(positionals)] },
     );
     answer(io, session, marked, () => `Marked ${marked.read} read; ${marked.unread} still unread.`);
     return EXIT.ok;
@@ -4449,7 +4348,7 @@ const notifications: Command = async (args, io) => {
   }
   const asked = { unread, limit: limit ?? NOTIFICATIONS_PAGE, offset: offset ?? 0 };
   const session = await open(io, values);
-  const found = await ofNotifications(io, session.client.notifications(asked));
+  const found = await session.client.notifications(asked);
   answer(io, session, found, () => formatNotifications(found, asked));
   return EXIT.ok;
 };
@@ -4508,17 +4407,17 @@ const notify: Command = async (args, io) => {
     return EXIT.ok;
   };
   if (on(values, "reset")) {
-    return say(await ofNotifications(io, client.updateNotificationSettings({ reset: true })));
+    return say(await client.updateNotificationSettings({ reset: true }));
   }
   if (!changes) {
-    return say(await ofNotifications(io, client.notificationSettings()));
+    return say(await client.notificationSettings());
   }
   // The projects turned off are sent whole: those that were, read as they stand, less the ones
   // turned on again, and the ones turned off now.
   const off = projects
     ? [
         ...new Set([
-          ...(await ofNotifications(io, client.notificationSettings())).projectsOff
+          ...(await client.notificationSettings()).projectsOff
             .map((project) => project.key)
             .filter((key) => !projectsOn.includes(key)),
           ...projectsOff,
@@ -4526,14 +4425,11 @@ const notify: Command = async (args, io) => {
       ]
     : undefined;
   return say(
-    await ofNotifications(
-      io,
-      client.updateNotificationSettings({
-        ...(kinds.length === 0 ? {} : { kinds: Object.fromEntries(kinds) }),
-        ...(off === undefined ? {} : { projectsOff: off }),
-        ...(ownAgents === undefined ? {} : { ownAgents }),
-      }),
-    ),
+    await client.updateNotificationSettings({
+      ...(kinds.length === 0 ? {} : { kinds: Object.fromEntries(kinds) }),
+      ...(off === undefined ? {} : { projectsOff: off }),
+      ...(ownAgents === undefined ? {} : { ownAgents }),
+    }),
   );
 };
 
@@ -4551,7 +4447,7 @@ const following =
     const session = await open(io, values);
     const project = await session.project();
     const found = await project.task(ref);
-    const kept = await ofNotifications(io, project.followTask(found.id, turned));
+    const kept = await project.followTask(found.id, turned);
     answer(io, session, kept, () => formatTaskFollow(found, kept));
     return EXIT.ok;
   };
@@ -5666,11 +5562,10 @@ const decisions: Command = async (args, io) => {
 
 /**
  * How the line of a run's end goes on, of the verdict its task waits for (ADR-0215): nothing
- * but the full stop where the task is not up for review, or where the console is one of before
- * and reads a task without its reviewer.
+ * but the full stop where the task is not up for review.
  */
 function verdictWaited(task: RestTask, run: RestRun, values: Values): string {
-  if (task.state !== "in_review" || task.reviewer === undefined) {
+  if (task.state !== "in_review") {
     return ".";
   }
   const judge = task.reviewer ?? task.owner;
@@ -5693,8 +5588,7 @@ function verdictWaited(task: RestTask, run: RestRun, values: Values): string {
  * Where the task is up for review, the same line says whose verdict it waits for (ADR-0215),
  * the reviewer where one is named and else its owner, or that nobody is asked for one because
  * the member whose run this was is its judge, with the line that names another: said here once,
- * where the run ends, so that no session has to be told beforehand whom a review goes to. A
- * console of before reads a task without the field, and nothing is said of a verdict then.
+ * where the run ends, so that no session has to be told beforehand whom a review goes to.
  */
 async function sayEnded(
   io: CliIo,
@@ -6419,23 +6313,6 @@ const agents: Command = async (args, io) => {
 const AGENT_USAGE =
   "Say which agent account, or what to do: console agent <handle>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...";
 
-/**
- * Whether a console refused an agent account for the project it was not sent: one before 0.6.4,
- * which made an account in a project (ADR-0088) where a console now makes it in none
- * (ADR-0181), and says so as any body it cannot read, by the field's name.
- */
-/** The console's version as a sentence names it, `, 0.6.3,`, where it said one. */
-const consoleNamed = (io: CliIo): string => {
-  const version = io.consoleVersion?.();
-  return version === undefined ? "" : `, ${version},`;
-};
-
-const asksForProject = (error: unknown): boolean =>
-  error instanceof ApiError &&
-  error.status === 400 &&
-  error.code === "request.invalid" &&
-  error.message.startsWith("project:");
-
 // An administrator makes an agent account with flags, where the pages make one from a form
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
 // name is the handle's, capitalized, and the console rolls the avatar from the seed, or from one
@@ -6484,24 +6361,7 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
     // A member who carries the login becomes the account only where that is said (ADR-0104).
     ...(on(values, "convert") ? { convert: true } : {}),
   };
-  /** The project a console of before made the account in, with a task for its setup. */
-  let before: string | undefined;
-  const made = await session.client.createAgent(input).catch(async (error: unknown) => {
-    if (!asksForProject(error)) {
-      throw error;
-    }
-    // A console of before, which made nothing of what it refused: it is sent the project this
-    // directory or --project names, and does with it what it did; where none is named, the
-    // answer says what to type.
-    const project = await session.projectKey();
-    before = project;
-    if (project === undefined) {
-      throw failed(
-        `This console${consoleNamed(io)} is older than the command and makes an agent account in a project. Name one: console agent new ${handle} --login ${login} --project <key>`,
-      );
-    }
-    return session.client.createAgent({ ...input, project });
-  });
+  const made = await session.client.createAgent(input);
   answer(io, session, made, () =>
     [
       formatAgentLine(made),
@@ -6516,24 +6376,9 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
               : `It is a member now, and work can be assigned to it. It signs in as ${made.person.login}: not confirmed, since this console reads no organization at the git host. That account has to be the organization's own at the git host already, since until its first sign-in binds it here the console lets in whoever holds that login.`
           : `It is a member now, and work can be assigned to it. It signs in as ${made.person.login}: that account is made at the provider before its machine is set up, and its first sign-in with it binds it here.`
         : `${made.person.login} is an agent account from now on, with everything it did.`,
-      // What setting it up takes: a console of now left it as its first message to the
-      // account, made in no project; one of before wrote a task, which it answers where it did.
-      // A console of before lists the account in the project named here, a private one too:
-      // said, since nothing was asked of a project.
-      ...(before === undefined
-        ? []
-        : [
-            `This console${consoleNamed(io)} is older than the command and makes an agent account in a project: it is in ${before}, ${typeof values.project === "string" ? "which --project names" : "the project named here"}. Where it is not to work there: console member remove ${made.person.login} --project ${before}`,
-          ]),
-      ...(made.onboarding !== null && made.onboarding !== undefined
-        ? [
-            `Its first task is #${made.onboarding.number} in ${made.onboarding.project}, with what setting it up takes; its runner is woken with it when it first starts.`,
-          ]
-        : before !== undefined
-          ? []
-          : [
-              `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: console member add ${made.person.login} --project <key>`,
-            ]),
+      // What setting it up takes: the console left it as its first message to the account,
+      // made in no project (ADR-0181).
+      `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: console member add ${made.person.login} --project <key>`,
       `Next, a machine: console agent invite ${handle} makes the invitation that leads one to it.`,
     ].join("\n"),
   );
@@ -6728,17 +6573,7 @@ const secret: Command = async (args, io) => {
   }
   const session = await open(io, values);
   if (named !== undefined) {
-    let bound: Awaited<ReturnType<ConsoleClient["bindSecret"]>>;
-    try {
-      bound = await session.client.bindSecret(name, { host });
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404 && error.code !== "secret.not_found") {
-        throw failed(
-          "This console keeps no host with a secret yet: it is older than this command. Ask your manager to have it updated to this command's version, which console --version says.",
-        );
-      }
-      throw error;
-    }
+    const bound = await session.client.bindSecret(name, { host });
     answer(io, session, bound, () =>
       host === null
         ? `The secret ${name} belongs to no host now: the next page your browser types it into, or keeps it from, is its host.`
@@ -7204,18 +7039,7 @@ const ownReset = async (args: readonly string[], io: CliIo): Promise<number> => 
     throw misuse(OWN_RESET_USAGE);
   }
   const session = await open(io, values);
-  let sent: RestSignal;
-  try {
-    sent = await session.client.sendOwnReset({ text: said });
-  } catch (error) {
-    // A console of before knows no such route: said as what it is.
-    if (error instanceof ApiError && error.status === 404 && error.code === "not_found") {
-      throw failed(
-        "This console does not take an account's own reset yet: it is older than the command.",
-      );
-    }
-    throw error;
-  }
+  const sent = await session.client.sendOwnReset({ text: said });
   answer(
     io,
     session,
@@ -7553,8 +7377,8 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
 /**
  * What a wake source is handed for the account's own commands at a messenger: a secret of the
  * account's own store, which nobody else reads, the network, and who wrote a message, as the
- * console says it (ADR-0164); where it says nothing, a console older than the question say, the
- * lines are as the messenger alone has them.
+ * console says it (ADR-0164); where it says nothing, the lines are as the messenger alone has
+ * them.
  */
 const messengerHost = (
   session: Session,
@@ -7725,17 +7549,9 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
   if (positionals.length > 1 || (key === undefined && off)) {
     throw misuse(AGENT_LISTEN_USAGE);
   }
-  const older = (error: unknown): unknown =>
-    noSuchRoute(error)
-      ? failed(
-          `This console${consoleNamed(io)} keeps no record of where an account listens yet: it is older than the command. Until it is updated, the account follows the threads its runner follows by itself, and leaves no conversation out.`,
-        )
-      : error;
   if (key === undefined) {
     const session = await open(io, values);
-    const found = await session.client.listens("me").catch((error: unknown) => {
-      throw older(error);
-    });
+    const found = await session.client.listens("me");
     answer(io, session, found, () =>
       found.items.length === 0
         ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written where you are a member is handed to you gathered, where your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every).\nFollow a thread: console agent listen <source>:<conversation>:<thread>\nLeave a conversation out of what is gathered: console agent listen <source>:<conversation> --off"
@@ -7759,25 +7575,10 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     );
   }
   const session = await open(io, values);
-  const found = await session.client
-    .listen({ listens: [{ ...where, ...(off ? { off: true } : {}) }] })
-    .catch((error: unknown) => {
-      throw older(error);
-    });
+  const found = await session.client.listen({
+    listens: [{ ...where, ...(off ? { off: true } : {}) }],
+  });
   const taken = "Your runner takes it with its next heartbeat, within half a minute.";
-  // A console of before keeps no conversation as left out: it took the word for the one it
-  // knew, and answers without the place.
-  if (
-    place.thread === undefined &&
-    off &&
-    !found.items.some(
-      (item) => item.source === where.source && item.place === where.place && item.off,
-    )
-  ) {
-    throw failed(
-      `This console${consoleNamed(io)} keeps no conversation as left out yet: it is older than the command. Until it is updated, what is written in ${key} is handed to you gathered as before.`,
-    );
-  }
   answer(io, session, found, () =>
     place.thread === undefined
       ? off
@@ -9063,9 +8864,9 @@ const agent: Command = async (args, io) => {
   const file = text(values, "avatar");
   if (file === undefined) {
     // Where it listens by its own word (ADR-0190), for its supervisors and for the account:
-    // nothing where the asker is neither, and at a console of before, which keeps none.
+    // nothing where the asker is neither.
     // How large its conversation is (ADR-0233), for whoever reads its transcript: read beside
-    // where it listens, and left out where the asker does not, or at a console of before.
+    // where it listens, and left out where the asker does not.
     const [listens, conversation] = await Promise.all([
       session.client
         .listens(handle)
@@ -9274,25 +9075,10 @@ const workspace: Command = async (args, io) => {
         : login === "none"
           ? null
           : (await personOf(session, login)).id;
-    const changed = await session.client
-      .updateWorkspace({
-        ...(keeperId === undefined ? {} : { packKeeperId: keeperId }),
-        ...(round === undefined ? {} : { packRoundAt: round === "none" ? null : round }),
-      })
-      .catch((error: unknown) => {
-        // A console of before reads neither setting, and answers the change as one of nothing.
-        if (
-          error instanceof ApiError &&
-          error.code === "request.invalid" &&
-          error.message.startsWith("The patch names nothing to change")
-        ) {
-          const version = io.consoleVersion?.();
-          throw failed(
-            `This console${version === undefined ? "" : `, ${version},`} names nobody who keeps the organization's skills yet: it is older than the command.`,
-          );
-        }
-        throw error;
-      });
+    const changed = await session.client.updateWorkspace({
+      ...(keeperId === undefined ? {} : { packKeeperId: keeperId }),
+      ...(round === undefined ? {} : { packRoundAt: round === "none" ? null : round }),
+    });
     const keeper = session.json ? undefined : await keeperOf(session, changed);
     answer(io, session, changed, () => formatWorkspace(changed, keeper));
     return EXIT.ok;

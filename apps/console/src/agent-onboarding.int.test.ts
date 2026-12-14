@@ -149,9 +149,7 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
       title: "Release engineer",
     });
     expect(made.status).toBe(201);
-    const account = restAgentSchema.parse(await made.json());
-    // No task was made with it, so none is answered.
-    expect(account.onboarding).toBeUndefined();
+    // No task was made with it, in any project.
     for (const key of ["ops", "vault"]) {
       const tasks = restTasksSchema.parse(
         await (await get({ cookie: alice }, projectPath(key, "tasks"))).json(),
@@ -267,8 +265,8 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     expect(own.delivered).toBe(1);
   });
 
-  it("takes a project a command of before sends, and does nothing with it", async () => {
-    // Made through an administrator's agent, with the project a console before 0.6.4 required.
+  it("reads past a project named with the account, and makes it in none", async () => {
+    // Made through an administrator's agent, with a field the console does not read.
     const token = restTokenCreatedSchema.parse(
       await (
         await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" })
@@ -282,7 +280,6 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
       project: "vault",
     });
     expect(second.status).toBe(201);
-    expect(restAgentSchema.parse(await second.json()).onboarding).toBeUndefined();
     // Not listed in the project named, and no task there.
     const listed = restMembersSchema.parse(
       await (await get({ cookie: alice }, projectPath("vault", "members"))).json(),
@@ -302,7 +299,7 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
       project: "nowhere",
     });
     expect(third.status).toBe(201);
-    // What is no key of a project is still refused where it is read: the body is parsed whole.
+    // Nor is what is no key of a project: the field is not read, whatever it holds.
     const odd = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "finn",
@@ -310,10 +307,9 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
       name: "Wren",
       project: 7,
     });
-    expect(odd.status).toBe(400);
-    expect(await errorOf(odd)).toBe("request.invalid");
+    expect(odd.status).toBe(201);
     // Each account has its own first message, and no other.
-    for (const handle of ["noor", "pax"]) {
+    for (const handle of ["noor", "pax", "wren"]) {
       const record = restSignalsSchema.parse(
         await (await get({ cookie: alice }, agentPath(handle, "signals"))).json(),
       );

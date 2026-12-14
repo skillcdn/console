@@ -60,6 +60,7 @@ const TASK = {
   priority: "high",
   owner: PERSON,
   workers: [],
+  reviewer: null,
   parentId: null,
   category: null,
   goalId: null,
@@ -1996,6 +1997,7 @@ describe("the console command", () => {
       [`GET ${IN}/decisions?task=${TASK.id}`]: { body: { more: false, items: [] } },
       [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: { body: { more: false, items: [] } },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
+      [`GET ${IN}/tasks/${TASK.id}/follow`]: { body: { on: true, usual: true, all: false } },
       [`POST ${IN}/runs`]: { status: 201, body: RUN },
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/me": { body: ME },
@@ -3683,12 +3685,14 @@ describe("the console command", () => {
     const { fetch, calls } = fakeConsole({
       [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
       [END]: { body: { ...RUN, status: "finished", summary: "Done." } },
-      [READ]: { body: { ...TASK, state: "in_review" } },
+      [READ]: { body: { ...TASK, state: "in_review", reviewer: COMMENT.author } },
     });
     const h = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["finish", "--summary", "Done."], h.io)).toBe(EXIT.ok);
     // The task as read once the run is over, not what the command supposed of it.
-    expect(h.out()).toBe(`Run ${RUN.id} finished; task #${TASK.number} is in_review now.\n`);
+    expect(h.out()).toBe(
+      `Run ${RUN.id} finished; task #${TASK.number} is in_review now, and waits for bob's verdict.\n`,
+    );
     expect(calls[1]?.body).toEqual({ status: "finished", summary: "Done." });
     expect(await runCli(["fail"], harness({ fetch, env: SIGNED_IN }).io)).toBe(EXIT.ok);
     expect(calls[4]?.body).toEqual({ status: "failed" });
@@ -3715,7 +3719,7 @@ describe("the console command", () => {
       fakeConsole({
         [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
         [END]: { body: { ...RUN, status, endedAt: WHEN } },
-        [READ]: { body: { ...TASK, state } },
+        [READ]: { body: { ...TASK, state, reviewer: COMMENT.author } },
       });
     const said = async (args: string[], console_: ReturnType<typeof fakeConsole>) => {
       const h = harness({ fetch: console_.fetch, env: SIGNED_IN });
@@ -3733,7 +3737,7 @@ describe("the console command", () => {
     // A console of now sends the task of a failed run to review.
     const reviewed = leaving("failed", "in_review");
     expect(await said(["fail"], reviewed)).toBe(
-      `Run ${RUN.id} failed; task #7 is in_review now.\n`,
+      `Run ${RUN.id} failed; task #7 is in_review now, and waits for bob's verdict.\n`,
     );
     // Read after the run is ended, not before: what the end made of the task is what is said.
     expect(reviewed.calls.map((call) => call.key)).toEqual([OPEN_RUNS, END, READ]);
@@ -4901,87 +4905,6 @@ describe("configuring, as the person", () => {
     expect(unsaid.err()).not.toContain("--project");
   });
 
-  it("makes an agent account at a console of before, which makes one in a project (ADR-0181)", async () => {
-    const made = {
-      person: {
-        ...BOB,
-        id: "0199c4d8-0000-7000-8000-000000000009",
-        login: "acme-mira",
-        name: "Mira",
-        kind: "agent",
-        handle: "mira",
-        invited: true,
-      },
-      manager: null,
-      supervised: true,
-    };
-    // What a console before 0.6.4 answers an account sent with no project: its body is not
-    // one it reads, by the field's name. It made nothing.
-    const refused = {
-      status: 400,
-      body: {
-        error: {
-          code: "request.invalid",
-          message: "project: Invalid input: expected string, received undefined",
-        },
-      },
-    };
-    const { fetch, calls } = fakeConsole(
-      {
-        "POST /api/v1/agents": [
-          refused,
-          { status: 201, body: { ...made, onboarding: { project: "web", number: 412 } } },
-          refused,
-          {
-            status: 400,
-            body: { error: { code: "request.invalid", message: "handle: Invalid input" } },
-          },
-        ],
-      },
-      { version: "0.6.3" },
-    );
-    // Where the directory names a project, the account is sent again with it, and that console
-    // does what it did: the account is in the project, with a task for its setup.
-    const named = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "new", "mira", "--login", "acme-mira"], named.io)).toBe(EXIT.ok);
-    const sent = calls.filter((call) => call.key === "POST /api/v1/agents");
-    expect(sent).toHaveLength(2);
-    expect(sent[0]?.body).not.toHaveProperty("project");
-    expect(sent[1]?.body).toEqual({
-      host: "gh",
-      login: "acme-mira",
-      handle: "mira",
-      name: "Mira",
-      project: "web",
-    });
-    expect(named.out()).toContain(
-      "Its first task is #412 in web, with what setting it up takes; its runner is woken with it when it first starts.",
-    );
-    // Nothing is said of a first message, which that console does not leave; the project it
-    // made the account in is said, a private one too, and how the account is taken out of it.
-    expect(named.out()).not.toContain("first message");
-    expect(named.out()).toContain(
-      "This console, 0.6.3, is older than the command and makes an agent account in a project: it is in web, the project named here. Where it is not to work there: console member remove acme-mira --project web\n",
-    );
-    // Where none is named, nothing is sent again, and the answer says what to type.
-    const { CONSOLE_PROJECT: _, ...nowhere } = SIGNED_IN;
-    const unnamed = harness({ fetch, env: nowhere });
-    expect(await runCli(["agent", "new", "mira", "--login", "acme-mira"], unnamed.io)).toBe(
-      EXIT.failed,
-    );
-    expect(calls.filter((call) => call.key === "POST /api/v1/agents")).toHaveLength(3);
-    expect(unnamed.err()).toContain(
-      "This console, 0.6.3, is older than the command and makes an agent account in a project. Name one: console agent new mira --login acme-mira --project <key>",
-    );
-    // Anything else a console cannot read of the body is said as it answered it, once.
-    const other = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "new", "mira", "--login", "acme-mira"], other.io)).toBe(
-      EXIT.failed,
-    );
-    expect(calls.filter((call) => call.key === "POST /api/v1/agents")).toHaveLength(4);
-    expect(other.err()).toContain("handle: Invalid input");
-  });
-
   it("says what the first sign-in of an account at a git host is held to (ADR-0126)", async () => {
     const waiting = (firstSignIn: string) => ({
       person: {
@@ -5515,16 +5438,6 @@ describe("configuring, as the person", () => {
       expect(refused.err()).toContain("--host takes a host as a page's address has it");
     }
     expect(calls.length).toBe(before);
-    // A console of before has no such route: said as what it is.
-    const older = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "elsewhere", "--host", "a.example"], older.io)).toBe(
-      EXIT.failed,
-    );
-    expect(older.err()).toContain("keeps no host with a secret yet");
-    // Only an update helps, which is a person's: what to ask for is said.
-    expect(older.err()).toContain(
-      "Ask your manager to have it updated to this command's version, which console --version says.",
-    );
   });
 
   it("tells an agent account that asks for its own secrets as a supervisor would which command is its own", async () => {
@@ -6765,7 +6678,6 @@ describe("configuring, as the person", () => {
             revision: 3,
           },
         },
-        { body: { items: [kept("C0OPS:1762800000.000100", true)], revision: 4 } },
         {
           status: 409,
           body: {
@@ -6826,14 +6738,6 @@ describe("configuring, as the person", () => {
     expect(calls.at(-1)?.body).toEqual({
       listens: [{ source: "slack", place: "C0OPS", off: true }],
     });
-    // A console of before keeps no conversation as left out, and answers without the place:
-    // the command says so, and that nothing changed.
-    const before216 = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "listen", "slack:C0OPS", "--off"], before216.io)).toBe(
-      EXIT.failed,
-    );
-    expect(before216.err()).toContain("keeps no conversation as left out yet");
-    expect(before216.err()).toContain("slack:C0OPS is handed to you gathered as before");
     // One more than an account leaves out is the console's to refuse, in its words.
     const full = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen", "slack:C0MORE", "--off"], full.io)).toBe(EXIT.failed);
@@ -6871,17 +6775,6 @@ describe("configuring, as the person", () => {
     const named = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "listen", "slack:ops"], named.io)).toBe(EXIT.usage);
     expect(named.err()).toContain("never by its name");
-    // A console of before keeps no such record, and the command says what stands until then.
-    const old = fakeConsole({});
-    for (const args of [
-      ["agent", "listen"],
-      ["agent", "listen", "slack:C0OPS:1762800000.000100"],
-    ]) {
-      const older = harness({ fetch: old.fetch, env: SIGNED_IN });
-      expect(await runCli(args, older.io), args.join(" ")).toBe(EXIT.failed);
-      expect(older.err()).toContain("it is older than the command");
-      expect(older.err()).toContain("leaves no conversation out");
-    }
     // Nothing said yet: what is so without a word, with the two lines that say one.
     const empty = fakeConsole({
       "GET /api/v1/agents/me/listens": { body: { items: [], revision: 0 } },
@@ -7208,10 +7101,6 @@ describe("configuring, as the person", () => {
       expect(unsaid.err()).toContain('console agent reset me "<why>"');
     }
     expect(calls.length).toBe(before);
-    // A console of before knows no such route, and is said to be one.
-    const old = harness({ fetch: fakeConsole({}).fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "reset", "me", "Anew."], old.io)).toBe(EXIT.failed);
-    expect(old.err()).toContain("This console does not take an account's own reset yet");
     // A supervisor's reset of another account is the signal it was: sent at once, words or none.
     const theirs = fakeConsole({
       ...accounts("mira"),
@@ -13937,7 +13826,6 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   const ALL = "GET /api/v1/notifications?limit=50&offset=0";
   const READ = "POST /api/v1/notifications/read";
   const SETTINGS_AT = "/api/v1/notifications/settings";
-  const OLDER = "has no notifications yet: it is older than the command.";
 
   it("lists what one was told, newest first, each with why and what happened as the feed says it", async () => {
     const { fetch, calls } = fakeConsole({
@@ -14334,12 +14222,6 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       task: { number: 7 },
       follow: { on: false, usual: true, all: false },
     });
-    // A console of before has no such route: the task is printed, and nothing is said of it.
-    const older = harness({ fetch: fakeConsole(routes).fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "7"], older.io)).toBe(EXIT.ok);
-    expect(older.out()).toContain("#7 Fix the parser\n");
-    expect(older.out()).not.toContain("notifications:");
-    expect(older.err()).toBe("");
     // Anything else the console refuses the read with ends the command, as its other reads do.
     const refused = harness({
       fetch: fakeConsole({
@@ -14708,31 +14590,6 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     );
   });
 
-  it("says a console of before the notifications is one, on every command of theirs", async () => {
-    // It answers their paths as nothing; the task is one it has.
-    const old = fakeConsole({ [`GET ${IN}/tasks/7`]: { body: TASK } }, { version: "0.6.0" });
-    for (const args of [
-      ["notifications"],
-      ["notifications", "--read-all"],
-      ["notifications", "--read", COMMENTED.id],
-      ["notify"],
-      ["notify", "--on", "ready"],
-      ["notify", "--project-off", "web"],
-      ["notify", "--reset"],
-      ["follow", "7"],
-      ["mute", "7"],
-    ]) {
-      const h = harness({ fetch: old.fetch, env: SIGNED_IN });
-      expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.failed);
-      expect(h.err(), args.join(" ")).toBe(`This console, 0.6.0, ${OLDER}\n`);
-      expect(h.out()).toBe("");
-    }
-    // A console that does not say its version is said without one.
-    const silent = harness({ fetch: fakeConsole({}).fetch, env: SIGNED_IN });
-    expect(await runCli(["notifications"], silent.io)).toBe(EXIT.failed);
-    expect(silent.err()).toBe(`This console ${OLDER}\n`);
-  });
-
   it("says each command in its own help, with the kinds and what is refused", async () => {
     const { fetch } = fakeConsole({});
     const notifications = harness({ fetch });
@@ -14758,7 +14615,6 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       expect(await runCli(["help", word], old.io)).toBe(EXIT.ok);
       expect(old.out()).toBe(one.out());
       expect(one.out()).not.toContain("--off");
-      expect(one.out()).toContain("a console older than the command has no notifications yet");
     }
   });
 });
@@ -15865,51 +15721,6 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     );
   });
 
-  it("says of a console of before that it takes no notes yet, and where the finding goes", async () => {
-    // A console older than the notes answers their paths as nothing (ADR-0178).
-    const { fetch } = fakeConsole({}, { version: "0.6.3" });
-    for (const words of [
-      ["skill", "note", "review", "Its second step names a flag the tool no longer has."],
-      ["skill", "note", NOTE.id, "--drop", "Fits one run."],
-      ["skills", "--notes"],
-    ]) {
-      const before = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(words, before.io), words.join(" ")).toBe(EXIT.failed);
-      expect(before.err(), words.join(" ")).toContain(
-        "This console, 0.6.3, takes no notes on the pack yet: it is older than the command. Say what the run showed where the work is reported.",
-      );
-    }
-  });
-
-  it("says of a console of before that it names nobody who keeps the skills yet", async () => {
-    // A console older than the setting reads neither field of the change, and answers it as
-    // one of nothing (ADR-0178).
-    const { fetch } = fakeConsole(
-      {
-        "PATCH /api/v1/workspace": {
-          status: 400,
-          body: {
-            error: {
-              code: "request.invalid",
-              message: "The patch names nothing to change, or no setting.",
-            },
-          },
-        },
-      },
-      { version: "0.6.3" },
-    );
-    for (const words of [
-      ["workspace", "pack-keeper", "none"],
-      ["workspace", "pack-keeper", "--round", "03:00"],
-    ]) {
-      const before = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(words, before.io), words.join(" ")).toBe(EXIT.failed);
-      expect(before.err(), words.join(" ")).toBe(
-        "This console, 0.6.3, names nobody who keeps the organization's skills yet: it is older than the command.\n",
-      );
-    }
-  });
-
   it("refuses a note that says nothing, too much, or names nothing, and sends none", async () => {
     const { fetch, calls } = fakeConsole({});
     // Alone, the form was the load of a skill whose folder is called note: the sentence says how that is loaded.
@@ -16347,34 +16158,6 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     expect(cleared.err()).toBe("");
   });
 
-  it("says so where a console of before kept nothing of --reviewer", async () => {
-    // A console of before reads the task without the field, and takes the flag as nothing.
-    const { fetch } = fakeConsole(
-      {
-        ...PEOPLE,
-        [`GET ${IN}/tasks/7`]: { body: TASK },
-        [`PATCH ${IN}/tasks/${TASK.id}`]: { body: TASK },
-      },
-      { version: "0.6.6" },
-    );
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "edit", "7", "--reviewer", "bob", "--due", "none"], h.io)).toBe(
-      EXIT.ok,
-    );
-    // The answer names no reviewer among what changed, since nothing of it was kept.
-    expect(h.out().split("\n")[0]).toBe("Changed on #7: due.");
-    expect(h.err()).toBe(
-      "This console, 0.6.6, is older than the command and names no reviewer on a task: --reviewer changed nothing, and its owner judges it.\n",
-    );
-    const alone = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "edit", "7", "--reviewer", "bob"], alone.io)).toBe(EXIT.ok);
-    expect(alone.out().split("\n")[0]).toBe("Nothing changed on #7.");
-    // Nothing is said where the flag was not given.
-    const plain = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "edit", "7", "--due", "none"], plain.io)).toBe(EXIT.ok);
-    expect(plain.err()).toBe("");
-  });
-
   it("passes a task in one request, with words or without, and answers in a line", async () => {
     const comment = { ...COMMENT, author: PERSON, agent: null, files: [], body: "Good work." };
     const { fetch, calls } = fakeConsole({
@@ -16448,7 +16231,7 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     expect(wordless.err()).toContain("A task sent back says what is wanted of it.");
   });
 
-  it("says what to do where the task is not up for review, and where the console is one of before", async () => {
+  it("says what to do where the task is not up for review", async () => {
     const refused = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [VERDICT]: {
@@ -16461,18 +16244,6 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     expect(h.err()).toContain("task.not_in_review");
     expect(h.err()).toContain("console task edit <number|id> --state <state> moves it.");
     expect(h.out()).toBe("");
-    // A console of before has no such route: the two acts it takes are named, a line each.
-    const older = fakeConsole({ [`GET ${IN}/tasks/7`]: { body: TASK } }, { version: "0.6.6" });
-    const back = harness({ fetch: older.fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "back", "7", "The edge case."], back.io)).toBe(EXIT.failed);
-    expect(back.err()).toContain(
-      'This console, 0.6.6, takes no verdict in one act yet: it is older than the command. Nothing was written. Say the words first: console comment 7 "<markdown>"\nThen move the task: console task edit 7 --state ready\n',
-    );
-    const pass = harness({ fetch: older.fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "pass", "7", "--project", "web"], pass.io)).toBe(EXIT.failed);
-    expect(pass.err()).toContain(
-      "Nothing was written. Move the task: console task edit 7 --state done --project web\n",
-    );
   });
 
   it("says at a run's end whose verdict its task waits for, or that it is the ender's own", async () => {
@@ -16507,12 +16278,9 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     expect(await ended(["finish", "--project", "web"], { ...UP, reviewer: PERSON })).toContain(
       "or else your manager: console task edit 7 --reviewer <member> --project web\n",
     );
-    // Not up for review, or a console of before that names no reviewer: the line as it was.
+    // Not up for review: the line as it was.
     expect(await ended(["finish"], { ...UP, state: "in_progress", reviewer: NOOR })).toBe(
       `Run ${RUN.id} finished; task #7 is in_progress now.\n`,
-    );
-    expect(await ended(["finish"], { ...TASK, state: "in_review" })).toBe(
-      `Run ${RUN.id} finished; task #7 is in_review now.\n`,
     );
   });
 });

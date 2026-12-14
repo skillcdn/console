@@ -226,35 +226,6 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
     expect(await kept(bearer(command))).toEqual(before);
   });
 
-  it("takes nothing a runner of before moves from its runner.json: no conversation is heard whole (ADR-0216)", async () => {
-    const late = await say(fromPages(otis), {
-      listens: [{ source: "slack", place: "C0OLD" }],
-      moved: true,
-    });
-    expect(late.status).toBe(200);
-    expect(placesOf(restListensSchema.parse(await late.json()))).toEqual(["slack:C0MINE off"]);
-    // An account that never said anything: nothing is kept and nothing counted, whatever is
-    // said as moved.
-    await send(fromPages(alice), "POST", REST_ROUTES.agents, {
-      host: "gh",
-      login: "acme-juno",
-      handle: "nova",
-      name: "Nova",
-    });
-    const nova = await h.signIn("acme-juno");
-    for (const listens of [
-      [
-        { source: "slack", place: "C0ONE" },
-        { source: "slack", place: "C0TWO" },
-      ],
-      [{ source: "slack", place: "C0ONE", off: true }],
-    ]) {
-      const answered = await say(fromPages(nova), { listens, moved: true });
-      expect(answered.status).toBe(200);
-      expect(restListensSchema.parse(await answered.json())).toEqual({ items: [], revision: 0 });
-    }
-  });
-
   it("takes away with its migration every row of a conversation said to be heard whole before, and nothing else (ADR-0216)", async () => {
     // Kept by a console of before, where an account said that it hears a conversation whole:
     // written as that console wrote it, beside a thread followed, which has no off either.
@@ -358,7 +329,6 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
           place: `C0X${index}`,
         })),
       },
-      { listens: [{ source: "slack", place: "C0OPS" }], moved: "true" },
     ]) {
       const refused = await say(bearer(command), body);
       expect(refused.status, JSON.stringify(body).slice(0, 80)).toBe(400);

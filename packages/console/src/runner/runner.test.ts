@@ -2080,66 +2080,6 @@ describe("the runner", () => {
     expect(session.sent[0]?.text).toContain("Nothing reached you meanwhile.");
   });
 
-  it("says a usage limit to a console of before the word in a word it takes, and loses no heartbeat", async () => {
-    const { console, product, log } = setup();
-    const heartbeat = console.client.runnerHeartbeat;
-    const refused: string[] = [];
-    // A console of before: its list of reasons has no such word, and it takes no heartbeat that says it.
-    console.client.runnerHeartbeat = async (input) => {
-      if (input.reason === "usage_limit") {
-        refused.push(input.reason);
-        throw new ApiError(400, "request.invalid", "reason: Invalid option.");
-      }
-      return heartbeat(input);
-    };
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    session.emit(
-      ...STARTED,
-      { type: "taken" },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: Date.now() + 5000 },
-    );
-    await until("the state", () => console.beats.at(-1)?.state === "failed");
-    expect(console.beats.at(-1)).toMatchObject({ state: "failed", reason: "crashed" });
-    expect(console.beats.at(-1)).not.toHaveProperty("until");
-    await sleep(120);
-    expect(refused).toHaveLength(1);
-    expect(
-      log.filter((line) => line.startsWith("the console does not take the word usage_limit")),
-    ).toHaveLength(1);
-  });
-
-  it("says a usage limit met before it started to a console of before the word, from its first heartbeat on", async () => {
-    const { console, log } = setup({
-      state: {
-        delivered: 0,
-        conversation: undefined,
-        limited: { since: Date.now() - 1000, until: Date.now() + 5000 },
-      },
-      before: (at) => {
-        const heartbeat = at.client.runnerHeartbeat;
-        at.client.runnerHeartbeat = async (input) => {
-          if (input.reason === "usage_limit") {
-            throw new ApiError(400, "request.invalid", "reason: Invalid option.");
-          }
-          return heartbeat(input);
-        };
-      },
-    });
-    await until("the first heartbeat", () => console.beats.length > 0);
-    expect(console.beats[0]).toMatchObject({ state: "failed", reason: "crashed" });
-    expect(console.beats[0]).not.toHaveProperty("until");
-    await sleep(100);
-    expect(console.beats.every((beat) => beat.reason === "crashed")).toBe(true);
-    expect(
-      log.filter((line) => line.startsWith("the console does not take the word usage_limit")),
-    ).toHaveLength(1);
-    expect(
-      log.some((line) => line.startsWith("the console did not take the first heartbeat")),
-    ).toBe(false);
-  });
-
   it("hands a session the secrets runner.json names, and takes every value of the store out of what it reports", async () => {
     const { console, product, files, runner, done } = setup({
       config: {

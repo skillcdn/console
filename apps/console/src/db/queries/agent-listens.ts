@@ -67,9 +67,7 @@ export async function listensOf(database: Database, personId: string): Promise<L
  * `off`, as let go, which is a word of its own since the account's runner follows a thread by
  * itself too; the word of so many threads is kept, the oldest let go of where one more is
  * said. What is already so writes nothing, but for a thread, whose word counts from when it
- * was last said. What is said as `moved`, by a runner of before for the channels its
- * `runner.json` named to be heard whole, is taken no more. Answers the places as they are
- * from then on.
+ * was last said. Answers the places as they are from then on.
  */
 export async function sayListens(
   database: Database,
@@ -80,7 +78,6 @@ export async function sayListens(
       readonly place: string;
       readonly off?: boolean | undefined;
     }[];
-    readonly moved: boolean;
     /** The agent the account said it through, when with a token. */
     readonly agent: string | undefined;
     /** How many conversations an account leaves out, and how many threads its word is kept of; the package's bounds. */
@@ -90,9 +87,6 @@ export async function sayListens(
   },
 ): Promise<ListensRecord> {
   const { account, now } = input;
-  if (input.moved) {
-    return listensOf(database, account.id);
-  }
   await drizzleOf(database).transaction(async (tx) => {
     // The account's row first: two sayings at once are taken one after the other, and counted.
     await lockedRunner(tx, account.id, now);

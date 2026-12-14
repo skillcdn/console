@@ -311,7 +311,6 @@ export function registerAgentRunnerRest(
       const kept = await sayListens(database, {
         account: caller.person,
         listens: parsed.data.listens,
-        moved: parsed.data.moved === true,
         agent: actorOf(caller).agent,
         conversations: MAX_AGENT_LISTENED,
         threads: MAX_AGENT_FOLLOWED,

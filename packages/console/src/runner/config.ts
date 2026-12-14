@@ -144,10 +144,9 @@ export const runnerConfigSchema = z.object({
   browser: z._default(z.enum(RUNNER_BROWSERS), "headless"),
   /**
    * What a desk written before 0.6.5 names as the channels the agent listens to. Where it
-   * listens is the account's own word at the console since (ADR-0190, `console agent listen`):
-   * a runner moves what stands here to that record once, where the account never said any, and
-   * reads the key no more. It is still read as it was, so that a file that holds it is not
-   * refused; against a console of before, it is what the agent listens to, as it was.
+   * listens is the account's own word at the console since (ADR-0190, `console agent listen`),
+   * and no conversation is heard whole (ADR-0216): the key is read as it was, so that a file
+   * that holds it is not refused, and nothing is done with what it names.
    */
   channels: z.optional(z.array(channel).check(z.maxLength(MAX_ENTRIES))),
   /**

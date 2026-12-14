@@ -192,10 +192,6 @@ const TASK_FIELD_REFUSALS = [
   "task.invalid_parent: the parent is not a task of the project, or would make a loop",
 ];
 
-/** What a command of the notifications (ADR-0157) meets at a console of before them, which has none of their routes. */
-const NO_NOTIFICATIONS =
-  "a console older than the command has no notifications yet: the command says so, and ends with 1";
-
 // Pages that several words of one command open: the word picks the page, and the page says
 // every form it covers.
 
@@ -214,7 +210,7 @@ const TASK_NOTIFICATIONS: PageHelp = {
     "follow turns a task's notifications on for you, and mute turns them off (ADR-0157). Either is your own choice of that one task, and changes what nobody else is told; console task <number> says whether they are on.",
     "A task is on to begin with where it is yours, its owner's, a worker's or its reviewer's, and a kind you have on would tell you of it (console notify), and off otherwise. Turned on where it was off to begin with, it tells you of everything that happens on it, a comment, a move, a change, whatever kinds you have on and in a project you turned off too, and an agent account is woken by its end, up for review, done or dropped, and reads the rest with its next wake (ADR-0234); turned on again after a mute, where it was on to begin with, it tells you by your kinds as before. Muted, you are told of nothing of it, whatever you are to it, so that an agent account is not woken by it either.",
   ].join("\n\n"),
-  refusals: ["task.not_found: no task has that number or id", NO_NOTIFICATIONS],
+  refusals: ["task.not_found: no task has that number or id"],
 };
 
 const TASK_VERDICT: PageHelp = {
@@ -231,7 +227,6 @@ const TASK_VERDICT: PageHelp = {
     "task.not_found: no task has that number or id",
     "task.not_in_review: the task is not up for review; nothing was written",
     "comment.too_many: the task carries as many comments as one may; nothing was written",
-    "a console older than the command has no such act: the command names the two it takes instead, and ends with 1",
   ],
 };
 
@@ -307,7 +302,6 @@ const SECRET_HOST: PageHelp = {
   refusals: [
     "secret.not_found: you keep no secret of that name",
     "secret.own_session: the host is said by the account itself, signed in, not with a token it made for an agent",
-    "a console older than the command keeps no host yet: the command says so, and ends with 1",
   ],
 };
 
@@ -509,7 +503,6 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
     refusals: [
       "--read without an id, --read with --read-all, or either with --unread, --limit or --offset: not understood, and nothing is asked of the console",
-      NO_NOTIFICATIONS,
     ],
   },
   notify: {
@@ -529,7 +522,6 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     refusals: [
       "a kind that is none of them, a kind or a project said both on and off, or --reset beside another flag: not understood, and nothing is asked of the console",
       "project.not_found: no project has a key named, or it is not yours to see; nothing was changed",
-      NO_NOTIFICATIONS,
     ],
   },
   tasks: {

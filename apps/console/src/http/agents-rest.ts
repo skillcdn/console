@@ -357,7 +357,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
   // token (ADR-0021): the member's row at once, and the login let in. It is made in no project,
   // and with it the console's first message to it (ADR-0181): its onboarding, in the words of
   // the workspace's services, a wake of the console's own that waits on the account's record
-  // until a runner first connects. A project a command of before names is taken and not used.
+  // until a runner first connects.
   app.post(REST_ROUTES.agents, tooLarge, async (c) => {
     const caller = await changing(c);
     if (caller instanceof Response) {

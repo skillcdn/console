@@ -1112,8 +1112,7 @@ const listenPlace = z
  * ADR-0216): what it says of where it listens at a messenger from now on. A conversation said
  * with `off` is left out of what its runner gathers for it, and said without is put back: no
  * conversation is heard whole. A thread of one is followed, and with `off` let go, which is
- * kept as said, since the account's runner follows a thread by itself too. `moved`, which a
- * runner of before sends, is taken no more.
+ * kept as said, since the account's runner follows a thread by itself too.
  */
 export const restListensInputSchema = z.object({
   listens: z
@@ -1125,11 +1124,6 @@ export const restListensInputSchema = z.object({
       }),
     )
     .check(z.minLength(1), z.maxLength(MAX_AGENT_LISTENED)),
-  /**
-   * Said by a runner of before, which moved what its `runner.json` named to be heard whole:
-   * read still, so that such a request is not refused, and taken no more (ADR-0216).
-   */
-  moved: z.optional(z.boolean()),
 });
 export type RestListensInput = z.infer<typeof restListensInputSchema>;
 
@@ -2066,14 +2060,6 @@ export const restAgentSchema = z.object({
   /** The hours it keeps: answered where one account is read, to its supervisors and to the account. */
   hours: z.optional(restAgentHoursSchema),
   /**
-   * The onboarding task a console before 0.6.4 made with the account (ADR-0088), answered there
-   * when the account was made. A console from 0.6.4 on makes none and leaves this out: the
-   * onboarding is its first message to the account (ADR-0181).
-   */
-  onboarding: z.optional(
-    z.nullable(z.object({ project: z.string(), number: z.number().check(z.int()) })),
-  ),
-  /**
    * What its first sign-in is held to (ADR-0126), while nobody has signed in with it under a
    * sign-in at a git host: `account` where the host said which account its login is, so that
    * only that account is let in; `member` and `login` where the host did not, which the pages
@@ -2107,11 +2093,6 @@ export const restAgentInputSchema = z
     /** Left out, the console rolls them: from the seed where one is given, from one of its own otherwise. */
     avatarParts: z.optional(restAvatarPartsSchema),
     managerId: z.optional(uuid),
-    /**
-     * Taken and not used (ADR-0181): the key of the project an account started in, which a
-     * console before 0.6.4 required and a command of before still sends.
-     */
-    project: z.optional(z.string().check(z.minLength(1), z.maxLength(MAX_PROJECT_KEY_LENGTH))),
     /**
      * `true` says that the member who carries the login already is to become the account, for
      * good (ADR-0104); left out, such a login is refused (`agent.login_is_member`). It asks

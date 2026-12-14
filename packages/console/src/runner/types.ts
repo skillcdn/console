@@ -397,8 +397,7 @@ export type { WakePart } from "../wake-text.js";
 export type RaisedWake = {
   /**
    * Whether the wake waits (ADR-0214): it begins no turn, and the agent reads it with whatever
-   * wakes it next, or in a turn under way. Left out, the wake wakes. A console of before records
-   * a wake that wakes whatever is said here.
+   * wakes it next, or in a turn under way. Left out, the wake wakes.
    */
   readonly waits?: boolean | undefined;
 } & (
