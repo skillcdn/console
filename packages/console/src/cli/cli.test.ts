@@ -5132,6 +5132,36 @@ describe("configuring, as the person", () => {
     expect(await runCli(["secret"], harness({ fetch, env: SIGNED_IN }).io)).toBe(EXIT.usage);
   });
 
+  it("reads no secret for a word that goes with --set: --expires and --file without it are refused before the console is asked", async () => {
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const value = ["never", "printed", "for", "a", "day"].join("-");
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
+      "DELETE /api/v1/agents/me/secrets/site.password": { status: 204 },
+      "PUT /api/v1/agents/me/secrets/site.password/host": {
+        body: { ...kept, host: "accounts.example.com" },
+      },
+    });
+    // A day put on a secret that is kept already, or a file named for it, with the word that
+    // sets left out: what is left is the reading of a value, which nobody asked for.
+    for (const words of [
+      ["secret", "site.password", "--expires", "2027-03-01"],
+      ["secret", "site.password", "--expires", "none"],
+      ["secret", "site.password", "--expires", "2027-03-01", "--json"],
+      ["secret", "site.password", "--file", "value.txt"],
+      ["secret", "site.password", "--copy", "--expires", "2027-03-01"],
+      ["secret", "site.password", "--remove", "--file", "value.txt"],
+      ["secret", "site.password", "--host", "accounts.example.com", "--expires", "2027-03-01"],
+    ]) {
+      const refused = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      expect(refused.out(), words.join(" ")).toBe("");
+      expect(refused.err(), words.join(" ")).toContain("--expires and --file go with --set");
+      expect(refused.err(), words.join(" ")).not.toContain(value);
+    }
+    expect(calls).toEqual([]);
+  });
+
   /** A clipboard that holds a text in memory and notes what was done with it. */
   const board = (holds = "") => {
     const done: string[] = [];

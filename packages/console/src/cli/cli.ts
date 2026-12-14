@@ -6705,6 +6705,16 @@ const secret: Command = async (args, io) => {
       "--code goes with --copy: console secret <name> --copy --code puts the one-time code of an authenticator key on the clipboard.",
     );
   }
+  // Without --set what is left of the line is the reading of a value, which whoever meant to
+  // put a day on a secret did not ask for: refused before the console is asked for anything.
+  if (
+    !on(values, "set") &&
+    (text(values, "expires") !== undefined || text(values, "file") !== undefined)
+  ) {
+    throw misuse(
+      "--expires and --file go with --set: console secret <name> --set [--file <path>] [--expires <day|none>]. A secret kept already is given its day by being set anew. Nothing was read.",
+    );
+  }
   const name = theOne(positionals, SECRET_USAGE);
   // The host a secret belongs to (ADR-0208) is the account's own to say: where its service
   // moved, or before the first use, by whoever knows where it belongs.
