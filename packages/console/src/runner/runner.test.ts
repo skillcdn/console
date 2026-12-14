@@ -404,6 +404,7 @@ function fakeConsole() {
         setAt: secretSaid.get(name)?.setAt ?? WHEN,
         seeded: false,
         expiresOn: secretSaid.get(name)?.expiresOn ?? null,
+        host: null,
       })),
     }),
     readSignalFile: async (number, fileId) => {
@@ -415,7 +416,14 @@ function fakeConsole() {
     },
     secret: async (name) => {
       read.push(name);
-      return { name, value: secrets.get(name) ?? "", setAt: WHEN, seeded: false, expiresOn: null };
+      return {
+        name,
+        value: secrets.get(name) ?? "",
+        setAt: WHEN,
+        seeded: false,
+        expiresOn: null,
+        host: null,
+      };
     },
   };
   return {

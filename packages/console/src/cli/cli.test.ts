@@ -5004,7 +5004,13 @@ describe("configuring, as the person", () => {
   });
 
   it("keeps an agent account's secrets: the names, a value read alone, one set unseen, one removed (ADR-0087)", async () => {
-    const kept = { name: "git.token", setAt: WHEN, seeded: false, expiresOn: "2027-11-10" };
+    const kept = {
+      name: "git.token",
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: "2027-11-10",
+      host: null,
+    };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets": [{ body: { items: [kept] } }, { body: { items: [] } }],
       "GET /api/v1/agents/me/secrets/git.token": { body: { ...kept, value: "the-value" } },
@@ -5056,7 +5062,7 @@ describe("configuring, as the person", () => {
   });
 
   it("reads no secret for a word that goes with --set: --expires and --file without it are refused before the console is asked", async () => {
-    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const value = ["never", "printed", "for", "a", "day"].join("-");
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
@@ -5110,7 +5116,7 @@ describe("configuring, as the person", () => {
   };
 
   it("puts a secret on the system's clipboard and has it taken off again, and keeps what the clipboard holds, never printing either (ADR-0207)", async () => {
-    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const value = ["copied", "not", "printed"].join("-");
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
@@ -5235,7 +5241,7 @@ describe("configuring, as the person", () => {
   });
 
   it("puts an authenticator key's one-time code on the clipboard, never the key, and no authenticator's address without it (ADR-0258)", async () => {
-    const kept = { name: "site.totp", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "site.totp", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const key = ["JBSW", "Y3DP", "EHPK", "3PXP"].join("");
     const address = `otpauth://totp/Example:bolt?secret=${key}&digits=8&period=60&algorithm=SHA256`;
     const password = ["no", "key", "at", "all", "!"].join(" ");
@@ -5386,7 +5392,7 @@ describe("configuring, as the person", () => {
   });
 
   it("says the host a secret belongs to, and lists each secret with its host (ADR-0208)", async () => {
-    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets": {
         body: {
@@ -5491,7 +5497,13 @@ describe("configuring, as the person", () => {
   });
 
   it("seeds a secret for an agent account one supervises, write-only, and lists and removes them (ADR-0087)", async () => {
-    const seeded = { name: "mail.password", setAt: WHEN, seeded: true, expiresOn: null };
+    const seeded = {
+      name: "mail.password",
+      setAt: WHEN,
+      seeded: true,
+      expiresOn: null,
+      host: null,
+    };
     const { fetch, calls } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/secrets": { body: { items: [seeded] } },
@@ -5644,7 +5656,7 @@ describe("configuring, as the person", () => {
       decidedAt: null,
       takenAs: null,
     };
-    const kept = { name: "git.spare", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "git.spare", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secret-offers": [
         { body: { items: [offered] } },
@@ -6133,7 +6145,13 @@ describe("configuring, as the person", () => {
     const NOW = Date.parse("2026-11-10T19:00:00.000Z");
     const at = (secondsAgo: number) => `${NOW / 1000 - secondsAgo}.000100`;
     const TOKEN = "xoxp-not-a-real-token";
-    const kept = { name: "slack.user_token", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = {
+      name: "slack.user_token",
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: null,
+      host: null,
+    };
     const HISTORY = "GET https://slack.com/api/conversations.history?channel=G0TEAM";
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets/slack.user_token": { body: { ...kept, value: TOKEN } },
@@ -6256,7 +6274,13 @@ describe("configuring, as the person", () => {
     const NOW = Date.parse("2026-11-10T19:00:00.000Z");
     const at = (secondsAgo: number) => `${NOW / 1000 - secondsAgo}.000100`;
     const TOKEN = "xoxp-not-a-real-token";
-    const kept = { name: "slack.user_token", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = {
+      name: "slack.user_token",
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: null,
+      host: null,
+    };
     const SECRET = "GET /api/v1/agents/me/secrets/slack.user_token";
     const POST = "POST https://slack.com/api/chat.postMessage";
     const WHOAMI = "POST https://slack.com/api/auth.test";
@@ -6452,7 +6476,13 @@ describe("configuring, as the person", () => {
   it("keeps the words a sending was refused for another's message, and sends them with --again under the same check (ADR-0218)", async () => {
     const NOW = Date.parse("2026-11-10T19:00:00.000Z");
     const at = (secondsAgo: number) => `${NOW / 1000 - secondsAgo}.000100`;
-    const kept = { name: "slack.user_token", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = {
+      name: "slack.user_token",
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: null,
+      host: null,
+    };
     const SECRET = "GET /api/v1/agents/me/secrets/slack.user_token";
     const POST = "POST https://slack.com/api/chat.postMessage";
     const { fetch, calls } = fakeConsole({
@@ -8887,7 +8917,7 @@ describe("the runner on the command line (ADR-0085)", () => {
 
   it("stands before the browser's program for the agent's product, and types a secret of the account's store into a field with the value in nothing it prints (ADR-0207)", async () => {
     const value = ["typed", "never", "printed", "9"].join("-");
-    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value, host: null } },
       "PUT /api/v1/agents/me/secrets/site.password/host": {
@@ -8950,13 +8980,11 @@ describe("the runner on the command line (ADR-0085)", () => {
 
   it("types a secret at no other host than its own, and says what the console says where it cannot be asked (ADR-0208)", async () => {
     const value = ["held", "to", "its", "host", "4"].join("-");
-    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.password": {
         body: { ...kept, value, host: "accounts.example.com" },
       },
-      // A console of before answers a secret with no host at all.
-      "GET /api/v1/agents/me/secrets/older": { body: { ...kept, name: "older", value } },
       "GET /api/v1/agents/me/secrets/missing": {
         status: 404,
         body: { error: { code: "secret.not_found", message: "No such secret." } },
@@ -8965,9 +8993,8 @@ describe("the runner on the command line (ADR-0085)", () => {
     const elsewhere = browser("accounts.example.com.sign-in.example");
     const refused = await relayed({ fetch }, elsewhere, [
       call(1, "fill_secret", { uid: "1_2", name: "site.password" }),
-      call(2, "fill_secret", { uid: "1_2", name: "older" }),
-      call(3, "fill_secret", { uid: "1_2", name: "missing" }),
-      call(4, "take_snapshot", {}),
+      call(2, "fill_secret", { uid: "1_2", name: "missing" }),
+      call(3, "take_snapshot", {}),
     ]);
     expect(refused.exit).toBe(EXIT.ok);
     expect(refused.answer(1)).toEqual({
@@ -8979,9 +9006,7 @@ describe("the runner on the command line (ADR-0085)", () => {
       ],
       isError: true,
     });
-    expect(refused.answer(2)?.isError).toBe(true);
-    expect(refused.answer(2)?.content?.[0]?.text).toContain("keeps no host with a secret yet");
-    expect(refused.answer(3)?.content?.[0]?.text).toBe(
+    expect(refused.answer(2)?.content?.[0]?.text).toBe(
       "You keep no secret named missing: console secrets lists the names. Nothing was done.",
     );
     // Nothing was typed, the program was handed no value, and no host was said to the console.
@@ -9005,7 +9030,7 @@ describe("the runner on the command line (ADR-0085)", () => {
 
   it("types into no frame within a page of another site, and into no page by plain http off this machine, telling the console nothing (ADR-0226)", async () => {
     const value = ["kept", "from", "the", "frame", "2"].join("-");
-    const kept = { name: "pay.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const kept = { name: "pay.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets/pay.password": { body: { ...kept, value, host: null } },
     });
@@ -9033,38 +9058,15 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(calls).toEqual([]);
   });
 
-  it("says what keep_secret kept against a console that keeps no host with a secret (ADR-0207)", async () => {
-    const value = ["kept", "before", "the", "update"].join("-");
-    const kept = { name: "site.token", setAt: WHEN, seeded: false, expiresOn: null };
-    // A console of before: the listing and the value answered without a host, and no route
-    // for one.
-    const { fetch, calls } = fakeConsole({
-      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
-      "PUT /api/v1/agents/me/secrets/site.token": { body: kept },
-    });
-    const done = await relayed({ fetch }, browser("git.example", undefined, value), [
-      call(1, "keep_secret", { uid: "1_2", name: "site.token" }),
-    ]);
-    expect(done.exit).toBe(EXIT.ok);
-    expect(done.answer(1)).toEqual({
-      content: [
-        {
-          type: "text",
-          text: `Kept as site.token: ${value.length} characters, from git.example. This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Ask your manager to have it updated to this command's version, which console --version says.`,
-        },
-      ],
-    });
-    expect(calls.map((made) => made.key)).toEqual([
-      "GET /api/v1/agents/me/secrets",
-      "PUT /api/v1/agents/me/secrets/site.token",
-      "PUT /api/v1/agents/me/secrets/site.token/host",
-    ]);
-    expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
-  });
-
   it("keeps a value a page shows with the day it ends on, sent to the console with the value (ADR-0258)", async () => {
     const value = ["kept", "with", "its", "day"].join("-");
-    const kept = { name: "site.token", setAt: WHEN, seeded: false, expiresOn: "2027-03-01" };
+    const kept = {
+      name: "site.token",
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: "2027-03-01",
+      host: null,
+    };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
       "PUT /api/v1/agents/me/secrets/site.token": { body: kept },
@@ -9847,7 +9849,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
   it("clones the desk an account pushed before, with its own token and never on a command line", async () => {
     const pushed = {
       "GET /api/v1/agents/me/secrets": {
-        body: { items: [{ name: "git.token", setAt: WHEN, seeded: false, expiresOn: null }] },
+        body: {
+          items: [{ name: "git.token", setAt: WHEN, seeded: false, expiresOn: null, host: null }],
+        },
       },
       "GET /api/v1/agents/me/secrets/git.token": {
         body: {
@@ -9855,6 +9859,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           setAt: WHEN,
           seeded: false,
           expiresOn: null,
+          host: null,
           value: "not-a-real-token-51c2",
         },
       },

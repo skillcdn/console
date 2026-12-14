@@ -3535,7 +3535,8 @@
         "name",
         "setAt",
         "seeded",
-        "expiresOn"
+        "expiresOn",
+        "host"
       ],
       "additionalProperties": false
     },
@@ -3581,6 +3582,7 @@
         "setAt",
         "seeded",
         "expiresOn",
+        "host",
         "value"
       ],
       "additionalProperties": false
@@ -3628,7 +3630,8 @@
               "name",
               "setAt",
               "seeded",
-              "expiresOn"
+              "expiresOn",
+              "host"
             ],
             "additionalProperties": false
           }

@@ -5963,7 +5963,6 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     }
   };
   const store: RelayStore = {
-    // A console of before answers no host at all, which the relay takes for what it is.
     read: (name) =>
       asking(name, async (console) => {
         const found = await console.secret(name);
@@ -5978,21 +5977,11 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
       asking(name, async (console) => {
         await console.setSecret(name, { value, ...(expiresOn === undefined ? {} : { expiresOn }) });
       }),
-    bind: async (name, at) => {
-      try {
-        return (await (await client()).bindSecret(name, { host: at, first: true })).host ?? null;
-      } catch (error) {
-        // A console of before has no such route, and answers that nothing is there.
-        if (
-          error instanceof ApiError &&
-          error.status === 404 &&
-          error.code !== "secret.not_found"
-        ) {
-          return undefined;
-        }
-        throw relayWords(error, name);
-      }
-    },
+    bind: (name, at) =>
+      asking(
+        name,
+        async (console) => (await console.bindSecret(name, { host: at, first: true })).host,
+      ),
   };
   // A word of a hundred and fifty bits of the machine's own chance, in letters and digits.
   const nonce = (): string =>

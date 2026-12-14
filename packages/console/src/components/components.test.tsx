@@ -4930,8 +4930,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const seen = renderToStaticMarkup(
       <AgentSecretList
         secrets={[
-          { name: "git.token", setAt: WHEN, seeded: false, expiresOn: "2027-11-10" },
-          { name: "mail.password", setAt: WHEN, seeded: true, expiresOn: null },
+          { name: "git.token", setAt: WHEN, seeded: false, expiresOn: "2027-11-10", host: null },
+          { name: "mail.password", setAt: WHEN, seeded: true, expiresOn: null, host: null },
         ]}
         onSeed={() => undefined}
         onRemove={() => undefined}

@@ -29,20 +29,20 @@ const isObject = (value: unknown): value is Json =>
 /** The account's store as the relay needs it; a refusal is a `RelayRefusal`, whose words hold no value. */
 export interface RelayStore {
   /**
-   * A secret with its value. `host` is where it belongs: `null` where nowhere yet, and
-   * `undefined` where the console keeps no host, being one of before.
+   * A secret with its value. `host` is where it belongs: `null` where nowhere yet, as for a
+   * secret kept before a console kept hosts, whose first use says one.
    */
-  read(name: string): Promise<{ readonly value: string; readonly host: string | null | undefined }>;
+  read(name: string): Promise<{ readonly value: string; readonly host: string | null }>;
   /** What the account keeps under a name, without its value; nothing where it keeps none. */
-  look(name: string): Promise<{ readonly host: string | null | undefined } | undefined>;
+  look(name: string): Promise<{ readonly host: string | null } | undefined>;
   /** Keeps a value under a name, with the day it ends on where one is said: set anew without, it has none. */
   keep(name: string, value: string, expiresOn?: string): Promise<void>;
   /**
    * Says a first use's host, which is taken only where the secret has none yet; answers the
    * host it belongs to afterwards, which is another where another session's first use came
-   * first, and `undefined` where the console keeps no host, being one of before.
+   * first, and `null` where the account said meanwhile that it belongs to none.
    */
-  bind(name: string, host: string): Promise<string | null | undefined>;
+  bind(name: string, host: string): Promise<string | null>;
 }
 
 /** Why a tool of the relay's did nothing, in a sentence for the agent. It never holds a value. */
@@ -432,8 +432,8 @@ export const RELAY_WORDS = {
     `Nothing was kept: you keep a secret ${name} that belongs to ${belongs}, and this page is ${here}. Keep this value under another name. Only where ${belongs} itself, opened by its address, sends you on to ${here} or says that it moved, run console secret ${name} --host ${here} first.`,
   keptMeanwhile: (name: string, belongs: string, here: string): string =>
     `The value from ${here} was kept as ${name}, and meanwhile another session of yours used ${name} first at ${belongs}, where it belongs now and is typed. Where the value is ${here}'s, say so yourself: console secret ${name} --host ${here}.`,
-  olderConsole:
-    "This console keeps no host with a secret yet: it is older than this command, and a secret goes through the browser's tools once the console is updated. Nothing was done: ask your manager to have the console updated to this command's version, which console --version says.",
+  unboundMeanwhile: (name: string): string =>
+    `The secret ${name} belongs to no host: another session of yours said so meanwhile (console secret ${name} --host none), while this one said where it was used. Nothing more was done: call the tool again.`,
   noKey: (name: string): string =>
     `The secret ${name} does not read as an authenticator key: base32 letters and digits, or an otpauth://totp/ address. Nothing was typed; where it is no key, fill it without code.`,
   codeOnly: (name: string): string =>
@@ -499,9 +499,6 @@ export const RELAY_DONE = {
     } = {},
   ): string =>
     `Kept as ${name}: ${length} characters${more.lines === undefined || more.lines < 2 ? "" : ` in ${more.lines} lines`}, from ${host}, where it belongs${more.expiresOn === undefined ? "" : `, to end on ${more.expiresOn}`}.${replaced ? " It took the place of the value you kept under that name." : ""}${shown ? SHOWN_SHORT : ""}${more.shortLines === true ? SHOWN_SHORT_LINES : ""}${more.key === true ? KEPT_KEY(name, host) : ""}`,
-  /** A new secret kept at a console that keeps no host: what was kept, and what it lacks. */
-  keptNoHost: (name: string, length: number, host: string, shown = false): string =>
-    `Kept as ${name}: ${length} characters, from ${host}.${shown ? SHOWN_SHORT : ""} This console keeps no host with a secret yet, being older than this command: the secret belongs to no host, and fill_secret types nothing until the console is updated. Ask your manager to have it updated to this command's version, which console --version says.`,
 } as const;
 
 /** A host as a browser says one: its name, its port, and whether the name is an address in numbers. */
@@ -1066,9 +1063,6 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     const page = await pageOf(pageId, "fill_secret");
     const here = await hostOf(uid, page, `the field ${uid}`, true);
     const secret = await store.read(name);
-    if (secret.host === undefined) {
-      throw new RelayRefusal(RELAY_WORDS.olderConsole);
-    }
     if (secret.host !== null && secret.host !== here) {
       throw new RelayRefusal(RELAY_WORDS.elsewhere(name, secret.host, here));
     }
@@ -1105,9 +1099,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       const belongs = await store.bind(name, here);
       if (belongs !== here) {
         throw new RelayRefusal(
-          typeof belongs === "string"
-            ? RELAY_WORDS.elsewhere(name, belongs, here)
-            : RELAY_WORDS.olderConsole,
+          belongs === null
+            ? RELAY_WORDS.unboundMeanwhile(name)
+            : RELAY_WORDS.elsewhere(name, belongs, here),
         );
       }
     }
@@ -1144,11 +1138,8 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       false,
     );
     const kept = await store.look(name);
-    if (kept !== undefined && kept.host === undefined) {
-      throw new RelayRefusal(RELAY_WORDS.olderConsole);
-    }
     if (kept !== undefined && kept.host !== null && kept.host !== here) {
-      throw new RelayRefusal(RELAY_WORDS.keptElsewhere(name, String(kept.host), here));
+      throw new RelayRefusal(RELAY_WORDS.keptElsewhere(name, kept.host, here));
     }
     // The value comes back as the numbers of its bytes between two words made for this one
     // reading, so that it is found whatever the program wraps its answer in; what stops the
@@ -1221,23 +1212,19 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       const belongs = await store.bind(name, here);
       if (belongs !== here) {
         throw new RelayRefusal(
-          typeof belongs === "string"
-            ? RELAY_WORDS.keptElsewhere(name, belongs, here)
-            : RELAY_WORDS.olderConsole,
+          belongs === null
+            ? RELAY_WORDS.unboundMeanwhile(name)
+            : RELAY_WORDS.keptElsewhere(name, belongs, here),
         );
       }
     }
     await store.keep(name, value, expiresOn);
     if (kept === undefined) {
       const belongs = await store.bind(name, here);
-      // A console of before keeps the value and no host: it is said, since it was kept.
-      if (belongs === undefined) {
-        return RELAY_DONE.keptNoHost(name, value.length, here, !hides(value));
-      }
       if (belongs !== here) {
         throw new RelayRefusal(
           belongs === null
-            ? RELAY_WORDS.olderConsole
+            ? RELAY_WORDS.unboundMeanwhile(name)
             : RELAY_WORDS.keptMeanwhile(name, belongs, here),
         );
       }

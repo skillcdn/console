@@ -125,7 +125,7 @@ interface Stage {
   readonly elements: Map<string, Element>;
   readonly store: Map<
     string,
-    { value: string; host: string | null | undefined; expiresOn?: string | undefined }
+    { value: string; host: string | null; expiresOn?: string | undefined }
   >;
   readonly storeCalls: string[];
   /** A tool called as the product calls one; its answer. */
@@ -162,7 +162,8 @@ function stage(
     /** The scripts from the `after`th on are answered so many milliseconds late. */
     readonly late?: { readonly after: number; readonly ms: number };
     readonly callMs?: number;
-    readonly olderConsole?: boolean;
+    /** Another session of the account's said meanwhile that the secret belongs to no host. */
+    readonly unboundMeanwhile?: boolean;
     /** The host another session's first use said, the moment before this one's. */
     readonly racedTo?: string;
     /** Whether the program goes on when its input closed, until it is ended. */
@@ -197,7 +198,7 @@ function stage(
   const elements = new Map<string, Element>();
   const store = new Map<
     string,
-    { value: string; host: string | null | undefined; expiresOn?: string | undefined }
+    { value: string; host: string | null; expiresOn?: string | undefined }
   >();
   const storeCalls: string[] = [];
   const product = linesOf();
@@ -530,14 +531,12 @@ function stage(
       if (kept === undefined) {
         throw new RelayRefusal(`You keep no secret named ${name}.`);
       }
-      return options.olderConsole ? { value: kept.value, host: undefined } : kept;
+      return kept;
     },
     async look(name) {
       storeCalls.push(`look ${name}`);
       const kept = store.get(name);
-      return kept === undefined
-        ? undefined
-        : { host: options.olderConsole ? undefined : kept.host };
+      return kept === undefined ? undefined : { host: kept.host };
     },
     async keep(name, value, expiresOn) {
       storeCalls.push(`keep ${name}${expiresOn === undefined ? "" : ` until ${expiresOn}`}`);
@@ -550,13 +549,12 @@ function stage(
     },
     async bind(name, host) {
       storeCalls.push(`bind ${name} ${host}`);
-      if (options.olderConsole) {
-        // A console of before has no such route.
-        return undefined;
-      }
       const kept = store.get(name);
       if (kept === undefined) {
         throw new RelayRefusal(`You keep no secret named ${name}.`);
+      }
+      if (options.unboundMeanwhile) {
+        return null;
       }
       // A first use's host is taken only where the secret has none yet.
       kept.host ??= options.racedTo ?? host;
@@ -1285,18 +1283,6 @@ describe("the relay before an agent's browser", () => {
     expect(made.store.get("git.pin")?.value).toBe(pin);
     await made.end();
     expect(leaked(made, PLAIN)).toEqual([]);
-
-    // Against a console that keeps no host, a new one is kept, and said so with the rest.
-    const older = stage({ olderConsole: true });
-    older.elements.set("4_2", { page: { host: "git.example" }, words: pin });
-    expect(await older.call("keep_secret", { uid: "4_2", name: "git.pin" })).toMatchObject({
-      isError: false,
-      text: RELAY_DONE.keptNoHost("git.pin", pin.length, "git.example", true),
-    });
-    expect(RELAY_DONE.keptNoHost("git.pin", pin.length, "git.example", true)).toContain(
-      "from git.example. A value this short is not taken out of what the browser answers. This console keeps no host",
-    );
-    await older.end();
   });
 
   it("types into no page that came by plain http off this machine, has a page there nothing to answer with, and keeps from one", async () => {
@@ -1789,8 +1775,8 @@ describe("the relay before an agent's browser", () => {
         params: { name: "fill_secret", arguments: { uid: "1_4", name: "site.password" } },
       }),
     );
-    // A field the program does not know, a secret the account does not keep, and a console
-    // that keeps no host yet.
+    // A field the program does not know, a secret the account does not keep, and a secret
+    // another session of the account's said meanwhile belongs to no host.
     const stale = await made.call("fill_secret", { uid: "9_9", name: "site.password" });
     expect(stale.text).toBe(
       RELAY_WORDS.notFound(
@@ -1804,31 +1790,32 @@ describe("the relay before an agent's browser", () => {
     expect(made.elements.get("1_4")?.value).toBe("");
     await made.end();
 
-    const older = stage({ olderConsole: true });
-    older.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
-    older.store.set("site.password", { value: PLAIN, host: null });
-    expect((await older.call("fill_secret", { uid: "1_4", name: "site.password" })).text).toBe(
-      RELAY_WORDS.olderConsole,
-    );
-    // Only an update helps, which is a person's: the sentence says what to ask for.
-    expect(RELAY_WORDS.olderConsole).toContain(
-      "ask your manager to have the console updated to this command's version, which console --version says",
-    );
-    expect(handed(older, PLAIN)).toBe(false);
-    // There keep_secret keeps nothing over a secret kept before, and of a new one says what
-    // it kept, which no host goes with.
-    older.elements.set("4_2", { page: { host: "accounts.example.com" }, words: VALUE });
-    expect((await older.call("keep_secret", { uid: "4_2", name: "site.password" })).text).toBe(
-      RELAY_WORDS.olderConsole,
-    );
-    expect(older.store.get("site.password")?.value).toBe(PLAIN);
-    expect(await older.call("keep_secret", { uid: "4_2", name: "site.token" })).toMatchObject({
-      isError: false,
-      text: RELAY_DONE.keptNoHost("site.token", VALUE.length, "accounts.example.com"),
+    // A secret with no host yet, a secret kept before hosts were kept among them, whose first
+    // use another session of the account's undoes meanwhile: nothing is typed.
+    const unbound = stage({ unboundMeanwhile: true });
+    unbound.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+    unbound.store.set("site.password", { value: PLAIN, host: null });
+    const refused = await unbound.call("fill_secret", { uid: "1_4", name: "site.password" });
+    expect(refused).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.unboundMeanwhile("site.password"),
     });
-    expect(older.store.get("site.token")?.value).toBe(VALUE);
-    await older.end();
-    expect(leaked(older, VALUE)).toEqual([]);
+    expect(refused.text).toContain("console secret site.password --host none");
+    expect(handed(unbound, PLAIN)).toBe(false);
+    expect(unbound.elements.get("1_4")?.value).toBe("");
+    // keep_secret keeps nothing over such a secret, and of a new one, which it kept before the
+    // host was said, says the same.
+    unbound.elements.set("4_2", { page: { host: "accounts.example.com" }, words: VALUE });
+    expect((await unbound.call("keep_secret", { uid: "4_2", name: "site.password" })).text).toBe(
+      RELAY_WORDS.unboundMeanwhile("site.password"),
+    );
+    expect(unbound.store.get("site.password")?.value).toBe(PLAIN);
+    expect((await unbound.call("keep_secret", { uid: "4_2", name: "site.token" })).text).toBe(
+      RELAY_WORDS.unboundMeanwhile("site.token"),
+    );
+    expect(unbound.store.get("site.token")).toEqual({ value: VALUE, host: null });
+    await unbound.end();
+    expect(leaked(unbound, VALUE)).toEqual([]);
   });
 
   it("types into a page with no host nothing, and through a program without the tools it needs nothing", async () => {

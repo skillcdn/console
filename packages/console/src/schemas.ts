@@ -1685,9 +1685,9 @@ export const restAgentSecretSchema = z.object({
   expiresOn: z.nullable(day),
   /**
    * The host the secret belongs to (ADR-0208), the page's it was first typed into or kept
-   * from; `null` until then. Left out by a console of before, which keeps none.
+   * from; `null` until then, as for a secret kept before a console kept hosts.
    */
-  host: z.optional(z.nullable(z.string())),
+  host: z.nullable(z.string()),
 });
 export type RestAgentSecret = z.infer<typeof restAgentSecretSchema>;
 
@@ -1701,7 +1701,7 @@ export const restAgentSecretValueSchema = z.object({
   setAt: instant,
   seeded: z.boolean(),
   expiresOn: z.nullable(day),
-  host: z.optional(z.nullable(z.string())),
+  host: z.nullable(z.string()),
   value: z.string(),
 });
 export type RestAgentSecretValue = z.infer<typeof restAgentSecretValueSchema>;
