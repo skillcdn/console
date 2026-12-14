@@ -138,10 +138,3 @@
 .sc-task-aside .sc-facts > * + * {
   border-top: var(--sc-hairline);
 }
-
-@media (max-width: 40rem) {
-  .sc-facts {
-    padding: var(--sc-space-4);
-    border-radius: var(--sc-radius-lg);
-  }
-}
