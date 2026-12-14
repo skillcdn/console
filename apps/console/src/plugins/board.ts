@@ -247,16 +247,24 @@ function actsFor(caller: PluginCaller): boolean {
   return caller.kind === "plugin" && caller.for !== null;
 }
 
-/** An answer a plugin gives for a person (ADR-0072): the option by its key or by its label, one of the two, and a note. */
+/**
+ * An answer a plugin gives for a person (ADR-0072): one of the options, by its key or by its
+ * label, or the person's own words where none of the options is it, one of the three, and a
+ * note. Their own words are held as the route of the API holds them: a line, trimmed, within a
+ * label's length.
+ */
 const decisionAnswerSchema = z
   .object({
     optionKey: z.string().min(1).max(64).optional(),
     option: z.string().min(1).max(500).optional(),
+    own: boardText(MAX_OPTION_LABEL_LENGTH).optional(),
     note: z.string().max(4000).optional(),
   })
   .refine(
-    (answer) => (answer.optionKey !== undefined) !== (answer.option !== undefined),
-    "one of optionKey and option",
+    (answer) =>
+      [answer.optionKey, answer.option, answer.own].filter((given) => given !== undefined)
+        .length === 1,
+    "one of optionKey, option and own",
   );
 
 /**
@@ -894,12 +902,17 @@ export class PluginBoard {
             "the person may not answer this decision: it is not on their plate, addressed neither to them nor, being a plugin's, to anyone they manage, or a person's own in a project they are not in",
           );
         }
-        const chosen = decision.options.find((option) =>
-          given.data.optionKey !== undefined
-            ? option.key === given.data.optionKey
-            : option.label === given.data.option,
-        );
-        if (chosen === undefined) {
+        // Their own words name no option: the answer adds them as one more, marked as theirs.
+        const own = given.data.own;
+        const chosen =
+          own !== undefined
+            ? undefined
+            : decision.options.find((option) =>
+                given.data.optionKey !== undefined
+                  ? option.key === given.data.optionKey
+                  : option.label === given.data.option,
+              );
+        if (own === undefined && chosen === undefined) {
           throw invalid("the option is not one of the decision's");
         }
         // The plugin that acted for the person: the one that called this one for them, where one
@@ -913,8 +926,8 @@ export class PluginBoard {
             scope: { workspaceId: workspace.id, projectId: decision.projectId },
             actor: { id: person.id, plugin: context.key, via },
             decisionId: id,
-            option: chosen.id,
-            own: undefined,
+            option: chosen?.id,
+            own,
             note: given.data.note,
             now: this.options.clock.now(),
           });

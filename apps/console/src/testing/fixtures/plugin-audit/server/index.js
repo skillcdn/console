@@ -58,6 +58,28 @@ export default {
         return { text: "answered", data: decision };
       },
     ),
+    answerOwn: command(
+      "Answers a decision for a person in their own words, as a messenger would for what they typed elsewhere.",
+      {
+        decision: argument("text"),
+        own: argument("text"),
+        person: argument("text"),
+        shape: argument("text", { optional: true }),
+      },
+      async (ctx, args) => {
+        // What plugin code may hand over: the words as given, with a second line, or beside an option.
+        const answer =
+          args.shape === "lines"
+            ? { own: `${args.own}\nand a second line` }
+            : args.shape === "both"
+              ? { own: args.own, optionKey: "approve" }
+              : { own: args.own, note: "typed at the messenger" };
+        const decision = await ctx.console.decisions.answer(args.decision, answer, {
+          for: args.person,
+        });
+        return { text: "answered", data: decision };
+      },
+    ),
     held: command("The roles granted to this plugin in other plugins.", {}, async (ctx) => ({
       text: String(ctx.plugin.grants.length),
       data: ctx.plugin.grants,

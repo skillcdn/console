@@ -4,6 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import {
   decisionPath,
+  MAX_OPTION_LABEL_LENGTH,
   pluginPath,
   projectPath,
   REST_ROUTES,
@@ -1581,6 +1582,79 @@ describe("a plugin on the board", () => {
     }
     const back = await answerFor(bobId, plain.id);
     expect(back.status, await back.clone().text()).toBe(200);
+  });
+
+  it("answers a decision for a person in their own words, held as the route of the API holds them", async () => {
+    const raised = restDecisionSchema.parse(
+      await (
+        await h.request(
+          projectPath(BOARD, "decisions"),
+          json(
+            {
+              question: "Which day?",
+              options: [
+                { label: "Monday", key: "approve" },
+                { label: "Tuesday", key: "reject" },
+              ],
+              deciderId: bobId,
+            },
+            admin,
+          ),
+        )
+      ).json(),
+    );
+    const answerOwn = (own: string, shape?: string) =>
+      invoke("audit", member, [
+        "answerOwn",
+        "--decision",
+        raised.id,
+        "--own",
+        own,
+        "--person",
+        bobId,
+        ...(shape === undefined ? [] : ["--shape", shape]),
+      ]);
+    // What the route refuses is refused here: a second line, a line past a label's length, and
+    // words beside an option, since an answer is one of the two.
+    for (const refused of [
+      await answerOwn("Wednesday", "lines"),
+      await answerOwn("x".repeat(MAX_OPTION_LABEL_LENGTH + 1)),
+      await answerOwn("Wednesday", "both"),
+    ]) {
+      expect(refused.status, await refused.clone().text()).toBe(400);
+      expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.invalid_args");
+    }
+    // Their own words become one more option, marked as theirs and chosen, as on the pages.
+    const answered = await answerOwn("  Wednesday, after the release  ");
+    expect(answered.status, await answered.clone().text()).toBe(200);
+    const decision = restDecisionSchema.parse(
+      restPluginInvocationSchema.parse(await answered.json()).data,
+    );
+    expect(decision.options.at(-1)).toMatchObject({
+      label: "Wednesday, after the release",
+      own: true,
+    });
+    expect(decision.answer).toMatchObject({
+      option: decision.options.at(-1)?.id,
+      note: "typed at the messenger",
+      by: { login: "bob" },
+    });
+    const told = restEventsSchema
+      .parse(
+        await (
+          await h.request(`${projectPath(BOARD, "events")}?decision=${raised.id}`, {
+            headers: { cookie: admin },
+          })
+        ).json(),
+      )
+      .items.find((candidate) => candidate.kind === "decision.answered");
+    expect(told).toMatchObject({
+      actor: { login: "bob" },
+      plugin: "audit",
+      via: "audit",
+      data: { option: "Wednesday, after the release" },
+    });
+    expect(told?.data.optionKey).toBeUndefined();
   });
 
   it("reads for a person what they may as a member, whatever they administer, and never as the administrator who enabled it (ADR-0072)", async () => {

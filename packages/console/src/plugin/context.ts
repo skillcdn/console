@@ -329,10 +329,21 @@ export interface PluginWorkspace {
   }[];
 }
 
-/** An answer given for a person (ADR-0072): the option by its key or by its label, one of the two, and a note. */
+/**
+ * An answer given for a person (ADR-0072): one of the options, by its key or by its label, or
+ * the person's own words where none of the options is it, one of the three, and a note.
+ */
 export interface DecisionAnswer {
   readonly optionKey?: string;
   readonly option?: string;
+  /**
+   * The person's own answer, as they typed it elsewhere: one line, within
+   * `MAX_OPTION_LABEL_LENGTH`, held as `POST .../decisions/<id>/answer` holds `own`. It becomes
+   * one more option of the decision, marked `own` and chosen, and the answered event names it
+   * as `option` with no `optionKey`. From 0.7.0: a console of before reads past it and refuses
+   * the answer as naming no option (`plugin.invalid_args`).
+   */
+  readonly own?: string;
   readonly note?: string;
 }
 
