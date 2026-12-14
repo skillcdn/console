@@ -217,11 +217,15 @@ export function tasksOn<T extends RestTaskBrief>(
     .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || a.number - b.number);
 }
 
-/** How a task reads: struck through once it is over, and marked once its due day is past. */
+/**
+ * How a task reads: struck through once it is over, marked once its due day is past, and marked
+ * while it is up for review, whose turn the item's mark then says by its fill (ADR-0276).
+ */
 const tone = (task: RestTaskBrief, now: string): string =>
   cx(
     !isOpen(task) && "sc-calendar-over",
     isOpen(task) && task.dueOn !== null && task.dueOn < now && "sc-calendar-late",
+    task.state === "in_review" && "sc-calendar-in-review",
   );
 
 /** Where the card of the item under the pointer goes: the side with more room, kept within the window. */
@@ -493,14 +497,15 @@ function WeekRow<T extends RestTaskBrief>(props: WeekRowProps<T>) {
   // A task shown for its review wears the pack's stamp before its title, without the tint, since
   // the item has a colour of its own, its category's; the item says so by a class too, for a
   // phone's month, where a task is a dot and such a task is its stamp in the dot's place, on
-  // every day it covers (ADR-0274).
+  // every day it covers (ADR-0274). Up for review, the verdict is its judge's now: the stamp is
+  // inked, and says so to a reader who does not see it (ADR-0276).
   const reviewed = (task: T): boolean => props.reviewOf?.(task) === true;
   const stamp = (task: T): ReactNode =>
     reviewed(task) ? (
       <Icon
         name="approval"
         size="sm"
-        label={words.legend.review}
+        label={task.state === "in_review" ? words.legend.verdict : words.legend.review}
         className="sc-icon-plain sc-calendar-stamp"
       />
     ) : null;
@@ -708,7 +713,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
     week,
     segments: weekSegments(week, props.tasks, now),
   }));
-  const stamped = showsReview(monthWeeks, on, props.reviewOf);
+  const turns = turnsShown(monthWeeks, on, props.reviewOf);
   // A goal's mark on a phone is its flag alone, without its title: the legend says what it is
   // where the month shows one.
   const marksGoal =
@@ -803,7 +808,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
           />
         </section>
       )}
-      {((props.categories ?? []).length > 0 || stamped || marksGoal) && (
+      {((props.categories ?? []).length > 0 || turns.any || marksGoal) && (
         <dl className="sc-calendar-legend" aria-label={words.legend.title}>
           {(props.categories ?? []).map((category) => (
             <div key={category.key}>
@@ -813,7 +818,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
               <dd>{category.name}</dd>
             </div>
           ))}
-          {stamped && <ReviewKey word={words.legend.review} />}
+          <TurnKeys turns={turns} words={words.legend} />
           {marksGoal && (
             <div>
               <dt>
@@ -829,41 +834,79 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
   );
 }
 
+/** Which marks of a task's turn the weeks shown hold, each a line of the legend where it does. */
+interface Turns {
+  /** A task shown for its review: the stamp (ADR-0253). */
+  readonly stamp: boolean;
+  /** Such a task up for review, the verdict now its judge's: the stamp inked (ADR-0276). */
+  readonly inked: boolean;
+  /** Any other task up for review, off its workers' hands: the dot open (ADR-0276). */
+  readonly open: boolean;
+  readonly any: boolean;
+}
+
 /**
- * Whether the weeks shown hold a task shown for its review, as a bar or on one of their days:
- * the legend says what the mark means only where a mark is, so a week or a month that holds
- * none says nothing of it.
+ * Which marks of a task's turn the weeks shown hold, as a bar or on one of their days: the
+ * legend says what a mark means only where the mark is, so a week or a month that holds none
+ * says nothing of it.
  */
-function showsReview<T extends RestTaskBrief>(
+function turnsShown<T extends RestTaskBrief>(
   weeks: readonly {
     readonly week: readonly GridDay[];
     readonly segments: readonly WeekSegment<T>[];
   }[],
   on: ReadonlyMap<string, readonly T[]>,
   reviewOf: ((task: T) => boolean) | undefined,
-): boolean {
-  return (
-    reviewOf !== undefined &&
-    weeks.some(
-      ({ week, segments }) =>
-        segments.some((segment) => reviewOf(segment.task)) ||
-        week.some(({ day }) => (on.get(day) ?? []).some((task) => reviewOf(task))),
-    )
-  );
+): Turns {
+  const tasks = weeks.flatMap(({ week, segments }) => [
+    ...segments.map((segment) => segment.task),
+    ...week.flatMap(({ day }) => on.get(day) ?? []),
+  ]);
+  const reviewed = (task: T): boolean => reviewOf?.(task) === true;
+  const up = (task: T): boolean => task.state === "in_review";
+  const stamp = tasks.some(reviewed);
+  const inked = tasks.some((task) => reviewed(task) && up(task));
+  const open = tasks.some((task) => !reviewed(task) && up(task));
+  return { stamp, inked, open, any: stamp || open };
 }
 
 /**
- * The legend's line for a task shown for its review (ADR-0253): the stamp, as the items wear it
- * before their titles and, on a phone, in their dots' place (ADR-0274).
+ * The legend's lines for a task's turn: the dot open for a task up for review, off its workers'
+ * hands; the stamp for a task shown for its review (ADR-0253), as the items wear it before their
+ * titles and, on a phone, in their dots' place (ADR-0274); and the stamp inked for one whose
+ * verdict is its judge's now (ADR-0276). Each line is drawn as its items are, by the same rules.
  */
-function ReviewKey(props: { readonly word: string }) {
+function TurnKeys(props: {
+  readonly turns: Turns;
+  readonly words: { readonly review: string; readonly inReview: string; readonly verdict: string };
+}) {
   return (
-    <div>
-      <dt>
-        <Icon name="approval" size="sm" className="sc-icon-plain sc-calendar-stamp" />
-      </dt>
-      <dd>{props.word}</dd>
-    </div>
+    <>
+      {props.turns.open && (
+        <div>
+          <dt className="sc-calendar-in-review">
+            <span className="sc-calendar-dot sc-category-gray" />
+          </dt>
+          <dd>{props.words.inReview}</dd>
+        </div>
+      )}
+      {props.turns.stamp && (
+        <div>
+          <dt>
+            <Icon name="approval" size="sm" className="sc-icon-plain sc-calendar-stamp" />
+          </dt>
+          <dd>{props.words.review}</dd>
+        </div>
+      )}
+      {props.turns.inked && (
+        <div>
+          <dt className="sc-calendar-review sc-calendar-in-review">
+            <Icon name="approval" size="sm" className="sc-icon-plain sc-calendar-stamp" />
+          </dt>
+          <dd>{props.words.verdict}</dd>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -899,7 +942,7 @@ export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
   const on = onDays(props.tasks, now);
   const segments = weekSegments(week, props.tasks, now);
   const nothing = segments.length === 0 && days.every((day) => !on.has(day));
-  const stamped = showsReview([{ week, segments }], on, props.reviewOf);
+  const turns = turnsShown([{ week, segments }], on, props.reviewOf);
   return (
     <div className="sc-calendar sc-week">
       <div className="sc-calendar-head">
@@ -949,9 +992,9 @@ export function Week<T extends RestTaskBrief>(props: WeekProps<T>) {
           />
         </tbody>
       </table>
-      {stamped && (
+      {turns.any && (
         <dl className="sc-calendar-legend" aria-label={calendar.legend.title}>
-          <ReviewKey word={calendar.legend.review} />
+          <TurnKeys turns={turns} words={calendar.legend} />
         </dl>
       )}
       {nothing && <p className="sc-muted">{words.nothing}</p>}

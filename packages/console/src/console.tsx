@@ -162,6 +162,7 @@ import {
   type Messages,
   useWords,
 } from "./i18n/index.js";
+import { shownForReviewOf } from "./judge.js";
 import { COUNT_LIMIT } from "./limits.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
@@ -1829,11 +1830,7 @@ function ProjectPage(props: {
           taskHref={href}
           goalHref={(goal) => goalHref(key, goal.id)}
           monthHref={(wanted) => calendarHref(key, wanted, route.filter)}
-          reviewOf={
-            whose === undefined
-              ? undefined
-              : (task) => !task.workers.some((worker) => worker.id === whose)
-          }
+          reviewOf={whose === undefined ? undefined : (task) => shownForReviewOf(task, whose)}
         />
         <div className="sc-calendar-below">
           <section className="sc-task-section" aria-label={calendar.overdue}>

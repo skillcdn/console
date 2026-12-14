@@ -101,6 +101,11 @@ const tasks = [
   task("2026-12-03", "own"),
   task("2026-12-03", "reviewed"),
   task("2026-12-03", "own", "done"),
+  // Up for review: a dot and a stamp on their day, a bar across two, and a bar done beside it.
+  task("2026-12-16", "own", "in_review"),
+  task("2026-12-16", "reviewed", "in_review"),
+  task(["2026-12-17", "2026-12-18"], "own", "in_review"),
+  task(["2026-12-17", "2026-12-18"], "own", "done"),
 ];
 const goal: RestGoal = {
   id: "0199c4d8-0000-7000-8000-000000000300",
@@ -250,4 +255,66 @@ describe("a phone's calendar", () => {
     expect(offset).toBeLessThan(6);
     await page.close();
   });
+});
+
+/** How the marks of the tasks up for review are drawn, and a bar of one that is over. */
+interface Turns {
+  readonly dot: readonly [string, string];
+  readonly tint: readonly [string, string];
+  readonly bar: readonly [string, string];
+  readonly fullBar: string;
+  readonly doneBar: string;
+}
+
+const turnsOf = async (page: Page): Promise<Turns> =>
+  (await page.evaluate(`(() => {
+    const month = document.querySelector("#month");
+    const up = [...month.querySelectorAll(".sc-calendar-in-review")];
+    const worked = up.find(
+      (item) =>
+        item.classList.contains("sc-calendar-task") &&
+        !item.classList.contains("sc-calendar-review"),
+    );
+    const judged = up.find((item) => item.classList.contains("sc-calendar-review"));
+    const bar = up.find((item) => item.classList.contains("sc-calendar-bar"));
+    const full = month.querySelector(
+      ".sc-calendar-bar:not(.sc-calendar-in-review):not(.sc-calendar-over):not(.sc-calendar-review)",
+    );
+    const done = month.querySelector(".sc-calendar-bar.sc-calendar-over");
+    const dot = getComputedStyle(worked.querySelector(".sc-calendar-dot"));
+    const tint = getComputedStyle(judged.querySelector(".sc-calendar-stamp .sc-icon-tint"));
+    const open = getComputedStyle(bar);
+    return {
+      dot: [dot.backgroundColor, dot.boxShadow],
+      tint: [tint.display, tint.fillOpacity],
+      bar: [open.backgroundColor, open.boxShadow],
+      fullBar: getComputedStyle(full).backgroundColor,
+      doneBar: getComputedStyle(done).textDecorationLine,
+    };
+  })()`)) as Turns;
+
+describe("a calendar's marks of a task up for review (ADR-0276)", () => {
+  for (const width of [1100, 390]) {
+    it(`draws the worker's mark open and the judge's stamp inked, at ${width} wide`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.setContent(html);
+      const turns = await turnsOf(page);
+      // Off the worker's hands: the dot is a ring, nothing within it.
+      expect(turns.dot[0]).toBe("rgba(0, 0, 0, 0)");
+      expect(turns.dot[1]).toContain("inset");
+      // The judge's turn: the stamp's body filled, whole.
+      expect(turns.tint).toEqual(["inline", "1"]);
+      if (width > 640) {
+        // A bar is open as its dot is: filled as the day is, not as a bar at work is; and one
+        // that is over is struck through, as a task on its day is.
+        expect(turns.bar[0]).not.toBe(turns.fullBar);
+        expect(turns.doneBar).toBe("line-through");
+      } else {
+        // On a phone a bar's day is a dot, and this one a ring.
+        expect(turns.bar[0]).toBe("rgba(0, 0, 0, 0)");
+        expect(turns.bar[1]).toContain("inset");
+      }
+      await page.close();
+    });
+  }
 });

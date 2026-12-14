@@ -97,10 +97,12 @@ import {
   dave,
   ENTRIES,
   erin,
+  erinsTasks,
   FIGURE,
   goals,
   HOURS,
   INVOICES,
+  judgedByErin,
   juno,
   ledger,
   MONTH,
@@ -2506,10 +2508,10 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
     <Part
       name="calendar"
       classes="sc-calendar*"
-      use="A month as a grid of days, with bars across days, dots, a legend and a head."
+      use="A month as a grid of days, with bars across days, dots, a legend and a head. A task up for review is open, off its workers' hands; one shown for its review is the pack's stamp, inked while the verdict is its judge's."
       ground="field"
     >
-      <Specimen label="A month: bars across days and weeks, tasks on their day, goals on their target, a late task, a day with more than it shows, today, and two tasks with no day of their plan on the days they were worked; press a day's number for its list">
+      <Specimen label="A month: bars across days and weeks, tasks on their day, goals on their target, a late task, a task up for review, open, a day with more than it shows, today, and two tasks with no day of their plan on the days they were worked; press a day's number for its list">
         <Calendar
           tasks={tasks}
           month={MONTH}
@@ -2519,6 +2521,17 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
           taskHref={() => "#calendar"}
           goalHref={() => "#calendar"}
           monthHref={() => "#calendar"}
+        />
+      </Specimen>
+      <Specimen label="Narrowed to one member: what she works on, a task up for review open, and two she judges, the stamp inked on the one whose verdict is hers now">
+        <Calendar
+          tasks={erinsTasks}
+          month={MONTH}
+          today={TODAY}
+          categories={categories}
+          taskHref={() => "#calendar"}
+          monthHref={() => "#calendar"}
+          reviewOf={judgedByErin}
         />
       </Specimen>
     </Part>

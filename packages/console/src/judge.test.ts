@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { RestPerson, RestTaskBrief } from "./api.js";
-import { awaitsVerdictOf, hasPartIn, judgeOf, judgeShownOf, reviewsTask } from "./judge.js";
+import {
+  awaitsVerdictOf,
+  hasPartIn,
+  judgeOf,
+  judgeShownOf,
+  reviewsTask,
+  shownForReviewOf,
+} from "./judge.js";
 
 const person = (login: string, id: string): RestPerson => ({
   id: `0199c4d8-0000-7000-8000-0000000000${id}`,
@@ -49,6 +56,20 @@ describe("who judges a task, as the pages say it (ADR-0253)", () => {
       expect(reviewsTask(task({ state }), owner.id)).toBe(state === "in_review");
     }
     expect(reviewsTask(task({ reviewer, state: "in_review" }), worker.id)).toBe(false);
+  });
+
+  it("is shown for its review where the member does not work on it, or judges it now (ADR-0276)", () => {
+    expect(shownForReviewOf(task({ reviewer }), reviewer.id)).toBe(true);
+    expect(shownForReviewOf(task({ reviewer, state: "in_review" }), worker.id)).toBe(false);
+    // Worked on and judged by the one member: their work until its verdict is theirs, then
+    // that verdict, and their work again once it is given.
+    const theirOwn = (state: Judged["state"]) => task({ workers: [owner], state });
+    expect(shownForReviewOf(theirOwn("in_progress"), owner.id)).toBe(false);
+    expect(shownForReviewOf(theirOwn("in_review"), owner.id)).toBe(true);
+    expect(shownForReviewOf(theirOwn("done"), owner.id)).toBe(false);
+    const named = (state: Judged["state"]) => task({ workers: [reviewer], reviewer, state });
+    expect(shownForReviewOf(named("ready"), reviewer.id)).toBe(false);
+    expect(shownForReviewOf(named("in_review"), reviewer.id)).toBe(true);
   });
 
   it("is a member's where they work on it or review it", () => {

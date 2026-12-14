@@ -62,6 +62,10 @@ export function WorkList(props: WorkListProps) {
     (item) => !worked.has(item.task.id),
   );
   const reviewedIds = new Set(reviewed.map((item) => item.task.id));
+  // A task they work on and judge is their work, and, while its verdict is theirs, that verdict:
+  // shown for its review, its stamp inked, where an open dot would say it is off their hands
+  // (ADR-0276).
+  const judgedNow = new Set(reviews.map((item) => item.task.id));
   const projectOf = new Map(
     [...own, ...reviews, ...reviewed].map((item) => [item.task.id, item.project]),
   );
@@ -93,7 +97,7 @@ export function WorkList(props: WorkListProps) {
     <div className="sc-work">
       <Week
         tasks={[...own, ...reviewed].map((item) => item.task)}
-        reviewOf={(task) => reviewedIds.has(task.id)}
+        reviewOf={(task) => reviewedIds.has(task.id) || judgedNow.has(task.id)}
         day={props.week}
         today={now}
         taskHref={hrefOf}

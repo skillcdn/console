@@ -275,6 +275,32 @@ export const tasks: readonly RestTask[] = [
   }),
 ];
 
+/**
+ * One member's month, as the calendar narrowed to her shows it (ADR-0253): what she works on, a
+ * task up for review among it, and two she judges, one up for her verdict now (ADR-0276).
+ */
+export const erinsTasks: readonly RestTask[] = [
+  ...tasks.filter((item) => item.workers.some((worker) => worker.id === erin.id)),
+  task(30, "Approve the new list of suppliers", {
+    state: "in_review",
+    workers: [bob],
+    reviewer: erin,
+    category: categoryOf("vendors"),
+    dueOn: TODAY,
+  }),
+  task(31, "Check the expense policy before it is sent", {
+    state: "in_progress",
+    workers: [mira],
+    reviewer: erin,
+    category: categoryOf("audit"),
+    dueOn: "2026-03-17",
+  }),
+];
+
+/** Whether a task of {@link erinsTasks} is one she judges and does not work on. */
+export const judgedByErin = (item: RestTask): boolean =>
+  !item.workers.some((worker) => worker.id === erin.id);
+
 /** The project the marks are drawn for, and one with a symbol and a colour of its own. */
 export const ledger = { key: "LEDGER", name: "Ledger", color: null, symbol: null };
 export const payrollProject = {

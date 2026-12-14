@@ -144,6 +144,33 @@
   );
 }
 
+/* A task up for review says by its mark's fill whose turn it is (ADR-0276). Off its workers'
+   hands, its dot is open, a ring in its own colour; where a project's mark stands for the dot,
+   the mark is open the same way, its image drawn smaller so that the ring stands clear of it.
+   The verdict its judge's now, the stamp of a task shown for its review is inked. */
+.sc-calendar-in-review:not(.sc-calendar-review) > .sc-calendar-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 0.125rem
+    var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
+}
+
+.sc-calendar-task.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 0.125rem var(--sc-category-mark, var(--sc-category-line));
+}
+
+.sc-calendar-task.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark .sc-mark-image {
+  inset: 0.25rem;
+  width: auto;
+  height: auto;
+}
+
+.sc-calendar-review.sc-calendar-in-review .sc-calendar-stamp .sc-icon-tint {
+  display: inline;
+  fill: currentColor;
+  fill-opacity: 1;
+}
+
 /* A task planned across days lies across them: a bar in a lane of its own, in its category's
    colour, reaching over the gap between the cells so that it reads as one. */
 .sc-calendar-lane,
@@ -225,6 +252,23 @@
   );
   background: color-mix(in srgb, var(--sc-category-fill) 50%, var(--sc-color-bg-raised));
   color: color-mix(in srgb, var(--sc-category-line) 55%, var(--sc-color-bg-raised));
+  /* Struck through as a task on its day is; the bar's own rule takes a link's line away. */
+  text-decoration: line-through;
+}
+
+/* A bar of a task up for review and off its workers' hands is open as its dot is (ADR-0276):
+   its line in its own colour, its fill the day's, lit as any bar under the pointer. */
+.sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review) {
+  border-color: var(--sc-category-mark, var(--sc-category-line));
+  background: var(--sc-color-sheet);
+}
+
+.sc-calendar-bar.sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review) {
+  border-color: var(--sc-color-danger);
+}
+
+.sc-calendar-bar-pointed.sc-calendar-in-review:not(.sc-calendar-review) {
+  background: color-mix(in srgb, var(--sc-color-sheet), var(--sc-category-line) 10%);
 }
 
 .sc-calendar-legend {
@@ -469,6 +513,18 @@
     );
   }
 
+  /* Up for review and off its workers' hands: a ring, as a task on its day is (below), under
+     the pointer too. */
+  .sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review),
+  .sc-calendar-bar-pointed.sc-calendar-in-review:not(.sc-calendar-review) {
+    background: transparent;
+    box-shadow: inset 0 0 0 0.09375rem var(--sc-category-mark, var(--sc-category-line));
+  }
+
+  .sc-calendar-bar.sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review) {
+    box-shadow: inset 0 0 0 0.09375rem var(--sc-color-danger);
+  }
+
   /* A task on its day: its slot, centred in the same row, and its dot in the middle of it, the
      late one in the danger colour; the one that is over is paler at every width (above). */
   .sc-calendar-task {
@@ -496,6 +552,17 @@
 
   .sc-calendar-late > .sc-calendar-dot {
     background: var(--sc-color-danger);
+  }
+
+  /* An open dot's ring, a little finer on a phone's smaller dot; the late one's in the danger
+     colour. */
+  .sc-calendar-in-review:not(.sc-calendar-review) > .sc-calendar-dot {
+    box-shadow: inset 0 0 0 0.09375rem
+      var(--sc-category-mark, var(--sc-category-line, var(--sc-color-text-faint)));
+  }
+
+  .sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review) > .sc-calendar-dot {
+    box-shadow: inset 0 0 0 0.09375rem var(--sc-color-danger);
   }
 
   /* A task shown for its review (ADR-0274): its stamp in its dot's place, in the colour the

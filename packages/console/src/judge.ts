@@ -30,6 +30,18 @@ export function reviewsTask(task: Judged, personId: string): boolean {
   return task.reviewer != null ? task.reviewer.id === personId : awaitsVerdictOf(task, personId);
 }
 
+/**
+ * Whether a calendar narrowed to a member shows a task for its review, with the pack's stamp
+ * (ADR-0253): where they do not work on it, and where they do while its verdict is theirs, the
+ * turn then theirs and not off their hands (ADR-0276).
+ */
+export function shownForReviewOf(
+  task: Judged & Pick<RestTaskBrief, "workers">,
+  personId: string,
+): boolean {
+  return !task.workers.some((worker) => worker.id === personId) || awaitsVerdictOf(task, personId);
+}
+
 /** Whether a task is a member's: they are at work on it, or they review it. */
 export function hasPartIn(
   task: Judged & Pick<RestTaskBrief, "workers">,

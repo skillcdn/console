@@ -110,8 +110,15 @@ describe("console.css", () => {
     expect(css).toMatch(
       /\.sc-calendar-bar\.sc-calendar-over \{\s*background: color-mix\(\s*in srgb,\s*var\(--sc-category-mark, var\(--sc-category-line\)\) 45%,/,
     );
-    // No ring is left of the open dot it replaces, a dot's or a project's mark's.
-    expect(css).not.toMatch(/sc-calendar-review[^{}]*\{[^}]*box-shadow/);
+    // No ring is left of the open dot it replaces, a dot's or a project's mark's: a ring is
+    // drawn only where a task is not shown for its review (ADR-0276).
+    const ringed = [...css.matchAll(/([^{}]*sc-calendar-review[^{}]*)\{[^}]*box-shadow/g)];
+    expect(ringed.length).toBeGreaterThan(0);
+    for (const [, selector] of ringed) {
+      expect(selector?.replaceAll(":not(.sc-calendar-review)", "")).not.toContain(
+        "sc-calendar-review",
+      );
+    }
     // Where a project's mark stands for the dot, the mark stays and the stamp stands right after
     // it, under it on a day narrower than both.
     expect(css).toMatch(
@@ -119,6 +126,32 @@ describe("console.css", () => {
     );
     expect(css).toMatch(
       /\.sc-calendar-cell \.sc-calendar-task\.sc-calendar-review:has\(> \.sc-mark\) \.sc-calendar-stamp \{\s*width: 0\.625rem;/,
+    );
+  });
+
+  it("says by a mark's fill whose turn a task up for review is (ADR-0276)", () => {
+    // Off its workers' hands: the dot open, a ring in its own colour, a project's mark the same.
+    expect(css).toMatch(
+      /\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-calendar-dot \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.125rem/,
+    );
+    expect(css).toMatch(
+      /\.sc-calendar-task\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.125rem/,
+    );
+    // A bar the same: its line in its own colour and its fill the day's, a ring on a phone.
+    expect(css).toMatch(
+      /\.sc-calendar-bar\.sc-calendar-in-review:not\(\.sc-calendar-review\) \{\s*border-color: var\(--sc-category-mark, var\(--sc-category-line\)\);\s*background: var\(--sc-color-sheet\);/,
+    );
+    expect(css).toMatch(
+      /\.sc-calendar-bar\.sc-calendar-in-review:not\(\.sc-calendar-review\),\s*\.sc-calendar-bar-pointed\.sc-calendar-in-review:not\(\.sc-calendar-review\) \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.09375rem/,
+    );
+    // The verdict its judge's now: the stamp inked, by more classes than the glyph's part takes
+    // a tint away with.
+    expect(css).toMatch(
+      /\.sc-calendar-review\.sc-calendar-in-review \.sc-calendar-stamp \.sc-icon-tint \{\s*display: inline;\s*fill: currentColor;\s*fill-opacity: 1;/,
+    );
+    // Over, a bar's title is struck through as a day's own is: the bar's rule took it away.
+    expect(css).toMatch(
+      /\.sc-calendar-bar\.sc-calendar-over \{[^}]*text-decoration: line-through;/,
     );
   });
 

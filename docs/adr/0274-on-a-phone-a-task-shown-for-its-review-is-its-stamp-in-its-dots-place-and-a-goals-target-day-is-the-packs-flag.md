@@ -1,6 +1,6 @@
 # ADR-0274: On a phone a task shown for its review is its stamp in its dot's place, and a goal's target day is the pack's flag
 
-- Status: Accepted
+- Status: Accepted; its consequence that the `calendar` part draws no open dot and the `mark` part no open ring is amended by [ADR-0276](0276-a-calendar-says-by-a-marks-fill-whose-turn-a-task-up-for-review-is.md): a task up for review and not shown for its review is drawn open, its dot a ring and its mark the same
 - Date: 2026-12-14
 - Amends [ADR-0253](0253-who-judges-a-task-is-shown-wherever-its-people-are-and-a-members-tasks-are-those-they-work-on-or-review.md), point 5, in how a phone's month and week mark a task shown for its review. Draws the flag [ADR-0026](0026-a-goal-is-planned-in-days-and-sorted-into-a-category-and-the-roadmap-is-read-as-months.md), point 4, names as the pack's glyph.
 
