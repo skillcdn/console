@@ -119,6 +119,24 @@ describe("the help of the command (ADR-0167)", () => {
     );
   });
 
+  it("says a picture's refusal on every page whose command puts a file among the board's files (ADR-0263)", () => {
+    // Each of these uploads a file of this machine to the board's files, where a picture is
+    // kept without what is beside its image and one that cannot be read to its end is refused.
+    for (const words of [
+      ["hand-in"],
+      ["comment"],
+      ["ask"],
+      ["doc", "attach"],
+      ["project", "icon"],
+      ["plugin"],
+    ]) {
+      const found = helpFor(words, SKILLS);
+      expect("page" in found ? found.page : "", words.join(" ")).toContain(
+        "file.unreadable_picture",
+      );
+    }
+  });
+
   it("reads a word of before as what took its place", () => {
     const old = helpFor(["write"]);
     const now = helpFor(["doc", "write"]);

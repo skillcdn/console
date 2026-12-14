@@ -165,9 +165,11 @@ const ON_THE_RUN = "On your one open run in the project, or the one --run <id> n
 const MARKDOWN = `Markdown, up to ${MAX_BODY_LENGTH} characters`;
 
 const DOCUMENT_PATH = `a path of lowercase letters, digits and hyphens, with slashes between its folders (guides/onboarding), up to ${MAX_DOCUMENT_PATH_LENGTH} characters; it does not change once written`;
-/** A picture handed in is kept without what is written beside its image (ADR-0263); one that cannot be taken apart is not kept. */
-const UNREADABLE_PICTURE =
-  "file.unreadable_picture: a picture that cannot be read to its end; save it again and send that";
+/**
+ * A picture handed in is kept without what is written beside its image (ADR-0263); one that
+ * cannot be taken apart is not kept. What to do then the command says when it is refused.
+ */
+const UNREADABLE_PICTURE = "file.unreadable_picture: a picture that cannot be read to its end";
 const DOCUMENT_REFUSALS = ["document.not_found: no page has that path in this project"];
 
 const DAY = "a day as 2026-10-24, today, tomorrow, or +7 for seven days from today";
@@ -1165,10 +1167,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "a command line: up to 200 words of up to 50,000 characters each; one file, up to the file bound (console help hand-in), with the plugin's files capability",
     ],
     refusals: [
-      "plugin.not_found: no plugin has that key, or you may not know of it; or the plugin has no such command or query",
+      "plugin.not_found: no plugin has that key, or you may not know of it; or it has no such command or query",
       "plugin.disabled: the plugin is installed and not enabled; plugin.unavailable: it failed to load, its host is away, or this deployment lacks what it needs",
       "plugin.forbidden: the command, the record or the file needs a role you do not hold in the plugin, or the plugin lacks the capability",
       "plugin.invalid_args: a word does not fit the definition; the message names the first at fault",
+      UNREADABLE_PICTURE,
       "plugin.timeout: the plugin's code ran past its time; plugin.too_many: a quota of the plugin is reached",
       "plugin.failed: the plugin's code failed; the console's log says what it said, the answer does not",
       "plugin.<key>.<code>: the plugin's own refusal, in its own words",
@@ -1251,11 +1254,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "Raises a decision a person must make, with options, and waits a while for the answer.",
     about: [
-      "Raises a decision a person must make: the question, the options to choose from, and in the body what they need to know. Its id and its page's address are printed at once, and the run waits for the answer.",
-      "It is for the person you work for unless --to names another of the project, who then finds it among their decisions (ADR-0042); --to given again names several, and the first answer ends it (ADR-0057). Anyone of the project may still answer.\n--attach puts a file on the decision: a picture the body names as ![words](its name) is shown there, the rest after the body (ADR-0055).",
-      "The command waits 60 seconds for the answer unless --wait says otherwise, and exits with 3 if it is still to come: wait on with console decision <id> --wait 100, within what your shell gives one command. Signed in as an agent account, it waits only where --wait says to, and exits with 3 at once: nobody attends the account, the answer wakes it, and it goes on with other work meanwhile.",
+      "Raises a decision a person must make: the question, its options, and in the body what they need to know. Its id and its page's address are printed at once; the run waits for the answer.",
+      "It is for the person you work for unless --to names another of the project, who finds it among their decisions (ADR-0042); --to given again names several, and the first answer ends it (ADR-0057). Anyone of the project may still answer.\n--attach puts a file on the decision: a picture the body names as ![words](its name) is shown there, the rest after the body (ADR-0055).",
+      "It waits 60 seconds for the answer unless --wait says otherwise, and exits with 3 if it is still to come: wait on with console decision <id> --wait 100, within what your shell gives one command. Signed in as an agent account, it waits only where --wait says to, and exits with 3 at once: nobody attends the account, the answer wakes it, and it goes on with other work meanwhile.",
       "The person chooses one of the options, or gives an answer of their own: the answer then names one more option, marked own; act on it as given.",
-      `${ON_THE_RUN} --task <number|id> asks about a task you hold no run on, one up for your verdict say (ADR-0255): no run waits, and the verdict is given after the answer.`,
+      `${ON_THE_RUN} --task <number|id> asks about a task you hold no run on, one up for your verdict say (ADR-0255): no run waits; give the verdict after the answer.`,
     ].join("\n\n"),
     limits: [
       `question: one line, up to ${MAX_QUESTION_LENGTH} characters; options: ${MIN_OPTIONS} to ${MAX_OPTIONS}, each one line up to ${MAX_OPTION_LABEL_LENGTH}; body: ${MARKDOWN}`,
@@ -1269,7 +1272,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "decision.invalid_run: the run is not yours, or is over; task.not_found: --task names no task",
       "decision.invalid_decider: a person named may not work in the project; decision.too_many_deciders: more named than a decision takes",
       "decision.too_many: the project holds as many decisions as one may",
-      "decision.too_many_files, request.too_large: more files than one decision carries, or over the bound",
+      "decision.too_many_files, request.too_large: past the limits of attach",
+      UNREADABLE_PICTURE,
     ],
   },
   answer: {
