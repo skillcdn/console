@@ -5,6 +5,7 @@ import {
   type PersonRole,
   type PersonStatus,
   type ProviderKey,
+  type RestAgent,
   type RestListing,
   type RestListingInput,
   type RestOrganization,
@@ -21,6 +22,7 @@ import {
   MAX_TEAM_NAME_LENGTH,
 } from "../limits.js";
 import { PERSON_ROLES } from "../vocabulary.js";
+import { AgentUsageFact } from "./agent-page.js";
 import { Picker } from "./picker.js";
 import { keyOf } from "./projects.js";
 import { listSearch, peopleSearch } from "./searches.js";
@@ -86,6 +88,14 @@ export interface PeopleListProps {
   readonly agentsHref?: ((person: RestPerson) => string) | undefined;
   /** Where an agent account's own page is: its name and a way at the foot of its card lead there. */
   readonly agentHref?: ((person: RestPerson) => string) | undefined;
+  /**
+   * The agent accounts as the console answers them to whoever is looking (ADR-0156), so that an
+   * account's card says what its product last said of its allowance, as the agents' list does.
+   * Left out, or without the account, its card says nothing of it.
+   */
+  readonly agents?: readonly RestAgent[] | undefined;
+  /** The moment an allowance is read at: a window that reset before it is not shown. Now where left out. */
+  readonly now?: number | undefined;
   readonly busy?: boolean | undefined;
 }
 
@@ -191,6 +201,7 @@ export function PeopleList(props: PeopleListProps) {
     props.me?.id !== person.id;
   const organization = props.organization ?? undefined;
   const byId = new Map(props.people.map((person) => [person.id, person]));
+  const accountOf = new Map((props.agents ?? []).map((account) => [account.person.id, account]));
   const teamList = props.teams ?? [];
   /** The person's manager, where they have one that can be named here. */
   const managerOf = (person: RestPerson): RestPerson | undefined =>
@@ -411,6 +422,7 @@ export function PeopleList(props: PeopleListProps) {
               </dd>
             </div>
           )}
+          {agent && <AgentUsageFact usage={accountOf.get(person.id)?.usage} now={props.now} />}
         </dl>
         {hasWays && (
           <div className="sc-person-card-ways">

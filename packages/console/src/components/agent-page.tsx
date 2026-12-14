@@ -43,6 +43,7 @@ import {
   usageLimitWindow,
   usageNear,
   usageSaidTogether,
+  usageStanding,
   usageWindowName,
   usedHundredths,
 } from "../api.js";
@@ -150,6 +151,31 @@ export function AgentUsage(props: {
       {props.said === true && together !== undefined && (
         <span className="sc-progress-words">{said(together)}</span>
       )}
+    </div>
+  );
+}
+
+/**
+ * An agent account's allowance as a fact of a member's card (ADR-0156), on the agents' list and
+ * among the people alike: the windows that still stand at `now`, a meter each, under the fact's
+ * name; nothing where its product said none that stands.
+ */
+export function AgentUsageFact(props: {
+  readonly usage: RestAgent["usage"];
+  /** The moment the windows are read at; now where left out. */
+  readonly now?: number | undefined;
+}) {
+  const words = useWords().agents.accounts;
+  const usage = usageStanding(props.usage, props.now ?? Date.now());
+  if (usage.length === 0) {
+    return null;
+  }
+  return (
+    <div className="sc-person-fact sc-agent-card-usage">
+      <dt>{words.usage}</dt>
+      <dd>
+        <AgentUsage usage={usage} />
+      </dd>
     </div>
   );
 }

@@ -4435,6 +4435,7 @@ function WorkspacePage(props: {
             workHref={oversees ? (person) => personWorkHref(person.id) : undefined}
             agentsHref={administrator ? (person) => personAgentsHref(person.id) : undefined}
             agentHref={(person) => agentHref(person.handle ?? "")}
+            agents={data.agents}
           />
         )}
       </>

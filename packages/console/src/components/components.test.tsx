@@ -5425,6 +5425,92 @@ describe("people", () => {
     );
   });
 
+  it("says on an agent account's card how much of its product's allowance is used, as the agents' list does (ADR-0156, board #981)", () => {
+    const mira: RestPerson = {
+      ...bob,
+      id: "0199c4d8-0000-7000-8000-000000000009",
+      login: "carol",
+      name: "Mira",
+      kind: "agent",
+      handle: "mira",
+      managerId: alice.id,
+    };
+    const rae: RestPerson = { ...mira, id: "0199c4d8-0000-7000-8000-00000000000a", handle: "rae" };
+    const now = Date.parse("2026-11-24T03:00:00.000Z");
+    const at = "2026-11-24T02:58:00.000Z";
+    const usage = [
+      { name: "5-hour", used: 0.42, resetsAt: "2026-11-24T05:00:00.000Z", at },
+      { name: "weekly", used: 1, resetsAt: "2026-11-27T05:00:00.000Z", at },
+      // One whose reset has passed says nothing of the window after it.
+      { name: "gone", used: 0.99, resetsAt: "2026-11-24T02:00:00.000Z", at },
+    ];
+    const account = (person: RestPerson, of: Partial<RestAgent>): RestAgent => ({
+      person,
+      manager: alice,
+      supervised: false,
+      ...of,
+    });
+    // Bob supervises neither account: what the console answers him of them is what he reads.
+    const read = renderToStaticMarkup(
+      <PeopleList
+        people={[alice, bob, mira, rae]}
+        me={bob}
+        agents={[account(mira, { usage }), account(rae, {})]}
+        now={now}
+      />,
+    );
+    // The fact is the agents' list's own: the same row, the same meters, the same words.
+    const listed = renderToStaticMarkup(
+      <AgentAccountList agents={[account(mira, { usage })]} now={now} />,
+    );
+    const fact = /<div class="sc-person-fact sc-agent-card-usage"><dt>Usage<\/dt>.*?<\/dd><\/div>/;
+    expect(read.match(fact)?.[0]).toBe(listed.match(fact)?.[0]);
+    expect(read.match(fact)?.[0]).toContain(
+      '<span class="sc-progress-label">5 hours</span><span class="sc-progress-note">resets <time',
+    );
+    expect(read).toContain('<span class="sc-progress-figure">42%</span>');
+    expect(read).toMatch(/<div class="sc-progress sc-progress-full">.*?>Week<\/span>/);
+    expect(read).not.toContain("99%");
+    // One card says it, the account's whose product said so: a person's card says nothing of
+    // an allowance, and neither does an account's whose product said none.
+    expect(read.split("<dt>Usage</dt>")).toHaveLength(2);
+    expect(read.indexOf("@mira")).toBeLessThan(read.indexOf("<dt>Usage</dt>"));
+    expect(read.indexOf("<dt>Usage</dt>")).toBeLessThan(read.indexOf("@rae"));
+    // Nothing where the page holds no accounts, where every window is over, or where the
+    // account is not among those the console answered.
+    expect(renderToStaticMarkup(<PeopleList people={[alice, mira]} me={bob} />)).not.toContain(
+      "sc-agent-card-usage",
+    );
+    expect(
+      renderToStaticMarkup(
+        <PeopleList
+          people={[alice, mira]}
+          me={bob}
+          agents={[account(mira, { usage: usage.slice(2) })]}
+          now={now}
+        />,
+      ),
+    ).not.toContain("sc-agent-card-usage");
+    expect(
+      renderToStaticMarkup(
+        <PeopleList people={[alice, mira]} me={bob} agents={[account(rae, { usage })]} now={now} />,
+      ),
+    ).not.toContain("sc-agent-card-usage");
+    // In Korean, by the pack's words.
+    expect(
+      renderToStaticMarkup(
+        <LanguageContext.Provider value={KOREAN}>
+          <PeopleList
+            people={[alice, mira]}
+            me={bob}
+            agents={[account(mira, { usage })]}
+            now={now}
+          />
+        </LanguageContext.Provider>,
+      ),
+    ).toContain(`<dt>${KOREAN.messages.agents.accounts.usage}</dt>`);
+  });
+
   it("says what a member does under their name, marks an agent account, and lets whoever may write a title (ADR-0084)", () => {
     const mira: RestPerson = {
       ...bob,

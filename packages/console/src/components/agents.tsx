@@ -12,7 +12,6 @@ import {
   type RestPerson,
   type RestProvider,
   type RestWorkspace,
-  usageStanding,
 } from "../api.js";
 import { type AvatarSet, avatarScanlines, MAX_AVATAR_PIXELS, pngFile } from "../avatar.js";
 import { useWords } from "../i18n/index.js";
@@ -23,7 +22,7 @@ import {
   MAX_PERSON_TITLE_LENGTH,
 } from "../limits.js";
 import { agentLoginOf } from "../services.js";
-import { AgentStateBadge, AgentUsage, stateReasonWords } from "./agent-page.js";
+import { AgentStateBadge, AgentUsageFact, stateReasonWords } from "./agent-page.js";
 import { supervisedBy } from "./people.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
@@ -149,7 +148,6 @@ export function AgentAccountList(props: AgentAccountListProps) {
         const said = state === null ? undefined : reasonMoment(state);
         const stood = state === null ? undefined : states.sinceAs(states[state.state]);
         const product = agent.runner?.product ?? null;
-        const usage = usageStanding(agent.usage, props.now ?? Date.now());
         const model = agent.runner?.running?.model ?? agent.runner?.settings.model ?? null;
         return (
           <li
@@ -235,14 +233,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
                   </dd>
                 </div>
               )}
-              {usage.length > 0 && (
-                <div className="sc-person-fact sc-agent-card-usage">
-                  <dt>{accounts.usage}</dt>
-                  <dd>
-                    <AgentUsage usage={usage} />
-                  </dd>
-                </div>
-              )}
+              <AgentUsageFact usage={agent.usage} now={props.now} />
               {manager?.id !== props.me?.id || manager === null ? (
                 <div className="sc-person-fact">
                   <dt>{words.people.manager}</dt>
