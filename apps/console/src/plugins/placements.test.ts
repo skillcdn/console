@@ -1,8 +1,24 @@
-import { readAnswerPath, type SecretPlacement } from "@skillcdn/console/plugin";
-import { describe, expect, it } from "vitest";
+import {
+  MAX_PLUGIN_OUTBOUND_BYTES,
+  readAnswerPath,
+  type SecretPlacement,
+} from "@skillcdn/console/plugin";
+import { describe, expect, it, vi } from "vitest";
 import { formsOf, placeSecret, scrubAnswer, sealAnswer, validateSeal } from "./placements.js";
 
 const text = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
+/** An answer scrubbed within the bound an answer has, which none of these is near. */
+function scrubbed(
+  headers: Readonly<Record<string, string>>,
+  bytes: Uint8Array,
+  forms: readonly string[],
+) {
+  const out = scrubAnswer(headers, bytes, forms, MAX_PLUGIN_OUTBOUND_BYTES);
+  if (out === undefined) {
+    throw new Error("the answer was refused");
+  }
+  return out;
+}
 const at = (headers: Record<string, string> = {}, body?: string) => ({
   url: new URL("https://api.example.test/token?x=1"),
   headers,
@@ -277,7 +293,7 @@ describe("what of an answer is scrubbed", () => {
     const token = "sk_live/4f9a+Z0q";
     const forms = formsOf(token, "bearer");
     const echoed = (body: string): string =>
-      text(scrubAnswer({}, new TextEncoder().encode(body), forms).bytes);
+      text(scrubbed({}, new TextEncoder().encode(body), forms).bytes);
     // Percent-encoded with small hex digits, as a server that encodes again may spell it.
     expect(echoed("https://api.example.test/cb?key=sk_live%2f4f9a%2bZ0q")).toBe(
       "https://api.example.test/cb?key=[withheld]",
@@ -320,7 +336,7 @@ describe("what of an answer is scrubbed", () => {
     for (const [placed, as, asCarried, request] of carried) {
       expect(request, as).toContain(asCarried);
       const run = Buffer.from(request).toString("base64");
-      const left = text(scrubAnswer({}, new TextEncoder().encode(run), formsOf(placed, as)).bytes);
+      const left = text(scrubbed({}, new TextEncoder().encode(run), formsOf(placed, as)).bytes);
       expect(left, as).toContain("[withheld]");
       const rest = Buffer.from(left.replaceAll("[withheld]", ""), "base64").toString("latin1");
       expect(rest, as).not.toContain(placed);
@@ -341,7 +357,7 @@ describe("what of an answer is scrubbed", () => {
         url: "https://api.example.test/cb?key=t0k%2F3n&key=t0k%2F3n",
       }),
     );
-    const { headers, bytes } = scrubAnswer(
+    const { headers, bytes } = scrubbed(
       {
         location: "https://api.example.test/cb?key=t0k%2F3n",
         "x-echo": "t0k/3n, t0k/3n",
@@ -362,14 +378,135 @@ describe("what of an answer is scrubbed", () => {
     // The longest form first: the password alone never leaves the rest of the pair behind.
     expect(
       text(
-        scrubAnswer({}, new TextEncoder().encode("u:p4ss and p4ss"), formsOf("u:p4ss", "basic"))
-          .bytes,
+        scrubbed({}, new TextEncoder().encode("u:p4ss and p4ss"), formsOf("u:p4ss", "basic")).bytes,
       ),
     ).toBe("[withheld] and [withheld]");
     const binary = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
-    const untouched = scrubAnswer({ "content-type": "image/png" }, binary, forms);
+    const untouched = scrubbed({ "content-type": "image/png" }, binary, forms);
     expect(untouched.bytes).toBe(binary);
     expect(untouched.headers).toEqual({ "content-type": "image/png" });
-    expect(scrubAnswer({ a: "b" }, binary, [])).toEqual({ headers: { a: "b" }, bytes: binary });
+    expect(scrubbed({ a: "b" }, binary, [])).toEqual({ headers: { a: "b" }, bytes: binary });
+  });
+});
+
+// What taking values out of an answer may cost (docs/specs/plugins.md, "The context",
+// `ctx.fetch`; ADR-0267): an answer no longer than an answer may be, one search of it
+// for each form, and no search of a mark.
+describe("what taking a value out of an answer costs", () => {
+  const encode = (words: string) => new TextEncoder().encode(words);
+  const of = (letter: string, count: number) => encode(letter.repeat(count));
+  const left = (body: string, forms: readonly string[]) =>
+    text(scrubAnswer({}, encode(body), forms, 1024 * 1024)?.bytes);
+
+  it("hands over an answer its marks fill to the bound, and refuses one they make longer", () => {
+    // A hundred of a value of one character stand as a thousand bytes: the bound, and no more.
+    const full = scrubAnswer({}, of("a", 100), ["a"], 1000);
+    expect(full?.bytes.byteLength).toBe(1000);
+    expect(text(full?.bytes)).toBe("[withheld]".repeat(100));
+    // One more is a mark past it, and so is a body of the bound's own size.
+    expect(scrubAnswer({}, of("a", 101), ["a"], 1000)).toBeUndefined();
+    expect(scrubAnswer({}, of("a", 1000), ["a"], 1000)).toBeUndefined();
+    // Several short values make of it what each makes, and no more: a mark for each place.
+    const three = scrubAnswer({}, encode("abc".repeat(30)), ["a", "b", "c"], 900);
+    expect(three?.bytes.byteLength).toBe(900);
+    expect(scrubAnswer({}, encode("abc".repeat(30)), ["a", "b", "c"], 899)).toBeUndefined();
+    // An answer that came to the scrub over the bound, written again with its marks, is refused
+    // with nothing to take out of it, and handed over where a long value's marks bring it under.
+    expect(scrubAnswer({}, of("a", 1001), [], 1000)).toBeUndefined();
+    expect(scrubAnswer({}, of("a", 1001), ["zz"], 1000)).toBeUndefined();
+    const long = "0123456789abcdefghij";
+    const under = scrubAnswer({}, encode(long.repeat(60)), [long], 1000);
+    expect(text(under?.bytes)).toBe("[withheld]".repeat(60));
+  });
+
+  it("stops at the first mark past the bound: no search of what is left, and no piece kept for each mark", () => {
+    const searches = vi.spyOn(Buffer.prototype, "indexOf");
+    const joined = vi.spyOn(Buffer, "concat");
+    try {
+      // A thousand bytes of room: the hundred and twelfth mark of nine bytes more is past it,
+      // and the two thousand places the value stands at are counted no further.
+      expect(scrubAnswer({}, of("a", 2000), ["a"], 3000)).toBeUndefined();
+      expect(searches.mock.calls.length).toBeLessThanOrEqual(Math.ceil(1000 / 9) + 4);
+      expect(joined).not.toHaveBeenCalled();
+      searches.mockClear();
+      // The longest answer there is, of one character which is withheld: ten times the bound in
+      // marks, refused at the first of them.
+      const body = new Uint8Array(MAX_PLUGIN_OUTBOUND_BYTES).fill(0x61);
+      expect(scrubAnswer({}, body, ["a"], MAX_PLUGIN_OUTBOUND_BYTES)).toBeUndefined();
+      expect(searches.mock.calls.length).toBeLessThanOrEqual(4);
+      expect(joined).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("looks in no mark for a value: not in one it wrote for a longer value, nor in the words the console marks with", () => {
+    // Each letter is a value, and each a letter of the mark: one mark where each stood.
+    expect(left("hed", ["h", "e", "d"])).toBe("[withheld][withheld][withheld]");
+    // A mark written for a longer value is not searched for a shorter one.
+    expect(left("token-1234567 with e", ["token-1234567", "with", "e"])).toBe(
+      "[withheld] [withheld] [withheld]",
+    );
+    // The marks that stand where a value was sealed or withheld stay whole.
+    expect(
+      left('{"token":"[sealed]","note":"[withheld]","held":"seal"}', [
+        "held",
+        "seal",
+        "[",
+        "]",
+        "e",
+      ]),
+    ).toBe('{"tok[withheld]n":"[sealed]","not[withheld]":"[withheld]","[withheld]":"[withheld]"}');
+    // A value that holds a mark's words is taken out whole all the same.
+    expect(left("x pass[withheld]word y", ["pass[withheld]word", "word"])).toBe("x [withheld] y");
+    // The headers as the body: their names and their values.
+    const scrubbed = scrubAnswer(
+      { "x-hed": "hed", "x-token": "[sealed]" },
+      new Uint8Array(0),
+      ["h", "e", "d"],
+      1024,
+    );
+    expect(scrubbed?.headers).toEqual({
+      "x-[withheld][withheld][withheld]": "[withheld][withheld][withheld]",
+      "x-tok[withheld]n": "[sealed]",
+    });
+  });
+
+  it("leaves an ordinary answer as it was written before, byte for byte, and bytes that are no text as they came", () => {
+    const token = "sk_live/4f9a+Z0q";
+    const forms = [...formsOf(token, "bearer"), ...formsOf("u:p4ss", "basic")];
+    const body = JSON.stringify({
+      headers: {
+        authorization: `Bearer ${token}`,
+        basic: Buffer.from("u:p4ss").toString("base64"),
+      },
+      url: `https://api.example.test/cb?key=${encodeURIComponent(token)}&key=${token}${token}`,
+      packed: Buffer.from(`xy${token} and the rest`).toString("base64"),
+      pair: "u:p4ss and p4ss",
+      note: "nothing of either in here, [sealed] and [withheld] among it",
+    });
+    // What the console wrote before: each form in its turn, the longest first, over what the last left.
+    const before = [...new Set(forms)]
+      .sort((a, b) => b.length - a.length)
+      .reduce((words, form) => words.replaceAll(form, "[withheld]"), body);
+    expect(before).not.toBe(body);
+    expect(left(body, forms)).toBe(before);
+    // A long answer, with a value across the end of a stretch that is written at once, and
+    // stretches nothing is in before it, between and after.
+    const far = `${"x".repeat(4090)}${token}${"y".repeat(3 * 4096)}${token}${"z".repeat(4096)}`;
+    expect(left(far, forms)).toBe(far.replaceAll(token, "[withheld]"));
+    // Bytes no text holds, around a value: each as it came.
+    const mark = [...encode("[withheld]")];
+    const value = [...encode("t0k/3n")];
+    const around = Uint8Array.from([0xff, 0xfe, 0xfd, ...value, 0xfd, 0xfe, 0xff, ...value, 0x00]);
+    const out = scrubAnswer({}, around, formsOf("t0k/3n"), 64);
+    expect([...(out?.bytes ?? [])]).toEqual([
+      ...[0xff, 0xfe, 0xfd],
+      ...mark,
+      ...[0xfd, 0xfe, 0xff],
+      ...mark,
+      0x00,
+    ]);
+    expect(out?.bytes.constructor).toBe(Uint8Array);
   });
 });

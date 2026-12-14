@@ -467,59 +467,163 @@ export function formsOf(value: string, as?: SecretPlacement): readonly string[] 
   return [...new Set(escaped)].filter((form) => form.length > 0);
 }
 
+/** `"[withheld]"` as the bytes written where a form stood. */
+const MARK = Buffer.from(WITHHELD_MARK, "utf8");
+/** The words the console writes where a value was: no form is looked for in them. */
+const MARK_WORDS: readonly string[] = [WITHHELD_MARK, SEALED_MARK];
+
+// What stands in the searched copy of an answer where a place is spoken for, each a byte no
+// text in UTF-8 holds, so that no form is found in or across one: the first byte of what a mark
+// takes the place of, the rest of it, and a mark's words, which stay as they stand.
+const MARK_STARTS = 0xfe;
+const TAKEN = 0xff;
+const STAYS = 0xfd;
+
+/** How many bytes of an answer are compared at once with what was found in them, when it is written. */
+const STRETCH = 4096;
+
+/** What is looked for in an answer: a form to take out, or a mark's words to leave, by its bytes' length. */
+interface Sought {
+  readonly words: string;
+  readonly length: number;
+  readonly stays: boolean;
+}
+
+/**
+ * What is looked for, the longest first, so that a shorter form never leaves part of a longer
+ * one behind; and a mark's words before every form no longer than they are, so that none is
+ * found in them.
+ */
+function soughtOf(forms: readonly string[]): readonly Sought[] {
+  const sought = (words: string, stays: boolean): Sought => ({
+    words,
+    length: Buffer.byteLength(words, "utf8"),
+    stays,
+  });
+  const taken = [...new Set(forms)]
+    .filter((form) => form.length > 0)
+    .map((form) => sought(form, false));
+  if (taken.length === 0) {
+    return [];
+  }
+  const ordered = [...MARK_WORDS.map((words) => sought(words, true)), ...taken].sort(
+    (a, b) => b.length - a.length,
+  );
+  // A mark's words after which nothing is looked for are not looked for either.
+  while (ordered.at(-1)?.stays === true) {
+    ordered.pop();
+  }
+  return ordered;
+}
+
 /**
  * Takes every form out of an answer, the names and the values of its headers and its body, with
  * `"[withheld]"` in its place: a server that echoes the request, a redirect that carries its URL,
  * hands the plugin no secret the console put in or took out. The body is searched as bytes, and
  * comes through as it was where no form is in it. The longest form goes first, so that a shorter
- * one never leaves part of it behind.
+ * one never leaves part of it behind, and a form is looked for in the answer as it came: never in
+ * a mark written for another, nor in the words `"[sealed]"` and `"[withheld]"` that stand where
+ * a value was (ADR-0267).
+ *
+ * Answers nothing where the body with its marks is longer than `atMost`, which is counted before
+ * anything is written: a value shorter than its mark makes an answer longer, and an answer longer
+ * than an answer may be is the caller's to refuse. The headers are as long as the reader of the
+ * answer took, and their marks make ten times that at most.
  */
 export function scrubAnswer(
   headers: Readonly<Record<string, string>>,
   bytes: Uint8Array,
   forms: readonly string[],
-): { readonly headers: Readonly<Record<string, string>>; readonly bytes: Uint8Array } {
-  const ordered = [...new Set(forms)]
-    .filter((form) => form.length > 0)
-    .sort((a, b) => b.length - a.length);
-  if (ordered.length === 0) {
+  atMost: number,
+): { readonly headers: Readonly<Record<string, string>>; readonly bytes: Uint8Array } | undefined {
+  const sought = soughtOf(forms);
+  const body = scrubBytes(bytes, sought, atMost);
+  if (body === undefined) {
+    return undefined;
+  }
+  if (sought.length === 0) {
     return { headers, bytes };
   }
   const scrubbed: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
-    scrubbed[scrubText(name, ordered)] = scrubText(value, ordered);
+    scrubbed[scrubText(name, sought)] = scrubText(value, sought);
   }
-  return { headers: scrubbed, bytes: scrubBytes(bytes, ordered) };
+  return { headers: scrubbed, bytes: body };
 }
 
-function scrubText(text: string, forms: readonly string[]): string {
-  let scrubbed = text;
-  for (const form of forms) {
-    scrubbed = scrubbed.replaceAll(form, WITHHELD_MARK);
-  }
-  return scrubbed;
+/** A header's name or value as text: its UTF-8 holds a form where the text does, and nowhere else. */
+function scrubText(text: string, sought: readonly Sought[]): string {
+  const bytes = encoder.encode(text);
+  const scrubbed = scrubBytes(bytes, sought, Number.POSITIVE_INFINITY);
+  return scrubbed === undefined || scrubbed === bytes ? text : decoder.decode(scrubbed);
 }
 
-function scrubBytes(bytes: Uint8Array, forms: readonly string[]): Uint8Array {
-  const mark = encoder.encode(WITHHELD_MARK);
-  let current = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let changed = false;
-  for (const form of forms) {
-    const needle = Buffer.from(form, "utf8");
-    let at = current.indexOf(needle);
-    if (at < 0) {
+/**
+ * The bytes with a mark where each form stood, or nothing where that is longer than `atMost`.
+ * The bytes are searched once for each thing sought and written once: a place found is spoken
+ * for in one copy, which the next search reads, and the length is counted as the places are
+ * found, so that what is over the bound is known at the mark that passes it and nothing is
+ * built of it. The forms shorter than a mark come last, so from the first of them the length
+ * only grows.
+ */
+function scrubBytes(
+  bytes: Uint8Array,
+  sought: readonly Sought[],
+  atMost: number,
+): Uint8Array | undefined {
+  const given = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let searched = given;
+  let length = given.byteLength;
+  let marks = 0;
+  for (const { words, length: found, stays } of sought) {
+    if (found > given.byteLength) {
       continue;
     }
-    const parts: Uint8Array[] = [];
-    let from = 0;
+    const needle = Buffer.from(words, "utf8");
+    let at = searched.indexOf(needle);
     while (at >= 0) {
-      parts.push(current.subarray(from, at), mark);
-      from = at + needle.byteLength;
-      at = current.indexOf(needle, from);
+      if (!stays) {
+        marks += 1;
+        length += MARK.byteLength - found;
+        if (found < MARK.byteLength && length > atMost) {
+          return undefined;
+        }
+      }
+      if (searched === given) {
+        searched = Buffer.from(given);
+      }
+      searched[at] = stays ? STAYS : MARK_STARTS;
+      searched.fill(stays ? STAYS : TAKEN, at + 1, at + found);
+      at = searched.indexOf(needle, at + found);
     }
-    parts.push(current.subarray(from));
-    current = Buffer.concat(parts);
-    changed = true;
   }
-  return changed ? new Uint8Array(current) : bytes;
+  if (length > atMost) {
+    return undefined;
+  }
+  if (marks === 0) {
+    return bytes;
+  }
+  const out = new Uint8Array(length);
+  let to = 0;
+  for (let from = 0; from < given.byteLength; from += STRETCH) {
+    const end = Math.min(from + STRETCH, given.byteLength);
+    // A stretch nothing was found in goes over as it came, at the speed of a copy.
+    if (given.compare(searched, from, end, from, end) === 0) {
+      out.set(given.subarray(from, end), to);
+      to += end - from;
+      continue;
+    }
+    for (let at = from; at < end; at += 1) {
+      const came = given[at] ?? 0;
+      const stands = searched[at] ?? 0;
+      if (stands === came || stands === STAYS) {
+        out[to] = came;
+        to += 1;
+      } else if (stands === MARK_STARTS) {
+        out.set(MARK, to);
+        to += MARK.byteLength;
+      }
+    }
+  }
+  return out;
 }

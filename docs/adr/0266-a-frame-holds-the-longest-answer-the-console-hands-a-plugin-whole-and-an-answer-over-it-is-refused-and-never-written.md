@@ -1,6 +1,6 @@
 # ADR-0266: A frame holds the longest answer the console hands a plugin whole, and an answer over it is refused and never written
 
-- Status: Accepted
+- Status: Accepted; where an outbound answer that its marks made longer is refused, which this left to the frame, is amended by [ADR-0267](0267-an-outbound-answer-is-no-longer-than-an-answer-may-be-with-its-marks-in-it-and-no-value-is-looked-for-in-a-mark.md): at the bound of an outbound answer, before it is built
 - Date: 2026-12-14
 - Amends [ADR-0238](0238-each-plugin-runs-in-a-host-process-of-its-own-and-the-console-reads-what-it-says-in-frames-under-a-bound.md) in how long a frame may be, and in what the console does with a message of its own that is longer. The rest of it stands. The host is in [specs/plugins.md](../specs/plugins.md), "The host".
 

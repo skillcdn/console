@@ -137,12 +137,31 @@ const DEFAULT_CALLER: PluginCaller = {
 };
 
 /**
+ * A text with `"[withheld]"` where each form stood, as the console takes them out (ADR-0267):
+ * the longest first, and each looked for in the text as it came, never in a mark, one written
+ * for another form or one that stood there already.
+ */
+function withoutForms(words: string, forms: readonly string[]): string {
+  // The text in pieces: one still looked through, or nothing, where a mark stands.
+  let pieces: readonly (string | undefined)[] = [words];
+  for (const form of [WITHHELD_MARK, ...forms].sort((a, b) => b.length - a.length)) {
+    pieces = pieces.flatMap((piece) =>
+      piece === undefined
+        ? [piece]
+        : piece.split(form).flatMap((part, index) => (index === 0 ? [part] : [undefined, part])),
+    );
+  }
+  return pieces.map((piece) => piece ?? WITHHELD_MARK).join("");
+}
+
+/**
  * The test's `fetch`, its answer handed over as the console hands one over where the request names
  * `withhold` (ADR-0264): refused before the test's function is asked where the console refuses
  * it, `"[withheld]"` where each value named stood and, for a string, wherever else the answer
  * holds it as it stands or as JSON spells it, the headers among it, and `withheld` saying what
  * became of each. The other encodings a service sends a value back in are the console's to take
- * out, and `seal` is the test's own to answer.
+ * out, as an answer its marks make longer than an answer may be is the console's to refuse, and
+ * `seal` is the test's own to answer.
  */
 function withholding(
   fetch: NonNullable<TestContextOptions["fetch"]>,
@@ -156,9 +175,8 @@ function withholding(
     const left = withholdAnswer(answer.bytes, paths);
     const forms = [
       ...new Set(left.taken.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)])),
-    ].sort((a, b) => b.length - a.length);
-    const scrub = (words: string) =>
-      forms.reduce((scrubbed, form) => scrubbed.replaceAll(form, WITHHELD_MARK), words);
+    ];
+    const scrub = (words: string) => withoutForms(words, forms);
     const bytes =
       forms.length === 0
         ? left.bytes

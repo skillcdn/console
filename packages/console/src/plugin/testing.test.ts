@@ -372,6 +372,25 @@ describe("the test context's fetch, where a request names what to withhold (ADR-
     expect(whole.withheld).toBeUndefined();
   });
 
+  it("looks in no mark for a value, as the console looks in none: a short value is taken out where the answer held it, once", async () => {
+    const ctx = createTestContext({
+      fetch: async () =>
+        answered(JSON.stringify({ id: "d", team: "held", note: "held and d" }), {
+          "x-id": "held d",
+        }),
+    });
+    const answer = await ctx.fetch("https://api.example.com/apps", {
+      withhold: ["$.id", "$.team"],
+    });
+    // Each value is part of the mark's own words, and no mark is written over for it.
+    expect(answer.json()).toEqual({
+      "i[withheld]": "[withheld]",
+      team: "[withheld]",
+      note: "[withheld] an[withheld] [withheld]",
+    });
+    expect(answer.headers).toEqual({ "x-i[withheld]": "[withheld] [withheld]" });
+  });
+
   it("refuses what the console refuses before the test's fetch is asked, and withholds a body that is no JSON whole", async () => {
     let asked = 0;
     const ctx = createTestContext({

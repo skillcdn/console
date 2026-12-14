@@ -1,4 +1,8 @@
-import { type PluginFetchInit, PluginRefusal } from "@skillcdn/console/plugin";
+import {
+  MAX_PLUGIN_OUTBOUND_BYTES,
+  type PluginFetchInit,
+  PluginRefusal,
+} from "@skillcdn/console/plugin";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { Outbound, type OutboundAnswer, type OutboundSend, type SecretAccess } from "./outbound.js";
@@ -41,6 +45,8 @@ function harness(
 ) {
   const sent: Sent[] = [];
   const sealed: { name: string; key?: string; value: string; host: string }[] = [];
+  // The lines the console logs of the requests, as it writes them.
+  const logged: Record<string, unknown>[] = [];
   // What the keyed secrets keep, changed by what is sealed, as the registry's table would be.
   const kept = new Map(
     Object.entries(SETTINGS).map(([name, setting]) => [
@@ -50,7 +56,10 @@ function harness(
   );
   const outbound = new Outbound({
     clock: { now: () => new Date("2026-11-08T12:00:00.000Z") },
-    logger: pino({ level: "silent" }),
+    logger: pino(
+      { level: "info" },
+      { write: (line: string) => logged.push(JSON.parse(line) as Record<string, unknown>) },
+    ),
     resolve: async () => ["93.184.216.34"],
     send: async (input) => {
       sent.push(input);
@@ -97,7 +106,7 @@ function harness(
       init,
       secrets,
     );
-  return { fetch, sent, sealed };
+  return { fetch, sent, sealed, logged };
 }
 
 /** A server that sends the request back, as one answering TRACE does, or an endpoint made to echo. */
@@ -530,5 +539,71 @@ describe("what a plugin names of an answer to withhold (ADR-0264)", () => {
       team: { id: "[withheld]" },
       credentials: { verification_token: "[withheld]" },
     });
+  });
+});
+
+describe("an answer that its marks would make longer than an answer may be (ADR-0267)", () => {
+  const WORDS = `the answer is over ${MAX_PLUGIN_OUTBOUND_BYTES} bytes with what was taken out of it marked`;
+  const refusalOf = async (attempt: Promise<unknown>): Promise<unknown> => {
+    try {
+      await attempt;
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  };
+
+  it("is refused as too much where a secret the request carried fills it, and logged by its bound, never by the value", async () => {
+    // The secret's six characters from end to end of the longest answer: a mark of ten for each.
+    const body = encode("t0k/3n".repeat(Math.floor(MAX_PLUGIN_OUTBOUND_BYTES / 6)));
+    const { fetch, logged } = harness(() => ({
+      status: 200,
+      headers: { "content-type": "text/plain" },
+      bytes: body,
+    }));
+    const refusal = await refusalOf(
+      fetch("https://api.example.test/echo", { secret: { name: "apiToken", as: "bearer" } }),
+    );
+    expect(refusal).toBeInstanceOf(PluginRefusal);
+    expect(refusal).toMatchObject({ code: "plugin.too_many", message: WORDS });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      level: 40,
+      plugin: "leave",
+      host: "api.example.test",
+      status: 200,
+      bytes: body.byteLength,
+      atMost: MAX_PLUGIN_OUTBOUND_BYTES,
+    });
+    expect(JSON.stringify(logged)).not.toContain("t0k");
+  });
+
+  it("is refused where a value of one character is sealed or withheld, and what was sealed stays sealed", async () => {
+    // A tenth of the longest answer and a little, of one character: its marks alone pass the bound.
+    const pad = "x".repeat(Math.ceil(MAX_PLUGIN_OUTBOUND_BYTES / 9));
+    const { fetch, sealed, logged } = harness(() => ({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      bytes: encode(JSON.stringify({ access_token: "x", flag: "x", pad })),
+    }));
+    expect(
+      await refusalOf(
+        fetch("https://api.example.test/oauth/token", { method: "POST", withhold: ["$.flag"] }),
+      ),
+    ).toMatchObject({ code: "plugin.too_many", message: WORDS });
+    expect(
+      await refusalOf(
+        fetch("https://api.example.test/oauth/token", {
+          method: "POST",
+          seal: { botToken: "$.access_token" },
+        }),
+      ),
+    ).toMatchObject({ code: "plugin.too_many", message: WORDS });
+    expect(sealed).toEqual([{ name: "botToken", value: "x", host: "api.example.test" }]);
+    expect(logged.map((line) => line.atMost)).toEqual([
+      MAX_PLUGIN_OUTBOUND_BYTES,
+      MAX_PLUGIN_OUTBOUND_BYTES,
+    ]);
+    expect(logged[1]).toMatchObject({ sealed: { botToken: "sealed" } });
   });
 });

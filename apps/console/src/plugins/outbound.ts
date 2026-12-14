@@ -414,11 +414,38 @@ export class Outbound {
     const withholding = withholdAnswer(sealing.bytes, withhold);
     // What the console put into the request, or took out of the answer, is taken out of the rest
     // of it in every form it knows: an echo of the request, a redirect carrying its URL.
-    const scrubbed = scrubAnswer(answer.headers, withholding.bytes, [
-      ...carried.flatMap((one) => one.forms),
-      ...sealing.taken.flatMap((value) => formsOf(value)),
-      ...withholding.taken.flatMap((value) => formsOf(value)),
-    ]);
+    const scrubbed = scrubAnswer(
+      answer.headers,
+      withholding.bytes,
+      [
+        ...carried.flatMap((one) => one.forms),
+        ...sealing.taken.flatMap((value) => formsOf(value)),
+        ...withholding.taken.flatMap((value) => formsOf(value)),
+      ],
+      MAX_PLUGIN_OUTBOUND_BYTES,
+    );
+    if (scrubbed === undefined) {
+      // A value shorter than its mark makes an answer longer, and an answer written again with
+      // its marks may be: none longer than an answer may be is built or handed over (ADR-0267).
+      // What the request sealed stays sealed. The line says the bound, and never a value.
+      this.options.logger.warn(
+        {
+          plugin: key,
+          host,
+          method,
+          status: answer.status,
+          bytes: answer.bytes.byteLength,
+          atMost: MAX_PLUGIN_OUTBOUND_BYTES,
+          sealed: outcomes,
+          withheld: withholding.outcomes,
+        },
+        "a plugin's outbound answer is over its bound with what was taken out of it marked; it is not handed over",
+      );
+      throw new PluginRefusal(
+        "plugin.too_many",
+        `the answer is over ${MAX_PLUGIN_OUTBOUND_BYTES} bytes with what was taken out of it marked`,
+      );
+    }
     this.options.logger.info(
       {
         plugin: key,
