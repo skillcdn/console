@@ -248,6 +248,12 @@
   display: none;
 }
 
+/* A goal's diamond is a square turned on its corner, which reach past its box: the legend keeps
+   them clear of the word beside it. */
+.sc-calendar-legend .sc-calendar-flag {
+  margin-inline: 0.125rem;
+}
+
 /* Under the month: what is late and who has what on the left, one under the other, and what
    has no day yet, the long list, down the right; one column where half the window does not
    hold the six columns of who has what in every language. */

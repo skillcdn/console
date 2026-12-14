@@ -918,7 +918,7 @@ export const ko: Messages = {
   calendar: {
     title: "캘린더",
     grid: "이 달",
-    legend: { title: "범례", review: "검토자인 작업" },
+    legend: { title: "범례", review: "검토자인 작업", goal: "목표일" },
     previous: "이전 달",
     next: "다음 달",
     thisMonth: "이번 달",

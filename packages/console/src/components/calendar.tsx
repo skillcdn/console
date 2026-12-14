@@ -697,6 +697,10 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
     segments: weekSegments(week, props.tasks, now),
   }));
   const stamped = showsReview(monthWeeks, on, props.reviewOf);
+  // A goal's mark on a phone is the diamond alone, without its title: the legend says what it is
+  // where the month shows one.
+  const marksGoal =
+    goalsOn !== undefined && weeks.some((week) => week.some(({ day }) => goalsOn.has(day)));
   const nothing =
     [...on.keys()].every((day) => !inMonth(day)) &&
     monthWeeks.every(({ week, segments }) =>
@@ -787,7 +791,7 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
           />
         </section>
       )}
-      {((props.categories ?? []).length > 0 || stamped) && (
+      {((props.categories ?? []).length > 0 || stamped || marksGoal) && (
         <dl className="sc-calendar-legend" aria-label={words.legend.title}>
           {(props.categories ?? []).map((category) => (
             <div key={category.key}>
@@ -798,6 +802,14 @@ export function Calendar<T extends RestTaskBrief>(props: CalendarProps<T>) {
             </div>
           ))}
           {stamped && <ReviewKey word={words.legend.review} />}
+          {marksGoal && (
+            <div>
+              <dt>
+                <span className="sc-calendar-flag" />
+              </dt>
+              <dd>{words.legend.goal}</dd>
+            </div>
+          )}
         </dl>
       )}
       {nothing && <p className="sc-muted">{words.nothingDue}</p>}

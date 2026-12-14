@@ -8518,6 +8518,10 @@ describe("the roadmap as months (ADR-0026)", () => {
     expect(html).toContain(`href="/projects/web/roadmap/${goal().id}"`);
     expect(html).toContain("Ship v1 &lt;b&gt;now&lt;/b&gt;");
     expect(html).not.toContain("Let go");
+    // The legend says what the mark is, which a phone's month draws without the goal's title.
+    expect(html).toMatch(
+      /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?<dt><span class="sc-calendar-flag"><\/span><\/dt><dd>A goal&#x27;s target day<\/dd>/,
+    );
     const unmarked = renderToStaticMarkup(
       <Calendar
         tasks={[]}
@@ -8529,6 +8533,20 @@ describe("the roadmap as months (ADR-0026)", () => {
       />,
     );
     expect(unmarked).not.toContain("sc-calendar-goal");
+    expect(unmarked).not.toContain("sc-calendar-flag");
+    // A month whose days hold no goal's target day says nothing of the mark.
+    const later = renderToStaticMarkup(
+      <Calendar
+        tasks={[]}
+        month="2027-03"
+        today={TODAY}
+        goals={[goal()]}
+        taskHref={href}
+        goalHref={(item) => `/projects/web/roadmap/${item.id}`}
+        monthHref={(month) => `/projects/web/calendar?month=${month}`}
+      />,
+    );
+    expect(later).not.toContain("sc-calendar-flag");
   });
 
   it("keeps a goal's row in every day of its week, so that a bar lies level under the goals", () => {
