@@ -258,6 +258,39 @@ async function readRun(
 }
 
 /**
+ * A line with every picture, `![words](source)`, said by its words. The line is walked once: a
+ * pattern tried from every `![` reads on from each to the first `]` after it or to the line's
+ * end, and a body made of them, which whoever may write a report or a comment can send, held
+ * the process for half a second each time its first words were said.
+ */
+function picturesAsWords(line: string): string {
+  let said = "";
+  let from = 0;
+  let at = line.indexOf("![");
+  while (at !== -1) {
+    // The words end at the first `]`, and the source at the first `)` after its `(`. Where
+    // either is missing, nothing further on is a picture; where no `(` follows the words, no
+    // `![` before their `]` begins one, for its words would end there too.
+    const close = line.indexOf("]", at + 2);
+    if (close === -1) {
+      break;
+    }
+    if (line.charAt(close + 1) !== "(") {
+      at = line.indexOf("![", close + 1);
+      continue;
+    }
+    const end = line.indexOf(")", close + 2);
+    if (end === -1) {
+      break;
+    }
+    said += line.slice(from, at) + line.slice(at + 2, close);
+    from = end + 1;
+    at = line.indexOf("![", from);
+  }
+  return said + line.slice(from);
+}
+
+/**
  * The first words of a report or a comment, for the feed: one line, bounded, a picture said by
  * its words and the marks of emphasis dropped, since a feed's line is read as text.
  */
@@ -265,9 +298,7 @@ export function excerptOf(body: string): string {
   const line = body
     .split("\n")
     .map((part) =>
-      part
-        .replace(/^[#>*\-\s]+/, "")
-        .replaceAll(/!\[([^\]]*)\]\([^)]*\)/g, (_, words: string) => words)
+      picturesAsWords(part.replace(/^[#>*\-\s]+/, ""))
         .replaceAll(/\*\*|__/g, "")
         .trim(),
     )

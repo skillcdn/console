@@ -1,3 +1,4 @@
+import { MAX_BODY_LENGTH } from "@skillcdn/console/api";
 import { eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -1752,6 +1753,48 @@ describe("runs", () => {
     );
     expect(excerptOf("")).toBe("");
     expect(excerptOf("x".repeat(300))).toHaveLength(140);
+  });
+
+  it("say a picture by its words on any line, and walk a line of pictures that never end once", () => {
+    // What a picture is, said as a pattern: the excerpt says the same by its words on any line.
+    const picture = /!\[([^\]]*)\]\([^)]*\)/g;
+    const byPattern = (line: string) =>
+      line
+        .replaceAll(picture, (_, words: string) => words)
+        .trim()
+        .replaceAll(/\s+/g, " ");
+    const pieces = [..."![]()a ", "![", "](", "![a](b)", "![a b]", "(b)", "!![", "]]("];
+    // The same lines on every run: a generator with a fixed seed.
+    let seed = 20_260_102;
+    const next = (below: number) => {
+      seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+      return Math.floor((seed / 4_294_967_296) * below);
+    };
+    let withPictures = 0;
+    const saidOtherwise: string[] = [];
+    for (let round = 0; round < 20_000; round += 1) {
+      // A line that begins with a word and stays within an excerpt's length: all of it is said.
+      const line = `a${Array.from({ length: 1 + next(16) }, () => pieces[next(pieces.length)]).join("")}`;
+      const expected = byPattern(line);
+      withPictures += expected.length < line.trim().replaceAll(/\s+/g, " ").length ? 1 : 0;
+      if (line.length >= 140 || excerptOf(line) !== expected) {
+        saidOtherwise.push(line);
+      }
+    }
+    expect(saidOtherwise).toEqual([]);
+    expect(withPictures).toBeGreaterThan(2_000);
+
+    // A pattern tried from every `![` read on to the line's end from each. These lines are ten
+    // times a body's length, where the pattern took most of a minute and the walk takes some
+    // milliseconds: the bound stands far from both, so it is not about the machine's pace.
+    const length = MAX_BODY_LENGTH * 10;
+    const repeated = (piece: string) => piece.repeat(Math.floor(length / piece.length));
+    const started = Date.now();
+    expect(excerptOf(repeated("!["))).toHaveLength(140);
+    expect(excerptOf(`${repeated("![")}]`)).toHaveLength(140);
+    expect(excerptOf(repeated("![a]("))).toHaveLength(140);
+    expect(excerptOf(`${repeated("![a](")})`)).toBe("a");
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });
 
