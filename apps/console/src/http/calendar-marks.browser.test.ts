@@ -508,4 +508,96 @@ describe("a calendar's marks of a task up for review (ADR-0276)", () => {
       await page.close();
     });
   }
+
+  for (const width of [1100, 390]) {
+    it(`draws a late project's own image in the danger colour where its day has no title, at ${width} wide (ADR-0286)`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.setContent(html);
+      // Each mark by its item's tone: what lies over its image, and how it is mixed with it.
+      const layers = new Map(
+        (await page.evaluate(`(() =>
+          [...document.querySelectorAll("#pictured a.sc-calendar-task")].map((item) => {
+            const layer = getComputedStyle(item.querySelector(".sc-mark"), "::before");
+            const tone = item.className.replace("sc-calendar-task", "").trim() || "at work";
+            return [tone, layer.content === "none" ? "" : layer.mixBlendMode + " " + layer.backgroundColor];
+          }))()`)) as [string, string][],
+      );
+      const red = await danger(page);
+      expect(layers.get("at work")).toBe("");
+      expect(layers.get("sc-calendar-over")).toBe("");
+      if (width > 640) {
+        // A wide day says late by its title, the image as it is.
+        expect(layers.get("sc-calendar-late")).toBe("");
+        expect(layers.get("sc-calendar-late sc-calendar-in-review")).toBe("");
+      } else {
+        // A phone's day has none: the picture takes the danger colour, as a mark of letters does,
+        // and an open one's too, under its ring of the same colour.
+        expect(layers.get("sc-calendar-late")).toBe(`color ${red}`);
+        expect(layers.get("sc-calendar-late sc-calendar-in-review")).toBe(`color ${red}`);
+      }
+      await page.close();
+    });
+  }
+
+  for (const width of [1100, 390]) {
+    it(`fills an open bar as its day is across the gap to the next day, at ${width} wide (ADR-0286)`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.setContent(html);
+      // The open bar across the seventeenth and the eighteenth, the eighteenth picked.
+      const ends = (await page.evaluate(`(() => {
+        const cellOf = (day) => [...document.querySelectorAll("#month td.sc-calendar-cell")].find(
+          (td) => !td.classList.contains("sc-calendar-cell-outside") &&
+            td.querySelector(".sc-calendar-day")?.textContent === String(day),
+        );
+        cellOf(18).classList.add("sc-calendar-cell-picked");
+        return [17, 18].map((day) => {
+          const cell = cellOf(day);
+          const piece = cell.querySelector(
+            ".sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review):not(.sc-calendar-over)",
+          );
+          const box = piece.getBoundingClientRect();
+          const edge = cell.getBoundingClientRect();
+          const border = Number.parseFloat(getComputedStyle(cell).borderLeftWidth);
+          const sides = ["::before", "::after"].map((side) => {
+            const layer = getComputedStyle(piece, side);
+            if (layer.content === "none") {
+              return null;
+            }
+            const reach = Number.parseFloat(layer.width);
+            return {
+              // How far it reaches into the day past the day's own edge, the border included.
+              into: side === "::before"
+                ? box.left + reach - (edge.left + border)
+                : edge.right - border - (box.right - reach),
+              image: layer.backgroundImage,
+            };
+          });
+          return { fill: getComputedStyle(cell).backgroundColor, sides };
+        });
+      })()`)) as {
+        fill: string;
+        sides: [{ into: number; image: string } | null, { into: number; image: string } | null];
+      }[];
+      const [first, last] = ends as [(typeof ends)[number], (typeof ends)[number]];
+      if (width > 640) {
+        // The bar begins on the seventeenth and ends on the eighteenth: only the gap between
+        // them is crossed, each half in its own day's fill, up to the day's border and no further.
+        expect(first.sides[0]).toBeNull();
+        expect(last.sides[1]).toBeNull();
+        const [, out] = first.sides;
+        const [into] = last.sides;
+        expect(out?.into).toBeCloseTo(0, 1);
+        expect(into?.into).toBeCloseTo(0, 1);
+        expect(out?.image).toContain(first.fill);
+        expect(into?.image).toContain(last.fill);
+        expect(last.fill).not.toBe(first.fill);
+      } else {
+        // On a phone a bar's day is a ring, and crosses no gap.
+        for (const end of ends) {
+          expect(end.sides).toEqual([null, null]);
+        }
+      }
+      await page.close();
+    });
+  }
 });

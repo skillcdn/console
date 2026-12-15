@@ -1,6 +1,6 @@
 # ADR-0282: A stamp stands in its dot's place at every width, is inked whole and reads alike on anyone's calendar, and a project's mark is drawn as a dot is
 
-- Status: Accepted
+- Status: Accepted; point 4, for a project's mark that is its own picture, and the consequence that a bar crossing the gap shows the page there, are amended by [ADR-0286](0286-a-late-projects-picture-takes-the-danger-colour-on-a-phone-and-an-open-bar-is-filled-as-its-day-is-across-the-gap.md): on a phone a late picture takes the danger colour, and an open bar is filled as its day is across the gap
 - Date: 2026-12-14
 - Amends [ADR-0276](0276-a-calendar-says-by-a-marks-fill-whose-turn-a-task-up-for-review-is.md), point 2, in how the inked stamp, a project's mark and an open bar are drawn, and point 4, in the inked stamp's words and in which lines the legend has. Amends [ADR-0274](0274-on-a-phone-a-task-shown-for-its-review-is-its-stamp-in-its-dots-place-and-a-goals-target-day-is-the-packs-flag.md), point 4, where the wider calendar was left unchanged.
 

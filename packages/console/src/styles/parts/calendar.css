@@ -50,17 +50,20 @@
   text-align: left;
 }
 
+/* A day's fill is said once, as a property of the day, so that an open bar crossing the gap to
+   the next day is filled there as its day is (below). */
 .sc-calendar-cell {
+  --sc-calendar-day-fill: var(--sc-color-sheet);
   height: 7rem;
   padding: var(--sc-space-1) var(--sc-space-2);
   border: var(--sc-border);
   border-radius: var(--sc-radius-md);
-  background: var(--sc-color-sheet);
+  background: var(--sc-calendar-day-fill);
   vertical-align: top;
 }
 
 .sc-calendar-cell-outside {
-  background: transparent;
+  --sc-calendar-day-fill: transparent;
   color: var(--sc-color-text-faint);
 }
 
@@ -309,6 +312,44 @@
 
 .sc-calendar-bar-pointed.sc-calendar-in-review:not(.sc-calendar-review) {
   background: color-mix(in srgb, var(--sc-category-line) 10%, transparent);
+}
+
+/* Where an open bar crosses the gap to the next day, it is filled there as its own day is, over
+   the half of the gap and the day's edge it reaches across (ADR-0286): the page under the gap
+   and the days' edges no longer cut the bar into pieces. The fill is the day's laid on the
+   page's, so that it hides what lies under it, as a bar at work does. */
+.sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review)::before,
+.sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review)::after {
+  position: absolute;
+  inset-block: 0;
+  width: calc(0.125rem + 1px);
+  background:
+    linear-gradient(var(--sc-calendar-day-fill), var(--sc-calendar-day-fill)), var(--sc-color-bg);
+  content: "";
+}
+
+.sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review)::before {
+  left: 0;
+}
+
+.sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review)::after {
+  right: 0;
+}
+
+.sc-calendar-bar-pointed.sc-calendar-in-review:not(.sc-calendar-review)::before,
+.sc-calendar-bar-pointed.sc-calendar-in-review:not(.sc-calendar-review)::after {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--sc-category-line) 10%, transparent),
+      color-mix(in srgb, var(--sc-category-line) 10%, transparent)
+    ),
+    linear-gradient(var(--sc-calendar-day-fill), var(--sc-calendar-day-fill)), var(--sc-color-bg);
+}
+
+/* The end of a bar has no gap to cross, and the legend's piece none either. */
+.sc-calendar-bar-begins.sc-calendar-in-review:not(.sc-calendar-review)::before,
+.sc-calendar-bar-ends.sc-calendar-in-review:not(.sc-calendar-review)::after {
+  content: none;
 }
 
 .sc-calendar-legend {
@@ -585,6 +626,12 @@
     box-shadow: inset 0 0 0 0.09375rem var(--sc-color-danger);
   }
 
+  /* A ring crosses no gap. */
+  .sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review)::before,
+  .sc-calendar-bar.sc-calendar-in-review:not(.sc-calendar-review)::after {
+    content: none;
+  }
+
   /* A task on its day: its slot, centred in the same row, and its dot in the middle of it, the
      late one in the danger colour; the one that is over is paler at every width (above). */
   .sc-calendar-task {
@@ -630,6 +677,24 @@
   .sc-calendar-late > .sc-mark {
     background: var(--sc-color-danger-subtle);
     color: var(--sc-color-danger);
+  }
+
+  /* A mark that is the project's own picture is that picture in the danger colour, its light and
+     its dark kept, as a mark of letters is its letters in that colour on a pale ground
+     (ADR-0286): the picture covered the fill, and a late one read as one at work. Laid over the
+     picture and the ring alike, and mixed within the mark alone. */
+  .sc-calendar-late > .sc-mark-pictured {
+    isolation: isolate;
+  }
+
+  .sc-calendar-late > .sc-mark-pictured::before {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    background: var(--sc-color-danger);
+    mix-blend-mode: color;
+    content: "";
   }
 
   .sc-calendar-task.sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review)
@@ -731,8 +796,8 @@
 }
 
 .sc-calendar-cell-picked {
+  --sc-calendar-day-fill: color-mix(in srgb, var(--sc-color-accent) 6%, var(--sc-color-sheet));
   border-color: var(--sc-color-accent);
-  background: color-mix(in srgb, var(--sc-color-accent) 6%, var(--sc-color-sheet));
 }
 
 /* The tasks of the picked day, under the month: a pane with the day over the rows. */
