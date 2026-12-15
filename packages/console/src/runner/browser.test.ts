@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BROWSER_HOME,
+  browserHomeOf,
   HEADLESS_TOOL,
   HEADLESS_WORDS,
   headlessServers,
@@ -91,6 +93,47 @@ describe("the program that drives a headless Chrome", () => {
       CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
       NoDefaultCurrentDirectoryInExePath: "1",
     });
+  });
+
+  it("is started on a Mac with a home of its own for what the system has an app keep, and with the same profile (ADR-0283)", () => {
+    const own = "/Users/agent/.cache/chrome-devtools-mcp/home";
+    // Chrome 159 makes its folder of an app's data in the account's home whatever profile it
+    // is given, which macOS 27 opens to it only once a person at a screen allows it: under a
+    // home of its own it waits for nobody. Only the browser's program is given it, by a whole
+    // path, with a window and without.
+    expect(browserHomeOf("darwin", "/Users/agent")).toBe(own);
+    expect(browserHomeOf("darwin", "/Users/agent/")).toBe(own);
+    expect(toolEnvironment("darwin", "/Users/agent")).toEqual({
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+      CFFIXED_USER_HOME: own,
+    });
+    for (const window of [false, true]) {
+      expect(headlessServers("darwin", window, undefined, "/Users/agent")).toMatchObject({
+        mcpServers: { "chrome-devtools": { env: { CFFIXED_USER_HOME: own } } },
+      });
+    }
+    // The relay gives it the program itself, and the product is handed no environment for it.
+    const self = { command: "/usr/local/bin/node", args: ["/opt/console/dist/cli/main.js"] };
+    expect(
+      headlessServers("darwin", false, self, "/Users/agent").mcpServers[HEADLESS_TOOL.server]?.env,
+    ).toEqual({});
+    // Nowhere else, and never by a path that is not whole: a home the runner does not know
+    // leaves the program as it was.
+    for (const [platform, home] of [
+      ["linux", "/home/agent"],
+      ["win32", "C:\\Users\\agent"],
+      [undefined, "/Users/agent"],
+      ["darwin", undefined],
+      ["darwin", ""],
+      ["darwin", "Users/agent"],
+      ["darwin", "/"],
+    ] as const) {
+      expect(browserHomeOf(platform, home)).toBeUndefined();
+      expect(toolEnvironment(platform, home)).not.toHaveProperty("CFFIXED_USER_HOME");
+    }
+    expect(toolEnvironment("darwin")).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" });
+    // The profile stays where the program keeps it: what was signed in at stays signed in.
+    expect(BROWSER_HOME).not.toMatch(/chrome-profile/);
   });
 
   it("takes a version for one that knows its words from the first that knows them all", () => {

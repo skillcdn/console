@@ -8978,6 +8978,102 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(worded.run.out()).toBe("");
   });
 
+  it("gives the browser a home of its own on a Mac, made ready before it starts with downloads going to the account's own (ADR-0283)", async () => {
+    const { fetch } = fakeConsole({});
+    const own = "/Users/mira/.cache/chrome-devtools-mcp/home";
+    /** Files that hold the account's downloads and nothing else, and what was done to them. */
+    const files = (refused?: string) => {
+      const done: string[] = [];
+      const homeFiles: NonNullable<RunnerHost["homeFiles"]> = {
+        look: async (path) =>
+          path === "/Users/mira/Downloads" ? { kind: "folder", empty: false } : { kind: "none" },
+        makeFolder: async (path) => {
+          if (refused !== undefined) {
+            throw Object.assign(new Error(refused), { code: refused });
+          }
+          done.push(`folder ${path}`);
+        },
+        removeEmptyFolder: async (path) => {
+          done.push(`remove ${path}`);
+        },
+        link: async (to, path) => {
+          done.push(`link ${path} -> ${to}`);
+        },
+      };
+      return { homeFiles, done };
+    };
+    for (const words of [[], ["--window"]]) {
+      const program = browser("accounts.example.com");
+      const made = files();
+      const ran = await relayed(
+        {
+          fetch,
+          runner: host({
+            spawn: program.spawn,
+            platform: "darwin",
+            home: "/Users/mira",
+            homeFiles: made.homeFiles,
+          }),
+        },
+        program,
+        [],
+        words,
+      );
+      expect(ran.exit).toBe(EXIT.ok);
+      // The folder and its link are there before the browser starts, and the program alone is
+      // told the home: the product's environment, and with it every other tool's, is not.
+      expect(made.done).toEqual([
+        `folder ${own}`,
+        `link ${own}/Downloads -> /Users/mira/Downloads`,
+      ]);
+      expect(program.started[0]?.env).toEqual({
+        CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+        CFFIXED_USER_HOME: own,
+      });
+      expect(ran.run.err()).toBe("");
+    }
+    // Where the system refuses the folder, that is said on standard error, never on the
+    // protocol's output, and the browser is started all the same.
+    const program = browser("accounts.example.com");
+    const ran = await relayed(
+      {
+        fetch,
+        runner: host({
+          spawn: program.spawn,
+          platform: "darwin",
+          home: "/Users/mira",
+          homeFiles: files("EACCES").homeFiles,
+        }),
+      },
+      program,
+      [],
+    );
+    expect(ran.exit).toBe(EXIT.ok);
+    expect(program.started).toHaveLength(1);
+    expect(ran.run.out()).toBe("");
+    expect(ran.run.err()).toBe(
+      `The browser's home ${own} could not be made ready (EACCES): the browser is started all the same.\n`,
+    );
+    // On another system nothing is made and the program is started as it was.
+    const elsewhere = browser("accounts.example.com");
+    const linux = files();
+    await relayed(
+      {
+        fetch,
+        runner: host({
+          spawn: elsewhere.spawn,
+          platform: "linux",
+          home: "/home/mira",
+          homeFiles: linux.homeFiles,
+        }),
+      },
+      elsewhere,
+      [],
+    );
+    expect(linux.done).toEqual([]);
+    expect(elsewhere.started[0]?.env).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" });
+  });
+
   it("types a secret at no other host than its own, and says what the console says where it cannot be asked (ADR-0208)", async () => {
     const value = ["held", "to", "its", "host", "4"].join("-");
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };

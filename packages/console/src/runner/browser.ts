@@ -87,16 +87,53 @@ export function headlessToolCommand(
 }
 
 /**
- * What the program is started with beside its words: no look at a registry for a newer version
- * of itself, so that a session asks nothing of one; and on Windows, the system's interpreter
- * told to look for the program where programs are installed and never in the directory it is
- * started in first, which is the agent's desk, where a file of the program's name would
- * otherwise be what starts.
+ * Where the browser keeps what a Mac's system has an app keep in the OS account's home
+ * (ADR-0283), under that home, beside the program's own profile: a folder of the account's that
+ * the system guards for no other app, so that Chrome starts there without waiting for a person
+ * to allow it, which an account with no screen session never can.
  */
-export function toolEnvironment(platform: string | undefined): Readonly<Record<string, string>> {
+export const BROWSER_HOME = ".cache/chrome-devtools-mcp/home";
+
+/** The folder the system names as an account's downloads, under its home: where what the browser downloads goes. */
+export const DOWNLOADS = "Downloads";
+
+/** A path under a home on a Mac, whose paths are the same on every system that reads them. */
+export function underHome(home: string, path: string): string {
+  return `${home.replace(/\/+$/, "")}/${path}`;
+}
+
+/**
+ * The browser's own home, on a Mac and only there, and only for a home given as a whole path:
+ * nothing where the runner knows no home, which a host that touches no machine does not.
+ */
+export function browserHomeOf(
+  platform: string | undefined,
+  home: string | undefined,
+): string | undefined {
+  return platform === "darwin" && home !== undefined && /^\/./.test(home)
+    ? underHome(home, BROWSER_HOME)
+    : undefined;
+}
+
+/**
+ * What the program is started with beside its words: no look at a registry for a newer version
+ * of itself, so that a session asks nothing of one; on Windows, the system's interpreter told
+ * to look for the program where programs are installed and never in the directory it is
+ * started in first, which is the agent's desk, where a file of the program's name would
+ * otherwise be what starts; and on a Mac, the browser's own home in the place of the account's
+ * for what the system has an app keep there (ADR-0283). `CFFIXED_USER_HOME` is read by the
+ * system's own libraries alone, so Chrome keeps its data of an app there while the program,
+ * which reads `HOME`, keeps the profile where it was, with what was signed in at in it.
+ */
+export function toolEnvironment(
+  platform: string | undefined,
+  home?: string | undefined,
+): Readonly<Record<string, string>> {
+  const own = browserHomeOf(platform, home);
   return {
     CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
     ...(platform === "win32" ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}),
+    ...(own === undefined ? {} : { CFFIXED_USER_HOME: own }),
   };
 }
 
@@ -108,12 +145,14 @@ export const RELAY_WINDOW_WORD = "--window";
  * The server a product is started with for the browser, in the shape a product reads its
  * servers in: with no window, or with one where `window` says so. With `relay`, how the command
  * the runner is was started, the server is that command's relay, which starts the program
- * itself and is the same on every system, being a runtime and a file; without it, the program.
+ * itself and is the same on every system, being a runtime and a file; without it, the program,
+ * with the OS account's `home` where the runner knows it, for its environment.
  */
 export function headlessServers(
   platform: string | undefined,
   window = false,
   relay?: { readonly command: string; readonly args: readonly string[] } | undefined,
+  home?: string | undefined,
 ): {
   readonly mcpServers: Readonly<
     Record<
@@ -132,7 +171,7 @@ export function headlessServers(
         relay === undefined
           ? {
               ...headlessToolCommand(platform, window ? WINDOW_WORDS : HEADLESS_WORDS),
-              env: toolEnvironment(platform),
+              env: toolEnvironment(platform, home),
             }
           : {
               command: relay.command,

@@ -60,12 +60,14 @@ import { checkRecords, RECORDS_DIR, RECORDS_INDEX_FILE, type RecordsFiles } from
 import { agentHref, decisionHref, docHref, myDecisionHref, taskHref } from "../router.js";
 import { fillRules, RULES_PATH, RULES_TITLE } from "../rules.js";
 import {
+  browserHomeOf,
   HEADLESS_TOOL,
   HEADLESS_WORDS,
   headlessToolCommand,
   toolEnvironment,
   WINDOW_WORDS,
 } from "../runner/browser.js";
+import { prepareBrowserHome } from "../runner/browser-home.js";
 import { RelayRefusal, type RelayStore, relayBrowser } from "../runner/browser-relay.js";
 import {
   DEFAULT_RUNNER_CONFIG,
@@ -5937,9 +5939,26 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     host.platform,
     on(values, "window") ? WINDOW_WORDS : HEADLESS_WORDS,
   );
+  // On a Mac the browser keeps what the system has an app keep in a home of its own, made ready
+  // before it starts (ADR-0283). What could not be made is said, and the browser is started all
+  // the same, with that home: what it writes there is then Chrome's own to make.
+  const own = browserHomeOf(host.platform, host.home);
+  if (own !== undefined && host.home !== undefined && host.homeFiles !== undefined) {
+    try {
+      for (const line of await prepareBrowserHome(host.home, host.homeFiles)) {
+        io.stderr(`${line}\n`);
+      }
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+      io.stderr(
+        `The browser's home ${own} could not be made ready${code.length === 0 ? "" : ` (${code})`}: the browser is started all the same.\n`,
+      );
+    }
+  }
   const child = host.spawn(started.command, started.args, {
     cwd: host.cwd,
-    env: toolEnvironment(host.platform),
+    env: toolEnvironment(host.platform, host.home),
   });
   // The store is asked when a tool needs it, so that a browser is there with no sign-in too.
   let opened: Promise<Session> | undefined;
@@ -6108,6 +6127,7 @@ const runner: Command = async (args, io) => {
         version: io.version,
         platform: host.platform,
         self: host.self,
+        home: host.home,
       }),
       config: read.config,
       account: person.id,

@@ -1,9 +1,22 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { type as osType, release, userInfo } from "node:os";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  rmdir,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { homedir, type as osType, release, userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { type Awake, holdAwake } from "../runner/awake.js";
+import type { HomeFiles } from "../runner/browser-home.js";
 import { createSpawn } from "../runner/process.js";
 import { KEEPER_VARIABLE, type Spawn, type WakeSocket } from "../runner/types.js";
 
@@ -27,6 +40,17 @@ export interface RunnerHost {
    * Left out by a host that touches no machine.
    */
   readonly self?: { readonly command: string; readonly args: readonly string[] } | undefined;
+  /**
+   * The OS account's home, as a whole path, where the browser's program keeps its profile and,
+   * on a Mac, the browser its own home (ADR-0283). Left out by a host that touches no machine.
+   */
+  readonly home?: string | undefined;
+  /**
+   * The files outside the desk that the browser's home on a Mac is made of, and nothing else:
+   * looked at, a folder made, an empty one removed and a link made, by the relay before it starts
+   * the browser (ADR-0283). Left out by a host that touches no machine.
+   */
+  readonly homeFiles?: HomeFiles | undefined;
   /** A file under the desk, as text; nothing where there is none. */
   readText(path: string): Promise<string | undefined>;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
@@ -68,6 +92,42 @@ function keeperOf(named: string | undefined): number | undefined {
   }
   return Number(named);
 }
+
+/** The files of this machine the browser's home is made of (ADR-0283). */
+const HOME_FILES: HomeFiles = {
+  async look(path) {
+    let found: Awaited<ReturnType<typeof lstat>>;
+    try {
+      found = await lstat(path);
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ) {
+        return { kind: "none" };
+      }
+      throw error;
+    }
+    if (found.isSymbolicLink()) {
+      return { kind: "link", to: await readlink(path) };
+    }
+    if (found.isDirectory()) {
+      return { kind: "folder", empty: (await readdir(path)).length === 0 };
+    }
+    return { kind: "other" };
+  },
+  async makeFolder(path) {
+    await mkdir(path, { recursive: true, mode: 0o700 });
+  },
+  async removeEmptyFolder(path) {
+    await rmdir(path);
+  },
+  async link(to, path) {
+    await symlink(to, path);
+  },
+};
 
 /** Whether a process is still there: one that may not be asked about is. */
 function alive(pid: number): boolean {
@@ -128,6 +188,12 @@ export function createRunnerHost(
   } catch {
     user = "";
   }
+  let home: string | undefined;
+  try {
+    home = homedir();
+  } catch {
+    home = undefined;
+  }
   return {
     cwd,
     spawn: createSpawn(env),
@@ -138,6 +204,8 @@ export function createRunnerHost(
       process.argv[1] === undefined
         ? undefined
         : { command: process.execPath, args: [process.argv[1]] },
+    home: home === undefined || home.length === 0 ? undefined : home,
+    homeFiles: HOME_FILES,
     async readText(path) {
       try {
         return await readFile(under(path), "utf8");

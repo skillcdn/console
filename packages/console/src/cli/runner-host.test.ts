@@ -1,9 +1,20 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { prepareBrowserHome } from "../runner/browser-home.js";
 import { createRunnerHost } from "./runner-host.js";
 
 // The word to stop, as the runner's host hears it: a signal, or the end of the process that
@@ -113,4 +124,50 @@ describe("the runner's host", () => {
       await rm(desk, { recursive: true, force: true });
     }
   });
+
+  it("knows the OS account's home, and the files its browser's own home is made of (ADR-0283)", async () => {
+    const host = createRunnerHost(tmpdir(), {});
+    expect(host.home).toBeTruthy();
+    expect(host.homeFiles).toBeDefined();
+  });
+
+  // A link to a folder takes an administrator, or a mode for developers, on Windows, whose
+  // browser is given no home of its own: the files are played there (browser-home.test.ts).
+  it.skipIf(process.platform === "win32")(
+    "makes the folder for its owner alone and links its downloads to the account's, then leaves both as they are",
+    async () => {
+      const home = await mkdtemp(join(tmpdir(), "console-browser-home-"));
+      try {
+        const files = createRunnerHost(home, {}).homeFiles;
+        if (files === undefined) {
+          throw new Error("a host on a machine has the files of the browser's home");
+        }
+        const own = join(home, ".cache/chrome-devtools-mcp/home");
+        // An account never logged in at a screen: no folder of downloads yet.
+        expect(await prepareBrowserHome(home, files)).toEqual([]);
+        expect((await stat(own)).mode & 0o777).toBe(0o700);
+        expect((await stat(join(home, "Downloads"))).mode & 0o777).toBe(0o700);
+        expect((await lstat(join(own, "Downloads"))).isSymbolicLink()).toBe(true);
+        expect(await readlink(join(own, "Downloads"))).toBe(join(home, "Downloads"));
+        // What the browser writes there is in the account's own folder of downloads.
+        await writeFile(join(own, "Downloads/report.pdf"), "pdf");
+        expect(await readdir(join(home, "Downloads"))).toEqual(["report.pdf"]);
+        // The next start finds it so and changes nothing.
+        expect(await prepareBrowserHome(home, files)).toEqual([]);
+        expect(await readlink(join(own, "Downloads"))).toBe(join(home, "Downloads"));
+        // A folder that was downloaded into before the link is left with what it holds.
+        await rm(join(own, "Downloads"));
+        await mkdir(join(own, "Downloads"));
+        await writeFile(join(own, "Downloads/earlier.zip"), "zip");
+        expect(await prepareBrowserHome(home, files)).toHaveLength(1);
+        expect(await readdir(join(own, "Downloads"))).toEqual(["earlier.zip"]);
+        // An empty one is put in the link's place.
+        await rm(join(own, "Downloads/earlier.zip"));
+        expect(await prepareBrowserHome(home, files)).toEqual([]);
+        expect((await lstat(join(own, "Downloads"))).isSymbolicLink()).toBe(true);
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+  );
 });

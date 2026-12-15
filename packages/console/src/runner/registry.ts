@@ -55,6 +55,13 @@ export interface DriverHost {
    * Left out, the product is named the browser's program itself, with no tool for a secret.
    */
   readonly self?: { readonly command: string; readonly args: readonly string[] } | undefined;
+  /**
+   * The OS account's home, as a whole path, for a driver that names its product the browser's
+   * program itself, with no relay before it: on a Mac the program is then started with the
+   * browser's own home under it (ADR-0283), which only the command's relay makes ready, with the
+   * link that sends downloads to the account's own. Left out, the program is started as before.
+   */
+  readonly home?: string | undefined;
   /** The ids a driver writes its messages under, where a test wants to know them; random otherwise. */
   readonly uuid?: (() => string) | undefined;
   /** The durations a driver waits, for a test to shorten. */

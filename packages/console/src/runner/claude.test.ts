@@ -458,6 +458,35 @@ describe("the claude driver", () => {
     // The product's own browser tool has no relay before it: nothing is started for it.
     expect(spawned[3]).not.toContain("--mcp-config");
     expect(spawned[3]).toContain("--chrome");
+    // On a Mac, a driver told the OS account's home and not how the command was started names
+    // the program with the browser's own home (ADR-0283); with the relay, the relay does.
+    const mac = (self?: { readonly command: string; readonly args: readonly string[] }) => {
+      const args: (readonly string[])[] = [];
+      createClaudeDriver({
+        cwd: "/Users/agent/desk",
+        platform: "darwin",
+        home: "/Users/agent",
+        self,
+        spawn: (_command, given) => {
+          args.push(given);
+          return fakeChild().child;
+        },
+      }).start({ ...bare, browser: "headless" });
+      return serversOf(args[0] ?? []);
+    };
+    expect(mac()).toMatchObject({
+      mcpServers: {
+        "chrome-devtools": {
+          command: "chrome-devtools-mcp",
+          env: { CFFIXED_USER_HOME: "/Users/agent/.cache/chrome-devtools-mcp/home" },
+        },
+      },
+    });
+    const onMac = mac({ command: "/usr/local/bin/node", args: ["/opt/console/dist/cli/main.js"] });
+    expect(
+      (onMac as { mcpServers: Record<string, { env: unknown }> }).mcpServers["chrome-devtools"]
+        ?.env,
+    ).toEqual({});
   });
 
   it("sends a message as one line under an id of its own, with its pictures as image blocks and the product's own priority", async () => {

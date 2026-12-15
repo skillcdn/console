@@ -1164,6 +1164,7 @@ export function claudeArguments(
   options: StartOptions,
   platform?: string,
   relay?: { readonly command: string; readonly args: readonly string[] },
+  home?: string,
 ): readonly string[] {
   const model = word(options.model);
   const effort = word(options.effort);
@@ -1202,7 +1203,7 @@ export function claudeArguments(
     ...(drivesBrowser(options.browser)
       ? [
           "--mcp-config",
-          JSON.stringify(headlessServers(platform, options.browser === "window", relay)),
+          JSON.stringify(headlessServers(platform, options.browser === "window", relay, home)),
         ]
       : []),
     ...(model === undefined ? [] : ["--model", model]),
@@ -1318,7 +1319,7 @@ export function createClaudeDriver(host: DriverHost): Driver {
     },
     start(options) {
       return sessionOf(
-        host.spawn(command, claudeArguments(options, host.platform, host.self), {
+        host.spawn(command, claudeArguments(options, host.platform, host.self, host.home), {
           cwd: options.cwd,
           env: options.env,
         }),
