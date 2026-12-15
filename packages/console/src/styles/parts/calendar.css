@@ -152,10 +152,9 @@
 
 /* A task up for review says by its mark's fill whose turn it is (ADR-0276). Off its workers'
    hands, its dot is open, a ring in its own colour; where a project's mark stands for the dot,
-   the mark is open the same way, its image drawn smaller so that the ring stands clear of it,
-   and so is the legend's mark. The image's size is said with its place: placed by its edges
-   alone, an image is drawn at its own size, up to the mark's, and so stood off one corner by
-   the ring's room and cut off past the other. */
+   the mark is open the same way, and so is the legend's mark. The ring lies over the mark: a
+   project's image stays whole and as large as at work, its edge under the ring, so that the
+   mark keeps its size and only its ring says the turn. */
 .sc-calendar-in-review:not(.sc-calendar-review) > .sc-calendar-dot {
   background: transparent;
   box-shadow: inset 0 0 0 0.125rem
@@ -165,13 +164,15 @@
 .sc-calendar-task.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark,
 .sc-calendar-legend .sc-calendar-in-review > .sc-mark {
   background: transparent;
-  box-shadow: inset 0 0 0 0.125rem var(--sc-category-mark, var(--sc-category-line));
 }
 
-.sc-calendar-task.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark .sc-mark-image {
-  inset: 0.25rem;
-  width: calc(100% - 0.5rem);
-  height: calc(100% - 0.5rem);
+.sc-calendar-task.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark::after,
+.sc-calendar-legend .sc-calendar-in-review > .sc-mark::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.125rem var(--sc-category-mark, var(--sc-category-line));
+  content: "";
 }
 
 /* The verdict its judge's now, the stamp of a task shown for its review is inked: its body,
@@ -631,7 +632,8 @@
     color: var(--sc-color-danger);
   }
 
-  .sc-calendar-task.sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review) > .sc-mark {
+  .sc-calendar-task.sc-calendar-late.sc-calendar-in-review:not(.sc-calendar-review)
+    > .sc-mark::after {
     box-shadow: inset 0 0 0 0.125rem var(--sc-color-danger);
   }
 

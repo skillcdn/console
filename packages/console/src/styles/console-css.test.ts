@@ -137,10 +137,15 @@ describe("console.css", () => {
     expect(css).toMatch(
       /\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-calendar-dot \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.125rem/,
     );
-    // The legend's open mark is drawn by the same rule as the week's (ADR-0282).
+    // The legend's open mark is drawn by the same rule as the week's (ADR-0282). Its ring lies
+    // over the mark, so that a project's image stays whole and as large, its edge under the ring.
     expect(css).toMatch(
-      /\.sc-calendar-task\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark,\s*\.sc-calendar-legend \.sc-calendar-in-review > \.sc-mark \{\s*background: transparent;\s*box-shadow: inset 0 0 0 0\.125rem/,
+      /\.sc-calendar-task\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark,\s*\.sc-calendar-legend \.sc-calendar-in-review > \.sc-mark \{\s*background: transparent;\s*\}/,
     );
+    expect(css).toMatch(
+      /\.sc-calendar-task\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark::after,\s*\.sc-calendar-legend \.sc-calendar-in-review > \.sc-mark::after \{\s*position: absolute;\s*inset: 0;\s*border-radius: inherit;\s*box-shadow: inset 0 0 0 0\.125rem/,
+    );
+    expect(css).not.toContain(".sc-mark .sc-mark-image {\n  inset: 0.25rem;");
     // A bar the same: its line in its own colour and its fill the day's, whatever the day, a
     // picked one or one of another month; a ring on a phone.
     expect(css).toMatch(
@@ -181,7 +186,7 @@ describe("console.css", () => {
       /^\.sc-calendar-late > \.sc-mark \{\s*background: var\(--sc-color-danger-subtle\);\s*color: var\(--sc-color-danger\);/,
     );
     expect(css).toMatch(
-      /\.sc-calendar-task\.sc-calendar-late\.sc-calendar-in-review:not\(\.sc-calendar-review\) > \.sc-mark \{\s*box-shadow: inset 0 0 0 0\.125rem var\(--sc-color-danger\);/,
+      /\.sc-calendar-task\.sc-calendar-late\.sc-calendar-in-review:not\(\.sc-calendar-review\)\s*> \.sc-mark::after \{\s*box-shadow: inset 0 0 0 0\.125rem var\(--sc-color-danger\);/,
     );
     // The legend's open bar is a short piece of a bar, and on a phone a ring said once beside
     // an open dot; its mark stands without the step a mark keeps before a title.

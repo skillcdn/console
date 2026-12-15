@@ -370,14 +370,15 @@ const dayItemsOf = async (page: Page, section: string): Promise<[string, string,
       ];
     }))()`)) as [string, string, string][];
 
-/** A project's mark standing for a dot, by its item's tone: its opacity, its fill and its ring. */
+/** A project's mark standing for a dot, by its item's tone: its opacity, its fill and its ring, drawn over it. */
 const marksOnPlate = async (page: Page): Promise<Map<string, [string, string, string]>> =>
   new Map(
     (await page.evaluate(`(() =>
       [...document.querySelectorAll("#plate a.sc-calendar-task")].map((item) => {
-        const style = getComputedStyle(item.querySelector(".sc-mark"));
+        const mark = item.querySelector(".sc-mark");
+        const style = getComputedStyle(mark);
         const tone = item.className.replace("sc-calendar-task", "").trim() || "at work";
-        return [tone, [style.opacity, style.backgroundColor, style.boxShadow]];
+        return [tone, [style.opacity, style.backgroundColor, getComputedStyle(mark, "::after").boxShadow]];
       }))()`)) as [string, [string, string, string]][],
   );
 
@@ -464,7 +465,7 @@ describe("a calendar's marks of a task up for review (ADR-0276)", () => {
       // The legend draws the open mark as the week does: a mark, open.
       const key = (await page.evaluate(`(() => {
         const mark = document.querySelector("#plate .sc-calendar-legend dt.sc-calendar-in-review > .sc-mark");
-        return mark ? getComputedStyle(mark).boxShadow : "";
+        return mark ? getComputedStyle(mark, "::after").boxShadow : "";
       })()`)) as string;
       expect(key).toContain("inset");
       await page.close();
@@ -472,31 +473,38 @@ describe("a calendar's marks of a task up for review (ADR-0276)", () => {
   }
 
   for (const width of [1100, 390]) {
-    it(`draws a project's own image whole within its mark, an open one's centred within its ring, at ${width} wide`, async () => {
+    it(`draws a project's own image whole and as large in an open mark, its ring over the image's edge, at ${width} wide`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       await page.setContent(html);
-      // Each mark's room left about its image, by its item's tone: left, right, top, bottom.
-      const rooms = new Map(
+      // Each mark by its item's tone: the room left about its image (left, right, top, bottom),
+      // and the ring drawn over the mark.
+      const marks = new Map(
         (await page.evaluate(`(() =>
           [...document.querySelectorAll("#pictured a.sc-calendar-task")].map((item) => {
-            const mark = item.querySelector(".sc-mark").getBoundingClientRect();
+            const mark = item.querySelector(".sc-mark");
+            const box = mark.getBoundingClientRect();
             const image = item.querySelector(".sc-mark-image").getBoundingClientRect();
+            const ring = getComputedStyle(mark, "::after");
             const tone = item.className.replace("sc-calendar-task", "").trim() || "at work";
-            return [tone, [image.left - mark.left, mark.right - image.right, image.top - mark.top, mark.bottom - image.bottom]];
-          }))()`)) as [string, [number, number, number, number]][],
+            return [tone, {
+              room: [image.left - box.left, box.right - image.right, image.top - box.top, box.bottom - image.bottom],
+              ring: ring.content === "none" ? "" : ring.position + " " + ring.boxShadow,
+            }];
+          }))()`)) as [string, { room: number[]; ring: string }][],
       );
-      // At work: the image fills its mark.
-      for (const side of rooms.get("at work") ?? []) {
-        expect(side).toBeCloseTo(0, 1);
+      const atWork = marks.get("at work");
+      const open = marks.get("sc-calendar-late sc-calendar-in-review");
+      // The image fills its mark at work and up for review alike: the mark keeps its size and
+      // its image, and is not drawn smaller nor stood off a corner.
+      for (const mark of [atWork, open]) {
+        expect(mark?.room).toHaveLength(4);
+        for (const side of mark?.room ?? []) {
+          expect(side).toBeCloseTo(0, 1);
+        }
       }
-      // Up for review, off the worker's hands: the image drawn smaller, the same room on every
-      // side, so that the ring stands clear of it; not drawn at its own size from a corner.
-      const open = rooms.get("sc-calendar-late sc-calendar-in-review") ?? [];
-      expect(open).toHaveLength(4);
-      for (const side of open) {
-        expect(side).toBeGreaterThan(1);
-        expect(side).toBeCloseTo(open[0] ?? 0, 1);
-      }
+      // Its ring lies over it, drawn after the image; a mark at work has none.
+      expect(open?.ring).toMatch(/^absolute .*inset/);
+      expect(atWork?.ring).toBe("");
       await page.close();
     });
   }
