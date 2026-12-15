@@ -1,10 +1,21 @@
 // What passes between the console, its plugin host and the threads plugins run in
-// (docs/specs/plugins.md, "The host"): plain messages, JSON-sized, with files as handles. The
-// parent decides every call on `ctx`; the host and the threads carry messages and nothing else.
+// (docs/specs/plugins.md, "The host"): plain messages, JSON-sized with their bytes counted as
+// bytes, with files as handles. The parent decides every call on `ctx`; the host and the threads
+// carry messages and nothing else.
 import type { PluginCaller, PluginDescription, PluginInfo } from "@skillcdn/console/plugin";
 
-/** The bytes one message may hold: `MAX_PLUGIN_MESSAGE_BYTES` of the package, measured as JSON. */
+/**
+ * The bytes one message may hold: `MAX_PLUGIN_MESSAGE_BYTES` of the package, measured as JSON
+ * with its binary parts counted by their bytes (ADR-0284).
+ */
 export const MESSAGE_BYTES_AT_MOST = 4 * 1024 * 1024;
+
+/**
+ * The bytes the binary parts of one call on `ctx` may hold together, beside the JSON a message
+ * holds (ADR-0284): a request's body is as long as an outbound answer may be,
+ * `MAX_PLUGIN_OUTBOUND_BYTES` of the package, which `frames.test.ts` holds it to.
+ */
+export const CALL_BYTES_AT_MOST = 10 * 1024 * 1024;
 
 /**
  * The bytes the longest answer the console hands a plugin whole may hold (ADR-0266): a file
@@ -151,14 +162,85 @@ export function measure(value: unknown): number | undefined {
   }
 }
 
-/** The refusal for a value over the bound, or nothing. */
-export function tooLarge(value: unknown, what: string): WireError | undefined {
-  const bytes = measure(value);
-  if (bytes === undefined) {
+/** What a value weighs as it crosses: the bytes of its JSON, and those of its binary parts. */
+export interface Weight {
+  /** The bytes of its JSON with each binary part as a `0` in its place. */
+  readonly json: number;
+  /** The bytes of its binary parts, each counted where it stands. */
+  readonly binary: number;
+}
+
+const isBinary = (value: unknown): value is ArrayBufferView | ArrayBuffer =>
+  ArrayBuffer.isView(value) || value instanceof ArrayBuffer;
+
+/**
+ * What a value weighs, or `undefined` for what JSON cannot carry. A binary part crosses as its
+ * bytes, which V8's serialization writes as they are (ADR-0238), so it is counted by them, never
+ * as JSON spells it: a `Uint8Array` is an object of a key and a number a byte there, twelve times
+ * as long, and a `Buffer` a list of numbers. Each is taken out of what holds it before JSON reaches
+ * it, since JSON asks a value for its `toJSON` before a replacer sees it, and a `Buffer`'s makes
+ * an array of its bytes, more than a thread's memory holds for ten mebibytes.
+ */
+export function weigh(value: unknown): Weight | undefined {
+  let binary = 0;
+  const counted = (part: unknown): unknown => {
+    if (isBinary(part)) {
+      binary += part.byteLength;
+      return 0;
+    }
+    return part;
+  };
+  try {
+    // In an array of its own, so that the value is met as a part of something too.
+    const text = JSON.stringify([value], (_key, found: unknown) => {
+      if (Array.isArray(found)) {
+        return found.some(isBinary) ? found.map(counted) : found;
+      }
+      if (typeof found === "object" && found !== null && !isBinary(found)) {
+        const entries = Object.entries(found);
+        return entries.some(([, part]) => isBinary(part))
+          ? Object.fromEntries(entries.map(([name, part]) => [name, counted(part)]))
+          : found;
+      }
+      return found;
+    });
+    // Less the brackets of the array it was put in.
+    return { json: Buffer.byteLength(text, "utf8") - 2, binary };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The refusal for a value over the bound, or nothing. An answer's bytes count with its JSON
+ * within the bound of a message, as the parent measures an answer; a call on `ctx` names
+ * `bytesAtMost`, the bytes its binary parts may hold beside the JSON (ADR-0284).
+ */
+export function tooLarge(
+  value: unknown,
+  what: string,
+  bytesAtMost?: number,
+): WireError | undefined {
+  const weight = weigh(value);
+  if (weight === undefined) {
     return { code: "plugin.failed", message: `${what} cannot be carried as JSON` };
   }
-  if (bytes > MESSAGE_BYTES_AT_MOST) {
-    return { code: "plugin.too_many", message: `${what} is over ${MESSAGE_BYTES_AT_MOST} bytes` };
+  if (bytesAtMost === undefined) {
+    return weight.json + weight.binary > MESSAGE_BYTES_AT_MOST
+      ? { code: "plugin.too_many", message: `${what} is over ${MESSAGE_BYTES_AT_MOST} bytes` }
+      : undefined;
+  }
+  if (weight.binary > bytesAtMost) {
+    return {
+      code: "plugin.too_many",
+      message: `the bytes of ${what} are over ${bytesAtMost}`,
+    };
+  }
+  if (weight.json > MESSAGE_BYTES_AT_MOST) {
+    return {
+      code: "plugin.too_many",
+      message: `${what} is over ${MESSAGE_BYTES_AT_MOST} bytes as JSON, its bytes apart`,
+    };
   }
   return undefined;
 }

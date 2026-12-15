@@ -12,20 +12,21 @@
 // reference and a cycle each time they are met, and one over it is no message.
 import { deserialize, serialize } from "node:v8";
 import type { FromHost } from "./protocol.js";
-import { ANSWER_BYTES_AT_MOST, MESSAGE_BYTES_AT_MOST } from "./protocol.js";
+import { ANSWER_BYTES_AT_MOST, CALL_BYTES_AT_MOST, MESSAGE_BYTES_AT_MOST } from "./protocol.js";
 
 /** The length of a frame's length. */
 const HEAD_BYTES = 4;
 
 /**
- * The bytes one frame may hold: the longer of twice the bound of a message, which is measured as
- * JSON, and the longest answer the console hands a plugin whole, a file or an outbound answer
- * (ADR-0266), and a mebibyte, since V8 writes some values longer than JSON does and an answer
- * carries its name or its headers beside its bytes. A frame longer than this is no message of
- * the console's.
+ * The bytes one frame may hold: the longest of twice the bound of a message, which is measured as
+ * JSON, the longest answer the console hands a plugin whole, a file or an outbound answer
+ * (ADR-0266), and the bytes a call on `ctx` carries, a request's body (ADR-0284); and a mebibyte,
+ * since V8 writes some values longer than JSON does and an answer or a call carries its name or
+ * its headers beside its bytes. A frame longer than this is no message of the console's, and the
+ * host writes none: a call or an answer that no frame holds is refused in its place.
  */
 export const FRAME_BYTES_AT_MOST =
-  Math.max(2 * MESSAGE_BYTES_AT_MOST, ANSWER_BYTES_AT_MOST) + 1024 * 1024;
+  Math.max(2 * MESSAGE_BYTES_AT_MOST, ANSWER_BYTES_AT_MOST, CALL_BYTES_AT_MOST) + 1024 * 1024;
 
 /** The places a value may stand in one message, each element, entry and key counted where it is met. */
 export const VALUE_PLACES_AT_MOST = 1_000_000;

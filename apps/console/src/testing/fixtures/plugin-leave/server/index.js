@@ -358,6 +358,26 @@ export default {
         };
       },
     ),
+    upload: command(
+      "Sends a body of the bytes named, each its place's low byte, as a picture's upload does; a refusal by its code.",
+      { bytes: argument("number", { integer: true, min: 0 }) },
+      async (ctx, args) => {
+        const body = new Uint8Array(args.bytes);
+        for (let index = 0; index < body.length; index += 1) {
+          body[index] = index % 251;
+        }
+        try {
+          const answer = await ctx.fetch("https://api.example.test/upload", {
+            method: "POST",
+            headers: { "content-type": "application/octet-stream" },
+            body,
+          });
+          return { text: String(answer.status), data: { status: answer.status } };
+        } catch (error) {
+          return { text: "refused", data: { refused: error.code, message: error.message } };
+        }
+      },
+    ),
     exchange: command(
       "Exchanges a code for tokens, which the console seals from the answer; then calls with the bot token as a bearer.",
       {},

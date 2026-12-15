@@ -169,6 +169,40 @@ describe("the methods a plugin's request may use", () => {
   });
 });
 
+describe("the body of a plugin's request (ADR-0284)", () => {
+  it("goes as its bytes up to the bound of an answer, and is refused past it or as anything else before anything is sent", async () => {
+    const { fetch, sent } = harness(() => ({ status: 204, headers: {}, bytes: new Uint8Array(0) }));
+    const whole = new Uint8Array(MAX_PLUGIN_OUTBOUND_BYTES).fill(7);
+    expect(await codeOf(fetch("https://api.example.test/", { method: "PUT", body: whole }))).toBe(
+      "sent",
+    );
+    expect(sent[0]?.body).toBe(whole);
+    expect(
+      await codeOf(fetch("https://api.example.test/", { method: "POST", body: "écrit" })),
+    ).toBe("sent");
+    expect(Array.from(sent[1]?.body ?? [])).toEqual(Array.from(encode("écrit")));
+    sent.length = 0;
+    const over = new Uint8Array(MAX_PLUGIN_OUTBOUND_BYTES + 1);
+    expect(await codeOf(fetch("https://api.example.test/", { method: "PUT", body: over }))).toBe(
+      "plugin.too_many",
+    );
+    // A string is counted by the bytes it goes as: two of UTF-8 for this letter.
+    const letters = "é".repeat(MAX_PLUGIN_OUTBOUND_BYTES / 2 + 1);
+    expect(await codeOf(fetch("https://api.example.test/", { method: "PUT", body: letters }))).toBe(
+      "plugin.too_many",
+    );
+    // What the type promises is all a body may be: the thread's message may hold anything.
+    for (const odd of [[1, 2, 3], { 0: 1 }, new ArrayBuffer(4), new DataView(new ArrayBuffer(4))]) {
+      expect(
+        await codeOf(
+          fetch("https://api.example.test/", { method: "PUT", body: odd as unknown as string }),
+        ),
+      ).toBe("plugin.invalid_args");
+    }
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("what a plugin reads of an answer", () => {
   it("never a secret the console put in, sent back in the answer's headers or its body", async () => {
     const { fetch, sent } = harness(echo);

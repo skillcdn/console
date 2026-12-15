@@ -29,7 +29,7 @@ import {
   type RecordSchema,
 } from "@skillcdn/console/plugin";
 import type { FromWorker, PluginCall, ToWorker, WireError } from "./protocol.js";
-import { tooLarge } from "./protocol.js";
+import { CALL_BYTES_AT_MOST, tooLarge } from "./protocol.js";
 
 const { key, server } = workerData as { key: string; server: string };
 const port = ((): NonNullable<typeof parentPort> => {
@@ -50,14 +50,17 @@ const pending = new Map<
 const running = new Map<string, AbortController>();
 let counter = 0;
 
-/** A call on `ctx`: a message to the host, answered by the parent, or refused as the parent said. */
+/**
+ * A call on `ctx`: a message to the host, answered by the parent, or refused as the parent said.
+ * Its bytes, a request's body or a payload to sign, are counted as bytes (ADR-0284).
+ */
 function rpc(
   callId: string,
   member: string,
   method: string,
   args: readonly unknown[],
 ): Promise<unknown> {
-  const over = tooLarge(args, `the arguments of ctx.${member}.${method}`);
+  const over = tooLarge(args, `the arguments of ctx.${member}.${method}`, CALL_BYTES_AT_MOST);
   if (over !== undefined) {
     return Promise.reject(new PluginRefusal(over.code, over.message));
   }

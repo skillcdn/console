@@ -228,6 +228,32 @@ function secretsOf(init: PluginFetchInit): readonly SecretUse[] {
   return uses;
 }
 
+/**
+ * A request's body as its bytes: a string as UTF-8, a `Uint8Array` as it is, and none longer than
+ * an answer may be (ADR-0284). Anything else is no body.
+ */
+function bodyOf(body: unknown): Uint8Array | undefined {
+  if (body === undefined) {
+    return undefined;
+  }
+  const bytes =
+    typeof body === "string"
+      ? new TextEncoder().encode(body)
+      : body instanceof Uint8Array
+        ? body
+        : undefined;
+  if (bytes === undefined) {
+    throw new PluginRefusal("plugin.invalid_args", "a request's body is a string or a Uint8Array");
+  }
+  if (bytes.byteLength > MAX_PLUGIN_OUTBOUND_BYTES) {
+    throw new PluginRefusal(
+      "plugin.too_many",
+      `the request's body is over ${MAX_PLUGIN_OUTBOUND_BYTES} bytes`,
+    );
+  }
+  return bytes;
+}
+
 export class Outbound {
   private readonly options: OutboundOptions;
   private readonly requests: RateLimiter;
@@ -287,6 +313,9 @@ export class Outbound {
         "the method is GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS",
       );
     }
+    // The body as it goes, bounded here as an answer is: what the plugin's thread measured is the
+    // plugin's own to get around (ADR-0284).
+    const body = bodyOf(init.body);
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(init.headers ?? {})) {
       const lower = name.toLowerCase();
@@ -325,16 +354,7 @@ export class Outbound {
         );
       }
     }
-    let placed: Placed = {
-      url,
-      headers,
-      body:
-        init.body === undefined
-          ? undefined
-          : typeof init.body === "string"
-            ? new TextEncoder().encode(init.body)
-            : init.body,
-    };
+    let placed: Placed = { url, headers, body };
     const now = this.options.clock.now();
     const carried: Carried[] = [];
     for (const use of secretsOf(init)) {

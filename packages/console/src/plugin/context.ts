@@ -639,6 +639,10 @@ export interface PluginFetchInit {
   /** `GET` unless said; `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, and no other. */
   readonly method?: string;
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * A string, sent as UTF-8, or bytes, sent as they are: `MAX_PLUGIN_OUTBOUND_BYTES` at most, as
+   * an answer (ADR-0284).
+   */
   readonly body?: string | Uint8Array;
   /** A secret setting, put where `as` says. */
   readonly secret?: SecretUse;

@@ -27,6 +27,7 @@ import {
   restTasksSchema,
   restWorkSchema,
 } from "@skillcdn/console/api";
+import { MAX_PLUGIN_OUTBOUND_BYTES } from "@skillcdn/console/plugin";
 import { eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -1193,6 +1194,46 @@ describe("a plugin on the board", () => {
     expect(request?.headers).toEqual({ "content-type": "application/json", "x-token": "t0k3n" });
     expect(new TextDecoder().decode(request?.body)).toBe('{"hello":"there"}');
   });
+
+  it("sends a body of bytes as its bytes, up to the bound of an answer, and refuses one past it with the host left up (ADR-0284)", async () => {
+    sent.length = 0;
+    /** The body the fixture sends: each place's low byte, as the plugin writes it. */
+    const expected = (length: number) => {
+      const body = new Uint8Array(length);
+      for (let index = 0; index < length; index += 1) {
+        body[index] = index % 251;
+      }
+      return body;
+    };
+    const upload = async (bytes: number) =>
+      (await invoked("leave", member, ["upload", "--bytes", String(bytes)])).data as Record<
+        string,
+        unknown
+      >;
+    // A picture of a mebibyte: measured as JSON it was twelve times as long, and refused.
+    const mebibyte = 1024 * 1024;
+    expect(await upload(mebibyte)).toEqual({ status: 200 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url.href).toBe("https://api.example.test/upload");
+    expect(sent[0]?.headers).toEqual({ "content-type": "application/octet-stream" });
+    expect(Buffer.from(sent[0]?.body ?? []).equals(Buffer.from(expected(mebibyte)))).toBe(true);
+    // The longest an answer may be fits one frame with the rest of the call.
+    expect(await upload(MAX_PLUGIN_OUTBOUND_BYTES)).toEqual({ status: 200 });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.body?.byteLength).toBe(MAX_PLUGIN_OUTBOUND_BYTES);
+    expect(
+      Buffer.from(sent[1]?.body ?? []).equals(Buffer.from(expected(MAX_PLUGIN_OUTBOUND_BYTES))),
+    ).toBe(true);
+    // A byte more is refused in the plugin's thread with the bound named, and nothing is sent.
+    expect(await upload(MAX_PLUGIN_OUTBOUND_BYTES + 1)).toEqual({
+      refused: "plugin.too_many",
+      message: `the bytes of the arguments of ctx.fetch.fetch are over ${MAX_PLUGIN_OUTBOUND_BYTES}`,
+    });
+    expect(sent).toHaveLength(2);
+    // The host is up: the next request goes.
+    expect(await upload(16)).toEqual({ status: 200 });
+    expect(sent).toHaveLength(3);
+  }, 60_000);
 
   it("seals what a plugin names of an answer, puts a secret where named and to its hosts alone, and keeps a verifying secret from signing (ADR-0070)", async () => {
     sent.length = 0;

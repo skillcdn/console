@@ -13,7 +13,13 @@ import {
   sizeOfValue,
   VALUE_PLACES_AT_MOST,
 } from "./frames.js";
-import { ANSWER_BYTES_AT_MOST, MESSAGE_BYTES_AT_MOST } from "./protocol.js";
+import {
+  ANSWER_BYTES_AT_MOST,
+  CALL_BYTES_AT_MOST,
+  MESSAGE_BYTES_AT_MOST,
+  tooLarge,
+  weigh,
+} from "./protocol.js";
 
 /** A value as the parent reads it back from a host's frame. */
 const across = (value: unknown): unknown => deserialize(serialize(value));
@@ -164,6 +170,31 @@ describe("what a frame holds of the console's answers (ADR-0266)", () => {
     expect(MESSAGE_BYTES_AT_MOST).toBe(MAX_PLUGIN_MESSAGE_BYTES);
     expect(ANSWER_BYTES_AT_MOST).toBe(Math.max(MAX_FILE_BYTES, MAX_PLUGIN_OUTBOUND_BYTES));
     expect(FRAME_BYTES_AT_MOST).toBeGreaterThan(ANSWER_BYTES_AT_MOST);
+    // A request's body is as long as an answer of one may be (ADR-0284).
+    expect(CALL_BYTES_AT_MOST).toBe(MAX_PLUGIN_OUTBOUND_BYTES);
+    expect(FRAME_BYTES_AT_MOST).toBeGreaterThan(CALL_BYTES_AT_MOST);
+  });
+
+  it("holds a call on ctx with a body of the longest a request's may be (ADR-0284)", () => {
+    const call = {
+      t: "ctx",
+      id: "call:1:1",
+      callId: "call:1",
+      member: "fetch",
+      method: "fetch",
+      args: [
+        "https://files.example.test/upload/v1/abcdefghijklmnopqrstuvwxyz0123456789",
+        {
+          method: "POST",
+          headers: { "content-type": "image/png", "x-request-id": "0".repeat(64) },
+          body: new Uint8Array(CALL_BYTES_AT_MOST),
+          secret: { name: "botToken", as: "bearer" },
+        },
+      ],
+    };
+    expect(tooLarge(call.args, "the arguments", CALL_BYTES_AT_MOST)).toBeUndefined();
+    const frame = frameWithin(call);
+    expect(frame === undefined ? [] : new FrameReader().push(frame)).toHaveLength(1);
   });
 
   it("holds a file and an outbound answer of the longest the console promises, and is not written past its bound", () => {
@@ -192,5 +223,56 @@ describe("what a frame holds of the console's answers (ADR-0266)", () => {
     // A bound of its own, as a reader may be given one.
     expect(frameWithin("abcdef", 4)).toBeUndefined();
     expect(frameWithin("ab", 16)).toBeDefined();
+  });
+});
+
+describe("what a value weighs as it crosses (ADR-0284)", () => {
+  it("counts a binary part by its bytes, wherever it stands and whatever its kind", () => {
+    const bytes = new Uint8Array(1000).fill(255);
+    expect(weigh(bytes)).toEqual({ json: 1, binary: 1000 });
+    expect(weigh({ body: bytes, name: "a" })).toEqual({
+      json: JSON.stringify({ body: 0, name: "a" }).length,
+      binary: 1000,
+    });
+    // A Buffer's toJSON would spell it as a list of numbers.
+    expect(weigh([Buffer.alloc(10), new DataView(new ArrayBuffer(3)), new ArrayBuffer(4)])).toEqual(
+      {
+        json: 7,
+        binary: 17,
+      },
+    );
+    // A view counts the bytes it shows, not the buffer under it, as V8 writes it.
+    expect(weigh(new Uint8Array(new ArrayBuffer(64), 8, 4))?.binary).toBe(4);
+    expect(weigh({ text: "é" })).toEqual({ json: Buffer.byteLength('{"text":"é"}'), binary: 0 });
+    expect(weigh(1n)).toBeUndefined();
+  });
+
+  it("holds a call's bytes beside its JSON, and an answer's bytes with it", () => {
+    const mebibyte = new Uint8Array(1024 * 1024);
+    // As JSON a mebibyte was over twelve: refused.
+    expect(JSON.stringify(mebibyte).length).toBeGreaterThan(MESSAGE_BYTES_AT_MOST);
+    expect(tooLarge(["https://a.test/", { body: mebibyte }], "a call", CALL_BYTES_AT_MOST)).toBe(
+      undefined,
+    );
+    expect(
+      tooLarge([{ body: new Uint8Array(CALL_BYTES_AT_MOST + 1) }], "a call", CALL_BYTES_AT_MOST),
+    ).toEqual({
+      code: "plugin.too_many",
+      message: `the bytes of a call are over ${CALL_BYTES_AT_MOST}`,
+    });
+    expect(
+      tooLarge(["x".repeat(MESSAGE_BYTES_AT_MOST)], "a call", CALL_BYTES_AT_MOST),
+    ).toMatchObject({ code: "plugin.too_many" });
+    // An answer: a file of an export counts with its JSON within a message.
+    expect(tooLarge({ file: { name: "a", type: "b", bytes: mebibyte } }, "the answer")).toBe(
+      undefined,
+    );
+    expect(
+      tooLarge({ file: { bytes: new Uint8Array(MESSAGE_BYTES_AT_MOST) } }, "the answer"),
+    ).toEqual({
+      code: "plugin.too_many",
+      message: `the answer is over ${MESSAGE_BYTES_AT_MOST} bytes`,
+    });
+    expect(tooLarge({ a: 1n }, "the answer")).toMatchObject({ code: "plugin.failed" });
   });
 });

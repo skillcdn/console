@@ -8,7 +8,21 @@ const command = (about, run) => ({ kind: "command", about, args: {}, roles: null
 export default {
   pluginApi: 1,
   collections: [],
-  queries: {},
+  queries: {
+    export: {
+      kind: "query",
+      about: "Answers an export of a mebibyte of bytes.",
+      args: {},
+      roles: null,
+      run: async () => ({
+        file: {
+          name: "export.bin",
+          type: "application/octet-stream",
+          bytes: new Uint8Array(1024 * 1024),
+        },
+      }),
+    },
+  },
   endpoints: {},
   on: {},
   jobs: {},
@@ -187,6 +201,38 @@ export default {
           return { text: String(error?.code) };
         }
       },
+    ),
+    signBytes: command("Signs a payload of a mebibyte of bytes.", async (ctx) => ({
+      text: await ctx.secrets.sign("token", new Uint8Array(1024 * 1024), "hmac-sha256"),
+    })),
+    sendBuffer: command(
+      "Sends a body of the longest a request's may be as a Buffer, which JSON spells as numbers.",
+      async (ctx) => {
+        const answer = await ctx.fetch("https://big.example.test/upload", {
+          method: "POST",
+          body: Buffer.alloc(10 * 1024 * 1024, 1),
+        });
+        return { text: String(answer.status) };
+      },
+    ),
+    longCall: command(
+      "Sends a body of the longest a request's may be with headers no frame holds beside it.",
+      async (ctx) => {
+        try {
+          await ctx.fetch("https://big.example.test/upload", {
+            method: "POST",
+            headers: { "x-pad": "x".repeat(2 * 1024 * 1024) },
+            body: new Uint8Array(10 * 1024 * 1024),
+          });
+          return { text: "sent" };
+        } catch (error) {
+          return { text: String(error?.code), data: { message: String(error?.message) } };
+        }
+      },
+    ),
+    zeros: command(
+      "Answers what is short as JSON and longer than a frame as V8 writes it: a negative zero is a number of eight bytes.",
+      async () => ({ text: "zeros", data: new Array(1_900_000).fill(-0) }),
     ),
     flood: command("Makes many calls on ctx at once.", async (ctx, args) => {
       const outcomes = await Promise.allSettled(

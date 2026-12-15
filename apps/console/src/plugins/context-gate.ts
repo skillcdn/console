@@ -12,8 +12,9 @@ export const CONTEXT_CALLS_AT_ONCE = 4;
 export const CONTEXT_CALLS_WAITING_AT_MOST = 1_000;
 /**
  * What the arguments of one plugin's waiting calls may come to together, as the frames' walk
- * measures them; the next is refused. A call carries a few megabytes at most, and a thousand of
- * them waiting would hold gigabytes of the process.
+ * measures them; the next is refused. A call carries what a frame holds at most, a request's body
+ * of ten mebibytes among it (ADR-0284), and a thousand of them waiting would hold gigabytes of the
+ * process.
  */
 export const CONTEXT_BYTES_WAITING_AT_MOST = 64 * 1024 * 1024;
 /**

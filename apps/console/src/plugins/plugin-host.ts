@@ -8,7 +8,7 @@
 import { Socket } from "node:net";
 import process from "node:process";
 import { Worker } from "node:worker_threads";
-import { encodeFrame, FrameReader } from "./frames.js";
+import { encodeFrame, FRAME_BYTES_AT_MOST, FrameReader, frameWithin } from "./frames.js";
 import type {
   CallResult,
   FromHost,
@@ -30,6 +30,20 @@ const out = new Socket({ fd: 3, readable: false, writable: true });
 
 const send = (message: FromHost) => {
   out.write(encodeFrame(message));
+};
+
+/**
+ * Writes a message to the parent and answers true, or writes nothing and answers false where no
+ * frame holds it: the parent ends a host that writes a longer one (ADR-0238), and what a thread
+ * hands its host is the plugin's to make as long as it likes (ADR-0284).
+ */
+const sendWithin = (message: FromHost): boolean => {
+  const frame = frameWithin(message);
+  if (frame === undefined) {
+    return false;
+  }
+  out.write(frame);
+  return true;
 };
 
 interface Running {
@@ -105,14 +119,27 @@ class PluginThread {
             finish(message.id, message.result, this.plugin.key);
             return;
           case "ctx":
-            send({
-              t: "ctx",
-              id: message.id,
-              callId: message.callId,
-              member: message.member,
-              method: message.method,
-              args: message.args,
-            });
+            if (
+              !sendWithin({
+                t: "ctx",
+                id: message.id,
+                callId: message.callId,
+                member: message.member,
+                method: message.method,
+                args: message.args,
+              })
+            ) {
+              // Refused to the plugin, which can make it shorter, and the host stays up.
+              this.post({
+                t: "ctx-result",
+                id: message.id,
+                ok: false,
+                error: {
+                  code: "plugin.too_many",
+                  message: `the call on ctx.${message.member}.${message.method} is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
+                },
+              });
+            }
             return;
           case "log":
             send({
@@ -205,7 +232,24 @@ function finish(id: string, result: CallResult, from?: string): void {
   }
   threads.get(found.plugin)?.untrack(id);
   const over = result.ok ? tooLarge(result.value, "the answer") : undefined;
-  send({ t: "result", id, result: over === undefined ? result : { ok: false, error: over } });
+  const answered = sendWithin({
+    t: "result",
+    id,
+    result: over === undefined ? result : { ok: false, error: over },
+  });
+  if (!answered) {
+    send({
+      t: "result",
+      id,
+      result: {
+        ok: false,
+        error: {
+          code: "plugin.too_many",
+          message: `the answer is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
+        },
+      },
+    });
+  }
 }
 
 async function call(id: string, key: string, call: PluginCall): Promise<void> {

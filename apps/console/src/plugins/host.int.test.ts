@@ -508,6 +508,49 @@ describe("the plugin host", () => {
     expect(JSON.stringify(said[0]).length).toBeLessThan(400);
   }, 120_000);
 
+  it("carries bytes as bytes: a body and a payload on ctx, and an export's file; and refuses a call or an answer no frame holds with the host left up (ADR-0284)", async () => {
+    const loadedAgain = reloaded.length;
+    const ended = threadsEnded.length;
+    // Each was refused as JSON, a byte of it spelled as up to a dozen.
+    expect(await evil("signBytes")).toEqual({ ok: true, value: { text: "deadbeef" } });
+    /** What the last call on `ctx` of a member carried as its argument at `index`. */
+    const carried = (member: string, index: number): unknown =>
+      contextCalls.findLast((call) => call.member === member)?.args[index];
+    expect((carried("secrets", 1) as Uint8Array).byteLength).toBe(1024 * 1024);
+    expect(await evil("sendBuffer", 60_000)).toEqual({ ok: true, value: { text: "200" } });
+    const sentBody = (carried("fetch", 1) as { body: Uint8Array }).body;
+    expect(sentBody.byteLength).toBe(MAX_PLUGIN_OUTBOUND_BYTES);
+    expect(sentBody.every((byte) => byte === 1)).toBe(true);
+    const exported = await host.call("evil", callOf("query", "export"));
+    expect(exported.ok).toBe(true);
+    expect(
+      (exported as { value: { file: { bytes: Uint8Array } } }).value.file.bytes.byteLength,
+    ).toBe(1024 * 1024);
+    // Within each bound, and longer together than a frame: refused to the plugin by its host.
+    const fetches = contextCalls.filter((call) => call.member === "fetch").length;
+    expect(await evil("longCall", 60_000)).toEqual({
+      ok: true,
+      value: {
+        text: "plugin.too_many",
+        data: {
+          message: `the call on ctx.fetch.fetch is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
+        },
+      },
+    });
+    expect(contextCalls.filter((call) => call.member === "fetch")).toHaveLength(fetches);
+    // Short as JSON, longer than a frame as V8 writes it: the answer is refused in its place.
+    expect(await evil("zeros", 60_000)).toEqual({
+      ok: false,
+      error: {
+        code: "plugin.too_many",
+        message: `the answer is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
+      },
+    });
+    expect(reloaded.length).toBe(loadedAgain);
+    expect(threadsEnded.length).toBe(ended);
+    expect(await evil("secret")).toEqual({ ok: true, value: { text: "deadbeef" } });
+  }, 120_000);
+
   it("answers unavailable for a plugin it does not hold, and for an unknown command", async () => {
     expect(await host.call("nobody", callOf("command", "ok"))).toMatchObject({
       ok: false,

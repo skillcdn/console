@@ -33,7 +33,10 @@ export const MAX_PLUGIN_SECRET_KEYS = 1000;
 export const MAX_PLUGIN_RECORD_BYTES = 64 * 1024;
 export const MAX_PLUGIN_RECORDS = 100_000;
 export const MAX_PLUGIN_RECORD_VERSIONS = 100;
-/** A message between the host and the parent, a query's answer, an endpoint's answer. */
+/**
+ * A message between the host and the parent, measured as JSON with its bytes counted as bytes;
+ * a query's answer, its file among it; an endpoint's answer.
+ */
 export const MAX_PLUGIN_MESSAGE_BYTES = 4 * 1024 * 1024;
 /** What an endpoint takes in. */
 export const MAX_PLUGIN_ENDPOINT_BODY_BYTES = 1024 * 1024;
@@ -66,7 +69,7 @@ export const PLUGIN_JOB_MS = 5 * 60_000;
 export const PLUGIN_LIFECYCLE_MS = 10 * 60_000;
 /** A job runs no more often than this. */
 export const MIN_PLUGIN_JOB_INTERVAL_MS = 5 * 60_000;
-/** Outbound requests a minute per plugin, the bytes of an answer, and its time. */
+/** Outbound requests a minute per plugin, the bytes of a request's body and of an answer, and its time. */
 export const PLUGIN_OUTBOUND_PER_MINUTE = 60;
 export const MAX_PLUGIN_OUTBOUND_BYTES = 10 * 1024 * 1024;
 export const PLUGIN_OUTBOUND_MS = 10_000;
