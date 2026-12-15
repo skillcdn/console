@@ -55,6 +55,8 @@ afterAll(async () => {
 });
 
 describe("the preview console", () => {
+  // It starts a console of its own, as the one before all is started, and is given as long: a
+  // start takes more than the default bound while the rest of the check runs beside it.
   it("is reached at the public address it is given, by sign-in addresses that carry a secret of the run", async () => {
     const outside = await startBrowserConsole({
       databaseUrl: process.env.TEST_DATABASE_URL,
@@ -155,7 +157,7 @@ describe("the preview console", () => {
     } finally {
       await outside.close();
     }
-  });
+  }, 120_000);
 
   it("runs a plugin's hooks itself: a decision answered on the board moves the plugin's record", async () => {
     const admin = await started.harness.signIn(BROWSER_ADMIN);
