@@ -52,7 +52,7 @@ import { type Messages, useWords } from "../i18n/index.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
-import { Lightbox, type PictureState, PictureThumb, usePicture } from "./pictures.js";
+import { Lightbox, type PictureState, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { afterRecorded, afterTold, takenBy } from "./taken.js";
 import {
   Avatar,
@@ -1349,6 +1349,7 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
             <PictureThumb
               picture={{
                 src: hands.fileHref(file.id),
+                thumb: thumbOf(hands.fileHref(file.id)),
                 alt: file.name,
                 name: file.name,
                 size: file.size,

@@ -16,7 +16,7 @@ import { DecidersField } from "./decision-form.js";
 import { isPicture, namedFile, placed } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Pager, pageOf, RECORD_PAGE_SIZE } from "./paged.js";
-import { Lightbox, PictureThumb, usePicture } from "./pictures.js";
+import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { Badge, Button, cx, formatBytes, PersonChip, personName, Time } from "./ui.js";
 
 // The decisions: the ones that wait, each a card with the way to answer it, since they are what
@@ -486,6 +486,7 @@ export function DecisionCard(props: DecisionCardProps) {
                     <PictureThumb
                       picture={{
                         src: href,
+                        thumb: thumbOf(href),
                         alt: words.decisions.picture(file.name),
                         name: file.name,
                         size: file.size,

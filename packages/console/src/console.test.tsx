@@ -597,6 +597,7 @@ describe("createConsole", () => {
     handInFile: never,
     fileUrl: (id: string) => `/api/v1/projects/${key}/files/${id}`,
     readFile: never,
+    readFilePreview: never,
     comments: never,
     comment: never,
     giveVerdict: never,
@@ -747,6 +748,7 @@ describe("createConsole", () => {
     decisionFileUrl: (decisionId: string, fileId: string) =>
       `/api/v1/decisions/${decisionId}/files/${fileId}`,
     readDecisionFile: never,
+    readDecisionFilePreview: never,
     plugins: never,
     organizationPack: () => {
       throw new Error("no pack read without a project in this test");

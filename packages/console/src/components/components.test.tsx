@@ -130,6 +130,7 @@ import {
   PictureOverlay,
   PictureThumb,
   panBy,
+  thumbOf,
   wheelFactor,
   wholeScale,
   zoomAround,
@@ -505,7 +506,10 @@ describe("decisions", () => {
     // and the notes follow the context, the picture small and the notes as a link.
     expect(html.split("files/0199c4d8-0000-7000-8000-000000000041").length).toBe(2);
     expect(html).toContain('<li class="sc-decision-picture">');
-    expect(html).toContain('src="/projects/web/files/0199c4d8-0000-7000-8000-000000000042"');
+    // The thumbnail shows the picture's preview (ADR-0287); the picture opens large over the page.
+    expect(html).toContain(
+      'src="/projects/web/files/0199c4d8-0000-7000-8000-000000000042?preview=1024"',
+    );
     expect(html).toContain('href="/projects/web/files/0199c4d8-0000-7000-8000-000000000043"');
     expect(html).toContain("notes.txt");
     expect(html).not.toContain('target="_blank"');
@@ -704,7 +708,7 @@ describe("decisions", () => {
         onAnswer={() => undefined}
       />,
     );
-    expect(mine).toContain(`src="${at(picture)}"`);
+    expect(mine).toContain(`src="${at(picture)}?preview=1024"`);
     expect(mine).toContain(`href="${at(notes)}"`);
     expect(mine).not.toContain("/projects/vault/files/");
     // A console that reads them elsewhere is given the project, the file and the decision.
@@ -729,7 +733,7 @@ describe("decisions", () => {
         onAnswer={() => undefined}
       />,
     );
-    expect(reached).toContain(`src="${at(picture)}"`);
+    expect(reached).toContain(`src="${at(picture)}?preview=1024"`);
     expect(reached).toContain(`href="${at(notes)}"`);
     expect(reached).not.toContain("/projects/vault/files/");
     expect(reached).toContain("in The vault");
@@ -3617,7 +3621,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // A picture a tool returned stands under its row, seen without opening it, and opens
     // large over the page as every picture of the console does.
     expect(seen).toContain(
-      '<button type="button" class="sc-picture-thumb" aria-label="Open the picture screen.png"><img src="/api/v1/agents/mira/sessions/s/files/0199c4d8-0000-7000-8000-0000000000f1" alt="screen.png"',
+      '<button type="button" class="sc-picture-thumb" aria-label="Open the picture screen.png"><img src="/api/v1/agents/mira/sessions/s/files/0199c4d8-0000-7000-8000-0000000000f1?preview=1024" alt="screen.png"',
     );
     expect(seen).not.toContain('target="_blank"');
     expect(seen).toContain("Sealed by Alice Example: A token in it.");
@@ -6169,10 +6173,10 @@ describe("runs", () => {
     // it by its file name shows it where the words are, and a picture over https stays as it is.
     expect(html).toContain('class="sc-picture-thumb" aria-label="Open the picture board.png"');
     expect(html).toContain(
-      'src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000044" alt="the board"',
+      'src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000044?preview=1024" alt="the board"',
     );
     expect(html).toContain(
-      'src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000044" alt="after"',
+      'src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000044?preview=1024" alt="after"',
     );
     expect(html).toContain('src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fx.png"');
     expect(html).toContain("Mark abandoned");
@@ -8213,10 +8217,12 @@ describe("the discussion on a task", () => {
     // The picture the text names is in the text, once; the other picture is shown after it; the text file is a link.
     expect(html.split("files/0199c4d8-0000-7000-8000-000000000071").length).toBe(2);
     expect(html).toContain(
-      '<img src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000071" alt="the board"',
+      '<img src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000071?preview=1024" alt="the board"',
     );
     expect(html).toContain('<li class="sc-comment-picture">');
-    expect(html).toContain('src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000072"');
+    expect(html).toContain(
+      'src="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000072?preview=1024"',
+    );
     expect(html).toContain("shot &lt;2&gt;.webp");
     expect(html).toContain(
       '<a href="/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000073" rel="nofollow ugc">log.txt</a>',
@@ -8800,6 +8806,15 @@ describe("a picture large over the page", () => {
     expect(thumb).toContain(
       '<img src="/api/v1/projects/web/files/f1" alt="the board" loading="lazy" decoding="async"',
     );
+    // With its preview, the thumbnail shows the preview and the overlay the picture itself (ADR-0287).
+    const previewed = { ...picture, thumb: thumbOf(picture.src) };
+    expect(
+      renderToStaticMarkup(<PictureThumb picture={previewed} onOpen={() => undefined} />),
+    ).toContain('<img src="/api/v1/projects/web/files/f1?preview=1024"');
+    expect(
+      renderToStaticMarkup(<PictureOverlay picture={previewed} onClose={() => undefined} />),
+    ).toContain('src="/api/v1/projects/web/files/f1" alt="the board"');
+    expect(thumbOf("/a?b=1")).toBe("/a?b=1&preview=1024");
     const overlay = renderToStaticMarkup(
       <PictureOverlay picture={picture} onClose={() => undefined} />,
     );

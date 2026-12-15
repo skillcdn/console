@@ -1,3 +1,4 @@
+import type { PreviewEdge } from "./limits.js";
 import {
   AUTH_ROUTES,
   agentPath,
@@ -316,6 +317,22 @@ export interface FileRead {
   readonly bytes: Uint8Array;
 }
 
+/**
+ * A picture's preview, read in place of its file (ADR-0287): the preview, under its own name and
+ * kind, or the file itself where none is drawn, with why.
+ */
+export interface FilePreviewRead extends FileRead {
+  /** The size it was drawn at, or `none` for the file itself. */
+  readonly preview: PreviewEdge | "none";
+  /** Where it is the file itself: `unsupported`, `too_large`, `busy` or `failed`. */
+  readonly reason?: string | undefined;
+}
+
+/** Where a picture's preview is read: the address of its file, asking for the preview at a size (ADR-0287). */
+export function previewUrl(fileUrl: string, edge: PreviewEdge): string {
+  return `${fileUrl}${fileUrl.includes("?") ? "&" : "?"}preview=${edge}`;
+}
+
 export interface ClientOptions {
   /** The origin of the console, without a path. Empty: the origin of the page. */
   readonly baseUrl?: string;
@@ -527,6 +544,12 @@ export interface ProjectClient {
   fileUrl(fileId: string): string;
   /** The bytes of a file of the project, by its id, with the name and the type the console says. */
   readFile(fileId: string, signal?: AbortSignal): Promise<FileRead>;
+  /** A picture's preview at a size, in place of its file: the file itself where none is drawn (ADR-0287). */
+  readFilePreview(
+    fileId: string,
+    edge: PreviewEdge,
+    signal?: AbortSignal,
+  ): Promise<FilePreviewRead>;
   /** The discussion on a task: its comments, oldest first, whole. */
   comments(taskId: string, signal?: AbortSignal): Promise<RestComments>;
   /** Writes a comment on a task, with its files when given, in one request. */
@@ -1116,6 +1139,13 @@ export interface ConsoleClient {
   decisionFileUrl(decisionId: string, fileId: string): string;
   /** The bytes of a file put on a decision, read at the decision's own address: wherever the decision is, as `decisionFileUrl` names it. */
   readDecisionFile(decisionId: string, fileId: string, signal?: AbortSignal): Promise<FileRead>;
+  /** The preview of a picture put on a decision, at a size, as `readFilePreview` reads one of a project. */
+  readDecisionFilePreview(
+    decisionId: string,
+    fileId: string,
+    edge: PreviewEdge,
+    signal?: AbortSignal,
+  ): Promise<FilePreviewRead>;
   /** Another person's plate, within what the asker may see: for an administrator, or an owner of a project they are in. */
   personWork(personId: string, signal?: AbortSignal): Promise<RestPersonWork>;
   /** Another person's plate as its page shows it: without the tasks' bodies. */
@@ -1225,11 +1255,16 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
   };
 
   /** The bytes at `url`, with the name and the type the console says, for a file of the project. */
-  const read = async (
+  /** A file's bytes, with what the console said of a preview asked in its place. */
+  const readSaid = async (
     url: string,
     fallbackName: string,
     signal?: AbortSignal,
-  ): Promise<FileRead> => {
+  ): Promise<{
+    readonly file: FileRead;
+    readonly previewed: string | null;
+    readonly reason: string | undefined;
+  }> => {
     let response: Response;
     try {
       response = await send(url, {
@@ -1252,10 +1287,28 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     }
     const type = response.headers.get("content-type") ?? "application/octet-stream";
     return {
-      name: fileNameOf(response.headers.get("content-disposition") ?? "") ?? fallbackName,
-      contentType: type.split(";")[0]?.trim() ?? "application/octet-stream",
-      bytes: new Uint8Array(await response.arrayBuffer()),
+      file: {
+        name: fileNameOf(response.headers.get("content-disposition") ?? "") ?? fallbackName,
+        contentType: type.split(";")[0]?.trim() ?? "application/octet-stream",
+        bytes: new Uint8Array(await response.arrayBuffer()),
+      },
+      previewed: response.headers.get("x-preview"),
+      reason: response.headers.get("x-preview-reason") ?? undefined,
     };
+  };
+  const read = async (url: string, fallbackName: string, signal?: AbortSignal): Promise<FileRead> =>
+    (await readSaid(url, fallbackName, signal)).file;
+  /** A picture's preview, or its file where the console draws none, as the console said. */
+  const readPreview = async (
+    url: string,
+    fallbackName: string,
+    edge: PreviewEdge,
+    signal?: AbortSignal,
+  ): Promise<FilePreviewRead> => {
+    const { file, previewed, reason } = await readSaid(previewUrl(url, edge), fallbackName, signal);
+    return previewed === String(edge)
+      ? { ...file, preview: edge }
+      : { ...file, preview: "none", reason: reason ?? "unsupported" };
   };
 
   const flag = (value: boolean | undefined): string | undefined =>
@@ -1532,6 +1585,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         request("POST", `${base}${at("runs", runId)}/files`, formOf(input), restRunSchema),
       fileUrl: (fileId) => `${base}${at("files", fileId)}`,
       readFile: (fileId, signal) => read(`${base}${at("files", fileId)}`, fileId, signal),
+      readFilePreview: (fileId, edge, signal) =>
+        readPreview(`${base}${at("files", fileId)}`, fileId, edge, signal),
       comments: (taskId, signal) =>
         request(
           "GET",
@@ -2342,6 +2397,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     decisionFileUrl: (decisionId, fileId) => `${base}${decisionFilePath(decisionId, fileId)}`,
     readDecisionFile: (decisionId, fileId, signal) =>
       read(`${base}${decisionFilePath(decisionId, fileId)}`, fileId, signal),
+    readDecisionFilePreview: (decisionId, fileId, edge, signal) =>
+      readPreview(`${base}${decisionFilePath(decisionId, fileId)}`, fileId, edge, signal),
     personWork: (personId, signal) =>
       request("GET", `${base}${personWorkPath(personId)}`, undefined, restPersonWorkSchema, signal),
     personPlate: (personId, signal) =>

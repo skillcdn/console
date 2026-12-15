@@ -31,6 +31,7 @@ import { ICON_NAMES, type IconName, isIconName } from "../icons/index.js";
 import {
   DEFAULT_PAGE_LIMIT,
   EVENTS_PAGE_LIMIT,
+  isPreviewEdge,
   LIST_LIMIT,
   MAX_DECIDERS,
   MAX_OPTION_LABEL_LENGTH,
@@ -47,6 +48,7 @@ import {
   MIN_OPTIONS,
   OWN_WAKE_KEY,
   PACK_NOTES_PAGE_LIMIT,
+  PREVIEW_EDGES,
 } from "../limits.js";
 import {
   MAX_NOTIFICATIONS_PAGE,
@@ -4534,23 +4536,38 @@ export function savedName(name: string, fallback = "file"): string {
  * in, one put in a comment or on a decision, or one attached to a page, by its id, so that an
  * agent can look at a picture a person put on the board. With `--decision`, a file of that
  * decision, read at the decision's own address (ADR-0068): wherever it is, in the project the
- * command works in or one it does not name.
+ * command works in or one it does not name. With `--preview <size>`, a picture's preview at that
+ * size in its place (ADR-0287), and the file itself where the console draws none.
  */
 const file: Command = async (args, io) => {
   const { values, positionals } = parse(args, {
     out: { type: "string" },
     decision: { type: "string" },
+    preview: { type: "string" },
   });
   const id = theOne(
     positionals,
-    "Say which file: console file <id> [--decision <id>] [--out <path>]",
+    "Say which file: console file <id> [--decision <id>] [--preview <size>] [--out <path>]",
   );
   const decisionId = text(values, "decision");
+  const asked = text(values, "preview");
+  const edge = asked === undefined ? undefined : Number(asked);
+  if (edge !== undefined && !isPreviewEdge(edge)) {
+    throw misuse(`--preview: one of ${PREVIEW_EDGES.join(", ")}, the longer side of the preview.`);
+  }
   const session = await open(io, values);
+  const project = decisionId === undefined ? await session.project() : undefined;
+  const preview =
+    edge === undefined
+      ? undefined
+      : project === undefined
+        ? await session.client.readDecisionFilePreview(decisionId ?? "", id, edge)
+        : await project.readFilePreview(id, edge);
   const read =
-    decisionId === undefined
-      ? await (await session.project()).readFile(id)
-      : await session.client.readDecisionFile(decisionId, id);
+    preview ??
+    (project === undefined
+      ? await session.client.readDecisionFile(decisionId ?? "", id)
+      : await project.readFile(id));
   const name = savedName(read.name);
   const target = text(values, "out") ?? name;
   let saved: string;
@@ -4568,8 +4585,21 @@ const file: Command = async (args, io) => {
       contentType: read.contentType,
       size: read.bytes.byteLength,
       path: saved,
+      ...(preview === undefined
+        ? {}
+        : {
+            preview: preview.preview,
+            ...(preview.reason === undefined ? {} : { reason: preview.reason }),
+          }),
     },
-    () => `Saved ${name} (${read.bytes.byteLength} bytes, ${read.contentType}) at ${saved}`,
+    () =>
+      `Saved ${name} (${read.bytes.byteLength} bytes, ${read.contentType}) at ${saved}${
+        preview === undefined
+          ? ""
+          : preview.preview === "none"
+            ? `: the file itself, no preview drawn (${preview.reason ?? "unsupported"})`
+            : `: its preview, ${preview.preview} pixels on the longer side`
+      }`,
   );
   return EXIT.ok;
 };

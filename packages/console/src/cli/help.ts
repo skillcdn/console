@@ -1366,10 +1366,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   file: {
-    usage: "file <id> [--decision <id>] [--out <path>]",
+    usage: "file <id> [--decision <id>] [--preview <size>] [--out <path>]",
     synopsis: "Reads a file of the project, or of a decision, to this machine, by its id.",
     about:
-      "Reads a file of the project from the console and writes it on this machine: one a run handed in, one put in a comment or on a decision, or one attached to a page, by the id the task, the run, the decision or the page shows. With --decision <id>, a file put on that decision, read at the decision's own address (ADR-0068): wherever the decision is, in this project or in one this directory does not name, as console decision reaches it and names the command for each of its files. Written under its own name in the working directory, at --out <path>, or into --out <directory>. Then look at it with your own tools.",
+      "Reads a file of the project from the console and writes it on this machine: one a run handed in, one put in a comment or on a decision, or one attached to a page, by the id the task, the run, the decision or the page shows. With --decision <id>, a file put on that decision, read at the decision's own address (ADR-0068): wherever the decision is, in this project or in one this directory does not name, as console decision reaches it and names the command for each of its files. With --preview <size> (512, 1024, 1600 or 2048), a picture's preview drawn by the console in its place, a PNG or a JPEG that long on its longer side at most, to look at with fewer bytes; the file itself where none is drawn, said so. Written under its own name in the working directory, at --out <path>, or into --out <directory>. Then look at it with your own tools.",
     refusals: [
       "file.not_found: no file of this project has that id, or, with --decision, none of that decision that reaches you",
     ],

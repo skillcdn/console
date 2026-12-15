@@ -1,7 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { isDocumentPath } from "../documents.js";
-import { type Picture, PictureThumb } from "./pictures.js";
+import { type Picture, PictureThumb, thumbOf } from "./pictures.js";
 import { useRemotePictureSrc } from "./remote-pictures.js";
 
 // What people and agents write is untrusted. It is rendered as React elements, never as HTML:
@@ -97,7 +97,7 @@ export function Markdown(props: MarkdownProps) {
               const name = src.startsWith("./") ? src.slice(2) : src;
               return (
                 <PictureThumb
-                  picture={{ src: named, alt: alt ?? "", name }}
+                  picture={{ src: named, thumb: thumbOf(named), alt: alt ?? "", name }}
                   onOpen={props.onOpenPicture}
                 />
               );

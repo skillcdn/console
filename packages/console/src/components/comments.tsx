@@ -14,7 +14,7 @@ import { errorWords } from "../use-action.js";
 import { DecisionCard, type DecisionCardProps } from "./decision-list.js";
 import { isPicture, namedFile, placed, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
-import { Lightbox, PictureThumb, usePicture } from "./pictures.js";
+import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
 import { afterSent, afterTold, outcomeOf, useRefocus } from "./taken.js";
 import { Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
@@ -83,6 +83,7 @@ export function CommentCard(props: CommentCardProps) {
                   <PictureThumb
                     picture={{
                       src: href,
+                      thumb: thumbOf(href),
                       alt: words.comments.picture(file.name),
                       name: file.name,
                       size: file.size,

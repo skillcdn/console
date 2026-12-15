@@ -10,6 +10,7 @@ import {
   type WheelEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { previewUrl } from "../client.js";
 import { useWords } from "../i18n/index.js";
 import { Button, cx, formatBytes } from "./ui.js";
 
@@ -17,13 +18,16 @@ import { Button, cx, formatBytes } from "./ui.js";
 // taller than a few lines of text, and an overlay that keeps the page under it, zooms with the
 // wheel, the buttons and two fingers, moves with a drag, and closes with Escape, its button or a
 // click beside the picture, giving the focus back to the thumbnail that opened it. The console
-// keeps a file as it was handed in and makes no smaller copy of it, so the thumbnail and the
-// overlay show the same bytes, loaded once and lazily. Takes its data as props and nothing from
-// the network; the overlay is rendered into the document's body, over everything.
+// keeps a file as it was handed in; the thumbnail shows the preview it draws of it (ADR-0287),
+// loaded lazily, and the overlay the picture itself, loaded when it opens. Takes its data as
+// props and nothing from the network; the overlay is rendered into the document's body, over
+// everything.
 
 /** A picture the pages can show: where it is read, what it is called, and how large the file is. */
 export interface Picture {
   readonly src: string;
+  /** Where its preview is read, for the thumbnail (`thumbOf`); the picture itself where left out. */
+  readonly thumb?: string | undefined;
   readonly alt: string;
   readonly name: string;
   readonly size?: number | undefined;
@@ -165,6 +169,18 @@ export function panBy(
   return boundView({ ...view, x: view.x + dx, y: view.y + dy }, picture, stage);
 }
 
+/**
+ * Where the preview of a picture the console keeps is read for a thumbnail: its address, asking
+ * for one sharp at a thumbnail's height on a dense screen (ADR-0287). The console answers the
+ * picture itself where it draws none.
+ */
+export function thumbOf(src: string): string {
+  return previewUrl(src, THUMB_EDGE);
+}
+
+/** The longer side of a thumbnail's preview. */
+const THUMB_EDGE = 1024;
+
 export interface PictureThumbProps {
   readonly picture: Picture;
   /** Called with the picture and the thumbnail that was pressed, so that the focus comes back to it. */
@@ -183,7 +199,13 @@ export function PictureThumb(props: PictureThumbProps) {
       aria-label={words.open(picture.name)}
       onClick={(event) => props.onOpen(picture, event.currentTarget)}
     >
-      <img src={picture.src} alt={picture.alt} loading="lazy" decoding="async" draggable={false} />
+      <img
+        src={picture.thumb ?? picture.src}
+        alt={picture.alt}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+      />
     </button>
   );
 }

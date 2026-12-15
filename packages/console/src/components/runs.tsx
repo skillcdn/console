@@ -3,7 +3,7 @@ import { agentLabel, type RestArtifact, type RestRun, type RunStatus } from "../
 import { useWords } from "../i18n/index.js";
 import { isPicture, namedFile } from "./files.js";
 import { Markdown } from "./markdown.js";
-import { Lightbox, type Picture, PictureThumb, usePicture } from "./pictures.js";
+import { Lightbox, type Picture, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { Badge, Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
 
 // A run: one agent at work on one task for one person, with what it reported, what it handed
@@ -190,6 +190,7 @@ function ArtifactItem(props: {
         <PictureThumb
           picture={{
             src: href,
+            thumb: thumbOf(href),
             alt: artifact.label ?? words.picture(file.name),
             name: file.name,
             size: file.size,

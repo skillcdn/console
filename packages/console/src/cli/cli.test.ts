@@ -2895,6 +2895,63 @@ describe("the console command", () => {
     expect(nowhere.err()).toContain("file.not_found");
   });
 
+  it("reads a picture's preview in place of its file, and says where the file itself came instead (ADR-0287)", async () => {
+    const fileId = COMMENT.files[0]?.id ?? "";
+    const asked: string[] = [];
+    const fetch: CliIo["fetch"] = async (url) => {
+      asked.push(url);
+      const drawn = url.endsWith("?preview=1024");
+      return new Response(new Uint8Array(drawn ? [255, 216, 255] : [71, 73, 70, 56]), {
+        status: 200,
+        headers: drawn
+          ? {
+              "content-type": "image/jpeg",
+              "content-disposition": `inline; filename="screen.jpg"`,
+              "x-preview": "1024",
+            }
+          : {
+              "content-type": "image/gif",
+              "content-disposition": `inline; filename="screen.gif"`,
+              "x-preview": "none",
+              "x-preview-reason": "unsupported",
+            },
+      });
+    };
+    const written: string[] = [];
+    const io = () =>
+      harness({
+        fetch,
+        env: SIGNED_IN,
+        writeBytes: async (path, _data, name) => {
+          written.push(name);
+          return `/work/app/${path}`;
+        },
+      });
+    const drawn = io();
+    expect(await runCli(["file", fileId, "--preview", "1024"], drawn.io)).toBe(EXIT.ok);
+    expect(asked.at(-1)).toBe(`${ORIGIN}${IN}/files/${fileId}?preview=1024`);
+    expect(written.at(-1)).toBe("screen.jpg");
+    expect(drawn.out()).toBe(
+      "Saved screen.jpg (3 bytes, image/jpeg) at /work/app/screen.jpg: its preview, 1024 pixels on the longer side\n",
+    );
+    const itself = io();
+    expect(
+      await runCli(
+        ["file", fileId, "--decision", DECISION.id, "--preview", "512", "--json"],
+        itself.io,
+      ),
+    ).toBe(EXIT.ok);
+    expect(asked.at(-1)).toContain(`/decisions/${DECISION.id}/files/${fileId}?preview=512`);
+    expect(JSON.parse(itself.out())).toMatchObject({
+      name: "screen.gif",
+      preview: "none",
+      reason: "unsupported",
+    });
+    const wrong = io();
+    expect(await runCli(["file", fileId, "--preview", "700"], wrong.io)).toBe(EXIT.usage);
+    expect(wrong.err()).toContain("--preview: one of 512, 1024, 1600, 2048");
+  });
+
   it("saves a file under the last segment of the name it was given, never where the name points", async () => {
     const fileId = COMMENT.files[0]?.id ?? "";
     const named =
