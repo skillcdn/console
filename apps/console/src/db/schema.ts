@@ -1898,6 +1898,9 @@ export const events = pgTable(
     index("events_document_idx").on(table.documentId),
     index("events_goal_idx").on(table.goalId),
     index("events_plugin_idx").on(table.workspaceId, table.plugin, table.id),
+    // And `(task_id, id)`, which `migrate` builds concurrently beside the running console and
+    // no migration may (`BUILT_INDEXES` in indexes.ts, ADR-0285): not declared here, so that the
+    // generator never writes a migration that builds it in a transaction.
   ],
 );
 

@@ -6,8 +6,9 @@ import { APP_NAME, APP_VERSION } from "../version.js";
 import { blobStoreOf, buildPlugins } from "./api.js";
 
 /**
- * Applies pending migrations, then the upgrades of the plugins' records where the image carries
- * plugins (docs/specs/plugins.md, "Lifecycle"), then exits. Run once, before a new version rolls out.
+ * Applies pending migrations and builds the indexes made beside a running console (ADR-0285),
+ * then the upgrades of the plugins' records where the image carries plugins
+ * (docs/specs/plugins.md, "Lifecycle"), then exits. Run once, before a new version rolls out.
  */
 export async function runMigrate(
   config: Config,
@@ -15,8 +16,18 @@ export async function runMigrate(
   /** The compiled plugin host; another where the role runs from its sources, as its tests do. */
   hostEntry?: string,
 ): Promise<void> {
-  const { latest } = await migrateDatabase(config.database.url, { ca: config.database.ca });
+  const { latest, indexes } = await migrateDatabase(config.database.url, {
+    ca: config.database.ca,
+  });
   logger.info({ latest }, "migrations applied");
+  // One line whoever rolls a version out reads: which indexes this run built, and any it could
+  // not, which the roles do without until the next run builds them; an error where there is one.
+  const built = { built: indexes.built, failed: indexes.failed.length };
+  if (indexes.failed.length === 0) {
+    logger.info(built, "indexes built");
+  } else {
+    logger.error({ ...built, left: indexes.failed }, "indexes built");
+  }
   if (config.plugins.dir !== undefined) {
     await upgradePlugins(config, logger, hostEntry);
   }

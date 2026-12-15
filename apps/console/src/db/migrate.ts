@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
 import { type Database, drizzleOf, sslOf } from "./client.js";
+import { buildIndexes, type IndexesBuilt } from "./indexes.js";
 
 // Generated SQL ships next to the compiled code: <app>/migrations beside <app>/dist, and the
 // same inside the image (the package's `files`).
@@ -13,6 +14,9 @@ const MIGRATIONS_SCHEMA = "drizzle";
 const MIGRATIONS_TABLE = "__drizzle_migrations";
 /** Arbitrary constant: serializes migration runs that start at the same time. */
 const MIGRATION_LOCK_KEY = 5_434_002;
+/** How long a run waits for the migrations' lock another run holds: the connection's lock timeout. */
+const MIGRATION_LOCK_WAIT_MS = 10_000;
+const MIGRATION_LOCK_RETRY_MS = 100;
 
 interface Journal {
   readonly entries: readonly { readonly tag: string; readonly when: number }[];
@@ -27,31 +31,60 @@ function latestMigration(): { tag: string; when: number } | undefined {
 
 /**
  * Applies pending migrations on a dedicated connection, under an advisory lock, without the
- * statement timeout that ordinary queries run with. Safe to run concurrently and repeatedly.
+ * statement timeout that ordinary queries run with, then builds the indexes made beside a running
+ * console (`buildIndexes`, ADR-0285) under the same lock. Safe to run concurrently and repeatedly.
  */
 export async function migrateDatabase(
   connectionString: string,
   options: { readonly ca?: string | undefined } = {},
-): Promise<{ latest: string }> {
+): Promise<{ latest: string; indexes: IndexesBuilt }> {
   const client = new Client({
     connectionString,
     ssl: sslOf(options.ca),
     application_name: "console-migrate",
-    lock_timeout: 10_000,
+    lock_timeout: MIGRATION_LOCK_WAIT_MS,
   });
   await client.connect();
+  let indexes: IndexesBuilt;
   try {
-    await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
+    await takeMigrationLock(client);
     await migrate(drizzle({ client }), {
       migrationsFolder: MIGRATIONS_FOLDER,
       migrationsSchema: MIGRATIONS_SCHEMA,
       migrationsTable: MIGRATIONS_TABLE,
     });
+    indexes = await buildIndexes(client);
   } finally {
     // Closing the session releases the advisory lock, whatever happened above.
     await client.end();
   }
-  return { latest: latestMigration()?.tag ?? "none" };
+  return { latest: latestMigration()?.tag ?? "none", indexes };
+}
+
+/**
+ * Takes the migrations' lock, asking again while another run holds it, and never by a statement
+ * that waits for it: a statement under way holds a snapshot, and an index built concurrently
+ * waits for every snapshot older than its own, so that the run building one would wait for this
+ * one while this one waited for it, until the database ended the build as a deadlock (ADR-0285).
+ */
+async function takeMigrationLock(client: Client): Promise<void> {
+  const deadline = Date.now() + MIGRATION_LOCK_WAIT_MS;
+  for (;;) {
+    const { rows } = await client.query<{ locked: boolean }>(
+      "select pg_try_advisory_lock($1) as locked",
+      [MIGRATION_LOCK_KEY],
+    );
+    if (rows[0]?.locked === true) {
+      return;
+    }
+    if (Date.now() >= deadline) {
+      // A failure of the role, as the lock's timeout was where the run waited in a statement.
+      throw new Error(
+        `another run of the migrations held their lock for more than ${MIGRATION_LOCK_WAIT_MS / 1000} s`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, MIGRATION_LOCK_RETRY_MS));
+  }
 }
 
 export interface SchemaStatus {

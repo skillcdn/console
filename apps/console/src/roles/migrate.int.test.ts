@@ -185,6 +185,16 @@ describe("the migrate role, with a plugin in the image", () => {
     expect(await install()).toEqual({ version: "0.3.0", dataVersion: 3 });
     expect((await listed())?.problems).toEqual([]);
     const idle = await migrate();
+    // The indexes built beside a running console are there since the database was made: none to build.
+    expect(idle.map((line) => line.msg).slice(0, 2)).toEqual([
+      "migrations applied",
+      "indexes built",
+    ]);
+    expect(idle.find((line) => line.msg === "indexes built")).toMatchObject({
+      level: 30,
+      built: [],
+      failed: 0,
+    });
     expect(idle.find((line) => line.msg === "plugin upgrades applied")).toMatchObject({
       steps: 0,
       failed: 0,
