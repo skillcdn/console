@@ -167,7 +167,9 @@ describe("the thread", () => {
   });
 
   it("drawing past the time is ended, and the next picture is drawn in a new one", async () => {
-    const made = previews({ worker: FIXTURE, timeMs: 300 });
+    // A picture's time counts from before its thread is started, and the next picture's thread
+    // starts cold: under every suite at once one took longer than 300 ms to load its decoders.
+    const made = previews({ worker: FIXTURE, timeMs: 1_500 });
     const started = Date.now();
     expect(await made.of("hung", loads(picture("hang")), 512, "ann")).toEqual({
       kind: "none",
