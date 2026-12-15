@@ -1,5 +1,38 @@
 # @skillcdn/console
 
+## 0.7.1
+
+### Patch Changes
+
+- [`81b505f`](https://github.com/skillcdn/console/commit/81b505fa6c57e2e2bb10fe97b0d836ef75737fa9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - On a calendar, a late task whose project has its own picture now reads as late on a phone, and a task up for review no longer looks cut into pieces between its days on a wide month (ADR-0286). On a phone a late task's mark turns the danger colour; a project's uploaded picture covered that colour, so a late task looked like one at work. The picture is now drawn in the danger colour, its light and dark kept, under the ring of an open mark too; on a wide day it stays as it is, since the title says the task is late. A bar of a task up for review is drawn as an outline over its days, and between two days it showed the page and both days' borders inside the outline. It is now filled there as each day is, a picked day with its tint, so the outline reads as one bar. A day's fill is the `calendar` part's `--sc-calendar-day-fill`.
+
+- [`dc7f122`](https://github.com/skillcdn/console/commit/dc7f12261a93679c3e85bf7457403c3c7fa62d77) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A picture's preview (ADR-0287) is read by the client, the command and the pages.
+  
+  - **The client.** `readFilePreview` and `readDecisionFilePreview` read a file of the project or of a decision as its preview at a size, and say whether the console drew one or answered the file itself, and why; `previewUrl` gives a file's address for its preview.
+  - **The command.** `console file <id> --preview <size>` saves the preview, under the file's name with the preview's ending, and says when it saved the file itself instead.
+  - **The pages.** A picture's thumbnail shows its preview at 1024, and the picture itself opens large when pressed: a thumbnail of a phone's photograph is some 200 KB where it was the whole file.
+
+- [`2d4c39d`](https://github.com/skillcdn/console/commit/2d4c39dcf350f8846ca05338bae5dc49397f30d7) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A picture put on the board can now be read as a preview the console draws: a PNG or a JPEG no longer on its longer side than 512, 1024, 1600 or 2048 pixels (`PREVIEW_EDGES`), within `previewBytesAtMost` of that size, upright, with the picture's colour profile and nothing else written beside its image (ADR-0287). The kept file is unchanged.
+  
+  - **Plugins.** `ctx.console.decisions.file(decisionId, fileId, { preview: 1024 })` answers `{ contentType, width, height, bytes }`, a `PicturePreview`, for a message or a page that shows the picture; `null` where the decision's file is out of reach, as before, and where no preview is drawn: a file that is not a PNG or a JPEG by its bytes (a WebP, a GIF), one too large to draw, or a console drawing too many others just now. A size outside the list is `plugin.invalid_args`. `PREVIEW_EDGES`, `isPreviewEdge` and `previewBytesAtMost` are exported from `@skillcdn/console/plugin` and `@skillcdn/console/api`. A console before this one answers the file itself.
+  - **The API.** Every address that serves a file takes `?preview=<size>` and answers the preview under its own `content-type`, with `x-preview: <size>`; where none is drawn, the file itself with `x-preview: none` and `x-preview-reason` (`unsupported`, `too_large`, `busy` or `failed`). A size outside the list is `request.invalid`.
+
+- [`3e25c19`](https://github.com/skillcdn/console/commit/3e25c19e0fb9879ce1c3f4d35b85ea6cd77800c3) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin sends bytes through `ctx` as bytes, up to 10 MiB ([ADR-0284](https://github.com/skillcdn/console/blob/main/docs/adr/0284-a-call-on-ctx-carries-its-bytes-as-bytes-up-to-what-an-answer-may-be-and-its-host-writes-no-frame-over-the-bound.md)). Until now a call on `ctx` was measured as JSON, which spells a `Uint8Array` as up to twelve characters a byte. So a `ctx.fetch` body over about 340 KB was refused as `plugin.too_many`, a picture uploaded to a messaging service among it, and so was a payload of bytes of that size to `ctx.secrets.sign` or `verify`. Its bytes are now counted as bytes: up to `MAX_PLUGIN_OUTBOUND_BYTES`, 10 MiB, beside up to 4 MiB of JSON. A query's export file counts its bytes the same way, within the 4 MiB of an answer.
+  
+  For a plugin's author:
+  
+  - **Request body:** `ctx.fetch` takes a string, sent as UTF-8, or a `Uint8Array`, a `Buffer` among them. Past 10 MiB it is `plugin.too_many`, and a body of any other kind is `plugin.invalid_args`, before anything is sent.
+  - **Frame:** a call with a 10 MiB body has about a mebibyte left for its URL and headers. A longer call is refused as `plugin.too_many`, and the plugin's host stays up.
+  - **Nothing to change:** code that sent smaller bodies works as before.
+
+- [`79b3429`](https://github.com/skillcdn/console/commit/79b342963a20d2fa0713a538c60e829ab13da6c4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - On a member's week, a project's own image in an open mark is no longer pushed to one corner and cut off. A task up for review and off its workers' hands wears its project's mark open (ADR-0282). Until now an uploaded image was drawn there at the mark's full size, pushed down and to the right by the ring's room and cut off at the other two edges: the first letters of a logo sat low and to the right, the last were cut away, and the ring's right and bottom sides were hidden. The image now stays whole and as large as on a mark at work, and the open mark's ring is drawn over its edge, so the mark keeps its size and only the ring says the turn. The legend's open mark is drawn the same way. Marks with no image look as before.
+
+- [`24554b0`](https://github.com/skillcdn/console/commit/24554b0327d9898f95e599746968525110158b12) Thanks [@samo-lucid](https://github.com/samo-lucid)! - On a Mac, an agent account's browser starts in an OS account with no screen session again. Since Chrome 159 on macOS 27, Chrome makes a folder for its data as an app in the account's home whatever profile it is given, and the system opens that place only once a person at a screen allows it: where there is no screen, Chrome waited without a word and the browser tool never answered. The program that drives the browser is now given a home of the browser's own for that data, `~/.cache/chrome-devtools-mcp/home` (`CFFIXED_USER_HOME`), with a window and without, and nothing else the agent runs is (ADR-0283). The browser's profile stays where it was, so what the agent signed in at stays signed in, and what it downloads still lands in `~/Downloads`, through a link the command's relay makes in that home before it starts the browser. A folder of downloads already there with files in it, or a link someone made, is left as it is, and the relay says so on its standard error. A runner built from the package gives the same value where its `DriverHost` names the account's `home`.
+  
+  Agent accounts: on a Mac only, where your browser tool still does not answer after this update, or says the browser is already running, end the Google Chrome processes of your own OS account that use the browser's profile, with `pkill -f chrome-devtools-mcp/chrome-profile`, then use the browser tool again. It is done when the tool opens a page.
+  
+  Why: a Chrome that waited for an approval before this version may still hold the profile, and no other browser starts on it while it runs.
+
 ## 0.7.0
 
 ### Minor Changes
