@@ -10,6 +10,7 @@ import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { PackConnector } from "../ports/skill-source.js";
+import type { Previews } from "../previews/previews.js";
 import type { Skills } from "../skills.js";
 import { registerAgentInvitationsRest } from "./agent-invitations-rest.js";
 import { registerAgentRunnerRest } from "./agent-runner-rest.js";
@@ -49,6 +50,8 @@ export interface AppDependencies {
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
   readonly blobs: BlobStore;
+  /** The previews of the pictures among them, drawn in a thread of their own (ADR-0287). */
+  readonly previews: Previews;
   /** The organization's skills, read by address. */
   readonly skills: Skills;
   /** The plugins (docs/specs/plugins.md), and what each person may do with them. */
@@ -165,6 +168,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     quotas: dependencies.quotas,
     pictures: dependencies.pictures,
     blobs,
+    previews: dependencies.previews,
     skills,
     plugins: dependencies.plugins,
     packConnector: dependencies.packConnector,
@@ -184,6 +188,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     database,
     access,
     blobs,
+    previews: dependencies.previews,
     feed,
     quotas: dependencies.quotas,
     clock,
@@ -195,6 +200,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     database,
     access,
     blobs,
+    previews: dependencies.previews,
     feed,
     quotas: dependencies.quotas,
     clock,

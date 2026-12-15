@@ -48,7 +48,9 @@
     "@skillcdn/indexer": "^0.7.0",
     "@skillcdn/reader": "^0.7.0",
     "drizzle-orm": "^0.45.4",
+    "fast-png": "8.0.0",
     "hono": "^5.0.1",
+    "jpeg-js": "0.4.4",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "zod": "catalog:"

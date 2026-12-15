@@ -1,0 +1,271 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { pictureSizeOf } from "../picture-size.js";
+import { pngChunk } from "../testing/picture-bytes.js";
+import {
+  gifPicture,
+  jpegOf,
+  noise,
+  pngHeader,
+  pngOf,
+  pngOfChunks,
+  quarters,
+  webpPicture,
+} from "../testing/picture-pixels.js";
+import { type PreviewAnswer, Previews, type PreviewsOptions } from "./previews.js";
+
+// The previews of the pictures the console keeps (ADR-0287): weighed by their header, answered
+// from memory where drawn before, drawn in a thread of their own one at a time, within a time, a
+// queue and a share of it for each asker; a picture that failed is not tried again for a while.
+
+/** The console's thread, compiled. */
+const THREAD = new URL("../../dist/previews/preview-worker.js", import.meta.url);
+/** A thread that does what a picture's word says (testing/fixtures/preview-thread). */
+const FIXTURE = new URL("../testing/fixtures/preview-thread/index.js", import.meta.url);
+
+const opened: Previews[] = [];
+
+function previews(options: Partial<PreviewsOptions> = {}): Previews {
+  const made = new Previews({ worker: THREAD, ...options });
+  opened.push(made);
+  return made;
+}
+
+afterEach(async () => {
+  for (const made of opened.splice(0)) {
+    await made.close();
+  }
+});
+
+/** A picture larger than the smallest size, so that a preview of it is drawn, with a word in it. */
+function picture(word?: string, seed = 1): Uint8Array {
+  const chunks =
+    word === undefined
+      ? []
+      : [pngChunk("tEXt", Uint8Array.from(Buffer.from(`Comment\0fixture:${word}`)))];
+  return pngOf(600, 40, quarters(600, 40 + seed), { chunks });
+}
+
+function loads(bytes: Uint8Array) {
+  return vi.fn(async () => bytes);
+}
+
+function expectPreview(
+  answer: PreviewAnswer,
+): asserts answer is PreviewAnswer & { kind: "preview" } {
+  expect(answer.kind).toBe("preview");
+}
+
+describe("a preview asked for", () => {
+  it("is drawn in the thread, and is what its bytes say it is", async () => {
+    const answer = await previews().of("a", loads(picture()), 512, "ann");
+    expectPreview(answer);
+    expect(answer).toMatchObject({ type: "image/png", width: 512, height: 34, drawn: true });
+    expect(pictureSizeOf(answer.bytes)).toMatchObject({ width: 512, height: 34, turn: 1 });
+  });
+
+  it("of a picture already within the size and the bytes is the picture as kept, and no thread is started", async () => {
+    const made = previews();
+    const small = pngOf(300, 200, quarters(300, 200));
+    const answer = await made.of("a", loads(small), 512, "ann");
+    expectPreview(answer);
+    expect(answer).toMatchObject({ type: "image/png", width: 300, height: 200, drawn: false });
+    expect(answer.bytes).toBe(small);
+    expect(made.running).toBe(false);
+  });
+
+  it("of a small picture its camera turned is drawn upright", async () => {
+    const turned = jpegOf(64, 32, quarters(64, 32), { orientation: 6 });
+    const answer = await previews().of("a", loads(turned), 512, "ann");
+    expectPreview(answer);
+    expect(answer).toMatchObject({ width: 32, height: 64, drawn: true });
+  });
+
+  it("is kept, and asked for again is answered without the picture read", async () => {
+    const made = previews();
+    const load = loads(picture());
+    const first = await made.of("a", load, 512, "ann");
+    const again = await made.of("a", load, 512, "bob");
+    expect(again).toBe(first);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(made.keptBytes).toBeGreaterThan(0);
+    // Another size is another preview: this one the picture itself, which fits it.
+    expect(await made.of("a", load, 1024, "ann")).toMatchObject({ drawn: false });
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps no more than its bytes, letting the one used longest ago go first", async () => {
+    const made = previews();
+    const lengths: number[] = [];
+    for (const seed of [1, 2, 3]) {
+      const answer = await made.of(`p${seed}`, loads(picture(undefined, seed)), 512, "ann");
+      expectPreview(answer);
+      lengths.push(answer.bytes.length);
+    }
+    const [one = 0, two = 0, three = 0] = lengths;
+    // Room for any two of the three, not for all three.
+    const room = Math.max(one + two, one + three, two + three);
+    const small = previews({ cacheBytes: room });
+    const loadOne = loads(picture(undefined, 1));
+    const loadTwo = loads(picture(undefined, 2));
+    await small.of("one", loadOne, 512, "ann");
+    await small.of("two", loadTwo, 512, "ann");
+    await small.of("one", loadOne, 512, "ann");
+    await small.of("three", loads(picture(undefined, 3)), 512, "ann");
+    expect(small.keptBytes).toBeLessThanOrEqual(room);
+    // "one" was used after "two": "two" went, and "one" stayed.
+    await small.of("one", loadOne, 512, "ann");
+    expect(loadOne).toHaveBeenCalledTimes(1);
+    await small.of("two", loadTwo, 512, "ann");
+    expect(loadTwo).toHaveBeenCalledTimes(2);
+  });
+
+  it("by two at once is drawn once, for both", async () => {
+    const made = previews();
+    const load = loads(picture());
+    const [first, second] = await Promise.all([
+      made.of("a", load, 512, "ann"),
+      made.of("a", load, 512, "bob"),
+    ]);
+    expect(second).toBe(first);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a picture refused by its header", () => {
+  it("that says it is fifty thousand pixels a side is too large, and no thread sees it", async () => {
+    const made = previews();
+    const bomb = pngOfChunks(
+      pngHeader(50_000, 50_000),
+      pngChunk("IDAT", Uint8Array.of(0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01)),
+      pngChunk("IEND", new Uint8Array(0)),
+    );
+    expect(await made.of("a", loads(bomb), 512, "ann")).toEqual({
+      kind: "none",
+      reason: "too_large",
+    });
+    expect(made.running).toBe(false);
+  });
+
+  it("of a kind no preview is drawn of, a WebP or a GIF, is not one, and no thread sees it", async () => {
+    const made = previews();
+    expect(await made.of("a", loads(webpPicture()), 512, "ann")).toEqual({
+      kind: "none",
+      reason: "unsupported",
+    });
+    expect(await made.of("b", loads(gifPicture()), 512, "ann")).toEqual({
+      kind: "none",
+      reason: "unsupported",
+    });
+    expect(made.running).toBe(false);
+  });
+});
+
+describe("the thread", () => {
+  it("is started with nothing of the process's environment", async () => {
+    const answer = await previews({ worker: FIXTURE }).of("a", loads(picture("env")), 512, "ann");
+    expect(answer).toEqual({ kind: "none", reason: "unsupported" });
+  });
+
+  it("drawing past the time is ended, and the next picture is drawn in a new one", async () => {
+    const made = previews({ worker: FIXTURE, timeMs: 300 });
+    const started = Date.now();
+    expect(await made.of("hung", loads(picture("hang")), 512, "ann")).toEqual({
+      kind: "none",
+      reason: "failed",
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(made.running).toBe(false);
+    const next = await made.of("next", loads(picture()), 512, "ann");
+    expectPreview(next);
+    expect(made.running).toBe(true);
+  });
+
+  it("that ends under a picture leaves the process as it was, and the next is drawn", async () => {
+    const made = previews({ worker: FIXTURE });
+    expect(await made.of("gone", loads(picture("exit")), 512, "ann")).toEqual({
+      kind: "none",
+      reason: "failed",
+    });
+    expectPreview(await made.of("next", loads(picture()), 512, "ann"));
+  });
+
+  it("is believed only as far as the bytes it answers say", async () => {
+    const answer = await previews({ worker: FIXTURE }).of("a", loads(picture("lie")), 512, "ann");
+    expect(answer).toEqual({ kind: "none", reason: "failed" });
+  });
+
+  it("that cannot be started fails the picture without holding it against it", async () => {
+    const made = previews({ worker: new URL("./no-such-thread.js", import.meta.url) });
+    const load = loads(picture());
+    expect(await made.of("a", load, 512, "ann")).toEqual({ kind: "none", reason: "failed" });
+    expect(await made.of("a", load, 512, "ann")).toEqual({ kind: "none", reason: "failed" });
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a picture that failed", () => {
+  it("is not tried again for a while, nor read, and is tried after", async () => {
+    let now = 1_000_000;
+    const made = previews({ worker: FIXTURE, timeMs: 300, failedMs: 60_000, now: () => now });
+    const load = loads(picture("hang"));
+    expect((await made.of("hung", load, 512, "ann")).kind).toBe("none");
+    expect(await made.of("hung", load, 1024, "bob")).toEqual({ kind: "none", reason: "failed" });
+    expect(load).toHaveBeenCalledTimes(1);
+    now += 60_001;
+    expect((await made.of("hung", load, 512, "ann")).kind).toBe("none");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("is a picture whose bytes do not draw, as well as one that hung", async () => {
+    const made = previews();
+    const real = pngOf(600, 40, noise());
+    const broken = Uint8Array.from(real);
+    broken.fill(0x55, 60, 400);
+    const load = loads(broken);
+    expect(await made.of("broken", load, 512, "ann")).toEqual({ kind: "none", reason: "failed" });
+    expect(await made.of("broken", load, 512, "ann")).toEqual({ kind: "none", reason: "failed" });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the queue", () => {
+  it("answers busy past what may wait, and past one asker's share of it", async () => {
+    const made = previews({
+      worker: FIXTURE,
+      timeMs: 10_000,
+      waitingAtMost: 2,
+      waitingPerAsker: 1,
+    });
+    const drawing = made.of("hung", loads(picture("hang")), 512, "ann");
+    // The thread is drawing the first; these wait.
+    await vi.waitFor(() => expect(made.running).toBe(true));
+    const annWaits = made.of("a1", loads(picture(undefined, 1)), 512, "ann");
+    expect(await made.of("a2", loads(picture(undefined, 2)), 512, "ann")).toEqual({
+      kind: "none",
+      reason: "busy",
+    });
+    const bobWaits = made.of("b1", loads(picture(undefined, 3)), 512, "bob");
+    expect(await made.of("c1", loads(picture(undefined, 4)), 512, "cat")).toEqual({
+      kind: "none",
+      reason: "busy",
+    });
+    // Closing answers what is drawn and what waits, and nothing is drawn after.
+    await made.close();
+    expect(await drawing).toEqual({ kind: "none", reason: "busy" });
+    expect(await annWaits).toEqual({ kind: "none", reason: "busy" });
+    expect(await bobWaits).toEqual({ kind: "none", reason: "busy" });
+    expect(await made.of("d1", loads(picture()), 512, "dan")).toEqual({
+      kind: "none",
+      reason: "busy",
+    });
+    expect(made.running).toBe(false);
+  });
+
+  it("draws what waits, one after another, once the one before is answered", async () => {
+    const made = previews();
+    const answers = await Promise.all(
+      [1, 2, 3].map((seed) => made.of(`p${seed}`, loads(picture(undefined, seed)), 512, "ann")),
+    );
+    expect(answers.map((answer) => answer.kind)).toEqual(["preview", "preview", "preview"]);
+  });
+});

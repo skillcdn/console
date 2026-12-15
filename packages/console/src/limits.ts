@@ -57,6 +57,21 @@ export const MAX_FILES_PER_DECISION = 10;
 /** A file a run hands in: how many bytes, and its name, one line without a path. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_FILE_NAME_LENGTH = 200;
+/**
+ * The sizes a preview of a picture comes in (ADR-0287): its longer side at most this many pixels.
+ * A preview is asked by one of them and no other, so that each picture has few previews to make
+ * and keep.
+ */
+export const PREVIEW_EDGES = [512, 1024, 1600, 2048] as const;
+export type PreviewEdge = (typeof PREVIEW_EDGES)[number];
+/** Whether a number is one of the sizes a preview comes in. */
+export function isPreviewEdge(edge: unknown): edge is PreviewEdge {
+  return PREVIEW_EDGES.some((known) => known === edge);
+}
+/** The most bytes a preview of a size is: a byte a pixel of the square on its side, 4 MiB at 2048. */
+export function previewBytesAtMost(edge: PreviewEdge): number {
+  return edge * edge;
+}
 /** What a person calls a token: the agent it is for, where it runs. One line. */
 export const MAX_TOKEN_NAME_LENGTH = 80;
 /** A login at a git host, or an address at a Workspace, as an administrator lists one. */

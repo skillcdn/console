@@ -108,7 +108,7 @@ function begins(bytes: Uint8Array, from: number, to: number, words: string): boo
  * the data cannot be read: an entry is believed only within a directory that lies whole in the
  * data.
  */
-function turnOf(view: DataView, from: number, to: number): number | undefined {
+export function turnOf(view: DataView, from: number, to: number): number | undefined {
   const length = to - from;
   if (length < 8) {
     return undefined;

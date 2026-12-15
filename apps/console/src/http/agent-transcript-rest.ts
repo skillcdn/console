@@ -63,11 +63,13 @@ import type { Logger } from "../logger.js";
 import { keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
+import type { Previews } from "../previews/previews.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import type { Access } from "./auth.js";
 import { imageTypeOf, type KeptPictureType, pictureResponse } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
+import { previewAsked, previewResponse, readOnce } from "./preview-response.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
@@ -76,6 +78,8 @@ export interface AgentTranscriptRestDependencies {
   readonly database: Database;
   readonly access: Access;
   readonly blobs: BlobStore;
+  /** The previews of the pictures of sessions (ADR-0287). */
+  readonly previews: Previews;
   /** The streams of this process: whoever waits for something new of a session, and how many streams a person holds. */
   readonly feed: LiveFeed;
   readonly quotas: Quotas;
@@ -186,7 +190,7 @@ export function registerAgentTranscriptRest(
   app: Hono<AppEnv>,
   dependencies: AgentTranscriptRestDependencies,
 ): void {
-  const { database, access, blobs, feed, quotas, clock, logger } = dependencies;
+  const { database, access, blobs, previews, feed, quotas, clock, logger } = dependencies;
   const wakes = feed.agents;
   const { running, reading } = createAgentGuards(database, access);
   const OWN = `${REST_ROUTES.agents}/me/sessions`;
@@ -779,6 +783,10 @@ export function registerAgentTranscriptRest(
     if (found instanceof Response) {
       return found;
     }
+    const edge = previewAsked(c);
+    if (edge instanceof Response) {
+      return edge;
+    }
     const fileId = c.req.param("file");
     const file = UUID.test(fileId)
       ? await findTranscriptFile(
@@ -788,12 +796,27 @@ export function registerAgentTranscriptRest(
           transcriptReadFrom(found.reader, clock.now()),
         )
       : undefined;
+    const read = readOnce(async () =>
+      file === undefined || !PICTURE_TYPES.has(file.contentType)
+        ? undefined
+        : await blobs.get(file.sha256, { transcript: found.session.month }),
+    );
+    if (file !== undefined && PICTURE_TYPES.has(file.contentType) && edge !== undefined) {
+      const preview = await previewResponse(
+        c,
+        previews,
+        file,
+        async () => (await read()) ?? new Uint8Array(0),
+        edge,
+        found.readerId,
+      ).catch(() => undefined);
+      if (preview !== undefined) {
+        return preview;
+      }
+    }
     let bytes: Uint8Array | undefined;
     try {
-      bytes =
-        file === undefined || !PICTURE_TYPES.has(file.contentType)
-          ? undefined
-          : await blobs.get(file.sha256, { transcript: found.session.month });
+      bytes = await read();
     } catch (error) {
       return failure(c, error);
     }

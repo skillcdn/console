@@ -14,6 +14,7 @@ import {
   MAX_VERSIONS_PER_DOCUMENT,
   MIN_OPTIONS,
   OPTION_KEY_PATTERN,
+  PREVIEW_EDGES,
   type RestTask,
   restTaskInputSchema,
   restTaskPatchSchema,
@@ -100,6 +101,7 @@ import {
 } from "../http/rest-shapes.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
+import type { Previews } from "../previews/previews.js";
 import type { RecordStore } from "./records.js";
 
 // The board as a plugin reaches it (ADR-0052, docs/specs/plugins.md, "The board" and "The
@@ -190,6 +192,8 @@ export interface PluginBoardOptions {
   readonly records?: RecordStore | undefined;
   /** Where the board's files are kept, for a file put on a decision a plugin may read; none, and no file is handed over, where left out. */
   readonly blobs?: BlobStore | undefined;
+  /** The previews of pictures (ADR-0287), for a file read with `preview`; none is drawn where left out. */
+  readonly previews?: Previews | undefined;
   /** The console's public origin, answered as `workspace().url`; none where the deployment names none. */
   readonly publicUrl?: string | undefined;
   /** The plugins this console has, by key; none when left out. */
@@ -293,6 +297,9 @@ function refusalOf(error: unknown): never {
   }
   throw error;
 }
+
+/** How a file is read: whole, or as a picture's preview at one of the sizes. */
+const fileReadSchema = z.strictObject({ preview: z.literal(PREVIEW_EDGES) }).optional();
 
 function text(value: unknown, what: string): string {
   if (typeof value !== "string" || value.length === 0) {
@@ -817,6 +824,10 @@ export class PluginBoard {
         // alone, as its own address serves it; one out of reach and a file not its own are the
         // same answer, so that neither is learned of.
         needs("board:read");
+        const read = fileReadSchema.safeParse(args[2]);
+        if (!read.success) {
+          throw invalid(`a file is read whole, or with { preview: ${PREVIEW_EDGES.join(" | ")} }`);
+        }
         const decision = await this.decisionRead(
           context,
           workspace,
@@ -827,13 +838,36 @@ export class PluginBoard {
         if (attached === undefined) {
           return null;
         }
-        const bytes = await this.options.blobs?.get(attached.file.sha256);
-        if (bytes === undefined) {
-          throw new PluginRefusal(
-            "plugin.unavailable",
-            "the bytes of the file are not where this console keeps its files",
+        const load = async (): Promise<Uint8Array> => {
+          const bytes = await this.options.blobs?.get(attached.file.sha256);
+          if (bytes === undefined) {
+            throw new PluginRefusal(
+              "plugin.unavailable",
+              "the bytes of the file are not where this console keeps its files",
+            );
+          }
+          return bytes;
+        };
+        const edge = read.data?.preview;
+        if (edge !== undefined) {
+          // Drawn for this plugin as for anyone who may read the file, its share of the queue
+          // its own (ADR-0287); none, and the plugin is told so, where none is drawn.
+          const preview = await this.options.previews?.of(
+            attached.file.sha256,
+            load,
+            edge,
+            `plugin:${context.key}`,
           );
+          return preview?.kind !== "preview"
+            ? null
+            : {
+                contentType: preview.type,
+                width: preview.width,
+                height: preview.height,
+                bytes: new Uint8Array(preview.bytes),
+              };
         }
+        const bytes = await load();
         return {
           id: attached.id,
           name: attached.file.name,

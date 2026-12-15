@@ -131,6 +131,7 @@ import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
+import type { Previews } from "../previews/previews.js";
 import { PluginBoard } from "./board.js";
 import type { Discovery } from "./discovery.js";
 import type { DispatchTarget } from "./dispatcher.js";
@@ -177,6 +178,8 @@ export interface PluginsOptions {
   readonly records?: RecordStore | undefined;
   /** Where the board's files are kept, for a plugin that reads a file put on a decision; none, and such a read is unavailable, where left out. */
   readonly blobs?: BlobStore | undefined;
+  /** The previews of pictures (ADR-0287), for a plugin that reads a file's; none is drawn where left out. */
+  readonly previews?: Previews | undefined;
   /** The schemas and roles plugins may have of their own (`storage:sql`); none where left out. */
   readonly sql?: PluginSqlService | undefined;
   /** How long plugin code gets, in milliseconds; the package's bounds when left out, shorter in tests. */
@@ -477,6 +480,7 @@ export class Plugins {
       clock: options.clock,
       records: options.records,
       blobs: options.blobs,
+      previews: options.previews,
       publicUrl: options.publicUrl,
       loaded: () => this.loaded(),
     });

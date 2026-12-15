@@ -3,6 +3,7 @@
 // call, by the person's roles and the console's own policy. These are the types; the host builds
 // the object in the plugin's thread, and `@skillcdn/console/plugin/testing` builds one in memory.
 import type { TaskFilter } from "../client.js";
+import type { PreviewEdge } from "../limits.js";
 import type {
   RestComment,
   RestDecision,
@@ -410,6 +411,20 @@ export interface DecisionFile {
   readonly bytes: Uint8Array;
 }
 
+/**
+ * A picture's preview as a plugin reads it (`ctx.console.decisions.file` with `preview`): drawn by
+ * the console from the picture's bytes (ADR-0287), its longer side the size asked for at most,
+ * upright, with the picture's colour profile and nothing else of what was written beside it.
+ */
+export interface PicturePreview {
+  /** What the bytes are, read from them: a PNG, or a JPEG. */
+  readonly contentType: "image/png" | "image/jpeg";
+  readonly width: number;
+  readonly height: number;
+  /** Within `previewBytesAtMost` of the size asked for. */
+  readonly bytes: Uint8Array;
+}
+
 export interface PluginConsole {
   workspace(): Promise<PluginWorkspace>;
   people: {
@@ -521,6 +536,19 @@ export interface PluginConsole {
      * read. From 0.7.0; a console of before has no such call.
      */
     file(decisionId: string, fileId: string): Promise<DecisionFile | null>;
+    /**
+     * The file's preview at a size of `PREVIEW_EDGES`, for a page or a message that shows the
+     * picture and not its bytes: a PNG or a JPEG whatever the picture was, its longer side the
+     * size at most. `null` as above, and for a file no preview is drawn of: not a PNG or a JPEG
+     * by its bytes, too large to draw, or a console too busy drawing others just now, which a
+     * later call may find otherwise. A size outside the list is `plugin.invalid_args`. From 0.7.1;
+     * a console of before answers the file itself.
+     */
+    file(
+      decisionId: string,
+      fileId: string,
+      options: { readonly preview: PreviewEdge },
+    ): Promise<PicturePreview | null>;
   };
   documents: {
     list(project: string, folder?: string): Promise<readonly RestDocumentSummary[]>;

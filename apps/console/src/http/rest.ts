@@ -316,6 +316,7 @@ import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import { pictureUrlOf } from "../ports/picture-source.js";
 import { type PackConnector, PackError } from "../ports/skill-source.js";
+import type { Previews } from "../previews/previews.js";
 import type { Skills } from "../skills.js";
 import { errorBody } from "./app.js";
 import {
@@ -330,6 +331,7 @@ import {
 import { filenameParameters, imageTypeOf } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import type { PictureCache } from "./pictures.js";
+import { previewAsked, previewResponse, readOnce } from "./preview-response.js";
 import { feedUnsettled, type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import {
@@ -413,6 +415,8 @@ export interface RestDependencies {
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
   readonly blobs: BlobStore;
+  /** The previews of the pictures among them (ADR-0287). */
+  readonly previews: Previews;
   /** The skills of a project, read by address. */
   readonly skills: Skills;
   /** The plugins, for the ones the rules name (docs/specs/plugins.md, "The command"). */
@@ -615,6 +619,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     quotas,
     pictures,
     blobs,
+    previews,
     skills,
     plugins,
     packConnector,
@@ -1189,16 +1194,36 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   /**
    * The bytes of a file the console keeps, for whoever may see the project, or whoever a decision
    * reaches for a file put on it. A few kinds are shown in place; the rest are handed over as
-   * bytes. Never sniffed, never run: the file is an agent's, or a person's.
+   * bytes. Never sniffed, never run: the file is an agent's, or a person's. A picture's preview
+   * where one is asked (`?preview=`, ADR-0287), drawn for `asker`, who may read the file.
    */
   const serveFile = async (
     c: Context<AppEnv>,
     file: { readonly name: string; readonly contentType: string; readonly sha256: string },
     about: Record<string, unknown>,
+    asker: string,
   ): Promise<Response> => {
+    const edge = previewAsked(c);
+    if (edge instanceof Response) {
+      return edge;
+    }
+    const read = readOnce(() => blobs.get(file.sha256));
+    if (edge !== undefined) {
+      const preview = await previewResponse(
+        c,
+        previews,
+        file,
+        async () => (await read()) ?? new Uint8Array(0),
+        edge,
+        asker,
+      ).catch(() => undefined);
+      if (preview !== undefined) {
+        return preview;
+      }
+    }
     let bytes: Uint8Array | undefined;
     try {
-      bytes = await blobs.get(file.sha256);
+      bytes = await read();
     } catch (error) {
       return failure(c, error);
     }
@@ -2200,7 +2225,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (attached === undefined) {
       return noSuchFile(c);
     }
-    return serveFile(c, attached.file, { decisionFile: attached.id });
+    return serveFile(c, attached.file, { decisionFile: attached.id }, person.id);
   });
 
   // The answer, by whoever the decision reaches with the right to answer it (ADR-0068): anyone
@@ -2932,6 +2957,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         sha256: icon.sha256,
       },
       { project: found.project.id },
+      found.person.id,
     );
   });
 
@@ -3810,19 +3836,19 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     const artifact = await findArtifact(database, found.scope, id);
     if (artifact?.file !== undefined) {
-      return serveFile(c, artifact.file, { artifact: artifact.id });
+      return serveFile(c, artifact.file, { artifact: artifact.id }, found.person.id);
     }
     const commented = await findCommentFile(database, found.scope, id);
     if (commented !== undefined) {
-      return serveFile(c, commented.file, { commentFile: commented.id });
+      return serveFile(c, commented.file, { commentFile: commented.id }, found.person.id);
     }
     const decided = await findDecisionFile(database, found.scope, id);
     if (decided !== undefined) {
-      return serveFile(c, decided.file, { decisionFile: decided.id });
+      return serveFile(c, decided.file, { decisionFile: decided.id }, found.person.id);
     }
     const attached = await findDocumentFileById(database, found.scope, id);
     if (attached !== undefined) {
-      return serveFile(c, attached.file, { documentFile: attached.id });
+      return serveFile(c, attached.file, { documentFile: attached.id }, found.person.id);
     }
     return noSuchFile(c);
   });
@@ -5051,7 +5077,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (file === undefined) {
       return noSuchFile(c);
     }
-    return serveFile(c, file.file, { documentFile: file.id });
+    return serveFile(c, file.file, { documentFile: file.id }, found.person.id);
   });
 
   app.get(`${PROJECT}/events`, async (c) => {

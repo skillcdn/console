@@ -64,6 +64,7 @@ import type { OrganizationDirectory } from "../ports/organization.js";
 import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
 import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
+import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
@@ -125,6 +126,8 @@ export interface ApiPorts {
   readonly clientPolicy?: ClientPolicy | undefined;
   /** The plugins, read from PLUGINS_DIR and running in their host. Left out, the console has none. */
   readonly plugins?: Plugins | undefined;
+  /** The previews of pictures (ADR-0287), shared with the plugins. Left out, the API's own, drawn by the compiled thread. */
+  readonly previews?: Previews | undefined;
 }
 
 export type ApiConfig = Pick<Config, "workspace"> & {
@@ -345,6 +348,7 @@ export function createApi(
       refusedMs: PICTURE_REFUSED_MS,
     }),
     blobs: ports.blobs ?? createPgBlobStore(database),
+    previews: ports.previews ?? new Previews({ worker: PREVIEW_WORKER, logger }),
     skills,
     packConnector:
       ports.packConnector ??
@@ -510,8 +514,12 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     );
   }
   const blobs = await blobStoreOf(config, database, logger, userAgent);
+  // One thread of previews for the process: its pages and its plugins share it (ADR-0287).
+  const previews = new Previews({ worker: PREVIEW_WORKER, logger });
   const plugins =
-    config.plugins.dir === undefined ? undefined : await pluginsOf(config, database, blobs, logger);
+    config.plugins.dir === undefined
+      ? undefined
+      : await pluginsOf(config, database, blobs, logger, previews);
   let shuttingDown = false;
   const { app, feed, readings } = createApi(config, {
     database,
@@ -524,6 +532,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     web,
     blobs,
     plugins,
+    previews,
   });
   // What any process changes reaches this one's subscribers through the database's own channel.
   const listener = startEventListener({
@@ -650,6 +659,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
   await directorySync?.close();
   await streams?.close();
   await plugins?.stop();
+  await previews.close();
   await database.close();
   logger.info("shutdown complete");
 }
@@ -710,8 +720,17 @@ export async function pluginsOf(
   database: Database,
   blobs: BlobStore,
   logger: Logger,
+  previews?: Previews,
 ): Promise<Plugins> {
-  const { plugins, host, discovery, dir } = await buildPlugins(config, database, blobs, logger);
+  const { plugins, host, discovery, dir } = await buildPlugins(
+    config,
+    database,
+    blobs,
+    logger,
+    HOST_ENTRY,
+    true,
+    previews,
+  );
   try {
     await host.start();
   } catch (error) {
@@ -750,6 +769,8 @@ export async function buildPlugins(
    * default until the api has started is what it must not leave.
    */
   renames = true,
+  /** The previews of pictures, for a plugin that reads a file's; none is drawn where left out, as in `migrate`. */
+  previews?: Previews,
 ): Promise<{
   plugins: Plugins;
   host: PluginHost;
@@ -805,6 +826,7 @@ export async function buildPlugins(
       fileBytesAtMost: config.plugins.fileBytesAtMost,
     }),
     blobs,
+    previews,
     sql: new PluginSqlService({
       database,
       connectionString: config.database.url,

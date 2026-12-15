@@ -76,6 +76,7 @@ import {
 import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
+import type { Previews } from "../previews/previews.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin } from "./auth.js";
@@ -86,6 +87,7 @@ import {
   pictureResponse,
 } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
+import { previewAsked, previewResponse, readOnce } from "./preview-response.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
@@ -95,6 +97,8 @@ export interface AgentRunnerRestDependencies {
   readonly access: Access;
   /** Where the files sent with a tell are kept, among the board's files. */
   readonly blobs: BlobStore;
+  /** The previews of the pictures among them (ADR-0287). */
+  readonly previews: Previews;
   /** The streams of this process: whoever waits for something new of an agent account, and how many streams a person holds. */
   readonly feed: LiveFeed;
   readonly quotas: Quotas;
@@ -182,7 +186,7 @@ export function registerAgentRunnerRest(
   app: Hono<AppEnv>,
   dependencies: AgentRunnerRestDependencies,
 ): void {
-  const { database, access, blobs, feed, quotas, clock, logger, plugins } = dependencies;
+  const { database, access, blobs, previews, feed, quotas, clock, logger, plugins } = dependencies;
   const wakes = feed.agents;
   const OWN = `${REST_ROUTES.agents}/me`;
 
@@ -888,15 +892,35 @@ export function registerAgentRunnerRest(
             from: signalsReadFrom(supervisor, clock.now()),
             delivered: (await findRunner(database, accountId))?.delivered ?? 0,
           };
+    const edge = previewAsked(c);
+    if (edge instanceof Response) {
+      return edge;
+    }
     const file =
       number !== undefined && number > 0 && UUID.test(fileId)
         ? await findSignalFile(database, accountId, number, fileId, readable)
         : undefined;
-    const bytes = file === undefined ? undefined : await blobs.get(file.sha256);
+    const read = readOnce(async () =>
+      file === undefined ? undefined : await blobs.get(file.sha256),
+    );
+    const picture = file === undefined ? undefined : PICTURE_TYPES.get(file.contentType);
+    if (file !== undefined && picture !== undefined && edge !== undefined) {
+      const preview = await previewResponse(
+        c,
+        previews,
+        file,
+        async () => (await read()) ?? new Uint8Array(0),
+        edge,
+        supervisor?.id ?? accountId,
+      ).catch(() => undefined);
+      if (preview !== undefined) {
+        return preview;
+      }
+    }
+    const bytes = await read();
     if (file === undefined || bytes === undefined) {
       return c.json(errorBody("file.not_found", "The file was not found."), 404);
     }
-    const picture = PICTURE_TYPES.get(file.contentType);
     return picture === undefined
       ? downloadResponse(c, file.name, bytes)
       : pictureResponse(c, picture, bytes);

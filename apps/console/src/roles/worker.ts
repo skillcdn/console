@@ -10,6 +10,7 @@ import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
+import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { organizationPackOf } from "../skills.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
@@ -100,6 +101,8 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
   const directorySync = readings.directory;
   // The plugins' hooks and jobs run here, in a host of this process's own, unless the api role
   // carries the worker's work itself (WORKER_IN_PROCESS).
+  // Their previews of pictures drawn in a thread of this process (ADR-0287).
+  const previews = new Previews({ worker: PREVIEW_WORKER, logger });
   const plugins =
     config.plugins.dir !== undefined && !config.worker.inProcess
       ? await pluginsOf(
@@ -107,6 +110,7 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
           database,
           await blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`),
           logger,
+          previews,
         )
       : undefined;
   const streams =
@@ -167,6 +171,7 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
   await directorySync?.close();
   await streams?.close();
   await plugins?.stop();
+  await previews.close();
   await database.close();
   logger.info("shutdown complete");
 }

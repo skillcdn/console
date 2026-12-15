@@ -35,6 +35,7 @@ import type { OrganizationDirectory } from "../ports/organization.js";
 import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
 import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
+import { Previews } from "../previews/previews.js";
 import { createApi } from "../roles/api.js";
 import type { FixtureProvider } from "./fixture-provider.js";
 
@@ -42,6 +43,9 @@ import type { FixtureProvider } from "./fixture-provider.js";
 // are to sign in. Not compiled.
 
 /** The origin of a harness where nobody signs in. */
+/** The compiled thread of previews (ADR-0287), which the tests need built: `pnpm turbo run build --filter=@skillcdn/console-app`. */
+export const PREVIEW_THREAD = new URL("../../dist/previews/preview-worker.js", import.meta.url);
+
 export const BASE_URL = "http://console.test";
 /** The origin of a harness where people can sign in: signing in wants one origin, and a secure one. */
 export const SIGN_IN_URL = "https://console.test";
@@ -146,6 +150,8 @@ export interface HarnessOptions {
   readonly pictures?: PictureSource | undefined;
   /** The plugins, with their host, read from a directory of the test's own. None when left out. */
   readonly plugins?: Plugins | undefined;
+  /** The previews of pictures; the compiled thread's, which the tests need built, when left out. */
+  readonly previews?: Previews | undefined;
   /**
    * The origin people sign in at and requests are made to, in place of {@link SIGN_IN_URL}: the
    * address a server listening for a real browser answers at. Read only with providers.
@@ -195,6 +201,7 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
     { level: "info" },
     { write: (line: string) => logs.push(JSON.parse(line) as Record<string, unknown>) },
   );
+  const previews = options.previews ?? new Previews({ worker: PREVIEW_THREAD, logger });
   const { app, feed } = createApi(
     {
       workspace: { name: "Acme" },
@@ -237,6 +244,7 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
       pictures: options.pictures,
       blobs: options.blobs,
       plugins: options.plugins,
+      previews,
       web: options.web,
       version: options.version ?? HARNESS_VERSION,
       clientPolicy: options.clientPolicy,
@@ -363,6 +371,7 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
     },
     async close() {
       feed.close();
+      await previews.close();
       await listener?.close();
     },
   };

@@ -109,6 +109,31 @@ export default {
         };
       },
     ),
+    decisionPreview: command(
+      "Reads the preview of a picture put on a decision, and says what it read of it.",
+      {
+        decision: argument("text"),
+        file: argument("text"),
+        edge: argument("number", { integer: true }),
+      },
+      async (ctx, args) => {
+        const preview = await ctx.console.decisions.file(args.decision, args.file, {
+          preview: args.edge,
+        });
+        return {
+          text: preview === null ? "none" : preview.contentType,
+          data:
+            preview === null
+              ? null
+              : {
+                  contentType: preview.contentType,
+                  width: preview.width,
+                  height: preview.height,
+                  bytes: Array.from(preview.bytes),
+                },
+        };
+      },
+    ),
     held: command("The roles granted to this plugin in other plugins.", {}, async (ctx) => ({
       text: String(ctx.plugin.grants.length),
       data: ctx.plugin.grants,

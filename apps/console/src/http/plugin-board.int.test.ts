@@ -37,6 +37,7 @@ import { drizzleOf } from "../db/client.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { pluginInstalls } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { pictureSizeOf } from "../picture-size.js";
 import { PluginBoard } from "../plugins/board.js";
 import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
@@ -46,8 +47,10 @@ import { allowedReadRoots } from "../plugins/paths.js";
 import { RecordStore } from "../plugins/records.js";
 import { Plugins } from "../plugins/registry.js";
 import { PluginScheduler } from "../plugins/scheduler.js";
+import { Previews } from "../previews/previews.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
+import { createHarness, type Harness, PREVIEW_THREAD, SIGN_IN_URL } from "../testing/harness.js";
+import { jpegOf, quarters } from "../testing/picture-pixels.js";
 import {
   AUDIT_PLUGIN_DIR,
   HOST_ENTRY,
@@ -68,6 +71,7 @@ import {
 let testDatabase: TestDatabase;
 let root: string;
 let plugins: Plugins;
+let previews: Previews | undefined;
 let dispatcher: PluginDispatcher;
 let scheduler: PluginScheduler;
 let h: Harness;
@@ -174,6 +178,7 @@ beforeAll(async () => {
   aliceLogin = alice.login;
   const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
   const clock = { now: () => new Date(Date.now() + skewMs) };
+  previews = new Previews({ worker: PREVIEW_THREAD, logger });
   plugins = new Plugins({
     database: testDatabase.database,
     workspace: async () => workspace,
@@ -188,6 +193,7 @@ beforeAll(async () => {
       fileBytesAtMost: undefined,
     }),
     blobs: createPgBlobStore(testDatabase.database),
+    previews,
     outbound: new Outbound({
       clock,
       logger,
@@ -316,6 +322,7 @@ afterAll(async () => {
   await dispatcher?.close();
   await scheduler?.close();
   await plugins?.stop();
+  await previews?.close();
   await h?.close();
   await testDatabase?.drop();
   if (root !== undefined) {
@@ -1804,6 +1811,72 @@ describe("a plugin on the board", () => {
     expect(await read(admin, elsewhere.id, elsewhere.files?.[0]?.id ?? "")).toBeNull();
     const carol = await h.signIn("carol");
     expect(await read(carol, decision.id, file?.id ?? "")).toBeNull();
+  });
+
+  it("reads a picture's preview through its host, drawn as the console draws one, and none of a file no preview is drawn of (ADR-0287)", async () => {
+    const raise = async (name: string, type: string, bytes: Uint8Array) => {
+      const form = new FormData();
+      form.set(
+        "decision",
+        JSON.stringify({
+          question: "Which photograph goes on the notice?",
+          options: [{ label: "This one" }, { label: "Another" }],
+        }),
+      );
+      form.append("file", new File([bytes], name, { type }), name);
+      const response = await h.request(projectPath(BOARD, "decisions"), {
+        method: "POST",
+        headers: { cookie: admin, origin: SIGN_IN_URL },
+        body: form,
+      });
+      expect(response.status, await response.clone().text()).toBe(201);
+      const decision = restDecisionSchema.parse(await response.json());
+      return { decision: decision.id, file: decision.files?.[0]?.id ?? "" };
+    };
+    const preview = async (cookie: string, at: { decision: string; file: string }, edge: number) =>
+      invoke("audit", cookie, [
+        "decisionPreview",
+        "--decision",
+        at.decision,
+        "--file",
+        at.file,
+        "--edge",
+        String(edge),
+      ]);
+    // A photograph its camera turned a quarter, larger than the size.
+    const photo = await raise(
+      "photo.jpg",
+      "image/jpeg",
+      jpegOf(1200, 800, quarters(1200, 800), { orientation: 6 }),
+    );
+    const read = await preview(member, photo, 512);
+    expect(read.status, await read.clone().text()).toBe(200);
+    const got = restPluginInvocationSchema.parse(await read.json()).data as {
+      contentType: string;
+      width: number;
+      height: number;
+      bytes: number[];
+    };
+    expect(got).toMatchObject({ contentType: "image/jpeg", width: 341, height: 512 });
+    expect(pictureSizeOf(Uint8Array.from(got.bytes))).toMatchObject({
+      type: "image/jpeg",
+      width: 341,
+      height: 512,
+      turn: 1,
+    });
+    // A file that is no picture has none, and neither has a person the decision does not reach.
+    const notes = await raise("notes.txt", "text/plain", Uint8Array.from(Buffer.from("a\n")));
+    expect(
+      restPluginInvocationSchema.parse(await (await preview(member, notes, 512)).json()).data,
+    ).toBeNull();
+    const carol = await h.signIn("carol");
+    expect(
+      restPluginInvocationSchema.parse(await (await preview(carol, photo, 512)).json()).data,
+    ).toBeNull();
+    // A size outside the list is the plugin's mistake.
+    const refused = await preview(member, photo, 700);
+    expect(refused.status).toBe(400);
+    expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.invalid_args");
   });
 
   it("reads for a person what they may as a member, whatever they administer, and never as the administrator who enabled it (ADR-0072)", async () => {
