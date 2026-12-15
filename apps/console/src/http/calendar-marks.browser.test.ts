@@ -132,6 +132,10 @@ const plated = [
   task("2026-12-03", "own", "done"),
 ];
 const web = { key: "WEB", name: "Web", color: "teal", symbol: "W" } as const;
+// A project's own image, of a size of its own, as an uploaded one has: a mark draws it whole.
+const picture = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="navy"/></svg>',
+)}`;
 const html = `<!doctype html><html><head><style>${css}</style></head><body>
 <section id="month">${renderToStaticMarkup(
   createElement(Calendar<RestTask>, {
@@ -165,6 +169,18 @@ const html = `<!doctype html><html><head><style>${css}</style></head><body>
     taskHref: (item) => `#${item.number}`,
     weekHref: (day) => `#${day}`,
     markOf: () => createElement(ProjectMark, { project: web, size: "sm" }),
+    reviewOf,
+    weekStart: "monday",
+  }),
+)}</section>
+<section id="pictured">${renderToStaticMarkup(
+  createElement(Week<RestTask>, {
+    tasks: plated,
+    day: "2026-12-02",
+    today: TODAY,
+    taskHref: (item) => `#${item.number}`,
+    weekHref: (day) => `#${day}`,
+    markOf: () => createElement(ProjectMark, { project: web, size: "sm", iconSrc: picture }),
     reviewOf,
     weekStart: "monday",
   }),
@@ -451,6 +467,36 @@ describe("a calendar's marks of a task up for review (ADR-0276)", () => {
         return mark ? getComputedStyle(mark).boxShadow : "";
       })()`)) as string;
       expect(key).toContain("inset");
+      await page.close();
+    });
+  }
+
+  for (const width of [1100, 390]) {
+    it(`draws a project's own image whole within its mark, an open one's centred within its ring, at ${width} wide`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.setContent(html);
+      // Each mark's room left about its image, by its item's tone: left, right, top, bottom.
+      const rooms = new Map(
+        (await page.evaluate(`(() =>
+          [...document.querySelectorAll("#pictured a.sc-calendar-task")].map((item) => {
+            const mark = item.querySelector(".sc-mark").getBoundingClientRect();
+            const image = item.querySelector(".sc-mark-image").getBoundingClientRect();
+            const tone = item.className.replace("sc-calendar-task", "").trim() || "at work";
+            return [tone, [image.left - mark.left, mark.right - image.right, image.top - mark.top, mark.bottom - image.bottom]];
+          }))()`)) as [string, [number, number, number, number]][],
+      );
+      // At work: the image fills its mark.
+      for (const side of rooms.get("at work") ?? []) {
+        expect(side).toBeCloseTo(0, 1);
+      }
+      // Up for review, off the worker's hands: the image drawn smaller, the same room on every
+      // side, so that the ring stands clear of it; not drawn at its own size from a corner.
+      const open = rooms.get("sc-calendar-late sc-calendar-in-review") ?? [];
+      expect(open).toHaveLength(4);
+      for (const side of open) {
+        expect(side).toBeGreaterThan(1);
+        expect(side).toBeCloseTo(open[0] ?? 0, 1);
+      }
       await page.close();
     });
   }
