@@ -9035,15 +9035,20 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(worded.run.out()).toBe("");
   });
 
-  it("gives the browser a home of its own on a Mac, made ready before it starts with downloads going to the account's own (ADR-0283)", async () => {
+  it("gives the browser a home of its own on a Mac, made ready before it starts with downloads going to the desk's, and tells the agent where (ADR-0283, ADR-0288)", async () => {
     const { fetch } = fakeConsole({});
     const own = "/Users/mira/.cache/chrome-devtools-mcp/home";
-    /** Files that hold the account's downloads and nothing else, and what was done to them. */
+    const downloads = "/Users/mira/desk/work/downloads";
+    const begin = { jsonrpc: "2.0", id: 9, method: "initialize", params: {} };
+    /** Files that hold nothing yet, what was looked at, and what was done to them. */
     const files = (refused?: string) => {
       const done: string[] = [];
+      const looked: string[] = [];
       const homeFiles: NonNullable<RunnerHost["homeFiles"]> = {
-        look: async (path) =>
-          path === "/Users/mira/Downloads" ? { kind: "folder", empty: false } : { kind: "none" },
+        look: async (path) => {
+          looked.push(path);
+          return { kind: "none" };
+        },
         makeFolder: async (path) => {
           if (refused !== undefined) {
             throw Object.assign(new Error(refused), { code: refused });
@@ -9056,8 +9061,11 @@ describe("the runner on the command line (ADR-0085)", () => {
         link: async (to, path) => {
           done.push(`link ${path} -> ${to}`);
         },
+        relink: async (to, path) => {
+          done.push(`relink ${path} -> ${to}`);
+        },
       };
-      return { homeFiles, done };
+      return { homeFiles, done, looked };
     };
     for (const words of [[], ["--window"]]) {
       const program = browser("accounts.example.com");
@@ -9068,29 +9076,39 @@ describe("the runner on the command line (ADR-0085)", () => {
           runner: host({
             spawn: program.spawn,
             platform: "darwin",
+            cwd: "/Users/mira/desk",
             home: "/Users/mira",
             homeFiles: made.homeFiles,
           }),
         },
         program,
-        [],
+        [begin],
         words,
       );
       expect(ran.exit).toBe(EXIT.ok);
-      // The folder and its link are there before the browser starts, and the program alone is
-      // told the home: the product's environment, and with it every other tool's, is not.
+      // The folders and the link are there before the browser starts, the account's own folders
+      // looked at not at all, and the program alone is told the home: the product's
+      // environment, and with it every other tool's, is not.
       expect(made.done).toEqual([
         `folder ${own}`,
-        `link ${own}/Downloads -> /Users/mira/Downloads`,
+        `folder ${downloads}`,
+        `link ${own}/Downloads -> ${downloads}`,
       ]);
+      expect(made.looked).toEqual([`${own}/Downloads`]);
       expect(program.started[0]?.env).toEqual({
         CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
         CFFIXED_USER_HOME: own,
       });
+      // The agent is told where what it downloads lands, in the server's instructions.
+      expect(ran.answer(9)).toEqual({
+        heard: "initialize",
+        instructions: `Files this browser downloads are saved in ${downloads}.`,
+      });
       expect(ran.run.err()).toBe("");
     }
     // Where the system refuses the folder, that is said on standard error, never on the
-    // protocol's output, and the browser is started all the same.
+    // protocol's output, the browser is started all the same, and no place of downloads is
+    // named to the agent.
     const program = browser("accounts.example.com");
     const ran = await relayed(
       {
@@ -9103,11 +9121,11 @@ describe("the runner on the command line (ADR-0085)", () => {
         }),
       },
       program,
-      [],
+      [begin],
     );
     expect(ran.exit).toBe(EXIT.ok);
     expect(program.started).toHaveLength(1);
-    expect(ran.run.out()).toBe("");
+    expect(ran.run.out()).toBe('{"jsonrpc":"2.0","id":9,"result":{"heard":"initialize"}}\n');
     expect(ran.run.err()).toBe(
       `The browser's home ${own} could not be made ready (EACCES): the browser is started all the same.\n`,
     );

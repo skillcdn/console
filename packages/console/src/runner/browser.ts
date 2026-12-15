@@ -94,8 +94,18 @@ export function headlessToolCommand(
  */
 export const BROWSER_HOME = ".cache/chrome-devtools-mcp/home";
 
-/** The folder the system names as an account's downloads, under its home: where what the browser downloads goes. */
+/**
+ * The folder the system names as an account's downloads, under a home: in the browser's own
+ * home, where Chrome downloads to, it is the link to the desk's folder below.
+ */
 export const DOWNLOADS = "Downloads";
+
+/**
+ * Where what the browser downloads on a Mac is kept, under the agent's desk (ADR-0288): beside
+ * `work/inbox`, under the folder the desk ignores, and never the account's own `~/Downloads`,
+ * which macOS guards against any process of an account with no screen session.
+ */
+export const DESK_DOWNLOADS = "work/downloads";
 
 /** A path under a home on a Mac, whose paths are the same on every system that reads them. */
 export function underHome(home: string, path: string): string {

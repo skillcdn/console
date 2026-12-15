@@ -8,6 +8,7 @@ import {
   readlink,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -134,7 +135,7 @@ describe("the runner's host", () => {
   // A link to a folder takes an administrator, or a mode for developers, on Windows, whose
   // browser is given no home of its own: the files are played there (browser-home.test.ts).
   it.skipIf(process.platform === "win32")(
-    "makes the folder for its owner alone and links its downloads to the account's, then leaves both as they are",
+    "makes the folder for its owner alone and links its downloads to the desk's, then leaves both as they are (ADR-0288)",
     async () => {
       const home = await mkdtemp(join(tmpdir(), "console-browser-home-"));
       try {
@@ -143,27 +144,43 @@ describe("the runner's host", () => {
           throw new Error("a host on a machine has the files of the browser's home");
         }
         const own = join(home, ".cache/chrome-devtools-mcp/home");
-        // An account never logged in at a screen: no folder of downloads yet.
-        expect(await prepareBrowserHome(home, files)).toEqual([]);
+        const desk = join(home, "desk");
+        const downloads = join(desk, "work/downloads");
+        await mkdir(desk);
+        // The account's own folder of downloads is never made, looked at or linked to.
+        expect(await prepareBrowserHome(home, desk, files)).toEqual({ said: [], downloads });
         expect((await stat(own)).mode & 0o777).toBe(0o700);
-        expect((await stat(join(home, "Downloads"))).mode & 0o777).toBe(0o700);
+        expect((await stat(downloads)).mode & 0o777).toBe(0o700);
+        await expect(lstat(join(home, "Downloads"))).rejects.toMatchObject({ code: "ENOENT" });
         expect((await lstat(join(own, "Downloads"))).isSymbolicLink()).toBe(true);
-        expect(await readlink(join(own, "Downloads"))).toBe(join(home, "Downloads"));
-        // What the browser writes there is in the account's own folder of downloads.
+        expect(await readlink(join(own, "Downloads"))).toBe(downloads);
+        // What the browser writes there is in the desk's folder of downloads.
         await writeFile(join(own, "Downloads/report.pdf"), "pdf");
-        expect(await readdir(join(home, "Downloads"))).toEqual(["report.pdf"]);
+        expect(await readdir(downloads)).toEqual(["report.pdf"]);
         // The next start finds it so and changes nothing.
-        expect(await prepareBrowserHome(home, files)).toEqual([]);
-        expect(await readlink(join(own, "Downloads"))).toBe(join(home, "Downloads"));
+        expect(await prepareBrowserHome(home, desk, files)).toEqual({ said: [], downloads });
+        expect(await readlink(join(own, "Downloads"))).toBe(downloads);
+        // The link an earlier version made to the account's own folder is pointed at the desk's,
+        // and nothing beside it is left over.
+        await rm(join(own, "Downloads"));
+        await symlink(join(home, "Downloads"), join(own, "Downloads"));
+        expect(await prepareBrowserHome(home, desk, files)).toEqual({ said: [], downloads });
+        expect(await readlink(join(own, "Downloads"))).toBe(downloads);
+        expect(await readdir(own)).toEqual(["Downloads"]);
         // A folder that was downloaded into before the link is left with what it holds.
         await rm(join(own, "Downloads"));
         await mkdir(join(own, "Downloads"));
         await writeFile(join(own, "Downloads/earlier.zip"), "zip");
-        expect(await prepareBrowserHome(home, files)).toHaveLength(1);
+        expect((await prepareBrowserHome(home, desk, files)).said).toHaveLength(1);
         expect(await readdir(join(own, "Downloads"))).toEqual(["earlier.zip"]);
+        // A link is put in the place of no folder: the rename refuses one.
+        await expect(files.relink(downloads, join(own, "Downloads"))).rejects.toMatchObject({
+          code: expect.stringMatching(/^(EISDIR|ENOTEMPTY|EEXIST)$/),
+        });
+        expect(await readdir(own)).toEqual(["Downloads"]);
         // An empty one is put in the link's place.
         await rm(join(own, "Downloads/earlier.zip"));
-        expect(await prepareBrowserHome(home, files)).toEqual([]);
+        expect(await prepareBrowserHome(home, desk, files)).toEqual({ said: [], downloads });
         expect((await lstat(join(own, "Downloads"))).isSymbolicLink()).toBe(true);
       } finally {
         await rm(home, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 # ADR-0283: On a Mac the agent's browser keeps its data of an app in a home of its own, and downloads go to the account's own folder
 
-- Status: Accepted
+- Status: Accepted; point 3, where the link in the browser's home points and what the relay looks at before it starts the browser, amended by [ADR-0288](0288-on-a-mac-the-agents-browser-downloads-into-its-desk-its-home-is-made-ready-with-no-look-into-the-accounts-folders-and-the-agent-is-told-where.md): downloads go to the desk's `work/downloads`, and nothing inside the account's own folders is looked at
 - Date: 2026-12-15
 - Amends [ADR-0151](0151-an-agents-browser-is-a-chrome-with-no-window-unless-its-desk-names-the-products-own.md), point 2, in what the program that drives the browser is started with on macOS.
 

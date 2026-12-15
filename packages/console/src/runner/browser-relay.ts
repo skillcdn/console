@@ -584,6 +584,12 @@ export interface RelayOptions {
   readonly callMs?: number | undefined;
   /** How long the program has to end by itself once nothing more is coming; a test shortens it. */
   readonly endMs?: number | undefined;
+  /**
+   * A line of the relay's own for the server's instructions, which the product hands its agent
+   * in every session: added to what the program answers to the product's `initialize`, after
+   * the program's own (ADR-0288).
+   */
+  readonly instructions?: string | undefined;
 }
 
 /**
@@ -717,6 +723,8 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   const waiting = new Map<string, { answer(line: Json): void; fail(error: Error): void }>();
   /** The product's requests for the list of tools, by id: their answers are given the two tools. */
   const listing = new Set<string>();
+  /** The product's requests to begin, by id: their answers are given the relay's line of instructions. */
+  const initializing = new Set<string>();
   /** What the program offers, once it said: its tools, and how its script tool takes an element. */
   let offered: Offered | undefined;
   /** The hosts a value was typed at or kept from in this session, a frame's among them. */
@@ -1341,6 +1349,16 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
             waiting.get(line.id)?.answer(line);
             continue;
           }
+          if (initializing.delete(keyOf(line.id)) && isObject(line.result)) {
+            const theirs = line.result.instructions;
+            const ours = options.instructions ?? "";
+            line.result.instructions =
+              typeof theirs === "string" && theirs.trim().length > 0
+                ? `${theirs}\n\n${ours}`
+                : ours;
+            passOn(line, text.length);
+            continue;
+          }
           if (listing.delete(keyOf(line.id)) && isObject(line.result)) {
             offered = offeredOf(line.result);
             const tools = Array.isArray(line.result.tools) ? line.result.tools : [];
@@ -1437,6 +1455,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           }
           if (line.method === "tools/list" && asked && params.cursor === undefined) {
             listing.add(keyOf(line.id));
+          }
+          if (line.method === "initialize" && asked && options.instructions !== undefined) {
+            initializing.add(keyOf(line.id));
           }
         }
         await child.write(text).catch(() => undefined);

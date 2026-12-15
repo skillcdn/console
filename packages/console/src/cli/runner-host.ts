@@ -46,9 +46,10 @@ export interface RunnerHost {
    */
   readonly home?: string | undefined;
   /**
-   * The files outside the desk that the browser's home on a Mac is made of, and nothing else:
-   * looked at, a folder made, an empty one removed and a link made, by the relay before it starts
-   * the browser (ADR-0283). Left out by a host that touches no machine.
+   * The files that the browser's home on a Mac is made of, and nothing else: looked at, a folder
+   * made, an empty one removed and a link made or put right, by the relay before it starts the
+   * browser (ADR-0283), with the desk's folder of downloads (ADR-0288). Left out by a host that
+   * touches no machine.
    */
   readonly homeFiles?: HomeFiles | undefined;
   /** A file under the desk, as text; nothing where there is none. */
@@ -126,6 +127,18 @@ const HOME_FILES: HomeFiles = {
   },
   async link(to, path) {
     await symlink(to, path);
+  },
+  async relink(to, path) {
+    // Made beside it under a name of its own and then given the link's: a rename puts one link
+    // in the place of another at once, and refuses a folder (`EISDIR`).
+    const beside = `${path}.${randomBytes(6).toString("hex")}`;
+    await symlink(to, beside);
+    try {
+      await rename(beside, path);
+    } catch (error) {
+      await rm(beside, { force: true }).catch(() => undefined);
+      throw error;
+    }
   },
 };
 

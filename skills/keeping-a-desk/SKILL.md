@@ -25,7 +25,7 @@ Every desk is these four, and nothing of the last three is there until it is use
 | `AGENTS.md` | The instructions of whichever agent works in the desk; under "This desk", what the desk keeps and shows, a line each, in the member's words | `console desk` first, then the member and their agent |
 | `records/` | What the member keeps: plain files in the shape that fits the thing, JSON an agent writes and the files themselves | The agent, as the member asks |
 | `web/` | The member's pages: a console of their own, built from `@skillcdn/console` and served from their machine | `console desk . --web` writes its shell, one empty page, for a person and an agent account alike |
-| `work/` | Checkouts of projects' repositories, each under its own agreement; the desk ignores it | `git clone` |
+| `work/` | Checkouts of projects' repositories, each under its own agreement, and what the agent's browser downloads on a Mac, under `work/downloads`; the desk ignores it | `git clone`; the browser |
 
 A session begun in a desk works from `AGENTS.md` and what it points to. This skill is read when something is to be kept or shown that the desk does not keep or show yet, and not for one more entry in a shape the desk already has.
 

@@ -169,6 +169,10 @@ function stage(
     /** Whether the program goes on when its input closed, until it is ended. */
     readonly stays?: boolean;
     readonly endMs?: number;
+    /** The relay's line for the server's instructions. */
+    readonly instructions?: string;
+    /** The program's own instructions, in what it answers to `initialize`. */
+    readonly programInstructions?: string;
     /**
      * Whether the program's tools that act on a page must be given the page by its id, as
      * chrome-devtools-mcp's are from 1.10 on unless it is started with --no-page-id-routing.
@@ -368,6 +372,10 @@ function stage(
           },
         })),
       });
+      return;
+    }
+    if (method === "initialize" && options.programInstructions !== undefined) {
+      say({ heard: method, instructions: options.programInstructions });
       return;
     }
     if (method !== "tools/call") {
@@ -631,6 +639,7 @@ function stage(
     },
     callMs: options.callMs,
     endMs: options.endMs,
+    instructions: options.instructions,
   });
   made.ended = ended;
   return made;
@@ -673,6 +682,36 @@ describe("the relay before an agent's browser", () => {
     expect(made.read).toContain('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
     expect(made.sent).toContain('{"jsonrpc":"2.0","id":"r1","result":{"roots":[]}}');
     expect(made.sent).toContain('{"jsonrpc":"2.0","method":"notifications/initialized"}');
+  });
+
+  it("adds its line to the server's instructions in what the program answers to the product's beginning, after the program's own (ADR-0288)", async () => {
+    const line = "Files this browser downloads are saved in /Users/agent/desk/work/downloads.";
+    const told = stage({ instructions: line });
+    expect(await told.ask({ jsonrpc: "2.0", id: "a", method: "initialize", params: {} })).toEqual({
+      jsonrpc: "2.0",
+      id: "a",
+      result: { heard: "initialize", instructions: line },
+    });
+    // Another request is passed on as it came.
+    expect(await told.ask({ jsonrpc: "2.0", id: 1, method: "ping" })).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: { heard: "ping" },
+    });
+    expect(await told.end()).toBe(0);
+    // The program's own come first, kept as they are.
+    const both = stage({ instructions: line, programInstructions: "Use list_pages first." });
+    expect(
+      (await both.ask({ jsonrpc: "2.0", id: 7, method: "initialize", params: {} })).result,
+    ).toEqual({ heard: "initialize", instructions: `Use list_pages first.\n\n${line}` });
+    expect(await both.end()).toBe(0);
+    // With no line of its own, the program's answer goes on to the character.
+    const plain = stage({ programInstructions: "Use list_pages first." });
+    await plain.ask({ jsonrpc: "2.0", id: "a", method: "initialize", params: {} });
+    expect(plain.read[0]).toBe(
+      '{"jsonrpc":"2.0","id":"a","result":{"heard":"initialize","instructions":"Use list_pages first."}}',
+    );
+    expect(await plain.end()).toBe(0);
   });
 
   it("types a secret into a field, holds it to the page's host from then on, and has no answer say it", async () => {

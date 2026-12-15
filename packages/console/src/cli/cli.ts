@@ -69,7 +69,7 @@ import {
   toolEnvironment,
   WINDOW_WORDS,
 } from "../runner/browser.js";
-import { prepareBrowserHome } from "../runner/browser-home.js";
+import { downloadsTold, readyBrowserHome } from "../runner/browser-home.js";
 import { RelayRefusal, type RelayStore, relayBrowser } from "../runner/browser-relay.js";
 import {
   DEFAULT_RUNNER_CONFIG,
@@ -5970,21 +5970,18 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     on(values, "window") ? WINDOW_WORDS : HEADLESS_WORDS,
   );
   // On a Mac the browser keeps what the system has an app keep in a home of its own, made ready
-  // before it starts (ADR-0283). What could not be made is said, and the browser is started all
-  // the same, with that home: what it writes there is then Chrome's own to make.
+  // before it starts (ADR-0283), its downloads going to the desk's folder of them, which the
+  // agent is told of in the server's instructions (ADR-0288). What could not be made, or not
+  // in time, is said, and the browser is started all the same, with that home: what it writes
+  // there is then Chrome's own to make.
   const own = browserHomeOf(host.platform, host.home);
+  let instructions: string | undefined;
   if (own !== undefined && host.home !== undefined && host.homeFiles !== undefined) {
-    try {
-      for (const line of await prepareBrowserHome(host.home, host.homeFiles)) {
-        io.stderr(`${line}\n`);
-      }
-    } catch (error) {
-      const code =
-        typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-      io.stderr(
-        `The browser's home ${own} could not be made ready${code.length === 0 ? "" : ` (${code})`}: the browser is started all the same.\n`,
-      );
+    const ready = await readyBrowserHome(host.home, host.cwd, host.homeFiles);
+    for (const line of ready.said) {
+      io.stderr(`${line}\n`);
     }
+    instructions = ready.downloads === undefined ? undefined : downloadsTold(ready.downloads);
   }
   const child = host.spawn(started.command, started.args, {
     cwd: host.cwd,
@@ -6044,6 +6041,7 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     now: io.now,
     sleep: io.sleep,
     nonce,
+    instructions,
   });
   stdin.close();
   if (code === 0) {
