@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+import { linesOf } from "./lines.js";
 import type { Spawn } from "./types.js";
 
 // A child process on this machine, as a driver needs one: lines in, lines out, and how it
@@ -60,7 +60,8 @@ export function createSpawn(base: Readonly<Record<string, string | undefined>>):
       end: () => {
         child.stdin.end();
       },
-      lines: createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY }),
+      // What it writes before a driver reads it is kept for the driver.
+      lines: linesOf(child.stdout).lines,
       // What it begins with may be the end of a secret where the beginning was let go: said so.
       errors: () => (cut ? `…${errors}` : errors),
       kill: (signal) => {

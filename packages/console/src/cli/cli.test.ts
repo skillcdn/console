@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { setTimeout as wait } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +18,7 @@ import {
   MAX_TITLE_LENGTH,
   MAX_WORKERS,
 } from "../limits.js";
+import { linesOf } from "../runner/lines.js";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import {
   type CliIo,
@@ -9147,6 +9150,57 @@ describe("the runner on the command line (ADR-0085)", () => {
     );
     expect(linux.done).toEqual([]);
     expect(elsewhere.started[0]?.env).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" });
+  });
+
+  it("passes on the first line its product writes at once, which comes while the browser's home is made ready", async () => {
+    const { fetch } = fakeConsole({});
+    const program = browser("accounts.example.com");
+    // Standard input as the command reads it, which the product writes to as it starts it.
+    const input = new PassThrough();
+    const begin = { jsonrpc: "2.0", id: 0, method: "initialize", params: {} };
+    let written = false;
+    /** Files that hold nothing yet and take a moment of real time each, as a machine's do. */
+    const homeFiles: NonNullable<RunnerHost["homeFiles"]> = {
+      look: async () => ({ kind: "none" }),
+      makeFolder: async () => {
+        if (!written) {
+          written = true;
+          // The product asks before the relay reads, and says nothing more.
+          input.end(`${JSON.stringify(begin)}\n`);
+        }
+        await wait(20);
+      },
+      removeEmptyFolder: () => wait(20),
+      link: () => wait(20),
+      relink: () => wait(20),
+    };
+    const run = harness({
+      env: SIGNED_IN,
+      fetch,
+      runner: host({
+        spawn: program.spawn,
+        platform: "darwin",
+        cwd: "/Users/mira/desk",
+        home: "/Users/mira",
+        homeFiles,
+      }),
+      lines: () => linesOf(input),
+      sleep: () => wait(20),
+    });
+    expect(await runCli(["runner", "browser"], run.io)).toBe(EXIT.ok);
+    expect(written).toBe(true);
+    expect(program.sent.map((line) => JSON.parse(line) as unknown)).toEqual([begin]);
+    expect(run.out()).toBe(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 0,
+        result: {
+          heard: "initialize",
+          instructions:
+            "Files this browser downloads are saved in /Users/mira/desk/work/downloads.",
+        },
+      })}\n`,
+    );
   });
 
   it("types a secret at no other host than its own, and says what the console says where it cannot be asked (ADR-0208)", async () => {
