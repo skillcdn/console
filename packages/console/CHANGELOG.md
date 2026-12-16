@@ -1,5 +1,11 @@
 # @skillcdn/console
 
+## 0.7.3
+
+### Patch Changes
+
+- [`bd1ef6e`](https://github.com/skillcdn/console/commit/bd1ef6eb1c49be180135ee8022cb5b48c9de8f19) Thanks [@samo-lucid](https://github.com/samo-lucid)! - On a Mac the browser tool answers again. In 0.7.2 the relay before the browser lost the first message the agent's product wrote, which came while the browser's home was made ready, so the product waited for an answer and gave up. What the command reads a line at a time, from the product and from a program it started, is now kept from the moment it comes. A session begun after the update has the tool.
+
 ## 0.7.2
 
 ### Patch Changes
