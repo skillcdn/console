@@ -1,4 +1,5 @@
 import { basename, extname, isAbsolute } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
 import type { PackRead, ReadOutput } from "@skillcdn/cli";
@@ -6047,6 +6048,9 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     sleep: io.sleep,
     nonce,
     instructions,
+    // The folder the product started the relay in, the desk: what the relay answers the program
+    // with where the product names no working folders of its own (ADR-0296).
+    desk: pathToFileURL(host.cwd, { windows: host.platform === "win32" }).href,
   });
   stdin.close();
   if (code === 0) {

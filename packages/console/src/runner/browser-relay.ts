@@ -590,7 +590,19 @@ export interface RelayOptions {
    * the program's own (ADR-0288).
    */
   readonly instructions?: string | undefined;
+  /**
+   * The folder the relay was started in, the agent's desk, as a `file:` address. The program
+   * reads and writes a file only within the working folders its client names and the system's
+   * folder for temporary files. Where the product names none of its own as it begins, the relay
+   * says to the program that it does, and answers the program's question for them with this
+   * folder alone (ADR-0296); where the product names its own, its answer goes through as it
+   * came. Left out, the relay answers for none.
+   */
+  readonly desk?: string | undefined;
 }
+
+/** What the relay calls the folder it answers with: a name for the program's own lines. */
+const DESK_NAMED = "desk";
 
 /**
  * Whether something came about within a time. The time is a timer of the wait's own, taken back
@@ -725,6 +737,12 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   const listing = new Set<string>();
   /** The product's requests to begin, by id: their answers are given the relay's line of instructions. */
   const initializing = new Set<string>();
+  /**
+   * Whether the product began without naming working folders of its own, so that the program's
+   * question for them is the relay's to answer, with the desk (ADR-0296), and none of the
+   * product's, which would refuse a question it never said it takes.
+   */
+  let answersFolders = false;
   /** What the program offers, once it said: its tools, and how its script tool takes an element. */
   let offered: Offered | undefined;
   /** The hosts a value was typed at or kept from in this session, a frame's among them. */
@@ -1342,6 +1360,27 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         if (!isObject(line) && !Array.isArray(line)) {
           continue;
         }
+        if (
+          answersFolders &&
+          options.desk !== undefined &&
+          isObject(line) &&
+          line.method === "roots/list" &&
+          line.id !== undefined &&
+          line.id !== null
+        ) {
+          // The program asks which folders it may read and write in, of a product that named
+          // none: the desk, and nothing beside it (ADR-0296). The product is not asked.
+          await child
+            .write(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: line.id,
+                result: { roots: [{ uri: options.desk, name: DESK_NAMED }] },
+              }),
+            )
+            .catch(() => undefined);
+          continue;
+        }
         if (isObject(line) && line.method === undefined) {
           // An answer to a call of the relay's own is the relay's alone, the one that came
           // after its wait ended among them: it may carry a value the relay was reading.
@@ -1458,6 +1497,30 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           }
           if (line.method === "initialize" && asked && options.instructions !== undefined) {
             initializing.add(keyOf(line.id));
+          }
+          if (
+            line.method === "initialize" &&
+            asked &&
+            options.desk !== undefined &&
+            isObject(line.params)
+          ) {
+            // A product that names working folders of its own answers for them itself. For one
+            // that names none, the relay says that folders are named, and answers the program's
+            // question with the desk (ADR-0296): without it the program reads and writes no
+            // file of the desk, only the system's folder for temporary files.
+            const capabilities = isObject(params.capabilities) ? params.capabilities : {};
+            answersFolders = !isObject(capabilities.roots);
+            if (answersFolders) {
+              await child
+                .write(
+                  JSON.stringify({
+                    ...line,
+                    params: { ...params, capabilities: { ...capabilities, roots: {} } },
+                  }),
+                )
+                .catch(() => undefined);
+              continue;
+            }
           }
         }
         await child.write(text).catch(() => undefined);

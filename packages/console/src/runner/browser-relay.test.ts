@@ -173,6 +173,8 @@ function stage(
     readonly instructions?: string;
     /** The program's own instructions, in what it answers to `initialize`. */
     readonly programInstructions?: string;
+    /** The folder the relay was started in, as a `file:` address; none where left out. */
+    readonly desk?: string;
     /**
      * Whether the program's tools that act on a page must be given the page by its id, as
      * chrome-devtools-mcp's are from 1.10 on unless it is started with --no-page-id-routing.
@@ -640,6 +642,7 @@ function stage(
     callMs: options.callMs,
     endMs: options.endMs,
     instructions: options.instructions,
+    desk: options.desk,
   });
   made.ended = ended;
   return made;
@@ -682,6 +685,101 @@ describe("the relay before an agent's browser", () => {
     expect(made.read).toContain('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
     expect(made.sent).toContain('{"jsonrpc":"2.0","id":"r1","result":{"roots":[]}}');
     expect(made.sent).toContain('{"jsonrpc":"2.0","method":"notifications/initialized"}');
+  });
+
+  it("answers the program for the working folders with the desk alone, where the product named none as it began (ADR-0296)", async () => {
+    const desk = "file:///home/mira/desk";
+    const made = stage({ desk });
+    // A product that names no working folders, as Codex begins: what else it says of itself
+    // goes on as it came, and the program is told that folders are named.
+    const hello = await made.ask({
+      jsonrpc: "2.0",
+      id: 0,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: { elicitation: {} },
+        clientInfo: { name: "a-product", version: "1.0.0" },
+      },
+    });
+    expect(hello).toEqual({ jsonrpc: "2.0", id: 0, result: { heard: "initialize" } });
+    expect(made.sent).toHaveLength(1);
+    expect(JSON.parse(made.sent[0] ?? "")).toEqual({
+      jsonrpc: "2.0",
+      id: 0,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: { elicitation: {}, roots: {} },
+        clientInfo: { name: "a-product", version: "1.0.0" },
+      },
+    });
+    made.raw('{"jsonrpc":"2.0","method":"notifications/initialized"}');
+    // The program asks, as often as it likes: the relay answers with the desk and nothing
+    // beside it, and the product, which never said it takes the question, is not asked.
+    made.says('{"jsonrpc":"2.0","id":0,"method":"roots/list"}');
+    made.says('{"jsonrpc":"2.0","id":"again","method":"roots/list","params":{}}');
+    // A question that waits for no answer is none the relay answers: it goes on as it came.
+    made.says('{"jsonrpc":"2.0","method":"roots/list"}');
+    expect(await made.end()).toBe(0);
+    expect(made.sent).toContain(
+      `{"jsonrpc":"2.0","id":0,"result":{"roots":[{"uri":"${desk}","name":"desk"}]}}`,
+    );
+    expect(made.sent).toContain(
+      `{"jsonrpc":"2.0","id":"again","result":{"roots":[{"uri":"${desk}","name":"desk"}]}}`,
+    );
+    expect(made.sent.filter((line) => line.includes('"roots":['))).toHaveLength(2);
+    expect(made.read.filter((line) => line.includes("roots/list"))).toEqual([
+      '{"jsonrpc":"2.0","method":"roots/list"}',
+    ]);
+  });
+
+  it("leaves the working folders to a product that names its own, and to the product where the relay has no desk (ADR-0296)", async () => {
+    // A product that names its own folders, as Claude Code does: its beginning goes on to the
+    // character, the program's question reaches it, and its answer the program.
+    const begun =
+      '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"capabilities":{"roots":{"listChanged":true}}}}';
+    const own = stage({ desk: "file:///home/mira/desk" });
+    const answered = new Promise<void>((resolve) => {
+      const seen = setInterval(() => {
+        if (own.read.some((line) => line.includes('"heard":"initialize"'))) {
+          clearInterval(seen);
+          resolve();
+        }
+      }, 1);
+    });
+    own.raw(begun);
+    await answered;
+    expect(own.sent).toEqual([begun]);
+    own.says('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
+    own.raw('{"jsonrpc":"2.0","id":"r1","result":{"roots":[{"uri":"file:///home/mira/else"}]}}');
+    expect(await own.end()).toBe(0);
+    expect(own.read).toContain('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
+    expect(own.sent).toContain(
+      '{"jsonrpc":"2.0","id":"r1","result":{"roots":[{"uri":"file:///home/mira/else"}]}}',
+    );
+    expect(own.sent.some((line) => line.includes("file:///home/mira/desk"))).toBe(false);
+
+    // A relay started with no desk says nothing for the product, which named no folders.
+    const bare = stage();
+    await bare.ask({ jsonrpc: "2.0", id: 0, method: "initialize", params: { capabilities: {} } });
+    expect(bare.sent).toEqual([
+      '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"capabilities":{}}}',
+    ]);
+    bare.says('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
+    expect(await bare.end()).toBe(0);
+    expect(bare.read).toContain('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
+    expect(bare.sent.some((line) => line.includes('"roots":['))).toBe(false);
+
+    // A beginning that does not read as one is passed on as it came, and answered for no folder.
+    const odd = stage({ desk: "file:///home/mira/desk" });
+    await odd.ask({ jsonrpc: "2.0", id: 0, method: "initialize", params: ["capabilities"] });
+    expect(odd.sent).toEqual([
+      '{"jsonrpc":"2.0","id":0,"method":"initialize","params":["capabilities"]}',
+    ]);
+    odd.says('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
+    expect(await odd.end()).toBe(0);
+    expect(odd.read).toContain('{"jsonrpc":"2.0","id":"r1","method":"roots/list"}');
   });
 
   it("adds its line to the server's instructions in what the program answers to the product's beginning, after the program's own (ADR-0288)", async () => {

@@ -8936,8 +8936,15 @@ describe("the runner on the command line (ADR-0085)", () => {
     pageHost: string,
     ends?: { code: number; error?: string },
     shows = "",
-    /** How the page came, and the origins of the pages around its frame. */
-    page: { readonly protocol?: string; readonly above?: readonly string[] } = {},
+    /**
+     * How the page came, and the origins of the pages around its frame; and whether the program
+     * asks for its client's working folders once a client that names some began.
+     */
+    page: {
+      readonly protocol?: string;
+      readonly above?: readonly string[];
+      readonly asksFolders?: boolean;
+    } = {},
   ) => {
     const said = feed();
     const sent: string[] = [];
@@ -8965,11 +8972,20 @@ describe("the runner on the command line (ADR-0085)", () => {
             method?: string;
             params?: { name?: string; arguments?: Record<string, unknown> };
           };
-          if (message.id === undefined) {
+          // What waits for no answer, and an answer to a question of the program's own.
+          if (message.id === undefined || message.method === undefined) {
             return;
           }
           const say = (result: unknown): void =>
             said.push(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+          if (
+            message.method === "initialize" &&
+            page.asksFolders === true &&
+            (message.params as { capabilities?: { roots?: unknown } } | undefined)?.capabilities
+              ?.roots !== undefined
+          ) {
+            said.push(JSON.stringify({ jsonrpc: "2.0", id: "folders", method: "roots/list" }));
+          }
           const tool = message.params?.name;
           const given = message.params?.arguments ?? {};
           if (message.method === "tools/list") {
@@ -9244,6 +9260,52 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(elsewhere.started[0]?.env).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" });
   });
 
+  it("answers the browser's program for the working folders with the desk it was started in, for a product that names none (ADR-0296)", async () => {
+    const { fetch } = fakeConsole({});
+    const asking = { asksFolders: true };
+    const begin = { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } };
+    const told = { ...begin, params: { capabilities: { roots: {} } } };
+    const program = browser("accounts.example.com", undefined, "", asking);
+    const done = await relayed({ fetch }, program, [begin]);
+    expect(done.exit).toBe(EXIT.ok);
+    expect(program.started[0]).toMatchObject({ cwd: "/home/mira/desk" });
+    expect(program.sent.map((line) => JSON.parse(line) as unknown)).toEqual([
+      told,
+      {
+        jsonrpc: "2.0",
+        id: "folders",
+        result: { roots: [{ uri: "file:///home/mira/desk", name: "desk" }] },
+      },
+    ]);
+    // The product reads what the program answered to its beginning, and nothing of the question.
+    expect(done.answer(1)).toEqual({ heard: "initialize" });
+    expect(done.run.out()).not.toContain("roots/list");
+    // On Windows the desk's address is a drive's.
+    const windows = browser("accounts.example.com", undefined, "", asking);
+    await relayed(
+      {
+        fetch,
+        runner: host({ spawn: windows.spawn, platform: "win32", cwd: "C:\\Users\\mira\\desk" }),
+      },
+      windows,
+      [begin],
+    );
+    expect(windows.sent.map((line) => JSON.parse(line) as unknown)).toEqual([
+      told,
+      {
+        jsonrpc: "2.0",
+        id: "folders",
+        result: { roots: [{ uri: "file:///C:/Users/mira/desk", name: "desk" }] },
+      },
+    ]);
+    // A product that names its own folders is asked itself: the question reaches it.
+    const own = browser("accounts.example.com", undefined, "", asking);
+    const named = { ...begin, params: { capabilities: { roots: { listChanged: true } } } };
+    const through = await relayed({ fetch }, own, [named]);
+    expect(own.sent.map((line) => JSON.parse(line) as unknown)).toEqual([named]);
+    expect(through.run.out()).toContain('{"jsonrpc":"2.0","id":"folders","method":"roots/list"}');
+  });
+
   it("passes on the first line its product writes at once, which comes while the browser's home is made ready", async () => {
     const { fetch } = fakeConsole({});
     const program = browser("accounts.example.com");
@@ -9281,7 +9343,11 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
     expect(await runCli(["runner", "browser"], run.io)).toBe(EXIT.ok);
     expect(written).toBe(true);
-    expect(program.sent.map((line) => JSON.parse(line) as unknown)).toEqual([begin]);
+    // The product named no working folders: the program is told that some are named, which
+    // the relay answers for (ADR-0296), and nothing else of the line is another.
+    expect(program.sent.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { ...begin, params: { capabilities: { roots: {} } } },
+    ]);
     expect(run.out()).toBe(
       `${JSON.stringify({
         jsonrpc: "2.0",
