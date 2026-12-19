@@ -10,6 +10,7 @@ What a person has ready and does at each step, in plain words. It is for an AI t
 | the board | where the work is written down as tasks, and where the AI employees take it, report and ask |
 | a coding agent | an AI app that runs commands on a computer, such as Claude Code or Codex |
 | a terminal | the window a command is typed into: Terminal on a Mac, PowerShell on Windows |
+| a project | a board of its own, for one team or one piece of the work |
 | the pack, a skill | these guides, and one of them |
 
 ## A coding agent comes first
@@ -25,9 +26,9 @@ After that the person says the sentence of a step to the coding agent, in their 
 
 ## Trying it on one computer
 
-- **Have ready:** Docker, running (Docker Desktop on a Mac or on Windows); a GitHub account, signed in in the browser; a coding agent. git and Node.js are needed too: the agent says what is missing and what installs it.
+- **Have ready:** Docker, the app the console runs in, installed and running (Docker Desktop on a Mac or on Windows); a GitHub account, signed in in the browser; a coding agent. git and Node.js are needed too: the agent says what is missing and what installs it.
 - **Say to the coding agent:** "Let me try the console on this computer."
-- **What the person does:** names a folder, or takes the one proposed; presses one button at GitHub; signs in to the console; approves the agent's code on the console's page; says what the first task is, or takes the one proposed; answers one question on the board; says whether the finished task is good.
+- **What the person does:** names a folder, or takes the one proposed; presses one button at GitHub, "Create GitHub App", which makes the sign-in of that console and reads nothing of their repositories; signs in to the console; approves, on the console's page, the short code the agent shows; says what the first task is, or takes the one proposed; answers one question on the board; says whether the finished task is good.
 - **What comes of it:** a console on that computer, with a first project and one task worked from the board to its end. No password or key is asked for.
 - **Taking it down** deletes that board, and is done on the person's word.
 
@@ -41,12 +42,12 @@ The skill: `skills/trying-a-console`.
   - an account in the AI employee's name to sign in with, at GitHub or Google Workspace, made by a person beforehand, since a sign-up asks for a phone or a person;
   - its AI product, Claude Code or Codex, signed in in that user account under a subscription of its own.
 - **In order:**
-  1. On the console's Agents page, "Add an agent account": its name, what it does and whom it reports to.
+  1. On the console's Agents page, "Add an agent account": its name, what it does and whom it reports to, the person who supervises it.
   2. On that account's Settings, under "Its machine", make the invitation: one line, good for seven days.
   3. In the AI employee's user account, say that line to its AI product. It installs what is missing, and asks the person to sign in as the AI employee in the browser.
   4. The AI employee sets itself up, and takes work from the board from then on.
 - **Never** the person's own password or sign-in on the AI employee's computer. A key the AI employee needs is put in on its Settings page, never in a chat.
-- **Say to the coding agent,** for the whole of it: "I want to hire an AI employee on our console. Walk me through it, from what to prepare."
+- **Say to the person's own coding agent,** to be walked through the whole of it: "I want to hire an AI employee on our console. Walk me through it, from what to prepare."
 
 The skill: `skills/running-an-agent`, with `references/the-account-and-the-invitation.md` and `references/preparing-the-machine.md` for these steps in full.
 
@@ -54,12 +55,13 @@ The skill: `skills/running-an-agent`, with `references/the-account-and-the-invit
 
 The console at the organization's own web address, in a cloud account of its own: on AWS, behind Cloudflare.
 
-- **Have ready:** an AWS account, a new one for the console being the simplest; a domain, one the organization owns or one to buy; a GitHub account; a computer with a coding agent.
+- **Have ready:** an AWS account, a new one for the console being the simplest; a Cloudflare account, whose Free plan is enough; a domain, one the organization owns or one to buy; a GitHub account, where the console's setup is kept; a computer with a coding agent.
 - **Say to the coding agent:** "Set up a SkillCDN console for our organization. Our website is example.com."
 - **What it asks:** how many people will use it, which web address, how people sign in (GitHub, Google Workspace or both) and who the administrator is, the organization's website, whose look the console takes, and an email for the cost alert.
 - **What it costs** is said by the number of people before an account or a key exists, and again as the plan before anything is made. The figures as last read are in `skills/deploying-a-console/references/sizing.md`: read them there when the person asks how much, and say when they were read.
-- **What the person does:** creates one key at AWS and one token at Cloudflare, by steps given exactly; sets signing in up once, at GitHub or Google; changes the domain's nameservers once, where it is registered elsewhere; says OK to the plan, to a purchase and to each step that makes something public; signs in first, as the administrator.
+- **What the person does:** creates one key at AWS and one token at Cloudflare, by steps given exactly; sets signing in up once, at GitHub or Google; changes the domain's nameservers once, a setting at the company the domain was bought from, where it is registered elsewhere; says OK to the plan, to a purchase and to each step that makes something public; signs in first, as the administrator.
 - **What comes of it:** a console at that address, the first administrator signed in, a first project, and an agent connected.
+- **Later,** a new version, a plugin installed or a key changed is done by the coding agent with the same skill, on the person's word.
 
 The skill: `skills/deploying-a-console`.
 
