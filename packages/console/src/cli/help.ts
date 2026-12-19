@@ -562,7 +562,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: `task edit <number|id> [--title <title>] [--body <markdown>|--file <path>] ${TASK_FIELD_FLAGS}`,
         synopsis: "Changes a task, only in what the flags say.",
         about:
-          "Changes a task, only in what the flags say; none clears a field that may be empty. Answers with the task's head as it stands, never its body: console task <number> prints the whole. States: idea, ready, in_progress, in_review, done, dropped. Priorities: low, normal, high, urgent.",
+          "Changes a task, only in what the flags say; none clears a field that may be empty. --body or --file is the task's own body, put in the place of the one there is, which is then gone: a word about the task is console comment, a verdict console task pass or console task back. Answers with the task's head as it stands, never its body: console task <number> prints the whole. States: idea, ready, in_progress, in_review, done, dropped. Priorities: low, normal, high, urgent.",
         limits: [
           `title: one line, up to ${MAX_TITLE_LENGTH} characters`,
           `body: ${MARKDOWN}`,
