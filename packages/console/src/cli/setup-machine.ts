@@ -58,6 +58,47 @@ const OPENERS: Readonly<Record<string, readonly string[]>> = {
   win32: ["rundll32", "url.dll,FileProtocolHandler"],
 };
 
+/** What a look at the machine's screen needs of it: which system, which OS account, a program run. */
+export type ScreenLook = Pick<SetupMachine, "platform" | "user" | "run">;
+
+/**
+ * Whether the OS account has a session at the machine's screen: `own` where it
+ * has, `none` where the screen is nobody's or another account's, `unknown` where nothing says.
+ * On macOS the screen belongs to whoever owns `/dev/console`: the account logged in there, and
+ * `root` while nobody is. A runner kept as a daemon, a shell of another account's and a machine
+ * nobody ever logs in at all read `none`. Nowhere else is a look this cheap known, so the other
+ * systems answer `unknown`, and so does a Mac whose look fails.
+ */
+export async function screenOf(machine: ScreenLook): Promise<"own" | "none" | "unknown"> {
+  if (machine.platform !== "darwin" || machine.user === "unknown") {
+    return "unknown";
+  }
+  const looked = await machine.run("stat", ["-f", "%Su", "/dev/console"]);
+  const owner = looked.out.trim();
+  if (looked.code !== 0 || owner.length === 0) {
+    return "unknown";
+  }
+  return owner === machine.user ? "own" : "none";
+}
+
+/**
+ * Opens an address in the machine's browser, and answers whether it seems to have. On a Mac
+ * where the account has no session at the screen nothing is run and the answer is no: inside a
+ * daemon `open` ends with 0 and opens nothing, and setup then told a person to wait for a page
+ * that never came. Where the look says nothing, the program's own end is believed
+ * as before.
+ */
+export async function openInBrowser(machine: ScreenLook, url: string): Promise<boolean> {
+  const [command, ...before] = OPENERS[machine.platform] ?? [];
+  if (command === undefined) {
+    return false;
+  }
+  if ((await screenOf(machine)) === "none") {
+    return false;
+  }
+  return (await machine.run(command, [...before, url])).code === 0;
+}
+
 export function createSetupMachine(
   env: Readonly<Record<string, string | undefined>>,
   script: string | undefined,
@@ -101,9 +142,10 @@ export function createSetupMachine(
         done({ code, out, err });
       });
     });
+  const named = user.length === 0 ? "unknown" : user;
   return {
     platform: process.platform,
-    user: user.length === 0 ? "unknown" : user,
+    user: named,
     home: homedir(),
     uid: typeof process.getuid === "function" ? process.getuid() : undefined,
     self: script === undefined ? undefined : [process.execPath, resolve(script)],
@@ -141,13 +183,6 @@ export function createSetupMachine(
       await chmod(path, mode);
     },
     run,
-    async open(url) {
-      const opener = OPENERS[process.platform];
-      const [command, ...before] = opener ?? [];
-      if (command === undefined) {
-        return false;
-      }
-      return (await run(command, [...before, url])).code === 0;
-    },
+    open: (url) => openInBrowser({ platform: process.platform, user: named, run }, url),
   };
 }
