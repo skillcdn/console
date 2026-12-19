@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { coresWords, reasonMoment } from "../agent-state.js";
+import { coresWords, machineUseTone, reasonMoment } from "../agent-state.js";
 import {
   type AgentState,
   agentLabel,
@@ -2742,11 +2742,13 @@ export function AgentMachineUseAt(props: { readonly runner: RestAgentRunner | nu
  * the machine as a whole, every account's work on it, where the reader is answered it, and
  * this account's share. Each says its CPU over its memory, as meters drawn against what the
  * machine has, so that the two are read against one another: what is in use, never what is
- * left. Where the machine is not answered, the account's figures stand without their bars. No
- * meter takes a tone: the console says of no share that it is too much. Under them, the
- * account's processes that have run for more than a day outside its session, as a table, the
- * largest first: a few, and the rest the runner named at a press. A figure the runner's
- * system gives none of is left out, and a part with nothing to say with it.
+ * left. Where the machine is not answered, the account's figures stand without their bars. A
+ * meter takes the warning tone from four fifths of what the machine has and the danger tone
+ * from nine tenths (ADR-0301, `machineUseTone`), the machine's and the account's alike, so
+ * that a machine near its end is seen before it is read. Under them, the account's processes
+ * that have run for more than a day outside its session, as a table, the largest first: a
+ * few, and the rest the runner named at a press. A figure the runner's system gives none of
+ * is left out, and a part with nothing to say with it.
  */
 export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null | undefined }) {
   const words = useWords().agents.page.settings.runner.use;
@@ -2792,6 +2794,7 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
                 note={cores === null ? undefined : words.cores(cores)}
                 share={busy}
                 figure={busy === undefined ? undefined : percent(busy)}
+                tone={machineUseTone(busy)}
               />
             )}
             {memory !== null && (
@@ -2803,6 +2806,7 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
                     ? formatBytes(memory)
                     : words.usedOf(formatBytes(used), formatBytes(memory))
                 }
+                tone={machineUseTone(partOf(used, memory))}
               />
             )}
             {below.length > 0 && <p className="sc-fine">{below.join(" · ")}</p>}
@@ -2822,6 +2826,7 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
                 note={own === undefined ? undefined : words.coresUsed(coresWords(account.cpu))}
                 share={own}
                 figure={own === undefined ? words.coresUsed(coresWords(account.cpu)) : percent(own)}
+                tone={machineUseTone(own)}
               />
             )}
             {account.memory !== null && (
@@ -2833,6 +2838,7 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
                     ? formatBytes(account.memory)
                     : words.usedOf(formatBytes(account.memory), formatBytes(memory))
                 }
+                tone={machineUseTone(held)}
               />
             )}
             {account.processes !== null && (

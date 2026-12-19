@@ -5068,8 +5068,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(few).not.toContain("Show ");
     expect(few).toContain('<p class="sc-fine-faint">and 1 more the runner did not name</p>');
     // The whole machine where it is answered, before the account's share and told apart from
-    // it: its CPU over its memory, what is in use of each, as meters of no tone; and the
-    // account's drawn against the same machine, so that the two are read against one another.
+    // it: its CPU over its memory, what is in use of each, as meters of no tone while under
+    // four fifths; and the account's drawn against the same machine, so that the two are read
+    // against one another.
     const both = renderToStaticMarkup(
       <AgentMachineUse
         runner={{
@@ -5110,6 +5111,51 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(both).toContain('<rect class="sc-progress-used" width="18.75%" height="100%"></rect>');
     expect(both).not.toContain("sc-progress-near");
     expect(both).not.toContain("sc-progress-full");
+    // A meter warns from four fifths of what the machine has and says full from nine tenths
+    // (ADR-0301), the machine's and the account's alike: here the machine's cores at 81% and
+    // its memory at 94%, of which the account works 6.5 cores of 8 and holds a quarter.
+    const near = renderToStaticMarkup(
+      <AgentMachineUse
+        runner={{
+          ...runner,
+          load: {
+            at,
+            account: { ...account, cpu: 650, memory: 4 * GB, lasting: null },
+            machine: {
+              cores: 8,
+              cpu: 648,
+              load: 9.4,
+              memory: 16 * GB,
+              free: 1 * GB,
+              swap: 0,
+            },
+          },
+        }}
+      />,
+    );
+    expect(near).toContain(
+      '<h3 class="sc-subtitle">Whole machine</h3><div class="sc-progress sc-progress-near"><div class="sc-progress-head"><span class="sc-progress-label">CPU</span><span class="sc-progress-note">8 cores</span><span class="sc-progress-figure">81%</span></div>',
+    );
+    expect(near).toContain(
+      '<div class="sc-progress sc-progress-full"><div class="sc-progress-head"><span class="sc-progress-label">Memory</span><span class="sc-progress-figure">15 GB of 16 GB</span></div>',
+    );
+    expect(near).toContain(
+      '<div class="sc-progress sc-progress-near"><div class="sc-progress-head"><span class="sc-progress-label">CPU</span><span class="sc-progress-note">6.5 cores</span><span class="sc-progress-figure">81%</span></div>',
+    );
+    expect(near).toContain(
+      '<div class="sc-progress"><div class="sc-progress-head"><span class="sc-progress-label">Memory</span><span class="sc-progress-figure">4.0 GB of 16 GB</span></div>',
+    );
+    // Whoever is not answered the machine reads no bar, and so no tone, whatever the account holds.
+    const alone = renderToStaticMarkup(
+      <AgentMachineUse
+        runner={{
+          ...runner,
+          load: { at, account: { ...account, cpu: 790, memory: 15 * GB, lasting: null } },
+        }}
+      />,
+    );
+    expect(alone).not.toContain("sc-progress-near");
+    expect(alone).not.toContain("sc-progress-full");
     // A Windows runner says nothing of its account: the machine alone, with what the runtime
     // knows of it; and a share too small to round to one is said so.
     const windows = renderToStaticMarkup(

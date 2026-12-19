@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reasonMoment } from "./agent-state.js";
+import { MACHINE_USE_FULL, MACHINE_USE_NEAR, machineUseTone, reasonMoment } from "./agent-state.js";
 
 describe("the moment of the reason an agent account stands for", () => {
   const SINCE = "2026-11-23T08:41:00.000Z";
@@ -25,5 +25,31 @@ describe("the moment of the reason an agent account stands for", () => {
     expect(reasonMoment({ since: SINCE, reasonAt: null })).toBeUndefined();
     expect(reasonMoment({ since: SINCE, reasonAt: "not a moment" })).toBeUndefined();
     expect(reasonMoment({ since: "not a moment", reasonAt: SINCE })).toBeUndefined();
+  });
+});
+
+describe("the tone of a meter of a machine's cores or memory (ADR-0301)", () => {
+  it("warns from four fifths in use and says full from nine tenths, and nothing below", () => {
+    expect(MACHINE_USE_NEAR).toBe(80);
+    expect(MACHINE_USE_FULL).toBe(90);
+    expect(machineUseTone(0)).toBeUndefined();
+    expect(machineUseTone(0.75)).toBeUndefined();
+    expect(machineUseTone(0.8)).toBe("warning");
+    expect(machineUseTone(0.89)).toBe("warning");
+    expect(machineUseTone(0.9)).toBe("danger");
+    expect(machineUseTone(1)).toBe("danger");
+  });
+
+  it("reads the share in whole hundredths, as the figure beside the bar says it", () => {
+    // 79.6 hundredths are said as 80%, and take the colour of 80%.
+    expect(machineUseTone(0.794)).toBeUndefined();
+    expect(machineUseTone(0.796)).toBe("warning");
+    expect(machineUseTone(0.894)).toBe("warning");
+    expect(machineUseTone(0.896)).toBe("danger");
+  });
+
+  it("takes none where the share is not known", () => {
+    expect(machineUseTone(undefined)).toBeUndefined();
+    expect(machineUseTone(Number.NaN)).toBeUndefined();
   });
 });

@@ -40,3 +40,28 @@ export function reasonMoment(
 export function coresWords(hundredths: number): string {
   return (hundredths / 100).toFixed(hundredths < 100 ? 2 : 1);
 }
+
+/** The hundredths of a machine's cores or memory in use from which a meter of them warns (ADR-0301). */
+export const MACHINE_USE_NEAR = 80;
+
+/** The hundredths from which a meter of them says the machine is as good as full (ADR-0301). */
+export const MACHINE_USE_FULL = 90;
+
+/**
+ * The tone a meter of a machine's cores or memory takes (ADR-0301), from the share in use of
+ * what the machine has: the warning from `MACHINE_USE_NEAR` hundredths, the danger from
+ * `MACHINE_USE_FULL`, and none below or where the share is not known. It is read in whole
+ * hundredths, as the figure beside the bar is, so that two meters that say one figure take
+ * one colour.
+ */
+export function machineUseTone(share: number | undefined): "warning" | "danger" | undefined {
+  if (share === undefined || Number.isNaN(share)) {
+    return undefined;
+  }
+  const hundredths = Math.round(share * 100);
+  return hundredths >= MACHINE_USE_FULL
+    ? "danger"
+    : hundredths >= MACHINE_USE_NEAR
+      ? "warning"
+      : undefined;
+}
