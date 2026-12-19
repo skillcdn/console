@@ -95,6 +95,53 @@ describe("a command run to its end", () => {
     await expect(stat(mark)).rejects.toThrow();
   }, 15_000);
 
+  // What a command starts in its group may hold none of its pipes, and then the pipes close the
+  // moment the command itself is gone. Held with a shell where the system has groups; on Windows
+  // the system's command walks down from a process that is there, and the package says so.
+  const grouped = process.platform === "win32" ? it.skip : it;
+
+  grouped(
+    "ends what a command left behind in its group, though that holds none of its pipes",
+    async () => {
+      const folder = await mkdtemp(join(tmpdir(), "console-run-"));
+      folders.push(folder);
+      const mark = join(folder, "written-by-what-it-left");
+      // A shell that starts another in the background, away from its pipes, and is gone at once.
+      const end = await run(
+        "/bin/sh",
+        ["-c", `(sleep 1; echo x > "$MARK") </dev/null >/dev/null 2>&1 &`],
+        { cwd: process.cwd(), env: { MARK: mark }, timeoutMs: 20_000, keep: 1000 },
+      );
+      expect(end).toMatchObject({ code: 0, timedOut: false });
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+      await expect(stat(mark)).rejects.toThrow();
+    },
+    15_000,
+  );
+
+  grouped(
+    "ends for good, at its time, what does not end when told and holds none of the command's pipes",
+    async () => {
+      const folder = await mkdtemp(join(tmpdir(), "console-run-"));
+      folders.push(folder);
+      const mark = join(folder, "written-by-what-would-not-end");
+      // The shell ends when told; what it started ignores that and would write after four seconds.
+      const began = Date.now();
+      const end = await run(
+        "/bin/sh",
+        ["-c", `(trap '' TERM; sleep 4; echo x > "$MARK") </dev/null >/dev/null 2>&1 & sleep 30`],
+        { cwd: process.cwd(), env: { MARK: mark }, timeoutMs: 300, keep: 1000 },
+      );
+      expect(end.timedOut).toBe(true);
+      // Over once what was told to end was given its two seconds, and no later.
+      expect(Date.now() - began).toBeGreaterThanOrEqual(2000);
+      expect(Date.now() - began).toBeLessThan(4000);
+      await new Promise((resolve) => setTimeout(resolve, 2800));
+      await expect(stat(mark)).rejects.toThrow();
+    },
+    15_000,
+  );
+
   it("ends a command before its time when whoever ran it stops", async () => {
     const stop = new AbortController();
     const began = Date.now();

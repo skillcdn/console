@@ -89,6 +89,11 @@ const CLOSE_GRACE_MS = 1000;
  * first and then for good; on Windows the system's own command ends the process and all it
  * started at once. `platform` is the system as the runtime names it, the machine's own where
  * left out.
+ *
+ * A group is ended for good whichever way the run is over. Something a command started may
+ * hold none of its pipes, and then the pipes close the moment the command itself is gone: a
+ * run that only waited for them would be over with that process still there, told to end at
+ * the most and never ended.
  */
 export function createRun(
   base: Readonly<Record<string, string | undefined>>,
@@ -102,30 +107,14 @@ export function createRun(
       let timedOut = false;
       let done = false;
       let ending = false;
+      /** Whether the group was ended for good already, and how the command went where it is gone while what it started is still given its time. */
+      let ended = false;
+      let gone: { code: number | null; signal: string | null } | undefined;
       const timers = new Set<ReturnType<typeof setTimeout>>();
       const later = (ms: number, what: () => void): void => {
         timers.add(setTimeout(what, ms));
       };
       let child: ReturnType<typeof spawn> | undefined;
-      const onAbort = (): void => end();
-      const finish = (how: {
-        code: number | null;
-        signal: string | null;
-        error?: string | undefined;
-      }): void => {
-        if (done) {
-          return;
-        }
-        done = true;
-        for (const timer of timers) {
-          clearTimeout(timer);
-        }
-        options.signal?.removeEventListener("abort", onAbort);
-        // What it left running keeps nothing of the runner's open.
-        child?.stdout?.destroy();
-        child?.stderr?.destroy();
-        resolve({ ...how, timedOut, output, cut, wrote });
-      };
       /** Ends the process with what it started: told to where the system has a way to tell, and for good. */
       const endTree = (signal: "SIGTERM" | "SIGKILL"): void => {
         const pid = child?.pid;
@@ -145,12 +134,53 @@ export function createRun(
           }
           return;
         }
+        ended ||= signal === "SIGKILL";
         try {
           // Its group, which it leads: itself and whatever it started that did not leave it.
           process.kill(-pid, signal);
         } catch {
-          started.kill(signal);
+          // No group of that number is left; the command itself, where it is.
+          if (started.exitCode === null && started.signalCode === null) {
+            started.kill(signal);
+          }
         }
+      };
+      /** Whether anything of the command's group is still there, where the system has groups. */
+      const groupLives = (): boolean => {
+        const pid = child?.pid;
+        if (platform === "win32" || pid === undefined) {
+          return false;
+        }
+        try {
+          process.kill(-pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const onAbort = (): void => end();
+      const finish = (how: {
+        code: number | null;
+        signal: string | null;
+        error?: string | undefined;
+      }): void => {
+        if (done) {
+          return;
+        }
+        done = true;
+        for (const timer of timers) {
+          clearTimeout(timer);
+        }
+        options.signal?.removeEventListener("abort", onAbort);
+        // Whatever of its group is still there is ended with the run: what holds no pipe of the
+        // command's is found by no pipe that stays open.
+        if (platform !== "win32" && !ended) {
+          endTree("SIGKILL");
+        }
+        // What it left running keeps nothing of the runner's open.
+        child?.stdout?.destroy();
+        child?.stderr?.destroy();
+        resolve({ ...how, timedOut, output, cut, wrote });
       };
       function end(): void {
         if (ending || done) {
@@ -160,6 +190,10 @@ export function createRun(
         endTree("SIGTERM");
         later(END_GRACE_MS, () => {
           endTree("SIGKILL");
+          if (gone !== undefined) {
+            finish(gone);
+            return;
+          }
           later(CLOSE_GRACE_MS, () =>
             finish({ code: child?.exitCode ?? null, signal: child?.signalCode ?? null }),
           );
@@ -203,15 +237,23 @@ export function createRun(
         }
       });
       started.once("exit", (code, signal) => {
-        // Gone, and its pipes are waited for a moment: what it started and left may hold them.
-        later(CLOSE_GRACE_MS, () => {
-          if (platform !== "win32") {
-            endTree("SIGKILL");
-          }
-          finish({ code, signal });
-        });
+        // One that was told to end has the time it was given, kept where it was told.
+        if (ending) {
+          return;
+        }
+        // Gone by itself, and its pipes are waited for a moment: what it started and left may
+        // hold them, and is ended with the run.
+        later(CLOSE_GRACE_MS, () => finish({ code, signal }));
       });
-      started.once("close", (code, signal) => finish({ code, signal }));
+      started.once("close", (code, signal) => {
+        // Told to end and gone, with something of its group still there: that was told too, and
+        // is given the time it was promised before the group is ended for good.
+        if (ending && !ended && groupLives()) {
+          gone = { code, signal };
+          return;
+        }
+        finish({ code, signal });
+      });
       later(options.timeoutMs, () => {
         timedOut = true;
         end();

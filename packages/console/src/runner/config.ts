@@ -126,66 +126,70 @@ const MAX_JOB_WORD_LENGTH = 400;
  * under, and what the console lists it by; short enough to be the name of a wake of the
  * account's own with `job-` before it.
  */
+const JOB_NAME_WORDS = "is a short name of lowercase letters, digits and hyphens, as probe";
 const jobName = z
-  .string()
-  .check(
-    z.regex(
-      /^[a-z0-9][a-z0-9-]{0,31}$/,
-      "is a short name of lowercase letters, digits and hyphens, as probe",
-    ),
-  );
+  .string(JOB_NAME_WORDS)
+  .check(z.regex(/^[a-z0-9][a-z0-9-]{0,31}$/, JOB_NAME_WORDS));
 /** A word of a job's command: handed to the program as it is written, with no shell between. */
+const JOB_WORD_WORDS = `is one word of the command, ${MAX_JOB_WORD_LENGTH} characters at the most, with no control character`;
 const jobWord = z
-  .string()
+  .string(JOB_WORD_WORDS)
   .check(
     z.refine(
       (word) => word.length <= MAX_JOB_WORD_LENGTH && !hasForbiddenCodePoint(word),
-      `is one word of the command, ${MAX_JOB_WORD_LENGTH} characters at the most, with no control character`,
+      JOB_WORD_WORDS,
     ),
   );
 /**
  * A job (ADR-0295): a command the runner runs by itself every so many minutes, in the desk and
  * without a shell, which costs the agent no turn; the agent is woken only where what the entry
  * names holds. Of the desk's own writing, so read as any input is: a key it does not know is
- * refused with the file, and so is a number outside its bounds.
+ * refused with the file, and so is a number outside its bounds. What is refused is said in
+ * words the agent can act on, the keys a job has and the shape of its command, and never with a
+ * word of the file's own.
  */
-const job = z.strictObject({
-  name: jobName,
-  /** The command and its words, as a list: the program first. */
-  run: z.array(jobWord).check(
-    z.minLength(1, "names the program first, then its words"),
-    z.maxLength(MAX_JOB_WORDS, `is ${MAX_JOB_WORDS} words at the most`),
-    z.refine((words) => (words[0] ?? "").trim().length > 0, "names the program first"),
-  ),
-  /** The minutes from one run's start to the next. */
-  every: z
-    .int("is a whole number of minutes")
-    .check(
-      z.gte(MIN_RUNNER_JOB_EVERY, `is ${MIN_RUNNER_JOB_EVERY} minute at the least`),
-      z.lte(MAX_RUNNER_JOB_EVERY, `is ${MAX_RUNNER_JOB_EVERY} minutes at the most`),
-    ),
-  /** The seconds a run is given. */
-  timeout: z._default(
-    z
-      .int("is a whole number of seconds")
+const job = z.strictObject(
+  {
+    name: jobName,
+    /** The command and its words, as a list: the program first. */
+    run: z
+      .array(jobWord, 'is a list, the program first and then its words, as ["node", "probe.mjs"]')
       .check(
-        z.gte(MIN_JOB_TIMEOUT, `is ${MIN_JOB_TIMEOUT} second at the least`),
-        z.lte(MAX_JOB_TIMEOUT, `is ${MAX_JOB_TIMEOUT} seconds at the most`),
+        z.minLength(1, "names the program first, then its words"),
+        z.maxLength(MAX_JOB_WORDS, `is ${MAX_JOB_WORDS} words at the most`),
+        z.refine((words) => (words[0] ?? "").trim().length > 0, "names the program first"),
       ),
-    JOB_TIMEOUT,
-  ),
-  /** What the agent is woken for: a run that failed, one that wrote on its standard output, or either. */
-  wake: z._default(z.enum(RUNNER_JOB_WAKES, "is failure, output or either"), "failure"),
-  /** The minutes after which the agent is woken again for what still holds; left out, once. */
-  again: z.optional(
-    z
+    /** The minutes from one run's start to the next. */
+    every: z
       .int("is a whole number of minutes")
       .check(
-        z.gte(MIN_JOB_AGAIN, `is ${MIN_JOB_AGAIN} minutes at the least`),
-        z.lte(MAX_JOB_AGAIN, `is ${MAX_JOB_AGAIN} minutes at the most`),
+        z.gte(MIN_RUNNER_JOB_EVERY, `is ${MIN_RUNNER_JOB_EVERY} minute at the least`),
+        z.lte(MAX_RUNNER_JOB_EVERY, `is ${MAX_RUNNER_JOB_EVERY} minutes at the most`),
       ),
-  ),
-});
+    /** The seconds a run is given. */
+    timeout: z._default(
+      z
+        .int("is a whole number of seconds")
+        .check(
+          z.gte(MIN_JOB_TIMEOUT, `is ${MIN_JOB_TIMEOUT} second at the least`),
+          z.lte(MAX_JOB_TIMEOUT, `is ${MAX_JOB_TIMEOUT} seconds at the most`),
+        ),
+      JOB_TIMEOUT,
+    ),
+    /** What the agent is woken for: a run that failed, one that wrote on its standard output, or either. */
+    wake: z._default(z.enum(RUNNER_JOB_WAKES, "is failure, output or either"), "failure"),
+    /** The minutes after which the agent is woken again for what still holds; left out, once. */
+    again: z.optional(
+      z
+        .int("is a whole number of minutes")
+        .check(
+          z.gte(MIN_JOB_AGAIN, `is ${MIN_JOB_AGAIN} minutes at the least`),
+          z.lte(MAX_JOB_AGAIN, `is ${MAX_JOB_AGAIN} minutes at the most`),
+        ),
+    ),
+  },
+  "is a job of the keys name, run, every, timeout, wake and again, and no other",
+);
 export type RunnerJob = z.infer<typeof job>;
 
 export const runnerConfigSchema = z.object({

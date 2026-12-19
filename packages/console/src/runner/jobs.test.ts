@@ -534,13 +534,33 @@ describe("the jobs a runner.json names", () => {
     expect(problem([{ ...PROBE, run: ["probe", "a\nb"] }])).toBe(
       "runner.json: jobs.0.run.1: is one word of the command, 400 characters at the most, with no control character",
     );
-    // A command in one string is no list of words: no shell reads it.
-    expect(problem([{ ...PROBE, run: "probe --once" }])).toContain("runner.json: jobs.0.run");
+    // A command in one string is no list of words: no shell reads it. Said with the shape it has.
+    expect(problem([{ ...PROBE, run: "probe --once" }])).toBe(
+      'runner.json: jobs.0.run: is a list, the program first and then its words, as ["node", "probe.mjs"]',
+    );
+    expect(problem([{ ...PROBE, run: ["probe", 3] }])).toBe(
+      "runner.json: jobs.0.run.1: is one word of the command, 400 characters at the most, with no control character",
+    );
+    expect(problem([{ name: "probe", every: 5 }])).toBe(
+      'runner.json: jobs.0.run: is a list, the program first and then its words, as ["node", "probe.mjs"]',
+    );
+    expect(problem([{ run: ["probe"], every: 5 }])).toBe(
+      "runner.json: jobs.0.name: is a short name of lowercase letters, digits and hyphens, as probe",
+    );
+    expect(problem([{ name: "probe", run: ["probe"] }])).toBe(
+      "runner.json: jobs.0.every: is a whole number of minutes",
+    );
     expect(problem([PROBE, { ...PROBE }])).toBe("runner.json: jobs: names each job once");
     expect(
       problem(Array.from({ length: 11 }, (_, index) => ({ ...PROBE, name: `p${index}` }))),
     ).toBe("runner.json: jobs: holds 10 jobs at the most");
-    // A key the runner does not know is told, and never passed over.
-    expect(problem([{ ...PROBE, shell: true }])).toContain("runner.json: jobs.0");
+    // A key the runner does not know is told, and never passed over: with the keys a job has,
+    // and with no word of the file's own.
+    expect(problem([{ ...PROBE, shell: true }])).toBe(
+      "runner.json: jobs.0: is a job of the keys name, run, every, timeout, wake and again, and no other",
+    );
+    expect(problem(["probe --once"])).toBe(
+      "runner.json: jobs.0: is a job of the keys name, run, every, timeout, wake and again, and no other",
+    );
   });
 });
