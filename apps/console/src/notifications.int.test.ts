@@ -8,16 +8,19 @@ import {
   restNotificationSettingsSchema,
   restNotificationsReadSchema,
   restNotificationsSchema,
+  restRunSchema,
   restSignalsSchema,
   restTaskFollowSchema,
   restTaskSchema,
   TASK_KINDS_OF,
 } from "@skillcdn/console/api";
+import { eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { deleteNotificationsBefore, followsOfTask } from "./db/queries/notifications.js";
-import { workspaces } from "./db/schema.js";
+import { endUnheardRuns } from "./db/queries/runs.js";
+import { runs, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -376,6 +379,60 @@ describe("what a member is told of (ADR-0157)", () => {
     expect((await signals("mira")).at(-1)).toBe(
       `#${work.number} in ops changed (body). Read it: console task ${work.number} --project ops`,
     );
+  });
+
+  it("tells whose run the console ended that it is over as of work that is theirs to begin, a person who turned that on and no member who muted the task (ADR-0299)", async () => {
+    const RUNS = projectPath("ops", "runs");
+    const take = async (cookie: string, id: string) =>
+      restRunSchema.parse(await (await send(cookie, "POST", RUNS, { taskId: id })).json());
+    /**
+     * The console's look at the runs, with the one just taken last heard from thirteen hours
+     * ago: written so on its row, since every test of this file shares the one clock.
+     */
+    const endQuiet = async (run: { readonly id: string }) => {
+      const heard = new Date(now.getTime() - 13 * 3_600_000);
+      await drizzleOf(testDatabase.database)
+        .update(runs)
+        .set({ lastHeardAt: heard, updatedAt: heard })
+        .where(eq(runs.id, run.id));
+      return endUnheardRuns(testDatabase.database, {
+        before: new Date(now.getTime() - 12 * 3_600_000),
+        now,
+        summary: "Not heard from for 12 hours; the console ended the run.",
+      });
+    };
+    /** What a member was told of runs the console ended, the newest first. */
+    const ended = async (cookie: string) =>
+      (await told(cookie)).said.filter((one) => one.event === "run.ended");
+    const work = await task(alice, {
+      title: "Count the keys",
+      workerIds: [bobId, miraId],
+      state: "ready",
+    });
+    await wakes.sweep();
+    // A person is told nothing of their own work where they chose nothing: the board says it.
+    await choose(bob, { kinds: { ready: false } });
+    expect(await endQuiet(await take(bob, work.id))).toBe(1);
+    expect(await ended(bob)).toEqual([]);
+    // One who turned on work that is theirs to begin is told, as an account is, and once.
+    await choose(bob, { kinds: { ready: true } });
+    expect(await endQuiet(await take(bob, work.id))).toBe(1);
+    const said = { kind: "ready", event: "run.ended", number: work.number, followed: false };
+    expect(await ended(bob)).toEqual([{ ...said, read: false }]);
+    expect(await ended(bob)).toHaveLength(1);
+    // An account is told by default, in a signal on its record; of a task it muted, nothing.
+    const before = (await signals("mira")).length;
+    expect(await endQuiet(await take(mira, work.id))).toBe(1);
+    expect(await ended(mira)).toEqual([{ ...said, read: true }]);
+    expect((await signals("mira")).slice(before)).toEqual([
+      `The console ended your run on #${work.number} in ops, which it had not heard from for 13 hours. What it reported and handed in is kept, and the task is ready again. When you go on with it, take it again: console take ${work.number} --project ops`,
+    ]);
+    await follow(mira, work.id, false);
+    expect(await endQuiet(await take(mira, work.id))).toBe(1);
+    expect(await ended(mira)).toHaveLength(1);
+    expect(await signals("mira")).toHaveLength(before + 1);
+    await follow(mira, work.id, true);
+    await choose(bob, { kinds: { ready: false } });
   });
 
   it("tells a manager how an agent account that reports to them stands, by default", async () => {

@@ -126,6 +126,12 @@ describe("whether what an agent account is told waits for what wakes it next (AD
     expect(notificationWaits("review", { asksNothing: true })).toBe(true);
   });
 
+  it("waits where work is the account's to begin because the console ended its own run on it (ADR-0299)", () => {
+    // Work to begin asks; a run of its own that the console ended, not heard from, is news.
+    expect(notificationWaits("ready")).toBe(false);
+    expect(notificationWaits("ready", { asksNothing: true })).toBe(true);
+  });
+
   it("wakes for the end of the work on a task the account follows on purpose, and for no other move (ADR-0234)", () => {
     expect(notificationWaits("moved", { ends: true })).toBe(false);
     expect(notificationWaits("moved", { ends: false })).toBe(true);

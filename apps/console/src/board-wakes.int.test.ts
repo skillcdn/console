@@ -718,7 +718,7 @@ describe("the board's wakes (ADR-0085)", () => {
     await again.close();
   });
 
-  it("wakes no agent for a task its own run's end gave back, left by itself or ended by the console (ADR-0114)", async () => {
+  it("begins no turn for a task a run's end gave back, left by its agent or ended by the console, and tells whose run the console ended, once (ADR-0114, ADR-0299)", async () => {
     const RUNS = projectPath("ops", "runs");
     const stateOf = async (id: string) =>
       restTaskSchema.parse(
@@ -728,10 +728,43 @@ describe("the board's wakes (ADR-0085)", () => {
       restRunSchema.parse(await (await send(mira, "POST", RUNS, { taskId: id })).json());
     const giveUp = (cookie: string, id: string) =>
       send(cookie, "POST", `${RUNS}/${id}/end`, { status: "abandoned" });
+    /** What the next pass sends an account, the oldest first: by whom, whether it waits, and its words. */
+    const passed = async (handle: string) => {
+      const listed = async () =>
+        restSignalsSchema
+          .parse(
+            await (
+              await get(
+                { cookie: alice },
+                `${agentPath(handle, "signals")}?limit=${MAX_SIGNALS_PAGE_LIMIT}`,
+              )
+            ).json(),
+          )
+          .items.reverse();
+      const before = (await listed()).length;
+      await wakes.sweep();
+      return (await listed()).slice(before).map((signal) => ({
+        key: signal.key,
+        by: signal.by?.login ?? null,
+        waits: signal.waits === true,
+        text: signal.text,
+      }));
+    };
+    // Another account at work on the same task, which holds no run on it.
+    const zoeId = restAgentSchema.parse(
+      await (
+        await send(alice, "POST", REST_ROUTES.agents, {
+          host: "gh",
+          login: "hana",
+          handle: "zoe",
+          name: "zoe",
+        })
+      ).json(),
+    ).person.id;
     const quiet = await task(alice, {
       title: "Rotate the keys",
       state: "ready",
-      workerIds: [miraId],
+      workerIds: [miraId, zoeId],
     });
     expect((await sent("mira")).map((signal) => signal.key)).toEqual([`ops#${quiet.number}`]);
     // The agent takes it and leaves the run: the task is ready again, by its own doing.
@@ -740,6 +773,8 @@ describe("the board's wakes (ADR-0085)", () => {
     expect(await sent("mira")).toEqual([]);
     // It takes it again and falls silent: the console ends the run and gives the task back, and
     // sends nobody to it, or a run that dies in silence would begin again every twelve hours.
+    // The account whose run it was is told that it is over, in a signal that begins no turn
+    // and is read with what wakes it next: it holds no run on the task any more.
     await take(quiet.id);
     now = new Date(now.getTime() + 13 * 3_600_000);
     expect(
@@ -750,6 +785,23 @@ describe("the board's wakes (ADR-0085)", () => {
       }),
     ).toBe(1);
     expect(await stateOf(quiet.id)).toBe("ready");
+    expect(await passed("mira")).toEqual([
+      {
+        key: `ops#${quiet.number}`,
+        by: null,
+        waits: true,
+        text: `The console ended your run on #${quiet.number} in ops, which it had not heard from for 13 hours. What it reported and handed in is kept, and the task is ready again. When you go on with it, take it again: console take ${quiet.number} --project ops`,
+      },
+    ]);
+    // Said once, to nobody else at work on the task, and by no later look at the runs.
+    expect(await sent("zoe")).toEqual([]);
+    expect(
+      await endUnheardRuns(testDatabase.database, {
+        before: new Date(now.getTime() - 12 * 3_600_000),
+        now,
+        summary: "Not heard from for 12 hours; the console ended the run.",
+      }),
+    ).toBe(0);
     expect(await sent("mira")).toEqual([]);
     // A person who gives a run of the agent's up puts the task before it again: a person did it.
     expect((await giveUp(alice, (await take(quiet.id)).id)).status).toBe(200);

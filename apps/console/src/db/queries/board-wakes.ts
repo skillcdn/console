@@ -474,6 +474,7 @@ async function taskTellings(
   }
   // A task the console itself gave back, ending a run it had not heard from (ADR-0114), tells
   // nobody: an agent whose run dies in silence would be sent to take it again every twelve hours.
+  // Whose run it was is told by the run's own end, in news that begins no turn (`unheardTellings`).
   if (event.kind === "task.moved" && event.actor === undefined && event.plugin === undefined) {
     return [];
   }
@@ -731,6 +732,89 @@ async function taskTellings(
       }),
     projectId: task.projectId,
     taskId: task.id,
+  });
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * What the end of a run the console ended for silence tells (ADR-0299): the member whose run it
+ * was, and nobody else, that it is over, why, and how its task stands, which is what they will
+ * find. They hold no run on the task any more, and nothing else says so before a command of
+ * theirs is refused on it. Told as work that is theirs to begin (`ready`), which an agent
+ * account is told of where it chose nothing and a person where they turned it on, and as news
+ * that begins no turn (ADR-0214), read with what wakes the account next: a turn begun for it
+ * would take the task, fall silent and be begun again every twelve hours, with nobody looking
+ * (ADR-0114). The feed holds one end of a run, so it is said once.
+ */
+async function unheardTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  if (
+    event.data.reason !== "unheard" ||
+    event.actor !== undefined ||
+    event.runId === undefined ||
+    event.taskId === undefined
+  ) {
+    return [];
+  }
+  const [ended] = await drizzleOf(database)
+    .select({
+      personId: runs.personId,
+      lastHeardAt: runs.lastHeardAt,
+      endedAt: runs.endedAt,
+      taskId: tasks.id,
+      number: tasks.number,
+      state: tasks.state,
+      projectId: tasks.projectId,
+      project: projects.key,
+    })
+    .from(runs)
+    .innerJoin(tasks, eq(tasks.id, runs.taskId))
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(
+      and(
+        eq(runs.id, event.runId),
+        eq(runs.workspaceId, event.workspaceId),
+        eq(tasks.id, event.taskId),
+        isNull(tasks.archivedAt),
+      ),
+    )
+    .limit(1);
+  if (ended === undefined) {
+    return [];
+  }
+  const concerned = new Concerned();
+  concerned.add([ended.personId], "ready");
+  const members = await membersToTell(
+    database,
+    event.workspaceId,
+    concerned.ids(),
+    ended.projectId,
+  );
+  // For how long it was not heard from, in whole hours: from its last word to its end.
+  const hours = Math.max(
+    1,
+    Math.floor(
+      ((ended.endedAt ?? event.createdAt).getTime() - ended.lastHeardAt.getTime()) / HOUR_MS,
+    ),
+  );
+  // The task as it stands, and what there is to do about it: one that is ready is taken again.
+  const stands =
+    ended.state === "ready"
+      ? "ready again"
+      : ended.state === "in_progress"
+        ? "at work still"
+        : `${ended.state} now`;
+  const next =
+    ended.state === "ready"
+      ? `When you go on with it, take it again: console take ${ended.number} --project ${ended.project}`
+      : `Read it: console task ${ended.number} --project ${ended.project}`;
+  const text = `The console ended your run on #${ended.number} in ${ended.project}, which it had not heard from for ${hours === 1 ? "an hour" : `${hours} hours`}. What it reported and handed in is kept, and the task is ${stands}. ${next}`;
+  return tellingsOf(event, members, concerned, await followsOfTask(database, ended.taskId), {
+    key: `${ended.project}#${ended.number}`,
+    words: () => text,
+    waits: (kind) => notificationWaits(kind, { asksNothing: true }),
+    projectId: ended.projectId,
+    taskId: ended.taskId,
   });
 }
 
@@ -1057,6 +1141,8 @@ export async function boardTellingsOf(
     case "task.commented":
     case "task.archived":
       return taskTellings(database, event, today, begun);
+    case "run.ended":
+      return unheardTellings(database, event);
     case "decision.raised":
     case "decision.addressed":
     case "decision.answered":

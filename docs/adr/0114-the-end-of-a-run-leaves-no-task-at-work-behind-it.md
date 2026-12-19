@@ -1,6 +1,6 @@
 # ADR-0114: The end of a run leaves no task at work behind it
 
-- Status: Accepted
+- Status: Accepted; point 5 is amended by [ADR-0299](0299-whose-run-the-console-ended-for-silence-is-told-once-in-news-that-begins-no-turn.md): the move still wakes nobody, and the member whose run the console ended is told once, in news that begins no turn
 - Date: 2026-11-15
 - Amends point 2 of [ADR-0020](0020-the-console-does-not-claim-an-agent-is-at-work-a-run-says-when-it-was-last-heard-from-and-a-new-run-takes-over.md) and point 1 of [ADR-0041](0041-a-run-not-heard-from-for-twelve-hours-is-ended-by-the-console.md), where each has an abandoned run leave the task as it is, and adds a move that wakes nobody to point 10 of [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md).
 

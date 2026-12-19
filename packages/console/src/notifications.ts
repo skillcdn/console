@@ -216,7 +216,10 @@ export function notificationKindFor(input: {
  * something of the account; the rest is news, true when it is read and as true an hour later.
  *
  * - `ready`, `commented`, `decision` and `answered` ask: work to begin, words to read and
- *   maybe answer, a question that waits, the answer to one the account waits on.
+ *   maybe answer, a question that waits, the answer to one the account waits on. But where
+ *   `ready` says that the console ended the member's own run on the task, not heard from
+ *   (`asksNothing`), it is news (ADR-0299): the member knows the work, and a turn begun for it
+ *   would take the task, fall silent and be begun again, every twelve hours.
  * - `review` asks: a verdict to give, or work that came back. But where the task came out of
  *   review with nothing left for the member to do (`asksNothing`), passed or dropped, or back
  *   to work that is another's, it is news.
@@ -248,6 +251,7 @@ export function notificationWaits(
       return true;
     case "assigned":
       return of.toBegin !== true;
+    case "ready":
     case "review":
     case "agent":
     case "workspace":
