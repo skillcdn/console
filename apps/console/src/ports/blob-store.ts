@@ -60,11 +60,7 @@ export interface StoredBlob {
  * these: a database that is away fails the request as any query does.
  */
 export type BlobStoreErrorKind =
-  | "unavailable"
-  | "forbidden"
-  | "bucket_not_found"
-  | "misplaced"
-  | "corrupt";
+  "unavailable" | "forbidden" | "bucket_not_found" | "misplaced" | "corrupt";
 
 export class BlobStoreError extends DomainError {
   readonly kind: BlobStoreErrorKind;

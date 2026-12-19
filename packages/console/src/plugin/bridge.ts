@@ -119,12 +119,7 @@ export interface BridgeSize {
 }
 
 export type BridgeToFrame =
-  | BridgeInit
-  | BridgeResult
-  | BridgeEvent
-  | BridgeTheme
-  | BridgePath
-  | BridgeSize;
+  BridgeInit | BridgeResult | BridgeEvent | BridgeTheme | BridgePath | BridgeSize;
 
 export interface BridgeReady {
   readonly v: 1;
