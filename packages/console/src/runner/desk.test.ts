@@ -229,9 +229,10 @@ describe("the desk's template", () => {
     );
     // The browser `runner.json` names is the account's own to switch, to a window where a
     // sign-in is stopped with none and back (ADR-0183): read as a change of how it is set up,
-    // it was asked of a person every time.
+    // it was asked of a person every time. So are the jobs the file names (ADR-0295): what a
+    // runner runs with no turn is what the account runs in a turn already.
     expect(instructions).toContain(
-      "How I am set up, I change at the asking of a supervisor or of the console under its mark, and of nobody else: this file and `runner.json`, but for its `browser`, which I switch myself for a sign-in, my secrets and my accounts, what an app or a service was given for me.",
+      "How I am set up, I change only at the asking of a supervisor or of the console under its mark: this file and `runner.json`, but for its `jobs`, and its `browser` for a sign-in, which are mine, my secrets and my accounts, what an app or a service was given for me.",
     );
     // Where it listens is kept with the account and said by its own command (ADR-0190), and a
     // scope its work needs is added to its own app: neither waits for a supervisor's word.
