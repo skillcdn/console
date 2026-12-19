@@ -2776,26 +2776,35 @@ export const en = {
             other: (by: string) =>
               `${by}, in a login of the account: the end of that login ends the runner.`,
           },
-          // What the runner last measured of its machine (ADR-0293): its OS account's share, and
-          // the machine's room where the reader is answered it.
-          load: {
-            account: "Account's share",
-            processes: (count: number) => (count === 1 ? "1 process" : `${count} processes`),
-            memory: (size: string) => `${size} of memory`,
-            cpu: (hundredths: number) => `CPU ${hundredths}% of a core`,
-            lasting: "Over a day",
-            lastingOf: (count: number, size: string) =>
-              `${count === 1 ? "1 process" : `${count} processes`} outside its session, ${size}`,
-            days: (days: number) => (days === 1 ? "1 day" : `${days} days`),
-            more: (count: number) => `, and ${count} more`,
-            room: "Machine's room",
-            memoryUsed: "Memory",
-            free: (free: string, whole: string) => `${free} of ${whole} free`,
+          // What the runner last measured of its machine (ADR-0293, ADR-0298): the machine as a
+          // whole, where the reader is answered it, and its OS account's share, what is in use
+          // of each. A section of its own on the account's page.
+          use: {
+            title: "CPU and memory",
+            measured: { before: "measured ", after: "" },
+            machine: "Whole machine",
+            account: "This account",
+            accountOf: (user: string) => `This account · ${user}`,
+            cpu: "CPU",
+            memory: "Memory",
+            percent: (share: number) => `${share}%`,
+            belowOne: "under 1%",
             cores: (count: number) => (count === 1 ? "1 core" : `${count} cores`),
-            loadOf: (load: number) => `load ${load}`,
+            coresUsed: (cores: string) => `${cores} cores`,
+            usedOf: (used: string, whole: string) => `${used} of ${whole}`,
+            processes: (count: number) => (count === 1 ? "1 process" : `${count} processes`),
             swap: (size: string) => `swap ${size} in use`,
             noSwap: "no swap in use",
-            at: "Measured",
+            loadOf: (load: number) => `load ${load} over a minute`,
+            lasting: "Running over a day, outside its session",
+            lastingOf: (count: number, size: string) => `${count} · ${size}`,
+            lastingCaption:
+              "The account's processes that have run for more than a day outside its session",
+            program: "Program",
+            held: "Memory",
+            ran: "Running for",
+            days: (days: number) => (days === 1 ? "1 day" : `${days} days`),
+            unnamed: (count: number) => `and ${count} more the runner did not name`,
           },
           version: "Runner",
           product: "Product",
@@ -2803,7 +2812,8 @@ export const en = {
           delivered: (delivered: number, latest: number) => `${delivered} of ${latest} delivered`,
           sources: "Wake sources",
           sourceStates: { connected: "connected", waiting: "waiting", failing: "failing" },
-          job: (name: string) => `Job ${name}`,
+          // The jobs the runner runs by itself (ADR-0295): a section of their own.
+          jobsTitle: "Jobs",
           jobEnds: {
             ok: "ended well",
             failed: "failed",

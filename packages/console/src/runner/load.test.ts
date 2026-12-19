@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  busyBetween,
   LASTING_AFTER_MS,
   LASTING_FLOOR_BYTES,
   type LastingSeen,
@@ -8,6 +9,8 @@ import {
   linuxMemory,
   listedProcesses,
   listedTime,
+  MAX_LASTING_NAMED,
+  MAX_LASTING_SAID,
   MAX_LISTING_LINES,
   MAX_PROGRAM_NAME,
   macFree,
@@ -194,6 +197,28 @@ describe("the work done between two looks", () => {
   });
 });
 
+describe("the work a machine's cores did between two looks", () => {
+  it("is the share of their time they were at work, of as many cores as there are, in hundredths of one core", () => {
+    // Eight cores, five minutes on: a quarter of their time at work is two cores' worth.
+    const before = { busy: 1_000_000, idle: 9_000_000 };
+    const now = { busy: 1_600_000, idle: 10_800_000 };
+    expect(busyBetween(before, now, 8)).toBe(200);
+    // Idle throughout, and at work throughout.
+    expect(busyBetween(before, { busy: 1_000_000, idle: 9_300_000 }, 8)).toBe(0);
+    expect(busyBetween(before, { busy: 1_300_000, idle: 9_000_000 }, 8)).toBe(800);
+  });
+
+  it("is nothing with no look before, no time between, a count that ran backwards, or cores nobody counted", () => {
+    const now = { busy: 500, idle: 500 };
+    expect(busyBetween(undefined, now, 8)).toBeNull();
+    expect(busyBetween(now, undefined, 8)).toBeNull();
+    expect(busyBetween(now, now, 8)).toBeNull();
+    expect(busyBetween({ busy: 900, idle: 100 }, now, 8)).toBeNull();
+    expect(busyBetween({ busy: 100, idle: 100 }, now, null)).toBeNull();
+    expect(busyBetween({ busy: Number.NaN, idle: 100 }, now, 8)).toBeNull();
+  });
+});
+
 describe("what a system says of its memory", () => {
   it("reads what Linux has free to use and the swap in use", () => {
     const text = [
@@ -210,6 +235,8 @@ describe("what a system says of its memory", () => {
   });
 
   it("reads a Mac's pages that are free to use, and its swap in use", () => {
+    // As the system's own monitor counts it: what is free, what a file backs and what a program
+    // marked as its to lose. What is inactive is a program's memory in part, and is not counted.
     const text = [
       "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
       "Pages free:                               10000.",
@@ -217,10 +244,25 @@ describe("what a system says of its memory", () => {
       "Pages inactive:                          200000.",
       "Pages speculative:                         5000.",
       "Pages wired down:                        100000.",
+      "Pages purgeable:                          20000.",
+      '"Translation faults":                 123456789.',
+      "File-backed pages:                       300000.",
+      "Anonymous pages:                         305000.",
+      "Pages occupied by compressor:             50000.",
       "",
     ].join("\n");
-    expect(macFree(text)).toBe(215_000 * 16_384);
+    expect(macFree(text)).toBe(330_000 * 16_384);
+    // A listing that names no file-backed pages is read as before it did.
+    const older = [
+      "Mach Virtual Memory Statistics: (page size of 4096 bytes)",
+      "Pages free:                               10000.",
+      "Pages inactive:                          200000.",
+      "Pages speculative:                         5000.",
+      "",
+    ].join("\n");
+    expect(macFree(older)).toBe(215_000 * 4096);
     expect(macFree("Pages free: 1.\n")).toBeNull();
+    expect(macFree("page size of 4096 bytes\nPages free: 1.\n")).toBeNull();
     expect(macSwap("total = 2048.00M  used = 1024.50M  free = 1023.50M  (encrypted)\n")).toBe(
       Math.round(1024.5 * MB),
     );
@@ -234,13 +276,23 @@ describe("a look at the machine, by its system", () => {
     platform: string,
     said: Readonly<Record<string, string>>,
     files: Readonly<Record<string, string>> = {},
-  ): { readonly machine: LoadMachine; readonly ran: string[]; tick(ms: number): void } {
+  ): {
+    readonly machine: LoadMachine;
+    readonly ran: string[];
+    /** Moves the clock on, the cores at work for `busy` of every hundred of their time since. */
+    tick(ms: number, busy?: number): void;
+  } {
     const ran: string[] = [];
     let now = NOW;
+    let spent = { busy: 4_000_000, idle: 60_000_000 };
     return {
       ran,
-      tick: (ms) => {
+      tick: (ms, busy = 0) => {
         now += ms;
+        spent = {
+          busy: spent.busy + (ms * 10 * busy) / 100,
+          idle: spent.idle + (ms * 10 * (100 - busy)) / 100,
+        };
       },
       machine: {
         platform,
@@ -252,6 +304,7 @@ describe("a look at the machine, by its system", () => {
         },
         read: async (path) => files[path],
         cores: () => 10,
+        times: () => spent,
         load: () => 2.71659,
         memory: () => 32 * 1024 * MB,
         free: () => 12 * 1024 * MB,
@@ -292,6 +345,8 @@ describe("a look at the machine, by its system", () => {
       },
       machine: {
         cores: 10,
+        // No look before this one to count the cores' work from.
+        cpu: null,
         load: 2.72,
         memory: 32 * 1024 * MB,
         free: 210_000 * 16_384,
@@ -299,9 +354,28 @@ describe("a look at the machine, by its system", () => {
       },
     });
     expect(first.lasting.map((one) => one.pid)).toEqual([431, 312]);
-    // The same listing five minutes on: nothing worked since.
-    mac.tick(300_000);
-    expect((await look()).load.account.cpu).toBe(0);
+    // The same listing five minutes on: nothing of the account worked since, while the
+    // machine's ten cores were at work for three tenths of their time, three cores' worth.
+    mac.tick(300_000, 30);
+    const second = (await look()).load;
+    expect(second.account.cpu).toBe(0);
+    expect(second.machine.cpu).toBe(300);
+  });
+
+  it("names the largest that last up to what a page lists, and counts every one", async () => {
+    const lines = Array.from(
+      { length: MAX_LASTING_SAID + 3 },
+      (_, at) => ` ${900 + at} 1 ${409_600 - at * 1024} 2-00:00:00 00:01:00 server-${at}`,
+    );
+    const linux = machineOf("linux", {
+      ps: [" 700 1 61440 02:10:05 00:00:12 node", ...lines].join("\n"),
+    });
+    const { load } = await createLoadLook(linux.machine)();
+    expect(load.account.lasting?.count).toBe(MAX_LASTING_SAID + 3);
+    expect(load.account.lasting?.named).toHaveLength(MAX_LASTING_SAID);
+    expect(load.account.lasting?.named[0]?.name).toBe("server-0");
+    // A line names fewer: it is read whole.
+    expect(MAX_LASTING_NAMED).toBeLessThan(MAX_LASTING_SAID);
   });
 
   it("says a Linux account's share, and the machine's memory from the system's own file", async () => {
@@ -318,6 +392,7 @@ describe("a look at the machine, by its system", () => {
     ]);
     expect(load.machine).toEqual({
       cores: 10,
+      cpu: null,
       load: 2.72,
       memory: 32 * 1024 * MB,
       free: 1024 * 1024,
@@ -327,17 +402,22 @@ describe("a look at the machine, by its system", () => {
 
   it("says nothing of an account on Windows, runs nothing there, and says of the machine what the runtime knows", async () => {
     const windows = machineOf("win32", {});
-    const found = await createLoadLook(windows.machine)();
+    const look = createLoadLook(windows.machine);
+    const found = await look();
     expect(windows.ran).toEqual([]);
     expect(found.load.account).toEqual({ processes: null, memory: null, cpu: null, lasting: null });
     expect(found.load.machine).toEqual({
       cores: 10,
+      cpu: null,
       load: null,
       memory: 32 * 1024 * MB,
       free: 12 * 1024 * MB,
       swap: null,
     });
     expect(found.lasting).toEqual([]);
+    // The cores' work is the runtime's to say, there as anywhere.
+    windows.tick(300_000, 55);
+    expect((await look()).load.machine.cpu).toBe(550);
   });
 
   it("leaves a figure unsaid where its program did not answer, and says the rest", async () => {

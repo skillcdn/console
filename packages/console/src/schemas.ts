@@ -922,11 +922,13 @@ const runnerLasting = z.object({
   days: z.int().check(z.gte(0), z.lte(100_000)),
 });
 /**
- * What a runner measured of its machine (ADR-0293): the OS account's share, its processes with
- * the memory they hold in bytes and the work they did since the look before in hundredths of
- * one core, and those that last, outside the runner's own tree, the largest by name; and the
- * machine's room, its cores, the load of the last minute, the memory there is and what of it
- * is free to use, and the swap in use. Each figure `null` where the system gives none.
+ * What a runner measured of its machine (ADR-0293, ADR-0298): the OS account's share, its
+ * processes with the memory they hold in bytes and the work they did since the look before in
+ * hundredths of one core, and those that last, outside the runner's own tree, the largest by
+ * name; and the machine as a whole, its cores and the work they did since the look before, in
+ * hundredths of one core as the account's, the load of the last minute, the memory there is
+ * and what of it is free to use, and the swap in use. Each figure `null` where the system
+ * gives none.
  */
 const runnerLoad = z.object({
   at: instant,
@@ -944,6 +946,7 @@ const runnerLoad = z.object({
   }),
   machine: z.object({
     cores: measured,
+    cpu: measured,
     load: z.nullable(z.number().check(z.gte(0), z.lte(1_000_000))),
     memory: measured,
     free: measured,
@@ -1318,9 +1321,11 @@ export const restAgentRunnerSchema = z.object({
    */
   kept: z.optional(z.object({ by: z.nullable(z.string()), login: z.nullable(z.boolean()) })),
   /**
-   * What its runner last measured of its machine (ADR-0293), and when: the OS account's share,
-   * for whoever reads the runner, and the machine's room, for an administrator alone. Each
-   * figure `null` where the runner's system gives none; left out where the runner said none.
+   * What its runner last measured of its machine (ADR-0293, ADR-0298), and when: the OS
+   * account's share, for whoever reads the runner, and the machine as a whole, for an
+   * administrator alone. The work, `cpu`, is in hundredths of one core in both; the memory in
+   * use is `memory` less `free`. Each figure `null` where the runner's system gives none; left
+   * out where the runner said none.
    */
   load: z.optional(
     z.object({
@@ -1340,6 +1345,7 @@ export const restAgentRunnerSchema = z.object({
       machine: z.optional(
         z.object({
           cores: z.nullable(z.int()),
+          cpu: z.nullable(z.int()),
           load: z.nullable(z.number()),
           memory: z.nullable(z.int()),
           free: z.nullable(z.int()),

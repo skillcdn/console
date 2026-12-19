@@ -1,18 +1,21 @@
 import {
+  busyBetween,
+  type CoreTimes,
   type ListedProcess,
   type LoadLook,
   lastingOf,
   linuxMemory,
   listedProcesses,
-  MAX_LASTING_NAMED,
+  MAX_LASTING_SAID,
   macFree,
   macSwap,
   workedBetween,
 } from "./load.js";
 
-// A look at the machine (ADR-0293), by the system the runner is on: the account's processes
-// from the system's own listing on a Mac and on Linux, the machine's memory from the system's
-// own files and tools, and what the runtime knows everywhere. On Windows the listing of one
+// A look at the machine (ADR-0293, ADR-0298), by the system the runner is on: the account's
+// processes from the system's own listing on a Mac and on Linux, the machine's memory from the
+// system's own files and tools, and what the runtime knows everywhere, the work of the cores
+// among it. On Windows the listing of one
 // account's processes takes the system the better part of a minute, so nothing is said of the
 // account there, and of the machine what the runtime knows. Each program is given a few
 // seconds and is run with no shell; one that does not answer leaves its figures unsaid.
@@ -30,6 +33,8 @@ export interface LoadMachine {
   /** A file of the system's, whole; nothing where it cannot be read. */
   read(path: string): Promise<string | undefined>;
   cores(): number;
+  /** The time the machine's cores spent since it started, at work and idle; nothing where the runtime says none. */
+  times(): CoreTimes | undefined;
   /** The load of the last minute, as the system averages it. */
   load(): number;
   memory(): number;
@@ -47,6 +52,7 @@ const counted = (value: number): number | null =>
  */
 export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   let before: { readonly at: number; readonly listed: readonly ListedProcess[] } | undefined;
+  let spent: CoreTimes | undefined;
   const unix = machine.platform === "darwin" || machine.platform === "linux";
   return async () => {
     const at = machine.now();
@@ -78,7 +84,12 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     } else if (machine.platform === "win32") {
       free = counted(machine.free());
     }
-    const cores = machine.cores();
+    const has = machine.cores();
+    const cores = Number.isSafeInteger(has) && has > 0 ? has : null;
+    // The cores' work since the look before, over the same stretch the account's is counted.
+    const times = machine.times();
+    const busy = busyBetween(spent, times, cores);
+    spent = times;
     return {
       load: {
         at: new Date(at).toISOString(),
@@ -93,12 +104,13 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
                   count: lasting.length,
                   memory: lasting.reduce((sum, one) => sum + one.memory, 0),
                   named: lasting
-                    .slice(0, MAX_LASTING_NAMED)
+                    .slice(0, MAX_LASTING_SAID)
                     .map((one) => ({ name: one.name, memory: one.memory, days: one.days })),
                 },
         },
         machine: {
-          cores: Number.isSafeInteger(cores) && cores > 0 ? cores : null,
+          cores,
+          cpu: busy,
           // The runtime says nought on a system that keeps no such average.
           load: unix
             ? Number.isFinite(machine.load())

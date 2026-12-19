@@ -438,7 +438,7 @@ describe("an agent account's runner (ADR-0085)", () => {
         named: [{ name: "node", memory: 400 * 1024 ** 2, days: 17 }],
       },
     };
-    const machine = { cores: 8, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 };
+    const machine = { cores: 8, cpu: 232, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 };
     const at = new Date().toISOString();
     // A runner of before, and one that just started, says nothing of it.
     await heartbeat();
@@ -499,7 +499,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     const bare = {
       at,
       account: { processes: null, memory: null, cpu: null, lasting: null },
-      machine: { cores: 4, load: null, memory: 8 * GB, free: 2 * GB, swap: null },
+      machine: { cores: 4, cpu: null, load: null, memory: 8 * GB, free: 2 * GB, swap: null },
     };
     await heartbeat({ reason: "resumed", load: bare });
     expect((await agentOf({ cookie: alice })).runner?.load).toEqual(bare);

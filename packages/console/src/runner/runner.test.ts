@@ -751,7 +751,14 @@ describe("the runner", () => {
     const load = {
       at: "2031-03-03T09:00:00.000Z",
       account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
-      machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 4 * 1024 ** 3, swap: 0 },
+      machine: {
+        cores: 8,
+        cpu: 232,
+        load: 2.31,
+        memory: 16 * 1024 ** 3,
+        free: 4 * 1024 ** 3,
+        swap: 0,
+      },
     };
     let looks = 0;
     const { console, log } = setup({
@@ -799,7 +806,7 @@ describe("the runner", () => {
         load: {
           at: "2031-03-03T09:00:00.000Z",
           account: { processes: 41, memory: -1, cpu: Number.NaN, lasting: null },
-          machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 0, swap: 0 },
+          machine: { cores: 8, cpu: 232, load: 2.31, memory: 16 * 1024 ** 3, free: 0, swap: 0 },
         },
         lasting: [],
       }),
@@ -814,7 +821,14 @@ describe("the runner", () => {
     const load = {
       at: "2031-03-03T09:00:00.000Z",
       account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
-      machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 4 * 1024 ** 3, swap: 0 },
+      machine: {
+        cores: 8,
+        cpu: 232,
+        load: 2.31,
+        memory: 16 * 1024 ** 3,
+        free: 4 * 1024 ** 3,
+        swap: 0,
+      },
     };
     const started = Date.parse("2031-02-14T09:00:00.000Z");
     const lasting = [{ pid: 4242, started, name: "node", memory: 400 * 1024 ** 2, days: 17 }];
@@ -848,7 +862,14 @@ describe("the runner", () => {
     const load = {
       at: "2031-03-03T09:00:00.000Z",
       account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
-      machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 4 * 1024 ** 3, swap: 0 },
+      machine: {
+        cores: 8,
+        cpu: 232,
+        load: 2.31,
+        memory: 16 * 1024 ** 3,
+        free: 4 * 1024 ** 3,
+        swap: 0,
+      },
     };
     const started = Date.parse("2031-02-14T09:00:00.000Z");
     const old = {

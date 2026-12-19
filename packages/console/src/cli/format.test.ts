@@ -1027,11 +1027,18 @@ describe("a job of a runner, in a line (ADR-0295)", () => {
   });
 });
 
-describe("what is said of what a runner measured of its machine (ADR-0293)", () => {
+describe("what is said of what a runner measured of its machine (ADR-0293, ADR-0298)", () => {
   const GB = 1024 ** 3;
   const MB = 1024 ** 2;
   const account = { processes: 41, memory: 3 * GB, cpu: 134, lasting: null };
-  const machine = { cores: 8, load: 2.31, memory: 16 * GB, free: 5.5 * GB, swap: 700 * MB };
+  const machine = {
+    cores: 8,
+    cpu: 232,
+    load: 2.31,
+    memory: 16 * GB,
+    free: 5.5 * GB,
+    swap: 700 * MB,
+  };
   const at = "2031-03-03T09:00:00.000Z";
 
   it("says nothing where the runner said nothing, or its system gives nothing of the account", () => {
@@ -1041,10 +1048,13 @@ describe("what is said of what a runner measured of its machine (ADR-0293)", () 
     ).toEqual([]);
   });
 
-  it("says the account's share on a line, with when it was measured, and nothing of the machine's room to whom it is not answered", () => {
+  it("says the account's share on a line, its work in cores, with when it was measured, and nothing of the machine as a whole to whom it is not answered", () => {
     expect(formatLoad({ at, account })).toEqual([
-      "on its machine: its OS account holds 41 processes, 3.0 GB of memory, CPU 134% of a core (measured 2031-03-03T09:00:00.000Z)",
+      "on its machine: its OS account holds 41 processes, 3.0 GB of memory, CPU 1.3 cores (measured 2031-03-03T09:00:00.000Z)",
     ]);
+    // Below one core, with two decimals: seven hundredths are not nothing.
+    expect(formatLoad({ at, account: { ...account, cpu: 7 } })[0]).toContain("CPU 0.07 cores");
+    expect(formatLoad({ at, account: { ...account, cpu: 0 } })[0]).toContain("CPU 0.00 cores");
     expect(formatLoad({ at, account: { ...account, processes: 1, cpu: null } })).toEqual([
       "on its machine: its OS account holds 1 process, 3.0 GB of memory (measured 2031-03-03T09:00:00.000Z)",
     ]);
@@ -1062,26 +1072,43 @@ describe("what is said of what a runner measured of its machine (ADR-0293)", () 
     expect(formatLoad({ at, account: { ...account, lasting } })[1]).toBe(
       "running for more than a day outside its session: 3 processes, 1.3 GB: node (800 MB, 17 days), chrome_crashpad (400 MB, 1 day), and 1 more",
     );
+    // A page lists more of them than a line names: a line names five, and counts the rest.
+    const many = {
+      count: 9,
+      memory: 2800 * MB,
+      named: Array.from({ length: 8 }, (_, index) => ({
+        name: `server-${index}`,
+        memory: (500 - index * 50) * MB,
+        days: 2,
+      })),
+    };
+    expect(formatLoad({ at, account: { ...account, lasting: many } })[1]).toBe(
+      "running for more than a day outside its session: 9 processes, 2.7 GB: server-0 (500 MB, 2 days), server-1 (450 MB, 2 days), server-2 (400 MB, 2 days), server-3 (350 MB, 2 days), server-4 (300 MB, 2 days), and 4 more",
+    );
     // None that lasts is no line: the look found none.
     expect(
       formatLoad({ at, account: { ...account, lasting: { count: 0, memory: 0, named: [] } } }),
     ).toHaveLength(1);
   });
 
-  it("says the machine's room on a line of its own where it is answered, each figure its system gives", () => {
+  it("says the machine as a whole on a line of its own where it is answered, what is in use of it, each figure its system gives", () => {
     expect(formatLoad({ at, account, machine })[1]).toBe(
-      "its machine: 8 cores, load 2.31, 5.5 GB of 16.0 GB free to use, swap 700 MB in use",
+      "its machine as a whole: CPU 2.3 of 8 cores, load 2.31, memory 10.5 GB of 16.0 GB in use, swap 700 MB in use",
     );
     // A system that says nothing of the account still says what the machine has.
     expect(
       formatLoad({
         at,
         account: { processes: null, memory: null, cpu: null, lasting: null },
-        machine: { cores: 1, load: null, memory: 16 * GB, free: 5.5 * GB, swap: null },
+        machine: { cores: 1, cpu: null, load: null, memory: 16 * GB, free: 5.5 * GB, swap: null },
       }),
-    ).toEqual(["its machine: 1 core, 5.5 GB of 16.0 GB free to use"]);
+    ).toEqual(["its machine as a whole: 1 core, memory 10.5 GB of 16.0 GB in use"]);
     expect(formatLoad({ at, account, machine: { ...machine, swap: 0 } })[1]).toBe(
-      "its machine: 8 cores, load 2.31, 5.5 GB of 16.0 GB free to use, no swap in use",
+      "its machine as a whole: CPU 2.3 of 8 cores, load 2.31, memory 10.5 GB of 16.0 GB in use, no swap in use",
+    );
+    // What is free to use nobody said: the memory there is, alone.
+    expect(formatLoad({ at, account, machine: { ...machine, free: null, swap: null } })[1]).toBe(
+      "its machine as a whole: CPU 2.3 of 8 cores, load 2.31, 16.0 GB of memory",
     );
   });
 });

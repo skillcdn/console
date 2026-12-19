@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { reasonMoment } from "../agent-state.js";
+import { coresWords, reasonMoment } from "../agent-state.js";
 import { contextOf } from "../agent-turns.js";
 import {
   usageLimitWindow,
@@ -11,7 +11,7 @@ import {
 import { describeEvent } from "../feed-words.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
 import { argUsage } from "../plugin/args.js";
-import { sizeWords } from "../runner/load.js";
+import { MAX_LASTING_NAMED, sizeWords } from "../runner/load.js";
 import type {
   RestAgent,
   RestAgentConversation,
@@ -260,11 +260,13 @@ export function formatKept(
 }
 
 /**
- * What an agent account's runner last measured of its machine (ADR-0293), a line each: the OS
- * account's share, with when it was measured; the account's processes that have run for more
- * than a day outside its session, where there are some, the largest by name; and the machine's
- * room, where the asker is answered it, an administrator. A figure the runner's system gives
- * none of is left out, and a line with nothing to say with it.
+ * What an agent account's runner last measured of its machine (ADR-0293, ADR-0298), a line
+ * each: the OS account's share, with when it was measured; the account's processes that have
+ * run for more than a day outside its session, where there are some, the largest few by name;
+ * and the machine as a whole, where the asker is answered it, an administrator: the work of its
+ * cores, its load, the memory in use and the swap in use. Work is said in cores, the account's
+ * and the machine's alike. A figure the runner's system gives none of is left out, and a line
+ * with nothing to say with it.
  */
 export function formatLoad(load: NonNullable<RestAgent["runner"]>["load"]): string[] {
   if (load === undefined) {
@@ -276,24 +278,29 @@ export function formatLoad(load: NonNullable<RestAgent["runner"]>["load"]): stri
       ? []
       : [`${account.processes} ${account.processes === 1 ? "process" : "processes"}`]),
     ...(account.memory === null ? [] : [`${sizeWords(account.memory)} of memory`]),
-    ...(account.cpu === null ? [] : [`CPU ${account.cpu}% of a core`]),
+    ...(account.cpu === null ? [] : [`CPU ${coresWords(account.cpu)} cores`]),
   ];
   const lasting = account.lasting;
-  const more = lasting === null ? 0 : lasting.count - lasting.named.length;
-  const room =
+  const named = lasting === null ? [] : lasting.named.slice(0, MAX_LASTING_NAMED);
+  const more = lasting === null ? 0 : lasting.count - named.length;
+  const whole =
     machine === undefined
       ? []
       : [
           ...(machine.cores === null
             ? []
-            : [`${machine.cores} ${machine.cores === 1 ? "core" : "cores"}`]),
-          ...(machine.load === null ? [] : [`load ${machine.load}`]),
-          ...(machine.free === null
-            ? machine.memory === null
-              ? []
-              : [`${sizeWords(machine.memory)} of memory`]
             : [
-                `${sizeWords(machine.free)}${machine.memory === null ? "" : ` of ${sizeWords(machine.memory)}`} free to use`,
+                machine.cpu === null
+                  ? `${machine.cores} ${machine.cores === 1 ? "core" : "cores"}`
+                  : `CPU ${coresWords(machine.cpu)} of ${machine.cores} ${machine.cores === 1 ? "core" : "cores"}`,
+              ]),
+          ...(machine.load === null ? [] : [`load ${machine.load}`]),
+          ...(machine.memory === null
+            ? []
+            : [
+                machine.free === null
+                  ? `${sizeWords(machine.memory)} of memory`
+                  : `memory ${sizeWords(Math.max(0, machine.memory - machine.free))} of ${sizeWords(machine.memory)} in use`,
               ]),
           ...(machine.swap === null
             ? []
@@ -306,14 +313,14 @@ export function formatLoad(load: NonNullable<RestAgent["runner"]>["load"]): stri
     ...(lasting === null || lasting.count === 0
       ? []
       : [
-          `running for more than a day outside its session: ${lasting.count} ${lasting.count === 1 ? "process" : "processes"}, ${sizeWords(lasting.memory)}: ${lasting.named
+          `running for more than a day outside its session: ${lasting.count} ${lasting.count === 1 ? "process" : "processes"}, ${sizeWords(lasting.memory)}: ${named
             .map(
               (one) =>
                 `${one.name} (${sizeWords(one.memory)}, ${one.days} ${one.days === 1 ? "day" : "days"})`,
             )
             .join(", ")}${more > 0 ? `, and ${more} more` : ""}`,
         ]),
-    ...(room.length === 0 ? [] : [`its machine: ${room.join(", ")}`]),
+    ...(whole.length === 0 ? [] : [`its machine as a whole: ${whole.join(", ")}`]),
   ];
 }
 

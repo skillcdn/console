@@ -1,6 +1,7 @@
-// What a runner measures of its machine (ADR-0293): its OS account's share, the processes of
-// the account with their memory and their work together, and the machine's room, its cores,
-// its load, its memory and what of it is free to use, and the swap in use. Measured a few
+// What a runner measures of its machine (ADR-0293, ADR-0298): its OS account's share, the
+// processes of the account with their memory and their work together, and the machine as a
+// whole, its cores and the work they did, its load, its memory and what of it is free to use,
+// and the swap in use. Measured a few
 // minutes apart and never in the way of a turn; said with the heartbeat, so that the account,
 // its supervisors and an administrator read it where they read the runner; and where a process
 // of the account's has run for more than a day outside the runner's own tree, said once to the
@@ -23,8 +24,10 @@ export const LOAD_LOOK_MS = 5_000;
 export const LASTING_AFTER_MS = 24 * 60 * 60_000;
 /** The memory a lasting process holds before it is spoken of: what is smaller is the system's own housekeeping, as a rule. */
 export const LASTING_FLOOR_BYTES = 64 * 1024 * 1024;
-/** How many lasting processes are named, the largest first. */
-export const MAX_LASTING_NAMED = MAX_RUNNER_LASTING;
+/** How many lasting processes the heartbeat names, the largest first: what a page lists. */
+export const MAX_LASTING_SAID = MAX_RUNNER_LASTING;
+/** How many of them a line names, the agent's note and the command's: a line is read whole. */
+export const MAX_LASTING_NAMED = 5;
 /** How many processes a runner keeps as said to its agent. */
 export const MAX_LASTING_TOLD = 64;
 /** The most of a listing that is read, and the most lines of it. */
@@ -79,9 +82,11 @@ export interface RunnerLoad {
       readonly named: LastingProcess[];
     } | null;
   };
-  /** The machine's room. */
+  /** The machine as a whole, every account's work on it. */
   readonly machine: {
     readonly cores: number | null;
+    /** The work its cores did since the look before, in hundredths of one core. */
+    readonly cpu: number | null;
     /** The load of the last minute, as the system averages it. */
     readonly load: number | null;
     /** The memory there is, and what of it is free to use, in bytes. */
@@ -226,6 +231,33 @@ export function workedBetween(
   return Math.round((worked / (now.at - before.at)) * 100);
 }
 
+/** The time a machine's cores spent since it started, all of them together, in milliseconds: at work, and idle. */
+export interface CoreTimes {
+  readonly busy: number;
+  readonly idle: number;
+}
+
+/**
+ * The work a machine's cores did between two looks, in hundredths of one core, as an account's
+ * is said: the share of their time they were at work, of as many cores as the machine has.
+ * Nothing where there was no look before, where no time passed, or where a count ran backwards.
+ */
+export function busyBetween(
+  before: CoreTimes | undefined,
+  now: CoreTimes | undefined,
+  cores: number | null,
+): number | null {
+  if (before === undefined || now === undefined || cores === null) {
+    return null;
+  }
+  const busy = now.busy - before.busy;
+  const idle = now.idle - before.idle;
+  if (!(busy >= 0) || !(idle >= 0) || busy + idle <= 0) {
+    return null;
+  }
+  return Math.round((busy / (busy + idle)) * cores * 100);
+}
+
 /** A count of kilobytes on a line of `/proc/meminfo`, in bytes. */
 const meminfo = (text: string, name: string): number | undefined => {
   const read = new RegExp(`^${name}:\\s+(\\d{1,15}) kB$`, "m").exec(
@@ -246,8 +278,11 @@ export function linuxMemory(text: string): { free: number | null; swap: number |
 
 /**
  * What of a Mac's memory is free to use, as `vm_stat` counts its pages: those that are free,
- * those held for what may be read next, and those nothing has used for a while, which the
- * system hands out before it swaps.
+ * those that hold what a file holds, which the system lets go of without writing anything, and
+ * those a program marked as its to lose. It is what the system's own monitor counts as neither
+ * a program's memory, nor wired, nor compressed, and what the system itself goes by when it
+ * says how pressed it is. A listing that does not say which pages a file backs is read as
+ * before it did: the free, the inactive and the speculative ones.
  */
 export function macFree(text: string): number | null {
   const head = text.slice(0, MAX_LISTING_BYTES);
@@ -257,11 +292,17 @@ export function macFree(text: string): number | null {
     return read === undefined ? undefined : Number(read);
   };
   const free = pages("Pages free");
-  const inactive = pages("Pages inactive");
-  if (size === undefined || free === undefined || inactive === undefined) {
+  if (size === undefined || free === undefined) {
     return null;
   }
-  return (free + inactive + (pages("Pages speculative") ?? 0)) * Number(size);
+  const backed = pages("File-backed pages");
+  if (backed !== undefined) {
+    return (free + backed + (pages("Pages purgeable") ?? 0)) * Number(size);
+  }
+  const inactive = pages("Pages inactive");
+  return inactive === undefined
+    ? null
+    : (free + inactive + (pages("Pages speculative") ?? 0)) * Number(size);
 }
 
 /** The swap a Mac has in use, as `sysctl -n vm.swapusage` says it (`used = 1024.00M`), in bytes. */

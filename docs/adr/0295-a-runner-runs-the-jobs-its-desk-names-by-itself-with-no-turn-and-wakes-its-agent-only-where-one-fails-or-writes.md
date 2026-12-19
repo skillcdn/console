@@ -1,6 +1,6 @@
 # ADR-0295: A runner runs the jobs its desk names by itself, with no turn, and wakes its agent only where one fails or writes
 
-- Status: Accepted
+- Status: Accepted; where the account's page shows the jobs is amended by [ADR-0298](0298-an-accounts-page-says-what-its-machine-uses-in-two-parts-the-whole-machine-and-the-accounts-share-and-a-runner-measures-the-work-of-all-the-cores.md): a section of their own, a row each
 - Date: 2026-12-19
 - Builds on [ADR-0144](0144-a-runner-takes-its-runner-json-as-it-changes-and-says-how-its-wake-sources-stand.md) (a `runner.json` taken as it changes), [ADR-0145](0145-an-agent-account-wakes-itself-now-or-at-a-moment-to-come.md) (an account wakes itself) and [ADR-0132](0132-what-a-runner-writes-is-bounded-by-the-hour-and-its-log-by-its-size.md) (what a runner writes is bounded by the hour).
 

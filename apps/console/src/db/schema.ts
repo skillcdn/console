@@ -460,7 +460,8 @@ export const tokens = pgTable(
 /**
  * What a runner measured of its machine, as it is kept (ADR-0293): the OS account's share, the
  * memory in bytes and the work in hundredths of one core, with the processes that last by their
- * programs' names; and the machine's room. Each figure null where the runner's system gives none.
+ * programs' names; and the machine as a whole, its cores' work in the same hundredths. Each
+ * figure null where the runner's system gives none.
  */
 export interface RunnerLoadKept {
   at: string;
@@ -476,6 +477,7 @@ export interface RunnerLoadKept {
   };
   machine: {
     cores: number | null;
+    cpu: number | null;
     load: number | null;
     memory: number | null;
     free: number | null;

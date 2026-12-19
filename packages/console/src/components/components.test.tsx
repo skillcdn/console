@@ -32,7 +32,10 @@ import {
   AgentChoice,
   AgentControls,
   AgentElsewhereList,
+  AgentJobList,
   AgentListenList,
+  AgentMachineUse,
+  AgentMachineUseAt,
   AgentRunnerFacts,
   AgentSecretAccessList,
   AgentSecretList,
@@ -54,6 +57,7 @@ import {
   NO_WHOLE,
   ownResetWaiting,
   pastedName,
+  runnerMeasured,
   SecretFileProblemLine,
   SecretValueInput,
   SecretValueMore,
@@ -4952,87 +4956,229 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(renderToStaticMarkup(<AgentRunnerFacts runner={null} />)).toContain(
       "No runner has been heard from.",
     );
-    // What the runner measured of its machine (ADR-0293): nothing of a runner that said none,
-    // or of an account its system gives no figure of.
-    const GB = 1024 ** 3;
-    const MB = 1024 ** 2;
-    const at = "2031-03-03T09:00:00.000Z";
-    expect(facts).not.toContain("Account&#x27;s share");
-    expect(
-      renderToStaticMarkup(
-        <AgentRunnerFacts
-          runner={{
-            ...runner,
-            load: { at, account: { processes: null, memory: null, cpu: null, lasting: null } },
-          }}
-        />,
-      ),
-    ).not.toContain("Measured");
-    const account = {
-      processes: 41,
-      memory: 3 * GB,
-      cpu: 134,
-      lasting: {
-        count: 3,
-        memory: 1300 * MB,
-        named: [
-          { name: "node", memory: 800 * MB, days: 17 },
-          { name: "<b>helper</b>", memory: 400 * MB, days: 1 },
-        ],
-      },
-    };
-    // The account's share to whoever reads its runner, with no room of the machine's where
-    // none is answered; a program's name is text a runner sent, and stays text.
-    const share = renderToStaticMarkup(
-      <AgentRunnerFacts runner={{ ...runner, load: { at, account } }} />,
-    );
-    expect(share).toContain(
-      "<dt>Account&#x27;s share</dt><dd>41 processes · 3.0 GB of memory · CPU 134% of a core</dd>",
-    );
-    expect(share).toContain(
-      "<dt>Over a day</dt><dd>3 processes outside its session, 1.3 GB: node (800 MB, 17 days), &lt;b&gt;helper&lt;/b&gt; (400 MB, 1 day), and 1 more</dd>",
-    );
-    expect(share).toContain("<dt>Measured</dt><dd><time");
-    expect(share).not.toContain("Machine&#x27;s room");
-    // The machine's room where it is answered: the memory in use as a meter of no tone, what
-    // is free in words, and its cores, load and swap under it.
-    const room = renderToStaticMarkup(
-      <AgentRunnerFacts
-        runner={{
-          ...runner,
-          load: {
-            at,
-            account: { ...account, lasting: { count: 0, memory: 0, named: [] } },
-            machine: { cores: 8, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 700 * MB },
-          },
-        }}
-      />,
-    );
-    expect(room).not.toContain("Over a day");
-    expect(room).toContain(
-      '<dt>Machine&#x27;s room</dt><dd><div class="sc-agent-usage"><div class="sc-progress"><div class="sc-progress-head"><span class="sc-progress-label">Memory</span><span class="sc-progress-figure">4.0 GB of 16 GB free</span></div>',
-    );
-    expect(room).toContain('<rect class="sc-progress-used" width="75%" height="100%"></rect>');
-    expect(room).toContain(
-      '<span class="sc-muted">8 cores · load 2.31 · swap 700 MB in use</span>',
-    );
+    // What it measured of its machine and the jobs it runs are parts of their own (ADR-0298):
+    // no fact of either stands among these.
     expect(
       renderToStaticMarkup(
         <AgentRunnerFacts
           runner={{
             ...runner,
             load: {
+              at: "2031-03-03T09:00:00.000Z",
+              account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
+            },
+            jobs: [
+              {
+                name: "probe",
+                every: 5,
+                command: "probe --once",
+                wake: "failure",
+                ranAt: null,
+                ended: null,
+                since: null,
+                skipped: 0,
+              },
+            ],
+          }}
+        />,
+      ),
+    ).toBe(facts);
+  });
+
+  it("says what its runner measured in two parts, the whole machine and the account's share, as what is in use (ADR-0293, ADR-0298)", () => {
+    const GB = 1024 ** 3;
+    const MB = 1024 ** 2;
+    const at = "2031-03-03T09:00:00.000Z";
+    const nothing = { processes: null, memory: null, cpu: null, lasting: null };
+    // Nothing of a runner that said none, or of an account its system gives no figure of.
+    expect(runnerMeasured(runner)).toBe(false);
+    expect(runnerMeasured(null)).toBe(false);
+    expect(runnerMeasured({ ...runner, load: { at, account: nothing } })).toBe(false);
+    expect(
+      renderToStaticMarkup(
+        <AgentMachineUse runner={{ ...runner, load: { at, account: nothing } }} />,
+      ),
+    ).toBe("");
+    expect(renderToStaticMarkup(<AgentMachineUseAt runner={runner} />)).toBe("");
+    const account = {
+      processes: 41,
+      memory: 3 * GB,
+      cpu: 134,
+      lasting: {
+        count: 6,
+        memory: 2300 * MB,
+        named: [
+          { name: "node", memory: 800 * MB, days: 17 },
+          { name: "<b>helper</b>", memory: 400 * MB, days: 1 },
+          { name: "node", memory: 300 * MB, days: 3 },
+          { name: "python3", memory: 200 * MB, days: 2 },
+          { name: "esbuild", memory: 100 * MB, days: 9 },
+        ],
+      },
+    };
+    // To whoever reads its runner and is answered nothing of the machine: the account's
+    // figures in words, the work in cores, and no bar, since nothing says of how much.
+    const own = renderToStaticMarkup(
+      <AgentMachineUse runner={{ ...runner, load: { at, account } }} />,
+    );
+    expect(runnerMeasured({ ...runner, load: { at, account } })).toBe(true);
+    expect(own).not.toContain("Whole machine");
+    expect(own).toContain(
+      '<section class="sc-agent-use-part" aria-label="This account · mira"><h3 class="sc-subtitle">This account · mira</h3>',
+    );
+    expect(own).toContain(
+      '<span class="sc-progress-label">CPU</span><span class="sc-progress-figure">1.3 cores</span>',
+    );
+    expect(own).toContain(
+      '<span class="sc-progress-label">Memory</span><span class="sc-progress-figure">3.0 GB</span>',
+    );
+    expect(own).not.toContain("sc-progress-track");
+    expect(own).toContain('<p class="sc-fine">41 processes</p>');
+    // What lasts is a table, the largest first, three before a press: a program's name is
+    // text a runner sent, and stays text; two of one name are two rows.
+    expect(own).toContain(
+      'Running over a day, outside its session<span class="sc-badge sc-badge-warning">6 · 2.2 GB</span>',
+    );
+    expect(own).toContain(
+      '<th scope="col">Program</th><th scope="col">Memory</th><th scope="col">Running for</th>',
+    );
+    expect(own).toContain('<th scope="row">node</th><td>800 MB</td><td>17 days</td>');
+    expect(own).toContain(
+      '<th scope="row">&lt;b&gt;helper&lt;/b&gt;</th><td>400 MB</td><td>1 day</td>',
+    );
+    expect(own).toContain('<th scope="row">node</th><td>300 MB</td><td>3 days</td>');
+    expect(own).not.toContain("python3");
+    expect(own).toContain(">Show 2 more of 2<");
+    // The one the runner did not name is said once every one it named is shown.
+    expect(own).not.toContain("the runner did not name");
+    const few = renderToStaticMarkup(
+      <AgentMachineUse
+        runner={{
+          ...runner,
+          load: {
+            at,
+            account: {
+              ...account,
+              lasting: { count: 3, memory: 1200 * MB, named: account.lasting.named.slice(0, 2) },
+            },
+          },
+        }}
+      />,
+    );
+    expect(few).not.toContain("Show ");
+    expect(few).toContain('<p class="sc-fine-faint">and 1 more the runner did not name</p>');
+    // The whole machine where it is answered, before the account's share and told apart from
+    // it: its CPU over its memory, what is in use of each, as meters of no tone; and the
+    // account's drawn against the same machine, so that the two are read against one another.
+    const both = renderToStaticMarkup(
+      <AgentMachineUse
+        runner={{
+          ...runner,
+          load: {
+            at,
+            account: { ...account, lasting: { count: 0, memory: 0, named: [] } },
+            machine: {
+              cores: 8,
+              cpu: 200,
+              load: 2.31,
+              memory: 16 * GB,
+              free: 4 * GB,
+              swap: 700 * MB,
+            },
+          },
+        }}
+      />,
+    );
+    expect(both).not.toContain("Running over a day");
+    expect(both.indexOf("Whole machine")).toBeLessThan(both.indexOf("This account"));
+    expect(both).toContain(
+      '<h3 class="sc-subtitle">Whole machine</h3><div class="sc-progress"><div class="sc-progress-head"><span class="sc-progress-label">CPU</span><span class="sc-progress-note">8 cores</span><span class="sc-progress-figure">25%</span></div>',
+    );
+    expect(both).toContain('<rect class="sc-progress-used" width="25%" height="100%"></rect>');
+    expect(both).toContain(
+      '<span class="sc-progress-label">Memory</span><span class="sc-progress-figure">12 GB of 16 GB</span>',
+    );
+    expect(both).toContain('<rect class="sc-progress-used" width="75%" height="100%"></rect>');
+    expect(both).toContain('<p class="sc-fine">swap 700 MB in use · load 2.31 over a minute</p>');
+    expect(both).toContain(
+      '<span class="sc-progress-label">CPU</span><span class="sc-progress-note">1.3 cores</span><span class="sc-progress-figure">17%</span>',
+    );
+    expect(both).toContain('<rect class="sc-progress-used" width="16.75%" height="100%"></rect>');
+    expect(both).toContain(
+      '<span class="sc-progress-label">Memory</span><span class="sc-progress-figure">3.0 GB of 16 GB</span>',
+    );
+    expect(both).toContain('<rect class="sc-progress-used" width="18.75%" height="100%"></rect>');
+    expect(both).not.toContain("sc-progress-near");
+    expect(both).not.toContain("sc-progress-full");
+    // A Windows runner says nothing of its account: the machine alone, with what the runtime
+    // knows of it; and a share too small to round to one is said so.
+    const windows = renderToStaticMarkup(
+      <AgentMachineUse
+        runner={{
+          ...runner,
+          load: {
+            at,
+            account: nothing,
+            machine: { cores: 1, cpu: 0, load: null, memory: 16 * GB, free: 4 * GB, swap: null },
+          },
+        }}
+      />,
+    );
+    expect(windows).not.toContain("This account");
+    expect(windows).toContain(
+      '<span class="sc-progress-note">1 core</span><span class="sc-progress-figure">0%</span>',
+    );
+    expect(windows).not.toContain("swap");
+    expect(
+      renderToStaticMarkup(
+        <AgentMachineUse
+          runner={{
+            ...runner,
+            load: {
               at,
-              account,
-              machine: { cores: 1, load: null, memory: 16 * GB, free: 4 * GB, swap: 0 },
+              account: { ...nothing, cpu: 2 },
+              machine: { cores: 8, cpu: 3, load: null, memory: null, free: null, swap: 0 },
             },
           }}
         />,
       ),
-    ).toContain('<span class="sc-muted">1 core · no swap in use</span>');
+    ).toContain(
+      '<span class="sc-progress-note">0.02 cores</span><span class="sc-progress-figure">under 1%</span>',
+    );
+    // When it was measured stands in the section's head.
+    expect(
+      renderToStaticMarkup(<AgentMachineUseAt runner={{ ...runner, load: { at, account } }} />),
+    ).toMatch(
+      /^<span class="sc-fine">measured <time class="sc-time" dateTime="2031-03-03T09:00:00\.000Z"[^>]*>[^<]+<\/time><\/span>$/,
+    );
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <AgentMachineUse
+          runner={{
+            ...runner,
+            load: {
+              at,
+              account,
+              machine: { cores: 8, cpu: 200, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 },
+            },
+          }}
+        />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain('<h3 class="sc-subtitle">머신 전체</h3>');
+    expect(korean).toContain('<span class="sc-progress-note">코어 8개</span>');
+    expect(korean).toContain('<span class="sc-progress-figure">12 GB / 16 GB</span>');
+    expect(korean).toContain('<p class="sc-fine">스왑 사용 없음 · 1분 평균 부하 2.31</p>');
+    expect(korean).toContain('<h3 class="sc-subtitle">이 계정 · mira</h3>');
+    expect(korean).toContain('<span class="sc-progress-note">코어 1.3개</span>');
+    expect(korean).toContain(
+      '세션 밖에서 하루 넘게 실행 중<span class="sc-badge sc-badge-warning">6개 · 2.2 GB</span>',
+    );
+    expect(korean).toContain('<th scope="row">node</th><td>800 MB</td><td>17일</td>');
+    expect(korean).toContain(">2개 중 2개 더 보기<");
   });
 
-  it("lists the jobs its runner runs by itself, a fact each, and none where it says none (ADR-0295)", () => {
+  it("lists the jobs its runner runs by itself, a row each, and none where it says none (ADR-0295)", () => {
     const jobs = [
       {
         name: "probe",
@@ -5069,30 +5215,30 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         skipped: 0,
       },
     ];
-    const facts = renderToStaticMarkup(<AgentRunnerFacts runner={{ ...runner, jobs }} />);
-    expect(facts).toMatch(
-      /<dt>Job probe<\/dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-danger">failed<\/span><span class="sc-muted">ran <time class="sc-time" dateTime="2026-11-20T08:32:00\.000Z"[^>]*>[^<]+<\/time> · exit code 7 · holds since <time class="sc-time" dateTime="2026-11-20T08:12:00\.000Z"[^>]*>[^<]+<\/time> · every 5 min · curl -fsS https:\/\/service\.example\/health · wakes on failure · 2 skipped<\/span><\/span><\/dd>/,
+    const list = renderToStaticMarkup(<AgentJobList runner={{ ...runner, jobs }} />);
+    expect(list).toMatch(
+      /<li class="sc-agent-job"><div class="sc-agent-job-head"><span class="sc-name">probe<\/span><span class="sc-badge sc-badge-danger">failed<\/span><span class="sc-fine sc-agent-job-every">every 5 min<\/span><\/div><pre class="sc-code">curl -fsS https:\/\/service\.example\/health<\/pre><p class="sc-fine"><span>ran <time class="sc-time" dateTime="2026-11-20T08:32:00\.000Z"[^>]*>[^<]+<\/time><\/span> · <span>exit code 7<\/span> · <span>holds since <time class="sc-time" dateTime="2026-11-20T08:12:00\.000Z"[^>]*>[^<]+<\/time><\/span> · <span>2 skipped<\/span> · <span>wakes on failure<\/span><\/p><\/li>/,
     );
-    expect(facts).toContain(
-      '<dt>Job disk</dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-neutral">not run yet</span><span class="sc-muted">every 60 min · node jobs/disk.mjs &lt;b&gt; · wakes on output</span></span></dd>',
+    expect(list).toContain(
+      '<span class="sc-name">disk</span><span class="sc-badge sc-badge-neutral">not run yet</span><span class="sc-fine sc-agent-job-every">every 60 min</span></div><pre class="sc-code">node jobs/disk.mjs &lt;b&gt;</pre><p class="sc-fine"><span>wakes on output</span></p>',
     );
-    expect(facts).toMatch(
-      /<dt>Job mail<\/dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-warning">ended well<\/span><span class="sc-muted">ran <time [^>]*>[^<]+<\/time> · holds since <time [^>]*>[^<]+<\/time> · every 15 min · node jobs\/mail\.mjs · sometimes<\/span>/,
+    expect(list).toMatch(
+      /<span class="sc-name">mail<\/span><span class="sc-badge sc-badge-warning">ended well<\/span><span class="sc-fine sc-agent-job-every">every 15 min<\/span><\/div><pre class="sc-code">node jobs\/mail\.mjs<\/pre><p class="sc-fine"><span>ran <time [^>]*>[^<]+<\/time><\/span> · <span>holds since <time [^>]*>[^<]+<\/time><\/span> · <span>sometimes<\/span><\/p>/,
     );
     const korean = renderToStaticMarkup(
       <LanguageContext.Provider value={KOREAN}>
-        <AgentRunnerFacts runner={{ ...runner, jobs }} />
+        <AgentJobList runner={{ ...runner, jobs }} />
       </LanguageContext.Provider>,
     );
+    expect(korean).toContain('<ul class="sc-agent-jobs sc-divided" aria-label="주기 실행">');
     expect(korean).toMatch(
-      /<dt>주기 실행 probe<\/dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-danger">실패<\/span><span class="sc-muted"><time [^>]*>[^<]+<\/time> 실행 · 종료 코드 7 · <time [^>]*>[^<]+<\/time>부터 계속 · 5분마다 · curl -fsS https:\/\/service\.example\/health · 실패하면 깨움 · 2회 건너뜀<\/span>/,
+      /<span class="sc-name">probe<\/span><span class="sc-badge sc-badge-danger">실패<\/span><span class="sc-fine sc-agent-job-every">5분마다<\/span><\/div><pre class="sc-code">curl -fsS https:\/\/service\.example\/health<\/pre><p class="sc-fine"><span><time [^>]*>[^<]+<\/time> 실행<\/span> · <span>종료 코드 7<\/span> · <span><time [^>]*>[^<]+<\/time>부터 계속<\/span> · <span>2회 건너뜀<\/span> · <span>실패하면 깨움<\/span><\/p>/,
     );
     expect(korean).toContain(">아직 실행되지 않음</span>");
-    // A runner that names no job, and one of before that says nothing of them: no fact.
-    expect(
-      renderToStaticMarkup(<AgentRunnerFacts runner={{ ...runner, jobs: [] }} />),
-    ).not.toContain("Job ");
-    expect(renderToStaticMarkup(<AgentRunnerFacts runner={runner} />)).not.toContain("Job ");
+    // A runner that names no job, and one of before that says nothing of them: no list.
+    expect(renderToStaticMarkup(<AgentJobList runner={{ ...runner, jobs: [] }} />)).toBe("");
+    expect(renderToStaticMarkup(<AgentJobList runner={runner} />)).toBe("");
+    expect(renderToStaticMarkup(<AgentJobList runner={null} />)).toBe("");
   });
 
   it("says of a session what of it its reader does not read here, in the row and above its events (ADR-0230)", () => {

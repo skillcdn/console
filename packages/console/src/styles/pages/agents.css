@@ -1227,10 +1227,88 @@
   overflow-wrap: anywhere;
 }
 
-/* A meter among a runner's facts says its figure in words, the room left of a machine's memory,
-   where a meter's figure elsewhere is a share: on a narrow screen the figure goes under its name. */
-.sc-agent-runner-facts .sc-progress-head {
+/* What a runner measured of its machine (ADR-0298): the whole machine and the account's share
+   side by side where there is room for two, one under the other where there is not, each its
+   meters one under another; under both, the account's processes that last. */
+.sc-agent-use {
+  display: grid;
+  gap: var(--sc-space-5);
+  min-width: 0;
+}
+
+.sc-agent-use-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--sc-space-5);
+  min-width: 0;
+}
+
+.sc-agent-use-part {
+  display: grid;
+  align-content: start;
+  gap: var(--sc-space-3);
+  min-width: 0;
+}
+
+/* A meter's figure here is an amount in words, what is in use of how much, where a meter's
+   figure elsewhere is a share: where the two do not fit one line, the figure goes under its name. */
+.sc-agent-use-part .sc-progress-head {
   flex-wrap: wrap;
+}
+
+.sc-agent-use-lasting {
+  display: grid;
+  gap: var(--sc-space-2);
+  min-width: 0;
+}
+
+/* The name of what lasts, with how many and how much beside it. */
+.sc-agent-use-lasting-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc-space-2);
+}
+
+/* The jobs a runner runs by itself (ADR-0295), a row each with a hairline between: its name,
+   how its last run ended and, at the end, how often it runs; its command under them, as long as
+   its writer made it, which breaks within its box; and under that what is said of its runs. */
+.sc-agent-jobs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-agent-job {
+  display: grid;
+  gap: var(--sc-space-2);
+  min-width: 0;
+  padding-block: var(--sc-space-3);
+}
+
+.sc-agent-job:first-child {
+  padding-block-start: 0;
+}
+
+.sc-agent-job:last-child {
+  padding-block-end: 0;
+}
+
+.sc-agent-job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc-space-1) var(--sc-space-2);
+  min-width: 0;
+}
+
+.sc-agent-job-every {
+  margin-inline-start: auto;
+}
+
+.sc-agent-job .sc-code {
+  margin: 0;
 }
 
 /* A secret seeded in one row: its name, its value and the way to seed it. An account held

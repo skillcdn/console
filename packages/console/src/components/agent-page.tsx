@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { reasonMoment } from "../agent-state.js";
+import { coresWords, reasonMoment } from "../agent-state.js";
 import {
   type AgentState,
   agentLabel,
@@ -49,9 +49,10 @@ import {
 } from "../api.js";
 import { today } from "../dates.js";
 import { type Messages, useWords } from "../i18n/index.js";
+import { FigureTable } from "./charts.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
-import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
+import { RECORD_PAGE_SIZE, ShowMore, useMoreWords } from "./paged.js";
 import { Lightbox, type PictureState, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { afterRecorded, afterTold, takenBy } from "./taken.js";
 import {
@@ -2686,76 +2687,283 @@ function keptWords(
     : words.other(by);
 }
 
-/**
- * What a runner last measured of its machine (ADR-0293), as rows of its facts: the OS account's
- * share; its processes that have run for more than a day outside its session, where there are
- * some, the largest by name; the machine's room, where the reader is answered it, with the
- * memory in use as a meter of no tone, since the console says of no share that it is too much;
- * and when it was measured. A figure the runner's system gives none of is left out, and a row
- * with nothing to say with it.
- */
-function loadFacts(
-  words: Messages["agents"]["page"]["settings"]["runner"]["load"],
-  load: NonNullable<RestAgentRunner["load"]>,
-): [string, ReactNode][] {
-  const { account, machine } = load;
-  const share = [
-    ...(account.processes === null ? [] : [words.processes(account.processes)]),
-    ...(account.memory === null ? [] : [words.memory(formatBytes(account.memory))]),
-    ...(account.cpu === null ? [] : [words.cpu(account.cpu)]),
-  ];
-  const lasting = account.lasting;
-  const more = lasting === null ? 0 : lasting.count - lasting.named.length;
-  const room =
-    machine === undefined
-      ? []
-      : [
-          ...(machine.cores === null ? [] : [words.cores(machine.cores)]),
-          ...(machine.load === null ? [] : [words.loadOf(machine.load)]),
-          ...(machine.swap === null
-            ? []
-            : [machine.swap === 0 ? words.noSwap : words.swap(formatBytes(machine.swap))]),
-        ];
-  const held =
-    machine === undefined || machine.memory === null || machine.free === null
-      ? undefined
-      : { whole: machine.memory, free: Math.min(machine.free, machine.memory) };
-  const facts: [string, ReactNode][] = [
-    ...(share.length === 0 ? [] : ([[words.account, share.join(" · ")]] as [string, ReactNode][])),
-    ...(lasting === null || lasting.count === 0
-      ? []
-      : ([
-          [
-            words.lasting,
-            `${words.lastingOf(lasting.count, formatBytes(lasting.memory))}: ${lasting.named
-              .map((one) => `${one.name} (${formatBytes(one.memory)}, ${words.days(one.days)})`)
-              .join(", ")}${more > 0 ? words.more(more) : ""}`,
-          ],
-        ] as [string, ReactNode][])),
-    ...(room.length === 0 && held === undefined
-      ? []
-      : ([
-          [
-            words.room,
-            <div key="room" className="sc-agent-usage">
-              {held !== undefined && held.whole > 0 && (
-                <Meter
-                  label={words.memoryUsed}
-                  share={(held.whole - held.free) / held.whole}
-                  figure={words.free(formatBytes(held.free), formatBytes(held.whole))}
-                />
-              )}
-              {room.length > 0 && <span className="sc-muted">{room.join(" · ")}</span>}
-            </div>,
-          ],
-        ] as [string, ReactNode][])),
-  ];
-  return facts.length === 0
-    ? []
-    : [...facts, [words.at, <Time key="at" iso={load.at} precision="clock" />]];
+/** How many of the processes that last a page lists before it is asked for the rest. */
+export const LASTING_SHOWN = 3;
+
+/** A part of a whole as a meter draws it, from nought to one; nothing where either is not known. */
+function partOf(
+  part: number | null | undefined,
+  whole: number | null | undefined,
+): number | undefined {
+  return part === null || part === undefined || whole === null || whole === undefined || whole <= 0
+    ? undefined
+    : Math.min(1, Math.max(0, part / whole));
 }
 
-/** What an agent's runner last said of itself: where it runs, with what, and where its record stands. */
+/**
+ * Whether a runner measured anything a page says (ADR-0293, ADR-0298): a figure of its OS
+ * account's, or of its machine's where the reader is answered the machine. A look that found
+ * nothing, a Windows runner's read by who is no administrator, is no section of a page.
+ */
+export function runnerMeasured(runner: RestAgentRunner | null | undefined): boolean {
+  const load = runner?.load;
+  if (load === undefined) {
+    return false;
+  }
+  const { account, machine } = load;
+  return (
+    account.processes !== null ||
+    account.memory !== null ||
+    account.cpu !== null ||
+    (account.lasting !== null && account.lasting.count > 0) ||
+    (machine !== undefined &&
+      (machine.cpu !== null || machine.memory !== null || machine.swap !== null))
+  );
+}
+
+/** When a runner last measured its machine, as the head of what it measured says it. */
+export function AgentMachineUseAt(props: { readonly runner: RestAgentRunner | null | undefined }) {
+  const words = useWords().agents.page.settings.runner.use;
+  const at = props.runner?.load?.at;
+  if (at === undefined) {
+    return null;
+  }
+  return (
+    <span className="sc-fine">
+      {words.measured.before}
+      <Time iso={at} precision="clock" />
+      {words.measured.after}
+    </span>
+  );
+}
+
+/**
+ * What a runner last measured of its machine (ADR-0293, ADR-0298), in two parts told apart:
+ * the machine as a whole, every account's work on it, where the reader is answered it, and
+ * this account's share. Each says its CPU over its memory, as meters drawn against what the
+ * machine has, so that the two are read against one another: what is in use, never what is
+ * left. Where the machine is not answered, the account's figures stand without their bars. No
+ * meter takes a tone: the console says of no share that it is too much. Under them, the
+ * account's processes that have run for more than a day outside its session, as a table, the
+ * largest first: a few, and the rest the runner named at a press. A figure the runner's
+ * system gives none of is left out, and a part with nothing to say with it.
+ */
+export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null | undefined }) {
+  const words = useWords().agents.page.settings.runner.use;
+  const [all, setAll] = useState(false);
+  const runner = props.runner ?? null;
+  const load = runner?.load;
+  if (load === undefined || !runnerMeasured(runner)) {
+    return null;
+  }
+  const { account, machine } = load;
+  const cores = machine?.cores ?? null;
+  const memory = machine?.memory ?? null;
+  const percent = (share: number): string =>
+    share > 0 && share < 0.005 ? words.belowOne : words.percent(Math.round(share * 100));
+  // A count of work is hundredths of one core: against as many hundreds as the machine has cores.
+  const busy = partOf(machine?.cpu, cores === null ? null : cores * 100);
+  const used =
+    machine === undefined || memory === null || machine.free === null
+      ? undefined
+      : Math.max(0, memory - machine.free);
+  const below = [
+    ...(machine === undefined || machine.swap === null
+      ? []
+      : [machine.swap === 0 ? words.noSwap : words.swap(formatBytes(machine.swap))]),
+    ...(machine === undefined || machine.load === null ? [] : [words.loadOf(machine.load)]),
+  ];
+  const whole =
+    machine !== undefined && (busy !== undefined || memory !== null || below.length > 0);
+  const own = partOf(account.cpu, cores === null ? null : cores * 100);
+  const held = partOf(account.memory, memory);
+  const lasting = account.lasting !== null && account.lasting.count > 0 ? account.lasting : null;
+  const shown = lasting === null ? [] : all ? lasting.named : lasting.named.slice(0, LASTING_SHOWN);
+  const user = runner?.machine?.user;
+  return (
+    <div className="sc-agent-use">
+      <div className="sc-agent-use-parts">
+        {whole && (
+          <section className="sc-agent-use-part" aria-label={words.machine}>
+            <h3 className="sc-subtitle">{words.machine}</h3>
+            {(busy !== undefined || cores !== null) && (
+              <Meter
+                label={words.cpu}
+                note={cores === null ? undefined : words.cores(cores)}
+                share={busy}
+                figure={busy === undefined ? undefined : percent(busy)}
+              />
+            )}
+            {memory !== null && (
+              <Meter
+                label={words.memory}
+                share={partOf(used, memory)}
+                figure={
+                  used === undefined
+                    ? formatBytes(memory)
+                    : words.usedOf(formatBytes(used), formatBytes(memory))
+                }
+              />
+            )}
+            {below.length > 0 && <p className="sc-fine">{below.join(" · ")}</p>}
+          </section>
+        )}
+        {(account.cpu !== null || account.memory !== null || account.processes !== null) && (
+          <section
+            className="sc-agent-use-part"
+            aria-label={user === undefined ? words.account : words.accountOf(user)}
+          >
+            <h3 className="sc-subtitle">
+              {user === undefined ? words.account : words.accountOf(user)}
+            </h3>
+            {account.cpu !== null && (
+              <Meter
+                label={words.cpu}
+                note={own === undefined ? undefined : words.coresUsed(coresWords(account.cpu))}
+                share={own}
+                figure={own === undefined ? words.coresUsed(coresWords(account.cpu)) : percent(own)}
+              />
+            )}
+            {account.memory !== null && (
+              <Meter
+                label={words.memory}
+                share={held}
+                figure={
+                  held === undefined || memory === null
+                    ? formatBytes(account.memory)
+                    : words.usedOf(formatBytes(account.memory), formatBytes(memory))
+                }
+              />
+            )}
+            {account.processes !== null && (
+              <p className="sc-fine">{words.processes(account.processes)}</p>
+            )}
+          </section>
+        )}
+      </div>
+      {lasting !== null && (
+        <section className="sc-agent-use-lasting" aria-label={words.lasting}>
+          <h3 className="sc-subtitle sc-agent-use-lasting-head">
+            {words.lasting}
+            <Badge tone="warning">
+              {words.lastingOf(lasting.count, formatBytes(lasting.memory))}
+            </Badge>
+          </h3>
+          {shown.length > 0 && (
+            <FigureTable
+              caption={words.lastingCaption}
+              columns={[words.program, words.held, words.ran]}
+              rows={shown.map((one, at) => ({
+                // Two processes of one program are two rows: told apart by their place.
+                id: `${at} ${one.name}`,
+                label: one.name,
+                values: [formatBytes(one.memory), words.days(one.days)],
+              }))}
+            />
+          )}
+          {!all && lasting.named.length > shown.length && (
+            <ShowMore
+              rest={lasting.named.length - shown.length}
+              pageSize={lasting.named.length - shown.length}
+              onMore={() => setAll(true)}
+            />
+          )}
+          {(all || lasting.named.length <= LASTING_SHOWN) &&
+            lasting.count > lasting.named.length && (
+              <p className="sc-fine-faint">{words.unnamed(lasting.count - lasting.named.length)}</p>
+            )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The jobs a runner runs by itself, as it last said (ADR-0295), a row each: its name with how
+ * its last run ended and how often it runs; its command, the runner's own line, shown as text
+ * to be read; and under it when it last ran, with what exit code where it failed, since when
+ * what it wakes its agent for holds, how many runs were skipped, and what it wakes for. A word
+ * of a newer runner is shown as it came. Nothing where the runner says no job.
+ */
+export function AgentJobList(props: { readonly runner: RestAgentRunner | null | undefined }) {
+  const words = useWords().agents.page.settings.runner;
+  const jobs = props.runner?.jobs ?? [];
+  if (jobs.length === 0) {
+    return null;
+  }
+  // What is said of a job's runs, on one line that wraps as text does: a dot between two.
+  const saidOf = (job: (typeof jobs)[number]): ReactNode[] => {
+    const said: ReactNode[] = [];
+    const say = (key: string, what: ReactNode): void => {
+      if (said.length > 0) {
+        said.push(" · ");
+      }
+      said.push(<span key={key}>{what}</span>);
+    };
+    if (job.ranAt !== null) {
+      say(
+        "ran",
+        <>
+          {words.jobRan.before}
+          <Time iso={job.ranAt} precision="clock" />
+          {words.jobRan.after}
+        </>,
+      );
+    }
+    if (job.ended === "failed" && typeof job.code === "number") {
+      say("code", words.jobCode(job.code));
+    }
+    if (job.since !== null) {
+      say(
+        "since",
+        <>
+          {words.jobSince.before}
+          <Time iso={job.since} precision="clock" />
+          {words.jobSince.after}
+        </>,
+      );
+    }
+    if (job.skipped > 0) {
+      say("skipped", words.jobSkipped(job.skipped));
+    }
+    say("wakes", wordOf(words.jobWakes, job.wake));
+    return said;
+  };
+  return (
+    <ul className="sc-agent-jobs sc-divided" aria-label={words.jobsTitle}>
+      {jobs.map((job) => (
+        <li key={job.name} className="sc-agent-job">
+          <div className="sc-agent-job-head">
+            <span className="sc-name">{job.name}</span>
+            <Badge
+              tone={
+                job.ended === null
+                  ? "neutral"
+                  : job.ended === "ok"
+                    ? job.since === null
+                      ? "success"
+                      : "warning"
+                    : "danger"
+              }
+            >
+              {job.ended === null ? words.jobNotRun : wordOf(words.jobEnds, job.ended)}
+            </Badge>
+            <span className="sc-fine sc-agent-job-every">{words.jobEvery(job.every)}</span>
+          </div>
+          <pre className="sc-code">{job.command}</pre>
+          <p className="sc-fine">{saidOf(job)}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * What an agent's runner last said of itself: where it runs and as whom, what keeps it where a
+ * login does, with what it runs, where its record stands, and how its wake sources stand. What
+ * it measured of its machine and the jobs it runs are parts of their own (`AgentMachineUse`,
+ * `AgentJobList`).
+ */
 export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | null | undefined }) {
   const words = useWords().agents.page.settings.runner;
   const runner = props.runner ?? null;
@@ -2774,7 +2982,6 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
     ...(runner.kept?.login === true && runner.kept.by !== null
       ? ([[words.kept, keptWords(words.keptInLogin, runner.kept.by)]] as [string, ReactNode][])
       : []),
-    ...(runner.load === undefined ? [] : loadFacts(words.load, runner.load)),
     ...(runner.runner === null ? [] : ([[words.version, runner.runner]] as [string, ReactNode][])),
     ...(runner.product === null
       ? []
@@ -2816,57 +3023,6 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
             </span>,
           ],
         ] as [string, ReactNode][])),
-    // The jobs its runner runs by itself, as it last said (ADR-0295), a fact each: how the last
-    // run ended and when, since when what it wakes its agent for holds, what it runs and how
-    // often. Its command is the runner's line, shown as text; a word of a newer runner as it came.
-    ...(runner.jobs ?? []).map((job): [string, ReactNode] => [
-      words.job(job.name),
-      <span key={`job-${job.name}`} className="sc-agent-product">
-        <Badge
-          tone={
-            job.ended === null
-              ? "neutral"
-              : job.ended === "ok"
-                ? job.since === null
-                  ? "success"
-                  : "warning"
-                : "danger"
-          }
-        >
-          {job.ended === null ? words.jobNotRun : wordOf(words.jobEnds, job.ended)}
-        </Badge>
-        <span className="sc-muted">
-          {job.ranAt !== null && (
-            <>
-              {words.jobRan.before}
-              <Time iso={job.ranAt} precision="clock" />
-              {words.jobRan.after}
-              {" · "}
-            </>
-          )}
-          {job.ended === "failed" && typeof job.code === "number" && (
-            <>
-              {words.jobCode(job.code)}
-              {" · "}
-            </>
-          )}
-          {job.since !== null && (
-            <>
-              {words.jobSince.before}
-              <Time iso={job.since} precision="clock" />
-              {words.jobSince.after}
-              {" · "}
-            </>
-          )}
-          {[
-            words.jobEvery(job.every),
-            job.command,
-            wordOf(words.jobWakes, job.wake),
-            ...(job.skipped > 0 ? [words.jobSkipped(job.skipped)] : []),
-          ].join(" · ")}
-        </span>
-      </span>,
-    ]),
   ];
   return (
     <dl className="sc-person-facts sc-agent-runner-facts">

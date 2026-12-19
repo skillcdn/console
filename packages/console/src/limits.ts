@@ -108,7 +108,7 @@ export const MAX_RUNNER_LINE_LENGTH = 120;
 export const MAX_RUNNER_OFFERS = 50;
 /** The most a program's name is, as a runner says it of a process that lasts (ADR-0293), and how many such processes it names. */
 export const MAX_RUNNER_PROGRAM_LENGTH = 40;
-export const MAX_RUNNER_LASTING = 5;
+export const MAX_RUNNER_LASTING = 20;
 /** How many wake sources a runner says it keeps beside the console's own. */
 export const MAX_RUNNER_SOURCES = 10;
 /** The most a runner counts of the conversations a wake source gathers from (ADR-0216): a count past it is said as this many. */

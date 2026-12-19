@@ -1,6 +1,6 @@
 # ADR-0293: A runner measures its account's share of its machine and the machine's room, and tells its agent of a process that passed a day
 
-- Status: Accepted
+- Status: Accepted; what a runner measures of the machine and how a Mac's free memory is read (point 1), how many processes a heartbeat names (point 2) and how the command and the page say it (point 4) are amended by [ADR-0298](0298-an-accounts-page-says-what-its-machine-uses-in-two-parts-the-whole-machine-and-the-accounts-share-and-a-runner-measures-the-work-of-all-the-cores.md): the work of all the cores, the pages that hold files counted as free to use, twenty processes named, and the page's two parts of what is in use
 - Date: 2026-12-19
 - Adds to [ADR-0085](0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), whose heartbeat says how an agent stands and now what its account holds of its machine, and to [ADR-0292](0292-a-runner-says-what-keeps-it-and-whether-that-ends-with-a-login-and-the-skill-says-a-systems-own-on-a-page-of-its-own.md), which had a runner say what it finds of itself.
 

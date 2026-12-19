@@ -940,8 +940,8 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
   });
 });
 
-describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295)", () => {
-  it("stays within its pane: a meter's figure written in words, and a job's line with an address in it", async () => {
+describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295, ADR-0298)", () => {
+  it("stays within its sections, the whole machine before the account's share, and lists every process that lasts at a press", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
     await mira(admin);
 
@@ -968,6 +968,7 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295)"
 
     const at = new Date().toISOString();
     const GB = 1024 ** 3;
+    const MB = 1024 ** 2;
     const heard = await fetch(`${console_.origin}${agentPath("me", "runner")}`, {
       method: "PUT",
       headers: { ...asJson, authorization: `Bearer ${claim.secret}` },
@@ -981,6 +982,14 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295)"
         product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
         offers: { models: ["opus"], efforts: ["high"], steer: true, images: true, resume: true },
         running: { model: null, effort: null },
+        sources: [
+          {
+            name: "pager",
+            state: "waiting",
+            since: at,
+            why: "no-token-under-the-name-pager.token-in-the-store-of-the-account",
+          },
+        ],
         jobs: [
           {
             name: "probe",
@@ -1000,9 +1009,19 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295)"
             processes: 41,
             memory: 3 * GB,
             cpu: 134,
-            lasting: { count: 0, memory: 0, named: [] },
+            lasting: {
+              count: 5,
+              memory: 1074 * MB,
+              named: [
+                { name: "node", memory: 400 * MB, days: 17 },
+                { name: "Google Chrome Helper (Renderer)", memory: 310 * MB, days: 3 },
+                { name: "python3.12", memory: 180 * MB, days: 2 },
+                { name: "esbuild", memory: 96 * MB, days: 9 },
+                { name: "node", memory: 88 * MB, days: 1 },
+              ],
+            },
           },
-          machine: { cores: 8, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 },
+          machine: { cores: 8, cpu: 232, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 },
         },
       }),
     });
@@ -1010,30 +1029,44 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295)"
 
     await admin.setViewportSize({ width: 390, height: 844 });
     try {
-      for (const [language, room] of [
-        ["en", "Machine's room"],
-        ["ko", "머신 여유"],
+      for (const [language, whole, own] of [
+        ["en", "Whole machine", "This account · mira"],
+        ["ko", "머신 전체", "이 계정 · mira"],
       ] as const) {
         await sent(admin, "PATCH", "/api/v1/me", { language });
         await admin.goto(`${console_.origin}/agents/mira/settings`);
-        const facts = admin.locator(".sc-agent-runner-facts", {
-          has: admin.locator(`dt:text-is("${room}")`),
-        });
-        await facts.waitFor();
-        // Nothing the runner said reaches past the facts it stands in: not the room left of the
-        // machine's memory, written in words where a meter's figure is a share, and not a line
-        // a job runs, which holds an address no narrower than the line.
+        await admin.locator(".sc-agent-use").waitFor();
+        await admin.locator(".sc-agent-jobs").waitFor();
+        // The two parts are told apart by name, the machine first, each its CPU over its memory.
+        expect(await admin.locator(".sc-agent-use-part h3").allTextContents(), language).toEqual([
+          whole,
+          own,
+        ]);
+        expect(
+          await admin.locator(".sc-agent-use-part").first().locator(".sc-progress-label").count(),
+        ).toBe(2);
+        // Three of the processes that last, and every one the runner named at a press.
+        const rows = admin.locator(".sc-agent-use-lasting tbody tr");
+        expect(await rows.count(), language).toBe(3);
+        await admin.locator(".sc-agent-use-lasting .sc-show-more button").click();
+        expect(await rows.count(), language).toBe(5);
+        // Nothing the runner said reaches past the section it stands in: not a wake source's
+        // reason of one long word, not what is in use of the machine, written as an amount of
+        // how much where a meter's figure is a share, not a program's name, and not a line a
+        // job runs, which holds an address no narrower than the line.
         const past = await admin.evaluate(`(() => {
-          const facts = [...document.querySelectorAll(".sc-agent-runner-facts")].find((list) =>
-            [...list.querySelectorAll("dt")].some((name) => name.textContent === ${JSON.stringify(room)}),
+          const sections = [".sc-agent-runner-facts", ".sc-agent-use", ".sc-agent-jobs"].flatMap(
+            (name) => [...document.querySelectorAll(".sc-agent-settings " + name)],
           );
-          if (facts === undefined) {
-            return ["no facts"];
+          if (sections.length < 3) {
+            return ["a section is missing: " + sections.length];
           }
-          const edge = facts.getBoundingClientRect().right;
-          return [...facts.querySelectorAll("*")]
-            .filter((within) => within.getBoundingClientRect().right > edge + 0.5)
-            .map((within) => within.className + ": " + (within.textContent ?? "").slice(0, 40));
+          return sections.flatMap((section) => {
+            const edge = section.getBoundingClientRect().right;
+            return [...section.querySelectorAll("*")]
+              .filter((within) => within.getBoundingClientRect().right > edge + 0.5)
+              .map((within) => within.className + ": " + (within.textContent ?? "").slice(0, 40));
+          });
         })()`);
         expect(past, language).toEqual([]);
       }

@@ -16,6 +16,7 @@ import {
 } from "node:fs/promises";
 import {
   availableParallelism,
+  cpus,
   freemem,
   homedir,
   loadavg,
@@ -302,6 +303,20 @@ export function createRunnerHost(
           () => undefined,
         ),
       cores: () => availableParallelism(),
+      // Every core's time since the machine started, as the runtime reads it from the system.
+      times: () => {
+        const all = cpus();
+        if (all.length === 0) {
+          return undefined;
+        }
+        let busy = 0;
+        let idle = 0;
+        for (const { times } of all) {
+          busy += times.user + times.nice + times.sys + times.irq;
+          idle += times.idle;
+        }
+        return { busy, idle };
+      },
       load: () => loadavg()[0] ?? Number.NaN,
       memory: () => totalmem(),
       free: () => freemem(),

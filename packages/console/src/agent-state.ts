@@ -31,3 +31,12 @@ export function reasonMoment(
     ? undefined
     : at;
 }
+
+/**
+ * Work as the pages and the command say it, in cores (ADR-0298): what a runner counts in
+ * hundredths of one core, with two decimals below one core and one from there on (`0.07`,
+ * `1.3`).
+ */
+export function coresWords(hundredths: number): string {
+  return (hundredths / 100).toFixed(hundredths < 100 ? 2 : 1);
+}

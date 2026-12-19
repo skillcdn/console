@@ -22,7 +22,10 @@ import {
   type AgentControl,
   AgentControls,
   AgentElsewhereList,
+  AgentJobList,
   AgentListenList,
+  AgentMachineUse,
+  AgentMachineUseAt,
   AgentRunnerFacts,
   AgentSecretAccessList,
   AgentSecretList,
@@ -38,6 +41,7 @@ import {
   keepsListens,
   lacksStarter,
   ownResetWaiting,
+  runnerMeasured,
   SessionOlder,
   SignalComposer,
   TalkWaiting,
@@ -1154,6 +1158,23 @@ function AgentSettings(props: {
             }
           />
         </section>
+        {/* What the runner measured of its machine, and the jobs it runs by itself, each a
+            section of its own where the runner said any (ADR-0298). */}
+        {runnerMeasured(agent.runner) && (
+          <section className="sc-panel" aria-label={page.settings.runner.use.title}>
+            <div className="sc-section-head">
+              <h2 className="sc-section-title">{page.settings.runner.use.title}</h2>
+              <AgentMachineUseAt runner={agent.runner} />
+            </div>
+            <AgentMachineUse runner={agent.runner} />
+          </section>
+        )}
+        {(agent.runner?.jobs?.length ?? 0) > 0 && (
+          <section className="sc-panel" aria-label={page.settings.runner.jobsTitle}>
+            <h2 className="sc-section-title">{page.settings.runner.jobsTitle}</h2>
+            <AgentJobList runner={agent.runner} />
+          </section>
+        )}
         <section className="sc-panel" aria-label={page.settings.machine.title}>
           <h2 className="sc-section-title">
             {agent.state === null || agent.state === undefined
