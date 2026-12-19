@@ -774,6 +774,31 @@ export interface ServicePlan {
  */
 export const KEEPER_VARIABLE = "CONSOLE_RUNNER_KEEPER";
 
+/**
+ * What a process sees of itself that says what keeps it (ADR-0292): its environment, the
+ * process that started it, by number, its OS account with that account's home, and whether a
+ * file is there.
+ */
+export interface KeeperLook {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly parent: number;
+  readonly user: string;
+  readonly home: string;
+  exists(path: string): Promise<boolean>;
+}
+
+/** What keeps a runner running, as the runner says it of itself (ADR-0292). */
+export interface RunnerKept {
+  /** The service that keeps it, by its name; `null` where none of the command's does. */
+  readonly by: string | null;
+  /**
+   * Whether what keeps it ends with a login session of its OS account: `true` where a logout,
+   * or the end of what draws the screen, ends the runner until the account logs in again;
+   * `false` where it outlives every login; `null` where nothing says.
+   */
+  readonly login: boolean | null;
+}
+
 /** A module that keeps the runner running across restarts of the machine. */
 export interface Service {
   readonly name: string;
@@ -792,6 +817,13 @@ export interface Service {
   readonly withoutLogin?: boolean | undefined;
   /** What to write and to run; or why it cannot, in a few words. */
   plan(input: ServiceInput): ServicePlan | { readonly problem: string };
+  /**
+   * Whether it keeps the process that asks, by what that process sees of itself, and whether a
+   * runner kept so ends with a login session of its OS account (ADR-0292). Nothing where it
+   * does not keep the process. A service that cannot tell has none of this, and a runner on its
+   * platform then says nothing of what keeps it unless another service says it does.
+   */
+  keeping?(seen: KeeperLook): Promise<{ readonly login: boolean | null } | undefined>;
 }
 
 /** A module that keeps one agent apart from another on a machine, and says whose the runner is. */

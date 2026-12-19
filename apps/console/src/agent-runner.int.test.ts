@@ -333,6 +333,34 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await agentOf({ cookie: alice })).runner?.sources).toBeUndefined();
   });
 
+  it("keeps what the runner says keeps it, with where it runs, for its supervisors and itself (ADR-0292)", async () => {
+    // A runner of before says nothing of it, and the account's line holds none.
+    await heartbeat();
+    expect((await agentOf({ cookie: alice })).runner).not.toHaveProperty("kept");
+    await heartbeat({ reason: "resumed", kept: { by: "launchd", login: true } });
+    const seen = (await agentOf({ cookie: alice })).runner;
+    expect(seen?.kept).toEqual({ by: "launchd", login: true });
+    // Where it runs is answered as it was: what keeps it is beside it, not within.
+    expect(seen?.machine).toEqual({ name: "mac-mini", os: "macOS 15.1", user: "mira" });
+    expect((await agentOf(bearer(command))).runner?.kept).toEqual({ by: "launchd", login: true });
+    // Whoever does not supervise the account reads nothing of its runner.
+    expect((await agentOf({ cookie: bob })).runner).toBeNull();
+    // A runner that no service of the command's keeps says so, and the word takes the place.
+    await heartbeat({ reason: "resumed", kept: { by: null, login: null } });
+    expect((await agentOf({ cookie: alice })).runner?.kept).toEqual({ by: null, login: null });
+    // What a runner found is its own: one that says nothing after it leaves none kept.
+    await heartbeat({ reason: "resumed" });
+    expect((await agentOf({ cookie: alice })).runner).not.toHaveProperty("kept");
+    // Taken as data: a name within a line, and a word that is yes, no or neither.
+    for (const kept of [
+      { by: "x".repeat(MAX_RUNNER_LINE_LENGTH + 1), login: true },
+      { by: "launchd", login: "yes" },
+      { by: "launchd" },
+    ]) {
+      expect((await send(bearer(command), "PUT", RUNNER, beat({ kept }))).status).toBe(400);
+    }
+  });
+
   it("keeps when the product's sign-in ends, as the runner last said, and tells the feed once when the end is close (ADR-0261)", async () => {
     const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
     const signInEvents = async () =>

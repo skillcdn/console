@@ -7252,6 +7252,8 @@ describe("configuring, as the person", () => {
               running: { model: "opus", effort: null },
               settings: { model: "sonnet", effort: "high" },
               signIn: { endsAt: "2026-12-27T09:28:00.000Z", by: "product" },
+              // What keeps its runner, as the runner said (ADR-0292): a login of the account.
+              kept: { by: "launchd", login: true },
             },
             // What its product last said of its allowance (ADR-0156): a share, a window the
             // product only calls near its limit, and one whose reset has passed.
@@ -7278,6 +7280,8 @@ describe("configuring, as the person", () => {
         `state: refused since ${WHEN}; why: model refused; its runner was last heard from ${WHEN}`,
         `usage: 5-hour 82% used, near its limit, resets 2026-10-09T13:00:00.000Z; weekly near its limit (as its product said ${WHEN})`,
         "runner: 0.5.0 on mac-mini (macOS 15.1), as mira",
+        // Under where it runs, and only since a login session keeps it (ADR-0292).
+        "kept by: launchd, in a login of mira: a logout, or a restart of what draws the screen, ends the runner until mira logs in again. To outlive a login, in its desk: console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine.",
         // A version the driver was not tried with stands as any other: said where something
         // went wrong, on the session's record, and never as a standing label (ADR-0182).
         "product: Claude Code 2.1.0",
@@ -9660,7 +9664,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       },
       run: async (command, args, options) => {
         if (
-          ["xcode-select", "pmset", "fdesetup", "defaults"].includes(command) ||
+          ["xcode-select", "pmset", "fdesetup", "defaults", "stat"].includes(command) ||
           args.at(-1) === "--version"
         ) {
           looked.push([command, ...args].join(" "));
@@ -9958,6 +9962,8 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       "git --version",
       "claude --version",
       "chrome-devtools-mcp --version",
+      // Whose the screen is (ADR-0292): asked for what a logout would end.
+      "stat -f %Su /dev/console",
       "pmset -g",
       "fdesetup status",
       "defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser",
@@ -10006,9 +10012,18 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(out).toContain("The machine is kept from sleeping while the runner runs");
     // And last what its settings, read, still leave to whoever keeps it, with the cost.
     expect(out).toContain(
-      "What on this machine still leaves @mira unheard with nobody there, for whoever keeps the machine to change or to accept:\n- A restart: FileVault is on,",
+      "What on this machine still leaves @mira unheard with nobody there, for whoever keeps the machine to change or to accept:\n- A logout: the runner is kept in the login of mira, and a logout, or a restart of what draws the screen, ends every login at the machine and the runner with it. macOS logs an account in by itself only when the machine starts, so the runner then waits until someone logs in as mira. The machine's own service outlives every login: in /Users/mira/desk, console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine. The cost: under it the agent has no window on the screen and no keychain a login unlocks.\n- A restart: FileVault is on,",
     );
-    expect(out.trimEnd().endsWith("name who logs in after a restart.")).toBe(true);
+    // The screen's owner did not answer here, so nothing is said of who is logged in at it.
+    expect(out).not.toContain("is not logged in at this Mac's screen");
+    // Last, and once: the one page of the skill for this machine's system (ADR-0292).
+    expect(
+      out
+        .trimEnd()
+        .endsWith(
+          "name who logs in after a restart.\nWhat a restart and a lost login do on a Mac, and what to look at once the machine is back, for its agent and for whoever keeps the machine: references/on-a-mac.md of the skill running-an-agent.",
+        ),
+    ).toBe(true);
   });
 
   it("gives up a sign-in that is not the account's, and sets nothing up", async () => {
@@ -10262,6 +10277,35 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(failed.err()).toContain("Bootstrap failed: 5: Input/output error.");
     expect(failed.err()).toContain("log in at the machine as that account");
     expect(unloaded.files.has(UNIT)).toBe(true);
+    // Whose the screen is did not answer: no other service is said for the account.
+    expect(failed.err()).not.toContain("--service launchd-daemon");
+
+    // Where the screen is another's, the account has no login to load a launch agent into: the
+    // service that needs none is said with its whole line (ADR-0292), and nothing of it written.
+    const screenless = fakeMachine({
+      ran: (command, args) =>
+        command === "stat"
+          ? { code: 0, out: "root\n", err: "" }
+          : args[0] === "bootstrap"
+            ? {
+                code: 125,
+                out: "",
+                err: "Bootstrap failed: 125: Domain does not support specified action\n",
+              }
+            : args[0] === "bootout"
+              ? { code: 3, out: "", err: "Boot-out failed: 3: No such process\n" }
+              : undefined,
+    });
+    const away = harness({
+      fetch: consoleOf().fetch,
+      machine: screenless.machine,
+      store: memoryStore(KEPT).store,
+    });
+    expect(await runCli(LINE, away.io)).toBe(EXIT.failed);
+    expect(away.err()).toContain(
+      "log in at the machine as that account, and have the machine log it in when it starts. mira is not logged in at this machine's screen, and the launchd-daemon service needs no login: in /Users/mira/desk, console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine. Or start the runner yourself",
+    );
+    expect([...screenless.files.keys()].some((path) => path.includes("LaunchDaemons"))).toBe(false);
 
     // A runner that says nothing in the while the command looks is said so, with where its lines are.
     const quiet = harness({

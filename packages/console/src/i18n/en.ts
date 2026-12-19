@@ -2764,6 +2764,18 @@ export const en = {
           none: "No runner has been heard from.",
           machine: "Machine",
           user: "OS account",
+          // Said only of a runner a login session of its OS account keeps (ADR-0292).
+          kept: "Kept by",
+          keptInLogin: {
+            launchd:
+              "launchd, in the account's login: a logout, or a restart of what draws the screen, ends the runner until the account logs in again. The agent moves it in its desk with console agent setup --refresh --service launchd-daemon, and an administrator of the machine runs the line that prints.",
+            "systemd-user":
+              "systemd-user, in the account's sessions: the runner ends with the last one and does not start with the machine. An administrator of the machine turns lingering on for the account: sudo loginctl enable-linger.",
+            "task-scheduler":
+              "task-scheduler, in the account's logon: logging off ends the runner until the account logs on again. Have the machine log the account on when it starts.",
+            other: (by: string) =>
+              `${by}, in a login of the account: the end of that login ends the runner.`,
+          },
           version: "Runner",
           product: "Product",
           signals: "Signals",

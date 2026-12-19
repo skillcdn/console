@@ -2579,6 +2579,17 @@ export const ko: Messages = {
           none: "아직 러너가 연결된 적이 없습니다.",
           machine: "머신",
           user: "OS 계정",
+          kept: "유지 방식",
+          keptInLogin: {
+            launchd:
+              "launchd, 계정의 로그인 세션 안에서 실행됩니다. 로그아웃하거나 화면을 그리는 프로세스가 다시 시작되면 계정이 다시 로그인할 때까지 러너가 멈춥니다. 에이전트가 자기 데스크에서 console agent setup --refresh --service launchd-daemon 으로 옮기고, 출력된 한 줄을 머신 관리자가 실행합니다.",
+            "systemd-user":
+              "systemd-user, 계정의 세션이 있는 동안만 실행됩니다. 마지막 세션이 끝나면 러너가 멈추고, 머신이 켜질 때 시작되지 않습니다. 머신 관리자가 이 계정의 링거링을 켭니다: sudo loginctl enable-linger.",
+            "task-scheduler":
+              "task-scheduler, 계정이 로그온한 동안만 실행됩니다. 로그오프하면 다시 로그온할 때까지 러너가 멈춥니다. 머신이 켜질 때 이 계정으로 로그온되게 해 두세요.",
+            other: (by: string) =>
+              `${by}, 계정의 로그인 세션 안에서 실행됩니다. 그 로그인이 끝나면 러너가 멈춥니다.`,
+          },
           version: "러너",
           product: "제품",
           signals: "신호",

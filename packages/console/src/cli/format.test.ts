@@ -20,6 +20,7 @@ import {
   formatGoal,
   formatGoalChanged,
   formatGoalHead,
+  formatKept,
   formatOperationUsage,
   formatPersonLine,
   formatPluginGrantLine,
@@ -932,5 +933,36 @@ describe("an agent account's conversation, in a line (ADR-0270)", () => {
       }),
     ).toBe(none);
     expect(formatConversation({ ...conversation, last: null })).toBe(none);
+  });
+});
+
+describe("what is said of a runner a login session keeps (ADR-0292)", () => {
+  it("says nothing of a runner that outlives a login, that no service keeps, or that said nothing", () => {
+    expect(formatKept(undefined, "mira")).toBeUndefined();
+    expect(formatKept({ by: "launchd-daemon", login: false }, "mira")).toBeUndefined();
+    expect(formatKept({ by: "systemd-user", login: false }, "mira")).toBeUndefined();
+    expect(formatKept({ by: "systemd-user", login: null }, "mira")).toBeUndefined();
+    expect(formatKept({ by: null, login: null }, "mira")).toBeUndefined();
+  });
+
+  it("says what ends a launch agent's runner, and the whole line that has it outlive a login", () => {
+    expect(formatKept({ by: "launchd", login: true }, "mira")).toBe(
+      "kept by: launchd, in a login of mira: a logout, or a restart of what draws the screen, ends the runner until mira logs in again. To outlive a login, in its desk: console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine.",
+    );
+  });
+
+  it("says lingering for a unit of the account's own systemd, and what Windows leaves to the machine", () => {
+    expect(formatKept({ by: "systemd-user", login: true }, "mira")).toBe(
+      "kept by: systemd-user, in a login of mira: the end of the account's last session ends the runner, and it does not start with the machine. To outlive a login, an administrator of the machine runs once: sudo loginctl enable-linger mira",
+    );
+    expect(formatKept({ by: "task-scheduler", login: true }, "mira")).toBe(
+      "kept by: task-scheduler, in a login of mira: logging off ends the runner until mira logs on again. No service of the command's outlives a logon on Windows: have the machine log the account on when it starts.",
+    );
+  });
+
+  it("says a service of a console's own by its name, with no line of the command's", () => {
+    expect(formatKept({ by: "own-keeper", login: true }, "mira")).toBe(
+      "kept by: own-keeper, in a login of mira: the end of that login ends the runner.",
+    );
   });
 });

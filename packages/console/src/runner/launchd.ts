@@ -1,4 +1,4 @@
-import type { Service, ServiceInput } from "./types.js";
+import type { KeeperLook, Service, ServiceInput } from "./types.js";
 
 // The service that keeps a runner running on macOS (ADR-0085): a launch agent of the agent's
 // own OS account, loaded into that account's own domain. It needs no administrator's rights,
@@ -76,6 +76,24 @@ export function launchdUnit(
   ].join("\n");
 }
 
+/**
+ * Whether the system's launcher keeps the process that asks under `label` (ADR-0292): by the
+ * name the launcher hands what it starts, and where it hands none, by the process being the
+ * launcher's own child while the unit is where the launcher reads it.
+ */
+export async function underLaunchd(
+  seen: KeeperLook,
+  label: string,
+  unit: string,
+): Promise<boolean> {
+  const named = seen.env.XPC_SERVICE_NAME;
+  // What a shell starts is handed a nought, or the name of the program the shell is in.
+  if (named !== undefined && named.length > 0) {
+    return named === label;
+  }
+  return seen.parent === 1 && (await seen.exists(unit));
+}
+
 export const launchd: Service = {
   name: "launchd",
   platforms: ["darwin"],
@@ -102,5 +120,11 @@ export const launchd: Service = {
         "A launch agent is loaded into the login session of its OS account: log in at the machine as that account, and have the machine log it in when it starts.",
       reload: "when the OS account next logs in, or the machine starts again.",
     };
+  },
+  // A launch agent lives in the login session it was loaded into: the session's end is its own,
+  // whether the account logged out or what draws the screen ended under it.
+  async keeping(seen) {
+    const unit = `${seen.home}/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`;
+    return (await underLaunchd(seen, LAUNCHD_LABEL, unit)) ? { login: true } : undefined;
   },
 };

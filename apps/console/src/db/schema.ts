@@ -490,7 +490,13 @@ export const agentRunners = pgTable(
     stopSignal: integer(),
     /** The open session, as the runner last said. */
     sessionId: uuid(),
-    machine: jsonb().$type<{ name: string; os: string; user: string }>(),
+    // With what the runner says keeps it, where it says (ADR-0292).
+    machine: jsonb().$type<{
+      name: string;
+      os: string;
+      user: string;
+      kept?: { by: string | null; login: boolean | null };
+    }>(),
     runner: text(),
     product: jsonb().$type<{
       driver: string;

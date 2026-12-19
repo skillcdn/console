@@ -1006,6 +1006,13 @@ export const restRunnerHeartbeatInputSchema = z.object({
    * the runner knows none; left out by a runner of before, which changes nothing kept.
    */
   signIn: z.optional(z.nullable(z.object({ endsAt: instant, by: z.enum(["product", "secret"]) }))),
+  /**
+   * What keeps the runner running, as it finds of itself (ADR-0292): the service by its name,
+   * `null` where none of the command's does, and whether what keeps it ends with a login
+   * session of its OS account, `null` where nothing says. Left out where the runner cannot
+   * tell, and by a runner of before.
+   */
+  kept: z.optional(z.object({ by: z.nullable(runnerLine), login: z.nullable(z.boolean()) })),
 });
 export type RestRunnerHeartbeatInput = z.infer<typeof restRunnerHeartbeatInputSchema>;
 
@@ -1227,6 +1234,12 @@ export const restAgentRunnerSchema = z.object({
    * says is shown as it came.
    */
   signIn: z.optional(z.object({ endsAt: instant, by: z.string() })),
+  /**
+   * What keeps its runner running, as the runner last said (ADR-0292): the service by its
+   * name, `null` for none of the command's, and whether it ends with a login session of its OS
+   * account, `null` where nothing says. Left out where the runner said none.
+   */
+  kept: z.optional(z.object({ by: z.nullable(z.string()), login: z.nullable(z.boolean()) })),
   /**
    * The wake sources its runner keeps beside the console's own, as it last said (ADR-0144);
    * left out where the runner says none. The state is read as a word, so that one a newer

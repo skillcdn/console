@@ -132,6 +132,25 @@ describe("the runner's host", () => {
     expect(host.homeFiles).toBeDefined();
   });
 
+  it("says what the process sees of itself that tells what keeps it (ADR-0292)", async () => {
+    const desk = await mkdtemp(join(tmpdir(), "runner-host-"));
+    try {
+      const host = createRunnerHost(desk, { INVOCATION_ID: "5f0c" });
+      const seen = host.keeper;
+      expect(seen?.env.INVOCATION_ID).toBe("5f0c");
+      expect(seen?.parent).toBe(process.ppid);
+      expect(seen?.user).toBe(host.user);
+      expect(seen?.home).toBe(host.home);
+      // Whether a file is there is asked wherever it is: a service's unit is outside the desk.
+      await writeFile(join(desk, "unit"), "");
+      expect(await seen?.exists(join(desk, "unit"))).toBe(true);
+      expect(await seen?.exists(join(desk, "none"))).toBe(false);
+      expect(await seen?.exists(tmpdir())).toBe(true);
+    } finally {
+      await rm(desk, { recursive: true, force: true });
+    }
+  });
+
   // A link to a folder takes an administrator, or a mode for developers, on Windows, whose
   // browser is given no home of its own: the files are played there (browser-home.test.ts).
   it.skipIf(process.platform === "win32")(

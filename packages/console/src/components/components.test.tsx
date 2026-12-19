@@ -4922,6 +4922,33 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(facts).not.toContain("tried");
     expect(facts).toContain("8 of 10 delivered");
+    // What keeps the runner is said only where a login session of its OS account does
+    // (ADR-0292): nothing of one that said none, that outlives a login, or that no service keeps.
+    expect(facts).not.toContain("Kept by");
+    for (const kept of [
+      { by: "launchd-daemon", login: false },
+      { by: "systemd-user", login: null },
+      { by: null, login: null },
+    ]) {
+      expect(renderToStaticMarkup(<AgentRunnerFacts runner={{ ...runner, kept }} />)).not.toContain(
+        "Kept by",
+      );
+    }
+    const inLogin = renderToStaticMarkup(
+      <AgentRunnerFacts runner={{ ...runner, kept: { by: "launchd", login: true } }} />,
+    );
+    expect(inLogin).toContain(
+      '<dt>OS account</dt><dd>mira</dd></div><div class="sc-person-fact"><dt>Kept by</dt><dd>launchd, in the account&#x27;s login: a logout, or a restart of what draws the screen, ends the runner until the account logs in again.',
+    );
+    expect(inLogin).toContain("console agent setup --refresh --service launchd-daemon");
+    // A service of a console's own is said by its name, as it came.
+    expect(
+      renderToStaticMarkup(
+        <AgentRunnerFacts runner={{ ...runner, kept: { by: "own-keeper", login: true } }} />,
+      ),
+    ).toContain(
+      "<dd>own-keeper, in a login of the account: the end of that login ends the runner.</dd>",
+    );
     expect(renderToStaticMarkup(<AgentRunnerFacts runner={null} />)).toContain(
       "No runner has been heard from.",
     );

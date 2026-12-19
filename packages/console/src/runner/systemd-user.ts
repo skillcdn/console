@@ -12,6 +12,9 @@ import type { Service, ServiceCommand, ServiceInput } from "./types.js";
 /** What the unit is called: one runner for an OS account, which is one agent's. */
 export const SYSTEMD_UNIT = "skillcdn-console-runner.service";
 
+/** Where the system keeps that lingering is on for an OS account: a file by the account's name, which `loginctl enable-linger` puts there. */
+export const LINGER_FOLDER = "/var/lib/systemd/linger";
+
 /** How long the account's systemd is given to be there once lingering was asked for: tries, a second apart. */
 const TRIES_AFTER_LINGER = 10;
 
@@ -99,5 +102,21 @@ export const systemdUser: Service = {
         "A unit of an OS account is kept by that account's own systemd, which is there while the account has a session, or always once lingering is on for it: log in as that account, or have an administrator turn lingering on for it (loginctl enable-linger), and run this again.",
       reload: "when the service is next started.",
     };
+  },
+  // The account's systemd names what it starts in `INVOCATION_ID` (systemd.exec(5)). It is
+  // there while the account has a session, and always where lingering is on for the account.
+  async keeping(seen) {
+    const started = seen.env.INVOCATION_ID;
+    if (started === undefined || started.length === 0) {
+      return undefined;
+    }
+    if (!(await seen.exists(`${seen.home}/.config/systemd/user/${SYSTEMD_UNIT}`))) {
+      return undefined;
+    }
+    // A name that is no file's name says nothing of lingering either way.
+    if (!/^[A-Za-z0-9_][A-Za-z0-9._-]*\$?$/.test(seen.user)) {
+      return { login: null };
+    }
+    return { login: !(await seen.exists(`${LINGER_FOLDER}/${seen.user}`)) };
   },
 };

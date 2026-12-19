@@ -1,6 +1,6 @@
 import { HEADLESS_TOOL, headlessToolCommand, headlessToolKnowsWords } from "../runner/browser.js";
 import type { RunnerBrowser } from "../runner/config.js";
-import type { SetupMachine } from "./setup-machine.js";
+import { type SetupMachine, screenOf } from "./setup-machine.js";
 
 // What `console agent setup` looks for on a machine before it asks anyone to sign in (ADR-0140):
 // git, the command of the agent's product, and the agent's browser, which is a Chrome with no
@@ -388,4 +388,46 @@ export async function standsInTheWay(
     );
   }
   return lines;
+}
+
+/** The page of the skill running-an-agent for a machine's system (ADR-0292), by the system as the runtime names it; none for a system the skill has no page for. */
+const SYSTEM_PAGES: Readonly<Record<string, { readonly system: string; readonly page: string }>> = {
+  darwin: { system: "a Mac", page: "references/on-a-mac.md" },
+  linux: { system: "Linux", page: "references/on-linux.md" },
+  win32: { system: "Windows", page: "references/on-windows.md" },
+};
+
+/**
+ * Where what a restart and a lost login do on this machine's system is written, a line said
+ * once as a setup ends (ADR-0292): the one page of the skill running-an-agent for the system.
+ * Nothing for a system the skill has no page for.
+ */
+export function systemPageWords(platform: string): string | undefined {
+  const known = SYSTEM_PAGES[platform];
+  return known === undefined
+    ? undefined
+    : `What a restart and a lost login do on ${known.system}, and what to look at once the machine is back, for its agent and for whoever keeps the machine: ${known.page} of the skill running-an-agent.`;
+}
+
+/**
+ * What a setup says of a service that keeps the runner in a login session of its OS account
+ * (ADR-0292), a line for whoever keeps the machine: what ends such a runner with nobody asking,
+ * and the whole line that has it outlive a login, with what that costs. On a Mac under the
+ * launch agent of the account's login; where the account is not logged in at the screen now,
+ * that is said first. Nothing elsewhere: a Linux account's setup says its own of lingering, and
+ * no service of the command's outlives a logon on Windows. Nothing is installed by it.
+ */
+export async function inALoginWords(
+  machine: SetupMachine,
+  service: string,
+  desk: string,
+): Promise<string | undefined> {
+  if (machine.platform !== "darwin" || service !== "launchd") {
+    return undefined;
+  }
+  const away =
+    (await screenOf(machine)) === "none"
+      ? ` ${machine.user} is not logged in at this Mac's screen now.`
+      : "";
+  return `A logout: the runner is kept in the login of ${machine.user}, and a logout, or a restart of what draws the screen, ends every login at the machine and the runner with it. macOS logs an account in by itself only when the machine starts, so the runner then waits until someone logs in as ${machine.user}.${away} The machine's own service outlives every login: in ${desk}, console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine. The cost: under it the agent has no window on the screen and no keychain a login unlocks.`;
 }

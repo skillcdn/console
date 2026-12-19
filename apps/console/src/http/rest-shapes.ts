@@ -169,6 +169,7 @@ export function restAgent(
             running: runner.running ?? null,
             settings: { model: runner.model ?? null, effort: runner.effort ?? null },
             ...(runner.signIn === undefined ? {} : { signIn: { ...runner.signIn } }),
+            ...(runner.kept === undefined ? {} : { kept: { ...runner.kept } }),
             ...(runner.sources === undefined ? {} : { sources: [...runner.sources] }),
           },
   };

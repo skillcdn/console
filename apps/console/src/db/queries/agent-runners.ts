@@ -85,6 +85,8 @@ export interface RunnerRecord {
   readonly stopSignal: number | undefined;
   readonly sessionId: string | undefined;
   readonly machine: { name: string; os: string; user: string } | undefined;
+  /** What keeps its runner running, as the runner last said (ADR-0292); none where it said none. */
+  readonly kept: { readonly by: string | null; readonly login: boolean | null } | undefined;
   readonly runner: string | undefined;
   readonly product:
     | { driver: string; name: string; version: string | null; tried: boolean }
@@ -176,7 +178,11 @@ const toRunner = (row: RunnerRow): RunnerRecord => ({
   latest: row.nextSignal - 1,
   stopSignal: row.stopSignal ?? undefined,
   sessionId: row.sessionId ?? undefined,
-  machine: row.machine ?? undefined,
+  machine:
+    row.machine === null
+      ? undefined
+      : { name: row.machine.name, os: row.machine.os, user: row.machine.user },
+  kept: row.machine?.kept,
   runner: row.runner ?? undefined,
   product: row.product ?? undefined,
   offers: row.offers ?? undefined,
@@ -483,7 +489,13 @@ export async function recordHeartbeat(
         // that are still to come, and take none of them.
         delivered: Math.min(before.nextSignal - 1, Math.max(before.delivered, heartbeat.delivered)),
         sessionId: heartbeat.session,
-        machine: heartbeat.machine,
+        // What keeps the runner is kept with where it runs (ADR-0292): the word of this
+        // heartbeat, and none where it says none, since what a runner of before found is no
+        // longer known of the one that runs now.
+        machine:
+          heartbeat.kept === undefined
+            ? heartbeat.machine
+            : { ...heartbeat.machine, kept: heartbeat.kept },
         runner: heartbeat.runner,
         product: heartbeat.product,
         offers: heartbeat.offers,

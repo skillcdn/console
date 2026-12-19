@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from "node:crypto";
 import {
+  access,
   chmod,
   lstat,
   mkdir,
@@ -18,7 +19,7 @@ import process from "node:process";
 import { type Awake, holdAwake } from "../runner/awake.js";
 import type { HomeFiles } from "../runner/browser-home.js";
 import { createSpawn } from "../runner/process.js";
-import { KEEPER_VARIABLE, type Spawn, type WakeSocket } from "../runner/types.js";
+import { KEEPER_VARIABLE, type KeeperLook, type Spawn, type WakeSocket } from "../runner/types.js";
 
 // What `console runner` needs of the machine it runs on (ADR-0085): the desk it was started in,
 // processes to start, a few files of its own there, and the word to stop. The command takes it
@@ -52,6 +53,11 @@ export interface RunnerHost {
    * touches no machine.
    */
   readonly homeFiles?: HomeFiles | undefined;
+  /**
+   * What this process sees of itself that says what keeps it (ADR-0292): asked of the services
+   * once, as a runner starts. Left out by a host that touches no machine.
+   */
+  readonly keeper?: KeeperLook | undefined;
   /** A file under the desk, as text; nothing where there is none. */
   readText(path: string): Promise<string | undefined>;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
@@ -219,6 +225,18 @@ export function createRunnerHost(
         : { command: process.execPath, args: [process.argv[1]] },
     home: home === undefined || home.length === 0 ? undefined : home,
     homeFiles: HOME_FILES,
+    keeper: {
+      env,
+      parent: process.ppid,
+      user: user.length === 0 ? "unknown" : user,
+      home: home ?? "",
+      // Whether a file is there, wherever it is: a unit of a service is outside the desk.
+      exists: (path) =>
+        access(path).then(
+          () => true,
+          () => false,
+        ),
+    },
     async readText(path) {
       try {
         return await readFile(under(path), "utf8");

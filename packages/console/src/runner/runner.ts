@@ -65,6 +65,7 @@ import type {
   Own,
   Picture,
   Probe,
+  RunnerKept,
   TurnTokens,
   WakeHost,
   WakeListen,
@@ -346,6 +347,8 @@ export interface RunnerOptions {
    */
   readonly own?: (() => Promise<Own | undefined>) | undefined;
   readonly machine: { readonly name: string; readonly os: string; readonly user: string };
+  /** What keeps this runner running, as it was found when it started (ADR-0292); left out where nothing says. */
+  readonly kept?: RunnerKept | undefined;
   /** The version of the package the runner runs from. */
   readonly version: string;
   /**
@@ -4075,6 +4078,7 @@ export function createRunner(options: RunnerOptions): Runner {
         sources: sourcesOf(),
         usage: usageSaid(usageSeen, options.now()),
         signIn: signInSaid(),
+        ...(options.kept === undefined ? {} : { kept: options.kept }),
       });
       settings = answer.settings;
       listensCounted(answer.listens);
@@ -4665,6 +4669,7 @@ export function createRunner(options: RunnerOptions): Runner {
           offers: offersOf(),
           running: { model: null, effort: null },
           signIn: signInSaid(),
+          ...(options.kept === undefined ? {} : { kept: options.kept }),
         });
         settings = first.settings;
         // Where the account listens is read before a source listens (ADR-0190).

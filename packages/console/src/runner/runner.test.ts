@@ -512,6 +512,8 @@ function setup(
     consoleVersion?: () => string | undefined;
     /** The version of the package the runner runs from; 0.5.0 where left out. */
     version?: string;
+    /** What keeps the runner, as it was found when it started (ADR-0292); nothing said where left out. */
+    keeper?: { by: string | null; login: boolean | null };
     /** The package's changelog as it stands on the machine; a runner that is told none where left out. */
     changelog?: RunnerOptions["changelog"];
     /** How the desk's runner.json stands against the one the runner was started with; a runner that never looks where left out. */
@@ -567,6 +569,7 @@ function setup(
     own: over.own,
     cwd: "/home/mira/desk",
     machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
+    kept: over.keeper,
     version: over.version ?? "0.5.0",
     changelog: over.changelog,
     installed: over.installed,
@@ -682,6 +685,22 @@ describe("the runner", () => {
     });
     // And again, while nothing happens.
     await until("a second heartbeat", () => console.beats.length >= 2);
+  });
+
+  it("says what keeps it with every heartbeat, as it was found when it started, and nothing where nothing was (ADR-0292)", async () => {
+    const { console } = setup({ keeper: { by: "launchd", login: true } });
+    await until("a second heartbeat", () => console.beats.length >= 2);
+    expect(console.beats.map((beat) => beat.kept)).toEqual(
+      console.beats.map(() => ({ by: "launchd", login: true })),
+    );
+    // A runner no service of the command's keeps says that too: a name of none.
+    const byHand = setup({ keeper: { by: null, login: null } });
+    await until("the first heartbeat", () => byHand.console.beats.length >= 1);
+    expect(byHand.console.beats[0]?.kept).toEqual({ by: null, login: null });
+    // One that could not tell sends no word of it, as a runner of before sends none.
+    const mute = setup();
+    await until("the first heartbeat", () => mute.console.beats.length >= 1);
+    expect(mute.console.beats[0]).not.toHaveProperty("kept");
   });
 
   it("says with the reason when it said it, a moment that moves with the reason under a state that stays", async () => {

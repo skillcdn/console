@@ -84,6 +84,7 @@ import {
   deskWebTitleOf,
   personDeskFiles,
 } from "../runner/desk.js";
+import { keptBy } from "../runner/kept.js";
 import { quotedLines } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
@@ -263,10 +264,12 @@ import { commandLine, lineWithout, readOnWithoutLine } from "./line.js";
 import {
   awakeWords,
   heldAwake,
+  inALoginWords,
   lookAtMachine,
   type MachineLook,
   type SetupBrowser,
   standsInTheWay,
+  systemPageWords,
 } from "./machine-check.js";
 import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
@@ -282,7 +285,7 @@ import {
   type RecordsRoot,
   RecordsRootError,
 } from "./serve.js";
-import type { Ran, SetupMachine } from "./setup-machine.js";
+import { type Ran, type SetupMachine, screenOf } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
 import type { UnsentStore } from "./unsent.js";
 
@@ -6143,6 +6146,16 @@ const runner: Command = async (args, io) => {
       ? (await session.client.agent(person.handle)).accounts
       : undefined,
   );
+  // What keeps this process, asked of the platform's services once (ADR-0292): the runner
+  // says it with every heartbeat, so that a runner a logout would end is read before one comes.
+  const kept =
+    host.keeper === undefined || host.platform === undefined
+      ? undefined
+      : await keptBy(
+          modules.services.names().flatMap((name) => modules.services.get(name) ?? []),
+          host.platform,
+          host.keeper,
+        ).catch(() => undefined);
   /** A runner for the desk's runner.json as it is read now: begun again whenever the file changed (ADR-0144). */
   const runnerOf = (read: Extract<Awaited<ReturnType<typeof readConfig>>, { ok: true }>) => {
     const { driverOf } = read;
@@ -6171,6 +6184,7 @@ const runner: Command = async (args, io) => {
         os: machineLine(host.os),
         user: machineLine(modules.boundaries.get("os-user")?.user() ?? host.user),
       },
+      kept,
       version: io.version ?? "0.0.0",
       // A runner whose own version is not known has nothing to hold the package's against.
       installed: io.version === undefined ? undefined : io.installedVersion,
@@ -7871,6 +7885,9 @@ interface Settled {
   readonly waits: boolean;
   /** Whether the runner is in no login of its OS account, started with the machine. */
   readonly withoutLogin: boolean;
+  /** The service that keeps it, by its name, and the desk it was written for (ADR-0292). */
+  readonly service: string;
+  readonly desk: string;
 }
 
 /** A runner's config with no browser named, for a desk whose product is started with none. */
@@ -8237,8 +8254,17 @@ async function settleService(
       continue;
     }
     if (step.mayFail !== true) {
+      // Where the account has no login at the screen to load a service into, the service that
+      // needs none is said with its whole line (ADR-0292): nothing of it is written unasked.
+      const outlives = withoutLogin
+        ? undefined
+        : here.find((one) => one.withoutLogin === true && one.name !== service.name);
+      const instead =
+        outlives !== undefined && (await screenOf(machine)) === "none"
+          ? ` ${machine.user} is not logged in at this machine's screen, and the ${outlives.name} service needs no login: in ${desk}, console agent setup --refresh --service ${outlives.name}, then the line it prints, run once by an administrator of the machine.`
+          : "";
       throw failed(
-        `The ${service.name} service is written (${where}) and was not loaded: ${said(step)} said: ${lastWords(ran)}. ${plan.failing} Or start the runner yourself and keep it running: ${byHand}`,
+        `The ${service.name} service is written (${where}) and was not loaded: ${said(step)} said: ${lastWords(ran)}. ${plan.failing}${instead} Or start the runner yourself and keep it running: ${byHand}`,
       );
     }
     if (step.otherwise !== undefined) {
@@ -8253,12 +8279,12 @@ async function settleService(
     io.stdout(
       `The ${service.name} service is written (${where}) and not loaded yet: that takes an administrator, once. ${theirs}From then on the runner starts with ${starts}, and is started again when it ends. Its own lines are in ${plan.log}.\n${rest}`,
     );
-    return { log: plan.log, waits: true, withoutLogin };
+    return { log: plan.log, waits: true, withoutLogin, service: service.name, desk };
   }
   io.stdout(
     `The ${service.name} service is written (${where}) and ${asks === undefined ? "loaded" : `installed as it is written (${asks.unit})`}: the runner starts with ${starts}, and is started again when it ends. Its own lines are in ${plan.log}.\n${rest}`,
   );
-  return { log: plan.log, waits: false, withoutLogin };
+  return { log: plan.log, waits: false, withoutLogin, service: service.name, desk };
 }
 
 /**
@@ -8400,7 +8426,13 @@ async function handOver(
   // has the one that console wrote, and keeps it (ADR-0181).
   const plate = await client.work().catch(() => undefined);
   const first = plate?.tasks.find((one) => one.task.title === onboardingTitle(handle));
-  const inTheWay = await standsInTheWay(machine, settled.withoutLogin);
+  // What a logout ends, first: it comes with nobody asking, and a restart's advice mends none of it.
+  const inALogin = await inALoginWords(machine, settled.service, settled.desk);
+  const inTheWay = [
+    ...(inALogin === undefined ? [] : [inALogin]),
+    ...(await standsInTheWay(machine, settled.withoutLogin)),
+  ];
+  const systemPage = systemPageWords(machine.platform);
   const lines = [
     began
       ? `@${handle}'s session has begun: the agent is at work.`
@@ -8423,6 +8455,8 @@ async function handOver(
           `What on this machine still leaves @${handle} unheard with nobody there, for whoever keeps the machine to change or to accept:`,
           ...inTheWay.map((line) => `- ${line}`),
         ]),
+    // The one page for this machine's system, said once here and in no session (ADR-0292).
+    ...(systemPage === undefined ? [] : [systemPage]),
   ];
   io.stdout(`${lines.join("\n")}\n`);
 }

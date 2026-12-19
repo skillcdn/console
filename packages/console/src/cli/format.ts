@@ -233,6 +233,31 @@ export function formatAgentLine(agent: RestAgent): string {
   return `@${person.handle ?? person.login}  ${called.join(", ")}  (${standing})`;
 }
 
+/**
+ * What is said of a runner that a login session of its OS account keeps (ADR-0292), a line:
+ * what ends it, and what has it outlive a login, by the service that keeps it. Nothing of a
+ * runner that outlives one, or that said nothing of what keeps it.
+ */
+export function formatKept(
+  kept: { readonly by: string | null; readonly login: boolean | null } | undefined,
+  user: string,
+): string | undefined {
+  if (kept === undefined || kept.login !== true || kept.by === null) {
+    return undefined;
+  }
+  const said = `kept by: ${kept.by}, in a login of ${user}`;
+  if (kept.by === "launchd") {
+    return `${said}: a logout, or a restart of what draws the screen, ends the runner until ${user} logs in again. To outlive a login, in its desk: console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine.`;
+  }
+  if (kept.by === "systemd-user") {
+    return `${said}: the end of the account's last session ends the runner, and it does not start with the machine. To outlive a login, an administrator of the machine runs once: sudo loginctl enable-linger ${user}`;
+  }
+  if (kept.by === "task-scheduler") {
+    return `${said}: logging off ends the runner until ${user} logs on again. No service of the command's outlives a logon on Windows: have the machine log the account on when it starts.`;
+  }
+  return `${said}: the end of that login ends the runner.`;
+}
+
 /** What stands for a model or an effort nobody chose: whatever the product runs with by itself. */
 const OWN_CHOICE = "the product's own";
 
@@ -261,6 +286,10 @@ export function formatAgent(
             ? []
             : [
                 `runner: ${runner.runner ?? "?"} on ${runner.machine.name} (${runner.machine.os}), as ${runner.machine.user}`,
+                // Only where a login session keeps it (ADR-0292): what a logout would end.
+                ...[formatKept(runner.kept, runner.machine.user)].filter(
+                  (line): line is string => line !== undefined,
+                ),
               ]),
           ...(runner.product === null
             ? []

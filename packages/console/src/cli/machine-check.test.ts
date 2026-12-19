@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { awakeWords, heldAwake, lookAtMachine, standsInTheWay } from "./machine-check.js";
+import {
+  awakeWords,
+  heldAwake,
+  inALoginWords,
+  lookAtMachine,
+  standsInTheWay,
+  systemPageWords,
+} from "./machine-check.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
 
 // What a setup looks for on a machine before anyone is asked to sign in (ADR-0140), by
@@ -350,5 +357,57 @@ describe("the look at a machine before a setup", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("macOS logs one account in by itself, and here that is noor");
     expect(lines[0]).toContain("name who logs the others in after a restart");
+  });
+});
+
+describe("what a setup says of a runner a login session keeps (ADR-0292)", () => {
+  const screenOf = (owner: string | undefined) =>
+    machineOf("darwin", {
+      ran: (command) =>
+        command === "stat"
+          ? owner === undefined
+            ? { code: 1, out: "", err: "" }
+            : { code: 0, out: `${owner}\n`, err: "" }
+          : undefined,
+    }).machine;
+
+  it("says what ends a launch agent's runner, the whole line that has it outlive a login, and the cost", async () => {
+    const line = await inALoginWords(screenOf("mira"), "launchd", "/Users/mira/desk");
+    expect(line).toBe(
+      "A logout: the runner is kept in the login of mira, and a logout, or a restart of what draws the screen, ends every login at the machine and the runner with it. macOS logs an account in by itself only when the machine starts, so the runner then waits until someone logs in as mira. The machine's own service outlives every login: in /Users/mira/desk, console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine. The cost: under it the agent has no window on the screen and no keychain a login unlocks.",
+    );
+    // A screen that does not say whose it is adds nothing.
+    expect(await inALoginWords(screenOf(undefined), "launchd", "/Users/mira/desk")).toBe(line);
+  });
+
+  it("says first that the account is not logged in at the screen, where the screen is another's", async () => {
+    const line = await inALoginWords(screenOf("noor"), "launchd", "/Users/mira/desk");
+    expect(line).toContain(
+      "waits until someone logs in as mira. mira is not logged in at this Mac's screen now. The machine's own service outlives every login",
+    );
+  });
+
+  it("says nothing under a service that outlives a login, and nothing on another system", async () => {
+    const mac = machineOf("darwin");
+    expect(await inALoginWords(mac.machine, "launchd-daemon", "/Users/mira/desk")).toBeUndefined();
+    // Nothing was asked of the machine for it.
+    expect(mac.asked).toEqual([]);
+    expect(
+      await inALoginWords(machineOf("linux").machine, "systemd-user", "/home/mira/desk"),
+    ).toBeUndefined();
+    expect(
+      await inALoginWords(machineOf("win32").machine, "task-scheduler", "C:\\desk"),
+    ).toBeUndefined();
+  });
+
+  it("names the one page of the skill for the machine's system, and none for a system it has no page for", () => {
+    expect(systemPageWords("darwin")).toBe(
+      "What a restart and a lost login do on a Mac, and what to look at once the machine is back, for its agent and for whoever keeps the machine: references/on-a-mac.md of the skill running-an-agent.",
+    );
+    expect(systemPageWords("linux")).toContain("on Linux,");
+    expect(systemPageWords("linux")).toContain("references/on-linux.md of the skill");
+    expect(systemPageWords("win32")).toContain("on Windows,");
+    expect(systemPageWords("win32")).toContain("references/on-windows.md of the skill");
+    expect(systemPageWords("freebsd")).toBeUndefined();
   });
 });

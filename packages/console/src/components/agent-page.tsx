@@ -2671,6 +2671,21 @@ export function AgentSessionsMore(props: AgentSessionsMoreProps) {
   );
 }
 
+/** What is said of a runner a login session keeps, by the service that keeps it: the pack's words for one it knows, and the name as it came for another. */
+function keptWords(
+  words: {
+    readonly launchd: string;
+    readonly "systemd-user": string;
+    readonly "task-scheduler": string;
+    readonly other: (by: string) => string;
+  },
+  by: string,
+): string {
+  return by === "launchd" || by === "systemd-user" || by === "task-scheduler"
+    ? words[by]
+    : words.other(by);
+}
+
 /** What an agent's runner last said of itself: where it runs, with what, and where its record stands. */
 export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | null | undefined }) {
   const words = useWords().agents.page.settings.runner;
@@ -2685,6 +2700,11 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
           [words.machine, `${runner.machine.name} · ${runner.machine.os}`],
           [words.user, runner.machine.user],
         ] as [string, ReactNode][])),
+    // What keeps it, said only where a login session of its OS account does (ADR-0292): what a
+    // logout would end, with what has it outlive one.
+    ...(runner.kept?.login === true && runner.kept.by !== null
+      ? ([[words.kept, keptWords(words.keptInLogin, runner.kept.by)]] as [string, ReactNode][])
+      : []),
     ...(runner.runner === null ? [] : ([[words.version, runner.runner]] as [string, ReactNode][])),
     ...(runner.product === null
       ? []
