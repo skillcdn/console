@@ -570,6 +570,11 @@ function setup(
     signInLookMs?: number;
     /** What the jobs of runner.json need of the machine (ADR-0295); a runner that runs none where left out. */
     jobs?: RunnerOptions["jobs"];
+    /** A look at the machine's load (ADR-0293); a runner that measures nothing where left out. */
+    load?: RunnerOptions["load"];
+    /** How long after it starts the runner first looks at its machine's load, and how long between two looks; its own durations where left out. */
+    loadFirstMs?: number;
+    loadEveryMs?: number;
   } = {},
 ) {
   const console = fakeConsole();
@@ -603,6 +608,7 @@ function setup(
     cwd: "/home/mira/desk",
     machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
     kept: over.keeper,
+    load: over.load,
     version: over.version ?? "0.5.0",
     changelog: over.changelog,
     installed: over.installed,
@@ -667,6 +673,8 @@ function setup(
       ...(over.signInLookMs === undefined ? {} : { signInLookMs: over.signInLookMs }),
       // The jobs' clock is looked at often, so that a test waits for no second.
       jobsMs: 10,
+      ...(over.loadFirstMs === undefined ? {} : { loadFirstMs: over.loadFirstMs }),
+      ...(over.loadEveryMs === undefined ? {} : { loadEveryMs: over.loadEveryMs }),
     },
   });
   const done = runner.run();
@@ -737,6 +745,146 @@ describe("the runner", () => {
     const mute = setup();
     await until("the first heartbeat", () => mute.console.beats.length >= 1);
     expect(mute.console.beats[0]).not.toHaveProperty("kept");
+  });
+
+  it("says what it measured of its machine with the heartbeats after a look, a few minutes apart, and nothing where it measures nothing (ADR-0293)", async () => {
+    const load = {
+      at: "2031-03-03T09:00:00.000Z",
+      account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
+      machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 4 * 1024 ** 3, swap: 0 },
+    };
+    let looks = 0;
+    const { console, log } = setup({
+      loadFirstMs: 60,
+      loadEveryMs: 60_000,
+      load: async () => {
+        looks += 1;
+        return { load, lasting: [] };
+      },
+    });
+    // The heartbeat a runner starts with says none: the look is not in the way of it.
+    await until("the first heartbeat", () => console.beats.length >= 1);
+    expect(console.beats[0]).not.toHaveProperty("load");
+    await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
+    expect(console.beats.at(-1)?.load).toEqual(load);
+    // Said again with each heartbeat as it was measured, and measured once in its minutes.
+    const said = console.beats.length;
+    await until("two heartbeats more", () => console.beats.length >= said + 2);
+    expect(console.beats.at(-1)?.load).toEqual(load);
+    expect(looks).toBe(1);
+    expect(log.join("\n")).not.toContain("not measured");
+    // A runner that is handed no look says nothing of its machine's load.
+    const mute = setup();
+    await until("a second heartbeat", () => mute.console.beats.length >= 2);
+    expect(mute.console.beats.at(-1)).not.toHaveProperty("load");
+  });
+
+  it("goes on where a look at the machine fails, and says nothing of it but in its log (ADR-0293)", async () => {
+    const { console, log } = setup({
+      loadFirstMs: 0,
+      loadEveryMs: 60_000,
+      load: async () => {
+        throw Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" });
+      },
+    });
+    await until("the look", () => log.some((line) => line.includes("was not measured")));
+    const said = console.beats.length;
+    await until("a heartbeat more", () => console.beats.length > said);
+    expect(console.beats.at(-1)).not.toHaveProperty("load");
+    // A figure out of the console's bounds is not said on: it would cost the heartbeat whole.
+    const odd = setup({
+      loadFirstMs: 0,
+      loadEveryMs: 60_000,
+      load: async () => ({
+        load: {
+          at: "2031-03-03T09:00:00.000Z",
+          account: { processes: 41, memory: -1, cpu: Number.NaN, lasting: null },
+          machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 0, swap: 0 },
+        },
+        lasting: [],
+      }),
+    });
+    await until("the look", () => odd.log.some((line) => line.includes("out of bounds")));
+    const heard = odd.console.beats.length;
+    await until("a heartbeat more", () => odd.console.beats.length > heard);
+    expect(odd.console.beats.at(-1)).not.toHaveProperty("load");
+  });
+
+  it("tells its agent once, with its next message, of a process of its account that passed a day, and keeps that it did (ADR-0293)", async () => {
+    const load = {
+      at: "2031-03-03T09:00:00.000Z",
+      account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
+      machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 4 * 1024 ** 3, swap: 0 },
+    };
+    const started = Date.parse("2031-02-14T09:00:00.000Z");
+    const lasting = [{ pid: 4242, started, name: "node", memory: 400 * 1024 ** 2, days: 17 }];
+    const NOTE =
+      "A process of your OS account has run for more than a day outside your session: node (400 MB, 17 days). End it where you no longer use it; console agent me says what your account holds on this machine.";
+    const { console, product, saved, log } = setup({
+      loadFirstMs: 0,
+      loadEveryMs: 60_000,
+      load: async () => ({ load, lasting }),
+    });
+    await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
+    // Nobody is woken for it: it waits for a message.
+    await sleep(120);
+    expect(product.sessions).toHaveLength(0);
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(NOTE);
+    await until("the list kept", () => saved.some((state) => state.lasting !== undefined));
+    expect(saved.at(-1)?.lasting).toEqual([`4242:${started}`]);
+    expect(log.join("\n")).toContain("the agent was told of 1 process of its OS account");
+    // The next message says nothing of it again.
+    session.emit(...STARTED, { type: "taken" });
+    session.emit({ type: "turn_completed" });
+    console.signal({ text: "And then." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).not.toContain("more than a day");
+  });
+
+  it("says nothing again of a process a runner before it told its agent of, and says one that came since (ADR-0293)", async () => {
+    const load = {
+      at: "2031-03-03T09:00:00.000Z",
+      account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
+      machine: { cores: 8, load: 2.31, memory: 16 * 1024 ** 3, free: 4 * 1024 ** 3, swap: 0 },
+    };
+    const started = Date.parse("2031-02-14T09:00:00.000Z");
+    const old = {
+      pid: 4242,
+      started: started + 30_000,
+      name: "node",
+      memory: 400 * 1024 ** 2,
+      days: 17,
+    };
+    const fresh = { pid: 5151, started, name: "python3", memory: 200 * 1024 ** 2, days: 2 };
+    let seen = [old];
+    const { console, product, saved } = setup({
+      // Kept by the runner before this one: the same process, its start read half a minute apart.
+      state: { delivered: 0, conversation: undefined, lasting: [`4242:${started}`] },
+      loadFirstMs: 0,
+      loadEveryMs: 80,
+      load: async () => ({ load, lasting: seen }),
+    });
+    await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
+    console.signal({ text: "Begin." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).not.toContain("more than a day");
+    // Another passes its day: it alone is said, with the message after the look that found it.
+    seen = [old, fresh];
+    await sleep(250);
+    session.emit(...STARTED, { type: "taken" });
+    session.emit({ type: "turn_completed" });
+    console.signal({ text: "And then." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(
+      "A process of your OS account has run for more than a day outside your session: python3 (200 MB, 2 days).",
+    );
+    expect(session.sent[1]?.text).not.toContain("node (");
+    await until("the list kept", () => saved.at(-1)?.lasting?.length === 2);
+    expect(saved.at(-1)?.lasting).toEqual([`4242:${started}`, `5151:${started}`]);
   });
 
   it("says with the reason when it said it, a moment that moves with the reason under a state that stays", async () => {

@@ -2,8 +2,10 @@ import {
   agentPath,
   CLAIM_PATH,
   connectPath,
+  MAX_RUNNER_LASTING,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
+  MAX_RUNNER_PROGRAM_LENGTH,
   MAX_SIGNAL_ATTACHMENTS,
   MAX_SIGNAL_LENGTH,
   REST_ROUTES,
@@ -422,6 +424,131 @@ describe("an agent account's runner (ADR-0085)", () => {
     await heartbeat({ reason: "resumed", jobs: [probe] });
     await heartbeat({ reason: "resumed" });
     expect((await agentOf({ cookie: alice })).runner?.jobs).toBeUndefined();
+  });
+
+  it("keeps what the runner measured of its machine: the account's share for its supervisors and itself, the machine's room for an administrator (ADR-0293)", async () => {
+    const GB = 1024 ** 3;
+    const account = {
+      processes: 41,
+      memory: 3 * GB,
+      cpu: 134,
+      lasting: {
+        count: 2,
+        memory: 600 * 1024 ** 2,
+        named: [{ name: "node", memory: 400 * 1024 ** 2, days: 17 }],
+      },
+    };
+    const machine = { cores: 8, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 };
+    const at = new Date().toISOString();
+    // A runner of before, and one that just started, says nothing of it.
+    await heartbeat();
+    expect((await agentOf({ cookie: alice })).runner).not.toHaveProperty("load");
+    await heartbeat({ reason: "resumed", load: { at, account, machine } });
+    // Alice administers: the account's share, and the room of the machine it is on.
+    expect((await agentOf({ cookie: alice })).runner?.load).toEqual({ at, account, machine });
+    const listed = restAgentsSchema.parse(
+      await (await get({ cookie: alice }, REST_ROUTES.agents)).json(),
+    );
+    expect(listed.items.find((one) => one.person.handle === "mira")?.runner?.load).toEqual({
+      at,
+      account,
+      machine,
+    });
+    // The account reads its own share, and nothing of the machine: it administers nothing.
+    expect((await agentOf(bearer(command))).runner?.load).toEqual({ at, account });
+    // Whoever does not supervise it reads nothing of its runner.
+    expect((await agentOf({ cookie: bob })).runner).toBeNull();
+    // A supervisor who administers nothing reads the account's share alone, by itself and in
+    // the list: a machine holds other accounts' work too.
+    const db = drizzleOf(testDatabase.database);
+    const row = async (login: string) =>
+      (
+        await db
+          .select({ id: people.id, managerId: people.managerId })
+          .from(people)
+          .where(eq(people.login, login))
+      )[0];
+    const before = (await row("carol"))?.managerId ?? null;
+    const bobId = (await row("bob"))?.id ?? null;
+    expect(bobId).not.toBeNull();
+    const reportsTo = async (managerId: string | null) =>
+      db.update(people).set({ managerId }).where(eq(people.login, "carol"));
+    await reportsTo(bobId);
+    try {
+      expect((await agentOf({ cookie: bob })).runner?.load).toEqual({ at, account });
+      const bobs = restAgentsSchema.parse(
+        await (await get({ cookie: bob }, REST_ROUTES.agents)).json(),
+      );
+      expect(bobs.items.find((one) => one.person.handle === "mira")?.runner?.load).toEqual({
+        at,
+        account,
+      });
+    } finally {
+      await reportsTo(before);
+    }
+    // A heartbeat that says none, as the one a runner starts with, keeps what was measured on
+    // the machine it is still on; one from another machine leaves nothing of the one before.
+    await heartbeat({ reason: "resumed" });
+    expect((await agentOf({ cookie: alice })).runner?.load).toEqual({ at, account, machine });
+    await heartbeat({
+      reason: "resumed",
+      machine: { name: "mac-studio", os: "macOS 15.1", user: "mira" },
+    });
+    expect((await agentOf({ cookie: alice })).runner).not.toHaveProperty("load");
+    // A system that gives no figure says none, each by itself.
+    const bare = {
+      at,
+      account: { processes: null, memory: null, cpu: null, lasting: null },
+      machine: { cores: 4, load: null, memory: 8 * GB, free: 2 * GB, swap: null },
+    };
+    await heartbeat({ reason: "resumed", load: bare });
+    expect((await agentOf({ cookie: alice })).runner?.load).toEqual(bare);
+    // Taken as data: figures that are counts, a name within its length and of one line, a few
+    // names at the most, and nothing kept of a heartbeat that is refused.
+    const named = (name: string) => ({ name, memory: 1, days: 1 });
+    for (const load of [
+      { at, account: { ...account, memory: -1 }, machine },
+      { at, account: { ...account, processes: 1.5 }, machine },
+      { at, account: { ...account, processes: "41" }, machine },
+      { at, account, machine: { ...machine, load: -0.1 } },
+      { at, account },
+      { at: "yesterday", account, machine },
+      {
+        at,
+        account: {
+          ...account,
+          lasting: {
+            count: 1,
+            memory: 1,
+            named: [named("x".repeat(MAX_RUNNER_PROGRAM_LENGTH + 1))],
+          },
+        },
+        machine,
+      },
+      {
+        at,
+        account: { ...account, lasting: { count: 1, memory: 1, named: [named("no\nde")] } },
+        machine,
+      },
+      {
+        at,
+        account: {
+          ...account,
+          lasting: {
+            count: 9,
+            memory: 9,
+            named: Array.from({ length: MAX_RUNNER_LASTING + 1 }, (_, n) => named(`p${n}`)),
+          },
+        },
+        machine,
+      },
+    ]) {
+      expect((await send(bearer(command), "PUT", RUNNER, beat({ load }))).status).toBe(400);
+    }
+    expect((await agentOf({ cookie: alice })).runner?.load).toEqual(bare);
+    // The machine the other tests of this file stand on.
+    await heartbeat({ reason: "resumed" });
+    await heartbeat({ reason: "resumed", machine: beat().machine });
   });
 
   it("keeps when the product's sign-in ends, as the runner last said, and tells the feed once when the end is close (ADR-0261)", async () => {

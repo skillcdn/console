@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import {
   access,
@@ -13,11 +14,22 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { homedir, type as osType, release, userInfo } from "node:os";
+import {
+  availableParallelism,
+  freemem,
+  homedir,
+  loadavg,
+  type as osType,
+  release,
+  totalmem,
+  userInfo,
+} from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { type Awake, holdAwake } from "../runner/awake.js";
 import type { HomeFiles } from "../runner/browser-home.js";
+import { LOAD_LOOK_MS, type LoadLook, MAX_LISTING_BYTES } from "../runner/load.js";
+import { createLoadLook } from "../runner/load-look.js";
 import { createRun, createSpawn } from "../runner/process.js";
 import {
   KEEPER_VARIABLE,
@@ -69,6 +81,12 @@ export interface RunnerHost {
    * once, as a runner starts. Left out by a host that touches no machine.
    */
   readonly keeper?: KeeperLook | undefined;
+  /**
+   * A look at the machine (ADR-0293): the OS account's share and the machine's room, each
+   * program of it run with no shell and given a few seconds. Left out by a host that touches
+   * no machine.
+   */
+  readonly load?: (() => Promise<LoadLook>) | undefined;
   /** A file under the desk, as text; nothing where there is none. */
   readText(path: string): Promise<string | undefined>;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
@@ -224,6 +242,13 @@ export function createRunnerHost(
   } catch {
     home = undefined;
   }
+  let uid: number | undefined;
+  try {
+    const own = userInfo().uid;
+    uid = Number.isSafeInteger(own) && own >= 0 ? own : undefined;
+  } catch {
+    uid = undefined;
+  }
   return {
     cwd,
     spawn: createSpawn(env),
@@ -249,6 +274,39 @@ export function createRunnerHost(
           () => false,
         ),
     },
+    load: createLoadLook({
+      platform: process.platform,
+      uid,
+      pid: process.pid,
+      // With no shell, the system's own words (`LC_ALL=C`), a few seconds and a bound on what
+      // is read: a program that is not there, runs on or says too much says nothing. It is
+      // handed where programs are found and nothing else of the runner's environment.
+      run: (command, args) =>
+        new Promise((done) => {
+          execFile(
+            command,
+            [...args],
+            {
+              timeout: LOAD_LOOK_MS,
+              maxBuffer: MAX_LISTING_BYTES,
+              windowsHide: true,
+              encoding: "utf8",
+              env: { PATH: env.PATH, LC_ALL: "C" },
+            },
+            (error, out) => done(error === null ? out : undefined),
+          );
+        }),
+      read: (path) =>
+        readFile(path, "utf8").then(
+          (text) => text,
+          () => undefined,
+        ),
+      cores: () => availableParallelism(),
+      load: () => loadavg()[0] ?? Number.NaN,
+      memory: () => totalmem(),
+      free: () => freemem(),
+      now: () => Date.now(),
+    }),
     async readText(path) {
       try {
         return await readFile(under(path), "utf8");

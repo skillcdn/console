@@ -25,6 +25,10 @@ export {
 export { type JobsKept, jobsKeptFile, jobsKeptOf } from "./runner/jobs.js";
 export { LAUNCHD_LABEL, launchd, launchdUnit } from "./runner/launchd.js";
 export { launchdDaemon, launchdDaemonLabel } from "./runner/launchd-daemon.js";
+// A look at the machine's load (ADR-0293), for a host of one's own that hands the runner one.
+export type { LastingProcess, LastingSeen, LoadLook, RunnerLoad } from "./runner/load.js";
+export type { LoadMachine } from "./runner/load-look.js";
+export { createLoadLook } from "./runner/load-look.js";
 export {
   type Attached,
   attachedLine,

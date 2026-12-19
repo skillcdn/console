@@ -458,6 +458,32 @@ export const tokens = pgTable(
 );
 
 /**
+ * What a runner measured of its machine, as it is kept (ADR-0293): the OS account's share, the
+ * memory in bytes and the work in hundredths of one core, with the processes that last by their
+ * programs' names; and the machine's room. Each figure null where the runner's system gives none.
+ */
+export interface RunnerLoadKept {
+  at: string;
+  account: {
+    processes: number | null;
+    memory: number | null;
+    cpu: number | null;
+    lasting: {
+      count: number;
+      memory: number;
+      named: { name: string; memory: number; days: number }[];
+    } | null;
+  };
+  machine: {
+    cores: number | null;
+    load: number | null;
+    memory: number | null;
+    free: number | null;
+    swap: number | null;
+  };
+}
+
+/**
  * What the console knows of an agent account's runner (ADR-0085): how the agent stands and why,
  * when the runner was last heard from, the last signal it delivered, what it said of its machine
  * and its product, and what its supervisors chose for it to run with. A row from the first
@@ -561,6 +587,12 @@ export const agentRunners = pgTable(
      * an end and once a day at the most; null while told of none.
      */
     signInTold: jsonb().$type<{ end: string; at: string }>(),
+    /**
+     * What its runner last measured of its machine (ADR-0293), and when: the OS account's
+     * share and the machine's room, each figure null where the runner's system gives none;
+     * null while no runner has said any.
+     */
+    load: jsonb().$type<RunnerLoadKept>(),
     /** What its supervisors or the account chose for it to run with; null each for the product's own. */
     model: text(),
     effort: text(),

@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
+import type { RunnerLoadKept } from "../schema.js";
 import { agentRunners, agentSignalFiles, agentSignals, events, people } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
@@ -123,6 +124,8 @@ export interface RunnerRecord {
   readonly usage: readonly UsageKept[] | undefined;
   /** When its product's sign-in ends, as its runner last said, and by whose word (ADR-0261); none where the runner knows none. */
   readonly signIn: { readonly endsAt: string; readonly by: string } | undefined;
+  /** What its runner last measured of its machine (ADR-0293); none where no runner has said any. */
+  readonly load: RunnerLoadKept | undefined;
   /** How many times the account said anew where it listens (ADR-0190). */
   readonly listens: number;
   /** What was chosen for it to run with; none each for the product's own. */
@@ -205,6 +208,7 @@ const toRunner = (row: RunnerRow): RunnerRecord => ({
   jobs: row.jobs ?? undefined,
   usage: row.usage ?? undefined,
   signIn: row.signIn ?? undefined,
+  load: row.load ?? undefined,
   listens: row.listens,
   model: row.model ?? undefined,
   effort: row.effort ?? undefined,
@@ -538,6 +542,15 @@ export async function recordHeartbeat(
           : { reason, ...(reasonAt === undefined ? {} : { reasonAt }) }),
         stateUntil: until ?? null,
         signIn,
+        // What the runner measured (ADR-0293): the word of this heartbeat, and where it says
+        // none, what stood while the runner is on the machine it was measured on. A runner
+        // that just started has not measured yet, and one on another machine says nothing of
+        // the one before.
+        ...(heartbeat.load === undefined
+          ? before.machine?.name === heartbeat.machine.name
+            ? {}
+            : { load: null }
+          : { load: heartbeat.load }),
         ...(ending && signIn !== null
           ? { signInTold: { end: signIn.endsAt, at: now.toISOString() } }
           : {}),

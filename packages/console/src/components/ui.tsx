@@ -636,7 +636,7 @@ export function formatInstant(iso: string, language?: string, now: Date = new Da
   });
 }
 
-/** A size in bytes as people read one: `12 B`, `3.4 KB`, `120 MB`. */
+/** A size in bytes as people read one: `12 B`, `3.4 KB`, `120 MB`, `1.5 GB`. */
 export function formatBytes(size: number): string {
   if (size < 1024) {
     return `${size} B`;
@@ -646,7 +646,11 @@ export function formatBytes(size: number): string {
     return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
   }
   const mb = kb / 1024;
-  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  if (mb < 1024) {
+    return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  }
+  const gb = mb / 1024;
+  return `${gb < 10 ? gb.toFixed(1) : Math.round(gb)} GB`;
 }
 
 /** For how long a day of the week names one day: six days, so that today's is never another week's. */

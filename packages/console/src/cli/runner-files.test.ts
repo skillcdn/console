@@ -229,6 +229,30 @@ describe("what the runner kept between its own restarts, as its file says it", (
     }
   });
 
+  it("reads the processes the agent was told of (ADR-0293), each a number and a moment, the latest few dozen, and none from a file of before", () => {
+    const lasting = ["4242:1929344400000", "5151:1929344400000"];
+    expect(runnerStateOf(JSON.stringify({ delivered: 4, lasting }))?.lasting).toEqual(lasting);
+    // What is no pair of a number and a moment is left out: the file is the account's to write.
+    expect(
+      runnerStateOf(
+        JSON.stringify({
+          delivered: 4,
+          lasting: ["4242:1929344400000", "node", 7, null, "1:2:3", "-1:5", "4242:", ["1:2"]],
+        }),
+      )?.lasting,
+    ).toEqual(["4242:1929344400000"]);
+    const many = Array.from({ length: 80 }, (_, at) => `${String(at + 1)}:1929344400000`);
+    expect(runnerStateOf(JSON.stringify({ delivered: 4, lasting: many }))?.lasting).toEqual(
+      many.slice(-64),
+    );
+    for (const none of [null, "4242:1929344400000", 3, { 0: "1:2" }]) {
+      expect(runnerStateOf(JSON.stringify({ delivered: 4, lasting: none }))).not.toHaveProperty(
+        "lasting",
+      );
+    }
+    expect(runnerStateOf(JSON.stringify({ delivered: 4 }))).not.toHaveProperty("lasting");
+  });
+
   it("is nothing kept where the file is none, does not read, or counts nothing delivered", () => {
     for (const text of [undefined, "", "{", "null", "[]", JSON.stringify({ delivered: "4" })]) {
       expect(runnerStateOf(text), String(text)).toBeUndefined();

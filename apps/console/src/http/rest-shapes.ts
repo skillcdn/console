@@ -123,6 +123,8 @@ export function restAgent(
     readonly accounts?: Readonly<Record<string, string>> | undefined;
     /** What its first sign-in is held to (ADR-0126), while it waits for one at a git host. */
     readonly firstSignIn?: FirstSignIn | undefined;
+    /** Whether the asker reads the room of the machine its runner is on (ADR-0293): an administrator. */
+    readonly machineRoom?: boolean | undefined;
   } = {},
 ): RestAgent {
   return {
@@ -170,6 +172,17 @@ export function restAgent(
             settings: { model: runner.model ?? null, effort: runner.effort ?? null },
             ...(runner.signIn === undefined ? {} : { signIn: { ...runner.signIn } }),
             ...(runner.kept === undefined ? {} : { kept: { ...runner.kept } }),
+            // The account's share for whoever reads its runner, and the machine's room for an
+            // administrator alone (ADR-0293): a machine holds other accounts' work too.
+            ...(runner.load === undefined
+              ? {}
+              : {
+                  load: {
+                    at: runner.load.at,
+                    account: runner.load.account,
+                    ...(more.machineRoom === true ? { machine: runner.load.machine } : {}),
+                  },
+                }),
             ...(runner.sources === undefined ? {} : { sources: [...runner.sources] }),
             // The jobs its runner runs by itself (ADR-0295), for whoever reads its runner.
             ...(runner.jobs === undefined ? {} : { jobs: runner.jobs.map((job) => ({ ...job })) }),

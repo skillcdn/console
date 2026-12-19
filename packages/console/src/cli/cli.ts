@@ -6191,6 +6191,7 @@ const runner: Command = async (args, io) => {
         user: machineLine(modules.boundaries.get("os-user")?.user() ?? host.user),
       },
       kept,
+      load: host.load,
       version: io.version ?? "0.0.0",
       // A runner whose own version is not known has nothing to hold the package's against.
       installed: io.version === undefined ? undefined : io.installedVersion,

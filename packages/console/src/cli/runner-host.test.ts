@@ -16,6 +16,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prepareBrowserHome } from "../runner/browser-home.js";
+import { restRunnerHeartbeatInputSchema } from "../schemas.js";
 import { createRunnerHost } from "./runner-host.js";
 
 // The word to stop, as the runner's host hears it: a signal, or the end of the process that
@@ -148,6 +149,37 @@ describe("the runner's host", () => {
       expect(await seen?.exists(tmpdir())).toBe(true);
     } finally {
       await rm(desk, { recursive: true, force: true });
+    }
+  });
+
+  it("looks at the machine it is on, twice, and says what the console's schema takes (ADR-0293)", async () => {
+    const host = createRunnerHost(tmpdir(), {});
+    const first = await host.load?.();
+    const second = await host.load?.();
+    for (const look of [first, second]) {
+      // Whatever the system said, the heartbeat that carries it is taken whole.
+      expect(restRunnerHeartbeatInputSchema.shape.load.safeParse(look?.load).success).toBe(true);
+      expect(look?.load.machine.memory).toBeGreaterThan(0);
+      expect(look?.load.machine.cores).toBeGreaterThan(0);
+    }
+    if (process.platform === "win32") {
+      // Nothing is said of the account there, and of the machine what the runtime knows.
+      expect(first?.load.account).toEqual({
+        processes: null,
+        memory: null,
+        cpu: null,
+        lasting: null,
+      });
+      expect(first?.load.machine.free).toBeGreaterThan(0);
+      expect(first?.lasting).toEqual([]);
+    } else if (first?.load.account.processes !== null) {
+      // Where the system's own listing was read (a machine may have no such program): this
+      // process is the account's and holds memory, and the work done is said from a look
+      // that has one before it, a second or more apart.
+      expect(first?.load.account.processes).toBeGreaterThan(0);
+      expect(first?.load.account.memory).toBeGreaterThan(0);
+      expect(first?.load.account.lasting).not.toBeNull();
+      expect(first?.load.account.cpu).toBeNull();
     }
   });
 

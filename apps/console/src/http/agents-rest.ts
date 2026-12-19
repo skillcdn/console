@@ -346,7 +346,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
           agent,
           runners.get(agent.person.id),
           agent.supervised || agent.person.id === person.id,
-          { firstSignIn: firstSignInOf(agent.person) },
+          { firstSignIn: firstSignInOf(agent.person), machineRoom: configuresWorkspace(person) },
         ),
       ),
     };
@@ -575,6 +575,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         {
           accounts: await accountsOfAgent(database, agent.person.id),
           firstSignIn: firstSignInOf(agent.person),
+          machineRoom: configuresWorkspace(person),
         },
       ),
     );

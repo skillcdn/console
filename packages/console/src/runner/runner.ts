@@ -18,6 +18,7 @@ import {
   type RestSignal,
   type RestTranscriptEventInput,
   RUNNER_CHOICE,
+  restRunnerHeartbeatInputSchema,
 } from "../schemas.js";
 import { hasForbiddenCodePoint } from "../text.js";
 import type { AgentStateReason, TranscriptKind } from "../vocabulary.js";
@@ -31,6 +32,17 @@ import {
 } from "./changelog.js";
 import { type RunnerConfig, STATUS_AFTER } from "./config.js";
 import { createJobs, type JobsKept } from "./jobs.js";
+import {
+  type LastingSeen,
+  LOAD_EVERY_MS,
+  LOAD_FIRST_MS,
+  type LoadLook,
+  lastingWords,
+  MAX_LASTING_TOLD,
+  type RunnerLoad,
+  toldKey,
+  wasTold,
+} from "./load.js";
 import {
   AT_A_CHAT,
   type Attached,
@@ -329,6 +341,11 @@ export interface RunnerState {
    * no day.
    */
   readonly signIn?: SignInKept | undefined;
+  /**
+   * The processes of the account's that last and that the agent was told of (ADR-0293), each
+   * by its number and when it started: a process is said once, whichever runner said it.
+   */
+  readonly lasting?: readonly string[] | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -354,6 +371,12 @@ export interface RunnerOptions {
   readonly machine: { readonly name: string; readonly os: string; readonly user: string };
   /** What keeps this runner running, as it was found when it started (ADR-0292); left out where nothing says. */
   readonly kept?: RunnerKept | undefined;
+  /**
+   * A look at the machine (ADR-0293): the account's share and the machine's room, with the
+   * account's processes that last. Asked for a few minutes apart, by a timer of the runner's
+   * own and never by a turn; left out, the runner says nothing of its machine's load.
+   */
+  readonly load?: (() => Promise<LoadLook>) | undefined;
   /** The version of the package the runner runs from. */
   readonly version: string;
   /**
@@ -500,6 +523,8 @@ export interface RunnerOptions {
     pictureMs: number;
     signInLookMs: number;
     jobsMs: number;
+    loadFirstMs: number;
+    loadEveryMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number }>;
@@ -832,6 +857,8 @@ export function createRunner(options: RunnerOptions): Runner {
     pictureMs: PICTURE_MS,
     signInLookMs: SIGN_IN_LOOK_MS,
     jobsMs: JOBS_MS,
+    loadFirstMs: LOAD_FIRST_MS,
+    loadEveryMs: LOAD_EVERY_MS,
     ...options.timing,
   };
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
@@ -1101,6 +1128,13 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   let lookedAt = options.now();
   let slept: Slept | undefined;
+  // The machine's load as it was last measured (ADR-0293), the account's processes that last
+  // with it, those the agent was told of, and when a look is next due.
+  let load: RunnerLoad | undefined;
+  let lasting: readonly LastingSeen[] = [];
+  let lastingTold: readonly string[] = [];
+  let loadDue: number | undefined;
+  let measuring = false;
   /** How each wake source stands, by its name: what the heartbeat says of them. */
   const sources = new Map<
     string,
@@ -1189,6 +1223,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(signInKept.end === undefined && signInKept.day === undefined
           ? {}
           : { signIn: signInKept }),
+        ...(lastingTold.length === 0 ? {} : { lasting: lastingTold }),
       });
     } catch {
       log("the runner's state could not be written; it goes on from the console's record");
@@ -2157,6 +2192,47 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
+   * Looks at the machine where a look is due (ADR-0293): begun by the heartbeat's timer and
+   * waited for by nothing, so that a program of the system's that takes its seconds is in the
+   * way of no turn. What it finds is said with the heartbeats after it. One look at a time; a
+   * look that fails says nothing, and the next is due as any other.
+   */
+  const measure = (): void => {
+    const look = options.load;
+    if (look === undefined || measuring) {
+      return;
+    }
+    const now = options.now();
+    loadDue ??= now + timing.loadFirstMs;
+    if (now < loadDue) {
+      return;
+    }
+    loadDue = now + timing.loadEveryMs;
+    measuring = true;
+    void look()
+      .then((found) => {
+        lasting = found.lasting;
+        // Said on only as the console takes it: a figure out of its bounds would cost the
+        // heartbeat whole, and the runner would read as one that is not heard from.
+        if (restRunnerHeartbeatInputSchema.shape.load.safeParse(found.load).success) {
+          load = found.load;
+        } else {
+          log("the machine's load was measured out of bounds, and is not said");
+        }
+      })
+      .catch((error: unknown) => {
+        log(`the machine's load was not measured (${codeOf(error)})`);
+      })
+      .finally(() => {
+        measuring = false;
+      });
+  };
+
+  /** The account's processes that last and that the agent was not told of yet (ADR-0293). */
+  const lastingOwed = (): readonly LastingSeen[] =>
+    lasting.filter((one) => !wasTold(lastingTold, one));
+
+  /**
    * Looks whether the runner ran since it last looked, with every heartbeat's timer and before
    * a message is handed over. Where the clock is a minute or more past where such a timer
    * leaves it, the runner did not run in between: the machine was asleep, most likely, whatever
@@ -2483,6 +2559,9 @@ export function createRunner(options: RunnerOptions): Runner {
     const noDay = target.handed.some((message) => message.noDay !== undefined)
       ? undefined
       : noDayOwed();
+    // A process of the account's that passed a day outside the runner's own tree is said with
+    // a message, once for the process, and nobody is woken for it (ADR-0293).
+    const lasted = lastingOwed();
     const text = [
       intro,
       returned === undefined
@@ -2503,6 +2582,7 @@ export function createRunner(options: RunnerOptions): Runner {
       product === undefined ? undefined : runnerSays(target.mark, product.text),
       signed === undefined ? undefined : runnerSays(target.mark, signed),
       noDay === undefined ? undefined : runnerSays(target.mark, noDayWords(noDay.name)),
+      lasted.length === 0 ? undefined : runnerSays(target.mark, lastingWords(lasted)),
       chats ? runnerSays(target.mark, AT_A_CHAT) : undefined,
       composed.text,
     ]
@@ -2524,6 +2604,14 @@ export function createRunner(options: RunnerOptions): Runner {
     if (chats) {
       chatSaid = options.now();
       void persist();
+    }
+    if (lasted.length > 0) {
+      // Said once it is handed over, as what the runner says of its own is.
+      lastingTold = [...lastingTold, ...lasted.map(toldKey)].slice(-MAX_LASTING_TOLD);
+      void persist();
+      log(
+        `the agent was told of ${lasted.length} ${lasted.length === 1 ? "process" : "processes"} of its OS account that ran for more than a day outside its session`,
+      );
     }
     // A word of the runner's own is told once the product took the message (`wordsTold`).
     if (newer !== undefined) {
@@ -4105,6 +4193,7 @@ export function createRunner(options: RunnerOptions): Runner {
         // The jobs the runner runs by itself (ADR-0295): left out where the desk names none,
         // which the console keeps as none.
         ...(jobs === undefined ? {} : { jobs: jobs.said() }),
+        ...(load === undefined ? {} : { load }),
       });
       settings = answer.settings;
       listensCounted(answer.listens);
@@ -4624,6 +4713,7 @@ export function createRunner(options: RunnerOptions): Runner {
         unknownSaid.add(what);
       }
       toldNewer = kept?.newer;
+      lastingTold = (kept?.lasting ?? []).slice(-MAX_LASTING_TOLD);
       // A moment after now is held to the clock, as when the conversation began is.
       chatSaid = kept?.chat === undefined ? undefined : Math.min(kept.chat, options.now());
       // The product (ADR-0206): what a runner before this one noted and said. An account with
@@ -4800,6 +4890,7 @@ export function createRunner(options: RunnerOptions): Runner {
       lookedAt = options.now();
       const beating = setInterval(() => {
         look();
+        measure();
         push({ t: "heartbeat" });
       }, timing.heartbeatMs);
       const batching = setInterval(() => push({ t: "flush" }), timing.batchMs);

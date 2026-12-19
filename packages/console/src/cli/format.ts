@@ -11,6 +11,7 @@ import {
 import { describeEvent } from "../feed-words.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
 import { argUsage } from "../plugin/args.js";
+import { sizeWords } from "../runner/load.js";
 import type {
   RestAgent,
   RestAgentConversation,
@@ -258,6 +259,64 @@ export function formatKept(
   return `${said}: the end of that login ends the runner.`;
 }
 
+/**
+ * What an agent account's runner last measured of its machine (ADR-0293), a line each: the OS
+ * account's share, with when it was measured; the account's processes that have run for more
+ * than a day outside its session, where there are some, the largest by name; and the machine's
+ * room, where the asker is answered it, an administrator. A figure the runner's system gives
+ * none of is left out, and a line with nothing to say with it.
+ */
+export function formatLoad(load: NonNullable<RestAgent["runner"]>["load"]): string[] {
+  if (load === undefined) {
+    return [];
+  }
+  const { account, machine } = load;
+  const share = [
+    ...(account.processes === null
+      ? []
+      : [`${account.processes} ${account.processes === 1 ? "process" : "processes"}`]),
+    ...(account.memory === null ? [] : [`${sizeWords(account.memory)} of memory`]),
+    ...(account.cpu === null ? [] : [`CPU ${account.cpu}% of a core`]),
+  ];
+  const lasting = account.lasting;
+  const more = lasting === null ? 0 : lasting.count - lasting.named.length;
+  const room =
+    machine === undefined
+      ? []
+      : [
+          ...(machine.cores === null
+            ? []
+            : [`${machine.cores} ${machine.cores === 1 ? "core" : "cores"}`]),
+          ...(machine.load === null ? [] : [`load ${machine.load}`]),
+          ...(machine.free === null
+            ? machine.memory === null
+              ? []
+              : [`${sizeWords(machine.memory)} of memory`]
+            : [
+                `${sizeWords(machine.free)}${machine.memory === null ? "" : ` of ${sizeWords(machine.memory)}`} free to use`,
+              ]),
+          ...(machine.swap === null
+            ? []
+            : [machine.swap === 0 ? "no swap in use" : `swap ${sizeWords(machine.swap)} in use`]),
+        ];
+  return [
+    ...(share.length === 0
+      ? []
+      : [`on its machine: its OS account holds ${share.join(", ")} (measured ${moment(load.at)})`]),
+    ...(lasting === null || lasting.count === 0
+      ? []
+      : [
+          `running for more than a day outside its session: ${lasting.count} ${lasting.count === 1 ? "process" : "processes"}, ${sizeWords(lasting.memory)}: ${lasting.named
+            .map(
+              (one) =>
+                `${one.name} (${sizeWords(one.memory)}, ${one.days} ${one.days === 1 ? "day" : "days"})`,
+            )
+            .join(", ")}${more > 0 ? `, and ${more} more` : ""}`,
+        ]),
+    ...(room.length === 0 ? [] : [`its machine: ${room.join(", ")}`]),
+  ];
+}
+
 /** What stands for a model or an effort nobody chose: whatever the product runs with by itself. */
 const OWN_CHOICE = "the product's own";
 
@@ -291,6 +350,8 @@ export function formatAgent(
                   (line): line is string => line !== undefined,
                 ),
               ]),
+          // What its runner last measured of its machine (ADR-0293).
+          ...formatLoad(runner.load),
           ...(runner.product === null
             ? []
             : [

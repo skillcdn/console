@@ -57,8 +57,10 @@ import {
   MAX_RUNNER_JOB_EVERY,
   MAX_RUNNER_JOB_SKIPPED,
   MAX_RUNNER_JOBS,
+  MAX_RUNNER_LASTING,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
+  MAX_RUNNER_PROGRAM_LENGTH,
   MAX_RUNNER_SOURCES,
   MAX_RUNNER_USAGE_WINDOWS,
   MAX_SEAL_REASON_LENGTH,
@@ -911,6 +913,44 @@ export const restAgentChoiceSchema = z.object({
 });
 export type RestAgentChoice = z.infer<typeof restAgentChoiceSchema>;
 
+/** A count a runner measured: a whole number that is not below nought, or `null` where its system gives none. */
+const measured = z.nullable(z.int().check(z.gte(0), z.lte(Number.MAX_SAFE_INTEGER)));
+/** A process that lasts, as a runner says it: its program's name alone, the memory it holds in bytes, and for how many whole days it has run. */
+const runnerLasting = z.object({
+  name: line(MAX_RUNNER_PROGRAM_LENGTH),
+  memory: z.int().check(z.gte(0), z.lte(Number.MAX_SAFE_INTEGER)),
+  days: z.int().check(z.gte(0), z.lte(100_000)),
+});
+/**
+ * What a runner measured of its machine (ADR-0293): the OS account's share, its processes with
+ * the memory they hold in bytes and the work they did since the look before in hundredths of
+ * one core, and those that last, outside the runner's own tree, the largest by name; and the
+ * machine's room, its cores, the load of the last minute, the memory there is and what of it
+ * is free to use, and the swap in use. Each figure `null` where the system gives none.
+ */
+const runnerLoad = z.object({
+  at: instant,
+  account: z.object({
+    processes: measured,
+    memory: measured,
+    cpu: measured,
+    lasting: z.nullable(
+      z.object({
+        count: z.int().check(z.gte(0), z.lte(1_000_000)),
+        memory: z.int().check(z.gte(0), z.lte(Number.MAX_SAFE_INTEGER)),
+        named: z.array(runnerLasting).check(z.maxLength(MAX_RUNNER_LASTING)),
+      }),
+    ),
+  }),
+  machine: z.object({
+    cores: measured,
+    load: z.nullable(z.number().check(z.gte(0), z.lte(1_000_000))),
+    memory: measured,
+    free: measured,
+    swap: measured,
+  }),
+});
+
 /** Where a runner runs: the machine as it calls itself, its operating system, and the OS account. */
 const runnerMachine = z.object({ name: runnerLine, os: runnerLine, user: runnerLine });
 /** The product a runner starts: the driver, what the product is called, its version, and whether the driver was tried with it. */
@@ -1044,6 +1084,12 @@ export const restRunnerHeartbeatInputSchema = z.object({
    * stands (ADR-0295); empty where the desk names none, and left out by a runner of before.
    */
   jobs: z.optional(z.array(runnerJob).check(z.maxLength(MAX_RUNNER_JOBS))),
+  /**
+   * What the runner last measured of its machine (ADR-0293), a few minutes apart: its OS
+   * account's share and the machine's room. Left out until it has measured, where it cannot,
+   * and by a runner of before; the console keeps what was last said.
+   */
+  load: z.optional(runnerLoad),
 });
 export type RestRunnerHeartbeatInput = z.infer<typeof restRunnerHeartbeatInputSchema>;
 
@@ -1271,6 +1317,37 @@ export const restAgentRunnerSchema = z.object({
    * account, `null` where nothing says. Left out where the runner said none.
    */
   kept: z.optional(z.object({ by: z.nullable(z.string()), login: z.nullable(z.boolean()) })),
+  /**
+   * What its runner last measured of its machine (ADR-0293), and when: the OS account's share,
+   * for whoever reads the runner, and the machine's room, for an administrator alone. Each
+   * figure `null` where the runner's system gives none; left out where the runner said none.
+   */
+  load: z.optional(
+    z.object({
+      at: instant,
+      account: z.object({
+        processes: z.nullable(z.int()),
+        memory: z.nullable(z.int()),
+        cpu: z.nullable(z.int()),
+        lasting: z.nullable(
+          z.object({
+            count: z.int(),
+            memory: z.int(),
+            named: z.array(z.object({ name: z.string(), memory: z.int(), days: z.int() })),
+          }),
+        ),
+      }),
+      machine: z.optional(
+        z.object({
+          cores: z.nullable(z.int()),
+          load: z.nullable(z.number()),
+          memory: z.nullable(z.int()),
+          free: z.nullable(z.int()),
+          swap: z.nullable(z.int()),
+        }),
+      ),
+    }),
+  ),
   /**
    * The wake sources its runner keeps beside the console's own, as it last said (ADR-0144);
    * left out where the runner says none. The state is read as a word, so that one a newer

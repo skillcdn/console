@@ -51,6 +51,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const version: unknown = "version" in json ? json.version : undefined;
   const product: unknown = "product" in json ? json.product : undefined;
   const signIn: unknown = "signIn" in json ? json.signIn : undefined;
+  const lasting: unknown = "lasting" in json ? json.lasting : undefined;
   /** A moment as the runner or the console writes one, kept as it is written. */
   const instantOf = (value: unknown): string | undefined =>
     typeof value === "string" &&
@@ -103,6 +104,17 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // When the conversation kept began (ADR-0166): nothing for a file of before, or a number that
     // is none. One ahead of the machine's clock is the runner's to hold to it, which knows the time.
     ...(momentOf(began) === undefined ? {} : { began: momentOf(began) }),
+    // The processes that last and that the agent was told of (ADR-0293): each a number and a
+    // moment, a few dozen at the most.
+    ...(Array.isArray(lasting)
+      ? {
+          lasting: lasting
+            .filter(
+              (key): key is string => typeof key === "string" && /^\d{1,10}:\d{1,16}$/.test(key),
+            )
+            .slice(-64),
+        }
+      : {}),
     // The kinds of output a driver had no reading for that a record says already (ADR-0182):
     // each a line of the driver's own words, of printable ASCII, a few dozen at the most.
     ...(Array.isArray(unknown)

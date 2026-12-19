@@ -2686,6 +2686,75 @@ function keptWords(
     : words.other(by);
 }
 
+/**
+ * What a runner last measured of its machine (ADR-0293), as rows of its facts: the OS account's
+ * share; its processes that have run for more than a day outside its session, where there are
+ * some, the largest by name; the machine's room, where the reader is answered it, with the
+ * memory in use as a meter of no tone, since the console says of no share that it is too much;
+ * and when it was measured. A figure the runner's system gives none of is left out, and a row
+ * with nothing to say with it.
+ */
+function loadFacts(
+  words: Messages["agents"]["page"]["settings"]["runner"]["load"],
+  load: NonNullable<RestAgentRunner["load"]>,
+): [string, ReactNode][] {
+  const { account, machine } = load;
+  const share = [
+    ...(account.processes === null ? [] : [words.processes(account.processes)]),
+    ...(account.memory === null ? [] : [words.memory(formatBytes(account.memory))]),
+    ...(account.cpu === null ? [] : [words.cpu(account.cpu)]),
+  ];
+  const lasting = account.lasting;
+  const more = lasting === null ? 0 : lasting.count - lasting.named.length;
+  const room =
+    machine === undefined
+      ? []
+      : [
+          ...(machine.cores === null ? [] : [words.cores(machine.cores)]),
+          ...(machine.load === null ? [] : [words.loadOf(machine.load)]),
+          ...(machine.swap === null
+            ? []
+            : [machine.swap === 0 ? words.noSwap : words.swap(formatBytes(machine.swap))]),
+        ];
+  const held =
+    machine === undefined || machine.memory === null || machine.free === null
+      ? undefined
+      : { whole: machine.memory, free: Math.min(machine.free, machine.memory) };
+  const facts: [string, ReactNode][] = [
+    ...(share.length === 0 ? [] : ([[words.account, share.join(" · ")]] as [string, ReactNode][])),
+    ...(lasting === null || lasting.count === 0
+      ? []
+      : ([
+          [
+            words.lasting,
+            `${words.lastingOf(lasting.count, formatBytes(lasting.memory))}: ${lasting.named
+              .map((one) => `${one.name} (${formatBytes(one.memory)}, ${words.days(one.days)})`)
+              .join(", ")}${more > 0 ? words.more(more) : ""}`,
+          ],
+        ] as [string, ReactNode][])),
+    ...(room.length === 0 && held === undefined
+      ? []
+      : ([
+          [
+            words.room,
+            <div key="room" className="sc-agent-usage">
+              {held !== undefined && held.whole > 0 && (
+                <Meter
+                  label={words.memoryUsed}
+                  share={(held.whole - held.free) / held.whole}
+                  figure={words.free(formatBytes(held.free), formatBytes(held.whole))}
+                />
+              )}
+              {room.length > 0 && <span className="sc-muted">{room.join(" · ")}</span>}
+            </div>,
+          ],
+        ] as [string, ReactNode][])),
+  ];
+  return facts.length === 0
+    ? []
+    : [...facts, [words.at, <Time key="at" iso={load.at} precision="clock" />]];
+}
+
 /** What an agent's runner last said of itself: where it runs, with what, and where its record stands. */
 export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | null | undefined }) {
   const words = useWords().agents.page.settings.runner;
@@ -2705,6 +2774,7 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
     ...(runner.kept?.login === true && runner.kept.by !== null
       ? ([[words.kept, keptWords(words.keptInLogin, runner.kept.by)]] as [string, ReactNode][])
       : []),
+    ...(runner.load === undefined ? [] : loadFacts(words.load, runner.load)),
     ...(runner.runner === null ? [] : ([[words.version, runner.runner]] as [string, ReactNode][])),
     ...(runner.product === null
       ? []

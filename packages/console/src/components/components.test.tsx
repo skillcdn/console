@@ -4952,6 +4952,84 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(renderToStaticMarkup(<AgentRunnerFacts runner={null} />)).toContain(
       "No runner has been heard from.",
     );
+    // What the runner measured of its machine (ADR-0293): nothing of a runner that said none,
+    // or of an account its system gives no figure of.
+    const GB = 1024 ** 3;
+    const MB = 1024 ** 2;
+    const at = "2031-03-03T09:00:00.000Z";
+    expect(facts).not.toContain("Account&#x27;s share");
+    expect(
+      renderToStaticMarkup(
+        <AgentRunnerFacts
+          runner={{
+            ...runner,
+            load: { at, account: { processes: null, memory: null, cpu: null, lasting: null } },
+          }}
+        />,
+      ),
+    ).not.toContain("Measured");
+    const account = {
+      processes: 41,
+      memory: 3 * GB,
+      cpu: 134,
+      lasting: {
+        count: 3,
+        memory: 1300 * MB,
+        named: [
+          { name: "node", memory: 800 * MB, days: 17 },
+          { name: "<b>helper</b>", memory: 400 * MB, days: 1 },
+        ],
+      },
+    };
+    // The account's share to whoever reads its runner, with no room of the machine's where
+    // none is answered; a program's name is text a runner sent, and stays text.
+    const share = renderToStaticMarkup(
+      <AgentRunnerFacts runner={{ ...runner, load: { at, account } }} />,
+    );
+    expect(share).toContain(
+      "<dt>Account&#x27;s share</dt><dd>41 processes · 3.0 GB of memory · CPU 134% of a core</dd>",
+    );
+    expect(share).toContain(
+      "<dt>Over a day</dt><dd>3 processes outside its session, 1.3 GB: node (800 MB, 17 days), &lt;b&gt;helper&lt;/b&gt; (400 MB, 1 day), and 1 more</dd>",
+    );
+    expect(share).toContain("<dt>Measured</dt><dd><time");
+    expect(share).not.toContain("Machine&#x27;s room");
+    // The machine's room where it is answered: the memory in use as a meter of no tone, what
+    // is free in words, and its cores, load and swap under it.
+    const room = renderToStaticMarkup(
+      <AgentRunnerFacts
+        runner={{
+          ...runner,
+          load: {
+            at,
+            account: { ...account, lasting: { count: 0, memory: 0, named: [] } },
+            machine: { cores: 8, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 700 * MB },
+          },
+        }}
+      />,
+    );
+    expect(room).not.toContain("Over a day");
+    expect(room).toContain(
+      '<dt>Machine&#x27;s room</dt><dd><div class="sc-agent-usage"><div class="sc-progress"><div class="sc-progress-head"><span class="sc-progress-label">Memory</span><span class="sc-progress-figure">4.0 GB of 16 GB free</span></div>',
+    );
+    expect(room).toContain('<rect class="sc-progress-used" width="75%" height="100%"></rect>');
+    expect(room).toContain(
+      '<span class="sc-muted">8 cores · load 2.31 · swap 700 MB in use</span>',
+    );
+    expect(
+      renderToStaticMarkup(
+        <AgentRunnerFacts
+          runner={{
+            ...runner,
+            load: {
+              at,
+              account,
+              machine: { cores: 1, load: null, memory: 16 * GB, free: 4 * GB, swap: 0 },
+            },
+          }}
+        />,
+      ),
+    ).toContain('<span class="sc-muted">1 core · no swap in use</span>');
   });
 
   it("lists the jobs its runner runs by itself, a fact each, and none where it says none (ADR-0295)", () => {
