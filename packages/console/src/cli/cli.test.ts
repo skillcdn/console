@@ -613,7 +613,7 @@ describe("the console command", () => {
       "\nIts forms and flags: console help plugin revoke\n",
     );
     expect(await said("agent")).toBe(
-      "Say which agent account, or what to do: console agent <handle>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...\nIts forms and flags: console help agent\n",
+      "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...\nIts forms and flags: console help agent\n",
     );
     // A word of before names the page of what took its place.
     expect(await said("archive")).toBe(
@@ -8658,6 +8658,55 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     expect(calls.slice(before).map((call) => call.key.split("?")[0])).toEqual([
       "GET /api/v1/agents/me/signals",
     ]);
+  });
+
+  it("reads an agent account its own by the word me, asking the console who is signed in", async () => {
+    // The console's address of one account takes a handle and never `me`, which 0.7.4 sent it
+    // and was refused for: the command asks who is signed in and reads that account.
+    const asked = (who: string) =>
+      fakeConsole({
+        "GET /api/v1/me": { body: { ...ME, person: MIRA } },
+        "GET /api/v1/agents/mira": { body: { ...account(MIRA), supervised: false } },
+        "PATCH /api/v1/agents/mira": { body: { ...account(MIRA), supervised: false } },
+        [`GET /api/v1/agents/${who}`]: {
+          status: 404,
+          body: { error: { code: "agent.not_found", message: "The agent account was not found." } },
+        },
+      });
+    for (const who of ["me", "@me"]) {
+      const read = asked(who);
+      const view = harness({ fetch: read.fetch, env: SIGNED_IN });
+      expect(await runCli(["agent", who], view.io), view.err()).toBe(EXIT.ok);
+      expect(view.out()).toContain("@mira  Mira");
+      // Who it is, then the account by its handle, and where it listens by the handle too.
+      expect(read.calls.map((call) => call.key.split("?")[0])).toEqual([
+        "GET /api/v1/me",
+        "GET /api/v1/agents/mira",
+        "GET /api/v1/agents/mira/listens",
+      ]);
+      // What an account keeps of itself, the hours of its day, is kept by the same word.
+      const kept = asked(who);
+      const hours = harness({ fetch: kept.fetch, env: SIGNED_IN });
+      expect(await runCli(["agent", who, "--day-end", "18:00"], hours.io), hours.err()).toBe(
+        EXIT.ok,
+      );
+      expect(kept.calls.map((call) => call.key)).toEqual([
+        "GET /api/v1/me",
+        "PATCH /api/v1/agents/mira",
+      ]);
+    }
+    // A person has no account of that kind: told so with the form to type, and nothing read.
+    const person = fakeConsole({ "GET /api/v1/me": { body: ME } });
+    const refused = harness({ fetch: person.fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "me"], refused.io)).toBe(EXIT.usage);
+    expect(refused.err()).toContain("console agent <handle>");
+    expect(refused.err()).not.toContain("agent.not_found");
+    expect(person.calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
+    // A token the console does not know is said as that.
+    const nobody = fakeConsole({ "GET /api/v1/me": { body: { ...ME, person: null } } });
+    const unknown = harness({ fetch: nobody.fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "me"], unknown.io)).toBe(EXIT.failed);
+    expect(unknown.err()).toContain("console login");
   });
 
   it("refuses an agent command whose word names no account it lists, a login under the @, or two accounts", async () => {

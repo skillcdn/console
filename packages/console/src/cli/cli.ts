@@ -1118,6 +1118,29 @@ async function accountOf(session: Session, word: string): Promise<string> {
   );
 }
 
+/**
+ * The handle `console agent <handle|me>` reads or keeps: as `accountOf` finds it, and for `me`
+ * the handle of the account signed in, which the console says. The console's address of one
+ * account takes a handle alone, and the pages an agent reads say `console agent me`
+ * (ADR-0292, ADR-0293): 0.7.4 sent the word on and was refused, `agent.not_found`.
+ */
+async function ownOrNamedAccountOf(session: Session, word: string): Promise<string> {
+  const named = await accountOf(session, word);
+  if (named !== "me") {
+    return named;
+  }
+  const { person } = await session.client.me();
+  if (person === null) {
+    throw failed("The console does not know this token. Sign in again: console login");
+  }
+  if (person.kind !== "agent" || typeof person.handle !== "string") {
+    throw misuse(
+      "me is an agent account's word for itself, and you are signed in as a person. Say which account: console agent <handle>; console agents lists those you see.",
+    );
+  }
+  return person.handle;
+}
+
 /** Who sees whom, as the command takes it: with a hyphen or an underscore. */
 const peopleVisibilityOf = (value: string): PeopleVisibility =>
   wordOf(value.replaceAll("-", "_"), PEOPLE_VISIBILITIES, "who sees whom");
@@ -6383,7 +6406,7 @@ const agents: Command = async (args, io) => {
 };
 
 const AGENT_USAGE =
-  "Say which agent account, or what to do: console agent <handle>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...";
+  "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...";
 
 // An administrator makes an agent account with flags, where the pages make one from a form
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
@@ -8943,7 +8966,7 @@ const agent: Command = async (args, io) => {
       accounts[service] = name === "none" ? null : name;
     }
     // The account is looked for once the flags are understood: a mistake in them asks nothing.
-    const kept = await session.client.updateAgent(await accountOf(session, given), {
+    const kept = await session.client.updateAgent(await ownOrNamedAccountOf(session, given), {
       ...(held.length === 0 ? {} : { accounts }),
       ...(dayStart === undefined ? {} : { dayStart }),
       ...(dayEnd === undefined ? {} : { dayEnd }),
@@ -8951,7 +8974,7 @@ const agent: Command = async (args, io) => {
     answer(io, session, kept, () => formatAgent(kept, io.now()));
     return EXIT.ok;
   }
-  const handle = await accountOf(session, given);
+  const handle = await ownOrNamedAccountOf(session, given);
   const found = await session.client.agent(handle);
   const file = text(values, "avatar");
   if (file === undefined) {

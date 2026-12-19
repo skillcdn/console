@@ -632,12 +632,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   agent: {
     usage:
-      "agent <handle> [--avatar <file>] [--account <service>=<name|none>]... [--day-start <HH:MM|none>] [--day-end <HH:MM|none>]",
+      "agent <handle|me> [--avatar <file>] [--account <service>=<name|none>]... [--day-start <HH:MM|none>] [--day-end <HH:MM|none>]",
     synopsis:
       "One agent account and how it stands; or one made, told, stopped, started, woken, invited or set up, and its own words and places at a messenger.",
     about: [
-      "One agent account by its handle, with or without the @, or by its login: how it stands, its conversation's size in tokens where you read its transcript, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
-      "--avatar <file> writes its avatar as a PNG of 1024 pixels a side, to the path or into a directory under the handle's name, for the profile of its account elsewhere, where the agent puts it.\n--account <service>=<name>, once for each, records the accounts it holds elsewhere (ADR-0089), github=acme-mira say, never a secret, so that whoever takes the account out reads what to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): at the start, 09:00 where none is said, the console sends it the day's briefing, and on the week's first day the week's; at the end, where it has one, the day's wrap, which says what it asks; none takes an hour away.",
+      "One agent account by its handle, with or without the @, its login, or me (your own): how it stands, its conversation's size in tokens where you read its transcript, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
+      "--avatar <file> writes its avatar as a PNG of 1024 pixels a side, to the path or into a directory under the handle's name, for the profile of its account elsewhere.\n--account <service>=<name>, once for each, records the accounts it holds elsewhere (ADR-0089), github=acme-mira say, never a secret, so that whoever takes the account out reads what to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): at the start, 09:00 where none is said, the console sends it the day's briefing, and on the week's first day the week's; at the end, where it has one, the day's wrap, which says what it asks; none takes an hour away.",
     ].join("\n\n"),
     limits: [
       `handle: ${MIN_HANDLE_LENGTH} to ${MAX_HANDLE_LENGTH} lowercase letters, digits and hyphens, a letter or a digit first and last`,

@@ -1018,6 +1018,18 @@ describe("the command line", () => {
         expect(secrets.code, `${who}: ${secrets.err}`).toBe(EXIT.ok);
         expect(secrets.out).toContain("@mira keeps no secret yet.");
       }
+      // The account itself reads its own by `me`: the console's address of one account takes a
+      // handle alone, so the command asks who is signed in first. 0.7.4 sent the word on and
+      // was refused. A person is told the form to type.
+      const itself = as(await tokenOf("acme-mira"));
+      const mine = await itself("agent", "me");
+      expect(mine.code, mine.err).toBe(EXIT.ok);
+      expect(mine.out).toContain("@mira  Mira, Release engineer");
+      const hours = await itself("agent", "me", "--day-end", "18:00");
+      expect(hours.code, hours.err).toBe(EXIT.ok);
+      const person = await member("agent", "me");
+      expect(person.code).toBe(EXIT.usage);
+      expect(person.err).toContain("Say which account: console agent <handle>");
       const none = await admin("agent", "mirra");
       expect(none.code).toBe(EXIT.failed);
       expect(none.err).toBe(
