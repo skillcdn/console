@@ -544,6 +544,20 @@ describe("the console command", () => {
     const version = harness({ fetch, version: "0.1.1" });
     expect(await runCli(["--version"], version.io)).toBe(EXIT.ok);
     expect(version.out()).toBe("console 0.1.1 (@skillcdn/console)\n");
+    // Where the documentation of that version is, beside it and not in what a script reads (ADR-0294).
+    expect(version.err()).toBe(
+      "The documentation of this version is a pack for an MCP client or skillcdn find: https://skillcdn.ai/gh/skillcdn/console@@skillcdn/console@0.1.1:\n",
+    );
+    const installed = harness({
+      fetch,
+      version: "0.1.1",
+      skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
+    });
+    expect(await runCli(["-v"], installed.io)).toBe(EXIT.ok);
+    expect(installed.out()).toBe("console 0.1.1 (@skillcdn/console)\n");
+    expect(installed.err()).toContain(
+      "in the package, /usr/lib/node_modules/@skillcdn/console: docs/start.md, skills/, docs/specs/ and CHANGELOG.md; whole, a pack",
+    );
     expect(await runCli(["help"], version.io)).toBe(EXIT.ok);
     expect(version.out()).toContain("console 0.1.1: your organization's board");
     const nameless = harness({ fetch });

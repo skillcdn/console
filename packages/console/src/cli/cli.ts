@@ -175,6 +175,7 @@ import {
   type DirectoryStore,
   THE_SENTENCE,
 } from "./directory.js";
+import { documentationLine } from "./documentation.js";
 import {
   calledOf,
   deciderLogins,
@@ -10149,6 +10150,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       io.stdout(
         `console ${io.version ?? "(version unknown)"} (@skillcdn/console)${io.install === undefined ? "" : `, ${describeInstall(io.install)}`}\n`,
       );
+      // Where the documentation of this version is (ADR-0294), on standard error: what reads the
+      // version from standard output reads one line, as before.
+      io.stderr(documentationLine(io.version, io.skillsDir));
       return EXIT.ok;
     }
     if (name === undefined || name === "help" || name === "--help" || name === "-h") {
