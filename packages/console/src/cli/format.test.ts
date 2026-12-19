@@ -30,6 +30,7 @@ import {
   formatRules,
   formatRulesChanged,
   formatRulesLeftOut,
+  formatRunnerJob,
   formatTask,
   formatTaskChanged,
   formatTaskHead,
@@ -963,6 +964,64 @@ describe("what is said of a runner a login session keeps (ADR-0292)", () => {
   it("says a service of a console's own by its name, with no line of the command's", () => {
     expect(formatKept({ by: "own-keeper", login: true }, "mira")).toBe(
       "kept by: own-keeper, in a login of mira: the end of that login ends the runner.",
+    );
+  });
+});
+
+describe("a job of a runner, in a line (ADR-0295)", () => {
+  const probe = {
+    name: "probe",
+    every: 5,
+    command: "curl -fsS https://service.example/health",
+    wake: "failure",
+    ranAt: "2026-11-20T08:32:00.000Z",
+    ended: "failed",
+    code: 7,
+    since: "2026-11-20T08:12:00.000Z",
+    skipped: 0,
+  };
+
+  it("says how often it runs and what, how its last run ended, what it wakes for and since when that holds", () => {
+    expect(formatRunnerJob(probe)).toBe(
+      "probe: every 5 min, curl -fsS https://service.example/health; last ran 2026-11-20T08:32:00.000Z, failed (exit code 7); wakes for a failure, which holds since 2026-11-20T08:12:00.000Z",
+    );
+    expect(formatRunnerJob({ ...probe, ended: "ok", code: 0, since: null, skipped: 1 })).toBe(
+      "probe: every 5 min, curl -fsS https://service.example/health; last ran 2026-11-20T08:32:00.000Z, ended well; wakes for a failure; 1 run skipped",
+    );
+    expect(
+      formatRunnerJob({
+        ...probe,
+        wake: "output",
+        ranAt: null,
+        ended: null,
+        code: null,
+        since: null,
+        skipped: 12,
+      }),
+    ).toBe(
+      "probe: every 5 min, curl -fsS https://service.example/health; has not run yet; wakes for what it writes; 12 runs skipped",
+    );
+  });
+
+  it("says each way a run ends, and a word of a newer runner as it came", () => {
+    const ending = (over: Partial<Parameters<typeof formatRunnerJob>[0]>): string =>
+      formatRunnerJob({ ...probe, since: null, ...over }).split("; ")[1] ?? "";
+    expect(ending({ ended: "timeout", code: null })).toBe(
+      "last ran 2026-11-20T08:32:00.000Z, ended at its timeout",
+    );
+    expect(ending({ ended: "unstarted", code: null })).toBe(
+      "last ran 2026-11-20T08:32:00.000Z, its command could not be started",
+    );
+    // Ended by a signal: failed, with no exit code to say.
+    expect(ending({ ended: "failed", code: null })).toBe(
+      "last ran 2026-11-20T08:32:00.000Z, failed",
+    );
+    expect(ending({ ended: "paused" })).toBe("last ran 2026-11-20T08:32:00.000Z, paused");
+    expect(formatRunnerJob({ ...probe, wake: "either", since: null })).toContain(
+      "; wakes for a failure or what it writes",
+    );
+    expect(formatRunnerJob({ ...probe, wake: "always", since: null })).toContain(
+      "; wakes for always",
     );
   });
 });

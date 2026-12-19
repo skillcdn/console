@@ -7294,6 +7294,77 @@ describe("configuring, as the person", () => {
     );
   });
 
+  it("prints the jobs an account's runner runs by itself, a line each, and none where it says none (ADR-0295)", async () => {
+    const runner = {
+      delivered: 8,
+      latest: 10,
+      session: null,
+      machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+      runner: "0.7.4",
+      product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+      offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+      running: null,
+      settings: { model: null, effort: null },
+    };
+    const mira = {
+      person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },
+      manager: null,
+      supervised: true,
+      state: { state: "running", reason: "started", since: WHEN, heardAt: WHEN },
+    };
+    const { fetch } = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira": [
+        {
+          body: {
+            ...mira,
+            runner: {
+              ...runner,
+              jobs: [
+                {
+                  name: "probe",
+                  every: 5,
+                  command: "curl -fsS https://service.example/health",
+                  wake: "failure",
+                  ranAt: WHEN,
+                  ended: "failed",
+                  code: 7,
+                  since: WHEN,
+                  skipped: 0,
+                },
+                {
+                  name: "disk",
+                  every: 60,
+                  command: "node jobs/disk.mjs",
+                  wake: "output",
+                  ranAt: null,
+                  ended: null,
+                  since: null,
+                  skipped: 2,
+                },
+              ],
+            },
+          },
+        },
+        { body: { ...mira, runner } },
+      ],
+    });
+    const some = harness({ fetch, env: SIGNED_IN, now: () => Date.parse(WHEN) });
+    expect(await runCli(["agent", "mira"], some.io)).toBe(EXIT.ok);
+    expect(some.out()).toContain(
+      [
+        "signals: 8 of 10 delivered",
+        "jobs its runner runs by itself:",
+        `  probe: every 5 min, curl -fsS https://service.example/health; last ran ${WHEN}, failed (exit code 7); wakes for a failure, which holds since ${WHEN}`,
+        "  disk: every 60 min, node jobs/disk.mjs; has not run yet; wakes for what it writes; 2 runs skipped",
+      ].join("\n"),
+    );
+    const none = harness({ fetch, env: SIGNED_IN, now: () => Date.parse(WHEN) });
+    expect(await runCli(["agent", "mira"], none.io)).toBe(EXIT.ok);
+    expect(none.out()).toContain("signals: 8 of 10 delivered");
+    expect(none.out()).not.toContain("jobs");
+  });
+
   it("records the accounts an agent holds elsewhere, and takes one away (ADR-0089)", async () => {
     const mira = {
       person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },

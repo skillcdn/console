@@ -320,6 +320,13 @@ export function formatAgent(
             : [
                 `wake sources beside the console: ${runner.sources.map(formatWakeSource).join("; ")}`,
               ]),
+          // The jobs its runner runs by itself (ADR-0295), a line each.
+          ...(runner.jobs === undefined || runner.jobs.length === 0
+            ? []
+            : [
+                "jobs its runner runs by itself:",
+                ...runner.jobs.map((job) => `  ${formatRunnerJob(job)}`),
+              ]),
         ]),
     ...(agent.hours === undefined
       ? []
@@ -381,6 +388,38 @@ export function formatWakeSource(source: NonNullable<RestAgentRunner["sources"]>
   return source.gathering === undefined
     ? stands
     : `${stands}, ${formatGathering(source.gathering, source.name)}`;
+}
+
+/**
+ * A job as its runner last said it (ADR-0295), in a line: how often it runs and what, when its
+ * last run ended and how, what it wakes the agent for and since when that holds, and the runs
+ * skipped because the one before was still going. A word a newer runner says is printed as it
+ * came.
+ */
+export function formatRunnerJob(job: NonNullable<RestAgentRunner["jobs"]>[number]): string {
+  const how =
+    job.ended === "ok"
+      ? "ended well"
+      : job.ended === "failed"
+        ? `failed${typeof job.code === "number" ? ` (exit code ${job.code})` : ""}`
+        : job.ended === "timeout"
+          ? "ended at its timeout"
+          : job.ended === "unstarted"
+            ? "its command could not be started"
+            : (job.ended ?? "ended");
+  const last = job.ranAt === null ? "has not run yet" : `last ran ${moment(job.ranAt)}, ${how}`;
+  const what =
+    job.wake === "failure"
+      ? "a failure"
+      : job.wake === "output"
+        ? "what it writes"
+        : job.wake === "either"
+          ? "a failure or what it writes"
+          : job.wake;
+  const since = job.since === null ? "" : `, which holds since ${moment(job.since)}`;
+  const skipped =
+    job.skipped === 0 ? "" : `; ${job.skipped} run${job.skipped === 1 ? "" : "s"} skipped`;
+  return `${job.name}: every ${job.every} min, ${job.command}; ${last}; wakes for ${what}${since}${skipped}`;
 }
 
 /**
