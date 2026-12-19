@@ -524,6 +524,24 @@ export const agentRunners = pgTable(
         }[]
       >(),
     /**
+     * The jobs its runner runs by itself, as it last said (ADR-0295): each with its command in a
+     * line, when its last run ended and how, and since when what it wakes the agent for holds;
+     * never a word a job wrote. Null where the runner says none.
+     */
+    jobs: jsonb().$type<
+      {
+        name: string;
+        every: number;
+        command: string;
+        wake: string;
+        ranAt: string | null;
+        ended: string | null;
+        code?: number | null;
+        since: string | null;
+        skipped: number;
+      }[]
+    >(),
+    /**
      * What its product last said of what its subscription allows (ADR-0156), a window each: the
      * share used and when it resets, null each where the product does not say, and when it said
      * so; null while no runner has said any.

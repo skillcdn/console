@@ -171,6 +171,8 @@ export function restAgent(
             ...(runner.signIn === undefined ? {} : { signIn: { ...runner.signIn } }),
             ...(runner.kept === undefined ? {} : { kept: { ...runner.kept } }),
             ...(runner.sources === undefined ? {} : { sources: [...runner.sources] }),
+            // The jobs its runner runs by itself (ADR-0295), for whoever reads its runner.
+            ...(runner.jobs === undefined ? {} : { jobs: runner.jobs.map((job) => ({ ...job })) }),
           },
   };
 }

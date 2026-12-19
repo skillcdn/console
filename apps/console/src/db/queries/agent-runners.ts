@@ -105,6 +105,20 @@ export interface RunnerRecord {
         gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
       }[]
     | undefined;
+  /** The jobs its runner runs by itself, as it last said (ADR-0295); none where it says none. */
+  readonly jobs:
+    | readonly {
+        name: string;
+        every: number;
+        command: string;
+        wake: string;
+        ranAt: string | null;
+        ended: string | null;
+        code?: number | null;
+        since: string | null;
+        skipped: number;
+      }[]
+    | undefined;
   /** What its product last said of what its subscription allows, a window each (ADR-0156); none where no runner has said any. */
   readonly usage: readonly UsageKept[] | undefined;
   /** When its product's sign-in ends, as its runner last said, and by whose word (ADR-0261); none where the runner knows none. */
@@ -188,6 +202,7 @@ const toRunner = (row: RunnerRow): RunnerRecord => ({
   offers: row.offers ?? undefined,
   running: row.running ?? undefined,
   sources: row.sources ?? undefined,
+  jobs: row.jobs ?? undefined,
   usage: row.usage ?? undefined,
   signIn: row.signIn ?? undefined,
   listens: row.listens,
@@ -502,6 +517,9 @@ export async function recordHeartbeat(
         running: heartbeat.running,
         // A runner of before says none: what stood is not kept for it, since it is no longer known.
         sources: heartbeat.sources ?? null,
+        // So with the jobs it runs by itself (ADR-0295): a desk that names none any more, and a
+        // runner of before, say none, and none stand.
+        jobs: heartbeat.jobs === undefined || heartbeat.jobs.length === 0 ? null : heartbeat.jobs,
         // What was said of one product's allowance says nothing of another's: a desk whose
         // driver changed begins with none, as it does with the model chosen.
         usage: usageAfter(

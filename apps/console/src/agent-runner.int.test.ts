@@ -361,6 +361,69 @@ describe("an agent account's runner (ADR-0085)", () => {
     }
   });
 
+  it("keeps the jobs the runner runs by itself, as it last said, for its supervisors and itself (ADR-0295)", async () => {
+    const at = "2026-11-20T08:32:00.000Z";
+    // A runner of before says none, and the account's line holds none.
+    expect((await agentOf({ cookie: alice })).runner?.jobs).toBeUndefined();
+    const probe = {
+      name: "probe",
+      every: 5,
+      command: "curl -fsS https://service.example/health",
+      wake: "failure",
+      ranAt: at,
+      ended: "failed",
+      code: 7,
+      since: at,
+      skipped: 2,
+    };
+    const watch = {
+      name: "watch",
+      every: 60,
+      command: "node jobs/disk.mjs",
+      wake: "output",
+      ranAt: null,
+      ended: null,
+      since: null,
+      skipped: 0,
+    };
+    await heartbeat({ reason: "resumed", jobs: [probe, watch] });
+    expect((await agentOf({ cookie: alice })).runner?.jobs).toEqual([probe, watch]);
+    // The latest stands, and the account reads its own.
+    const well = { ...probe, ended: "ok", code: 0, since: null };
+    await heartbeat({ reason: "resumed", jobs: [well] });
+    expect((await agentOf(bearer(command))).runner?.jobs).toEqual([well]);
+    // Whoever is no supervisor reads nothing of the runner, its jobs among it.
+    expect((await agentOf({ cookie: bob })).runner).toBeNull();
+    // What it says is data: a name, minutes within the bounds, a line, the words of the two lists, moments, a count.
+    for (const jobs of [
+      [{ ...probe, name: "Probe one" }],
+      [{ ...probe, every: 0 }],
+      [{ ...probe, every: 1441 }],
+      [{ ...probe, command: "x".repeat(201) }],
+      [{ ...probe, command: "curl\u001b[2J" }],
+      [{ ...probe, wake: "always" }],
+      [{ ...probe, ended: "crashed" }],
+      [{ ...probe, ranAt: "yesterday" }],
+      [{ ...probe, skipped: -1 }],
+      [{ ...probe, skipped: 10_000 }],
+      [{ ...probe, since: undefined }],
+      Array.from({ length: 11 }, (_, index) => ({ ...probe, name: `p${index}` })),
+    ]) {
+      const refused = await send(bearer(command), "PUT", RUNNER, beat({ jobs }));
+      expect(refused.status, JSON.stringify(jobs).slice(0, 80)).toBe(400);
+    }
+    expect((await agentOf({ cookie: alice })).runner?.jobs).toEqual([well]);
+    // A word the runner adds that the console does not know is not kept: never what a job wrote.
+    await heartbeat({ reason: "resumed", jobs: [{ ...well, output: "what it wrote" }] });
+    expect((await agentOf({ cookie: alice })).runner?.jobs).toEqual([well]);
+    // A desk that names none any more, and a runner of before, leave none standing.
+    await heartbeat({ reason: "resumed", jobs: [] });
+    expect((await agentOf({ cookie: alice })).runner?.jobs).toBeUndefined();
+    await heartbeat({ reason: "resumed", jobs: [probe] });
+    await heartbeat({ reason: "resumed" });
+    expect((await agentOf({ cookie: alice })).runner?.jobs).toBeUndefined();
+  });
+
   it("keeps when the product's sign-in ends, as the runner last said, and tells the feed once when the end is close (ADR-0261)", async () => {
     const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
     const signInEvents = async () =>

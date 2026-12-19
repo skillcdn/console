@@ -10,6 +10,6 @@ A runner runs jobs by itself: `jobs` in a desk's `runner.json` names commands it
 
 - A run is handed what a session is handed of the account's secrets as its environment, is ended at its time with whatever it started, and never runs twice at once. None runs while a supervisor's stop stands.
 - The wake is the account's own, under `job-<name>`: it says how the run ended and carries the end of what it wrote, 2,000 characters at the most, with the account's secrets out, as material in a block. It is raised once for as long as the failure lasts.
-- The heartbeat says each job (`jobs`): its command in a line, when it last ran, how it ended and since when it fails.
+- The heartbeat says each job (`jobs`): its command in a line, when it last ran, how it ended and since when it fails. The console keeps what was last said and answers it as `runner.jobs` of the account, to its supervisors and to the account itself; never a word a job wrote.
 - The jobs are the account's own to write. A desk needs nothing changed: a desk that names none runs none.
 - For a console of one's own: `RunnerOptions.jobs` takes what runs a command (`createRun`) and where the runner keeps how its jobs stand (`jobsKeptOf`, `jobsKeptFile`); left out, no job is run.
