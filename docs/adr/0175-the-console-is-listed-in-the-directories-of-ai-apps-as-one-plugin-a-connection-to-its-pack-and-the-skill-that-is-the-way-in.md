@@ -1,6 +1,6 @@
 # ADR-0175: The console is listed in the directories of AI apps as one plugin, a connection to its pack and the skill that is the way in
 
-- Status: Accepted; amended by [ADR-0297](0297-the-listing-speaks-to-a-person-who-is-no-developer-a-page-says-a-persons-part-of-each-step-and-the-repository-is-a-marketplace-of-its-one-plugin.md) in whom the words are written for, in where the plugin's skill sends an AI that runs no commands, and in one file at the repository's root, the marketplace that names the plugin
+- Status: Accepted; amended by [ADR-0297](0297-the-listing-speaks-to-a-person-who-is-no-developer-a-page-says-a-persons-part-of-each-step-and-the-repository-is-a-marketplace-of-its-one-plugin.md) in whom the words are written for, in where the plugin's skill sends an AI that runs no commands, and in one file at the repository's root, the marketplace that names the plugin; the name a listing stands under (point 4) is amended by [ADR-0300](0300-the-listing-stands-under-the-products-name-skillcdn-console-and-says-guide-right-under-it.md): the product's, SkillCDN Console
 - Date: 2026-11-28
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR-0297: The listing speaks to a person who is no developer, a page says a person's part of each step, and the repository is a marketplace of its one plugin
 
-- Status: Accepted
+- Status: Accepted; that the name stays the listing's own (point 2) is amended by [ADR-0300](0300-the-listing-stands-under-the-products-name-skillcdn-console-and-says-guide-right-under-it.md): the product's, SkillCDN Console
 - Date: 2026-12-19
 - Amends [ADR-0175](0175-the-console-is-listed-in-the-directories-of-ai-apps-as-one-plugin-a-connection-to-its-pack-and-the-skill-that-is-the-way-in.md): point 4 in whom the words are written for, point 2 in where the plugin's skill sends an AI that runs no commands, and its rejection of anything of the plugin at the repository's root, in one file.
 

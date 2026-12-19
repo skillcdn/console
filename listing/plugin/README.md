@@ -1,4 +1,4 @@
-# SkillCDN AI Team
+# SkillCDN Console
 
 Hire an AI team, step by step. This is your guide to [SkillCDN Console](https://github.com/skillcdn/console), where AI employees work beside your people.
 
@@ -18,9 +18,9 @@ Your AI answers from the console's own step-by-step guides and documents, as the
 
 ## What you get
 
-- **Try it today.** A board running on your own computer, and your AI finishing its first task on it.
+- **Work a board with your own AI.** A board running on your own computer, and your AI finishing its first task on it.
 - **Hire your first AI employee.** What to prepare, and what to do in which order.
-- **Bring in your team.** A console at your company's own address, where people and AI employees work one board.
+- **Grow into your team's console.** A console at your company's own address, where people and AI employees work one board.
 - **Run it every day.** Plan the work, answer the questions that wait for you, and shape it to your business.
 
 ## Good to know

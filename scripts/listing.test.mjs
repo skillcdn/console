@@ -105,6 +105,9 @@ test("the words name no price and say that the plugin only reads", () => {
   ].join("\n");
   assert.doesNotMatch(said, /\b(free|pric(e|es|ing)|costs?|discounts?|trial|subscriptions?)\b/i);
   assert.doesNotMatch(face.displayName, /\b(MCP|plugin|server|official)\b/i);
+  // The name is the product's (ADR-0300): the subtitle and the first paragraph say guide.
+  assert.match(face.shortDescription, /guide/i);
+  assert.match(face.longDescription.split("\n\n")[0], /guide/i);
   assert.match(face.longDescription, /Read-only/);
   assert.match(face.longDescription, /does not connect to your board/);
 });

@@ -21,7 +21,7 @@ The plugin is a guide, and says so: a connection to the pack's public address, `
 
 | Word | Where it is written | A directory's limit |
 |---|---|---|
-| The name, `SkillCDN AI Team` | `displayName` in both manifests | 30 characters |
+| The name, `SkillCDN Console` | `displayName` in both manifests | 30 characters |
 | The subtitle, `Guide to hiring an AI team` | `shortDescription` | 30 characters |
 | The description | `longDescription`; typed as it is into the form of a connection at Claude | 2,000 characters, the smaller of the two |
 | The starter prompts | `defaultPrompt` | three, 128 characters each |
@@ -29,7 +29,7 @@ The plugin is a guide, and says so: a connection to the pack's public address, `
 | The use cases of a connection at Claude | the five questions of [`plugin/README.md`](plugin/README.md) | three working examples at the least |
 | The category | `category`: Productivity | one of the directory's own; one to five at Claude |
 
-The name is the listing's. The product is SkillCDN Console, and every description says so in its first sentence.
+The name is the product's, SkillCDN Console, written as a name in every language and never translated ([ADR-0300](../docs/adr/0300-the-listing-stands-under-the-products-name-skillcdn-console-and-says-guide-right-under-it.md)). The listing is its guide and not the console itself, so the subtitle and the first paragraph of every description say guide. What it offers is named as skillcdn.ai/start names its steps, and the description says that the same steps are there.
 
 They are written as skillcdn.ai writes, for a person who is no developer ([ADR-0297](../docs/adr/0297-the-listing-speaks-to-a-person-who-is-no-developer-a-page-says-a-persons-part-of-each-step-and-the-repository-is-a-marketplace-of-its-one-plugin.md)): an AI employee is hired, takes the work, reports and asks only what is a person's to decide; the work is put on a board, and a person just decides. The first paragraph says what the plugin is, a guide, before anything else it could be taken for, and each thing it offers is said as what it explains, never as work it does. A word a stranger would stop at is said in plain words where it first stands: a coding agent is an AI app that runs commands on a computer. They name no price, compare with nothing, and claim nothing that a person who installs it cannot see: a directory refuses a listing that is there to advertise.
 
