@@ -85,8 +85,7 @@ export interface DataQuery {
 
 /** Where a pack is read: a deployment, by its origin, or a directory on this machine. */
 export type PackLocation =
-  | { readonly kind: "deployment"; readonly url: string }
-  | { readonly kind: "directory" };
+  { readonly kind: "deployment"; readonly url: string } | { readonly kind: "directory" };
 
 /** A pack at one address, opened for one request: the reads of the REST API in its shapes. */
 export interface Pack {

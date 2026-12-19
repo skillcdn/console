@@ -17,12 +17,7 @@ export interface PictureRequest {
  * or could not be reached in time).
  */
 export type PictureRefusal =
-  | "not_https"
-  | "private_address"
-  | "not_a_picture"
-  | "too_large"
-  | "upstream"
-  | "unreachable";
+  "not_https" | "private_address" | "not_a_picture" | "too_large" | "upstream" | "unreachable";
 
 export type PictureFetch =
   | {

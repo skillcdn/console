@@ -27,8 +27,7 @@ export const ADMIN_USAGE = "admin list | admin grant <login> | admin revoke <log
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$|^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 
 export type AdminAnswer =
-  | { readonly usage: string }
-  | { readonly said: string; readonly refused: boolean };
+  { readonly usage: string } | { readonly said: string; readonly refused: boolean };
 
 /** What the words after `admin` ask for, or why they are not read. */
 export function adminStep(

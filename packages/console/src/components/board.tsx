@@ -721,8 +721,7 @@ export function filterTasks(
 type GoalChoice = { readonly kind: "none" } | { readonly kind: "goal"; readonly goal: RestGoal };
 /** A person to narrow the board to, or whoever is looking. */
 type PersonChoice =
-  | { readonly kind: "mine" }
-  | { readonly kind: "person"; readonly person: RestPerson };
+  { readonly kind: "mine" } | { readonly kind: "person"; readonly person: RestPerson };
 
 export interface BoardFiltersProps {
   readonly filter: BoardFilter;

@@ -600,11 +600,7 @@ export interface PluginSql extends PluginSqlClient {
  * body.
  */
 export type SecretPlacement =
-  | `header:${string}`
-  | "bearer"
-  | `query:${string}`
-  | "basic"
-  | `body:${string}`;
+  `header:${string}` | "bearer" | `query:${string}` | "basic" | `body:${string}`;
 
 /** One secret setting and where it goes; for a keyed one (ADR-0111), the key whose value goes. */
 export interface SecretUse {
@@ -644,14 +640,7 @@ export type SecretSeal =
  * object or array, whose body is withheld whole. Only `sealed` changed the setting.
  */
 export type SealOutcome =
-  | "sealed"
-  | "absent"
-  | "not_a_string"
-  | "too_long"
-  | "echoed"
-  | "no_key"
-  | "too_many"
-  | "not_json";
+  "sealed" | "absent" | "not_a_string" | "too_long" | "echoed" | "no_key" | "too_many" | "not_json";
 
 /**
  * What became of a value `withhold` named (ADR-0264). `withheld`: a string, never handed over,
