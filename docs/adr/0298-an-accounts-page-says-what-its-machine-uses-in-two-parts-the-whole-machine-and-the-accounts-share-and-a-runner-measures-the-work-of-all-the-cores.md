@@ -1,6 +1,6 @@
 # ADR-0298: An account's page says what its machine uses in two parts, the whole machine and the account's share, and a runner measures the work of all the cores
 
-- Status: Accepted; point 11, that no meter takes a tone, is amended by [ADR-0301](0301-a-meter-of-a-machines-cores-or-memory-warns-from-four-fifths-in-use-and-says-full-from-nine-tenths.md): a meter warns from four fifths in use and says full from nine tenths
+- Status: Accepted; point 11, that no meter takes a tone, is amended by [ADR-0301](0301-a-meter-of-a-machines-cores-or-memory-warns-from-four-fifths-in-use-and-says-full-from-nine-tenths.md): a meter warns from four fifths in use and says full from nine tenths; point 10, in what the line under a job's command says, by [ADR-0302](0302-a-jobs-row-says-when-it-last-ran-and-what-it-wakes-for-and-neither-how-long-the-run-took-nor-when-it-runs-next.md): neither how long the run took nor when it runs next
 - Date: 2026-12-19
 - Amends [ADR-0293](0293-a-runner-measures-its-accounts-share-of-its-machine-and-the-machines-room-and-tells-its-agent-of-a-process-that-passed-a-day.md): point 1 in what a runner measures of the machine and how a Mac's free memory is read, point 2 in how many processes a heartbeat names, and point 4 in how the command and the page say it. Its points 3 and 5 stand: who reads what, and what the agent is told. Amends where [ADR-0295](0295-a-runner-runs-the-jobs-its-desk-names-by-itself-with-no-turn-and-wakes-its-agent-only-where-one-fails-or-writes.md) puts a runner's jobs on the page.
 
