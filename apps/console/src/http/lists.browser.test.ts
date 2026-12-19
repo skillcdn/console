@@ -254,6 +254,76 @@ describe("the record of a project's decisions", () => {
   });
 });
 
+describe("a person's own decisions (ADR-0291)", () => {
+  it("are read as lists of their own, each counted by itself and read on where it has more", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "own", name: "Own" });
+    const raised: { readonly id: string }[] = [];
+    for (let n = 1; n <= 23; n += 1) {
+      raised.push(
+        (await sent(page, "POST", "/api/v1/projects/own/decisions", {
+          question: `Mine ${n}?`,
+          options: [{ label: "Yes" }, { label: "No" }],
+        })) as { readonly id: string },
+      );
+    }
+    // All but the last answered: more than a page of the record, and one that waits.
+    for (const decision of raised.slice(0, 22)) {
+      await sent(page, "POST", `/api/v1/projects/own/decisions/${decision.id}/answer`, {
+        option: "1",
+      });
+    }
+    // How many the console counts of each list, whatever the tests before left.
+    const counted = async (query: string) =>
+      ((await sent(page, "GET", `/api/v1/decisions?${query}&limit=1`)) as { total: number }).total;
+    const waiting = await counted("open=true");
+    const asked = await counted("raised=true&open=true");
+    const answered = [await counted("open=false"), await counted("raised=true&open=false")];
+    const first = answered.map((count) => Math.min(count, 20));
+    const step = answered.map((count, at) => Math.min(count - (first[at] ?? 0), 20));
+    const sum = (numbers: readonly number[]) => numbers.reduce((total, one) => total + one, 0);
+    expect(sum(step)).toBeGreaterThan(0);
+    const seen = reads(page);
+
+    await page.goto(`${console_.origin}/decisions`);
+    const part = (label: string) => page.locator(`section[aria-label="${label}"]`);
+    const rows = part("The record").locator("ol.sc-decision-record > li");
+    await rows.first().waitFor();
+    // Each part's number is how many there are of it, and the record shows a page of each kind.
+    const numberOf = async (label: string) =>
+      Number(await part(label).locator("h2 .sc-column-count").textContent());
+    expect(await numberOf("Waiting for you")).toBe(waiting);
+    expect(await numberOf("Asked of others")).toBe(asked);
+    expect(await numberOf("The record")).toBe(sum(answered));
+    expect(await rows.count()).toBe(sum(first));
+    // Every read says which list it is of: none reads what waits and the answered together.
+    const listed = () => seen.filter((url) => url.pathname === "/api/v1/decisions");
+    expect(listed().length).toBeGreaterThanOrEqual(4);
+    expect(listed().every((url) => url.searchParams.has("open"))).toBe(true);
+    // Where no more wait than are shown, the part has no way to more.
+    if (waiting <= 20) {
+      expect(await part("Waiting for you").locator(".sc-show-more button").count()).toBe(0);
+    }
+    if (asked <= 20) {
+      expect(await part("Asked of others").locator(".sc-show-more button").count()).toBe(0);
+    }
+
+    // The record's way to more is under the record, says what a press reads of what is left,
+    // and reads on in the answered alone.
+    const more = part("The record").locator(".sc-show-more button");
+    expect(await more.textContent()).toBe(
+      `Show ${sum(step)} more of ${sum(answered) - sum(first)}`,
+    );
+    await more.click();
+    await expect.poll(() => rows.count(), { timeout: 10_000 }).toBe(sum(first) + sum(step));
+    const readOn = listed().filter((url) => url.searchParams.get("offset") === "20");
+    expect(readOn.length).toBeGreaterThan(0);
+    expect(readOn.every((url) => url.searchParams.get("open") === "false")).toBe(true);
+    expect(await numberOf("The record")).toBe(sum(answered));
+    await page.context().close();
+  });
+});
+
 describe("what happened to a task", () => {
   it("is read from its newest page, the earlier when asked, and what follows as it is heard of", async () => {
     const page = await signedIn(BROWSER_ADMIN);

@@ -80,7 +80,12 @@ import { EventFeed, type EventFeedProps } from "./components/event-feed.js";
 import { GoalForm, GoalList, type GoalListProps, GoalView, goalMonth } from "./components/goals.js";
 import { HomeGrid, type HomeGridProps, type ProjectGlance } from "./components/home.js";
 import { MemberDirectories } from "./components/member-directory.js";
-import { decisionsPageOf, MyDecisions, ReachedDecision } from "./components/my-decisions.js";
+import {
+  decisionsPageOf,
+  MyDecisions,
+  ReachedDecision,
+  recordPageOf,
+} from "./components/my-decisions.js";
 import { NotificationSettings, NotificationsMenu } from "./components/notifications.js";
 import { PackTokenWays } from "./components/pack-token.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf, ShowMore, useMoreWords } from "./components/paged.js";
@@ -3873,7 +3878,7 @@ function MyDecisionPage(props: { readonly id: string; readonly data: ConsoleData
 }
 
 /** What is on the person's own plate, across their projects. */
-/** One kind of a person's decisions, read a page at a time, as the page shows it. */
+/** One part of a person's decisions, read a page at a time, as the page shows it. */
 interface DecisionsRead {
   readonly items: RestMyDecisions["items"] | undefined;
   /** How many the console holds past those read, as it counts them (ADR-0275). */
@@ -3885,21 +3890,35 @@ interface DecisionsRead {
   readonly reload: () => void;
 }
 
-/** The decisions addressed to the person, or, with `raised`, those they raised for someone else (ADR-0042). */
-/** The first page of a person's decisions as it was shown last, remembered for the next time. */
+/** The first page of a part of a person's decisions as it was shown last, remembered for the next time. */
 interface RememberedDecisions {
   readonly items: RestMyDecisions["items"];
   readonly rest: number | undefined;
 }
 
+/**
+ * The parts a person's decisions are read in (ADR-0291), each a list of its own at the console:
+ * what waits for their answer, what they asked of someone else that still waits, and the
+ * answered ones of each kind, which make the record.
+ */
+const DECISION_PARTS = {
+  addressed: { raised: false, open: true },
+  raised: { raised: true, open: true },
+  answered: { raised: false, open: false },
+  answeredRaised: { raised: true, open: false },
+} as const;
+type DecisionPart = keyof typeof DECISION_PARTS;
+
+/** One part of a person's decisions (ADR-0042), read a page at a time. */
 function useMyDecisions(
   myDecisions: ConsoleData["actions"]["myDecisions"],
-  raised: boolean,
+  part: DecisionPart,
   couldNotLoad: string,
-  /** What the first page is remembered by, with whose it is. */
-  remember: string,
+  /** Whose they are: the first page is remembered by the part and its person. */
+  whose: string,
 ): DecisionsRead {
   const words = useWords();
+  const remember = `decisions:${whose}:${part}`;
   const [items, setItems] = useState<RestMyDecisions["items"] | undefined>(
     () => rememberedAs<RememberedDecisions>(remember)?.items,
   );
@@ -3912,12 +3931,10 @@ function useMyDecisions(
     async (offset: number, signal?: AbortSignal) => {
       setBusy(true);
       try {
-        const ask = () => myDecisions({ raised, limit: RECORD_PAGE_SIZE, offset }, signal);
+        const ask = () =>
+          myDecisions({ ...DECISION_PARTS[part], limit: RECORD_PAGE_SIZE, offset }, signal);
         // The first page may have been asked for as the console opened: taken, else read now.
-        const asked =
-          offset === 0
-            ? takeEarly<RestMyDecisions>(`decisions:${raised ? "raised" : "addressed"}`)
-            : undefined;
+        const asked = offset === 0 ? takeEarly<RestMyDecisions>(`decisions:${part}`) : undefined;
         const page = asked === undefined ? await ask() : await asked.catch(ask);
         if (signal?.aborted === true) {
           return;
@@ -3942,7 +3959,7 @@ function useMyDecisions(
         }
       }
     },
-    [myDecisions, raised, couldNotLoad, remember, words],
+    [myDecisions, part, couldNotLoad, remember, words],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -4138,61 +4155,61 @@ function NotificationSettingsPage(props: { readonly data: ConsoleData }) {
 
 /**
  * A person's decisions (ADR-0042), laid out as a project's decisions page is: those waiting for
- * their answer, answered here, those they asked of others, and the record of both.
+ * their answer, answered here, those they asked of others, and the record of both. Each part is
+ * read as a list of its own (ADR-0291), so that its number is how many there are of it and its
+ * way to more reads on in it; the record is the answered ones of both kinds, two lists read as
+ * one.
  */
 function MyDecisionsPage(props: { readonly data: ConsoleData }) {
   const words = useWords();
   const { myDecisions, answerReachedDecision, addressDecisionIn, membersOf } = props.data.actions;
   const whose = props.data.me?.person?.id ?? "";
-  const addressed = useMyDecisions(
-    myDecisions,
-    false,
-    words.myDecisions.couldNotLoad,
-    `decisions:${whose}:addressed`,
-  );
-  const raised = useMyDecisions(
-    myDecisions,
-    true,
-    words.myDecisions.couldNotLoad,
-    `decisions:${whose}:raised`,
-  );
+  const { couldNotLoad } = words.myDecisions;
+  const addressed = useMyDecisions(myDecisions, "addressed", couldNotLoad, whose);
+  const raised = useMyDecisions(myDecisions, "raised", couldNotLoad, whose);
+  const answered = useMyDecisions(myDecisions, "answered", couldNotLoad, whose);
+  const answeredRaised = useMyDecisions(myDecisions, "answeredRaised", couldNotLoad, whose);
+  const parts = [addressed, raised, answered, answeredRaised];
   const { busy, error, act } = useAction();
-  const problem = addressed.problem ?? raised.problem ?? error;
+  const problem = parts.find((one) => one.problem !== undefined)?.problem ?? error;
+  // An answer, or a change of whom one is for, moves a decision from one part to another.
+  const reload = () => {
+    for (const one of parts) {
+      one.reload();
+    }
+  };
   // Answered at the decision's own address (ADR-0068), so that one that reaches the person from a
   // project they are not in, a plugin's up the reporting line or one they were named in before
   // they left it, is answered here as it is read here.
   const onAnswer = (_projectKey: string, decision: RestDecision, input: RestAnswerInput) =>
     void act(async () => {
       await answerReachedDecision(decision.id, input);
-      addressed.reload();
-      raised.reload();
+      reload();
     });
+  const held = (read: DecisionsRead) => ({
+    items: read.items ?? [],
+    rest: read.rest,
+    onMore: read.readMore,
+  });
   return (
     <>
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.myDecisions.title}</h1>
       </div>
       {problem !== undefined && <Callout tone="danger">{problem}</Callout>}
-      {addressed.items === undefined || raised.items === undefined ? (
+      {parts.some((one) => one.items === undefined) ? (
         problem === undefined && (
           <div className="sc-loading">
             <Spinner label={words.myDecisions.loading} />
           </div>
         )
-      ) : addressed.items.length === 0 && raised.items.length === 0 ? (
+      ) : parts.every((one) => one.items?.length === 0) ? (
         <EmptyState title={words.myDecisions.empty.title} body={words.myDecisions.empty.body} />
       ) : (
         <MyDecisions
-          addressed={decisionsPageOf({
-            items: addressed.items,
-            rest: addressed.rest,
-            onMore: addressed.readMore,
-          })}
-          raised={decisionsPageOf({
-            items: raised.items,
-            rest: raised.rest,
-            onMore: raised.readMore,
-          })}
+          addressed={decisionsPageOf(held(addressed))}
+          raised={decisionsPageOf(held(raised))}
+          record={recordPageOf([held(answered), held(answeredRaised)])}
           decisionHref={(projectKey, decisionId) =>
             props.data.projects.some((project) => project.key === projectKey)
               ? decisionHref(projectKey, decisionId)
@@ -4209,11 +4226,10 @@ function MyDecisionsPage(props: { readonly data: ConsoleData }) {
                   decision.id,
                   deciders.map((person) => person.id),
                 );
-                addressed.reload();
-                raised.reload();
+                reload();
               }),
           })}
-          busy={busy || addressed.busy || raised.busy}
+          busy={busy || parts.some((one) => one.busy)}
         />
       )}
     </>
@@ -4956,12 +4972,11 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
       if (route.name === "work") {
         askEarly("work", () => client.plate());
       } else if (route.name === "my-decisions") {
-        askEarly("decisions:addressed", () =>
-          client.myDecisions({ limit: RECORD_PAGE_SIZE, offset: 0 }),
-        );
-        askEarly("decisions:raised", () =>
-          client.myDecisions({ raised: true, limit: RECORD_PAGE_SIZE, offset: 0 }),
-        );
+        for (const part of Object.keys(DECISION_PARTS) as DecisionPart[]) {
+          askEarly(`decisions:${part}`, () =>
+            client.myDecisions({ ...DECISION_PARTS[part], limit: RECORD_PAGE_SIZE, offset: 0 }),
+          );
+        }
       }
     }, []);
     const failure = signInFailureOf(location.search);

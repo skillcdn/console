@@ -215,6 +215,7 @@ export interface ConsoleActions {
   /** The decisions addressed to the person (ADR-0042) across their projects, a page at a time, read when the page asks. */
   myDecisions(
     filter: {
+      /** Only those that wait, or (`false`) only the answered (ADR-0291); left out, both, the waiting first. */
       readonly open?: boolean;
       /** Those the person raised for someone else, in place of those addressed to them. */
       readonly raised?: boolean;

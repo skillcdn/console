@@ -610,6 +610,11 @@ export interface DecisionLogProps {
   readonly total?: number | undefined;
   /** Where each page of the record is, so that a page has an address; left out, the pages turn in place. */
   readonly pageHref?: ((page: number) => string) | undefined;
+  /**
+   * Whether `decisions` is shown whole, with no pages to turn: for a record that grows by a
+   * press where it is shown, which says there how many are left (ADR-0291).
+   */
+  readonly whole?: boolean | undefined;
   /** The project a decision is in, named where the record holds the decisions of several. */
   readonly projectOf?: ((decision: RestDecision) => React.ReactNode) | undefined;
 }
@@ -671,7 +676,8 @@ function RecordRow(props: {
 
 /**
  * The record: one row per decision answered, what was asked and by whom, what was chosen with
- * the word given and by whom; twenty to a page, the page named by the address or turned here.
+ * the word given and by whom; twenty to a page, the page named by the address or turned here,
+ * or every row given, where whoever shows it reads on by itself.
  */
 export function DecisionLog(props: DecisionLogProps) {
   const words = useWords();
@@ -679,13 +685,15 @@ export function DecisionLog(props: DecisionLogProps) {
   const asked = props.pageHref === undefined ? turned : props.page;
   const total = props.total ?? props.decisions.length;
   const { shown, page, pages } =
-    props.total === undefined
-      ? pageOf(props.decisions, asked, RECORD_PAGE_SIZE)
-      : {
-          shown: props.decisions,
-          page: asked ?? 1,
-          pages: Math.max(1, Math.ceil(props.total / RECORD_PAGE_SIZE)),
-        };
+    props.whole === true
+      ? { shown: props.decisions, page: 1, pages: 1 }
+      : props.total === undefined
+        ? pageOf(props.decisions, asked, RECORD_PAGE_SIZE)
+        : {
+            shown: props.decisions,
+            page: asked ?? 1,
+            pages: Math.max(1, Math.ceil(props.total / RECORD_PAGE_SIZE)),
+          };
   return (
     <>
       <ol className="sc-decision-record" aria-label={words.decisions.record}>

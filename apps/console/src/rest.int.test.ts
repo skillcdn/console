@@ -3336,6 +3336,30 @@ describe("the schedule and the roadmap", () => {
     expect(answered.ok).toBe(true);
     const bobsMeAfter = restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json());
     expect(bobsMeAfter.decisions).toEqual({ waiting: bobsWaiting - 1 });
+    // `open=false` answers the answered ones alone, as a project's list does, and `open=true`
+    // those that wait: each counted by itself, for a page that shows them apart.
+    const mine = async (cookie: string, query: string) =>
+      restMyDecisionsSchema.parse(
+        await (await get(cookie, `${REST_ROUTES.decisions}?${query}`)).json(),
+      );
+    const bobsRecord = await mine(bob, "open=false");
+    expect(bobsRecord.items.map((item) => item.decision.id)).toContain(forBob.id);
+    expect(bobsRecord.items.map((item) => item.decision.id)).not.toContain(raised.id);
+    expect(bobsRecord.items.every((item) => item.decision.answer !== null)).toBe(true);
+    expect(bobsRecord.total).toBe(bobsRecord.items.length);
+    const bobsOpen = await mine(bob, "open=true");
+    expect(bobsOpen.items.every((item) => item.decision.answer === null)).toBe(true);
+    expect(bobsOpen.items.map((item) => item.decision.id)).toContain(raised.id);
+    expect(bobsOpen.total).toBe(bobsWaiting - 1);
+    // What Alice asked of others is held to the same: answered now, it waits no longer.
+    const alicesRecord = await mine(alice, "raised=true&open=false");
+    expect(alicesRecord.items.map((item) => item.decision.id)).toEqual([forBob.id]);
+    expect((await mine(alice, "raised=true&open=true")).total).toBe(0);
+    // With no `open`, the one list the command reads: what waits first, then the answered.
+    const bobsAll = await mine(bob, "limit=100");
+    expect(bobsAll.total).toBe(bobsOpen.items.length + bobsRecord.items.length);
+    const waitingFirst = bobsAll.items.map((item) => item.decision.answer === null);
+    expect(waitingFirst.lastIndexOf(true)).toBeLessThan(waitingFirst.indexOf(false));
     // Bob sees his own, and nothing of the docs project, which is not his to see.
     const bobWork = restWorkSchema.parse(await (await get(bob, REST_ROUTES.work)).json());
     expect(bobWork.tasks.map((item) => item.task.id)).toEqual([bobs.id]);

@@ -3574,6 +3574,9 @@ describe("the console command", () => {
     ).toBe(true);
     // Needs no project: nothing of the project's was asked for.
     expect(calls.every((call) => !call.key.includes("/projects/"))).toBe(true);
+    // The command asks for the one list or for what waits alone, never for the answered alone,
+    // which a console answers apart from 0.7.4 on (ADR-0291): its listing reads as it did.
+    expect(calls.every((call) => !call.key.includes("open=false"))).toBe(true);
   });
 
   it("writes a person's answer on a decision in their name, an option or an answer of their own (ADR-0042)", async () => {

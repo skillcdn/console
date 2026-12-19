@@ -893,6 +893,65 @@ describe("decisions", () => {
     expect(waiting.items.map((item) => item.id)).not.toContain(forBob.id);
   });
 
+  it("list a member's answered ones alone, the last answered first, counted apart from what waits", async () => {
+    const raise = (question: string, at: number) =>
+      raiseDecision(database, {
+        scope,
+        actor: alice,
+        decision: { question, options: ["Yes", "No"], deciderId: bob.id },
+        now: minutes(at),
+      });
+    const first = await raise("Asked first, answered last?", 40);
+    const second = await raise("Asked second, answered first?", 41);
+    const open = await raise("Still waiting?", 42);
+    const answer = (decisionId: string, at: number) =>
+      answerDecision(database, {
+        scope,
+        actor: bob,
+        decisionId,
+        option: "1",
+        own: undefined,
+        note: undefined,
+        now: minutes(at),
+      });
+    await answer(second.id, 43);
+    await answer(first.id, 44);
+    const all = await listDecisionsFor(database, workspaceId, bob, { limit: 50 });
+    const waits = await listDecisionsFor(database, workspaceId, bob, { limit: 50, open: true });
+    const record = await listDecisionsFor(database, workspaceId, bob, { limit: 50, open: false });
+    // The record holds what was answered and nothing that waits, as a project's does.
+    expect(record.items.every((item) => item.answer !== undefined)).toBe(true);
+    expect(record.items.map((item) => item.id)).not.toContain(open.id);
+    expect(waits.items.map((item) => item.id)).toContain(open.id);
+    // Each is counted by itself, and the two make the whole.
+    expect(record.total).toBe(record.items.length);
+    expect(record.total + waits.total).toBe(all.total);
+    // By when each was answered, the last first, whenever it was asked.
+    const order = record.items.map((item) => item.id);
+    expect(order.indexOf(first.id)).toBe(0);
+    expect(order.indexOf(second.id)).toBe(1);
+    // A page of it says whether there is more, and how many there are over all its pages.
+    const page = await listDecisionsFor(database, workspaceId, bob, {
+      limit: 1,
+      offset: 1,
+      open: false,
+    });
+    expect(page.items.map((item) => item.id)).toEqual([second.id]);
+    expect(page.more).toBe(record.total > 2);
+    expect(page.total).toBe(record.total);
+    // What the member asked of others is held to the same.
+    const asked = await listDecisionsFor(database, workspaceId, alice, {
+      limit: 50,
+      raised: true,
+      open: false,
+    });
+    expect(asked.items.map((item) => item.id).slice(0, 2)).toEqual([first.id, second.id]);
+    expect(asked.items.map((item) => item.id)).not.toContain(open.id);
+    // With nothing said of it, the one list is as it was: what waits first, then the answered.
+    expect(all.items.slice(0, waits.total).every((item) => item.answer === undefined)).toBe(true);
+    expect(all.items.slice(waits.total).every((item) => item.answer !== undefined)).toBe(true);
+  });
+
   it("are raised with numbered options, about a task or not, and counted on the task", async () => {
     const task = await createTask(database, {
       scope,

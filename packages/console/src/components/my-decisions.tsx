@@ -14,23 +14,27 @@ import { ProjectMark } from "./projects.js";
 // A person's decisions (ADR-0042), across the projects they may see, laid out as a project's
 // decisions page is: in the first column the decisions that wait for their answer, as cards
 // answered here, and under them the decisions they asked of someone else, as cards that say
-// whom they wait for; in the second the record, the answered ones of both kinds, newest first.
+// whom they wait for; in the second the record, the answered ones of both kinds, the last
+// answered first. Each of the three is a list of its own (ADR-0291): its number is how many
+// there are of it, and the way to more stands under it while it has more and reads on in it.
 // Every card and row names the project, and who asked and who answers, as the cards do
 // everywhere. Takes its data as props and nothing from the network; the page reads more when
 // asked. A decision here may be in a project the person may not see (ADR-0068), so the files
 // put on it are read at the decision's own address, which serves them to whoever the decision
 // reaches, and not at the project's.
 
-/** One kind of a person's decisions, a page at a time. */
+/** One part of a person's decisions, a page at a time. */
 export interface DecisionsPage {
   readonly items: RestMyDecisions["items"];
   /** Whether there is more after what is shown; `onMore` reads it. */
   readonly more?: boolean | undefined;
   /**
    * How many there are after what is shown, as the console counts them (ADR-0275): the way to
-   * them says it, and how many a press reads, `RECORD_PAGE_SIZE`. Given, `more` is not looked at.
+   * them says it, and how many a press reads. Given, `more` is not looked at.
    */
   readonly rest?: number | undefined;
+  /** How many a press reads, where that is not `RECORD_PAGE_SIZE`: the record reads a page of each kind. */
+  readonly step?: number | undefined;
   readonly onMore?: (() => void) | undefined;
 }
 
@@ -47,11 +51,49 @@ export function decisionsPageOf(read: {
   return { items: read.items, rest: read.rest, more: read.rest !== 0, onMore: read.onMore };
 }
 
+/**
+ * The record as a console's page holds it (ADR-0291): the answered ones of both kinds, read as
+ * the two lists the console keeps, as one. What is left is what both have left, and a press
+ * reads a page of each that has more, which is how many the way to more says it shows.
+ */
+export function recordPageOf(
+  reads: readonly {
+    readonly items: RestMyDecisions["items"];
+    readonly rest: number | undefined;
+    readonly onMore: () => void;
+  }[],
+): DecisionsPage {
+  const rests = reads.map((read) => read.rest);
+  const counted = rests.every((rest) => rest !== undefined);
+  const sum = (numbers: readonly (number | undefined)[]) =>
+    numbers.reduce<number>((total, number) => total + (number ?? 0), 0);
+  return {
+    items: reads.flatMap((read) => read.items),
+    rest: counted ? sum(rests) : undefined,
+    more: rests.some((rest) => rest !== 0),
+    step: counted ? sum(rests.map((rest) => Math.min(rest ?? 0, RECORD_PAGE_SIZE))) : undefined,
+    onMore: () => {
+      for (const read of reads) {
+        if (read.rest !== 0) {
+          read.onMore();
+        }
+      }
+    },
+  };
+}
+
 export interface MyDecisionsProps {
-  /** The decisions addressed to the person: waiting and answered. */
+  /** The decisions addressed to the person that wait for their answer. */
   readonly addressed: DecisionsPage;
-  /** The decisions the person asked of someone else: waiting and answered. */
+  /** The decisions the person asked of someone else that still wait. */
   readonly raised: DecisionsPage;
+  /**
+   * The record: the answered ones of both kinds (ADR-0291). Given, each of the three parts is a
+   * list of its own, counted and read on by itself. Left out, as before 0.7.4, `addressed` and
+   * `raised` hold the answered ones too: the record is those among them, each number is what
+   * is shown, and the two ways to more read on in lists that hold both.
+   */
+  readonly record?: DecisionsPage | undefined;
   readonly decisionHref: (projectKey: string, decisionId: string) => string;
   /**
    * Where a file put on a decision is read (ADR-0055), by the project's key, the file's id and
@@ -91,7 +133,7 @@ function More(props: { readonly page: DecisionsPage; readonly busy?: boolean | u
     <ShowMore
       rest={page.rest ?? (page.more === true ? undefined : 0)}
       onMore={page.onMore}
-      pageSize={RECORD_PAGE_SIZE}
+      pageSize={page.step ?? RECORD_PAGE_SIZE}
       busy={props.busy}
     />
   );
@@ -101,12 +143,25 @@ export function MyDecisions(props: MyDecisionsProps) {
   const words = useWords();
   const own = words.myDecisions;
   const { onAnswer, fileHref } = props;
+  // Each part shows what is its own of what it was handed: a console of before 0.7.4 answers
+  // the answered ones with those that wait, whatever it was asked.
   const waiting = props.addressed.items.filter(({ decision }) => decision.answer === null);
   const asked = props.raised.items.filter(({ decision }) => decision.answer === null);
-  const record = [...props.addressed.items, ...props.raised.items]
-    .filter(({ decision }) => decision.answer !== null)
-    .sort((a, b) => (b.decision.answer?.at ?? "").localeCompare(a.decision.answer?.at ?? ""));
+  const answered = new Map(
+    (props.record?.items ?? [...props.addressed.items, ...props.raised.items])
+      .filter(({ decision }) => decision.answer !== null)
+      .map((item) => [item.decision.id, item]),
+  );
+  const record = [...answered.values()].sort((a, b) =>
+    (b.decision.answer?.at ?? "").localeCompare(a.decision.answer?.at ?? ""),
+  );
   const projectOf = new Map(record.map((item) => [item.decision.id, item.project]));
+  /**
+   * A part's number: how many there are of it, what is shown and what the console counts past
+   * it; what is shown alone, where the lists are not the parts' own or nothing was counted.
+   */
+  const numberOf = (shown: number, page: DecisionsPage): number =>
+    props.record === undefined ? shown : shown + (page.rest ?? 0);
   const card = (item: Item, answerable: boolean): ReactNode => (
     <DecisionCard
       key={item.decision.id}
@@ -132,7 +187,8 @@ export function MyDecisions(props: MyDecisionsProps) {
       <div className="sc-decisions-waiting">
         <section aria-label={own.waiting}>
           <h2 className="sc-section-title">
-            {own.waiting} <span className="sc-column-count">{waiting.length}</span>
+            {own.waiting}{" "}
+            <span className="sc-column-count">{numberOf(waiting.length, props.addressed)}</span>
           </h2>
           {waiting.length === 0 ? (
             <p className="sc-muted">{own.noneWaiting}</p>
@@ -143,7 +199,8 @@ export function MyDecisions(props: MyDecisionsProps) {
         </section>
         <section aria-label={own.raised}>
           <h2 className="sc-section-title">
-            {own.raised} <span className="sc-column-count">{asked.length}</span>
+            {own.raised}{" "}
+            <span className="sc-column-count">{numberOf(asked.length, props.raised)}</span>
           </h2>
           {asked.length === 0 ? (
             <p className="sc-muted">{own.noneRaised}</p>
@@ -155,13 +212,17 @@ export function MyDecisions(props: MyDecisionsProps) {
       </div>
       <section aria-label={words.decisions.record}>
         <h2 className="sc-section-title">
-          {words.decisions.record} <span className="sc-column-count">{record.length}</span>
+          {words.decisions.record}{" "}
+          <span className="sc-column-count">
+            {numberOf(record.length, props.record ?? { items: [] })}
+          </span>
         </h2>
         {record.length === 0 ? (
           <p className="sc-muted">{own.noneAnswered}</p>
         ) : (
           <DecisionLog
             decisions={record.map((item) => item.decision)}
+            whole={props.record !== undefined}
             decisionHref={(decision) =>
               props.decisionHref(projectOf.get(decision.id)?.key ?? "", decision.id)
             }
@@ -171,6 +232,7 @@ export function MyDecisions(props: MyDecisionsProps) {
             }}
           />
         )}
+        {props.record !== undefined && <More page={props.record} busy={props.busy} />}
       </section>
     </div>
   );

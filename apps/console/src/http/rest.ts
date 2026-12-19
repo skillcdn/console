@@ -1959,7 +1959,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // theirs was done or dropped and is not put away yet, for the week on the plate, and the
   // decisions waiting for a person. Each with its project, for the page to say and link.
   // The decisions addressed to the asker (ADR-0042) across the projects they may see: a page,
-  // the waiting first, each with its project, for the person's own page of them.
+  // the waiting first, each with its project, for the person's own page of them; with `open`,
+  // those that wait alone or the answered alone, each a list the page counts by itself
+  // (ADR-0291).
   app.get(REST_ROUTES.decisions, async (c) => {
     const query = myDecisionsQuery.safeParse(c.req.query());
     if (!query.success) {

@@ -939,14 +939,17 @@ export async function findDecisionReachable(
  * A page of the decisions addressed to `person` (ADR-0042), wherever they are (ADR-0068), or,
  * with `raised`, of those they raised, through their agent or not, for someone else: the ones
  * that wait first, oldest first among them, since those are the ones to answer; then the
- * answered, newest first, as the record; or only those that wait. And whether there is more,
- * and how many there are, every page of it (ADR-0275).
+ * answered, newest first, as the record. With `open`, only those that wait, or only the
+ * answered, the last answered first, as a page that shows the two apart reads each and counts
+ * each by itself (ADR-0291). And whether there is more, and how many there are, every page of
+ * it (ADR-0275).
  */
 export async function listDecisionsFor(
   database: Database,
   workspaceId: string,
   person: PersonRecord,
   filter: {
+    /** Only those that wait, or (`false`) only the answered; left out, both, the waiting first. */
     readonly open?: boolean | undefined;
     /** The decisions the person raised for someone else, in place of those addressed to them. */
     readonly raised?: boolean | undefined;
@@ -960,16 +963,25 @@ export async function listDecisionsFor(
     filter.raised === true
       ? and(decisionRaisedBy(person), sql`not ${decisionAddressedTo(person.id)}`)
       : decisionWaitsFor(person),
-    filter.open === true ? isNull(decisions.answeredAt) : undefined,
+    filter.open === undefined
+      ? undefined
+      : filter.open
+        ? isNull(decisions.answeredAt)
+        : isNotNull(decisions.answeredAt),
   );
   const [rows, [counted]] = await Promise.all([
     selectDecisions(handle)
       .where(where)
       .orderBy(
-        asc(sql`(${decisions.answeredAt} is not null)`),
-        sql`case when ${decisions.answeredAt} is null then ${decisions.createdAt} end asc`,
-        desc(decisions.createdAt),
-        desc(decisions.id),
+        ...(filter.open === false
+          ? // The record alone is read by when each was answered, as its page shows it.
+            [desc(decisions.answeredAt), desc(decisions.id)]
+          : [
+              asc(sql`(${decisions.answeredAt} is not null)`),
+              sql`case when ${decisions.answeredAt} is null then ${decisions.createdAt} end asc`,
+              desc(decisions.createdAt),
+              desc(decisions.id),
+            ]),
       )
       .limit(filter.limit + 1)
       .offset(filter.offset ?? 0),

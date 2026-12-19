@@ -1099,7 +1099,7 @@ export interface ConsoleClient {
   work(signal?: AbortSignal): Promise<RestWork>;
   /** The plate as its page shows it: the same without the bodies of the tasks and the decisions, which weigh more than the rest of the plate together. */
   plate(signal?: AbortSignal): Promise<RestWorkBrief>;
-  /** The decisions addressed to the asker (ADR-0042) across the projects they may see, or with `raised` those they raised for someone else: a page, the waiting first; or only those. */
+  /** The decisions addressed to the asker (ADR-0042) across the projects they may see, or with `raised` those they raised for someone else: a page, the waiting first; with `open: true` only those that wait, and with `open: false` only the answered, the last answered first (ADR-0291; a console of before 0.7.4 answers both for it). */
   myDecisions(
     filter?: { readonly open?: boolean; readonly raised?: boolean } & Page,
     signal?: AbortSignal,

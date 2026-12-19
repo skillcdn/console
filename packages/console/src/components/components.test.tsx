@@ -120,7 +120,7 @@ import { describeEvent, EventFeed, feedStep } from "./event-feed.js";
 import { GoalForm, GoalList, GoalView, goalMonth } from "./goals.js";
 import { HomeGrid, type HomeGridProps, type ProjectGlance } from "./home.js";
 import { Markdown } from "./markdown.js";
-import { decisionsPageOf, MyDecisions, ReachedDecision } from "./my-decisions.js";
+import { decisionsPageOf, MyDecisions, ReachedDecision, recordPageOf } from "./my-decisions.js";
 import { PackConnect } from "./pack-connect.js";
 import { ListingForm, PeopleList, supervisedBy, TeamForm, TeamList } from "./people.js";
 import { opensAbove, Picker, pressOnChosen, savesChoice } from "./picker.js";
@@ -681,6 +681,127 @@ describe("decisions", () => {
     expect(page(undefined)).toContain(">Show more<");
     expect(page(45)).toContain("Show 20 more of 45");
     expect(page(0)).not.toContain("Show");
+  });
+
+  it("count a person's decisions by part and read on in the part that has more: what waits, what was asked of others, and the record (ADR-0291)", () => {
+    const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+    const id = (n: number) => `0199c4d8-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`;
+    const waits = (n: number, fields: Partial<RestDecision> = {}) => ({
+      project: web,
+      decision: decision({ id: id(n), question: `Waiting ${n}?`, ...fields }),
+    });
+    const answered = (n: number, day: number) => ({
+      project: web,
+      decision: decision({
+        id: id(n),
+        question: `Answered ${n}?`,
+        answer: {
+          option: "1",
+          note: null,
+          by: bob,
+          at: `2026-10-${String(day).padStart(2, "0")}T10:00:00.000Z`,
+        },
+      }),
+    });
+    const pressed: string[] = [];
+    const read = (name: string, items: ReturnType<typeof waits>[], rest: number | undefined) => ({
+      items,
+      rest,
+      onMore: () => void pressed.push(name),
+    });
+    const record = recordPageOf([
+      read("answered", [answered(11, 3), answered(12, 9)], 55),
+      read("answered of others", [answered(13, 6)], 6),
+    ]);
+    const html = renderToStaticMarkup(
+      <MyDecisions
+        addressed={decisionsPageOf(read("waiting", [waits(1), waits(2)], 0))}
+        raised={decisionsPageOf(read("asked", [], 0))}
+        record={record}
+        decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
+        onAnswer={() => undefined}
+      />,
+    );
+    const [waitingPart = "", askedPart = "", recordPart = ""] = html
+      .split("<section")
+      .slice(1)
+      .map((part) => part.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
+    // Each part's number is how many there are of it: two wait, nothing is asked of others, and
+    // the record holds the three shown and the sixty-one the console counts past them.
+    expect(waitingPart).toContain("Waiting for you 2 ");
+    expect(askedPart).toContain("Asked of others 0 ");
+    expect(recordPart).toContain("The record 64 ");
+    // Nothing more waits, so neither of those parts has a way to more; the record's is its own,
+    // under it, and says the page of each kind a press reads: twenty and the six that are left.
+    expect(waitingPart).not.toContain("Show");
+    expect(askedPart).not.toContain("Show");
+    expect(recordPart).toContain("Show 26 more of 61");
+    expect(html.indexOf("Show 26 more of 61")).toBeGreaterThan(html.indexOf("Answered 11?"));
+    // The record is one list, the last answered first, whichever kind a row is of.
+    const order = [12, 13, 11].map((n) => html.indexOf(`Answered ${n}?`));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // A press reads on in each kind that has more, and in none that has none.
+    record.onMore?.();
+    expect(pressed).toEqual(["answered", "answered of others"]);
+    pressed.length = 0;
+    recordPageOf([read("answered", [], 3), read("answered of others", [], 0)]).onMore?.();
+    expect(pressed).toEqual(["answered"]);
+    // Where more wait than are shown, the way to them is under them and counts them alone.
+    const more = renderToStaticMarkup(
+      <MyDecisions
+        addressed={decisionsPageOf(read("waiting", [waits(1)], 3))}
+        raised={decisionsPageOf(read("asked", [waits(3, { decider: bob })], 21))}
+        record={recordPageOf([read("answered", [], 0), read("answered of others", [], 0)])}
+        decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
+      />,
+    )
+      .split("<section")
+      .slice(1)
+      .map((part) => part.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
+    expect(more[0]).toContain("Waiting for you 4 ");
+    expect(more[0]).toContain("Show 3 more of 3");
+    expect(more[1]).toContain("Asked of others 22 ");
+    expect(more[1]).toContain("Show 20 more of 21");
+    expect(more[2]).toContain("The record 0 ");
+    expect(more[2]).toContain("Nothing answered yet.");
+    expect(more[2]).not.toContain("Show");
+    // The record grows where it stands: every row read is shown, with no pages to turn.
+    const long = renderToStaticMarkup(
+      <MyDecisions
+        addressed={{ items: [] }}
+        raised={{ items: [] }}
+        record={recordPageOf([
+          read(
+            "answered",
+            Array.from({ length: 25 }, (_, n) => answered(20 + n, 1 + n)),
+            undefined,
+          ),
+          read("answered of others", [], 0),
+        ])}
+        decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
+      />,
+    );
+    expect(long.match(/Answered \d+\?/g)).toHaveLength(25);
+    expect(long).not.toContain("sc-pager");
+    // More that a console from before did not count is still read, as "Show more", and the
+    // number is what is shown.
+    expect(long).toContain(">Show more<");
+    expect(long.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toContain("The record 25 ");
+    // A console of before 0.7.4 answers what waits with the answered, whatever it was asked:
+    // the record shows the answered alone, each once, and what waits stays where it waits.
+    const before = renderToStaticMarkup(
+      <MyDecisions
+        addressed={decisionsPageOf(read("waiting", [waits(1)], 0))}
+        raised={decisionsPageOf(read("asked", [], 0))}
+        record={recordPageOf([
+          read("answered", [waits(1), answered(11, 3), answered(11, 3)], 0),
+          read("answered of others", [], 0),
+        ])}
+        decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
+      />,
+    );
+    expect(before.match(/Waiting 1\?/g)).toHaveLength(1);
+    expect(before.match(/Answered 11\?/g)).toHaveLength(1);
   });
 
   it("read the files put on a decision at the decision's own address away from its project: a person's decisions, and a decision reached by its id (ADR-0068)", () => {
