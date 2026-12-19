@@ -7,10 +7,11 @@ import {
   restSessionsSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
+import { MAX_USER_AGENT_LENGTH } from "@skillcdn/core";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { latestEventId, listEventsAfter } from "./db/queries/events.js";
-import { listPastSessionsOf } from "./db/queries/sessions.js";
+import { listPastSessionsOf, listSessionsOf } from "./db/queries/sessions.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
@@ -707,6 +708,143 @@ describe("a session", () => {
     await expect
       .poll(async () => (await mine())?.seenFrom)
       .toEqual({ address: "192.0.2.9", country: null, region: null, city: null });
+  });
+
+  it("reads what a browser said of itself as SkillCDN reads it: a windowless Chrome as Chrome, the hints before the user agent, the system's version and the model where stated (ADR-0290)", async () => {
+    const h = harness();
+    const signedIn = async (said: Record<string, string>) => {
+      const begun = await h.request(AUTH_ROUTES.login(h.login.key));
+      const state = new URL(begun.headers.get("location") ?? "").searchParams.get("state") ?? "";
+      const done = await h.request(
+        `${AUTH_ROUTES.callback(h.login.key)}?code=${h.login.codeFor("alice", state)}&state=${state}`,
+        { headers: { cookie: cookieOf(begun, "console_login"), ...said } },
+      );
+      return cookieOf(done, "console_session");
+    };
+    const sessionsOf = async (cookie: string) =>
+      restSessionsSchema.parse(
+        await (await h.request(REST_ROUTES.sessions, { headers: { cookie } })).json(),
+      );
+    const current = async (cookie: string) =>
+      (await sessionsOf(cookie)).items.find((session) => session.current);
+
+    // A Chrome that runs without a window, as an agent account's does, by its user agent alone:
+    // the console's own reading found no browser in it, and the session read as "Windows".
+    const windowless = await signedIn({
+      "user-agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+    });
+    expect(await current(windowless)).toMatchObject({
+      browser: "Chrome",
+      browserVersion: "159",
+      platform: "Windows",
+      platformVersion: null,
+      device: "desktop",
+      model: null,
+    });
+
+    // The hints are kept with the session and read first: a browser that sends them says less
+    // in its user agent, here a system and a browser its user agent does not name.
+    const hinted = await signedIn({
+      "user-agent":
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36",
+      "sec-ch-ua": '"Microsoft Edge";v="142", "Chromium";v="142", "Not?A_Brand";v="24"',
+      "sec-ch-ua-mobile": "?1",
+      "sec-ch-ua-platform": '"Android"',
+    });
+    expect(await current(hinted)).toMatchObject({
+      browser: "Edge",
+      browserVersion: "142",
+      platform: "Android",
+      platformVersion: null,
+      device: "phone",
+      model: null,
+    });
+
+    // What only a user agent states, the system's version and the device's model.
+    const stated = await signedIn({
+      "user-agent":
+        "Mozilla/5.0 (Linux; Android 14; Acme A1 Build/AB1C.230805.001) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    });
+    expect(await current(stated)).toMatchObject({
+      browser: "Chrome",
+      browserVersion: "120",
+      platform: "Android",
+      platformVersion: "14",
+      device: "phone",
+      model: "Acme A1",
+    });
+
+    // Ended, each reads the same among the past sign-ins.
+    expect(
+      (
+        await h.request(`${REST_ROUTES.sessions}/others`, {
+          method: "DELETE",
+          headers: { cookie: stated, origin: SIGN_IN_URL },
+        })
+      ).status,
+    ).toBe(204);
+    const past = (await sessionsOf(stated)).past ?? [];
+    expect(past.find((session) => session.browser === "Edge")).toMatchObject({
+      browserVersion: "142",
+      platform: "Android",
+      device: "phone",
+    });
+    expect(
+      past.find((session) => session.browser === "Chrome" && session.browserVersion === "159"),
+    ).toMatchObject({ platform: "Windows", device: "desktop" });
+  });
+
+  it("keeps of what a browser says of itself a line of each, whatever a header carries, and answers none of it as it was sent (ADR-0290)", async () => {
+    const h = harness();
+    const begun = await h.request(AUTH_ROUTES.login(h.login.key));
+    const state = new URL(begun.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    const control = String.fromCodePoint(0x1b);
+    // Hostile: a megabyte of a user agent, a list of thousands of brands with a control
+    // character in a name, and a platform no system is called.
+    const done = await h.request(
+      `${AUTH_ROUTES.callback(h.login.key)}?code=${h.login.codeFor("alice", state)}&state=${state}`,
+      {
+        headers: {
+          cookie: cookieOf(begun, "console_login"),
+          "user-agent": `Mozilla/5.0 (Windows NT 10.0) ${control}[31m${"Chrome/".repeat(150_000)}`,
+          "sec-ch-ua": Array.from(
+            { length: 5_000 },
+            (_, at) => `"${control}]0;brand ${at}";v="${at}"`,
+          ).join(", "),
+          "sec-ch-ua-mobile": "?maybe",
+          "sec-ch-ua-platform": `"${"<script>".repeat(2_000)}"`,
+        },
+      },
+    );
+    expect(done.status).toBe(302);
+    const cookie = cookieOf(done, "console_session");
+    const answered = await (await h.request(REST_ROUTES.sessions, { headers: { cookie } })).text();
+    const mine = restSessionsSchema.parse(JSON.parse(answered)).items.find((one) => one.current);
+    // The system is what the user agent's first words say; nothing else is believed.
+    expect(mine).toMatchObject({
+      browser: null,
+      browserVersion: null,
+      platform: "Windows",
+      platformVersion: null,
+      device: "desktop",
+      model: null,
+    });
+    expect(answered).not.toContain("brand");
+    expect(answered).not.toContain("script");
+    expect(answered).not.toContain("u001b");
+    // What is kept is a line of each, cut as SkillCDN cuts it.
+    const kept = (
+      await listSessionsOf(
+        testDatabase.database,
+        (await me(h, cookie)).person?.id ?? "",
+        new Date(),
+      )
+    ).find((row) => row.id === mine?.id);
+    expect(kept?.userAgent).toHaveLength(MAX_USER_AGENT_LENGTH);
+    expect(kept?.hints.brands).toHaveLength(512);
+    expect(kept?.hints.mobile).toBeNull();
+    expect(kept?.hints.platform).toHaveLength(64);
   });
 
   it("ends when its time is up, and lives longer while it is used", async () => {

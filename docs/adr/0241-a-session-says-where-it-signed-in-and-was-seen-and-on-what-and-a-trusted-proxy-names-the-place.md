@@ -1,6 +1,6 @@
 # ADR-0241: A session says where it signed in and was seen, and on what, and a trusted proxy names the place
 
-- Status: Accepted; keeping ended sessions as past sign-ins, left for later here, decided by [ADR-0256](0256-a-session-that-ended-is-kept-as-a-past-sign-in-for-a-bounded-time-without-its-secret-and-a-session-says-how-it-signed-in.md)
+- Status: Accepted; keeping ended sessions as past sign-ins, left for later here, decided by [ADR-0256](0256-a-session-that-ended-is-kept-as-a-past-sign-in-for-a-bounded-time-without-its-secret-and-a-session-says-how-it-signed-in.md); point 4's reading, from the user agent alone and by the console's own reader, amended by [ADR-0290](0290-a-session-keeps-the-hints-its-browser-sent-unasked-and-is-read-by-skillcdns-reading-of-a-browser.md)
 - Date: 2026-12-14
 - Builds on the list of a person's sessions (board #309: each with what it is, when it was last used and the address it last came from, ended one by one or all the others at once) and on the client address read from a trusted proxy alone (deploy/README.md, "Behind a reverse proxy"). [ADR-0240](0240-a-request-to-connect-lasts-fifteen-minutes-and-says-where-it-came-from.md) shows the same place beside a request to connect. The route is in [specs/rest.md](../specs/rest.md).
 

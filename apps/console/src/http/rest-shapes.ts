@@ -36,8 +36,8 @@ import {
   NOTIFICATION_DEFAULTS,
   notificationSettingsOf,
 } from "@skillcdn/console/api";
+import { type DeviceFacts, deviceFactsOf } from "@skillcdn/core";
 import type { PastSessionView, SessionView } from "../auth/sessions.js";
-import { describeUserAgent } from "../auth/user-agent.js";
 import type { RunnerRecord } from "../db/queries/agent-runners.js";
 import type { AgentRecord } from "../db/queries/agents.js";
 import type { CategoryRecord } from "../db/queries/categories.js";
@@ -427,11 +427,26 @@ export function restPlace(place: SessionPlace): RestPlace {
 }
 
 /**
- * A session as its person sees it: the browser, its version, the platform and the device read
- * from what it called itself, and where it was seen and signed in from; never the token.
+ * What a session's browser is, read from what it said of itself when the session began: its
+ * hints first and its user agent for what they leave out, by SkillCDN's own reading, so that a
+ * deployment and the console read a browser alike and no second set of rules lives here
+ * (ADR-0290). A session begun before the hints were kept is read from its user agent alone.
+ */
+const browserOf = (session: Pick<SessionView, "userAgent" | "hints">): DeviceFacts =>
+  deviceFactsOf({
+    userAgent: session.userAgent ?? undefined,
+    brands: session.hints.brands ?? undefined,
+    mobile: session.hints.mobile ?? undefined,
+    platform: session.hints.platform ?? undefined,
+  });
+
+/**
+ * A session as its person sees it: the browser, its version, the system with its version, the
+ * device and its model, read from what the browser said of itself, and where it was seen and
+ * signed in from; never the token.
  */
 export function restSession(session: SessionView): RestSession {
-  const { browser, browserVersion, platform, device } = describeUserAgent(session.userAgent);
+  const { browser, browserVersion, platform, platformVersion, device, model } = browserOf(session);
   return {
     id: session.id,
     current: session.current,
@@ -445,6 +460,8 @@ export function restSession(session: SessionView): RestSession {
     name: session.name,
     browserVersion,
     device,
+    platformVersion,
+    model,
     seenFrom: restPlace(session.seen),
     signedInFrom: restPlace(session.signedIn),
     signedInWith: session.signedInWith,
@@ -457,7 +474,7 @@ export function restSession(session: SessionView): RestSession {
  * a token, which went with its end, nor what the browser called itself as it was sent.
  */
 export function restPastSession(session: PastSessionView): RestPastSession {
-  const { browser, browserVersion, platform, device } = describeUserAgent(session.userAgent);
+  const { browser, browserVersion, platform, platformVersion, device, model } = browserOf(session);
   return {
     id: session.id,
     createdAt: session.createdAt.toISOString(),
@@ -470,6 +487,8 @@ export function restPastSession(session: PastSessionView): RestPastSession {
     browserVersion,
     platform,
     device,
+    platformVersion,
+    model,
     seenFrom: restPlace(session.seen),
     signedInFrom: restPlace(session.signedIn),
     signedInWith: session.signedInWith,

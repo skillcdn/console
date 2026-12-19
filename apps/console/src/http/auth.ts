@@ -15,6 +15,7 @@ import {
   serviceProblem,
   serviceProviderOf,
 } from "@skillcdn/console/api";
+import { browserSaidOf } from "@skillcdn/core";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Connections } from "../auth/connect.js";
@@ -127,11 +128,12 @@ export interface Access {
 }
 
 /**
- * What the request says of the browser it comes from: what it calls itself, its address as the
- * server saw it, and the place of that address as a trusted proxy named it.
+ * What the request says of the browser it comes from: what it says of itself, read from the
+ * headers as SkillCDN reads them and cut there (ADR-0290), its address as the server saw it,
+ * and the place of that address as a trusted proxy named it.
  */
 export const clientOf = (c: Context<AppEnv>): SessionClient => ({
-  userAgent: c.req.header("user-agent"),
+  said: browserSaidOf(c.req.raw.headers),
   address: c.get("clientAddress"),
   place: c.get("clientPlace"),
 });

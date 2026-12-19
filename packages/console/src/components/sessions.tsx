@@ -42,7 +42,15 @@ const HANDHELD: ReadonlySet<string> = new Set(["iOS", "Android"]);
 /** What a row says of what holds a session, the same of a living one and of one that ended. */
 type Held = Pick<
   RestSession,
-  "kind" | "name" | "browser" | "browserVersion" | "platform" | "device" | "signedInWith"
+  | "kind"
+  | "name"
+  | "browser"
+  | "browserVersion"
+  | "platform"
+  | "platformVersion"
+  | "device"
+  | "model"
+  | "signedInWith"
 >;
 
 /**
@@ -86,13 +94,28 @@ export function SessionList(props: SessionListProps) {
     ]
       .filter((part) => part !== undefined)
       .join(" · ");
+  /** The system with its version, where the browser stated one (ADR-0290). */
+  const systemOf = (session: Held): string | null =>
+    session.platform !== null &&
+    session.platformVersion !== undefined &&
+    session.platformVersion !== null
+      ? `${session.platform} ${session.platformVersion}`
+      : session.platform;
+  const browserAndSystemOf = (session: Held): string => {
+    const browser = browserOf(session);
+    const system = systemOf(session);
+    return browser !== null && system !== null
+      ? words.on(browser, system)
+      : (browser ?? system ?? words.unknownBrowser);
+  };
   const deviceOf = (session: Held): string =>
     // The command signed in as the account itself (ADR-0084), by what it called itself.
     session.kind === "command"
       ? words.command(session.name ?? "")
-      : browserOf(session) !== null && session.platform !== null
-        ? words.on(browserOf(session) ?? "", session.platform)
-        : (browserOf(session) ?? session.platform ?? words.unknownBrowser);
+      : // The device's model after them, where the browser stated one: few do (ADR-0290).
+        [browserAndSystemOf(session), session.model ?? undefined]
+          .filter((part) => part !== undefined)
+          .join(" · ");
   /** When a session signed in, and through what where the console knows (ADR-0256). */
   const signedIn = (session: Held & { readonly createdAt: string }, precision?: "day") => (
     <span>

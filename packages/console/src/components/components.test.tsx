@@ -1913,6 +1913,78 @@ describe("tokens", () => {
     );
   });
 
+  it("says the system's version and the device's model where the browser stated them, of a living session and of a past one (ADR-0290)", () => {
+    const nowhere = { address: null, country: null, region: null, city: null };
+    const session = {
+      id: "0199c4d8-0000-7000-8000-000000000061",
+      current: false,
+      createdAt: "2026-10-01T09:00:00.000Z",
+      lastSeenAt: "2026-10-09T12:00:00.000Z",
+      expiresAt: "2026-11-08T12:00:00.000Z",
+      browser: "Chrome",
+      browserVersion: "120",
+      platform: "Android",
+      platformVersion: "14",
+      device: "phone" as const,
+      model: "Acme <b>A1</b>",
+      address: null,
+    };
+    const ended = {
+      id: "0199c4d8-0000-7000-8000-000000000062",
+      kind: "browser" as const,
+      name: null,
+      createdAt: "2026-09-01T09:00:00.000Z",
+      lastSeenAt: "2026-09-02T09:00:00.000Z",
+      endedAt: "2026-09-02T10:00:00.000Z",
+      endedBy: "sign_out" as const,
+      signedInWith: null,
+      browser: "Safari",
+      browserVersion: "17",
+      platform: "iOS",
+      platformVersion: "17.5",
+      device: "phone" as const,
+      model: null,
+      signedInFrom: nowhere,
+      seenFrom: nowhere,
+    };
+    const html = renderToStaticMarkup(
+      <SessionList sessions={[session]} past={[ended]} historyDays={90} />,
+    );
+    // What the browser said is text on the page and never markup.
+    expect(html).toContain("<span>Chrome 120 on Android 14 · Acme &lt;b&gt;A1&lt;/b&gt;</span>");
+    expect(html).not.toContain("<b>");
+    expect(html).toContain("<span>Safari 17 on iOS 17.5</span>");
+    // A version alone names no system, and a model with nothing else known is still said.
+    const bare = renderToStaticMarkup(
+      <SessionList
+        sessions={[
+          { ...session, platform: null, model: null },
+          {
+            ...session,
+            id: "0199c4d8-0000-7000-8000-000000000063",
+            browser: null,
+            platform: null,
+            platformVersion: null,
+            model: "Acme A1",
+          },
+        ]}
+      />,
+    );
+    expect(bare).toContain("<span>Chrome 120</span>");
+    expect(bare).toContain("<span>Unknown browser · Acme A1</span>");
+    // A console of before 0.7.4 answers neither, and the line is the one it was.
+    const { platformVersion: _version, model: _model, ...before } = session;
+    expect(renderToStaticMarkup(<SessionList sessions={[before]} />)).toContain(
+      "<span>Chrome 120 on Android</span>",
+    );
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <SessionList sessions={[{ ...session, model: "Acme A1" }]} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toContain("<span>Chrome 120 · Android 14 · Acme A1</span>");
+  });
+
   it("lists the sessions that ended under the living ones, each with how it ended and through what it signed in (ADR-0256)", () => {
     const seoul = { address: "203.0.113.5", country: "KR", region: "Seoul", city: "Seoul" };
     const nowhere = { address: null, country: null, region: null, city: null };

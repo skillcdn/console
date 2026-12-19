@@ -382,6 +382,15 @@ export const sessions = pgTable(
     lastSeenAt: instant().notNull(),
     /** What the browser called itself when the session began, cut to a line; null for one begun before this was kept. */
     userAgent: text(),
+    /**
+     * The hints the browser sent unasked when the session began (ADR-0290), as SkillCDN's
+     * `browserSaidOf` cuts them: the brands it goes by (`sec-ch-ua`), whether it asks for the
+     * mobile pages (`sec-ch-ua-mobile`) and its platform (`sec-ch-ua-platform`); null each for a
+     * browser that sends none, for the command's, and for a session begun before they were kept.
+     */
+    hintBrands: text(),
+    hintMobile: boolean(),
+    hintPlatform: text(),
     /** Where the browser last came from, as the server saw it (deploy/README.md); null until seen. */
     address: text(),
     /** The place of that address, as a trusted proxy named it (ADR-0241): a country code, a region and a city, each null when unknown. */

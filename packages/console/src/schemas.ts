@@ -3332,8 +3332,10 @@ export type RestPlace = z.infer<typeof restPlaceSchema>;
 
 /**
  * A browser a person is signed in on, as their own page lists it (board #309): what the browser
- * called itself, read as a browser and a platform, where it last came from and when; never the
- * cookie's token.
+ * said of itself, read as a browser and a platform, where it last came from and when; never the
+ * cookie's token. The browser's facts are its own word, read from the hints it sends unasked
+ * and from its user agent as SkillCDN reads them (ADR-0290), each `null` where it did not say,
+ * and decide nothing.
  */
 export const restSessionSchema = z.object({
   id: uuid,
@@ -3361,6 +3363,14 @@ export const restSessionSchema = z.object({
   browserVersion: z.optional(z.nullable(z.string())),
   /** What the browser runs on, as what it called itself says, or `null`. Optional as above. */
   device: z.optional(z.nullable(z.enum(SESSION_DEVICES))),
+  /**
+   * The system's version where the browser states one that tells systems apart (`14` of
+   * Android, `17.4` of iOS, `8.1` of Windows), or `null`: most browsers state none. Answered
+   * from 0.7.4 and read as optional.
+   */
+  platformVersion: z.optional(z.nullable(z.string())),
+  /** The device's model where the browser names one, as an Android browser may, or `null`. Optional as above. */
+  model: z.optional(z.nullable(z.string())),
   /** Where it was last seen: the address above, with its place. Optional as above. */
   seenFrom: z.optional(restPlaceSchema),
   /** Where it signed in from; every part `null` for a session begun before 0.7.0. Optional as above. */
@@ -3394,6 +3404,9 @@ export const restPastSessionSchema = z.object({
   browserVersion: z.nullable(z.string()),
   platform: z.nullable(z.string()),
   device: z.nullable(z.enum(SESSION_DEVICES)),
+  /** The system's version and the device's model, as a living session says them. Answered from 0.7.4 and read as optional. */
+  platformVersion: z.optional(z.nullable(z.string())),
+  model: z.optional(z.nullable(z.string())),
   /** Where it was last seen, and where it signed in from: each part `null` when unknown. */
   seenFrom: restPlaceSchema,
   signedInFrom: restPlaceSchema,

@@ -189,7 +189,7 @@ export class Connections {
           as,
           clientAddress: from?.address,
           clientPlace: from?.place,
-          userAgent: from?.userAgent?.slice(0, MAX_REQUEST_USER_AGENT_LENGTH),
+          userAgent: from?.said.userAgent?.slice(0, MAX_REQUEST_USER_AGENT_LENGTH),
           expiresAt,
           now,
           limit: MAX_WAITING,

@@ -4,6 +4,7 @@ import {
   type SessionKind,
   type SignInEnd,
 } from "@skillcdn/console/api";
+import type { BrowserSaid } from "@skillcdn/core";
 import type { Database } from "../db/client.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import {
@@ -17,6 +18,7 @@ import {
   listSessionsOf,
   type PastSessionRow,
   type SessionEnding,
+  type SessionHints,
   type SessionPlace,
   type SessionRow,
   touchSession,
@@ -40,8 +42,6 @@ import { readBearer } from "./tokens.js";
 /** How often a session in use is noted as used, and its end moved: not on every request. */
 const TOUCH_INTERVAL_MS = 60 * 60_000;
 const DAY_MS = 86_400_000;
-/** How much of what a browser calls itself is kept: a line, whatever a header may carry. */
-const MAX_USER_AGENT_LENGTH = 512;
 const COOKIE_NAME = "console_session";
 /** What a session token begins with, so that whoever finds one knows what it found. */
 export const SESSION_TOKEN_PREFIX = "cns_s_";
@@ -50,12 +50,29 @@ export const COMMAND_SESSION_PREFIX = "cns_a_";
 
 /** What a request says of the browser it comes from, noted on the session it begins or uses. */
 export interface SessionClient {
-  readonly userAgent: string | undefined;
+  /**
+   * What the browser said of itself, its user agent and the hints it sends unasked, each cut to
+   * a line by SkillCDN's `browserSaidOf`, whatever a header may carry (ADR-0290): kept with the
+   * session it begins, as it was said.
+   */
+  readonly said: BrowserSaid;
   /** The client's address as the server saw it, behind a trusted proxy or not (deploy/README.md). */
   readonly address: string | undefined;
   /** Where the client is, as a trusted proxy named it (ADR-0241); nothing when none did. */
   readonly place?: ClientPlace | undefined;
 }
+
+/** What a client said of itself, as a session keeps it: null for each thing it did not say. */
+const keptOf = (
+  client: SessionClient,
+): { readonly userAgent: string | null; readonly hints: SessionHints } => ({
+  userAgent: client.said.userAgent ?? null,
+  hints: {
+    brands: client.said.brands ?? null,
+    mobile: client.said.mobile ?? null,
+    platform: client.said.platform ?? null,
+  },
+});
 
 /** Where a client is, as a session keeps it: its address and the place of it. */
 export function placeOf(client: SessionClient): SessionPlace {
@@ -76,6 +93,8 @@ export interface SessionView {
   readonly lastSeenAt: Date;
   readonly expiresAt: Date;
   readonly userAgent: string | null;
+  /** The hints the browser sent with what it called itself (ADR-0290). */
+  readonly hints: SessionHints;
   readonly address: string | null;
   /** What holds it: a browser, or the command signed in as the account itself. */
   readonly kind: SessionKind;
@@ -109,6 +128,7 @@ const viewOf = (row: SessionRow, current: boolean): SessionView => ({
   lastSeenAt: row.lastSeenAt,
   expiresAt: row.expiresAt,
   userAgent: row.userAgent,
+  hints: row.hints,
   address: row.address,
   kind: row.kind,
   name: row.name,
@@ -124,6 +144,7 @@ const pastViewOf = (row: PastSessionRow): PastSessionView => ({
   endedAt: row.endedAt,
   endedBy: row.endedBy,
   userAgent: row.userAgent,
+  hints: row.hints,
   address: row.address,
   kind: row.kind,
   name: row.name,
@@ -221,8 +242,7 @@ export class Sessions {
       tokenHash: hashToken(token),
       expiresAt: new Date(now.getTime() + ttlMs),
       now,
-      userAgent:
-        client.userAgent === undefined ? null : client.userAgent.slice(0, MAX_USER_AGENT_LENGTH),
+      ...keptOf(client),
       from: placeOf(client),
       signedInWith,
     });
@@ -251,8 +271,7 @@ export class Sessions {
       tokenHash: hashToken(secret),
       expiresAt: new Date(now.getTime() + ttlMs),
       now,
-      userAgent:
-        client.userAgent === undefined ? null : client.userAgent.slice(0, MAX_USER_AGENT_LENGTH),
+      ...keptOf(client),
       from: placeOf(client),
       kind: "command",
       name,

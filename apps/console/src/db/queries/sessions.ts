@@ -12,6 +12,19 @@ export interface SessionPlace {
   readonly city: string | null;
 }
 
+/**
+ * The hints a browser sent of itself when its session began (ADR-0290), as they were cut then:
+ * each null where the browser sent none, and for a session begun before they were kept.
+ */
+export interface SessionHints {
+  /** `sec-ch-ua`: the brands it goes by. */
+  readonly brands: string | null;
+  /** `sec-ch-ua-mobile`: whether it asks for the mobile pages. */
+  readonly mobile: boolean | null;
+  /** `sec-ch-ua-platform`. */
+  readonly platform: string | null;
+}
+
 // Where members are signed in: the browsers, each by its cookie's token, and the commands
 // signed in as an account itself (ADR-0084), each by the secret it presents. The database holds
 // the hash, so the `api` role keeps no session of its own and any replica answers any request.
@@ -40,6 +53,8 @@ export interface SessionRow {
   readonly expiresAt: Date;
   /** What the browser called itself when the session began; null for one begun before that was kept. */
   readonly userAgent: string | null;
+  /** The hints it sent with that. */
+  readonly hints: SessionHints;
   readonly address: string | null;
   /** What holds it: a browser, or the command signed in as the account itself. */
   readonly kind: SessionKind;
@@ -76,6 +91,9 @@ const selected = {
   lastSeenAt: sessions.lastSeenAt,
   expiresAt: sessions.expiresAt,
   userAgent: sessions.userAgent,
+  hintBrands: sessions.hintBrands,
+  hintMobile: sessions.hintMobile,
+  hintPlatform: sessions.hintPlatform,
   address: sessions.address,
   kind: sessions.kind,
   name: sessions.name,
@@ -96,6 +114,9 @@ const toRow = (row: {
   readonly lastSeenAt: Date;
   readonly expiresAt: Date;
   readonly userAgent: string | null;
+  readonly hintBrands: string | null;
+  readonly hintMobile: boolean | null;
+  readonly hintPlatform: string | null;
   readonly address: string | null;
   readonly kind: SessionKind;
   readonly name: string | null;
@@ -114,6 +135,7 @@ const toRow = (row: {
   lastSeenAt: row.lastSeenAt,
   expiresAt: row.expiresAt,
   userAgent: row.userAgent,
+  hints: { brands: row.hintBrands, mobile: row.hintMobile, platform: row.hintPlatform },
   address: row.address,
   kind: row.kind,
   name: row.name,
@@ -150,6 +172,8 @@ export async function createSession(
     readonly expiresAt: Date;
     readonly now: Date;
     readonly userAgent: string | null;
+    /** The hints the browser sent of itself; none where left out, as for the command's. */
+    readonly hints?: SessionHints | undefined;
     /** Where it signs in from: its address and the place of it, each part null when unknown. */
     readonly from: SessionPlace;
     /** A browser's when left out. */
@@ -167,6 +191,9 @@ export async function createSession(
       expiresAt: session.expiresAt,
       lastSeenAt: session.now,
       userAgent: session.userAgent,
+      hintBrands: session.hints?.brands ?? null,
+      hintMobile: session.hints?.mobile ?? null,
+      hintPlatform: session.hints?.platform ?? null,
       // Where it signs in from is where it was last seen, until it is seen again.
       address: session.from.address,
       country: session.from.country,
