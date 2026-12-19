@@ -3,7 +3,14 @@
   "mcpServers": {
     "skillcdn-console": {
       "type": "streamable-http",
-      "url": "https://skillcdn.ai/gh/skillcdn/console"
+      "url": "https://skillcdn.ai/gh/skillcdn/console",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "none"
+          }
+        }
+      }
     }
   }
 }

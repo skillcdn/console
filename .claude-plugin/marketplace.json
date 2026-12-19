@@ -1,0 +1,17 @@
+{
+  "name": "skillcdn-console",
+  "owner": {
+    "name": "SkillCDN",
+    "url": "https://skillcdn.ai"
+  },
+  "metadata": {
+    "description": "SkillCDN Console's own plugin: your guide to hiring an AI team, step by step."
+  },
+  "plugins": [
+    {
+      "name": "skillcdn-console",
+      "source": "./listing/plugin",
+      "description": "Your guide to hiring an AI team with SkillCDN Console, step by step. It only reads the console's own guides, with no sign-in."
+    }
+  ]
+}

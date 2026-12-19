@@ -1,6 +1,6 @@
 # ADR-0175: The console is listed in the directories of AI apps as one plugin, a connection to its pack and the skill that is the way in
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0297](0297-the-listing-speaks-to-a-person-who-is-no-developer-a-page-says-a-persons-part-of-each-step-and-the-repository-is-a-marketplace-of-its-one-plugin.md) in whom the words are written for, in where the plugin's skill sends an AI that runs no commands, and in one file at the repository's root, the marketplace that names the plugin
 - Date: 2026-11-28
 
 ## Context

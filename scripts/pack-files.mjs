@@ -15,6 +15,8 @@ const COPIES = [
   ["skills", "skills"],
   ["docs/specs", "docs/specs"],
   ["docs/start.md", "docs/start.md"],
+  // What that page sends an AI that runs no commands to (ADR-0297).
+  ["docs/a-persons-guide.md", "docs/a-persons-guide.md"],
 ];
 /** What `remove` takes out: the copies, and the directory made for the specifications. */
 const REMOVALS = ["LICENSE.md", "SKILLCDN.md", "skills", "docs"];

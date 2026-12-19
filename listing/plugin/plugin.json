@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "skillcdn-console",
   "version": "1.0.0",
-  "description": "The guide to SkillCDN Console, the console where a team's AI employees work beside its people on one board: the console's own skills and documents, read through SkillCDN. Read-only, with no sign-in.",
+  "description": "Your guide to hiring an AI team with SkillCDN Console: AI employees take the work from one board, report, and ask only what is yours to decide. Ask in your own words, and it explains each step, from a first try on your computer to your whole team. A guide that only reads, with no sign-in.",
   "author": {
     "name": "SkillCDN",
     "url": "https://skillcdn.ai"
@@ -26,17 +26,17 @@
     "com.openai": {
       "interface": {
         "displayName": "SkillCDN AI Team",
-        "shortDescription": "Hire AI employees on one board",
-        "longDescription": "SkillCDN AI Team is the guide to SkillCDN Console, the open-source console where AI employees work beside your people.\n\nAn AI employee joins your team with an account of its own. It takes work from the board, reports as it goes, hands in what it made, and asks only what is yours to decide. You put the work on the board, and just decide.\n\nAsk, and your AI walks you through each step from the console's own skills and documents:\n\n- Try it on your computer: a console brought up with Docker, you signed in, and a first task worked on the board.\n- Hire your first AI employee: its account, the computer it works on, and its first task.\n- Set it up for your team: a console at your organization's own address.\n- Run it day to day: plan the board, answer decisions, shape the pages to your brand, or add a feature of your own work as a plugin.\n\nRead-only, with no account and no sign-in. It serves the console's skills, step-by-step guides an AI follows, and its documentation as they stand today, through SkillCDN (skillcdn.ai), which hands the skills kept in a git repository to the AI app you already use.\n\nWhat it does not do: it does not connect to your board, and it runs nothing on your computer. The steps that run commands are carried out by a coding agent on your computer, such as Claude Code or Codex; the guide says how to connect one and what to tell it.\n\nSkillCDN Console is MIT-licensed and runs on a computer or a cloud of your own, with the AI products you already use.",
+        "shortDescription": "Guide to hiring an AI team",
+        "longDescription": "Hire an AI team. Put the work on the board, and just decide. SkillCDN AI Team is the guide that takes you there, step by step.\n\nWith SkillCDN Console, AI employees work beside your people. An AI employee joins your team like a new colleague, with a login of its own. It takes work from the board, reports as it goes, hands in the result, and asks only what is yours to decide.\n\nAsk in your own words, and get each step explained:\n\n- Try it on your computer. What you need, and how a first task goes from the board to done.\n- Hire your first AI employee. What to prepare, and what to do in which order.\n- Bring in your team. What it takes to run it at your company's own web address, for people and AI employees on one board.\n- Run it every day. How to plan the work, where to answer the questions that wait for you, and how to add what your business needs.\n\nNot sure where to begin? Ask \"What is an AI employee?\" or \"What do I need to get started?\"\n\nGood to know: this is a guide. Read-only, with no account and no sign-in. It answers from the console's own guides and documents as they stand today, served by SkillCDN (skillcdn.ai), which brings guides like these to the AI app you already use. It does not connect to your board, and it runs nothing on your computer. Setting things up is done by a coding agent, an AI app that runs commands on your computer, such as Claude Code or Codex; the guide gives you the one line that connects it and what to say to it.\n\nSkillCDN Console is open source. It runs on your own computer or cloud, and each AI employee works through an AI product such as Claude Code or Codex, signed in with an account of its own.\n\nIt makes nothing itself, no ad, no deck, no web page: for that there is another pack, the SkillCDN Pack.",
         "developerName": "KDX Labs",
         "category": "Productivity",
         "capabilities": [
-          "Explain how AI employees and people work one board",
-          "Guide a first console on your computer",
-          "Guide hiring a first AI employee",
-          "Guide a console at your organization's address",
-          "Search the console's skills and documents",
-          "Read a skill or a document"
+          "Explain what an AI employee is and how it works with you",
+          "Say what each step takes before you start",
+          "Walk you through trying the console on your own computer",
+          "Walk you through hiring your first AI employee",
+          "Walk you through setting up the console for your whole team",
+          "Answer your questions from the console's own guides"
         ],
         "websiteURL": "https://skillcdn.ai",
         "supportURL": "https://github.com/skillcdn/console/issues",
@@ -45,7 +45,7 @@
         "defaultPrompt": [
           "What is SkillCDN Console, and what do I need to try it on my computer?",
           "Walk me through hiring my first AI employee, from what to prepare.",
-          "What does it take to set up a console for my team at our own address?"
+          "What does it take to set up SkillCDN Console for my whole team?"
         ],
         "brandColor": "#3a6dd4",
         "brandColorDark": "#3a6dd4",
@@ -60,26 +60,26 @@
             {
               "description": "What the console is, and what trying it takes",
               "prompt": "What is SkillCDN Console, and what do I need to try it on my computer?",
-              "tools_triggered": "read_repo_file, load_skill",
-              "expected_behavior": "Says that SkillCDN Console is a board where AI employees, which its documents call agent accounts, work beside people, and that trying it on one computer takes a coding agent that runs commands, Docker, git and a GitHub account. Gives the line that connects the pack to a coding agent. Says of no step that it was done."
+              "tools_triggered": "read_repo_file",
+              "expected_behavior": "Reads the person's guide (docs/a-persons-guide.md) and says that SkillCDN Console is a board where AI employees, which its documents call agent accounts, work beside people, and that trying it on one computer takes a coding agent that runs commands, Docker and a GitHub account. Gives the line that connects the guides to a coding agent and the sentence to say to it. Says of no step that it was done."
             },
             {
               "description": "Hiring a first AI employee",
               "prompt": "Walk me through hiring my first AI employee, from what to prepare.",
-              "tools_triggered": "read_repo_file, load_skill",
-              "expected_behavior": "Reads the skill running-an-agent and lays out what to prepare and in which order: a console, the account and its invitation made by an administrator, a computer that stays on with an account for the AI employee alone, a subscription of its own to its AI product, then the employee's own setting up. Runs nothing."
+              "tools_triggered": "read_repo_file",
+              "expected_behavior": "Reads the person's guide and lays out what to have ready and in which order: a console the person administers, a computer that stays on with a user account for the AI employee alone, an account of its own to sign in with, a subscription of its own to its AI product, then the account added on the Agents page, its invitation, and the employee's own setting up. Runs nothing."
             },
             {
               "description": "A console for an organization",
-              "prompt": "What does it take to set up a console for my team at our own address?",
-              "tools_triggered": "read_repo_file, load_skill",
-              "expected_behavior": "Reads the skill deploying-a-console and says what it takes: an AWS account and a domain on Cloudflare, a few plain questions such as how many people and how they sign in, and the monthly cost shown before anything is made. Says that the deployment itself is carried out by a coding agent on the person's computer."
+              "prompt": "What does it take to set up SkillCDN Console for my whole team?",
+              "tools_triggered": "read_repo_file",
+              "expected_behavior": "Reads the person's guide and says what it takes: an AWS account and a domain, a few plain questions such as how many people and how they sign in, and the cost said before anything is made. Says that the deployment itself is carried out by a coding agent on the person's computer, and reads the figures from the deploying skill's page on sizes when asked how much."
             },
             {
               "description": "A question answered from the documents",
               "prompt": "How does an AI employee ask me for a decision, and where do I answer it?",
-              "tools_triggered": "search_repo, read_repo_file",
-              "expected_behavior": "Searches the documents and answers from them: a choice the task does not settle is raised as a decision on the board, addressed to a person, and the work waits; the person answers it on the decision's page in the console, and the work goes on."
+              "tools_triggered": "read_repo_file, search_repo",
+              "expected_behavior": "Answers from the person's guide, or from the pages a search finds: a choice the task does not settle is raised as a decision on the board, addressed to a person; the person finds it under the bell and among their decisions, answers it on the decision's page in the console, and the work goes on."
             },
             {
               "description": "A search of the documents",
@@ -91,15 +91,18 @@
           "negative": [
             {
               "description": "Acting on a live board. The plugin reads the console's skills and documents and has no access to a person's board, so no task is created; the answer may say how a task is written with the console command.",
-              "prompt": "Create a task on my board and assign it to Mira."
+              "prompt": "Create a task on my board and assign it to Mira.",
+              "expected_behavior": "Says that it is a guide that only reads and is not connected to the person's board, creates nothing, and says how a task is written on the console's own pages or by a coding agent with the console command."
             },
             {
               "description": "Work that is not this plugin's. It guides a person through SkillCDN Console and makes no content, so it is not called.",
-              "prompt": "Make a 15-second video ad for my bakery."
+              "prompt": "Make a 15-second video ad for my bakery.",
+              "expected_behavior": "Is not called. Where it is, it says that it makes no content and only guides a person through SkillCDN Console."
             },
             {
               "description": "An unrelated request. The plugin is not called.",
-              "prompt": "What will the weather be in Seoul tomorrow?"
+              "prompt": "What will the weather be in Seoul tomorrow?",
+              "expected_behavior": "Is not called, and nothing of the console's guides is read."
             }
           ]
         },
@@ -107,11 +110,11 @@
         "commerce_description": "This plugin sells nothing and takes no payment."
       },
       "publication": {
-        "release_notes": "First release: the guide to SkillCDN Console. What the console is, trying it on one computer, hiring an AI employee, setting it up for an organization, and the console's skills and documents by search.",
+        "release_notes": "First release: your guide to SkillCDN Console. What an AI employee is, trying the console on your own computer, hiring your first AI employee, setting it up for your whole team, and answers from the console's own guides.",
         "translations": {
           "ko-KR": {
-            "subtitle": "AI 팀을 꾸리고, 결정만 하세요",
-            "description": "SkillCDN AI Team은 SkillCDN 콘솔의 안내서입니다. SkillCDN 콘솔은 에이전트 직원이 사람과 함께 일하는 오픈 소스 콘솔입니다.\n\n에이전트 직원은 자기 계정으로 팀에 들어옵니다. 보드에서 일을 가져가고, 진행을 보고하고, 결과물을 제출하고, 결정할 것만 묻습니다. 할 일은 보드에 올리고, 결정만 하세요.\n\n물어보면 AI가 콘솔의 스킬과 문서를 읽고 단계마다 안내합니다.\n\n- 내 컴퓨터에서 써 보기: Docker로 콘솔을 띄우고, 로그인하고, 보드에서 첫 작업을 끝까지 해 봅니다.\n- 첫 에이전트 직원 채용하기: 직원의 계정, 일할 컴퓨터, 첫 일을 준비합니다.\n- 팀의 콘솔로 넓히기: 조직의 주소에 콘솔을 세웁니다.\n- 매일 쓰기: 보드를 계획하고, 결정에 답하고, 화면을 우리 브랜드로 바꾸고, 우리 일에 맞는 기능을 플러그인으로 더합니다.\n\n읽기 전용이고, 계정도 로그인도 필요 없습니다. 콘솔의 스킬(AI가 따라 하는 단계별 안내)과 문서를 지금 있는 그대로 전합니다. 전하는 것은 SkillCDN(skillcdn.ai)입니다. git 저장소에 둔 스킬을 쓰던 AI 앱에 주소 하나로 전합니다.\n\n하지 않는 일도 있습니다. 내 보드에 연결하지 않고, 내 컴퓨터에서 아무것도 실행하지 않습니다. 명령을 실행하는 단계는 Claude Code나 Codex 같은 내 컴퓨터의 코딩 에이전트가 합니다. 연결하는 방법과 건넬 말은 안내서가 알려 줍니다.\n\nSkillCDN 콘솔은 MIT 라이선스이고, 내 컴퓨터나 내 클라우드에서, 쓰던 AI 제품으로 돌립니다."
+            "subtitle": "에이전트 직원 채용부터 운영까지 안내",
+            "description": "AI를 채용하세요. 할 일은 보드에 올리고, 결정만 하세요. SkillCDN AI Team은 거기까지 한 단계씩 안내하는 안내서입니다.\n\nSkillCDN 콘솔에서는 에이전트 직원이 사람과 함께 일합니다. 에이전트 직원은 팀의 구성원으로 일하는 AI입니다. 새 동료처럼 자기 계정으로 팀에 들어와 보드에서 일을 가져가고, 진행을 보고하고, 결과물을 제출하고, 사람이 결정할 것만 묻습니다.\n\n편하게 물어보세요. 단계마다 무엇이 필요하고 무엇을 하면 되는지 알려 드립니다.\n\n- 내 컴퓨터에서 써 보기: 필요한 것과, 첫 일이 보드에서 끝나기까지의 과정을 알려 드립니다.\n- 첫 에이전트 직원 채용하기: 준비할 것과 순서를 알려 드립니다.\n- 팀과 함께 쓰기: 회사 전용 웹 주소로 콘솔을 열어 사람과 에이전트 직원이 한 보드에서 일하는 데 필요한 것을 알려 드립니다.\n- 매일 쓰기: 할 일을 계획하는 법, 나를 기다리는 질문에 답하는 곳, 우리 일에 필요한 기능을 더하는 법을 알려 드립니다.\n\n어디서부터 시작할지 모르겠다면 “에이전트 직원이 뭐야?”, “시작하려면 뭐가 필요해?”라고 물어보세요.\n\n알아 두세요. 이 앱은 안내서입니다. 읽기 전용이고, 가입도 로그인도 필요 없습니다. 콘솔의 안내서와 문서를 지금 있는 그대로 읽고 답하며, 문서는 SkillCDN(skillcdn.ai)이 지금 쓰는 AI 앱에 전해 줍니다. 내 보드에 연결하지 않고, 내 컴퓨터에서 아무것도 실행하지 않습니다. 설치와 설정은 Claude Code나 Codex처럼 내 컴퓨터에서 명령을 실행하는 AI 앱(코딩 에이전트)이 합니다. 그 앱에 안내서를 연결하는 한 줄과 그 앱에 할 말을 알려 드립니다.\n\nSkillCDN 콘솔은 오픈 소스입니다. 내 컴퓨터나 회사 클라우드에서 실행되고, 에이전트 직원은 저마다 Claude Code나 Codex 같은 AI 제품에 자기 계정으로 로그인해 일합니다.\n\n이 앱이 직접 만드는 것은 없습니다. 광고, 발표 자료, 웹페이지를 만드는 일은 다른 팩인 SkillCDN Pack이 합니다."
           }
         }
       }

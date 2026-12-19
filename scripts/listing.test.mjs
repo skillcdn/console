@@ -103,7 +103,7 @@ test("the words name no price and say that the plugin only reads", () => {
     ...face.capabilities,
     ...face.defaultPrompt,
   ].join("\n");
-  assert.doesNotMatch(said, /\b(free|pricing|discount|trial|subscription plan)\b/i);
+  assert.doesNotMatch(said, /\b(free|pric(e|es|ing)|costs?|discounts?|trial|subscriptions?)\b/i);
   assert.doesNotMatch(face.displayName, /\b(MCP|plugin|server|official)\b/i);
   assert.match(face.longDescription, /Read-only/);
   assert.match(face.longDescription, /does not connect to your board/);
@@ -120,15 +120,22 @@ test("a review is given five cases that pass and three that do not, each naming 
       assert.ok(TOOLS.includes(tool.trim()), `${one.description}: ${tool}`);
     }
   }
-  for (const one of negative) assert.ok(one.description && one.prompt, one.description);
+  for (const one of negative) {
+    assert.ok(one.description && one.prompt && one.expected_behavior, one.description);
+  }
   assert.equal(openai.review.commerce, false);
 });
 
 test("both connections name the pack's address alone, each in its format's words", () => {
   const agentPlugins = json("mcp.json");
   assert.equal(agentPlugins.$schema, "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json");
+  // The address asks for no sign-in, and a package for the directory says so on the server's entry.
   assert.deepEqual(agentPlugins.mcpServers, {
-    "skillcdn-console": { type: "streamable-http", url: ADDRESS },
+    "skillcdn-console": {
+      type: "streamable-http",
+      url: ADDRESS,
+      extensions: { "com.openai": { auth: { type: "none" } } },
+    },
   });
   assert.deepEqual(json(".mcp.json").mcpServers, {
     "skillcdn-console": { type: "http", url: ADDRESS },
@@ -176,6 +183,19 @@ test("the plugin's own page has the words a directory asks of it", () => {
   const page = readFileSync(join(ROOT, "README.md"), "utf8").replace(/```[\s\S]*?```/g, "");
   assert.ok(page.split(/\s+/).filter((word) => /\w/.test(word)).length >= 40);
   assert.ok(page.includes(ADDRESS));
+});
+
+test("the repository's marketplace lists the plugin where it is, and its page says the line that installs it", () => {
+  const marketplace = JSON.parse(readFileSync(".claude-plugin/marketplace.json", "utf8"));
+  assert.match(marketplace.name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+  assert.equal(marketplace.plugins.length, 1);
+  const [listed] = marketplace.plugins;
+  assert.equal(listed.name, portable.name);
+  assert.equal(listed.source, `./${ROOT}`);
+  assert.ok(length(listed.description) <= 1024);
+  // The line installs the plugin from this repository, by the name the marketplace lists it under.
+  const page = readFileSync(join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.ok(page.includes(`\n/plugin install ${portable.name} --marketplace skillcdn/console\n`));
 });
 
 test("the plugin is no part of the pack", () => {
