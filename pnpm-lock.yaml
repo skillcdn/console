@@ -191,8 +191,8 @@ importers:
         specifier: ^3.2.0
         version: 3.2.0
       '@skillcdn/cli':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       node:
         specifier: runtime:^24.11.0
         version: runtime:24.24.0
@@ -209,23 +209,23 @@ importers:
         specifier: ^2.1.13
         version: 2.1.13(hono@5.0.3)
       '@skillcdn/brand':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       '@skillcdn/client':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       '@skillcdn/console':
         specifier: workspace:*
         version: link:../../packages/console
       '@skillcdn/core':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       '@skillcdn/indexer':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       '@skillcdn/reader':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(pg@8.23.1)
@@ -249,8 +249,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@skillcdn/cli':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
@@ -318,11 +318,11 @@ importers:
   packages/console:
     dependencies:
       '@skillcdn/cli':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       '@skillcdn/core':
-        specifier: ^0.7.0
-        version: 0.7.0
+        specifier: ^0.7.1
+        version: 0.7.1
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.3.4)(react@19.3.1)
@@ -1112,36 +1112,36 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
 
-  '@skillcdn/brand@0.7.0':
-    resolution: {integrity: sha512-tf5q9+LMvanlW+FjF0xrrerd5vEL2MXItPZ0S6ckjBOFwnMqHQqiTDb2vsg2JAgsy8yTM0L0etaRHF/tpWhgJA==}
+  '@skillcdn/brand@0.7.1':
+    resolution: {integrity: sha512-YATcGTpFdKmvHj9IMMP/IiErOYjQWIG/9uFb7zYhuJL3IpJuwvsaPKwrqt6vJelCZyq0lMkG6Iu8nYs7iyhzDA==}
 
-  '@skillcdn/cli@0.7.0':
-    resolution: {integrity: sha512-+MjCgUpaDbDCQ8fhVPIqSaNzdgp6Q899esiX8iZf9pjdEPsS4Y9iYrDdgsGUFoWEwHoLOnKd2knGG4DH13dFOA==}
+  '@skillcdn/cli@0.7.1':
+    resolution: {integrity: sha512-Awzdt2Oc5NV3zmg2eG/r3ppaAQBrFzFDDxS3jwFU4bo1iXBqdxsSZ8THPTjtsk2eAoLB9ps3T7xifF7wGw492A==}
     engines: {node: '>=24'}
     hasBin: true
 
-  '@skillcdn/client@0.7.0':
-    resolution: {integrity: sha512-j9ckilxrriaoeJuk2emG/jCcmjR1aV5cZnIcspgAxW1u1Lc3z2JoGtFY4q42bVX5h0X7d8PgMgiD332HGSCnoA==}
+  '@skillcdn/client@0.7.1':
+    resolution: {integrity: sha512-0HQFqzyAqOIT3csGVvNLuL7OsRBCCNpnXcwJLdrfoJJbJghe+P0Ur+8j8XNbgrimKGOVzj7u8wTI+85ioWQx2g==}
     engines: {node: '>=24'}
 
-  '@skillcdn/core@0.7.0':
-    resolution: {integrity: sha512-lBvOhmcgy7ckftTlP7agB7wl7sb5sP0ufHLh4l6M6eVnRbmPgHGtFjEVTz6Iy851JGRiDCXm6yO0suuuf+HTsg==}
+  '@skillcdn/core@0.7.1':
+    resolution: {integrity: sha512-Y/5H/WtkEZv3To4rZuK3YQikh+4FmbXSY4NN8OQyGfaV/ao+dv5c1/Rmi6PNEWQl50z51dIyoJJuQda2t3Zinw==}
     engines: {node: '>=24'}
 
-  '@skillcdn/indexer@0.7.0':
-    resolution: {integrity: sha512-Dkh3A4vDbdmkCPX8DkrRRws4ZIYfmih8HCNkUk2piMSemezi6R6qLOpILoE2wElmpJsql8xNdD2WbZyvNlrmuQ==}
+  '@skillcdn/indexer@0.7.1':
+    resolution: {integrity: sha512-ZNAq6LwsIESs2g5fClUPUOVAIIW0YD9BT1kS7fKen/7xdlM2BsIM/2xsq97eqTiCMtLY3jUuyDUL7xI+7ZfdNA==}
     engines: {node: '>=24'}
 
-  '@skillcdn/inference@0.7.0':
-    resolution: {integrity: sha512-GgRwHimjptBxYkkiUr3tS8l4HVwELuZididinGookfESHLBi56N76bTpyPzez6nSAxyD7qoCieQE6+HHVgL0dg==}
+  '@skillcdn/inference@0.7.1':
+    resolution: {integrity: sha512-QjKOmUL9meR37gMkuANhmREeOT4tiS7sJOzBQbeCq9gVDNCxG/Y8Sg+7nXibpM93+XB2oIYUyIaFAWV1ydiDxQ==}
     engines: {node: '>=24'}
 
-  '@skillcdn/reader@0.7.0':
-    resolution: {integrity: sha512-vD+KKgfS4EgaKX8I2TbfM53U4X9hz2scvsaJ67RnKsIACp0M3a8TV5kD0DbQNQzDUhTUBsuLMBCjemwWS3Acfw==}
+  '@skillcdn/reader@0.7.1':
+    resolution: {integrity: sha512-TDz78WT7QOLjs6PTEg63BQYnQIRRYS3AWKQCQji8W7s26gB/ddAFGEme5CYvCQ3ln5M+0W0NTvxpTaLmeZ7qhQ==}
     engines: {node: '>=24'}
 
-  '@skillcdn/serve@0.7.0':
-    resolution: {integrity: sha512-udoCABma2zDkXXaCxBo35qm0Fmsc+T/jbHYEhEezY2T0wTQMJmdiWcoX3I6Mo0pqGC8bJEFe0z9qDR/cHAb3GA==}
+  '@skillcdn/serve@0.7.1':
+    resolution: {integrity: sha512-rHsgd5yu4DOW52J+1rGPROub/Fw5G8TJjhwYVm5OH93sZaC2oCBgdADY2r8jp7oSIMIp/si2g+LKl33p1kIkrA==}
     engines: {node: '>=24'}
 
   '@turbo/darwin-64@2.11.14':
@@ -2888,45 +2888,45 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@skillcdn/brand@0.7.0': {}
+  '@skillcdn/brand@0.7.1': {}
 
-  '@skillcdn/cli@0.7.0':
+  '@skillcdn/cli@0.7.1':
     dependencies:
-      '@skillcdn/client': 0.7.0
-      '@skillcdn/core': 0.7.0
-      '@skillcdn/indexer': 0.7.0
-      '@skillcdn/inference': 0.7.0
-      '@skillcdn/reader': 0.7.0
-      '@skillcdn/serve': 0.7.0
+      '@skillcdn/client': 0.7.1
+      '@skillcdn/core': 0.7.1
+      '@skillcdn/indexer': 0.7.1
+      '@skillcdn/inference': 0.7.1
+      '@skillcdn/reader': 0.7.1
+      '@skillcdn/serve': 0.7.1
 
-  '@skillcdn/client@0.7.0':
+  '@skillcdn/client@0.7.1':
     dependencies:
-      '@skillcdn/core': 0.7.0
+      '@skillcdn/core': 0.7.1
 
-  '@skillcdn/core@0.7.0':
+  '@skillcdn/core@0.7.1':
     dependencies:
       yaml: 2.9.1
       zod: 4.6.7
 
-  '@skillcdn/indexer@0.7.0':
+  '@skillcdn/indexer@0.7.1':
     dependencies:
-      '@skillcdn/core': 0.7.0
+      '@skillcdn/core': 0.7.1
 
-  '@skillcdn/inference@0.7.0':
+  '@skillcdn/inference@0.7.1':
     dependencies:
-      '@skillcdn/core': 0.7.0
+      '@skillcdn/core': 0.7.1
       zod: 4.6.7
 
-  '@skillcdn/reader@0.7.0':
+  '@skillcdn/reader@0.7.1':
     dependencies:
-      '@skillcdn/core': 0.7.0
+      '@skillcdn/core': 0.7.1
 
-  '@skillcdn/serve@0.7.0':
+  '@skillcdn/serve@0.7.1':
     dependencies:
       '@hono/node-server': 2.1.13(hono@5.0.3)
       '@modelcontextprotocol/server': 2.5.0
-      '@skillcdn/core': 0.7.0
-      '@skillcdn/reader': 0.7.0
+      '@skillcdn/core': 0.7.1
+      '@skillcdn/reader': 0.7.1
       hono: 5.0.3
       zod: 4.6.7
 
