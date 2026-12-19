@@ -1,0 +1,15 @@
+---
+"@skillcdn/console": patch
+---
+
+A runner runs jobs by itself: `jobs` in a desk's `runner.json` names commands it runs at an interval with no turn of the product, and the agent is woken only where one fails or writes something. An entry is `{ "name", "run", "every", "timeout"?, "wake"?, "again"? }`: the program and its words as a list, started in the desk with no shell; the minutes between two runs; the seconds a run is given, sixty where left out; what wakes, `failure` where left out, `output` or `either`; and the minutes after which the agent is woken again for what still holds, never where left out. Ten jobs at the most.
+
+```json
+{ "jobs": [{ "name": "probe", "run": ["curl", "-fsS", "--max-time", "10", "https://service.example/health"], "every": 5 }] }
+```
+
+- A run is handed what a session is handed of the account's secrets as its environment, is ended at its time with whatever it started, and never runs twice at once. None runs while a supervisor's stop stands.
+- The wake is the account's own, under `job-<name>`: it says how the run ended and carries the end of what it wrote, 2,000 characters at the most, with the account's secrets out, as material in a block. It is raised once for as long as the failure lasts.
+- The heartbeat says each job (`jobs`): its command in a line, when it last ran, how it ended and since when it fails.
+- The jobs are the account's own to write. A desk needs nothing changed: a desk that names none runs none.
+- For a console of one's own: `RunnerOptions.jobs` takes what runs a command (`createRun`) and where the runner keeps how its jobs stand (`jobsKeptOf`, `jobsKeptFile`); left out, no job is run.

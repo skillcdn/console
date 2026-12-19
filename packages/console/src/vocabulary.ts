@@ -242,6 +242,23 @@ export const WAKE_SOURCE_STATES = ["connected", "waiting", "failing"] as const;
 export type WakeSourceState = (typeof WAKE_SOURCE_STATES)[number];
 
 /**
+ * What a job of a runner wakes its agent for (ADR-0295): `failure`, a run that failed; `output`,
+ * a run that wrote something on its standard output; `either`, the one or the other.
+ */
+export const RUNNER_JOB_WAKES = ["failure", "output", "either"] as const;
+
+export type RunnerJobWake = (typeof RUNNER_JOB_WAKES)[number];
+
+/**
+ * How a run of a runner's job ended (ADR-0295): `ok`, by itself with nothing wrong; `failed`,
+ * by itself with another exit code than zero, or by a signal; `timeout`, ended by the runner
+ * at the time the job is given; `unstarted`, its command was not there to start.
+ */
+export const RUNNER_JOB_ENDS = ["ok", "failed", "timeout", "unstarted"] as const;
+
+export type RunnerJobEnd = (typeof RUNNER_JOB_ENDS)[number];
+
+/**
  * How a runner's session ended (ADR-0085, ADR-0086): a supervisor stopped the agent, restarted
  * it or reset it; the product's process died, or exited by itself; or a session begun after it
  * took it over, which is the console's word and never the runner's.

@@ -22,9 +22,11 @@ import {
 } from "./runner.js";
 import type {
   AgentStatus,
+  CommandEnd,
   Driver,
   DriverEvent,
   DriverMessage,
+  RunCommand,
   StartOptions,
   WakeHost,
   WakeSource,
@@ -210,6 +212,8 @@ function fakeConsole() {
     text?: string | undefined;
     waits?: boolean | undefined;
   }[] = [];
+  /** The wakes the account raised for itself: those of its runner's jobs (ADR-0295). */
+  const ownWakes: { key?: string | undefined; text?: string | undefined }[] = [];
   const secrets = new Map<string, string>();
   /** When a secret was set and the day it carries, where a test says; set at one moment and with no day where it says nothing. */
   const secretSaid = new Map<string, { setAt: string; expiresOn: string | null }>();
@@ -235,7 +239,7 @@ function fakeConsole() {
     /** How many sendings of a transcript the console refused as too large. */
     tooLarge: 0,
     /** What the console refuses as more than an hour takes (ADR-0132), while it says so. */
-    full: { events: false, sessions: false, wakes: false },
+    full: { events: false, sessions: false, wakes: false, ownWakes: false },
     /** How many times each was asked of the console, refused or not. */
     asked: { events: 0, sessions: 0, wakes: 0 },
     /** Where the account listens by its own word (ADR-0190); a console of before, which keeps none, where left out. */
@@ -321,6 +325,32 @@ function fakeConsole() {
         listener();
       }
       return signal;
+    },
+    // As the console does: a wake the account raises for itself is recorded as its own, under
+    // its name, and sent back in order (ADR-0145); so is the wake of a job (ADR-0295).
+    raiseOwnWake: async (input) => {
+      if (says.full.ownWakes) {
+        throw new ApiError(429, "signal.too_many", "As many wakes as an hour takes.");
+      }
+      ownWakes.push({ key: input.key, text: input.text });
+      const signal: RestSignal = {
+        number: signals.length + 1,
+        kind: "wake",
+        by: MIRA,
+        agent: null,
+        plugin: null,
+        source: "person",
+        key: input.key ?? null,
+        text: input.text ?? "",
+        set: null,
+        attachments: [],
+        at: new Date().toISOString(),
+      };
+      signals.push(signal);
+      for (const listener of [...listeners]) {
+        listener();
+      }
+      return { signal: { number: signal.number }, kept: null };
     },
     signalStream: (after, abort) => {
       streams.push(after);
@@ -437,6 +467,7 @@ function fakeConsole() {
     secrets,
     secretSaid,
     raised,
+    ownWakes,
     read,
     fetched,
     says,
@@ -537,6 +568,8 @@ function setup(
     pictureMs?: number;
     /** How often the runner looks at its product's sign-in; every six hours where left out. */
     signInLookMs?: number;
+    /** What the jobs of runner.json need of the machine (ADR-0295); a runner that runs none where left out. */
+    jobs?: RunnerOptions["jobs"];
   } = {},
 ) {
   const console = fakeConsole();
@@ -607,6 +640,7 @@ function setup(
       },
     },
     log: (line) => log.push(line),
+    jobs: over.jobs,
     wakes: {
       sources: over.sources ?? [],
       ...(over.kept === undefined ? {} : { kept: over.kept }),
@@ -631,6 +665,8 @@ function setup(
       ...(over.installAgainMs === undefined ? {} : { installAgainMs: over.installAgainMs }),
       ...(over.pictureMs === undefined ? {} : { pictureMs: over.pictureMs }),
       ...(over.signInLookMs === undefined ? {} : { signInLookMs: over.signInLookMs }),
+      // The jobs' clock is looked at often, so that a test waits for no second.
+      jobsMs: 10,
     },
   });
   const done = runner.run();
@@ -7771,5 +7807,177 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
     const session = await sessionOf(owed.product);
     await until("the message", () => session.sent.length === 1);
     expect(says(session.sent[0]?.text)).toBe(true);
+  });
+});
+
+describe("the jobs a desk's runner.json names (ADR-0295)", () => {
+  const PROBE = {
+    name: "probe",
+    run: ["probe", "--once"],
+    every: 5,
+    timeout: 60,
+    wake: "failure" as const,
+  };
+  const SECRET = "s3cr3t-value-0123456789";
+  /** What runs a command, as the test says each run ends. */
+  const runs = (end: () => Partial<CommandEnd>) => {
+    const calls: { command: string; args: readonly string[]; env: Record<string, string> }[] = [];
+    const run: RunCommand = async (command, args, options) => {
+      calls.push({ command, args, env: { ...options.env } });
+      return {
+        code: 0,
+        signal: null,
+        timedOut: false,
+        output: "",
+        cut: false,
+        wrote: false,
+        ...end(),
+      };
+    };
+    return { calls, run };
+  };
+
+  it("runs a job by itself with what a session is handed of the store, says it in the heartbeat, and wakes the agent as its own when it fails", async () => {
+    const job = runs(() => ({ code: 7, output: `refused, with ${SECRET}\n` }));
+    const { console, product, log } = setup({
+      account: MIRA.id,
+      config: {
+        jobs: [PROBE],
+        secrets: { env: { PROBE_TOKEN: "probe.token" }, files: {} },
+      },
+      before: (at) => {
+        at.secrets.set("probe.token", SECRET);
+      },
+      jobs: { run: job.run },
+    });
+    await until("the job's wake", () => console.ownWakes.length === 1);
+    // Once, for the run that failed: a job due every five minutes runs once here.
+    expect(job.calls).toEqual([
+      { command: "probe", args: ["--once"], env: { PROBE_TOKEN: SECRET } },
+    ]);
+    expect(console.ownWakes[0]?.key).toBe("job-probe");
+    const text = console.ownWakes[0]?.text ?? "";
+    expect(text).toContain("Your job probe, of this desk's runner.json, failed: exit code 7");
+    expect(text).toContain("refused, with [withheld]");
+    expect(text).not.toContain(SECRET);
+    // The wake comes down the stream as any signal, and begins the turn: read as the account's own.
+    const session = await sessionOf(product);
+    session.emit(...STARTED);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("\u00b7 wake \u00b7 yourself \u00b7");
+    expect(session.sent[0]?.text).toContain("Your job probe, of this desk's runner.json, failed");
+    // And the console is told how the job stands, with nothing it wrote.
+    await until(
+      "a heartbeat with the run",
+      () => console.beats.at(-1)?.jobs?.[0]?.ended === "failed",
+    );
+    expect(console.beats.at(-1)?.jobs).toEqual([
+      {
+        name: "probe",
+        every: 5,
+        command: "probe --once",
+        wake: "failure",
+        ranAt: expect.stringMatching(/^[0-9]{4}-/),
+        ended: "failed",
+        code: 7,
+        since: expect.stringMatching(/^[0-9]{4}-/),
+        skipped: 0,
+      },
+    ]);
+    expect(JSON.stringify(console.beats)).not.toContain("refused");
+    expect(log).toContain("the runner runs the jobs of runner.json by itself: probe every 5 min");
+    expect(log.join("\n")).not.toContain(SECRET);
+  });
+
+  it("begins no session for a run that ends well, and says the job in the first heartbeat as a runner before kept it", async () => {
+    const job = runs(() => ({}));
+    const ran = Date.now() - 60_000;
+    const { console, product } = setup({
+      config: { jobs: [PROBE] },
+      jobs: {
+        run: job.run,
+        kept: {
+          load: async () => ({
+            probe: {
+              of: JSON.stringify([PROBE.run, PROBE.wake]),
+              startedAt: ran,
+              ranAt: ran,
+              ended: "ok",
+              code: 0,
+              skipped: 3,
+            },
+          }),
+          save: async () => undefined,
+        },
+      },
+    });
+    await until("heartbeats", () => console.beats.length >= 3);
+    expect(console.beats[0]?.jobs).toEqual([
+      {
+        name: "probe",
+        every: 5,
+        command: "probe --once",
+        wake: "failure",
+        ranAt: new Date(ran).toISOString(),
+        ended: "ok",
+        code: 0,
+        since: null,
+        skipped: 3,
+      },
+    ]);
+    // Not due for four minutes more, and nobody is woken for a job that is well.
+    expect(job.calls).toEqual([]);
+    expect(console.ownWakes).toEqual([]);
+    expect(product.sessions).toHaveLength(0);
+  });
+
+  it("runs no job while a supervisor's stop stands, and runs it once the agent is restarted", async () => {
+    const job = runs(() => ({}));
+    const { console } = setup({
+      config: { jobs: [PROBE] },
+      before: (at) => {
+        at.says.state = "stopped";
+      },
+      jobs: { run: job.run },
+    });
+    await until("heartbeats", () => console.beats.length >= 4);
+    expect(console.beats.at(-1)).toMatchObject({ state: "stopped", reason: "stop" });
+    expect(job.calls).toEqual([]);
+    console.says.state = undefined;
+    console.signal({ kind: "restart", text: "Go on." });
+    await until("the job to run", () => job.calls.length === 1);
+  });
+
+  it("holds a job's wake while the console takes no more of the account's own within the hour, and raises it after", async () => {
+    const job = runs(() => ({ code: 1 }));
+    const { console, log } = setup({
+      account: MIRA.id,
+      config: { jobs: [PROBE] },
+      before: (at) => {
+        at.says.full.ownWakes = true;
+      },
+      jobs: { run: job.run },
+    });
+    const held =
+      "the console takes no more wakes of the account's own within the hour (signal.too_many); what its jobs raise waits for a while";
+    await until("the refusal to be said", () => log.includes(held));
+    expect(console.ownWakes).toEqual([]);
+    console.says.full.ownWakes = false;
+    await until("the wake", () => console.ownWakes.length === 1);
+    expect(log.filter((line) => line === held)).toHaveLength(1);
+    expect(log).toContain("the console takes the wakes of the runner's jobs again");
+  });
+
+  it("says nothing of jobs, and runs none, where the desk names none or the machine has nothing to run one with", async () => {
+    const job = runs(() => ({}));
+    const none = setup({ jobs: { run: job.run } });
+    const unable = setup({ config: { jobs: [PROBE] } });
+    await until(
+      "heartbeats",
+      () => none.console.beats.length >= 2 && unable.console.beats.length >= 2,
+    );
+    expect(none.console.beats.every((beat) => !("jobs" in beat))).toBe(true);
+    expect(unable.console.beats.every((beat) => !("jobs" in beat))).toBe(true);
+    expect(job.calls).toEqual([]);
   });
 });

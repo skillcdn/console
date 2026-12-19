@@ -18,8 +18,14 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { type Awake, holdAwake } from "../runner/awake.js";
 import type { HomeFiles } from "../runner/browser-home.js";
-import { createSpawn } from "../runner/process.js";
-import { KEEPER_VARIABLE, type KeeperLook, type Spawn, type WakeSocket } from "../runner/types.js";
+import { createRun, createSpawn } from "../runner/process.js";
+import {
+  KEEPER_VARIABLE,
+  type KeeperLook,
+  type RunCommand,
+  type Spawn,
+  type WakeSocket,
+} from "../runner/types.js";
 
 // What `console runner` needs of the machine it runs on (ADR-0085): the desk it was started in,
 // processes to start, a few files of its own there, and the word to stop. The command takes it
@@ -29,6 +35,11 @@ export interface RunnerHost {
   /** The desk: the directory the runner was started in. */
   readonly cwd: string;
   readonly spawn: Spawn;
+  /**
+   * What runs a command to its end, for the jobs the desk's `runner.json` names (ADR-0295).
+   * Left out by a host that touches no machine: no job is run then.
+   */
+  readonly run?: RunCommand | undefined;
   /** The operating system as it calls itself, and the OS account the runner runs in. */
   readonly os: string;
   readonly user: string;
@@ -216,6 +227,7 @@ export function createRunnerHost(
   return {
     cwd,
     spawn: createSpawn(env),
+    run: createRun(env),
     os: `${osType()} ${release()}`,
     user: user.length === 0 ? "unknown" : user,
     platform: process.platform,

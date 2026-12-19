@@ -53,6 +53,10 @@ import {
   MAX_QUESTION_LENGTH,
   MAX_RULES_LENGTH,
   MAX_RUNNER_GATHER_COUNT,
+  MAX_RUNNER_JOB_COMMAND_LENGTH,
+  MAX_RUNNER_JOB_EVERY,
+  MAX_RUNNER_JOB_SKIPPED,
+  MAX_RUNNER_JOBS,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
   MAX_RUNNER_SOURCES,
@@ -83,6 +87,7 @@ import {
   MAX_WORKERS,
   MIN_HANDLE_LENGTH,
   MIN_OPTIONS,
+  MIN_RUNNER_JOB_EVERY,
 } from "./limits.js";
 import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notifications.js";
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
@@ -116,6 +121,8 @@ import {
   RULES_SOURCES,
   RUN_ENDINGS,
   RUN_STATUSES,
+  RUNNER_JOB_ENDS,
+  RUNNER_JOB_WAKES,
   SECRET_ACCESSES,
   SECRET_OFFER_STATES,
   SERVICE_ROLES,
@@ -937,6 +944,25 @@ const runnerSource = z.object({
   gathering: z.optional(runnerGathering),
 });
 /**
+ * A job as its runner says it (ADR-0295): what the desk's `runner.json` names, a command the
+ * runner runs by itself every so many minutes. Its name, the minutes between two runs, its
+ * command in a line with the account's secrets out, what it wakes the agent for, when its last
+ * run ended and how, since when what it wakes for holds, and how many runs were skipped because
+ * the one before was still going. Never a word a run wrote.
+ */
+const runnerJob = z.object({
+  name: z.string().check(z.regex(/^[a-z0-9][a-z0-9-]{0,31}$/)),
+  every: z.int().check(z.gte(MIN_RUNNER_JOB_EVERY), z.lte(MAX_RUNNER_JOB_EVERY)),
+  command: line(MAX_RUNNER_JOB_COMMAND_LENGTH),
+  wake: z.enum(RUNNER_JOB_WAKES),
+  ranAt: z.nullable(instant),
+  ended: z.nullable(z.enum(RUNNER_JOB_ENDS)),
+  /** The exit code of its last run, where it ended by itself. */
+  code: z.optional(z.nullable(z.int())),
+  since: z.nullable(instant),
+  skipped: z.int().check(z.gte(0), z.lte(MAX_RUNNER_JOB_SKIPPED)),
+});
+/**
  * A window of what the product's subscription allows, as its runner last heard of it (ADR-0156):
  * what the driver calls it, how much of it is used where the product says, when it resets where
  * it says, whether the product itself calls it near its limit, and when the product said so.
@@ -1013,6 +1039,11 @@ export const restRunnerHeartbeatInputSchema = z.object({
    * tell, and by a runner of before.
    */
   kept: z.optional(z.object({ by: z.nullable(runnerLine), login: z.nullable(z.boolean()) })),
+  /**
+   * The jobs the runner runs by itself, as the desk's `runner.json` names them, and how each
+   * stands (ADR-0295); empty where the desk names none, and left out by a runner of before.
+   */
+  jobs: z.optional(z.array(runnerJob).check(z.maxLength(MAX_RUNNER_JOBS))),
 });
 export type RestRunnerHeartbeatInput = z.infer<typeof restRunnerHeartbeatInputSchema>;
 
@@ -1261,6 +1292,27 @@ export const restAgentRunnerSchema = z.object({
             at: z.nullable(instant),
           }),
         ),
+      }),
+    ),
+  ),
+  /**
+   * The jobs its runner runs by itself, as it last said (ADR-0295): each with its command in a
+   * line, when it last ran and how, and since when what it wakes the agent for holds. Left out
+   * where the runner says none. What it wakes for and how a run ended are read as words, so
+   * that one a newer runner says is shown as it came.
+   */
+  jobs: z.optional(
+    z.array(
+      z.object({
+        name: z.string(),
+        every: z.int(),
+        command: z.string(),
+        wake: z.string(),
+        ranAt: z.nullable(instant),
+        ended: z.nullable(z.string()),
+        code: z.optional(z.nullable(z.int())),
+        since: z.nullable(instant),
+        skipped: z.int(),
       }),
     ),
   ),

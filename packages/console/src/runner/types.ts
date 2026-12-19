@@ -378,6 +378,47 @@ export type Spawn = (
   options: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
 ) => Child;
 
+/**
+ * How a command run to its end ended (ADR-0295): by itself, with its exit code or the signal
+ * that ended it; at the time it was given, ended by whoever ran it; or never started, with why.
+ */
+export interface CommandEnd {
+  readonly code: number | null;
+  readonly signal: string | null;
+  /** Why it never started. */
+  readonly error?: string | undefined;
+  /** Whether it was ended at the time it was given. */
+  readonly timedOut: boolean;
+  /**
+   * The end of what it wrote, on its standard output and its standard error as the two came,
+   * held to a bound as it was read: nothing of a long output is kept beyond it.
+   */
+  readonly output: string;
+  /** Whether more came before what was kept: it may then begin inside a word, or inside a secret. */
+  readonly cut: boolean;
+  /** Whether it wrote anything but blank space on its standard output. */
+  readonly wrote: boolean;
+}
+
+/**
+ * Runs a command to its end, with no shell between and nothing on its standard input: for a
+ * job of the runner's (ADR-0295). Given `timeoutMs`, after which it is ended with whatever it
+ * started; `keep`, the characters kept of the end of what it writes; and what ends it before
+ * its time, when the runner stops. Never rejects: what could not be started says so in how it
+ * ended.
+ */
+export type RunCommand = (
+  command: string,
+  args: readonly string[],
+  options: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly timeoutMs: number;
+    readonly keep: number;
+    readonly signal?: AbortSignal | undefined;
+  },
+) => Promise<CommandEnd>;
+
 /** A socket a wake source listens on: messages of text in, messages of text out. */
 export interface WakeSocket {
   /** What arrives, a message at a time, until the socket closes. Read once. */

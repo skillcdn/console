@@ -9510,6 +9510,108 @@ describe("the runner on the command line (ADR-0085)", () => {
       );
     }
   });
+
+  it("runs the jobs the desk names with what the machine runs a command with, and reads what the runner before kept of them (ADR-0295)", async () => {
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": { body: MIRA },
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "PUT /api/v1/agents/me/runner": {
+        body: {
+          latest: 4,
+          delivered: 4,
+          settings: { model: null, effort: null },
+          state: "running",
+        },
+      },
+    });
+    const job = { name: "probe", run: ["probe", "--once"], every: 5 };
+    const ran = Date.parse("2026-03-02T09:00:00.000Z");
+    // What a file of the desk may hold: what the runner wrote, and anything else at all.
+    for (const [kept, said] of [
+      [
+        JSON.stringify({
+          jobs: {
+            probe: {
+              of: JSON.stringify([job.run, "failure"]),
+              startedAt: ran,
+              ranAt: ran,
+              ended: "failed",
+              code: 7,
+              since: ran,
+              runs: 2,
+              wokeAt: ran,
+              skipped: 1,
+            },
+          },
+        }),
+        {
+          ranAt: "2026-03-02T09:00:00.000Z",
+          ended: "failed",
+          code: 7,
+          since: "2026-03-02T09:00:00.000Z",
+          skipped: 1,
+        },
+      ],
+      ["{", { ranAt: null, ended: null, code: null, since: null, skipped: 0 }],
+      [undefined, { ranAt: null, ended: null, code: null, since: null, skipped: 0 }],
+    ] as const) {
+      calls.length = 0;
+      const read: string[] = [];
+      const run = harness({
+        fetch,
+        env: SIGNED_IN,
+        version: "0.5.0",
+        // A day after the run that was kept: the job is due, and the runner is stopped first.
+        now: () => ran + 86_400_000,
+        runner: host({
+          readText: async (path) => {
+            const file = path.replaceAll("\\", "/");
+            read.push(file);
+            return file === "runner.json"
+              ? JSON.stringify({ jobs: [job] })
+              : file === "work/runner-jobs.json"
+                ? kept
+                : undefined;
+          },
+          run: async () => ({
+            code: 0,
+            signal: null,
+            timedOut: false,
+            output: "",
+            cut: false,
+            wrote: false,
+          }),
+          untilStopped: async () => undefined,
+        }),
+      });
+      expect(await runCli(["runner"], run.io), kept).toBe(EXIT.ok);
+      expect(run.out(), kept).toContain(
+        "the runner runs the jobs of runner.json by itself: probe every 5 min",
+      );
+      expect(read, kept).toEqual(expect.arrayContaining(["runner.json", "work/runner-jobs.json"]));
+      const beat = calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body;
+      expect(beat, kept).toMatchObject({
+        jobs: [{ name: "probe", every: 5, command: "probe --once", wake: "failure", ...said }],
+      });
+    }
+    // A machine with nothing to run a command with runs none, and says nothing of them.
+    calls.length = 0;
+    const unable = harness({
+      fetch,
+      env: SIGNED_IN,
+      version: "0.5.0",
+      runner: host({
+        readText: async (path) =>
+          path === "runner.json" ? JSON.stringify({ jobs: [job] }) : undefined,
+        untilStopped: async () => undefined,
+      }),
+    });
+    expect(await runCli(["runner"], unable.io)).toBe(EXIT.ok);
+    expect(unable.out()).not.toContain("the jobs of runner.json");
+    expect(
+      calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body,
+    ).not.toHaveProperty("jobs");
+  });
 });
 
 describe("setting a machine up for an agent account (ADR-0088)", () => {

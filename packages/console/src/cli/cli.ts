@@ -84,6 +84,7 @@ import {
   deskWebTitleOf,
   personDeskFiles,
 } from "../runner/desk.js";
+import { jobsKeptFile, jobsKeptOf } from "../runner/jobs.js";
 import { keptBy } from "../runner/kept.js";
 import { quotedLines } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
@@ -6135,6 +6136,7 @@ const runner: Command = async (args, io) => {
     });
   }
   const statePath = workPath("runner-state.json");
+  const jobsPath = workPath("runner-jobs.json");
   // A wake source is named as a registry spells one, which is a file's name as it stands.
   const keptPath = (source: string): string =>
     workPath(`runner-kept-${source.replaceAll(/[^a-z0-9-]/g, "_")}.json`);
@@ -6251,6 +6253,18 @@ const runner: Command = async (args, io) => {
           save: (source, kept) => host.replacePrivate(keptPath(source), keptFileOf(kept)),
         },
       },
+      // The jobs the desk names (ADR-0295), run by the runner itself; what it keeps of them,
+      // moments and counts and never a word a job wrote, in a file beside the runner's state.
+      jobs:
+        host.run === undefined
+          ? undefined
+          : {
+              run: host.run,
+              kept: {
+                load: async () => jobsKeptOf(await host.readText(jobsPath)),
+                save: (kept) => host.replacePrivate(jobsPath, jobsKeptFile(kept)),
+              },
+            },
     });
   };
   const first = await readConfig();

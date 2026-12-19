@@ -22,6 +22,7 @@ export {
   type PersonDeskInput,
   personDeskFiles,
 } from "./runner/desk.js";
+export { type JobsKept, jobsKeptFile, jobsKeptOf } from "./runner/jobs.js";
 export { LAUNCHD_LABEL, launchd, launchdUnit } from "./runner/launchd.js";
 export { launchdDaemon, launchdDaemonLabel } from "./runner/launchd-daemon.js";
 export {
@@ -42,7 +43,7 @@ export {
 } from "./runner/message.js";
 export { ownRunnerModules } from "./runner/modules.js";
 export { ownReader } from "./runner/own.js";
-export { createSpawn } from "./runner/process.js";
+export { createRun, createSpawn } from "./runner/process.js";
 export {
   cutShown,
   cutShownEnd,
@@ -66,6 +67,7 @@ export {
   createRunner,
   HEARTBEAT_MS,
   HOLD_MS,
+  JOBS_MS,
   type KeptBySource,
   MAX_COOL_DOWN_MS,
   MAX_HOLD_MS,
@@ -98,6 +100,7 @@ export type {
   AgentStatus,
   Boundary,
   Child,
+  CommandEnd,
   Cut,
   Driver,
   DriverEvent,
@@ -109,6 +112,7 @@ export type {
   Picture,
   Probe,
   RaisedWake,
+  RunCommand,
   RunnerKept,
   Service,
   ServiceCommand,

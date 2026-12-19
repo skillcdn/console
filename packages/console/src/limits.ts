@@ -110,6 +110,16 @@ export const MAX_RUNNER_OFFERS = 50;
 export const MAX_RUNNER_SOURCES = 10;
 /** The most a runner counts of the conversations a wake source gathers from (ADR-0216): a count past it is said as this many. */
 export const MAX_RUNNER_GATHER_COUNT = 9999;
+/**
+ * The jobs a runner runs by itself (ADR-0295): how many a desk names, the minutes between two
+ * runs of one at the least and at the most, how much of a job's command its runner says in a
+ * line, and the most it counts of the runs it skipped.
+ */
+export const MAX_RUNNER_JOBS = 10;
+export const MIN_RUNNER_JOB_EVERY = 1;
+export const MAX_RUNNER_JOB_EVERY = 24 * 60;
+export const MAX_RUNNER_JOB_COMMAND_LENGTH = 200;
+export const MAX_RUNNER_JOB_SKIPPED = 9999;
 /** How many windows of its product's allowance a runner says, and how long a window's name is (ADR-0156). */
 export const MAX_RUNNER_USAGE_WINDOWS = 8;
 export const MAX_USAGE_WINDOW_NAME_LENGTH = 40;

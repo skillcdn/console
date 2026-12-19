@@ -1,0 +1,114 @@
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRun } from "./process.js";
+
+// A command run to its end on this machine, as a job of the runner's is (ADR-0295): processes
+// of this runtime, small ones, each ended within the second.
+
+const folders: string[] = [];
+afterEach(async () => {
+  for (const folder of folders.splice(0)) {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+const run = createRun({});
+const node = (
+  script: string,
+  over: { timeoutMs?: number; keep?: number; env?: Record<string, string> } = {},
+) =>
+  run(process.execPath, ["-e", script], {
+    cwd: process.cwd(),
+    env: over.env ?? {},
+    timeoutMs: over.timeoutMs ?? 20_000,
+    keep: over.keep ?? 1000,
+  });
+
+describe("a command run to its end", () => {
+  it("says how it ended and what it wrote, on both streams, with what it was handed in its environment", async () => {
+    const end = await node(
+      'process.stdout.write("out " + process.env.PROBE_TOKEN + "\\n");process.stderr.write("err\\n");process.exit(7);',
+      { env: { PROBE_TOKEN: "not-a-real-token" } },
+    );
+    expect(end).toMatchObject({ code: 7, signal: null, timedOut: false, cut: false, wrote: true });
+    expect(end.error).toBeUndefined();
+    expect(end.output).toContain("out not-a-real-token");
+    expect(end.output).toContain("err");
+  });
+
+  it("keeps the end of what was written and no more, and says that more came before", async () => {
+    const end = await node('process.stdout.write("b".repeat(50000));process.stdout.write("END");', {
+      keep: 100,
+    });
+    expect(end.code).toBe(0);
+    expect(end.cut).toBe(true);
+    expect(end.output).toHaveLength(100);
+    expect(end.output.endsWith("bEND")).toBe(true);
+  });
+
+  it("tells what was written on the standard output from what was written on the standard error alone", async () => {
+    expect(await node('process.stderr.write("a warning\\n");')).toMatchObject({
+      code: 0,
+      wrote: false,
+      output: "a warning\n",
+    });
+    expect(await node('process.stdout.write("  \\n");')).toMatchObject({ code: 0, wrote: false });
+    expect(await node("")).toMatchObject({ code: 0, wrote: false, output: "", cut: false });
+  });
+
+  it("gives the command nothing to read, so that one that waits for input ends", async () => {
+    const end = await node(
+      'process.stdin.on("data",()=>{});process.stdin.on("end",()=>{process.stdout.write("no input");});',
+    );
+    expect(end).toMatchObject({ code: 0, output: "no input" });
+  });
+
+  it("says that a command is not there to start", async () => {
+    const end = await run("no-such-command-of-the-console", ["--once"], {
+      cwd: process.cwd(),
+      env: {},
+      timeoutMs: 20_000,
+      keep: 1000,
+    });
+    expect(end).toMatchObject({ code: null, timedOut: false, output: "", wrote: false });
+    expect(end.error).toContain("ENOENT");
+  });
+
+  it("ends a command at the time it is given, with what it started", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "console-run-"));
+    folders.push(folder);
+    const mark = join(folder, "written-by-what-it-started");
+    // A process that starts another, which would write a file after a second and a half; both wait.
+    const child = `setTimeout(()=>{require("node:fs").writeFileSync(${JSON.stringify(mark)},"x");},1500);`;
+    const parent = `require("node:child_process").spawn(process.execPath,["-e",${JSON.stringify(child)}],{stdio:"ignore"});process.stdout.write("started\\n");setInterval(()=>{},1000);`;
+    const began = Date.now();
+    const end = await node(parent, { timeoutMs: 400 });
+    expect(end.timedOut).toBe(true);
+    expect(end.code === 0).toBe(false);
+    expect(end.output).toContain("started");
+    expect(Date.now() - began).toBeLessThan(5000);
+    // What it started is gone with it: the file is never written.
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    await expect(stat(mark)).rejects.toThrow();
+  }, 15_000);
+
+  it("ends a command before its time when whoever ran it stops", async () => {
+    const stop = new AbortController();
+    const began = Date.now();
+    const running = run(process.execPath, ["-e", "setInterval(()=>{},1000);"], {
+      cwd: process.cwd(),
+      env: {},
+      timeoutMs: 60_000,
+      keep: 1000,
+      signal: stop.signal,
+    });
+    setTimeout(() => stop.abort(), 200);
+    const end = await running;
+    expect(end.timedOut).toBe(false);
+    expect(end.code === 0).toBe(false);
+    expect(Date.now() - began).toBeLessThan(5000);
+  }, 15_000);
+});

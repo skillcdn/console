@@ -1,6 +1,8 @@
 import * as z from "zod/mini";
+import { MAX_RUNNER_JOB_EVERY, MAX_RUNNER_JOBS, MIN_RUNNER_JOB_EVERY } from "../limits.js";
 import { isSecretName } from "../schemas.js";
 import { hasForbiddenCodePoint } from "../text.js";
+import { RUNNER_JOB_WAKES } from "../vocabulary.js";
 
 // `runner.json` (docs/specs/runner.md): in the desk, the working directory the runner is started
 // in; written by setup, the agent's from then on. It names things and holds no secret. A file
@@ -102,6 +104,89 @@ export const RUNNER_BROWSERS = ["headless", "window", "chrome", "none"] as const
 export type RunnerBrowser = (typeof RUNNER_BROWSERS)[number];
 const bounded = <T extends Record<string, string>>(entries: T): boolean =>
   Object.keys(entries).length <= MAX_ENTRIES;
+/**
+ * The seconds a run of a job is given (ADR-0295): where the entry says none, and the least and
+ * the most it may say. Past them the runner ends the run with whatever it started.
+ */
+export const JOB_TIMEOUT = 60;
+const MIN_JOB_TIMEOUT = 1;
+export const MAX_JOB_TIMEOUT = 600;
+/**
+ * The minutes after which a job wakes its agent again for what still holds, where the entry
+ * says so: the least and the most. Left out, a job wakes once, and again only when what it
+ * woke for was over and holds anew.
+ */
+export const MIN_JOB_AGAIN = 15;
+export const MAX_JOB_AGAIN = 7 * 24 * 60;
+/** The words a job's command is made of, the command first: how many, and how long each. */
+const MAX_JOB_WORDS = 40;
+const MAX_JOB_WORD_LENGTH = 400;
+/**
+ * A job's name: a few lowercase letters, digits and hyphens. What the agent reads its wake
+ * under, and what the console lists it by; short enough to be the name of a wake of the
+ * account's own with `job-` before it.
+ */
+const jobName = z
+  .string()
+  .check(
+    z.regex(
+      /^[a-z0-9][a-z0-9-]{0,31}$/,
+      "is a short name of lowercase letters, digits and hyphens, as probe",
+    ),
+  );
+/** A word of a job's command: handed to the program as it is written, with no shell between. */
+const jobWord = z
+  .string()
+  .check(
+    z.refine(
+      (word) => word.length <= MAX_JOB_WORD_LENGTH && !hasForbiddenCodePoint(word),
+      `is one word of the command, ${MAX_JOB_WORD_LENGTH} characters at the most, with no control character`,
+    ),
+  );
+/**
+ * A job (ADR-0295): a command the runner runs by itself every so many minutes, in the desk and
+ * without a shell, which costs the agent no turn; the agent is woken only where what the entry
+ * names holds. Of the desk's own writing, so read as any input is: a key it does not know is
+ * refused with the file, and so is a number outside its bounds.
+ */
+const job = z.strictObject({
+  name: jobName,
+  /** The command and its words, as a list: the program first. */
+  run: z.array(jobWord).check(
+    z.minLength(1, "names the program first, then its words"),
+    z.maxLength(MAX_JOB_WORDS, `is ${MAX_JOB_WORDS} words at the most`),
+    z.refine((words) => (words[0] ?? "").trim().length > 0, "names the program first"),
+  ),
+  /** The minutes from one run's start to the next. */
+  every: z
+    .int("is a whole number of minutes")
+    .check(
+      z.gte(MIN_RUNNER_JOB_EVERY, `is ${MIN_RUNNER_JOB_EVERY} minute at the least`),
+      z.lte(MAX_RUNNER_JOB_EVERY, `is ${MAX_RUNNER_JOB_EVERY} minutes at the most`),
+    ),
+  /** The seconds a run is given. */
+  timeout: z._default(
+    z
+      .int("is a whole number of seconds")
+      .check(
+        z.gte(MIN_JOB_TIMEOUT, `is ${MIN_JOB_TIMEOUT} second at the least`),
+        z.lte(MAX_JOB_TIMEOUT, `is ${MAX_JOB_TIMEOUT} seconds at the most`),
+      ),
+    JOB_TIMEOUT,
+  ),
+  /** What the agent is woken for: a run that failed, one that wrote on its standard output, or either. */
+  wake: z._default(z.enum(RUNNER_JOB_WAKES, "is failure, output or either"), "failure"),
+  /** The minutes after which the agent is woken again for what still holds; left out, once. */
+  again: z.optional(
+    z
+      .int("is a whole number of minutes")
+      .check(
+        z.gte(MIN_JOB_AGAIN, `is ${MIN_JOB_AGAIN} minutes at the least`),
+        z.lte(MAX_JOB_AGAIN, `is ${MAX_JOB_AGAIN} minutes at the most`),
+      ),
+  ),
+});
+export type RunnerJob = z.infer<typeof job>;
 
 export const runnerConfigSchema = z.object({
   /** The product's driver; `claude` where the file names none. */
@@ -202,6 +287,20 @@ export const runnerConfigSchema = z.object({
           ),
       ),
     }),
+  ),
+  /**
+   * The jobs the runner runs by itself (ADR-0295): each a command at an interval, which costs
+   * no turn and wakes the agent only where what it names holds. The account's own to write, as
+   * its `browser` is. Left out, as in every desk written so far, there is none.
+   */
+  jobs: z.optional(
+    z.array(job).check(
+      z.maxLength(MAX_RUNNER_JOBS, `holds ${MAX_RUNNER_JOBS} jobs at the most`),
+      z.refine(
+        (jobs) => new Set(jobs.map((one) => one.name)).size === jobs.length,
+        "names each job once",
+      ),
+    ),
   ),
 });
 export type RunnerConfig = z.infer<typeof runnerConfigSchema>;

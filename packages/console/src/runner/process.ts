@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
+import process from "node:process";
 import { linesOf } from "./lines.js";
-import type { Spawn } from "./types.js";
+import type { CommandEnd, RunCommand, Spawn } from "./types.js";
 
 // A child process on this machine, as a driver needs one: lines in, lines out, and how it
 // ended. The only place the runner starts anything.
@@ -70,4 +71,155 @@ export function createSpawn(base: Readonly<Record<string, string | undefined>>):
       exited,
     };
   };
+}
+
+/**
+ * How long a command that was told to end is given before it is ended for good, and how long
+ * its pipes are waited for once it is gone: something it started may hold them open, and a run
+ * is not waited for longer than that.
+ */
+const END_GRACE_MS = 2000;
+const CLOSE_GRACE_MS = 1000;
+
+/**
+ * What runs a command to its end for a job of the runner's (ADR-0295), with `base` as the
+ * environment it begins from: no shell between, nothing on its standard input, the end of what
+ * it writes kept to a bound as it is read, and ended at the time it is given with whatever it
+ * started. Where the system groups a process with what it starts, the group is ended, told
+ * first and then for good; on Windows the system's own command ends the process and all it
+ * started at once. `platform` is the system as the runtime names it, the machine's own where
+ * left out.
+ */
+export function createRun(
+  base: Readonly<Record<string, string | undefined>>,
+  platform: string = process.platform,
+): RunCommand {
+  return (command, args, options) =>
+    new Promise<CommandEnd>((resolve) => {
+      let output = "";
+      let cut = false;
+      let wrote = false;
+      let timedOut = false;
+      let done = false;
+      let ending = false;
+      const timers = new Set<ReturnType<typeof setTimeout>>();
+      const later = (ms: number, what: () => void): void => {
+        timers.add(setTimeout(what, ms));
+      };
+      let child: ReturnType<typeof spawn> | undefined;
+      const onAbort = (): void => end();
+      const finish = (how: {
+        code: number | null;
+        signal: string | null;
+        error?: string | undefined;
+      }): void => {
+        if (done) {
+          return;
+        }
+        done = true;
+        for (const timer of timers) {
+          clearTimeout(timer);
+        }
+        options.signal?.removeEventListener("abort", onAbort);
+        // What it left running keeps nothing of the runner's open.
+        child?.stdout?.destroy();
+        child?.stderr?.destroy();
+        resolve({ ...how, timedOut, output, cut, wrote });
+      };
+      /** Ends the process with what it started: told to where the system has a way to tell, and for good. */
+      const endTree = (signal: "SIGTERM" | "SIGKILL"): void => {
+        const pid = child?.pid;
+        if (child === undefined || pid === undefined) {
+          return;
+        }
+        const started = child;
+        if (platform === "win32") {
+          try {
+            const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+              stdio: "ignore",
+              windowsHide: true,
+            });
+            killer.once("error", () => started.kill());
+          } catch {
+            started.kill();
+          }
+          return;
+        }
+        try {
+          // Its group, which it leads: itself and whatever it started that did not leave it.
+          process.kill(-pid, signal);
+        } catch {
+          started.kill(signal);
+        }
+      };
+      function end(): void {
+        if (ending || done) {
+          return;
+        }
+        ending = true;
+        endTree("SIGTERM");
+        later(END_GRACE_MS, () => {
+          endTree("SIGKILL");
+          later(CLOSE_GRACE_MS, () =>
+            finish({ code: child?.exitCode ?? null, signal: child?.signalCode ?? null }),
+          );
+        });
+      }
+      const take = (chunk: string): void => {
+        const all = `${output}${chunk}`;
+        cut ||= all.length > options.keep;
+        output = options.keep > 0 ? all.slice(-options.keep) : "";
+      };
+      try {
+        child = spawn(command, [...args], {
+          cwd: options.cwd,
+          env: { ...base, ...options.env },
+          stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+          // A group of its own where the system has groups, so that what it started ends with it.
+          detached: platform !== "win32",
+        });
+      } catch (error) {
+        // Words the system does not take as a command's: said as a command that is not there.
+        finish({
+          code: null,
+          signal: null,
+          error: error instanceof Error ? error.message : "the command could not be started",
+        });
+        return;
+      }
+      const started = child;
+      started.stdout?.setEncoding("utf8");
+      started.stderr?.setEncoding("utf8");
+      started.stdout?.on("data", (chunk: string) => {
+        wrote ||= chunk.trim().length > 0;
+        take(chunk);
+      });
+      started.stderr?.on("data", take);
+      started.once("error", (error) => {
+        // A command that is not there to start says so here, and never closes.
+        if (started.pid === undefined) {
+          finish({ code: null, signal: null, error: error.message });
+        }
+      });
+      started.once("exit", (code, signal) => {
+        // Gone, and its pipes are waited for a moment: what it started and left may hold them.
+        later(CLOSE_GRACE_MS, () => {
+          if (platform !== "win32") {
+            endTree("SIGKILL");
+          }
+          finish({ code, signal });
+        });
+      });
+      started.once("close", (code, signal) => finish({ code, signal }));
+      later(options.timeoutMs, () => {
+        timedOut = true;
+        end();
+      });
+      if (options.signal?.aborted === true) {
+        end();
+      } else {
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+      }
+    });
 }

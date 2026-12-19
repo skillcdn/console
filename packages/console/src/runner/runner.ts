@@ -30,6 +30,7 @@ import {
   updateWordsOf,
 } from "./changelog.js";
 import { type RunnerConfig, STATUS_AFTER } from "./config.js";
+import { createJobs, type JobsKept } from "./jobs.js";
 import {
   AT_A_CHAT,
   type Attached,
@@ -65,6 +66,7 @@ import type {
   Own,
   Picture,
   Probe,
+  RunCommand,
   RunnerKept,
   TurnTokens,
   WakeHost,
@@ -109,6 +111,8 @@ const LAST_STATUS: AgentStatus = { state: "idle", last: true };
 
 /** How often the runner says it is there. */
 export const HEARTBEAT_MS = 30_000;
+/** How often the runner looks whether a job of its `runner.json` is due (ADR-0295): a job runs every minute at the most. */
+export const JOBS_MS = 1000;
 /** How often what the product did is sent, while there is something to send. */
 export const BATCH_MS = 1000;
 /**
@@ -240,7 +244,8 @@ export type RunnerClient = Pick<
   // Who wrote at a messenger (ADR-0164): asked where the client has it, by a wake source. And
   // where the account listens by its own word (ADR-0190, ADR-0216), read where the client has
   // it: the runner writes none.
-  Partial<Pick<ConsoleClient, "writers" | "listens">>;
+  // And the wake of a job (ADR-0295), raised as the account's own where the client has it.
+  Partial<Pick<ConsoleClient, "writers" | "listens" | "raiseOwnWake">>;
 
 /** What the runner keeps between its own restarts. No secret is in it. */
 export interface RunnerState {
@@ -448,6 +453,22 @@ export interface RunnerOptions {
       }
     | undefined;
   /**
+   * What the jobs `runner.json` names need of the machine (ADR-0295): what runs a command to
+   * its end, and where what the runner keeps of them outlasts it, so that a runner started
+   * again wakes nobody a second time for what still holds. Left out, no job is run.
+   */
+  readonly jobs?:
+    | {
+        readonly run: RunCommand;
+        readonly kept?:
+          | {
+              load(): Promise<JobsKept | undefined>;
+              save(kept: JobsKept): Promise<void>;
+            }
+          | undefined;
+      }
+    | undefined;
+  /**
    * The language of the workspace, where whoever starts the runner knows it: what a wake source
    * shows of the agent to the people at its messenger is in it, where the source has the words
    * (ADR-0170). Left out, the source's own.
@@ -478,6 +499,7 @@ export interface RunnerOptions {
     installAgainMs: number;
     pictureMs: number;
     signInLookMs: number;
+    jobsMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number }>;
@@ -809,6 +831,7 @@ export function createRunner(options: RunnerOptions): Runner {
     installAgainMs: INSTALL_AGAIN_MS,
     pictureMs: PICTURE_MS,
     signInLookMs: SIGN_IN_LOOK_MS,
+    jobsMs: JOBS_MS,
     ...options.timing,
   };
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
@@ -4079,6 +4102,9 @@ export function createRunner(options: RunnerOptions): Runner {
         usage: usageSaid(usageSeen, options.now()),
         signIn: signInSaid(),
         ...(options.kept === undefined ? {} : { kept: options.kept }),
+        // The jobs the runner runs by itself (ADR-0295): left out where the desk names none,
+        // which the console keeps as none.
+        ...(jobs === undefined ? {} : { jobs: jobs.said() }),
       });
       settings = answer.settings;
       listensCounted(answer.listens);
@@ -4225,6 +4251,73 @@ export function createRunner(options: RunnerOptions): Runner {
       }
     }
   };
+
+  /**
+   * The jobs the desk's `runner.json` names (ADR-0295), run beside whatever the runner does: a
+   * run is handed what a session is handed of the account's store as its environment, and no
+   * file; what it wrote leaves the machine in its wake alone, the store's values taken out.
+   * The wake is raised as the account's own, under the job's name, and is held to what the
+   * console takes of those within an hour. None is run while a supervisor's stop stands.
+   */
+  let jobWakesHeld: { readonly until: number; readonly pause: number } | undefined;
+  const jobs =
+    options.jobs === undefined || config.jobs === undefined || config.jobs.length === 0
+      ? undefined
+      : createJobs({
+          jobs: config.jobs,
+          run: options.jobs.run,
+          cwd: options.cwd,
+          env: () => {
+            const env: Record<string, string> = {};
+            for (const [variable, name] of Object.entries(config.secrets.env)) {
+              const value = secretValues.get(name);
+              if (value !== undefined) {
+                env[variable] = value;
+              }
+            }
+            return env;
+          },
+          redact: () => redact,
+          raise: async (key, text) => {
+            if (client.raiseOwnWake === undefined) {
+              sayOnce("job wakes", "this runner's client raises no wake for a job");
+              return false;
+            }
+            if (jobWakesHeld !== undefined && options.now() < jobWakesHeld.until) {
+              return false;
+            }
+            try {
+              await client.raiseOwnWake({ key, text });
+            } catch (error) {
+              if (stopped) {
+                return false;
+              }
+              if (codeOf(error) === "signal.too_many") {
+                const pause = heldFor(jobWakesHeld);
+                jobWakesHeld = { until: options.now() + pause, pause };
+                sayOnce(
+                  "job wakes",
+                  "the console takes no more wakes of the account's own within the hour (signal.too_many); what its jobs raise waits for a while",
+                );
+              } else {
+                sayOnce(
+                  "job wakes",
+                  `the console did not take the wake of a job (${codeOf(error)}); it is raised again`,
+                );
+              }
+              return false;
+            }
+            jobWakesHeld = undefined;
+            sayOver("job wakes", "the console takes the wakes of the runner's jobs again");
+            return true;
+          },
+          paused: () => held,
+          now: options.now,
+          moment,
+          log,
+          raiseAgainMs: timing.holdMs,
+          kept: options.jobs.kept,
+        });
 
   /** Waits so long, or until the runner stops. */
   const pause = (ms: number, signal: AbortSignal = abort.signal): Promise<void> =>
@@ -4656,6 +4749,9 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       await readSecrets();
       await lookAtSignIn();
+      // What a runner before this one kept of the jobs is read first (ADR-0295), so that the
+      // first heartbeat says each as it stood and not as one that never ran.
+      await jobs?.ready();
       // The first heartbeat says the runner is there, and learns where the console's record stands.
       try {
         const first = await client.runnerHeartbeat({
@@ -4670,6 +4766,7 @@ export function createRunner(options: RunnerOptions): Runner {
           running: { model: null, effort: null },
           signIn: signInSaid(),
           ...(options.kept === undefined ? {} : { kept: options.kept }),
+          ...(jobs === undefined ? {} : { jobs: jobs.said() }),
         });
         settings = first.settings;
         // Where the account listens is read before a source listens (ADR-0190).
@@ -4706,6 +4803,14 @@ export function createRunner(options: RunnerOptions): Runner {
         push({ t: "heartbeat" });
       }, timing.heartbeatMs);
       const batching = setInterval(() => push({ t: "flush" }), timing.batchMs);
+      // The jobs go by a clock of their own (ADR-0295): no turn and no heartbeat waits for one.
+      const jobbing =
+        jobs === undefined ? undefined : setInterval(() => jobs.tick(), timing.jobsMs);
+      if (jobs !== undefined) {
+        log(
+          `the runner runs the jobs of runner.json by itself: ${(config.jobs ?? []).map((job) => `${job.name} every ${job.every} min`).join(", ")}`,
+        );
+      }
       log(
         `the runner is there: ${driver.product.name} ${probe.version ?? "of a version it did not say"}, signals after #${delivered}`,
       );
@@ -4857,6 +4962,9 @@ export function createRunner(options: RunnerOptions): Runner {
         stopped = true;
         clearInterval(beating);
         clearInterval(batching);
+        clearInterval(jobbing);
+        // A run under way is ended with the runner, and says nothing of its job.
+        const jobsEnded = jobs?.stop().catch(() => undefined);
         for (const timer of timers) {
           clearTimeout(timer);
         }
@@ -4870,6 +4978,7 @@ export function createRunner(options: RunnerOptions): Runner {
         abort.abort();
         await listening;
         await Promise.all(sourcing);
+        await jobsEnded;
         // What the sources raised as they ended is kept too.
         await keepKept();
         log(
