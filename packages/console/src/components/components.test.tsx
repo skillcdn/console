@@ -4954,6 +4954,69 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
   });
 
+  it("lists the jobs its runner runs by itself, a fact each, and none where it says none (ADR-0295)", () => {
+    const jobs = [
+      {
+        name: "probe",
+        every: 5,
+        command: "curl -fsS https://service.example/health",
+        wake: "failure",
+        ranAt: "2026-11-20T08:32:00.000Z",
+        ended: "failed",
+        code: 7,
+        since: "2026-11-20T08:12:00.000Z",
+        skipped: 2,
+      },
+      {
+        // What a job is called by its command is the runner's line: text, never an element.
+        name: "disk",
+        every: 60,
+        command: "node jobs/disk.mjs <b>",
+        wake: "output",
+        ranAt: null,
+        ended: null,
+        since: null,
+        skipped: 0,
+      },
+      {
+        // It ended well and wrote, which is what it wakes for; and a word of a newer runner.
+        name: "mail",
+        every: 15,
+        command: "node jobs/mail.mjs",
+        wake: "sometimes",
+        ranAt: "2026-11-20T08:30:00.000Z",
+        ended: "ok",
+        code: 0,
+        since: "2026-11-20T08:30:00.000Z",
+        skipped: 0,
+      },
+    ];
+    const facts = renderToStaticMarkup(<AgentRunnerFacts runner={{ ...runner, jobs }} />);
+    expect(facts).toMatch(
+      /<dt>Job probe<\/dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-danger">failed<\/span><span class="sc-muted">ran <time class="sc-time" dateTime="2026-11-20T08:32:00\.000Z"[^>]*>[^<]+<\/time> · exit code 7 · holds since <time class="sc-time" dateTime="2026-11-20T08:12:00\.000Z"[^>]*>[^<]+<\/time> · every 5 min · curl -fsS https:\/\/service\.example\/health · wakes on failure · 2 skipped<\/span><\/span><\/dd>/,
+    );
+    expect(facts).toContain(
+      '<dt>Job disk</dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-neutral">not run yet</span><span class="sc-muted">every 60 min · node jobs/disk.mjs &lt;b&gt; · wakes on output</span></span></dd>',
+    );
+    expect(facts).toMatch(
+      /<dt>Job mail<\/dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-warning">ended well<\/span><span class="sc-muted">ran <time [^>]*>[^<]+<\/time> · holds since <time [^>]*>[^<]+<\/time> · every 15 min · node jobs\/mail\.mjs · sometimes<\/span>/,
+    );
+    const korean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <AgentRunnerFacts runner={{ ...runner, jobs }} />
+      </LanguageContext.Provider>,
+    );
+    expect(korean).toMatch(
+      /<dt>주기 실행 probe<\/dt><dd><span class="sc-agent-product"><span class="sc-badge sc-badge-danger">실패<\/span><span class="sc-muted"><time [^>]*>[^<]+<\/time> 실행 · 종료 코드 7 · <time [^>]*>[^<]+<\/time>부터 계속 · 5분마다 · curl -fsS https:\/\/service\.example\/health · 실패하면 깨움 · 2회 건너뜀<\/span>/,
+    );
+    expect(korean).toContain(">아직 실행되지 않음</span>");
+    // A runner that names no job, and one of before that says nothing of them: no fact.
+    expect(
+      renderToStaticMarkup(<AgentRunnerFacts runner={{ ...runner, jobs: [] }} />),
+    ).not.toContain("Job ");
+    expect(renderToStaticMarkup(<AgentRunnerFacts runner={runner} />)).not.toContain("Job ");
+  });
+
   it("says of a session what of it its reader does not read here, in the row and above its events (ADR-0230)", () => {
     const kept = session({ older: { upTo: 9, kept: "administrators" } });
     const past = session({

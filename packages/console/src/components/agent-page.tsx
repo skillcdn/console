@@ -2746,6 +2746,57 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
             </span>,
           ],
         ] as [string, ReactNode][])),
+    // The jobs its runner runs by itself, as it last said (ADR-0295), a fact each: how the last
+    // run ended and when, since when what it wakes its agent for holds, what it runs and how
+    // often. Its command is the runner's line, shown as text; a word of a newer runner as it came.
+    ...(runner.jobs ?? []).map((job): [string, ReactNode] => [
+      words.job(job.name),
+      <span key={`job-${job.name}`} className="sc-agent-product">
+        <Badge
+          tone={
+            job.ended === null
+              ? "neutral"
+              : job.ended === "ok"
+                ? job.since === null
+                  ? "success"
+                  : "warning"
+                : "danger"
+          }
+        >
+          {job.ended === null ? words.jobNotRun : wordOf(words.jobEnds, job.ended)}
+        </Badge>
+        <span className="sc-muted">
+          {job.ranAt !== null && (
+            <>
+              {words.jobRan.before}
+              <Time iso={job.ranAt} precision="clock" />
+              {words.jobRan.after}
+              {" · "}
+            </>
+          )}
+          {job.ended === "failed" && typeof job.code === "number" && (
+            <>
+              {words.jobCode(job.code)}
+              {" · "}
+            </>
+          )}
+          {job.since !== null && (
+            <>
+              {words.jobSince.before}
+              <Time iso={job.since} precision="clock" />
+              {words.jobSince.after}
+              {" · "}
+            </>
+          )}
+          {[
+            words.jobEvery(job.every),
+            job.command,
+            wordOf(words.jobWakes, job.wake),
+            ...(job.skipped > 0 ? [words.jobSkipped(job.skipped)] : []),
+          ].join(" · ")}
+        </span>
+      </span>,
+    ]),
   ];
   return (
     <dl className="sc-person-facts sc-agent-runner-facts">
