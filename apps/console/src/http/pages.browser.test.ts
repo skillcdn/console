@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
+import { agentPath, CLAIM_PATH, connectPath, REST_ROUTES } from "@skillcdn/console/api";
 import { type Browser, chromium, type Page, type Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -936,5 +937,110 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     await page.waitForSelector(".sc-task-title >> text=Count the till");
     await page.waitForSelector(".sc-facts dt:text-is('Reviewer')");
     await page.context().close();
+  });
+});
+
+describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295)", () => {
+  it("stays within its pane: a meter's figure written in words, and a job's line with an address in it", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+
+    // The runner speaks through the command signed in as the account itself.
+    const account = await signedIn("dana");
+    const asJson = { "content-type": "application/json" };
+    const begun = (await (
+      await fetch(`${console_.origin}${REST_ROUTES.connect}`, {
+        method: "POST",
+        headers: asJson,
+        body: JSON.stringify({ agent: "console", as: "self" }),
+      })
+    ).json()) as { readonly code: string; readonly secret: string };
+    await sent(account, "POST", connectPath(begun.code, "approve"));
+    const claim = (await (
+      await fetch(`${console_.origin}${CLAIM_PATH}`, {
+        method: "POST",
+        headers: asJson,
+        body: JSON.stringify({ secret: begun.secret }),
+      })
+    ).json()) as { readonly status: string; readonly secret: string };
+    expect(claim.status).toBe("signed_in");
+    await account.context().close();
+
+    const at = new Date().toISOString();
+    const GB = 1024 ** 3;
+    const heard = await fetch(`${console_.origin}${agentPath("me", "runner")}`, {
+      method: "PUT",
+      headers: { ...asJson, authorization: `Bearer ${claim.secret}` },
+      body: JSON.stringify({
+        state: "running",
+        reason: "started",
+        delivered: 0,
+        session: null,
+        machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+        runner: "0.7.4",
+        product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+        offers: { models: ["opus"], efforts: ["high"], steer: true, images: true, resume: true },
+        running: { model: null, effort: null },
+        jobs: [
+          {
+            name: "probe",
+            every: 5,
+            command: "curl -fsS https://service.example/health/of/the/whole/service",
+            wake: "failure",
+            ranAt: at,
+            ended: "failed",
+            code: 7,
+            since: at,
+            skipped: 2,
+          },
+        ],
+        load: {
+          at,
+          account: {
+            processes: 41,
+            memory: 3 * GB,
+            cpu: 134,
+            lasting: { count: 0, memory: 0, named: [] },
+          },
+          machine: { cores: 8, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 },
+        },
+      }),
+    });
+    expect(heard.status).toBe(200);
+
+    await admin.setViewportSize({ width: 390, height: 844 });
+    try {
+      for (const [language, room] of [
+        ["en", "Machine's room"],
+        ["ko", "머신 여유"],
+      ] as const) {
+        await sent(admin, "PATCH", "/api/v1/me", { language });
+        await admin.goto(`${console_.origin}/agents/mira/settings`);
+        const facts = admin.locator(".sc-agent-runner-facts", {
+          has: admin.locator(`dt:text-is("${room}")`),
+        });
+        await facts.waitFor();
+        // Nothing the runner said reaches past the facts it stands in: not the room left of the
+        // machine's memory, written in words where a meter's figure is a share, and not a line
+        // a job runs, which holds an address no narrower than the line.
+        const past = await admin.evaluate(`(() => {
+          const facts = [...document.querySelectorAll(".sc-agent-runner-facts")].find((list) =>
+            [...list.querySelectorAll("dt")].some((name) => name.textContent === ${JSON.stringify(room)}),
+          );
+          if (facts === undefined) {
+            return ["no facts"];
+          }
+          const edge = facts.getBoundingClientRect().right;
+          return [...facts.querySelectorAll("*")]
+            .filter((within) => within.getBoundingClientRect().right > edge + 0.5)
+            .map((within) => within.className + ": " + (within.textContent ?? "").slice(0, 40));
+        })()`);
+        expect(past, language).toEqual([]);
+      }
+    } finally {
+      // The language is the person's own from the first look on (ADR-0065): put back.
+      await sent(admin, "PATCH", "/api/v1/me", { language: "en" });
+    }
+    await admin.context().close();
   });
 });

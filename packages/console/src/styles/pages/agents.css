@@ -1216,11 +1216,21 @@
   gap: var(--sc-space-2);
 }
 
+/* What a runner said in a line: a line a job runs holds an address, a path, as long as its
+   writer made it, and breaks within its fact, never out of its section. */
 .sc-agent-product {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sc-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A meter among a runner's facts says its figure in words, the room left of a machine's memory,
+   where a meter's figure elsewhere is a share: on a narrow screen the figure goes under its name. */
+.sc-agent-runner-facts .sc-progress-head {
+  flex-wrap: wrap;
 }
 
 /* A secret seeded in one row: its name, its value and the way to seed it. An account held
