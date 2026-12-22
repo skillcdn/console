@@ -36,7 +36,7 @@
   An agent account runs the same way without a person at the screen:
   its runner, on a machine of the organization's and in an OS account of the agent's own, signed in as the account, starts the product under the agent's own subscription, keeps its one main session going and feeds it the board's wakes and its supervisors' words ([ADR-0085](../adr/agent-sessions.md));
   the console never starts an agent or holds a model's credential.
-- **What an agent account does often, its runner does without a turn** ([ADR-0295](../adr/runner.md), [specs/runner.md](../specs/runner.md#jobs)).
+- **What an agent account does often, its runner does without a turn** ([ADR-0295](../adr/runner.md), [specs/runner.md](../specs/runner/jobs.md)).
   The desk's `runner.json` names jobs, each a command at an interval, a probe of a service say: the runner starts it in the desk with no shell, ends it at its time, and wakes the agent, as the account's own wake, only where a run failed or wrote something, once for as long as that lasts, with the end of what it wrote as material.
   The jobs are the account's own to write, none runs while a supervisor's stop stands, and each is said in the heartbeat, so the account's page and `console agent <handle>` show when it last ran and since when it fails.
   No timer of the operating system and no administrator is needed, and the three systems run them alike.

@@ -13,7 +13,7 @@ The runner takes the account's secrets (ADR-0087) out of an event before it leav
 Its supervisors and the account read it, outside the board's feed; it records what the runner reported, and is no proof against an agent that deceives its recorder.
 Why: nobody sits at an agent account's screen, so its supervisors and a later audit read there what it did and was told; what becomes of audit data that grows without end is its operator's to decide.
 Rejected: a retention period, which deletes audit data on a schedule nobody chose; reading the product's own log files, a format and a path of the product's.
-Spec: [runner.md](../specs/runner.md), "The transcript"; [rest.md](../specs/rest.md), "The sessions and the transcript"; [deploy/README.md](../../deploy/README.md), "The transcript of a month that is past".
+Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript"; [rest.md](../specs/rest.md), "The sessions and the transcript"; [deploy/README.md](../../deploy/README.md), "The transcript of a month that is past".
 
 ## ADR-0090, ADR-0103: A session's row keeps the head of a chain over its events, which `verify` holds a month to
 
@@ -32,7 +32,7 @@ A picture the console did not take as it is, is remembered by a digest of its by
 The runner's line names the picture and says why.
 Why: a slow picture, or one that never arrives, holds a loop that waits for it: no heartbeat goes out and nothing a supervisor sends is handed over while the agent works on, and the console says the runner is gone.
 Rejected: pictures on a queue of their own, since an event names its pictures by the ids their upload answered and would wait or go without them all the same; a longer wait, behind which the session's record waits; a smaller picture in its place, since the record holds what the product showed; remembering across restarts, a state file for a case a restart makes rare.
-Spec: [runner.md](../specs/runner.md), "The transcript".
+Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
 
 ## ADR-0230, ADR-0231: A transcript is read through the console by its age, and the worker puts a past month away
 
@@ -60,7 +60,7 @@ A sub-agent's events are read under the call that started it, and how it stands 
 The record carries what that takes as facts a driver says where its product does: that a call starts a sub-agent, that its answer says only that one was started in the background, and a line of the sub-agent's own when it ended; one in the background is at work until that line, whatever turn ended.
 Why: an agent writes Markdown for a reader, and a tool's output is not written in it; shown where they arrive, the steps of sub-agents at work side by side are one line in the order of arrival, and a call answered at once reads as done while its sub-agent works on.
 Rejected: fetching a picture the agent named through the console, which asks an address nobody chose the moment it is shown; a count of sub-agents in the heartbeat, since the record says it as it happens; following the file the product keeps of a sub-agent, which is no contract; a rule that an agent waits for its sub-agents, whose session then answers nobody.
-Spec: [runner.md](../specs/runner.md), "The transcript".
+Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
 
 ## ADR-0233, ADR-0236, ADR-0237: An account's turns are read off its transcript, without their content, by whoever reads it
 
@@ -79,7 +79,7 @@ The bytes of a conversation are not counted, and a turn no product counted has n
 How large a conversation is is the context of the last turn counted in it, and the console says whether that turn is of the conversation as it stands by the turn's place in the transcript, never by a moment.
 Why: a product is held to its model's window and its allowance in tokens, and reads more and other than the text a transcript keeps; what a turn read misleads without its cached share; a turn's moment is of the runner's clock, and a session's beginning of the console's.
 Rejected: keeping the bytes for the turns no product counted, a second measure that cannot be set beside the first; tokens estimated from bytes, a number made up beside numbers counted; comparing the moment the console received a turn with the conversation's beginning, since a runner sends what it holds when it can.
-Spec: [rest.md](../specs/rest.md), "The sessions and the transcript"; [runner.md](../specs/runner.md), "The driver".
+Spec: [rest.md](../specs/rest.md), "The sessions and the transcript"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
 
 ## ADR-0150, ADR-0232: A runner waits out its product's usage limit, said with its window, and tells its agent before it
 
@@ -89,7 +89,7 @@ Before the limit the runner tells the agent at the marks of `USAGE_MARKS` how mu
 The console reads the window a limit stands in from the windows kept with the account (ADR-0156), by one rule of the package (`usageLimitWindow`), and says it wherever the limit is said; the runner sends nothing for it.
 Why: waiting is all that cures a limit, and an agent not told ahead stops in the middle of its work having told nobody; a manager plans by whether the account is back in hours or in days.
 Rejected: a wake the account keeps for the reset (ADR-0145), whose words cannot say what arrived meanwhile; stopping the agent at a share of a window, a supervisor's or the agent's own to decide; a field of the runner's for the window, which the windows kept already say.
-Spec: [runner.md](../specs/runner.md), "A session's life"; [rest.md](../specs/rest.md), "In the contract".
+Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life"; [rest.md](../specs/rest.md), "In the contract".
 
 ## ADR-0156: An agent account shows what its product's allowance has used and when it resets, to whoever sees it
 
@@ -100,4 +100,4 @@ Nothing is asked of the product for it.
 Why: whoever chooses which agent to give work to, or when to wake one, asks how much is used before a limit stops the work, also a member who supervises nothing; the runner hears it already, with the product's answers.
 Rejected: asking the product on a schedule, a request that spends the allowance it measures and a second reading of a screen that is no contract; the share left in place of the share used, two counts of one thing read against each other; usage in what the runner says of itself, which supervisors alone read; an event of the feed at a mark, left until someone asks to be told and by which way.
 Open: whether usage is shown where work is assigned, on a task's page.
-Spec: [runner.md](../specs/runner.md), "The heartbeat"; [rest.md](../specs/rest.md), "The runner: `PUT /api/v1/agents/me/runner` and the signals".
+Spec: [runner/the-heartbeat.md](../specs/runner/the-heartbeat.md), "The heartbeat"; [rest.md](../specs/rest.md), "The runner: `PUT /api/v1/agents/me/runner` and the signals".

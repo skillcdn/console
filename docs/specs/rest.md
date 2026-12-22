@@ -289,7 +289,7 @@ And who keeps the organization's skills ([ADR-0178](../adr/pack.md)):
 `packKeeperId`, the id of a member who is in, a person or an agent account, or `null` for nobody (`workspace.keeper_not_found` for an id that is no such member's); and `packRoundAt`, the hour of the keeper's round as `HH:MM`, in the workspace's time zone, or `null` for no round; `03:00` on a workspace where nobody said.
 The keeper reads and closes every note on the pack ([below](#the-notes-on-the-pack)), as an administrator does, and holds nothing else by it.
 The workspace answers them as `skills.keeperId` and `skills.roundAt`, and `workspace.updated` names the field that changed.
-The hour means something only for a keeper that is an agent account, which the worker wakes for a round ([runner.md](runner.md#the-boards-wakes)).
+The hour means something only for a keeper that is an agent account, which the worker wakes for a round ([runner.md](runner/the-boards-wakes.md)).
 
 ### `PUT /api/v1/workspace/pack-token` and `DELETE .../pack-token`
 
@@ -455,7 +455,7 @@ What the asker is told of what happens on the board ([ADR-0157](../adr/decisions
 `followed` is true where they are told because they turned the task's notifications on themselves, whatever their settings say.
 `readAt` is when they read it, `null` while they have not.
 `event` is the feed's own event, as `GET .../events` answers one, and `project` the project it happened in, `null` for what happened to the workspace itself, an agent account's standing say.
-A notification of an agent account is sent it as a signal, one that wakes it or, for news that asks nothing of it, one that waits for what wakes it next ([ADR-0214](../adr/decisions-and-notifications.md), [runner.md](runner.md#the-boards-wakes)), and is read as it is made, since the signal says it.
+A notification of an agent account is sent it as a signal, one that wakes it or, for news that asks nothing of it, one that waits for what wakes it next ([ADR-0214](../adr/decisions-and-notifications.md), [runner.md](runner/the-boards-wakes.md)), and is read as it is made, since the signal says it.
 A notification is the asker's own, a person's or an agent account's alike, and their agent's with their token; it is answered only while the asker may still see what it is of: a task of a project they may see, a decision that reaches them, an agent account they supervise, and how who is in is read while they administer the workspace.
 `/api/v1/me` counts those not read (`notifications.unread`).
 Notifications are kept ninety days.
@@ -734,7 +734,7 @@ Takes `{ "verdict": "pass" | "back", "words"? }`: `pass` moves the task to `done
 In one transaction the words, where there are any, are written as a comment of the asker's and the task is moved; a request that is refused writes neither.
 Answers `200` with `{ "task", "comment" }`: the task as it stands, and the comment written, `null` where the verdict came without words.
 Writes `task.commented`, where there are words, and `task.moved`, each with `verdict` in its `data` and the move with the words' `excerpt` too, and, from 0.7.0, with the id of the comment they were written as (`commentId`).
-The board tells of the move alone, once, with the words in what it tells ([runner.md](runner.md#the-boards-wakes)).
+The board tells of the move alone, once, with the words in what it tells ([runner.md](runner/the-boards-wakes.md)).
 For whoever may change the task, with a session or a token: who is asked for a verdict is the task's `reviewer`, or its owner, and the console holds it to nobody, so that an owner or an administrator stands in for a judge who is away, as with a change of state.
 It is held to no answer either: a verdict is given while a decision about the task waits, and the task answered says so in its `openDecisions` ([ADR-0255](../adr/runs-and-reviews.md)).
 A task that is not up for review is `task.not_in_review` (`409`), and one that carries as many comments as it may is `comment.too_many` where the verdict has words.
@@ -888,7 +888,7 @@ Takes `status` (`finished`, `failed` or `abandoned`) and optionally a `summary` 
 No run leaves a task at work behind it ([ADR-0114](../adr/runs-and-reviews.md)):
 a finished or a failed run puts a task that is `in_progress` up for review (`in_review`), where a person looks at what the run ended with, and an abandoned one puts it back in the state the take found it in, which a run that took another over keeps from that one, `ready` for a run from before the state was kept; a task a person moved meanwhile, and one another run is open on, is left where it is.
 The move is `task.moved`, by whoever ended the run; it names the run (`runId`) and, where it puts the task up for review and the run ended with words, the first of them (`excerpt`), so that whatever tells of the move elsewhere says what was left for the judge (from 0.7.0; a move made by hand names no run).
-Whoever judges the task, its reviewer or else its owner, is told that it is up for review, with the words the run ended with ([ADR-0215](../adr/runs-and-reviews.md), [runner.md](runner.md#the-boards-wakes)).
+Whoever judges the task, its reviewer or else its owner, is told that it is up for review, with the words the run ended with ([ADR-0215](../adr/runs-and-reviews.md), [runner.md](runner/the-boards-wakes.md)).
 The run's person ends it, as `finished` or `failed` from their agent; `abandoned` is a person giving up on a run that will not come back: their own, or anyone's as an owner of the project, signed in or through their agent (`run.not_yours` otherwise);
 the console gives up on a run itself when it has not heard from it for twelve hours ([ADR-0041](../adr/runs-and-reviews.md)), and the task it gives back so is moved by nobody and wakes no agent account.
 A run that is over is `run.over`.
@@ -1112,7 +1112,7 @@ The name and the picture stay the console's: a sign-in writes the login as the p
 It writes `person.listed` with `login` and `handle`.
 
 With the account the console makes its onboarding ([ADR-0181](../adr/agent-accounts.md)):
-its first message to the account, a `wake` of source `console` under the reference `onboarding` (`ONBOARDING_KEY`), sent by nobody, on the account's record of signals ([runner.md](runner.md#the-boards-wakes)), written in the transaction that makes the account, so that there is an account with its message or neither.
+its first message to the account, a `wake` of source `console` under the reference `onboarding` (`ONBOARDING_KEY`), sent by nobody, on the account's record of signals ([runner.md](runner/the-boards-wakes.md)), written in the transaction that makes the account, so that there is an account with its message or neither.
 It says what the agent does itself and what it cannot, to be asked for as decisions, in the words of the services the workspace names (`onboardingOf` in the package), within `MAX_SIGNAL_LENGTH`, and nothing is asked there of the account it signs in with, which comes before it.
 Words that would pass the bound, which names of an unusual length alone reach, are cut at the last whole line within it, with a line that says so.
 Whatever the services are, it says the one rule and how help is asked: the agent does everything it can itself, and asks for help only with what it cannot do ([ADR-0152](../adr/agent-instructions.md)).
@@ -1157,7 +1157,7 @@ A service is spelled as a kind is, lowercase letters, digits and hyphens; a name
 It answers the agent with its `accounts` as they are from then on, and writes `person.updated` with `fields: ["accounts"]`, once for a request that changed any; what is already so writes nothing.
 
 And it keeps the hours of the account's day ([ADR-0085](../adr/agent-sessions.md)), for a supervisor and for the account itself: `dayStart` and `dayEnd`, each an hour and a minute as `09:00` in the workspace's time zone, or `null`, which is the usual start, `DEFAULT_DAY_START`, and a day with no end.
-The console sends the account its briefings by them ([runner.md](runner.md#the-boards-wakes)).
+The console sends the account its briefings by them ([runner.md](runner/the-boards-wakes.md)).
 An agent read by a supervisor or by itself carries `hours`, `{ "dayStart", "dayEnd" }`, the start as it is acted on; a change writes `person.updated` with the `fields` that changed, `dayStart` and `dayEnd`.
 
 An avatar is nothing but its parts ([ADR-0084](../adr/agent-accounts.md); [ADR-0097](../adr/look.md)):
@@ -1298,7 +1298,7 @@ A signal that waits says `"waits": true` ([ADR-0214](../adr/decisions-and-notifi
 A signal is no event of the board's feed.
 
 **A wake the runner raises itself.**
-`POST /api/v1/agents/me/signals`, for an agent account on its command's session, as the heartbeat is (`agent.own_command`, `agent.not_found`): `{ "kind": "wake", "source": "messenger", "key", "text", "waits" }`, what one of its wake sources heard on the machine ([runner.md](runner.md#wake-sources)).
+`POST /api/v1/agents/me/signals`, for an agent account on its command's session, as the heartbeat is (`agent.own_command`, `agent.not_found`): `{ "kind": "wake", "source": "messenger", "key", "text", "waits" }`, what one of its wake sources heard on the machine ([runner.md](runner/wake-sources.md)).
 `key` is a line up to `MAX_SIGNAL_KEY_LENGTH` saying what it is about, a thread say; `text`, optional, is someone else's words, bounded as a signal's are;
 `waits`, optional, is `true` where the source says that the wake begins no turn ([ADR-0214](../adr/decisions-and-notifications.md)), which a console of before drops unread, recording a wake that wakes.
 It answers `201` with the signal, recorded under the next number of the account's record, by nobody, and sent on the account's stream in its order.
@@ -1336,11 +1336,11 @@ An account raises 30 within an hour, counted apart from its runner's and togethe
 A browser's session asks from the console's own pages alone (`auth.forbidden_origin`), as wherever something is changed.
 With `at`, a moment to come within 31 days (`request.invalid` otherwise), the wake is kept under `key`, `wake` where none is said, up to 40 lowercase letters, digits and hyphens, a second under a key taking the first one's place: `201` with `{ "signal": null, "kept": { "key", "at", "text", "createdAt" } }`; an account keeps 20 (`wake.too_many`, `409`).
 `GET /api/v1/agents/me/wakes` answers `{ "items": [...] }`, the soonest first, as `GET /api/v1/agents/<handle>/wakes` does to the account's supervisors; `DELETE /api/v1/agents/me/wakes/<key>` takes one away and answers what is left (`wake.not_found`, `404`).
-The worker raises a wake kept when its moment has come ([runner.md](runner.md#an-accounts-own-wakes)).
+The worker raises a wake kept when its moment has come ([runner.md](runner/an-accounts-own-wakes.md)).
 
 **A new conversation an account begins for itself** ([ADR-0154](../adr/agent-sessions.md)).
 `POST /api/v1/agents/me/reset`, for an agent account on a session of its own, its command's or a browser's, and never a token it made (`agent.own_command`; `agent.not_found` for anyone else): `{ "text" }`, why, which is needed, up to `MAX_SIGNAL_LENGTH` characters and not blank (`request.invalid`); nothing else it sends is read.
-It answers `201` with the signal: a `reset` of the account's record, `source: "person"`, sent by the account, which its runner takes when the turn under way is over, the next session beginning with a new conversation and these words ([runner.md](runner.md#an-accounts-own-reset)).
+It answers `201` with the signal: a `reset` of the account's record, `source: "person"`, sent by the account, which its runner takes when the turn under way is over, the next session beginning with a new conversation and these words ([runner.md](runner/an-accounts-own-reset.md)).
 It changes nothing of how the agent stands: while a supervisor's stop stands it is `agent.stopped` (`409`), with nothing recorded, and it takes no stop away.
 An account begins 6 within an hour, counted apart from what a supervisor sends: one more is `signal.too_many` (`429`), with `retry-after`.
 A browser's session asks from the console's own pages alone (`auth.forbidden_origin`).
@@ -1363,7 +1363,7 @@ The account's stream is woken in every process, on a channel of the accounts' ow
 ### The sessions and the transcript
 
 A session is the lifetime of one process of an agent account's product, and leaves a transcript that the console keeps for good ([ADR-0086](../adr/transcript-and-usage.md)).
-The bodies and their bounds are in [runner.md](runner.md#the-transcript); the routes, who asks them and what they refuse are here.
+The bodies and their bounds are in [runner.md](runner/the-transcript.md); the routes, who asks them and what they refuse are here.
 Nothing of it is an event of the board's feed.
 
 A session is `{ "id", "month", "startedAt", "endedAt", "ended", "product", "model", "effort", "resumed", "machine", "events", "lastEventAt", "away", "older" }`: the month it began in (`2026-11`), under which everything of it is kept; when and how it ended (`stopped`, `restarted`, `reset`, `crashed`, `exited`, or `taken_over` by a session begun after it), `null` each while it is open;

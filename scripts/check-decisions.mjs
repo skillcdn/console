@@ -59,8 +59,10 @@ for (const page of pages) {
   let open;
   const close = (end) => {
     if (open === undefined) return;
+    // The bound is on what an entry says: its `Spec:` line is a path, as long as the page is far.
     const chars = lines
       .slice(open.at + 1, end)
+      .filter((line) => !line.startsWith("Spec: "))
       .join("\n")
       .trim().length;
     const where = `${page}:${open.at + 1}: ${open.numbers}`;

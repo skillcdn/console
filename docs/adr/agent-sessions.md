@@ -14,7 +14,7 @@ A signal is a record numbered per account that names its sender, for it and its 
 A change of an agent's state is an event of the workspace's feed, a briefing is a wake the worker raises at an hour the account keeps, and the product answers a prompt from its own permission mode.
 Why: what keeps an agent going must bind the console to no product, system or messenger, and ask nothing of a manager while it works.
 Rejected: the console starting agents, which needs a model credential it must not hold; several sessions, since products run their own subagents.
-Spec: [runner.md](../specs/runner.md), "Signals", "How a signal reaches the product" and "A session's life".
+Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life".
 
 ## ADR-0098, ADR-0131: A message is on the record where the product took it, and a signal is delivered then
 
@@ -24,7 +24,7 @@ An `interrupt` may carry no words, and then stops the turn so that what was sent
 An event a sub-agent made names the call that started it, where the product says it, and a text a driver shows a part of is cut after its secrets are out.
 Why: words handed over during a turn are read later, and a record written at the hand-over shows them as read; a signal counted as delivered to a product that never started is sent again by nobody.
 Rejected: a second event that marks a message read, which leaves every reader to put the order right; a kind of signal for "read it now", which an interrupt is; the numbers handed over and not taken kept in the runner's file, by which the record says delivered of what no product read.
-Spec: [runner.md](../specs/runner.md), "Signals", "How a signal reaches the product" and "The transcript".
+Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
 
 ## ADR-0095: A tell carries files of any kind, handed to the agent in its desk
 
@@ -35,7 +35,7 @@ A picture is handed to the product as a picture too where the product takes one,
 The runner never opens, unpacks or runs a file, which is the agent's from then on.
 Why: every agent product lets a person hand it a file, and an agent has a place for one, its desk; a picture left out for a product that takes none, with nothing said, is lost to the agent and to whoever sent it.
 Rejected: a file handed to the product inline as text, which fits some kinds and sizes where a path fits every product; the files of signals in the transcript's store, which is kept for good and holds pictures alone; refusing a picture for an agent whose product takes none, which has whoever sends it learn each product's limits.
-Spec: [runner.md](../specs/runner.md), "Signals" and "How a signal reaches the product".
+Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product".
 
 ## ADR-0145: An agent account wakes itself, now or at a moment to come
 
@@ -45,7 +45,7 @@ One bound an hour holds however a wake is raised, a job's among them (ADR-0295) 
 Beside the new conversation of ADR-0154, every other kind is a supervisor's: an account gives itself no instruction in anyone's name and changes nothing of how it stands.
 Nothing on the board wakes its own author, and an own wake is tried at once where the agent could not go on, as a supervisor's signal is.
 Why: whoever prepared the account's machine, a person who signed something in there and the agent that waits for a deploy, a reply or a long job have no other way to reach a resting account than the next day's briefing or a person's act on the board.
-Spec: [runner.md](../specs/runner.md), "An account's own wakes"; [cli.md](../specs/cli.md), "Commands for agent accounts".
+Spec: [runner/an-accounts-own-wakes.md](../specs/runner/an-accounts-own-wakes.md), "An account's own wakes"; [cli.md](../specs/cli.md), "Commands for agent accounts".
 
 ## ADR-0154: An agent account begins a new conversation for itself, when its turn is over
 
@@ -55,7 +55,7 @@ The runner, told which account it is, holds the account's reset until no turn is
 It changes nothing of how the agent stands: it is refused while a supervisor's stop stands, a stop lets it go, and an agent that could not go on waits as it would without it.
 Why: the board, the desk and the product's memory hold what must outlast a conversation, and the agent knows when they hold what the next needs; a supervisor's reset ends the session whatever the agent is at, and the configuration begins anew by the clock, never by the work.
 Rejected: a kind of signal of its own, which an older command refuses whole (ADR-0043), to say what the sender already says; a reset taken in the middle of the turn that asks for it, which loses what the agent was about to write down; a supervisor's reset made to wait for the turn, no way out of a turn that hangs.
-Spec: [runner.md](../specs/runner.md), "An account's own reset" and "A session's life".
+Spec: [runner/an-accounts-own-reset.md](../specs/runner/an-accounts-own-reset.md), "An account's own reset"; [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life".
 
 ## ADR-0162: What waits for the turn waits for the sub-agents at work in the background too
 
@@ -66,7 +66,7 @@ A supervisor's `stop`, `restart` and `reset` and the runner's own stop end the s
 Why: an account hands its tasks to sub-agents and ends its turn, and they live in the product's process, so each such ending cuts their work short.
 Rejected: a session that counts as at a turn while sub-agents work, in which an interrupt stops a turn that is not there; no bound, by which a sub-agent the product ended without a word holds an update while the session lasts;
 a count from the record's facts, by which an ending after an interrupt waits for sub-agents already stopped; a supervisor's signals made to wait, the way out of work that hangs.
-Spec: [runner.md](../specs/runner.md), "A session's life" and "The driver".
+Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
 
 ## ADR-0153: The `codex` driver speaks to the product's app server and takes a message in a turn
 
@@ -77,7 +77,7 @@ The product calls its app server experimental, and the driver asks for no experi
 The `acp` driver takes no message in a turn until the protocol itself has one and says when it was read.
 Why: a product run a process a turn takes nothing once a turn began, so a supervisor's words wait the turn out or stop it, while the app server its own terminal speaks takes a message in a turn; a driver must not say taken of what it cannot know.
 Rejected: a second driver beside `codex`, two ways to run one product and a choice for every desk; a process a turn inside the driver as a way back, two transports held to one contract; saying taken when the product answers that a message was put in, which is wrong where the turn is stopped before it is read; the protocol's preview version for `acp`, which may change in any release.
-Spec: [runner.md](../specs/runner.md), "The `codex` driver" and "The `acp` driver".
+Spec: [runner/the-driver.md](../specs/runner/the-driver.md), "The `codex` driver" and "The `acp` driver".
 
 ## ADR-0091: An agent over the protocol runs in a mode of its own, which the desk or the driver names
 
@@ -87,7 +87,7 @@ Where the desk names none, an agent the driver was run against is set to the mod
 The driver's own two words, `allow` and `deny`, say how a request is answered and leave the mode as it is, and a mode named that the agent does not offer is a mistake in the desk's file, never leave to do more.
 Why: the protocol has no name for a reviewing mode that is the same for every agent, and an agent in such a mode asks leave only for what its review held back, which an allowing driver then allows; the driver cannot tell that agent from one that asks for everything, and an agent refused everything does no work.
 Rejected: a classifier of the runner's own between the agent and its tools, a second review that knows less than the agent's; refusing by default for every agent, which leaves one that asks for everything unable to work; reading a mode's name or description for the word "auto", which is a guess.
-Spec: [runner.md](../specs/runner.md), "The `acp` driver".
+Spec: [runner/the-driver.md](../specs/runner/the-driver.md), "The `acp` driver".
 
 ## ADR-0188: The `claude` driver tells the product's classifier what is the agent account's own
 
@@ -98,4 +98,4 @@ The `codex` and `acp` drivers hand nothing.
 Why: the classifier reviews each action by rules written for a person at their own machine, to which the account's secret store is an unknown program and its services outside destinations; what an account wrote of itself would be read as a rule.
 Rejected: writing the settings into the file of the agent's OS account, which is its operator's and the agent's; a file in the desk, where the product reads no such settings; listing the product's entries, which change with it; the mode that asks nothing, which takes away the review of everything else.
 Open: whether an exception lifts a block of the product's rules, which no run has met.
-Spec: [runner.md](../specs/runner.md), "The `claude` driver".
+Spec: [runner/the-driver.md](../specs/runner/the-driver.md), "The `claude` driver".

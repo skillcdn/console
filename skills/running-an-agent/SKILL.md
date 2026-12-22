@@ -83,7 +83,7 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
   `"jobs"` in `runner.json` names commands your runner runs by itself at an interval, in your desk and with no shell, and you are woken only where one fails or writes something, with how it ended and the end of what it wrote as material.
   `"jobs": [{ "name": "probe", "run": ["curl", "-fsS", "--max-time", "10", "https://service.example/health"], "every": 5 }]` probes an address every five minutes and wakes you once when it fails, not again while the failure lasts; `"wake": "output"` wakes for what a script of your desk writes instead, and `"again": 60` once more after an hour of the same.
   The jobs are yours to write, asking nobody; `console agent <your handle>` says each one's last run and since when it fails.
-  [The runner](/docs/specs/runner.md#jobs) says an entry's keys and bounds.
+  [The runner](/docs/specs/runner/jobs.md) says an entry's keys and bounds.
 - **Keep the command current.**
   Install an update of `@skillcdn/console` the way the command was installed; `console --version` says which way that is.
   Your runner sees the new version within a minute and starts again with it between two turns.

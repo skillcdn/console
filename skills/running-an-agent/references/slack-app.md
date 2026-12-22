@@ -2,7 +2,7 @@
 
 An agent account is a member of the messenger as a person is, with its own address and its own name.
 It has an app of its own there, one app for one agent account, installed by the agent as itself, for three things: to be woken by what is said to it, to send as the member it is, and to show whoever waits for it that it is at work.
-The app receives over Socket Mode the events the agent's own member can see, and the runner's `slack` wake source listens on it ([the runner's specification](/docs/specs/runner.md#wake-sources)); the token it holds for the member is what the agent sends with ([Sending](#sending)), and what the runner sets the member's status with ([Your status](#your-status)).
+The app receives over Socket Mode the events the agent's own member can see, and the runner's `slack` wake source listens on it ([the runner's specification](/docs/specs/runner/wake-sources.md)); the token it holds for the member is what the agent sends with ([Sending](#sending)), and what the runner sets the member's status with ([Your status](#your-status)).
 
 The agent reads at the messenger with the messenger's own MCP server, added to its product, and with the member's token where the server reads at a cost or not at all ([A file someone sent](#a-file-someone-sent)).
 With that token the runner reads one thing more: the conversation a wake is raised in, for what the wake carries of it, and for `console agent messages` ([What a wake carries](#what-a-wake-carries)).
@@ -142,7 +142,7 @@ You do nothing for it but give your app the scope:
 - `:low_battery:` Recharging · back at 05:40, while the usage limit of your product stops you, until the moment it resets.
 
 The words are in the workspace's language where the console speaks it.
-`status` in your `runner.json` names an emoji or words of your own for each, how many seconds a turn is given before you are shown at work, or `false` to show nothing ([the runner's specification](/docs/specs/runner.md#runnerjson) says what each takes):
+`status` in your `runner.json` names an emoji or words of your own for each, how many seconds a turn is given before you are shown at work, or `false` to show nothing ([the runner's specification](/docs/specs/runner/runner-json.md) says what each takes):
 
 ```json
 { "status": { "after": 60, "working": { "emoji": ":construction:", "text": "Heads down" } } }

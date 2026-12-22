@@ -31,7 +31,7 @@ The move is the ender's, and nobody's where the console ended the run (ADR-0041)
 A task the console itself gave back wakes nobody, and the member whose run it was is told once, in news that begins no turn (ADR-0299).
 Why: a run that fails, is given up or falls silent would leave its task at work with nobody at it; agents never move a task by hand around a run, and a run the console ends has no agent to do it; an account woken for a task the console gave back would take it, fall silent and be woken again.
 Rejected: a failed run giving the task back as ready, which says it can be taken as written when the run has just said it cannot; a state of its own for a task whose run failed, another word for every page, filter and command; an abandoned run always giving the task back as ready, which makes ready an idea no person had made ready.
-Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/end`"; [runner.md](../specs/runner.md), "The board's wakes".
+Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/end`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0246: A run is finished at the end its task describes, a person's word where they shape the work
 
@@ -51,7 +51,7 @@ A verdict is one act, on the command and on the task's page: any words it has be
 Whoever may change the task's state may give it, and whether a member judges work they did is the project's rules' to say.
 Why: a board that does not know who judges tells nobody, so the account that finished says so elsewhere and the verdict comes in two or three acts, each a turn of everyone who hears it; a reviewer who may no longer work in the project would leave a review with nobody.
 Rejected: a reviewer by default, since the console knows no shape of a team; several reviewers, since a question for several is a decision (ADR-0057); a verdict only the judge may give, since a task would wait while they are away; a verdict as a record of its own, a third thing to read beside its comment and move.
-Spec: [rest.md](../specs/rest.md), "`POST .../tasks/<id or number>/verdict`"; [runner.md](../specs/runner.md), "The board's wakes".
+Spec: [rest.md](../specs/rest.md), "`POST .../tasks/<id or number>/verdict`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0253: A member's tasks are those they work on or review, by one rule on every page
 

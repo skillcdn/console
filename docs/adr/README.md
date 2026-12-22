@@ -80,7 +80,7 @@ Spec: [rest.md](../specs/rest.md), "<section>".
 - **A decision that is gone** is deleted, with what cites it.
 - An entry holds no behaviour in detail (no field names, no values, no edge cases: name a constant, never its value), no history and no measurements.
   600 to 1,300 characters is usual.
-  `pnpm check` warns above 1,400 and fails above 2,000, and it holds a page under 24 KiB: split the area before that.
+  `pnpm check` warns above 1,400 and fails above 2,000, counted without the `Spec:` line, and it holds a page under 24 KiB: split the area before that.
 - Records that changed one rule after another are one entry, whose heading carries every number: `## ADR-0207, ADR-0254, ADR-0258: ...`.
 - One sentence per line.
   Cite another decision as plain `ADR-NNNN`, and cite the one an entry rests on even where the two stand on one page: a page is split when it grows.

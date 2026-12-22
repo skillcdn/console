@@ -37,7 +37,7 @@ The line says to install what is missing without asking, Node.js 24 or newer and
    Where the account's password is still its first one, which that sign-in or the account's first session changes, whoever holds it makes the sign-in, a person or the session that made the identity, typing it as any text: it is a passing value (ADR-0198).
    A password that lasts is typed by a person alone, never by a session that sets a machine up.
    A sign-in that is anyone else's is given up, and nothing is set up.
-3. **Settles the desk,** `desk` in the OS account's home: one that is there is left as it is, one the account pushed before is cloned, otherwise the template is written ([the desk](/docs/specs/runner.md#the-desk)), its `runner.json` naming the product and the browser found.
+3. **Settles the desk,** `desk` in the OS account's home: one that is there is left as it is, one the account pushed before is cloned, otherwise the template is written ([the desk](/docs/specs/runner/the-desk.md)), its `runner.json` naming the product and the browser found.
    The desk's git is set to read `git.token` from the account's store when the git host asks, so nothing is typed and no keychain keeps a copy.
 4. **Writes the service, starts the runner,** waits for the agent's first session, and says where to watch it.
    The runner holds the machine awake while it runs, with no setting changed, and its own lines say whether that holds; a lid that is closed or a sleep someone asks for still ends it.

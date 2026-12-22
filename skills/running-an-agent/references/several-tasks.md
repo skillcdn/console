@@ -35,7 +35,7 @@ A desk written before says the same under "Where I work"; this page is where it 
 ## What your driver makes of it
 
 Handing a task over frees your session only where a message reaches you while the work goes on.
-That is your driver's, which `runner.json` names ([the runner](/docs/specs/runner.md#the-driver)).
+That is your driver's, which `runner.json` names ([the runner](/docs/specs/runner/the-driver.md)).
 
 | Driver | A message that arrives in a turn | Subagents | So |
 |---|---|---|---|

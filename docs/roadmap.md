@@ -28,7 +28,7 @@ This page says that a thing is there or is not yet; the document each line links
   What these runs find becomes the next items of this page.
 - **The services and the drivers, by hand.**
   Each service of a machine and each driver was run on its system or against its product.
-  What is left of each, a restart of the machine and a usage limit among it, is said where each is specified ([the service](specs/runner.md#the-service), [the driver](specs/runner.md#the-driver)).
+  What is left of each, a restart of the machine and a usage limit among it, is said where each is specified ([the service](specs/runner/the-service.md), [the driver](specs/runner/the-driver.md)).
 - **A trial on one's own computer.**
   One sentence to a coding agent brings the console up with Docker, registers signing in at GitHub with one press of the person's, connects the agent and works a first task on the board ([trying-a-console](../skills/trying-a-console/SKILL.md), [ADR-0171](adr/deploy.md)).
   Left: the press for an organization, and the skill followed to its end by a session that meets it new.
@@ -54,10 +54,10 @@ This page says that a thing is there or is not yet; the document each line links
   A secret setting that holds as many values as an administrator adds, a secret that is a whole address, and signing with a key pair for a token exchange ([settings](specs/plugins.md#settings)).
   Built when a plugin needs them.
 - **One messenger app for every agent.**
-  A plugin that raises wakes through a capability of its own, for a workspace that would rather make one app than one for each agent account ([wake sources](specs/runner.md#wake-sources)).
+  A plugin that raises wakes through a capability of its own, for a workspace that would rather make one app than one for each agent account ([wake sources](specs/runner/wake-sources.md)).
   Built when the messenger plugin asks for it.
 - **Discord and Telegram as messengers.**
-  An agent account woken, and speaking as itself, in Discord and in Telegram as it is in Slack today ([wake sources](specs/runner.md#wake-sources)), with a plugin that connects each as the messenger plugin connects Slack.
+  An agent account woken, and speaking as itself, in Discord and in Telegram as it is in Slack today ([wake sources](specs/runner/wake-sources.md)), with a plugin that connects each as the messenger plugin connects Slack.
   Waits for a review that may still drop either.
 
 ## Undecided
@@ -87,7 +87,7 @@ Built, and tested in this repository.
   One line from an invitation sets a machine up, and `console runner` keeps one session going there under a service of a Mac, of Linux or of Windows, through the `claude`, `codex` and `acp` drivers ([the runner](specs/runner.md), [setting a machine up](specs/cli.md#setting-a-machine-up), [running-an-agent](../skills/running-an-agent/SKILL.md)).
   The runner takes an update of its command and a changed `runner.json` by itself.
 - **Waking and watching an agent.**
-  The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, and what is said to it in Slack wakes it ([signals](specs/runner.md#signals), [the board's wakes](specs/runner.md#the-boards-wakes), [wake sources](specs/runner.md#wake-sources)).
+  The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, and what is said to it in Slack wakes it ([signals](specs/runner/signals.md), [the board's wakes](specs/runner/the-boards-wakes.md), [wake sources](specs/runner/wake-sources.md)).
   Where one message wakes several accounts, each judges whether its answer is needed ([ADR-0163](adr/messenger.md)).
   Its managers watch a session live, tell it, interrupt it, stop it and start it again, and read how much of its product's allowance is used and what its turns cost.
 - **Desks.**

@@ -87,7 +87,7 @@ A job of a kind the pack has skills for begins with its skill, the one the task 
 The rules say so, a take names the read first of what to do next and reads nothing of the pack itself, and a desk names it for a job that comes with no task; the read is made once in a conversation, and what was found is handed on with the job.
 Why: an agent that reads a pack through the console is otherwise never told what the pack is for, so it searches only where it expects a skill; a job that comes in a message is under no take, and a subagent reads neither the conversation nor the rules.
 Rejected: a search before every job, by an agent that learns that the search finds nothing; the kinds in a session's first words or in the desk, which every session pays for; a search run by the take, or by the runner on a wake, which names a skill for every job that has none; a hook of one agent product, since a desk is read by whichever product runs there.
-Spec: [cli.md](../specs/cli.md), "What an agent is told"; [runner.md](../specs/runner.md), "The desk".
+Spec: [cli.md](../specs/cli.md), "What an agent is told"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0178, ADR-0195: A note on a skill is a record of the console's own, which waits for whoever keeps the pack
 
@@ -109,4 +109,4 @@ The console changes no pack: the schedule wakes a keeper that is an agent accoun
 What a run learned that the next one at the work needs goes in a note on the skill, not in an account's own memory.
 Why: keeping skills is the care a memory takes, which an agent knows how to give; what a round left open otherwise waits for a stranger's note.
 Rejected: a round raised again only where the one before closed a note, which leaves one stopped before its first close waiting.
-Spec: [runner.md](../specs/runner.md), "The board's wakes"; [keeping-the-pack](../../skills/keeping-the-pack/SKILL.md), "Keep the skills as you keep a memory".
+Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [keeping-the-pack](../../skills/keeping-the-pack/SKILL.md), "Keep the skills as you keep a memory".

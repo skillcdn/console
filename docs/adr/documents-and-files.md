@@ -36,7 +36,7 @@ A picture that cannot be read to its end is refused with everything sent beside 
 What keeps a file, on the board or in a transcript, takes by its type only the bytes one function makes (`keptBytesOf`).
 Why: a phone's picture says where it was taken and when to everyone its place on the board reaches, and a transcript keeps it longest; a plugin cleans what its page sends, never what an agent sends.
 Rejected: an option on a plugin's file argument, which covers no other route; keeping an unreadable picture as bytes never shown, which hands over the place; taking the data out on the runner's machine, since the console holds the rule for every way in.
-Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runner.md](../specs/runner.md), "The transcript".
+Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
 
 ## ADR-0287: A picture's preview is drawn by the console in a thread of its own, within what its header says
 

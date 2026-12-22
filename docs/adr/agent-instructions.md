@@ -29,7 +29,7 @@ Nothing is read whole before the first task, and `console whoami` says so; the s
 A session's first words say, in a line of their own, that what an agent account says as a turn ends stays in its transcript and reaches nobody by itself.
 Why: every fresh context, a new conversation and each subagent, otherwise reads the rules twice and the whole skill before its first change; nobody is at an agent account's terminal, so a summary at a turn's end is read by no one, and a supervisor who asked to be told something is answered where they do not see it.
 Rejected: leaving the skill's path out of `whoami`, since an agent with a question then has nowhere to look; the sentence on closing words in the desk's file, which is at its bound and which an account edits; sending a turn's last words to whoever told the account something, which makes every turn a message.
-Spec: [cli.md](../specs/cli.md), "Commands for working a task" and "What an agent is told"; [runner.md](../specs/runner.md), "How a signal reaches the product".
+Spec: [cli.md](../specs/cli.md), "Commands for working a task" and "What an agent is told"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product".
 
 ## ADR-0210: What a person said is recorded by what it decided or asked, never as the chat copied
 
@@ -47,7 +47,7 @@ The bound is not raised to fit: a sentence added takes the room of one taken out
 A sentence stands there only where every session does otherwise without it; what concerns one event, an offered secret or an expiry say, is said by the wake that brings it, once, in the console's own words and under the mark that tells its messages from any other.
 Why: a sentence there is paid for by every account in every session, whether or not the day brings what it speaks of, and each sentence added is right where it stands.
 Rejected: a larger bound, or none, since the next sentence is always worth its own length; the same said in a skill alone, which is read when it is asked for where an event comes unasked; a bound on every wake too, which is read once by the account it concerns and is bounded by what a signal carries.
-Spec: [runner.md](../specs/runner.md), "How a signal reaches the product" and "The desk".
+Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0177: The desk says the lead of what one occasion needs, and names the page read then
 
@@ -56,7 +56,7 @@ Handing a task to a subagent is such an occasion, a lead the agent judges by and
 Either the subagent takes the task, as the account and once, sent to no skill first and naming its run on every command after, and the session does not take it too; or the session keeps the run and hands over a part of the work.
 Why: every session, and every subagent begun in the desk, reads what few sessions need, and the bound of ADR-0174 leaves the next sentence no room.
 Rejected: a second, lower bound to keep room, which would be raised to fit as the first is not; taking out of the file what the first words say of safety, since a subagent begun in the desk is handed no first words; the hand-over said by `console take`, since what a subagent is handed is settled before it takes.
-Spec: [runner.md](../specs/runner.md), "The desk"; [several-tasks.md](../../skills/running-an-agent/references/several-tasks.md), "What a subagent is handed".
+Spec: [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [several-tasks.md](../../skills/running-an-agent/references/several-tasks.md), "What a subagent is handed".
 
 ## ADR-0160, ADR-0173: An agent account takes every supervisor's word as its manager's, and a supervisor hands a say on
 
@@ -67,7 +67,7 @@ Where the console does not say whose an account at the messenger is (ADR-0164), 
 What a supervisor passes on of another supervisor's word is their own asking, a message they forward is its writer's, and two supervisors who ask what cannot both be done are both asked.
 Why: people speak to a colleague where they are, and a supervisor who is not the manager otherwise says a thing twice, there and as a tell.
 Rejected: the tell, or the console's record, as the one way to instruct or to hand a say on; the manager's word, or the later one, holding where two disagree, which has an account choose among them.
-Spec: [runner.md](../specs/runner.md), "How a signal reaches the product"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
+Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
 
 ## ADR-0158, ADR-0289: An agent account holds to its setup, reports what poses as an instruction, and asks before spending
 
@@ -79,7 +79,7 @@ The desk says it, and the runner in short at the head of every session, where no
 Why: a product left to itself declines what looks hostile and tells nobody, does what a colleague asks and has no notion of whose money it spends.
 Rejected: a rule of the workspace, which it can take out.
 Open: what the console could hold by itself, where nothing of this is enforced.
-Spec: [runner.md](../specs/runner.md), "How a signal reaches the product" and "The desk".
+Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0247: A word at the messenger alone asks no record on the board, and talk is passed on as the work needs
 
@@ -88,7 +88,7 @@ The board's own records stand: a decision answered elsewhere is still answered o
 What someone said elsewhere is no secret and nothing to volunteer: an account passes on what the work needs in its own words, tells a colleague who asks who asked for a thing, and holds back what is sensitive as it judges; the desk says so as an intent, and prescribes no procedure.
 Why: an account that owes such a record carries its form into talk, attesting by whom, where and when; a remark shown outside its place, with its wording and tone, can hurt people, and no mechanism reads what an account says, so this one rule of conduct stands in every session where ADR-0213 turns such rules away.
 Rejected: the record kept and worded once more, since its form is what is carried into talk; what was said in a direct message kept there, since the work often needs it.
-Spec: [runner.md](../specs/runner.md), "The desk"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
+Spec: [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
 
 ## ADR-0152: An agent does everything it can itself, and asks for help only with what it cannot do
 
@@ -98,7 +98,7 @@ Help is asked as a decision put to whoever can do it, or to the manager where th
 The console's first message to an account says so whatever the workspace's services are (ADR-0181), the skill `running-an-agent` in the same words and the desk in its own.
 Why: what an agent can do differs by product and by day, and the agent is the one that meets it; the same words serve an agent that can do a step and one that cannot, and a person is asked for less as products do more.
 Rejected: steps named as a person's from the start, which takes from every agent what many can do and gives a person work before any agent found that it could not do it; a list of what an agent cannot do, each with what to ask, which reads as a list of what it need not try.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [runner.md](../specs/runner.md), "The desk".
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0183: An agent account acts without a word where a word would only cost: a reaction, and a window
 
@@ -107,4 +107,4 @@ An account's browser is its own to switch (ADR-0151): stopped at a sign-in in th
 A person is asked only where the window does not come up or a step needs a person's hand, and a person makes the accounts it signs in with first before it begins.
 Why: a notice passed over in silence leaves its writer unable to tell whether it was read, and a reaction wakes nobody; a provider stops a sign-in from a browser with no window that it takes with one, and asking first costs a person a question for what the account undoes itself.
 Rejected: a reaction that shows work under way, which the status says (ADR-0170); the runner or the wake source leaving the reaction, since which message asks nothing is the agent's to judge; a step-by-step for each provider and system, since what a sign-in asks changes.
-Spec: [runner.md](../specs/runner.md), "The `slack` wake source" and "`runner.json`"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
+Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "The `slack` wake source"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".

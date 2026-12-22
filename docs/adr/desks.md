@@ -12,7 +12,7 @@ A person's desk has no runner and no secret store, no desk holds a secret, and n
 `console desk` writes the package's template for the person it is signed in as and stops: making the repository and its remote is a skill's of the organization's pack, which the command names by a search and never by a path.
 Why: a session begun in a folder that is no checkout is sent to the console by nothing, and what a person wants an agent to keep has no home that is theirs and that every agent product reads; a repository and its remote differ from one organization to the next, and the pack is the organization's to change.
 Rejected: a sentence in the instructions a person's agent reads in every folder, carried by every session whatever it is about; a desk bound to a project, the wrong one for all but one checkout under it; a command that makes the repository and the remote, which would have to know every git host and to ask.
-Spec: [cli.md](../specs/cli.md), "A desk of one's own"; [runner.md](../specs/runner.md), "The desk".
+Spec: [cli.md](../specs/cli.md), "A desk of one's own"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0121, ADR-0122: A desk is given its structure and nothing to fill, and grows by what its member asks
 
@@ -22,7 +22,7 @@ The organization's console says little of a desk, one block of its Agents page t
 The package has a form for collections, sets of things made with their uses and figures, with a check and a ready page, taken only where a member asks for exactly them.
 Why: what is handed to everyone reads as what the thing is for, and an agent begun in a desk that holds a form fills it in; a person works through an agent, not at a terminal.
 Rejected: a flag on `console desk` for each shape, a conversation with the member and not an argument; a list of kinds in `AGENTS.md` that says none yet, which sets an expectation; taking the form and the page out of the package, since a member may want them.
-Spec: [cli.md](../specs/cli.md), "A desk of one's own"; [runner.md](../specs/runner.md), "The desk"; [packages/console/README.md](../../packages/console/README.md), "A desk's pages".
+Spec: [cli.md](../specs/cli.md), "A desk of one's own"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [packages/console/README.md](../../packages/console/README.md), "A desk's pages".
 
 ## ADR-0117: A desk keeps what its member made as files an agent writes, which its pages read
 
@@ -32,7 +32,7 @@ The one form the package has ready, collections (ADR-0122), is a contract it kee
 Work in a desk is its member's own, on no board unless they put it there, and keeping something of the board there is neither asked nor forbidden.
 Why: the board holds the work to do and the record of doing it, a task at a time, while what was made is of many kinds, outlives its task and is the member's own; an agent writes a record as it writes any file, and git shows what changed.
 Rejected: records on the board, since what was made is not a project's and a repository of one's own needs no permission model; a command that writes a record, which needs a flag for every field and freezes a format an agent writes well from one page; an SVG served as a document of the pages' origin, where a script in it would act with the member's standing.
-Spec: [records.md](../specs/records.md), "The files", "The check" and "Serving"; [runner.md](../specs/runner.md), "The desk".
+Spec: [records.md](../specs/records.md), "The files", "The check" and "Serving"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0116: A desk's pages are a console of the member's own, which reads the board as it is looked at
 

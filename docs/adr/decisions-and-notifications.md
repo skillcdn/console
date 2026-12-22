@@ -67,7 +67,7 @@ The holding is the runner's, which alone knows whether a turn is under way; a si
 The board wakes for what asks something of the account and lets news wait; the end of the work on a task wakes an account that follows it by its own choice (ADR-0157).
 Why: a turn reads the account's whole conversation again, so a line of news costs what a task does, yet nobody attends an agent account and what it is not told it does not learn; the end of the work is what a member follows a task for.
 Rejected: a kind of its own for what waits, which an older runner refuses whole; a choice by account, or by task, of what waits, since what the news is settles it, not who reads it; waking a follower for every move, which gives it nothing to act on.
-Spec: [runner.md](../specs/runner.md), "Signals", "How a signal reaches the product" and "The board's wakes".
+Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0299: Whose run the console ended for silence is told once, in news that begins no turn
 
@@ -77,7 +77,7 @@ It says in the console's own words what happened and how the task stands, with t
 That the console gave the task back tells nobody (ADR-0114).
 Why: a member who believes they hold a run learns otherwise only when their next report is refused, while the board shows the task as free to take; news that begins no turn begins no round of taking the task, falling silent and being woken again.
 Rejected: a wake that begins a turn, since the account would take the task with nothing new to do on it; telling the task's owner or everyone at work on it, since the task is ready on their plates and the one who is wrong about what they hold is the member whose run it was; a kind of its own, a choice in every member's settings and a word in every pack for what is work to begin again.
-Spec: [runner.md](../specs/runner.md), "The board's wakes".
+Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0260, ADR-0272: A wake names a task by its number and a decision by its id, and carries others' words apart
 
@@ -86,7 +86,7 @@ It names a task by its number and its project and a decision by its id, for ever
 What someone else wrote of what happened, a comment (ADR-0166), the words of a run's end or of a verdict, the answer a decision was given and the window of a usage limit, is carried apart to an account whose runner reads a wake in parts: ahead of the console's lines, under a line that says what it is and whose words, with no character replaced.
 Why: a title is what a member wrote, and inside the console's sentence it reads on as the console's whatever is done to its characters; in trials an agent read the task a wake named as often without its title as with it.
 Rejected: escaping a title as a string of a data format, a convention between programs where the reader is a model; the title kept in a block, which costs every wake its length for reads it saved in one case of the trials; a decision's question carried to whoever answers, who reads the decision to answer it.
-Spec: [runner.md](../specs/runner.md), "The board's wakes"; [security.md](../architecture/security.md), "Security model".
+Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [security.md](../architecture/security.md), "Security model".
 
 ## ADR-0211: An agent account's day's briefing tells it to look at what its accounts elsewhere were sent
 
@@ -95,4 +95,4 @@ The line says what to look at and what for, and names no tool: how the account r
 The console reads no account elsewhere and keeps nothing of what one was sent.
 Why: an agent account reads what wakes it, and nothing wakes it for a mail or for a notice at a service, so a notice with a day on it lies unread past the day.
 Rejected: a sentence in the desk's `AGENTS.md`, which every session of every account reads for what concerns one moment of a day (ADR-0174); a wake of its own at an hour of its own, one more turn a day; the console reading the accounts and waking the account for what arrived, which would hold the credentials of every account elsewhere (ADR-0087).
-Spec: [runner.md](../specs/runner.md), "The board's wakes"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
+Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".

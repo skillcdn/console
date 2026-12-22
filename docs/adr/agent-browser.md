@@ -12,7 +12,7 @@ The driver names the server to the product for that run alone, the command's rel
 The program is installed on the machine, neither carried by the package nor fetched when a session starts, and keeps one profile in the OS account's home, so that a sign-in stays.
 Why: the product's own browser tool needs an extension and a sign-in that a setup cannot see, a person for each agent to make them in a window, and a screen, which a server has not.
 Rejected: starting the program through the registry's runner at every session, which fetches whatever was published last and needs the network; carrying it as a dependency, which every console built from the package would install; writing the server into the product's settings, which are its operator's and the agent's.
-Spec: [runner.md](../specs/runner.md), "`runner.json`"; [cli.md](../specs/cli.md), "Setting a machine up".
+Spec: [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [cli.md](../specs/cli.md), "Setting a machine up".
 
 ## ADR-0207, ADR-0254, ADR-0258: A secret goes between the store and a page through a relay, and is in nothing the agent reads
 
@@ -24,7 +24,7 @@ The product's own browser tool, which no relay stands before, takes a secret by 
 Everything the relay reads, the product's and the program's, is untrusted.
 Why: a value printed for the agent to hand to the browser is in everything the model read, and the clipboard takes a desktop and a procedure an agent gets wrong.
 Rejected: a second server with the two tools alone, whose way into the page is a debugging port anything on the machine could drive the browser through; a script of the relay's that sets the value, which stands in its text and which the field's framework may not notice.
-Spec: [runner.md](../specs/runner.md), "The relay before the browser".
+Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 
 ## ADR-0208, ADR-0226: A secret belongs to the host it was first used at, and is typed at no other
 
@@ -35,7 +35,7 @@ A secret is typed into no page that came by plain http off the agent's machine, 
 A refusal says what the agent does next; a move is confirmed by the host the secret belongs to, never by the page that asks, and a service of two hosts has its secret at one (ADR-0258).
 Why: an agent reads pages, and one made to look like a service's sign-in asks for exactly that secret; a password offered only where it was saved is the safeguard known to work, and keys go wherever the focus is, which a page around a frame can take.
 Rejected: the pairing in a file of the desk, gone with a desk made anew; a list of hosts a supervisor keeps by hand; a frame left to the agent's judgment, which the page made to deceive misreads; any page of the frame's site, which takes the list of public suffixes; several hosts or a domain for a secret, since which hosts are one service's no console knows.
-Spec: [runner.md](../specs/runner.md), "The relay before the browser".
+Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 
 ## ADR-0306: A field a snapshot gives no uid is named by selectors, held to the host of the page that reads it
 
@@ -43,7 +43,7 @@ Spec: [runner.md](../specs/runner.md), "The relay before the browser".
 The scripts that find it run in the page's own document: the secret is held to the host that page proves, its frame is read only where it is of that host, and the value goes by keys once a script gave the field the focus.
 Why: what is read of a frame from the page's world a page elsewhere can change, so no frame is asked which host it is, and the rule of a field with a uid holds as it was.
 Rejected: the frame's own word for its host, which a lying page forges; the value set by a script (ADR-0207); a count of the field after every value, which refuses a code in boxes; a hold on the page between the last question and the keys, which no tool of the program gives.
-Spec: [runner.md](../specs/runner.md), "The relay before the browser".
+Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 
 ## ADR-0223, ADR-0229, ADR-0235: Once a value went through the relay, the browser writes no file and pictures no page that shows it
 
@@ -52,7 +52,7 @@ Before a picture it asks the page what it shows as text, by a script of its own,
 A value too short to be told from a page's own words is typed and kept as any other, held to its host, but stops no file and no picture, and the tool's answer says that it is not taken out of what the browser answers.
 Why: a file the program writes and the bytes of a picture are searched by nothing and read by the agent next, and a picture taken to see where it is shows a code in its field or a token still on its page; a short value refused costs the agent two steps more, with no host held.
 Rejected: searching the file the program wrote, whose form is the program's and where a value is found too late; a warning in the tool's answer, which leans on the agent's memory and does nothing for a token kept; a field masked by a style of the relay's, which changes the page and which the page's script takes off.
-Spec: [runner.md](../specs/runner.md), "The relay before the browser".
+Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 
 ## ADR-0296: Where the product names no working folders, the relay answers the browser's program with the desk
 
@@ -61,7 +61,7 @@ A product that names its own is passed through as it came.
 Nothing beside the desk is named, no word is added to what the program is started with, and the relay checks no path: the program's check, with every link followed, is the one check.
 Why: the program reads and writes a file only within the folders its client names, and asks only a client that said it names some, so an account uploads a file of its desk under one product and not under another, where the way round is a copy in the folder for temporary files, which other accounts of the machine may read.
 Rejected: the program's option that opens every path, more than an upload needs in a tool that a page's content steers; its option that names a folder, which a version that does not know it ends on; a second check of the path in the relay, which can differ from the one that follows links.
-Spec: [runner.md](../specs/runner.md), "The relay before the browser".
+Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 
 ## ADR-0307: A driver names the browser's relay to its product with the session, and writes no configuration
 
@@ -69,7 +69,7 @@ The `codex` and the `acp` driver hand their product the relay before the agent's
 The account's own configuration of its product is asked of the product where it answers, and never written; a browser's server seen there besides is off for that session, and its record says so.
 Why: a server of one run belongs to the run, the account's configuration is its own, and one browser holds the agent's profile at a time.
 Rejected: words on the product's command line, which its maker marks as leaving; writing the relay into the account's configuration; a second browser's server left running beside the runner's; reading an agent's own files where its protocol says nothing of them.
-Spec: [runner.md](../specs/runner.md), "The `codex` driver" and "The `acp` driver".
+Spec: [runner/the-driver.md](../specs/runner/the-driver.md), "The `codex` driver" and "The `acp` driver".
 
 ## ADR-0283, ADR-0288: On a Mac the agent's browser has a home of its own and downloads into the desk
 
@@ -78,4 +78,4 @@ The relay makes that home ready before it starts the program, within `BROWSER_HO
 Downloads go to the desk's `work/downloads` by a link in that home, nothing inside the account's own folders is looked at, and the agent is told the place in one line of the browser server's instructions.
 Why: macOS opens the place where another maker's app keeps its data, and an account's downloads, only once a person at a screen allows it, so in an account with no screen session the browser, and a look into that folder, wait without a word; an approval for each agent account is no step the console may add.
 Rejected: the home given to the whole session, which moves the files and the keychain of every other tool; another `HOME`, which does not help and moves the profile; Chrome's own setting of where to download, a file it writes while it runs; telling the browser by the protocol, which a later version of the program could undo.
-Spec: [runner.md](../specs/runner.md), "`runner.json`".
+Spec: [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".

@@ -38,7 +38,7 @@ The changelog is the changesets of each release, and three marks are read in it:
 `Agent accounts:` begins what an agent account set up before the version does itself for it ([ADR-0187](../adr/runner.md));
 and `Why:` begins what explains it, said after what is to be done ([ADR-0205](../adr/runner.md)).
 `.changeset/README.md` says how each is written.
-The package carries its changelog, and an account's runner hands the account what its update asks after the update, as [runner.md](runner.md#a-sessions-life) says:
+The package carries its changelog, and an account's runner hands the account what its update asks after the update, as [runner.md](runner/a-sessions-life.md) says:
 whatever moved its command, by itself, by its agent or by a person, the runner on the new version reads the changelog from the version it kept, and hands every `Agent accounts:` item of every version after that one, whole, with the next message, or in a file under the desk's `work/` that the message names where it comes to more than a message carries.
 It keeps the version once the product took the message, so an update made before the account was told of the one before is said once, from the version it kept ([ADR-0221](../adr/runner.md)).
 
@@ -52,7 +52,7 @@ It keeps the version once the product took the message, so an update made before
   [ADR-0204](../adr/runner.md)), and, where the console refuses the runner, in the session that is open; once a version, with why the runner could not and the line that installs it.
 - **The product is the agent's to keep current**: its runner tells it after every update of the command and once a week ([ADR-0206](../adr/runner.md)).
 
-[runner.md](runner.md#a-sessions-life) says each of these as the runner does it.
+[runner.md](runner/a-sessions-life.md) says each of these as the runner does it.
 
 ## A deployment
 

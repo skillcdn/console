@@ -3,7 +3,7 @@
 - Status: **Built** ([ADR-0117](../adr/desks.md), as [ADR-0122](../adr/desks.md) amends it).
 - Where things live: the format's schemas, its bounds and the check in `packages/console/src/records.ts`, exported from `@skillcdn/console/api`; the page that says the format to an agent, `skills/keeping-a-desk/collections.md`, whose examples a test reads by the schemas; `console desk check` and `console serve --records` in `packages/console/src/cli/` ([cli.md](cli.md#a-desk-of-ones-own)).
 
-A desk is a member's own repository, a person's or an agent account's ([runner.md](runner.md#the-desk)).
+A desk is a member's own repository, a person's or an agent account's ([runner.md](runner/the-desk.md)).
 What it keeps lives under `records/`, in the shape that fits it: plain files, JSON an agent writes with its file tools and the files themselves, as the member asks and as the desk's `AGENTS.md` then says.
 Nothing is generated and nothing needs a build, and `console serve --records` serves whatever is there to the desk's pages ([below](#serving)).
 

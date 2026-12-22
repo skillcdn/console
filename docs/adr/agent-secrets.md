@@ -13,7 +13,7 @@ The runner hands a session the secrets its `runner.json` names and takes them ba
 Agents share a machine by OS accounts, and whether one administers it is for whoever prepares it to say.
 Why: a secret kept on the agent's machine is lost with it or printed by a tool, and a key a manager holds is one to rotate when they leave and to answer for.
 Rejected: a password manager of the agent's own, lost with the machine; secrets as files of the desk, which a tool prints and a push publishes; a supervisor reading a secret, which no record makes safe; a seeded secret told in the next briefing, a day's wait for what the account may wait for now.
-Spec: [rest.md](../specs/rest.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner.md](../specs/runner.md), "`runner.json`" and "The board's wakes".
+Spec: [rest.md](../specs/rest.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0169: A member offers an agent account a secret, and the account takes it or leaves it
 
@@ -24,7 +24,7 @@ The console wakes the account at once, never with the value; what an account doe
 What became of an offer stays on the account's record, whole for its supervisors, and for any other member the offers they made.
 Why: whoever gives an agent account work is often no supervisor of it, and could only paste the value where a board or a channel reads it, hand it to a supervisor and wait, or leave the work undone.
 Rejected: any member writing into the store, which replaces a credential the account works with at the word of someone who answers for none of its work; a supervisor approving each offer, blind, since none reads the value; the value in the wake, which supervisors read and a transcript keeps.
-Spec: [rest.md](../specs/rest.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner.md](../specs/runner.md), "The board's wakes".
+Spec: [rest.md](../specs/rest.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0184: What a person must do has a page, which guidance names, and a secret is put in there
 
@@ -43,4 +43,4 @@ The desk's `AGENTS.md` names the two ways a lasting secret changes hands: from a
 A tool that signs in as the account comes before a token, and a token the account makes is one for a service, not one for each task.
 Why: an agent that finds no way where it looks says there is none, or hands a person a command; a rule that holds a code as it holds a key makes work wait for a store nobody needs; a token cut to each task reaches less far than the sign-in the account holds, and each is one more to keep, rotate and end.
 Rejected: a rule by kind of value in more words, which is not read, where the agent can judge; the two ways said in the task and the skill alone, which no session reads at the moment it asks.
-Spec: [runner.md](../specs/runner.md), "The desk"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "How the person is involved".
+Spec: [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "How the person is involved".

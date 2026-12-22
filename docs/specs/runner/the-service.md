@@ -1,0 +1,133 @@
+# The service
+
+A page of [the runner's specification](../runner.md).
+
+A service is the module that keeps the runner running across restarts of the machine, a platform each: `launchd` on macOS, `systemd-user` on Linux, `task-scheduler` on Windows;
+and for a Mac nobody is logged in at a second one, `launchd-daemon`, which a setup writes only where it is named ([ADR-0189](../../adr/runner-service.md)).
+It says what to write and what to run, and `console agent setup` does it ([cli.md](../cli.md#setting-a-machine-up)):
+
+```ts
+interface Service {
+  readonly name: string;
+  /** The platforms it keeps a runner running on, as the runtime names them. */
+  readonly platforms: readonly string[];
+  /** Whether a setup writes it only where it is named; of the others, a platform's first by name is written where none is. */
+  readonly named?: boolean;
+  /** Whether the runner it keeps is in no login of its OS account: started with the machine, with no screen and no keychain a login unlocks. */
+  readonly withoutLogin?: boolean;
+  /**
+   * Whole files with their modes; commands in order, each with what it adds to the environment,
+   * whether it may fail and what is left to do where it did, and how often it is tried; the
+   * commands that have the system read a file written again without ending the runner; where
+   * the runner's lines are kept; and what is left to an administrator of the machine, where
+   * the service takes one: the file the system reads, the text it is to hold, and the one line
+   * that puts it there, which a setup says and never runs. Or why it cannot.
+   */
+  plan(input: { desk: string; home: string; uid: number | undefined; user?: string; program: string[]; path: string | undefined }): ServicePlan | { problem: string };
+  /** Whether it keeps the process that asks, by what that process sees of itself, and whether a runner kept so ends with a login session; nothing where it does not keep it. */
+  keeping?(seen: { env: Record<string, string | undefined>; parent: number; user: string; home: string; exists(path: string): Promise<boolean> }): Promise<{ login: boolean | null } | undefined>;
+}
+```
+
+**A runner says what keeps it** ([ADR-0292](../../adr/runner-service.md)).
+As it starts, the runner asks the services of its platform whether one keeps the process it is, a service written only where it is named first, and says the first that does with every heartbeat, as `kept`: the service's name, and whether a runner kept so ends with a login session of its OS account.
+Each service tells from what a process sees of itself and runs nothing for it.
+`launchd` and `launchd-daemon` go by the name the system's launcher hands what it starts (`XPC_SERVICE_NAME`), which is the unit's label, the launch agent's or the daemon's of this OS account; where the process is handed none, by its being the launcher's own child (a parent of 1) while the unit is where the launcher reads it.
+A launch agent ends with the login it was loaded into, a logout or a restart of what draws the screen: `login` is `true`; a daemon is the machine's own: `false`.
+`systemd-user` goes by `INVOCATION_ID`, which systemd hands what it starts, with the unit there in the account's home, and says `false` where lingering is on for the account, a file by the account's name in `/var/lib/systemd/linger`, and `true` where it is not.
+`task-scheduler` goes by the variable its own lines name their process in, and says `true`: its task runs in the account's logon alone.
+Where no service keeps the process and every service of the platform can tell, `by` is `null`; where one cannot tell, a service of a console's own that has no `keeping`, the runner says nothing.
+It looks once: what changed since, lingering turned on say, is said by the runner that starts next.
+`console agent <handle>` and the account's page say it only where `login` is `true`, with what has the runner outlive a login ([cli.md](../cli.md)); the console keeps it with where the runner runs and raises nothing for it.
+
+**The machine is held awake while the runner runs** ([ADR-0140](../../adr/agent-accounts.md)), by the runner itself and not by its service, so that a runner started by hand holds it too: a helper of the system's own, started when the runner starts and ended when its process is gone, which needs no administrator and changes no setting.
+`/usr/bin/caffeinate -i -s -w <pid>` on macOS; on Windows a script handed to `powershell.exe` encoded, which asks the system to stay awake (`SetThreadExecutionState`) and waits for the runner's process; `systemd-inhibit --what=idle:sleep --mode=block` around a wait for that process on Linux.
+The runner says in its own lines whether it holds.
+A sleep someone asks for and a lid that is closed are not held off.
+
+**A runner that did not run says so.**
+A machine that sleeps all the same leaves its agent unheard, and awake again neither the agent nor whoever keeps the machine knows that it slept.
+So the runner looks at the clock with every heartbeat's timer, and again before it hands a message over, since a timer that counts no time the machine sleeps in fires a while after it woke: where the clock is a minute or more past where such a timer leaves it, the runner did not run in between, a process that runs being never a minute late for a timer of its own.
+It reads the clock alone, which is the same on macOS, Linux and Windows, and no log of a system's.
+So it knows that it did not run and not why: a process that was held and a clock that was put forward read the same, and the runner says the machine was asleep, most likely.
+It says the stretch in a line of its own, and to the agent with the next message it hands over, ahead of the signals, under a header that carries the session's mark:
+
+```
+[console k3f9a2 · runner]
+The runner did not run from 2026-11-10T23:12:40+09:00 to 2026-11-11T08:57:05+09:00, 9 hours 44 minutes: this machine was asleep, most likely, and nothing reached you meanwhile. Say so to whom you report to, from when to when.
+```
+
+Each moment is written as the command prints one, with its day, in the workspace's zone where the login kept one.
+Stretches that follow one another before a message is handed over, as on a machine that wakes for a moment and sleeps again, are said together: how long they lasted in all, between when, and how many they were.
+It is said once, in the turn that follows anyway: the runner begins no turn for it, since a turn begun the moment a machine wakes may find no network yet, and a machine that wakes for moments would begin one each time.
+It counts as said when it was handed over, as everything the runner says of its own does: a message that could not be handed over leaves it for the next one, a product that never took the message it was in is not told again, and a runner that ends keeps nothing of it.
+The line says whom to tell, and the desk's template says nothing of it ([ADR-0146](../../adr/agent-accounts.md)): it is read when there is something to tell, in a desk written before too.
+Held by tests against a clock of their own, and not seen on a machine that slept yet.
+
+`launchd`, for macOS, plans a launch agent of the agent's own OS account: the unit `~/Library/LaunchAgents/ai.skillcdn.console.runner.plist`, which starts the runner in the desk when the account logs in (`RunAtLoad`) and again whenever it ends (`KeepAlive`), with the `PATH` setup ran with, so that the product is found where it was, and its lines in `~/Library/Logs/ai.skillcdn.console.runner.log`;
+then `launchctl bootout gui/<uid>/ai.skillcdn.console.runner`, which fails where none was loaded, and `launchctl bootstrap gui/<uid> <unit>`.
+Nothing of it needs an administrator's rights, and so the runner runs while the account is logged in at the machine: that the account is logged in when the machine starts is for whoever prepares it.
+The unit holds no secret: the runner signs in with what the command keeps.
+What a path or a login holds is written as text of the unit.
+Written from the system's own documentation, and run on a Mac from an invitation's line (2026-11-20), where an account worked a day under it.
+
+`launchd-daemon`, for a Mac nobody is logged in at ([ADR-0189](../../adr/runner-service.md)), plans a launch daemon, a unit of the machine's own that the system starts with the machine and runs as the agent's OS account:
+for a Mac several agent accounts share, where the system logs one account in by itself, or one whose disk FileVault locks, where it logs none in.
+It is written only where a setup names it (`console agent setup --service launchd-daemon`), since a daemon is put on the machine by an administrator and a setup has no administrator's rights.
+The unit is the launch agent's with three things more: its label names whose it is, `ai.skillcdn.console.runner.<OS account>`, since the machine keeps one list for every account;
+`UserName` is that account, so that the runner never runs as whoever installed it; and its environment says `HOME`, `USER` and `LOGNAME` beside the `PATH`, which a login says to what it starts and nothing says to a daemon.
+The runner's lines are where the launch agent's are.
+The plan's one file is that unit in the account's home, `~/.config/skillcdn-console/<label>.plist`, never in the folder a login loads its units from; it has no command;
+and it says apart what an administrator does, as one line for a shell of their own ([ADR-0199](../../adr/runner-service.md)).
+The line is plain commands, joined by `&&`, `||` and `;` and each written out word by word (ADR-0305): no script is handed to a shell, no word is a variable or what another command prints, and nothing is removed.
+So whoever runs it reads all that root is to run, a person or an agent account that administers the Mac, and so does what checks a command before an agent's product runs it, which refuses a script it cannot read.
+First the unit is installed, and never the account's file as it stands, which whatever runs as the account could have written anew since the line was said.
+`sudo install -o root -g wheel -m 600` reads the file once into a file of root's own, `/var/root/<label>.plist.new`, which only root reads and the system loads nothing from; `sudo shasum -a 256 -c` checks that file against the SHA-256 of the unit the setup wrote, which the line carries;
+and `sudo chmod 644` and `sudo mv -f` give it the unit's name, `/Library/LaunchDaemons/<label>.plist`, whole and at once, since the system loads a daemon only from a file that is the administrator's and that nobody else writes.
+A file that does not check installs nothing: the line says `Nothing was installed: run the setup again, and the line it says then.` and ends there, with the machine as it was; what was read stays in root's home until the next line writes over it.
+Then, where that succeeded: `sudo launchctl bootout gui/<uid>/ai.skillcdn.console.runner`, and the launch agent's unit moved to `~/.config/skillcdn-console/ai.skillcdn.console.runner.plist.aside`, out of the folder a login loads from, so that no login starts a second runner for an account set up with one.
+The account moves it itself (`sudo -u <OS account> mv -f`): root moves nothing in a home, where a link could lead it elsewhere.
+Then `sudo launchctl bootout system/<label>`, since a unit is read when it is loaded, and `sudo launchctl bootstrap system` of the unit.
+The three that take something out fail where nothing was there, and say nothing.
+The system takes a unit out by ending its process, and refuses the unit that comes in its place until that process is gone (`Bootstrap failed: 5: Input/output error`).
+So the unit is tried three times, 3, 10 and 25 seconds after the one before was taken out, the last past the twenty seconds the system gives a process to end, and only the last try says why it failed.
+The line ends by the system's own answer.
+Where a try succeeded and `sudo launchctl print system/<label>` finds the service: `The unit is installed and loaded: the runner starts now, as <OS account>.`
+Else, with a status that is not 0: that the unit is installed and not loaded and the runner down, to run the line again in a minute, and the command that says what the system has of it.
+The line ends the runner that runs, so it is never run from a session of the account the runner is for, which the setup names beside it.
+A setup says the line and runs none of it; it reads the file in `/Library/LaunchDaemons`, which any account may, and says the line for as long as that file does not hold what it wrote.
+Where that file is there, a setup that names no service goes on with the daemon, a first one and a refresh alike and whatever became of the account's copy, and writes no launch agent beside it.
+An OS account whose name holds more than letters, digits, periods, hyphens and underscores, or whose home holds a line break, is planned nothing, and the plan says why.
+A runner kept so is in no login of its account: it has no screen, so the agent's browser is `headless` and one with a window does not open; and it has no keychain a login unlocks, so a product or a tool that keeps its sign-in there is signed in another way ([the `claude` driver](the-driver.md#the-claude-driver)).
+Where FileVault is on, the disk waits to be unlocked at the machine after a restart, by whoever may, and the runner starts then.
+A test holds the unit, the line and what is refused, and runs the line in a shell with stand-ins for `sudo`, `install`, `shasum`, `sleep` and `launchctl`: its order, what a copy that does not check stops, the tries, and its last words.
+What was seen of this unit on a Mac, and what was not, is in [what was not seen run yet](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
+The line as it is now was run on no Mac, and read by no product's check of a command.
+
+`systemd-user`, for Linux, plans a unit of the agent's own OS account, kept by that account's own instance of systemd: the unit `~/.config/systemd/user/skillcdn-console-runner.service`, which starts the runner in the desk and starts it again ten seconds after it ends (`Restart=always`), with the `PATH` setup ran with;
+then `loginctl enable-linger <uid>`, and `systemctl --user daemon-reload`, `enable` and `restart` of the unit, so that a unit written again is the one that runs.
+Its lines are in the account's journal (`journalctl --user -u skillcdn-console-runner.service`).
+It needs no administrator's rights.
+The account's systemd is there while the account has a session, or always once lingering is on for it, which also starts it with the machine: the account asks for lingering itself, which Ubuntu allows, and where a system keeps that for an administrator the service is loaded all the same and setup says what is left to do and who does it.
+The system answers that request before the account's systemd is there, so the command after it is tried for ten seconds; and that systemd is reached through the folder the system keeps for the account (`XDG_RUNTIME_DIR=/run/user/<uid>`), which a shell entered from another account is not told of.
+A refresh that wrote the unit again runs `systemctl --user daemon-reload`, which ends nothing that runs: without it the system goes on with the unit it read before.
+What a path or a login holds is written as words of the unit: on one line, quoted, with what the system reads as a specifier or a variable said as itself.
+A dollar sign is a variable to the system in the command line alone, and is said twice there; the desk's directory, which is the rest of its line, and the `PATH` carry one as it is.
+Run on Ubuntu 24.04 with systemd 255 (2026-11-11, under WSL), from the command installed with npm and an invitation's line: the unit loaded, the runner heard from, started again ten seconds after its process was ended from outside, lingering turned on by the account itself, and a unit changed by hand written again and read.
+Not seen there: a restart of the machine, an OS account with no session at all, and a product, none being signed in on that system.
+
+`task-scheduler`, for Windows, plans a scheduled task of the agent's own OS account, called by whose it is, `SkillCDN Console Runner (<account>)`, since a task is the machine's and one list holds every account's:
+its definition `~\AppData\Local\skillcdn-console\runner-task.xml`, then `schtasks /Create /TN <name> /XML <definition> /F`, which registers it in place of the one that was there, `schtasks /End`, which ends the one that runs, and `schtasks /Run`.
+The task starts when the account logs on, as the account that registered it, with none of the limits a task has by itself: it is not ended after three days, not kept from a battery, and not run below everything else.
+Nothing of it needs an administrator's rights, and so the runner runs while the account is logged on at the machine, as on macOS: the system refuses an account a task of its own that runs with nobody logged on, and that the account is logged on when the machine starts is for whoever prepares it.
+The system starts a task once and in a window, gives it the account's environment, keeps nothing it writes, and ends it by ending the one process it started.
+So what the task starts is one line of the system's own shell, in no window, which starts the runner in the desk with the `PATH` setup ran with, adds what it writes to `~\AppData\Local\skillcdn-console\runner.log`, a line at a time, putting the log aside first where it is full,
+starts it again ten seconds after it ends, and tells it which process keeps it (`CONSOLE_RUNNER_KEEPER`, that process's number): a runner told so looks for that process every two seconds and stops when it is gone, so that ending the task ends the runner.
+A runner that was left all the same, the same program started with the same words to their end, is ended with what it started before another begins: one runner for the account.
+A desk that is gone is a line of the log, and nothing is started.
+A refresh that wrote the definition again registers it, which ends nothing that runs: the next start is with what was written.
+What a path or a login holds is written as words of that shell, each whole, with a percent sign said by its number, since the system fills a variable in where it reads a name between two; and as text of the definition in the letters every encoding shares, a letter beyond them by its number, since the system reads a definition that names no encoding in the machine's own.
+A quote, which a task's command line does not carry, and a line longer than one carries are why no task is written.
+Run on Windows 11 (2026-11-12), from an invitation's line against a console on the same machine, in an account of the administrators' group from a shell without their rights: the task was registered and started and the runner heard from, and a turn of Claude Code ran under it; the runner's process ended from outside, it ran again ten seconds later;
+the task ended, the runner was gone within five seconds and nothing started it again until the task was run; a definition changed by hand and registered so was written and registered again by `--refresh`, with the runner left running; and a task that would run with nobody logged on was refused.
+Not seen there: the account logging on, which is what starts the task from then on, a restart of the machine, an account with no administrator's rights at all, and an account of a domain.
