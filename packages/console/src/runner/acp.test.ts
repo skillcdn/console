@@ -727,6 +727,88 @@ describe("the acp driver", () => {
     await session.stop();
   });
 
+  it("says a call with all it was called with, where the agent sends that a field at a time and makes calls together", async () => {
+    // As the adapter that puts Claude Code behind the protocol sent them (0.118.1).
+    const agent = agentThat({
+      prompt: (asked, one) => {
+        const opened = (toolCallId: string, name: string, title: string) =>
+          update("tool_call", { toolCallId, name, title, status: "pending", rawInput: {} });
+        const given = (toolCallId: string, rawInput: Json, title?: string) =>
+          update("tool_call_update", {
+            toolCallId,
+            rawInput,
+            ...(title === undefined ? {} : { title }),
+          });
+        const done = (toolCallId: string, words: string) =>
+          update("tool_call_update", {
+            toolCallId,
+            status: "completed",
+            content: [{ type: "content", content: text(words) }],
+          });
+        one.says(
+          opened("write-1", "Write", "Preparing file…"),
+          given("write-1", { file_path: "note.txt" }, "Write note.txt"),
+          given("write-1", { file_path: "note.txt", content: "plum" }),
+          opened("run-1", "Bash", "Terminal"),
+          // Leave for the first is asked while the second is still being written.
+          {
+            id: "leave-1",
+            method: "session/request_permission",
+            params: {
+              sessionId: "sess-1",
+              toolCall: { toolCallId: "write-1", title: "Write note.txt", status: "pending" },
+              options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }],
+            },
+          },
+          given("run-1", { command: "echo done" }, "echo done"),
+          done("write-1", "Written."),
+          done("run-1", "done"),
+          opened("page-1", "evaluate_script", "evaluate_script"),
+          given("page-1", { pageId: 2 }),
+          given("page-1", { pageId: 2, function: "() => document.title" }),
+          done("page-1", "Lathe notes"),
+          // One that runs on is said while it runs, once no more of its input comes.
+          opened("wait-1", "wait_for", "wait_for"),
+          given("wait-1", { pageId: 2 }),
+          given("wait-1", { pageId: 2, text: "Ready" }),
+        );
+        setTimeout(() => {
+          one.says(done("wait-1", "Ready"), {
+            id: asked.id,
+            result: { stopReason: "end_turn" },
+          });
+        }, 200);
+      },
+    });
+    const session = driverFor(agent, undefined, undefined, { timing: { inputMs: 20 } }).start(
+      OPTIONS,
+    );
+    await session.send(message("Look at the page."));
+    const seen = await until(
+      session,
+      [],
+      (event) =>
+        event.type === "event" && event.kind === "tool_call" && event.data?.id === "wait-1",
+    );
+    const called = (event: DriverEvent) =>
+      event.type === "event" ? [[event.kind, event.data?.id, event.text]] : [];
+    expect(seen.flatMap(called)).toEqual([
+      ["tool_call", "write-1", "Write note.txt"],
+      ["permission", "write-1", "Allowed, with nobody at the terminal to ask: Write note.txt"],
+      ["tool_result", "write-1", "Written."],
+      ["tool_call", "run-1", "echo done"],
+      ["tool_result", "run-1", "done"],
+      ["tool_call", "page-1", 'evaluate_script\n{"pageId":2,"function":"() => document.title"}'],
+      ["tool_result", "page-1", "Lathe notes"],
+      ["tool_call", "wait-1", 'wait_for\n{"pageId":2,"text":"Ready"}'],
+    ]);
+    // It was said while it ran: its end comes after, and says it no second time.
+    expect((await until(session, [], isType("turn_completed"))).flatMap(called)).toEqual([
+      ["tool_result", "wait-1", "Ready"],
+    ]);
+    await session.stop();
+  });
+
   it("says a call opened under an id whose call is done as another call", async () => {
     // An agent that numbers its calls anew at every turn: the second is on the record as the first is.
     const agent = agentThat({

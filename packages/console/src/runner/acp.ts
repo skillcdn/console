@@ -45,6 +45,14 @@ const PROBE_TIMEOUT_MS = 30_000;
  * every signal behind the choice, a stop among them.
  */
 const SET_TIMEOUT_MS = 5000;
+/**
+ * How long the rest of what a call is called with is waited for, past the last piece of it that
+ * came. An agent may send the input as its model writes it, a field at a time, and the protocol
+ * has no word for its last piece; what comes after the call is said stays off the record. Long
+ * enough for a model to write a field of some length, the words a sub-agent is started with
+ * say. A call that ends sooner is said as it ends.
+ */
+const INPUT_TIMEOUT_MS = 10_000;
 /** The most of a tool's input that is shown. */
 const MAX_INPUT_LENGTH = 4000;
 /** The most that is shown of what a command printed while it ran, where an agent sends it in pieces. */
@@ -357,14 +365,15 @@ function sessionOf(
   options: StartOptions,
   /** The version of the command the runner is, said to the product. */
   own: string | undefined,
-  /** How long a choice set in the running session is waited for. */
-  setMs: number = SET_TIMEOUT_MS,
+  timing: DriverHost["timing"] = undefined,
   /** The servers the session is opened with: the agent's browser, or none. */
   servers: readonly Json[] = [],
 ): DriverSession {
   /** What cuts a text to what is shown of it: the runner's, which takes the account's secrets out first. */
   const cut = options.cut ?? plainCut;
   const connection = connectionOf(child, { cut });
+  const setMs = timing?.setMs ?? SET_TIMEOUT_MS;
+  const inputMs = timing?.inputMs ?? INPUT_TIMEOUT_MS;
   /** How what the agent asks leave for is answered: settled once the session says its modes. */
   let mode = acpMode(options.permissions);
 
@@ -380,7 +389,7 @@ function sessionOf(
     {
       tool: string;
       title: string;
-      input: string;
+      input: unknown;
       said: boolean;
       done: boolean;
       content: unknown;
@@ -388,32 +397,57 @@ function sessionOf(
       printed: string;
     }
   >();
-  /**
-   * The calls that began and are not said yet, in order: an agent may open a call before what
-   * it is called with is whole, and say that in an update. A call is said once its input is
-   * known, and before anything else is, so that the transcript keeps the order of what happened.
-   */
-  const held: string[] = [];
   const emit = (...events: DriverEvent[]): void => {
-    for (const id of held.splice(0)) {
-      const call = calls.get(id);
-      if (call === undefined || call.said) {
-        continue;
-      }
-      call.said = true;
-      said.push({
-        type: "event",
-        kind: "tool_call",
-        text:
-          call.input.length === 0 || call.title.includes(call.input)
-            ? call.title
-            : `${call.title}\n${call.input}`.trim(),
-        data: { tool: call.tool, id },
-      });
-    }
     said.push(...events);
     reader?.();
     reader = undefined;
+  };
+  /**
+   * The calls that began and are not said yet, in order, each with what waits for the rest of
+   * its input: an agent may open a call before what it is called with is whole, and say that in
+   * updates, a field at a time. A call is said once: when the agent runs it, asks leave for it
+   * or ends it, when no more of its input came for a while, and before the agent's next words,
+   * so that the transcript keeps the order of what happened. What is said of another call says
+   * nothing of this one: calls made together are written, asked leave for and run in turns.
+   */
+  const held = new Map<string, ReturnType<typeof setTimeout> | undefined>();
+  const sayCall = (id: string): void => {
+    const call = calls.get(id);
+    if (call === undefined || !held.has(id)) {
+      return;
+    }
+    clearTimeout(held.get(id));
+    held.delete(id);
+    call.said = true;
+    const input = inputOf(call.input, cut);
+    call.input = undefined;
+    emit({
+      type: "event",
+      kind: "tool_call",
+      text:
+        input.length === 0 || call.title.includes(input)
+          ? call.title
+          : `${call.title}\n${input}`.trim(),
+      data: { tool: call.tool, id },
+    });
+  };
+  const sayCalls = (): void => {
+    for (const id of [...held.keys()]) {
+      sayCall(id);
+    }
+  };
+  /** Takes what a call is called, and called with, as it was said last; whether any input came. */
+  const calledWith = (id: string, from: Json): boolean => {
+    const call = calls.get(id);
+    if (call === undefined || call.said) {
+      return false;
+    }
+    call.title = textOf(from.title) ?? call.title;
+    const more = inputOf(from.rawInput, plainCut).length > 0;
+    if (more) {
+      call.input = from.rawInput;
+    }
+    return more;
   };
   async function* events(): AsyncGenerator<DriverEvent> {
     for (;;) {
@@ -482,6 +516,8 @@ function sessionOf(
     if (text === undefined) {
       return;
     }
+    // The agent goes on to say something: what it called before that is whole.
+    sayCalls();
     if (piece !== undefined && piece.kind !== kind) {
       flush();
     }
@@ -504,7 +540,7 @@ function sessionOf(
       call = {
         tool: textOf(update.name) ?? textOf(update.kind) ?? "tool",
         title: "",
-        input: "",
+        input: undefined,
         said: false,
         done: false,
         content: undefined,
@@ -513,18 +549,19 @@ function sessionOf(
       };
       calls.set(id, call);
       flush();
-      held.push(id);
+      held.set(id, undefined);
     }
+    const status = textOf(update.status);
     if (!call.said && !(known && first)) {
-      // What a call is called, and was called with, as it was said last before the call is.
-      call.title = textOf(update.title) ?? call.title;
-      const input = inputOf(update.rawInput, cut);
-      if (input.length > 0) {
-        call.input = input;
-      }
-      // Said once its input is known, or at the next thing said of it: a call may have none.
-      if (call.input.length > 0 || known) {
-        emit();
+      const more = calledWith(id, update);
+      if ((status !== undefined && status !== "pending") || (known && !more)) {
+        // It runs, it ended, or what is said of it now is something else than its input.
+        sayCall(id);
+      } else if (more) {
+        clearTimeout(held.get(id));
+        const late = setTimeout(() => sayCall(id), inputMs);
+        late.unref?.();
+        held.set(id, late);
       }
     }
     if ((known && first) || call.done) {
@@ -552,7 +589,6 @@ function sessionOf(
     } else if (more !== undefined && call.printed.length < MAX_PRINTED_LENGTH + PRINTED_BEYOND) {
       call.printed = `${call.printed}${more}`.slice(0, MAX_PRINTED_LENGTH + PRINTED_BEYOND);
     }
-    const status = textOf(update.status);
     if (status === "completed" || status === "failed") {
       call.done = true;
       flush();
@@ -603,6 +639,7 @@ function sessionOf(
         return;
       case "plan": {
         flush();
+        sayCalls();
         const lines = listOf(update.entries)
           .filter(isObject)
           .map(
@@ -650,6 +687,11 @@ function sessionOf(
     }
     const call = isObject(params.toolCall) ? params.toolCall : {};
     const callId = textOf(call.toolCallId);
+    if (callId !== undefined) {
+      // What leave is asked for is whole, and may be said with the request alone.
+      calledWith(callId, call);
+      sayCall(callId);
+    }
     const known = callId === undefined ? undefined : calls.get(callId);
     const title = textOf(call.title) ?? known?.tool ?? "a tool call";
     const kinds =
@@ -821,6 +863,7 @@ function sessionOf(
         failure = error;
       }
       flush();
+      sayCalls();
       turn = undefined;
       if (gaveUp) {
         return;
@@ -1051,6 +1094,7 @@ function sessionOf(
     await reading;
     await opening;
     flush();
+    sayCalls();
     const exit = await child.exited;
     const clean = stopping || (exit.code === 0 && exit.signal === null && exit.error === undefined);
     if (!clean && !gaveUp) {
@@ -1217,7 +1261,7 @@ export function createAcpDriver(host: DriverHost): Driver {
         start(options.cwd, options.env),
         options,
         host.version,
-        host.timing?.setMs,
+        host.timing,
         acpServers(options, host),
       );
     },

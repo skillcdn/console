@@ -66,7 +66,11 @@ export interface DriverHost {
   readonly uuid?: (() => string) | undefined;
   /** The durations a driver waits, for a test to shorten. */
   readonly timing?:
-    | { readonly setMs?: number | undefined; readonly probeMs?: number | undefined }
+    | {
+        readonly setMs?: number | undefined;
+        readonly probeMs?: number | undefined;
+        readonly inputMs?: number | undefined;
+      }
     | undefined;
 }
 

@@ -1,0 +1,7 @@
+---
+"@skillcdn/console": patch
+---
+
+The `acp` driver was run again against the two adapters that put Claude Code and Codex behind the Agent Client Protocol, as they are published now, and what was wrong is mended.
+
+A tool call is on the session's record with all it was called with. The adapter for Claude Code now sends a call's input a field at a time: the record kept the first field alone, a script the agent ran in a page as the page's number and nothing of the script, and kept a command as "Terminal" where the agent was asked about another call in the same moment. A call that runs on is on the record ten seconds after the last of its input came, or as soon as the agent says that it runs.
