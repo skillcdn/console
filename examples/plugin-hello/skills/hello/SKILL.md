@@ -1,7 +1,7 @@
 ---
 name: hello
 description: "Greets someone through the Hello plugin and reads the latest greetings. Use when a person asks to greet someone on the board, or asks who was greeted lately: console plugin hello greet <who>, and console plugin hello latest."
-license: Apache-2.0
+license: MIT
 metadata:
   author: hello
 ---

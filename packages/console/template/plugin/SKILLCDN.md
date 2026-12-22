@@ -1,7 +1,7 @@
 ---
 name: __name__
 description: "The skills of __name__, a plugin of the SkillCDN Console: how an agent greets through it and reads the greetings."
-license: Apache-2.0
+license: MIT
 language: en
 metadata:
   author: __key__

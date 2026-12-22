@@ -6,4 +6,4 @@ Breaking: the license is the Apache License 2.0 from this version on, in place o
 
 Versions 0.7.4 and earlier were released under the MIT License and stay under it.
 
-The skills, the examples and the template of a plugin say `Apache-2.0` with the rest of the repository, so a plugin begun with `console-plugin init` starts under it; its author changes the field to the license they choose, and `console-plugin check` takes any permissive one, as before. The names and logos of SkillCDN are trademarks under the main repository's policy and are not licensed with the code, as before.
+The console's skills say `Apache-2.0` with the rest of the repository. The example plugin and the template of a plugin stay under the MIT License, so a plugin begun with `console-plugin init` starts under it as before; its author changes the field to the license they choose, and `console-plugin check` takes any permissive one. The names and logos of SkillCDN are trademarks under the main repository's policy and are not licensed with the code, as before.

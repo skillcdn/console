@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Hello, a plugin of the SkillCDN Console.",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "files": [
     "dist",
