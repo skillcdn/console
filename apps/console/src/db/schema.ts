@@ -774,7 +774,7 @@ export const agentListens = pgTable(
 );
 
 /**
- * A picture a supervisor sent with a tell (ADR-0095): of that signal, kept with the
+ * A file a supervisor sent with a tell (ADR-0095): of that signal, kept with the
  * account's record, its bytes among the board's files under their hash.
  */
 export const agentSignalFiles = pgTable(

@@ -1,6 +1,6 @@
 # Working in apps/console
 
-For whoever changes this workspace: read the root [`AGENTS.md`](../../AGENTS.md) first. This workspace is the composition root: it wires ports to adapters and exposes the console over HTTP and the job queue.
+For whoever changes this workspace: read the root [`AGENTS.md`](../../AGENTS.md) first. This workspace is the composition root: it wires ports to adapters and exposes the console over HTTP.
 
 ## Rules
 

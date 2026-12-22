@@ -501,7 +501,7 @@ export interface ProjectClient {
    * one act. `task.not_in_review` where it is not up for review.
    */
   giveVerdict(ref: string, input: RestVerdictInput): Promise<RestVerdict>;
-  /** Puts a done or dropped task away (ADR-0029), or brings one back. */
+  /** Puts a task away, whatever its state (ADR-0029), or brings one back. */
   archiveTask(id: string): Promise<RestTask>;
   restoreTask(id: string): Promise<RestTask>;
   /** Puts every done or dropped task of a goal away at once; for an owner. Answers how many. */

@@ -9,7 +9,7 @@ A future session starts with no memory of this one; the repository must be enoug
 | When you change... | Update in the same change |
 |---|---|
 | What the console does for people or agents: the board, the REST API, the command line | the page of [`docs/architecture/`](../architecture/) it belongs to, and the lines of the index [`docs/architecture.md`](../architecture.md) when they no longer say it; the spec under `docs/specs/`; the root `README.md` if the overview changes; and the skills under `skills/` that name what changed, read again by hand: `pnpm check:skills` catches a command, a route or a file that is gone, never a meaning that changed |
-| What an agent account is told of, what it reads at a start or in every session, how it hands work over, or a step a person takes to answer or to judge | what it costs before and after, in counts (turns, characters read, steps), in the commit that changes it ([ADR-0213](../adr/repository.md)) |
+| What an agent account is told of, what it reads at a start or in every session, how it hands work over, or a step a person takes to answer or to judge | what it costs before and after, in counts (turns, characters read, steps), as numbers with nothing of what a session said, in the commit that changes it ([ADR-0213](../adr/repository.md)) |
 | What the published package does or exports | a changeset in `.changeset/`, which becomes the package's changelog; `packages/console/README.md` when its usage changes; `skills/building-a-console/SKILL.md` where it says how a console is built |
 | A skill or the manifest (`skills/`, `SKILLCDN.md`) | `pnpm check:skills` passes; a word for people in `skillcdn.translations` in every language the manifest has; where a skill is added, renamed or its description's first sentence changes, the README's table of skills, written again by `pnpm exec skillcdn catalog --write README.md`, and its row in `docs/start.md`, the page the manifest names as the first an agent reads; the package carries them as they are ([ADR-0015](../adr/pack.md)) |
 | A glyph of the icon pack, added or redrawn | its file under `packages/console/icons`, its line in `groups.json`, `pnpm icons`, and its search words in every language pack; `packages/console/icons/README.md` says the grid |
@@ -65,4 +65,5 @@ A file an agent is given without asking, `AGENTS.md` at the root and in a worksp
   Do not leave a summary behind; a rule has one home.
 - Link, never import.
   `CLAUDE.md` imports `AGENTS.md` and nothing else: an imported file costs every session what it would cost in the file itself.
+  No workspace has a `CLAUDE.md` of its own: a rule under `.claude/rules/` points Claude Code at a folder's `AGENTS.md` when it opens a file there.
 - A link says when to follow it ("before you edit in a workspace", "before you write code"), so that a page is read when its work begins and not otherwise.

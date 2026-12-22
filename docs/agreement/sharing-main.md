@@ -32,6 +32,8 @@ A proposal is a change like any other: `pnpm check` runs on it, and it is merged
 `@skillcdn/console` is versioned from changesets and published by the release workflow through the registry's trusted publishing ([ADR-0007](../adr/repository.md)): pending changesets become one version pull request, and merging it publishes.
 The version's major and minor are SkillCDN's, the one version of the main repository's packages the console is built on, declared in every manifest and resolved by the lockfile, and its patch the console's own;
 the lines are adopted in order, one `minor` each, and `pnpm check` holds the rule ([ADR-0034](../adr/repository.md)).
+A line is adopted in one change: every `@skillcdn` package moves to it together, beside a `minor` changeset, and the version pull request lands on the line's `.0`.
+A line the console skipped is reached in the same release: in that change the package's version is set by hand to the `.0` of the line before, which is never published, beside the `minor` changeset.
 The first version is published by a maintainer by hand ([deploy/README.md](../../deploy/README.md#repository-settings-checklist)).
 The image of a release follows its package: the same workflow builds it from the same commit and pushes it to the repository's own container registry, at the package's version, with the token of its job ([ADR-0092](../adr/deploy.md)).
 A deployment's own images are built and pushed outside this repository.
