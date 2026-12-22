@@ -677,12 +677,11 @@ describe("the command line", () => {
     expect(notYours.code).toBe(EXIT.failed);
     expect(notYours.err).toContain("run.not_yours");
     const theirs = await console_(["runs", "--open", "--mine"], bobToken);
-    expect(theirs.out).toBe(
-      "No runs begun through this agent (Bob's agent). A run of yours begun through another agent, or before a new sign-in, is listed without --mine, where each line says whom it is for and through which agent.\n",
-    );
+    expect(theirs.out).toBe("No runs.\n");
     // Alice signs a second agent in, or the first one in again: the run begun through the
     // first is hers still. The command finds it, names it, and goes on with it by its id.
     const again = await tokenFor(alice, "Codex on the desk");
+    expect((await console_(["runs", "--open", "--mine"], again)).out).toContain(runId);
     const lost = await console_(["report", "Still at it."], again);
     expect(lost.code).toBe(EXIT.failed);
     expect(lost.err).toContain(
