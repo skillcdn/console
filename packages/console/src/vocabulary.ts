@@ -101,13 +101,8 @@ export type DirectoryState = (typeof DIRECTORY_STATES)[number];
 
 /**
  * Why a directory was not read, or could not be connected (ADR-0242), which the settings say
- * what to do about: the provider could not be reached; it refused the credential; the grant
- * was taken back, and only connecting again brings it back; the Admin SDK API is off in the
- * project of the console's OAuth client; the account that granted may not read the users; the
- * domain is not one of that account's Workspace; the directory listed nobody; it answered
- * something else. And of a connection alone: the person said no at Google; they left the
- * directory's permission unticked; Google handed over no lasting grant; the attempt took too
- * long or began elsewhere.
+ * what to do about. What each word means is a table of `docs/specs/rest.md`, under
+ * `GET /api/v1/workspace/directory`.
  */
 export const DIRECTORY_FAILURES = [
   "unreachable",

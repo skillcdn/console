@@ -313,7 +313,23 @@ How who is in is read ([ADR-0242](../adr/workspace.md), [ADR-0243](../adr/worksp
 `{ "organization": { "name", "readAt", "members", "failingSince", "failure" } | null, "google": { "domain", "connected", "account", "connectedAt", "connectedById", "readAt", "members", "failingSince", "failure" } | null }`.
 `organization` is the organization at the git host the deployment names, `null` where it names none; `google` the Workspace's directory, `null` where no Workspace domain is named.
 `readAt` is when a reading last went through and `members` how many it listed in, `null` until one has.
-`failingSince` is when every reading since began to fail, and `failure` why, a word of `DIRECTORY_FAILURES` (`unreachable`, `refused`, `revoked`, `api_off`, `not_admin`, `domain`, `empty`, `invalid`, and for an attempt to connect `denied`, `scope`, `no_refresh`, `expired`), `null` while readings go through.
+`failingSince` is when every reading since began to fail, and `failure` why, a word of `DIRECTORY_FAILURES`, `null` while readings go through:
+
+| `failure` | What happened |
+|---|---|
+| `unreachable` | the provider could not be reached |
+| `refused` | it refused the credential, or the request for one |
+| `revoked` | the grant was taken back, and only connecting again brings it back |
+| `api_off` | the Admin SDK API is off in the project of the console's OAuth client |
+| `not_admin` | the account that granted the reading may not read the users |
+| `domain` | the domain is not one of that account's Workspace |
+| `empty` | the directory listed nobody |
+| `invalid` | it answered something else |
+| `scope` | the grant does not hold the directory's permission, which the person left unticked |
+| `denied` | of an attempt to connect: the person said no at Google |
+| `no_refresh` | of an attempt to connect: Google handed over no lasting grant |
+| `expired` | of an attempt to connect: it took too long or began elsewhere |
+
 `connected` says whether an administrator connected the directory; `account` is the address of the Google account that granted the reading, `connectedById` the member who connected it, each `null` while it is not.
 The grant itself is answered nowhere.
 
