@@ -22,7 +22,7 @@ export interface PageView {
 }
 
 /** The document the console's page is: out of view while its tab is in the background. */
-const documentView: PageView = {
+export const documentView: PageView = {
   hidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
   onVisible: (listener) => {
     if (typeof document === "undefined") {

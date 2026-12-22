@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
-import type { RestCategory } from "./api.js";
-import { withCategory } from "./data.js";
+import {
+  type ConsoleClient,
+  createClient,
+  type FetchLike,
+  type RestCategory,
+  type RestMe,
+  type RestMyDecisions,
+} from "./api.js";
+import type { PageView } from "./components/plugin-events.js";
+import { changesWorkspaceLists, keepWorkspace, type WorkspaceKept, withCategory } from "./data.js";
+import {
+  createKeeper,
+  KEPT_AGAIN_MS,
+  KEPT_RETRY_MS,
+  KEPT_SELDOM_BEATS,
+  KEPT_SETTLE_MS,
+  type Keeper,
+} from "./kept.js";
 
 const category = (key: string, name: string): RestCategory => ({
   key,
@@ -33,5 +49,486 @@ describe("the categories once one was made or changed, where they could not be r
       "ops",
     ]);
     expect(withCategory([], design)).toEqual([design]);
+  });
+});
+
+const AT = "2026-10-09T10:00:00.000Z";
+const ANA = {
+  id: "0199c4d8-0000-7000-8000-000000000001",
+  login: "ana",
+  name: null,
+  avatar: null,
+  role: "admin",
+  status: "active",
+  source: "listed",
+  deactivatedAt: null,
+};
+const BEN = { ...ANA, id: "0199c4d8-0000-7000-8000-000000000002", login: "ben", role: "member" };
+const WEB = {
+  id: "0199c4d8-0000-7000-8000-000000000050",
+  key: "web",
+  name: "The web app",
+  description: "",
+  visibility: "private",
+  skillsAddress: null,
+  color: null,
+  symbol: null,
+  icon: null,
+  packToken: null,
+  role: "owner",
+  openDecisions: 0,
+  openRuns: 0,
+  createdAt: AT,
+  updatedAt: AT,
+};
+const DECISION = {
+  id: "0199c4d8-0000-7000-8000-000000000020",
+  question: "Which week do the notes go out?",
+  body: "",
+  options: [
+    { id: "1", label: "This week" },
+    { id: "2", label: "Next week" },
+  ],
+  taskId: null,
+  taskNumber: null,
+  raisedBy: ANA,
+  decider: ANA,
+  run: null,
+  answer: null,
+  outcome: null,
+  createdAt: AT,
+  updatedAt: AT,
+};
+
+/** Lets what was answered be taken: the promises of this turn, and those they began. */
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * A console of the test's own, as the client meets it: it answers what is so at the moment it
+ * is asked, a test changes what is so behind the window's back, as another window, the command
+ * or a messenger would, fails a read, or holds an answer on its way back.
+ */
+function fakeConsole() {
+  const so = {
+    /** The decisions that wait for the person, by id: what the tab counts and the page lists. */
+    waiting: [DECISION.id],
+    unread: 0,
+    people: [ANA],
+    archived: false,
+    signedIn: true,
+  };
+  const asked: string[] = [];
+  const failing = new Map<string, number>();
+  const held = new Map<string, Promise<void>>();
+  const answerOf = (key: string): unknown => {
+    // A decision of an archived project waits for nobody (ADR-0193).
+    const waiting = so.archived ? [] : so.waiting;
+    switch (key) {
+      case "GET /api/v1/me":
+        return {
+          workspace: {
+            name: "Acme",
+            tokenDaysAtMost: null,
+            skills: { source: "https://skillcdn.example", address: null },
+          },
+          language: null,
+          person: so.signedIn ? ANA : null,
+          agent: null,
+          decisions: so.signedIn ? { waiting: waiting.length } : null,
+          notifications: so.signedIn ? { unread: so.unread } : null,
+          signIn: [{ key: "gh", label: "GitHub" }],
+          console: { version: "0.8.0", clientRange: ">=0.8.0 <0.9.0" },
+        };
+      case "GET /api/v1/projects":
+        return { items: so.archived ? [] : [WEB] };
+      case "GET /api/v1/people":
+        return { items: so.people, listed: [], organization: null };
+      case "GET /api/v1/plugins":
+        return { items: [], sql: false };
+      case "GET /api/v1/teams":
+      case "GET /api/v1/categories":
+      case "GET /api/v1/agents":
+      case "GET /api/v1/tokens":
+        return { items: [] };
+      case "GET /api/v1/decisions":
+        return {
+          items: waiting.map((id) => ({
+            project: { key: "web", name: WEB.name, color: null, symbol: null, icon: null },
+            decision: { ...DECISION, id },
+          })),
+          more: false,
+          total: waiting.length,
+        };
+      case `PUT /api/v1/projects/web/decisions/${DECISION.id}/deciders`:
+        so.waiting = so.waiting.filter((id) => id !== DECISION.id);
+        return { ...DECISION, decider: BEN };
+      case "POST /api/v1/projects/web/archive":
+        so.archived = true;
+        return WEB;
+      case "POST /api/v1/projects/web/restore":
+        so.archived = false;
+        return WEB;
+      case "POST /api/v1/notifications/read":
+        so.unread = 0;
+        return { read: 1, unread: 0, at: AT };
+      case "PATCH /api/v1/projects/web/tasks/7":
+        return undefined;
+      default:
+        throw new Error(`the test's console does not answer ${key}`);
+    }
+  };
+  const send: FetchLike = async (url, init) => {
+    const key = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
+    asked.push(key);
+    const times = failing.get(key) ?? 0;
+    if (times > 0) {
+      failing.set(key, times - 1);
+      throw new TypeError("offline");
+    }
+    // Answered as things stand now, then on its way for as long as the test holds it.
+    const body = answerOf(key);
+    await held.get(key);
+    return new Response(JSON.stringify(body ?? null), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  return {
+    so,
+    asked,
+    client: createClient({ fetch: send }),
+    /** How many times something was asked since the window opened. */
+    count: (key: string) => asked.filter((one) => one === key).length,
+    /** The next reads of it fail, so many times. */
+    fail(key: string, times = 1) {
+      failing.set(key, times);
+    },
+    /** Its answers are held on their way back until what is answered is called. */
+    hold(key: string): () => void {
+      let release: () => void = () => undefined;
+      held.set(
+        key,
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      return () => {
+        held.delete(key);
+        release();
+      };
+    },
+  };
+}
+
+/** A window on that console: a keeper on a clock and a view the test moves, told of the client's writes. */
+function windowOn(client: ConsoleClient) {
+  let now = 0;
+  let hidden = false;
+  const waiting: { readonly at: number; readonly run: () => void }[] = [];
+  const back = new Set<() => void>();
+  const view: PageView = {
+    hidden: () => hidden,
+    onVisible: (listener) => {
+      back.add(listener);
+      return () => back.delete(listener);
+    },
+  };
+  const keeper: Keeper = createKeeper({
+    view,
+    later: (run, ms) => {
+      const one = { at: now + ms, run };
+      waiting.push(one);
+      return () => {
+        const at = waiting.indexOf(one);
+        if (at >= 0) {
+          waiting.splice(at, 1);
+        }
+      };
+    },
+  });
+  client.onWrite?.((write) => keeper.wrote(write));
+  /** What the pages show: each answer where the hook would put it. */
+  const shown: {
+    me: RestMe | undefined;
+    projects: readonly string[];
+    people: readonly string[];
+    decisions: readonly string[];
+  } = { me: undefined, projects: [], people: [], decisions: [] };
+  const workspace: WorkspaceKept = keepWorkspace(keeper, client, {
+    me: (answer) => {
+      shown.me = answer;
+    },
+    projects: (items) => {
+      shown.projects = items.map((project) => project.key);
+    },
+    people: (answer) => {
+      shown.people = answer.items.map((person) => person.login);
+    },
+    teams: () => undefined,
+    categories: () => undefined,
+    plugins: () => undefined,
+    agents: () => undefined,
+    tokens: () => undefined,
+  });
+  /** The list of My decisions, kept as its page keeps it: a page's own read, under the same keeper. */
+  const list = keeper.keep<RestMyDecisions>({
+    read: (signal) => client.myDecisions({ open: true, limit: 20, offset: 0 }, signal),
+    take: (page) => {
+      shown.decisions = page.items.map((item) => item.decision.id);
+    },
+  });
+  return {
+    keeper,
+    workspace,
+    shown,
+    /** The number beside My decisions, and the unread mark on the bell. */
+    tab: () => shown.me?.decisions?.waiting,
+    unread: () => shown.me?.notifications?.unread,
+    /** The console opens: who is signed in and the lists are read, and the page its list. */
+    async open() {
+      await Promise.all([workspace.me.again(), workspace.again(), list.again()]);
+    },
+    async pass(ms: number) {
+      const until = now + ms;
+      for (;;) {
+        const next = waiting
+          .filter((one) => one.at <= until)
+          .sort((a, b) => a.at - b.at)
+          .at(0);
+        if (next === undefined) {
+          break;
+        }
+        waiting.splice(waiting.indexOf(next), 1);
+        now = next.at;
+        next.run();
+        await settled();
+      }
+      now = until;
+      await settled();
+    },
+    hide() {
+      hidden = true;
+    },
+    async show() {
+      hidden = false;
+      for (const listener of [...back]) {
+        listener();
+      }
+      await settled();
+    },
+  };
+}
+
+describe("what waits for the person, beside My decisions and on its page (board #1117)", () => {
+  it("follows a decision handed on in this window, whichever page sent it, with no action naming a read", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    expect(page.tab()).toBe(1);
+    expect(page.shown.decisions).toHaveLength(1);
+
+    // Sent through the client as any page or action sends it: nothing here says what to read again.
+    await console_.client.project("web").addressDecision(DECISION.id, [BEN.id]);
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.tab()).toBe(0);
+    expect(page.shown.decisions).toHaveLength(0);
+    // Who is signed in and the page's list, once each; no list of the workspace for a board's own thing.
+    expect(console_.count("GET /api/v1/me")).toBe(2);
+    expect(console_.count("GET /api/v1/decisions")).toBe(2);
+    expect(console_.count("GET /api/v1/people")).toBe(1);
+    expect(console_.count("GET /api/v1/projects")).toBe(1);
+  });
+
+  it("follows what was done elsewhere, in another window, by the command or in a messenger, at the next beat", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    // Answered elsewhere: this window sent nothing.
+    console_.so.waiting = [];
+    await page.pass(KEPT_AGAIN_MS - 1);
+    expect(page.tab()).toBe(1);
+    await page.pass(1);
+    // The count and the list are asked for at one moment, and agree.
+    expect(page.tab()).toBe(0);
+    expect(page.shown.decisions).toHaveLength(0);
+  });
+
+  it("follows it at once when the person comes back to the window, and asks nothing while it is out of view", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    page.hide();
+    console_.so.waiting = [];
+    console_.so.unread = 2;
+    await page.pass(KEPT_AGAIN_MS * 4);
+    expect(console_.count("GET /api/v1/me")).toBe(1);
+    expect(page.tab()).toBe(1);
+    await page.show();
+    expect(page.tab()).toBe(0);
+    expect(page.shown.decisions).toHaveLength(0);
+    // The mark on the bell too, on whatever page the person is.
+    expect(page.unread()).toBe(2);
+  });
+
+  it("follows a project archived and restored: its decisions wait for nobody meanwhile", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    expect(page.shown.projects).toEqual(["web"]);
+
+    await console_.client.project("web").archive();
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.tab()).toBe(0);
+    expect(page.shown.decisions).toHaveLength(0);
+    expect(page.shown.projects).toEqual([]);
+
+    await console_.client.project("web").restore();
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.tab()).toBe(1);
+    expect(page.shown.decisions).toHaveLength(1);
+    expect(page.shown.projects).toEqual(["web"]);
+  });
+
+  it("is not left at the old number where the read after handing on fails: it is asked again", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    console_.fail("GET /api/v1/me");
+    await console_.client.project("web").addressDecision(DECISION.id, [BEN.id]);
+    await page.pass(KEPT_SETTLE_MS);
+    // The list was read and the count was not: for a moment they differ, as on the person's page.
+    expect(page.shown.decisions).toHaveLength(0);
+    expect(page.tab()).toBe(1);
+    await page.pass(KEPT_RETRY_MS);
+    expect(page.tab()).toBe(0);
+    expect(console_.count("GET /api/v1/me")).toBe(3);
+  });
+
+  it("never shows an older answer that arrives after a newer one", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    console_.so.unread = 1;
+    // The bell is opened: the read of who is signed in that follows is answered at once, one
+    // decision waiting, and is slow on its way back.
+    const release = console_.hold("GET /api/v1/me");
+    await console_.client.readNotifications({ all: true });
+    await page.pass(KEPT_SETTLE_MS);
+    expect(console_.count("GET /api/v1/me")).toBe(2);
+    // Meanwhile the person hands the decision on.
+    await console_.client.project("web").addressDecision(DECISION.id, [BEN.id]);
+    await page.pass(KEPT_SETTLE_MS);
+    // No second read beside the slow one: it would answer first and be written over.
+    expect(console_.count("GET /api/v1/me")).toBe(2);
+    release();
+    await settled();
+    await settled();
+    // What the slow one says is of before the hand-over and is not shown; the read that
+    // follows it is.
+    expect(console_.count("GET /api/v1/me")).toBe(3);
+    expect(page.tab()).toBe(0);
+    await page.pass(KEPT_AGAIN_MS);
+    expect(page.tab()).toBe(0);
+  });
+});
+
+describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
+  it("show what someone else changed when the person comes back, every few minutes, and sooner on a page that shows the list", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    expect(page.shown.people).toEqual(["ana"]);
+    // An administrator elsewhere lets someone in.
+    console_.so.people = [ANA, BEN];
+    await page.pass(KEPT_AGAIN_MS * (KEPT_SELDOM_BEATS - 1));
+    expect(page.shown.people).toEqual(["ana"]);
+    await page.pass(KEPT_AGAIN_MS);
+    expect(page.shown.people).toEqual(["ana", "ben"]);
+
+    console_.so.people = [ANA];
+    page.hide();
+    await page.show();
+    expect(page.shown.people).toEqual(["ana"]);
+
+    // The People page says it shows them: read as it opens, then with every beat.
+    console_.so.people = [ANA, BEN];
+    const leave = page.workspace.lists.people.shown();
+    await settled();
+    expect(page.shown.people).toEqual(["ana", "ben"]);
+    console_.so.people = [ANA];
+    await page.pass(KEPT_AGAIN_MS);
+    expect(page.shown.people).toEqual(["ana"]);
+    leave();
+  });
+
+  it("are read again after a write that may have changed one, and not after a board's own", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    await console_.client
+      .project("web")
+      .updateTask("7", { title: "Ship" })
+      .catch(() => undefined);
+    await page.pass(KEPT_SETTLE_MS);
+    expect(console_.count("GET /api/v1/people")).toBe(1);
+    expect(console_.count("GET /api/v1/me")).toBe(2);
+    await console_.client.project("web").archive();
+    await page.pass(KEPT_SETTLE_MS);
+    expect(console_.count("GET /api/v1/people")).toBe(2);
+    expect(console_.count("GET /api/v1/projects")).toBe(2);
+
+    expect(changesWorkspaceLists({ path: "/api/v1/projects/web/tasks/7" })).toBe(false);
+    expect(changesWorkspaceLists({ path: "/api/v1/projects/web/decisions/d1/deciders" })).toBe(
+      false,
+    );
+    expect(changesWorkspaceLists({ path: "/api/v1/me" })).toBe(false);
+    expect(changesWorkspaceLists({ path: "/api/v1/notifications/read" })).toBe(false);
+    expect(changesWorkspaceLists({ path: "/api/v1/agents/io/signals" })).toBe(false);
+    // The project itself, its members, a person, a team, a plugin's command, and a path nobody
+    // named here: each may have.
+    for (const path of [
+      "/api/v1/projects",
+      "/api/v1/projects/web",
+      "/api/v1/projects/web/members",
+      "/api/v1/projects/tasks",
+      "/api/v1/people/p1",
+      "/api/v1/teams/design/members",
+      "/api/v1/agents/io",
+      "/api/v1/plugins/leave/commands/ask",
+      "/api/v1/something-new",
+    ]) {
+      expect(changesWorkspaceLists({ path }), path).toBe(true);
+    }
+  });
+
+  it("are let be once nobody is signed in: a session ended elsewhere is seen, and nothing is asked after", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    console_.so.signedIn = false;
+    await page.pass(KEPT_AGAIN_MS);
+    expect(page.shown.me?.person).toBeNull();
+    const asked = console_.asked.length;
+    await page.pass(KEPT_AGAIN_MS * KEPT_SELDOM_BEATS * 2);
+    // But the page's own list, which its page ends as it goes: nothing of the workspace.
+    expect(console_.asked.slice(asked).filter((key) => key !== "GET /api/v1/decisions")).toEqual(
+      [],
+    );
+  });
+
+  it("stand with none of a list an older console does not answer, and keep what they showed where a later read fails", async () => {
+    const console_ = fakeConsole();
+    console_.fail("GET /api/v1/teams");
+    const page = windowOn(console_.client);
+    // The console opens all the same.
+    await page.open();
+    expect(page.shown.people).toEqual(["ana"]);
+    console_.so.people = [ANA, BEN];
+    console_.fail("GET /api/v1/people");
+    page.hide();
+    await page.show();
+    expect(page.shown.people).toEqual(["ana"]);
+    await page.pass(KEPT_RETRY_MS);
+    expect(page.shown.people).toEqual(["ana", "ben"]);
   });
 });

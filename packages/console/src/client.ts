@@ -352,6 +352,12 @@ export interface ClientOptions {
   readonly userAgent?: string;
 }
 
+/** A request of a client that changed something: any other than a read. */
+export interface ClientWrite {
+  /** The path it was sent to, without the console's address and without a query: `/api/v1/…`. */
+  readonly path: string;
+}
+
 export class ApiError extends Error {
   /** HTTP status, or 0 when there was no response at all. */
   readonly status: number;
@@ -812,6 +818,13 @@ export interface PluginClient {
 }
 
 export interface ConsoleClient {
+  /**
+   * Hears of every request of this client that changed something, once the console answered it
+   * or could not be reached, until what is answered is called. The pages read again after each
+   * what it may have changed (ADR-0304), whichever page or action sent it. Without it, a client
+   * of another making, what its writes changed is read again with the beat alone.
+   */
+  readonly onWrite?: ((hear: (write: ClientWrite) => void) => () => void) | undefined;
   me(signal?: AbortSignal): Promise<RestMe>;
   /** Gives up the token this client acts with, so that it is good for nothing from now on: what `console logout` does. For a token; a session has none. */
   giveUpToken(): Promise<void>;
@@ -1209,6 +1222,18 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       : new ApiError(response.status, "invalid_response", INVALID);
   };
 
+  /** Who hears of this client's writes (`onWrite`). */
+  const hearers = new Set<(write: ClientWrite) => void>();
+  const wrote = (method: string, url: string): void => {
+    if (method === "GET" || hearers.size === 0) {
+      return;
+    }
+    const path = url.slice(base.length).split("?")[0] ?? "";
+    for (const hear of [...hearers]) {
+      hear({ path });
+    }
+  };
+
   const request = async <T>(
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     url: string,
@@ -1236,11 +1261,14 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }),
       });
     } catch (error) {
+      // A write that was not answered may have been taken all the same.
+      wrote(method, url);
       if (signal?.aborted === true) {
         throw error;
       }
       throw new ApiError(0, "network", "The server could not be reached.");
     }
+    wrote(method, url);
     if (!response.ok) {
       throw await failure(response);
     }
@@ -1833,6 +1861,12 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
   };
 
   return {
+    onWrite(hear) {
+      hearers.add(hear);
+      return () => {
+        hearers.delete(hear);
+      };
+    },
     me: (signal) => request("GET", `${base}${REST_ROUTES.me}`, undefined, restMeSchema, signal),
     giveUpToken: () => request("DELETE", `${base}${REST_ROUTES.meToken}`, undefined, undefined),
     people: (signal) =>

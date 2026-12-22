@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
+  type ClientWrite,
   type CommentInput,
   type ConsoleClient,
   type DocumentFilter,
   type FileUpload,
   LIST_LIMIT,
   type ProjectClient,
+  projectPath,
   type RestAgent,
   type RestAgentInput,
   type RestAgentProposals,
@@ -47,6 +49,7 @@ import {
   type RestPackNote,
   type RestPackNoteCloseInput,
   type RestPackNotes,
+  type RestPeople,
   type RestPerson,
   type RestPersonPatch,
   type RestPersonWork,
@@ -87,21 +90,24 @@ import {
 } from "./api.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { followFeed, whileFeedSettles } from "./feed-stream.js";
+import { createKeeper, type Keeper, type Kept, type KeptOptions } from "./kept.js";
 
-// What the console shows, and how it stays current: the workspace (who is signed in, the
-// projects, the people, the tokens) is loaded once; the project the page is on is loaded whole
-// in what it has in hand, its tasks, the decisions that wait and its goals, with its feed as it
-// stands, the newest page, and from then on the project's stream says when something changed: on
-// every event those lists are loaded again, which is the boring way to be right. What grows with
-// every day the project lives, its runs, its record of decisions, what happened to a task, is read
-// by the page that shows it, a page at a time.
+// What the console shows, and how it stays current. Everything a page shows of the console is
+// kept by one keeper under one rule (`kept.ts`, ADR-0304): read again after every write this
+// window made, whichever page or action sent it, when the window comes back into view, and with a
+// beat while it is in view, one read at a time, a failed one tried again. So are who is signed in
+// with what waits for them, the workspace's lists (the projects, the people, the teams, the
+// categories, the plugins, the agent accounts, the person's tokens) and a page's own lists. The
+// project the page is on is loaded whole in what it has in hand, its tasks, the decisions that
+// wait and its goals, with its feed as it stands, the newest page, and from then on the project's
+// stream says when something changed: on every event those lists are read again, which is the
+// boring way to be right. What grows with every day the project lives, its runs, its record of
+// decisions, what happened to a task, is read by the page that shows it, a page at a time.
 
 /** How many events the feed keeps on the page. */
 const FEED_KEEP = 200;
 /** How many pages of a task's own events are read for its thread, which is read from the beginning. */
 const FEED_MAX_PAGES = 20;
-/** How long changes that arrive together are gathered before the lists are loaded once. */
-const RELOAD_DELAY_MS = 150;
 /**
  * How long after something happened on a task or a decision the mark on the bell is
  * asked for again: the console makes a member's notifications a few seconds after the event,
@@ -109,13 +115,25 @@ const RELOAD_DELAY_MS = 150;
  */
 const TOLD_DELAY_MS = 7000;
 
+/** The lists of the workspace the console keeps (ADR-0304), by what a page says it shows. */
+export type KeptList =
+  "projects" | "people" | "teams" | "categories" | "plugins" | "agents" | "tokens";
+
 export interface ConsoleActions {
   /**
-   * Reads the projects again and nothing else of the workspace: what the front page asks each
-   * time it is shown, so that what waits in each project is what waits now (ADR-0107).
+   * Keeps something a page reads itself as the console's own data is kept (ADR-0304): read when
+   * asked for (`again`), then after every write of the window, when it comes back into view
+   * and with the beat, until it is ended (`stop`).
    */
+  keep<T>(options: KeptOptions<T>): Kept;
+  /**
+   * A page says which list of the workspace it shows: read again now, and every half a minute
+   * while it does, where it is read every few minutes otherwise. What is answered ends it.
+   */
+  shows(list: KeptList): () => void;
+  /** Reads the projects again and nothing else of the workspace, now. */
   refreshProjects(): Promise<void>;
-  /** Reads the agent accounts again, for a page that says how they stand: what fails stays as it was. */
+  /** Reads the agent accounts again, now. */
   refreshAgents(): Promise<void>;
   /** Makes a project, whose owner the person becomes, with an image for its mark when one is given. */
   createProject(input: RestProjectInput, icon?: FileUpload): Promise<RestProject>;
@@ -521,6 +539,181 @@ export function withCategory(
   );
 }
 
+/** What a project's page has in hand, read in one breath: the project, its lists and the plugins bound to it. */
+async function readProject(scope: ProjectClient, signal: AbortSignal) {
+  // The runs are read by the page of their task, with its discussion: the project's are
+  // never read at once, since every run ever made is among them, with its reports.
+  const [project, tasks, decisions, goals, members, plugins] = await Promise.all([
+    scope.get(signal),
+    readTasks(scope, signal),
+    readDecisions(scope, signal),
+    readGoals(scope, signal),
+    scope.members(signal),
+    // The plugins bound to the project come with its rules; a console older than them names none.
+    scope
+      .rules(signal)
+      .then((rules) => rules.plugins ?? [])
+      .catch((): readonly RestRulesPlugin[] => []),
+  ]);
+  return {
+    project,
+    tasks: tasks.items,
+    decisions: decisions.items,
+    goals: goals.items,
+    members: members.items,
+    plugins,
+  };
+}
+
+const BOARDS_OWN = /^\/api\/v1\/projects\/[^/]+\/(?:tasks|decisions|runs|goals|docs|files)(?:\/|$)/;
+const PERSONS_OWN = /^\/api\/v1\/(?:me|notifications)(?:\/|$)/;
+const SAID_TO_AN_AGENT = /^\/api\/v1\/agents\/[^/]+\/signals$/;
+
+/**
+ * Whether a write may have changed a list of the workspace: every write but those made often
+ * that change none, to a board's own things (a task, a decision, a run, a goal, a page, a
+ * file), to the person's own marks, and a word said to an agent account. A path this does not
+ * know is taken to change them: a list is read once too often, never left stale. Who is signed
+ * in, with what waits for them, is read again after every write.
+ */
+export function changesWorkspaceLists(write: ClientWrite): boolean {
+  return (
+    !BOARDS_OWN.test(write.path) &&
+    !PERSONS_OWN.test(write.path) &&
+    !SAID_TO_AN_AGENT.test(write.path)
+  );
+}
+
+/** Where the answers of what is kept of the workspace go. */
+export interface WorkspaceTaken {
+  me(answer: RestMe): void;
+  projects(items: readonly RestProject[]): void;
+  people(answer: RestPeople): void;
+  teams(items: readonly RestTeam[]): void;
+  categories(items: readonly RestCategory[]): void;
+  plugins(items: readonly RestPlugin[]): void;
+  agents(items: readonly RestAgent[]): void;
+  tokens(items: readonly RestToken[]): void;
+}
+
+export interface WorkspaceKept {
+  /** Who is signed in, with what waits for them: read with every beat and after every write. */
+  readonly me: Kept;
+  /** The workspace's lists: read every few minutes, with every beat while a page shows one, and after a write that may have changed them. */
+  readonly lists: Readonly<Record<KeptList, Kept>>;
+  /** Reads the lists again, now: all but the person's tokens, which are asked for by themselves. */
+  again(): Promise<void>;
+  /** Told that the lists changed, by a project's stream. */
+  changed(): void;
+  /** Lets everything be: nobody is signed in, or the console is left. */
+  rest(): void;
+}
+
+/**
+ * What the console keeps of the workspace (ADR-0304), each piece under the keeper's one rule:
+ * who is signed in, with the decisions that wait for them and what they have not read, and the
+ * lists every page draws from. No React here: the hook hands in where an answer goes, and a
+ * test keeps a workspace with a client and a clock of its own.
+ */
+export function keepWorkspace(
+  keeper: Keeper,
+  client: ConsoleClient,
+  taken: WorkspaceTaken,
+): WorkspaceKept {
+  /**
+   * A list a console older than it does not answer: none the first time, as that console has
+   * none; once it was read, a read that fails leaves what is shown and is tried again.
+   */
+  const orNone = <T>(read: (signal: AbortSignal) => Promise<T>, none: T) => {
+    let held = false;
+    return (signal: AbortSignal): Promise<T> =>
+      read(signal).then(
+        (answer) => {
+          held = true;
+          return answer;
+        },
+        (failure: unknown) => {
+          if (held || signal.aborted) {
+            throw failure;
+          }
+          return none;
+        },
+      );
+  };
+  const list = <T>(read: (signal: AbortSignal) => Promise<T>, take: (answer: T) => void): Kept =>
+    keeper.keep({ read, take, again: "seldom", after: changesWorkspaceLists });
+  const lists: Record<KeptList, Kept> = {
+    projects: list(
+      (signal) => client.projects(signal),
+      (answer) => taken.projects(answer.items),
+    ),
+    people: list(
+      (signal) => client.people(signal),
+      (answer) => taken.people(answer),
+    ),
+    teams: list(
+      // A console older than teams (ADR-0073) answers nothing, which is no team.
+      orNone((signal) => client.teams(signal), { items: [] }),
+      (answer) => taken.teams(answer.items),
+    ),
+    categories: list(
+      (signal) => client.categories(signal),
+      (answer) => taken.categories(answer.items),
+    ),
+    plugins: list(
+      // A console without plugins answers none; one older than them answers nothing, which is none too.
+      orNone((signal) => client.plugins(signal), { items: [], sql: false }),
+      (answer) => taken.plugins(answer.items),
+    ),
+    agents: list(
+      // And one older than agent accounts (ADR-0084), no agent account.
+      orNone((signal) => client.agents(signal), { items: [] }),
+      (answer) => taken.agents(answer.items),
+    ),
+    tokens: list(
+      (signal) => client.tokens(signal),
+      (answer) => taken.tokens(answer.items),
+    ),
+  };
+  const withMe = [
+    lists.projects,
+    lists.people,
+    lists.categories,
+    lists.plugins,
+    lists.teams,
+    lists.agents,
+  ];
+  const rest = (): void => {
+    me.rest();
+    for (const one of Object.values(lists)) {
+      one.rest();
+    }
+  };
+  const me = keeper.keep({
+    read: (signal) => client.me(signal),
+    take: (answer) => {
+      taken.me(answer);
+      if (answer.person === null) {
+        // Nobody is signed in, here or any more: nothing of the workspace is theirs to read.
+        rest();
+      }
+    },
+  });
+  return {
+    me,
+    lists,
+    again: async () => {
+      await Promise.all(withMe.map((one) => one.again()));
+    },
+    changed: () => {
+      for (const one of withMe) {
+        one.changed();
+      }
+    },
+    rest,
+  };
+}
+
 /**
  * The data of the console: the workspace, and the project `projectKey` names, kept current.
  * A composition of its own calls this with the key of the project its page is on, or none.
@@ -557,90 +750,49 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
 
   const reload = useCallback(() => setGeneration((current) => current + 1), []);
 
-  /**
-   * Asks again who is signed in, for what moves with the board: the decisions waiting for the
-   * person, said beside My decisions. What fails stays as it was.
-   */
-  const refreshMe = useCallback(
-    async (signal?: AbortSignal) => {
-      const answer = await client.me(signal);
-      if (signal?.aborted !== true) {
-        setMe(answer);
-      }
-    },
-    [client],
+  // One keeper for everything the pages of this client show (ADR-0304), told of every write
+  // the client makes, whichever page or action sent it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a keeper of its own for each client
+  const keeper = useMemo(() => createKeeper(), [client]);
+  useEffect(() => client.onWrite?.((write) => keeper.wrote(write)), [client, keeper]);
+  /** Who is signed in as last answered, for the load that waits for it. */
+  const answered = useRef<RestMe | undefined>(undefined);
+  const kept = useMemo(
+    () =>
+      keepWorkspace(keeper, client, {
+        me: (answer) => {
+          answered.current = answer;
+          setMe(answer);
+          if (answer.person === null) {
+            setLoaded(false);
+          }
+        },
+        projects: setProjects,
+        people: (answer) => {
+          setPeople(answer.items);
+          setListed(answer.listed);
+          setOrganization(answer.organization);
+        },
+        teams: setTeams,
+        categories: setCategories,
+        plugins: setPlugins,
+        agents: setAgents,
+        tokens: setTokens,
+      }),
+    [keeper, client],
   );
 
-  /** Loads the workspace's lists again. What fails stays as it was. */
-  const refreshWorkspace = useCallback(
-    async (signal?: AbortSignal) => {
-      const [nextProjects, nextPeople, nextCategories, nextPlugins, nextTeams, nextAgents] =
-        await Promise.all([
-          client.projects(signal),
-          client.people(signal),
-          client.categories(signal),
-          // A console without plugins answers none; one older than them answers nothing, which is none too.
-          client.plugins(signal).catch(() => ({ items: [], sql: false })),
-          // A console older than teams (ADR-0073) answers nothing, which is no team.
-          client.teams(signal).catch(() => ({ items: [] })),
-          // And one older than agent accounts (ADR-0084), no agent account.
-          client.agents(signal).catch(() => ({ items: [] })),
-        ]);
-      if (signal?.aborted === true) {
-        return;
-      }
-      setProjects(nextProjects.items);
-      setPeople(nextPeople.items);
-      setListed(nextPeople.listed);
-      setTeams(nextTeams.items);
-      setAgents(nextAgents.items);
-      setOrganization(nextPeople.organization);
-      setCategories(nextCategories.items);
-      setPlugins(nextPlugins.items);
-    },
-    [client],
-  );
-
-  /** Loads the project's lists again. What fails stays as it was; the next event asks again. */
-  const refreshProject = useCallback(
-    async (signal?: AbortSignal) => {
-      if (projectKey === undefined) {
-        return;
-      }
-      const scope = client.project(projectKey);
-      // The runs are read by the page of their task, with its discussion: the project's are
-      // never read at once, since every run ever made is among them, with its reports.
-      const [nextProject, nextTasks, nextDecisions, nextGoals, nextMembers, nextPlugins] =
-        await Promise.all([
-          scope.get(signal),
-          readTasks(scope, signal),
-          readDecisions(scope, signal),
-          readGoals(scope, signal),
-          scope.members(signal),
-          // The plugins bound to the project come with its rules; a console older than them names none.
-          scope
-            .rules(signal)
-            .then((rules) => rules.plugins ?? [])
-            .catch((): readonly RestRulesPlugin[] => []),
-        ]);
-      if (signal?.aborted === true) {
-        return;
-      }
-      setProject(nextProject);
-      setTasks(nextTasks.items);
-      setDecisions(nextDecisions.items);
-      setGoals(nextGoals.items);
-      setMembers(nextMembers.items);
-      setProjectPlugins(nextPlugins);
-    },
-    [client, projectKey],
-  );
+  /** The lists of the project the page is on, as they are kept; none where it is on no project. */
+  const projectKept = useRef<Kept | undefined>(undefined);
+  /** Reads the project's lists again, now. */
+  const refreshProject = useCallback(async () => {
+    await projectKept.current?.again();
+  }, []);
 
   // Who is signed in, then the workspace: the projects, the people, the person's tokens.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the trigger
   useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
+    let over = false;
     setError(undefined);
     setFailure(undefined);
     const run = async () => {
@@ -649,58 +801,55 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       // Where nobody is signed in they are given up unheard, and so are the tokens where an
       // agent's token asks, since a token cannot list tokens: a console that holds one has none
       // to show.
-      const asked = new AbortController();
-      const askedTokens = new AbortController();
-      const giveUp = () => {
-        asked.abort();
-        askedTokens.abort();
-      };
-      signal.addEventListener("abort", giveUp);
-      const lists = refreshWorkspace(asked.signal);
-      const tokens = client.tokens(askedTokens.signal);
+      const lists = kept.again();
+      const mine = kept.lists.tokens.again();
       lists.catch(() => undefined);
-      tokens.catch(() => undefined);
-      let answer: RestMe;
+      mine.catch(() => undefined);
       try {
-        answer = await client.me(signal);
+        await kept.me.again();
       } catch (failure) {
-        giveUp();
-        if (!signal.aborted) {
+        kept.rest();
+        if (!over) {
           setFailure(failure);
           setError(wordsOf(failure, "The server could not be reached."));
         }
         return;
       }
-      if (signal.aborted) {
+      const answer = answered.current;
+      if (over || answer === undefined) {
         return;
       }
-      setMe(answer);
       if (answer.person === null) {
-        giveUp();
+        // Everything was let be as the answer was taken.
         setLoaded(false);
         return;
       }
       if (answer.agent !== null) {
-        askedTokens.abort();
+        kept.lists.tokens.rest();
+        setTokens([]);
       }
       try {
         await lists;
-        const mine = answer.agent === null ? await tokens : { items: [] };
-        if (signal.aborted) {
+        if (answer.agent === null) {
+          await mine;
+        }
+        if (over) {
           return;
         }
-        setTokens(mine.items);
         setLoaded(true);
       } catch (failure) {
-        if (!signal.aborted) {
+        if (!over) {
           setFailure(failure);
           setError(wordsOf(failure, "The workspace could not be loaded."));
         }
       }
     };
     void run();
-    return () => controller.abort();
-  }, [client, generation, refreshWorkspace]);
+    return () => {
+      over = true;
+      kept.rest();
+    };
+  }, [client, generation, kept]);
 
   // The project the page is on: its lists, its feed as it stands, the newest page, and its stream from
   // where the feed ends. Another project, or none, starts over.
@@ -724,15 +873,28 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     const controller = new AbortController();
     const { signal } = controller;
     let unfollow: (() => void) | undefined;
-    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     let toldTimer: ReturnType<typeof setTimeout> | undefined;
     const scope = client.project(projectKey);
+    const under = projectPath(projectKey);
+    // Kept as everything is, but by its stream where the beat keeps the rest: read again on
+    // every event and after every write of this window under the project, never by the clock.
+    const lists = keeper.keep({
+      read: (reading: AbortSignal) => readProject(scope, reading),
+      take: (read) => {
+        setProject(read.project);
+        setTasks(read.tasks);
+        setDecisions(read.decisions);
+        setGoals(read.goals);
+        setMembers(read.members);
+        setProjectPlugins(read.plugins);
+      },
+      again: "asked",
+      after: (write) => write.path === under || write.path.startsWith(`${under}/`),
+    });
+    projectKept.current = lists;
     const run = async () => {
       try {
-        const [, feed] = await Promise.all([
-          refreshProject(signal),
-          readFeed(client, projectKey, signal),
-        ]);
+        const [, feed] = await Promise.all([lists.again(), readFeed(client, projectKey, signal)]);
         if (signal.aborted) {
           return;
         }
@@ -782,25 +944,21 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         onEvent: (event) => {
           lastEvent.current = event.id;
           setEvents((current) => [...current, event].slice(-FEED_KEEP));
-          clearTimeout(reloadTimer);
-          reloadTimer = setTimeout(() => {
-            refreshProject(signal).catch(() => undefined);
-            if (event.kind.startsWith("project.")) {
-              refreshWorkspace(signal).catch(() => undefined);
-            }
-            // A decision raised or answered here may be one of the person's own: the count
-            // beside My decisions follows it.
-            if (event.kind.startsWith("decision.")) {
-              refreshMe(signal).catch(() => undefined);
-            }
-          }, RELOAD_DELAY_MS);
+          // Events that arrive together are read after once: the keeper gathers them.
+          lists.changed();
+          if (event.kind.startsWith("project.")) {
+            kept.changed();
+          }
+          // A decision raised or answered here may be one of the person's own: the count
+          // beside My decisions follows it.
+          if (event.kind.startsWith("decision.")) {
+            kept.me.changed();
+          }
           // What happened may be told to the person: the mark on the bell follows,
           // once the console has had the time to make the notification.
           if (event.kind.startsWith("task.") || event.kind.startsWith("decision.")) {
             clearTimeout(toldTimer);
-            toldTimer = setTimeout(() => {
-              refreshMe(signal).catch(() => undefined);
-            }, TOLD_DELAY_MS);
+            toldTimer = setTimeout(() => kept.me.changed(), TOLD_DELAY_MS);
           }
         },
       });
@@ -808,12 +966,15 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     void run();
     return () => {
       controller.abort();
-      clearTimeout(reloadTimer);
       clearTimeout(toldTimer);
       unfollow?.();
+      lists.stop();
+      if (projectKept.current === lists) {
+        projectKept.current = undefined;
+      }
       setLive(false);
     };
-  }, [client, projectKey, signedIn, generation, refreshProject, refreshWorkspace, refreshMe]);
+  }, [client, projectKey, signedIn, generation, keeper, kept]);
 
   const actions = useMemo<ConsoleActions>(() => {
     /** The project the page is on, for an action that needs one. */
@@ -830,20 +991,17 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
      */
     const readCategoriesWith = async (category: RestCategory): Promise<void> => {
       try {
-        setCategories((await client.categories()).items);
+        await kept.lists.categories.again();
       } catch {
         setCategories((current) => withCategory(current, category));
       }
     };
+    const refreshWorkspace = kept.again;
     return {
-      async refreshProjects() {
-        const answer = await client.projects();
-        setProjects(answer.items);
-      },
-      async refreshAgents() {
-        const answer = await client.agents();
-        setAgents(answer.items);
-      },
+      keep: (options) => keeper.keep(options),
+      shows: (list) => kept.lists[list].shown(),
+      refreshProjects: () => kept.lists.projects.again(),
+      refreshAgents: () => kept.lists.agents.again(),
       async createProject(input, icon) {
         const made = await client.createProject(input);
         const marked = icon === undefined ? made : await client.project(made.key).setIcon(icon);
@@ -936,12 +1094,8 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       taskFollow: (ref, signal) => scope().taskFollow(ref, signal),
       followTask: (ref, on) => scope().followTask(ref, on),
       notifications: (filter, signal) => client.notifications(filter, signal),
-      async readNotifications(input) {
-        const read = await client.readNotifications(input);
-        // Not waited for: the list that opens is read meanwhile, and the mark goes when this answers.
-        void refreshMe().catch(() => undefined);
-        return read;
-      },
+      // The mark on the bell goes by itself: who is signed in is read again after every write.
+      readNotifications: (input) => client.readNotifications(input),
       notificationSettings: (signal) => client.notificationSettings(signal),
       updateNotificationSettings: (input) => client.updateNotificationSettings(input),
       async archiveTask(id) {
@@ -964,19 +1118,18 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         scope().tasks({ archived: false, ...searchWordsOf(query), ...page }, signal),
       findGoals: (query, page, signal) =>
         scope().goals({ open: true, ...searchWordsOf(query), ...page }, signal),
+      // What waits for the person, the count beside My decisions, follows a decision raised,
+      // answered or handed on as it follows every write: no action names it.
       async raiseDecision(input, files) {
         const decision = await scope().raiseDecision(input, files);
-        await Promise.all([refreshProject(), refreshMe().catch(() => undefined)]);
+        await refreshProject();
         return decision;
       },
-      async answerDecisionIn(projectKey, id, input) {
-        const decision = await client.project(projectKey).answerDecision(id, input);
-        await refreshMe().catch(() => undefined);
-        return decision;
-      },
+      answerDecisionIn: (projectKey, id, input) =>
+        client.project(projectKey).answerDecision(id, input),
       async answerDecision(id, input) {
         const decision = await scope().answerDecision(id, input);
-        await Promise.all([refreshProject(), refreshMe().catch(() => undefined)]);
+        await refreshProject();
         return decision;
       },
       async updateDecision(id, patch) {
@@ -991,14 +1144,10 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         setDecisions((current) =>
           current.map((candidate) => (candidate.id === id ? decision : candidate)),
         );
-        await refreshMe().catch(() => undefined);
         return decision;
       },
-      async addressDecisionIn(projectKey, id, deciderIds) {
-        const decision = await client.project(projectKey).addressDecision(id, deciderIds);
-        await refreshMe().catch(() => undefined);
-        return decision;
-      },
+      addressDecisionIn: (projectKey, id, deciderIds) =>
+        client.project(projectKey).addressDecision(id, deciderIds),
       membersOf: async (projectKey, signal) =>
         (await client.project(projectKey).members(signal)).items.map((member) => member.person),
       async createGoal(input) {
@@ -1015,11 +1164,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       plate: (signal) => client.plate(signal),
       myDecisions: (filter, signal) => client.myDecisions(filter, signal),
       reachDecision: (id, signal) => client.decision(id, signal),
-      async answerReachedDecision(id, input) {
-        const decision = await client.answerDecision(id, input);
-        await refreshMe().catch(() => undefined);
-        return decision;
-      },
+      answerReachedDecision: (id, input) => client.answerDecision(id, input),
       async createCategory(input) {
         const category = await client.createCategory(input);
         await readCategoriesWith(category);
@@ -1124,9 +1269,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       },
       cancelWorkspacePackTokenConnection: () => client.cancelWorkspacePackTokenConnection(),
       findPerson: (login, signal) => client.findPerson(login, signal),
-      async refreshPlugins() {
-        setPlugins((await client.plugins()).items);
-      },
+      refreshPlugins: () => kept.lists.plugins.again(),
       async abandonRun(id) {
         const run = await scope().endRun(id, { status: "abandoned" });
         await refreshProject();
@@ -1193,7 +1336,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       comment: (taskId, input) => scope().comment(taskId, input),
       async createToken(input) {
         const made = await client.createToken(input);
-        setTokens((await client.tokens()).items);
+        await kept.lists.tokens.again();
         return made;
       },
       async revokeToken(id) {
@@ -1218,11 +1361,13 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       revokePersonToken: (personId, tokenId) => client.revokePersonToken(personId, tokenId),
       async signOut() {
         await client.signOut();
+        // Nobody is signed in: nothing of the workspace is read again.
+        kept.rest();
         setMe((current) => (current === undefined ? undefined : { ...current, person: null }));
         setLoaded(false);
       },
     };
-  }, [client, projectKey, refreshProject, refreshWorkspace, refreshMe]);
+  }, [client, projectKey, keeper, kept, refreshProject]);
 
   return {
     me,

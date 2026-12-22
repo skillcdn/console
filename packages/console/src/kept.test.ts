@@ -1,0 +1,450 @@
+import { describe, expect, it } from "vitest";
+import type { PageView } from "./components/plugin-events.js";
+import {
+  createKeeper,
+  KEPT_AGAIN_MS,
+  KEPT_GIVEN_UP_BEATS,
+  KEPT_RETRY_MS,
+  KEPT_SELDOM_BEATS,
+  KEPT_SETTLE_MS,
+  type Keeper,
+  type KeptOptions,
+} from "./kept.js";
+
+/** Lets what was answered be taken: the promises of this turn, and those they began. */
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** A clock a test moves, a view it hides and shows, and the keeper on both. */
+function stage(): {
+  readonly keeper: Keeper;
+  /** Lets time pass, running what waited for it in its order. */
+  readonly pass: (ms: number) => Promise<void>;
+  readonly hide: () => void;
+  readonly show: () => Promise<void>;
+} {
+  let now = 0;
+  let hidden = false;
+  const waiting: { readonly at: number; readonly run: () => void }[] = [];
+  const back = new Set<() => void>();
+  const view: PageView = {
+    hidden: () => hidden,
+    onVisible: (listener) => {
+      back.add(listener);
+      return () => back.delete(listener);
+    },
+  };
+  const keeper = createKeeper({
+    view,
+    later: (run, ms) => {
+      const one = { at: now + ms, run };
+      waiting.push(one);
+      return () => {
+        const at = waiting.indexOf(one);
+        if (at >= 0) {
+          waiting.splice(at, 1);
+        }
+      };
+    },
+  });
+  return {
+    keeper,
+    async pass(ms) {
+      const until = now + ms;
+      for (;;) {
+        const next = waiting
+          .filter((one) => one.at <= until)
+          .sort((a, b) => a.at - b.at)
+          .at(0);
+        if (next === undefined) {
+          break;
+        }
+        waiting.splice(waiting.indexOf(next), 1);
+        now = next.at;
+        next.run();
+        await settled();
+      }
+      now = until;
+      await settled();
+    },
+    hide() {
+      hidden = true;
+    },
+    async show() {
+      hidden = false;
+      for (const listener of [...back]) {
+        listener();
+      }
+      await settled();
+    },
+  };
+}
+
+/** Something to keep whose reads a test answers one by one, in whatever order it likes. */
+function source<T>(): {
+  readonly options: KeptOptions<T>;
+  readonly taken: T[];
+  /** The reads begun and not answered yet, the oldest first. */
+  readonly asked: { answer(value: T): void; fail(failure: unknown): void; signal: AbortSignal }[];
+  /** How many reads were ever begun. */
+  begun(): number;
+} {
+  const taken: T[] = [];
+  const asked: { answer(value: T): void; fail(failure: unknown): void; signal: AbortSignal }[] = [];
+  let begun = 0;
+  return {
+    taken,
+    asked,
+    begun: () => begun,
+    options: {
+      read: (signal) =>
+        new Promise<T>((resolve, reject) => {
+          begun += 1;
+          const one = {
+            signal,
+            answer(value: T) {
+              asked.splice(asked.indexOf(one), 1);
+              resolve(value);
+            },
+            fail(failure: unknown) {
+              asked.splice(asked.indexOf(one), 1);
+              reject(failure);
+            },
+          };
+          asked.push(one);
+        }),
+      take: (answer) => {
+        taken.push(answer);
+      },
+    },
+  };
+}
+
+/** Keeps a source and reads it once, so that it holds an answer. */
+async function held<T>(keeper: Keeper, from: ReturnType<typeof source<T>>, first: T) {
+  const kept = keeper.keep(from.options);
+  const read = kept.again();
+  from.asked[0]?.answer(first);
+  await read;
+  return kept;
+}
+
+describe("what the pages keep current (ADR-0304)", () => {
+  it("is read when it is asked for, and with every beat from its first answer on", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = keeper.keep(count.options);
+    // Nothing reads what was never asked for: no beat, no write.
+    keeper.wrote({ path: "/api/v1/projects/web/decisions/d1/answer" });
+    await pass(KEPT_AGAIN_MS * 2);
+    expect(count.begun()).toBe(0);
+
+    const read = kept.again();
+    expect(count.begun()).toBe(1);
+    count.asked[0]?.answer(1);
+    await read;
+    expect(count.taken).toEqual([1]);
+
+    await pass(KEPT_AGAIN_MS);
+    expect(count.begun()).toBe(2);
+    count.asked[0]?.answer(0);
+    await settled();
+    expect(count.taken).toEqual([1, 0]);
+    await pass(KEPT_AGAIN_MS);
+    expect(count.begun()).toBe(3);
+  });
+
+  it("has one read under way at a time, so that no answer arrives after a newer one", async () => {
+    const { keeper } = stage();
+    const count = source<string>();
+    const kept = keeper.keep(count.options);
+    const first = kept.again();
+    // Asked again twice while the first is on its way: one read follows it, not two beside it.
+    let second = false;
+    const again = kept.again().then(() => {
+      second = true;
+    });
+    void kept.again();
+    expect(count.begun()).toBe(1);
+    count.asked[0]?.answer("older");
+    await first;
+    // Whoever asked while it was on its way waits for the read that began after they asked.
+    expect(second).toBe(false);
+    expect(count.begun()).toBe(2);
+    count.asked[0]?.answer("newer");
+    await again;
+    expect(count.taken).toEqual(["older", "newer"]);
+    expect(count.begun()).toBe(2);
+  });
+
+  it("does not take an answer asked for before a write was answered, and reads again", async () => {
+    const { keeper } = stage();
+    const count = source<number>();
+    const kept = await held(keeper, count, 1);
+    // A read is on its way when the person hands their decision on in this window.
+    let done = false;
+    const read = kept.again().then(() => {
+      done = true;
+    });
+    keeper.wrote({ path: "/api/v1/projects/web/decisions/d1/address" });
+    // It answers what was so before the write: one still waits.
+    count.asked[0]?.answer(1);
+    await settled();
+    expect(count.taken).toEqual([1]);
+    expect(done).toBe(false);
+    // The read that follows was asked for after the write, and is what the page shows.
+    expect(count.begun()).toBe(3);
+    count.asked[0]?.answer(0);
+    await read;
+    expect(count.taken).toEqual([1, 0]);
+  });
+
+  it("reads everything a write may have changed at one moment, once for writes that come together", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const list = source<readonly string[]>();
+    const people = source<readonly string[]>();
+    await held(keeper, count, 1);
+    await held(keeper, list, ["d1"]);
+    const others = keeper.keep({
+      ...people.options,
+      after: (write) => !write.path.includes("/decisions/"),
+    });
+    const first = others.again();
+    people.asked[0]?.answer(["ana"]);
+    await first;
+
+    keeper.wrote({ path: "/api/v1/projects/web/decisions/d1/address" });
+    keeper.wrote({ path: "/api/v1/projects/web/decisions/d2/address" });
+    expect(count.begun()).toBe(1);
+    await pass(KEPT_SETTLE_MS);
+    // The tab's count and the page's list are asked for in one breath, each once.
+    expect(count.begun()).toBe(2);
+    expect(list.begun()).toBe(2);
+    // And what a decision handed on cannot have changed is left as it is.
+    expect(people.begun()).toBe(1);
+    count.asked[0]?.answer(0);
+    list.asked[0]?.answer([]);
+    await settled();
+    expect(count.taken).toEqual([1, 0]);
+    expect(list.taken).toEqual([["d1"], []]);
+    await pass(KEPT_SETTLE_MS * 4);
+    expect(count.begun()).toBe(2);
+  });
+
+  it("leaves alone what a write could not have changed", async () => {
+    const { keeper, pass } = stage();
+    const people = source<readonly string[]>();
+    const kept = keeper.keep({
+      ...people.options,
+      again: "seldom",
+      after: (write) => !write.path.startsWith("/api/v1/projects/web/tasks"),
+    });
+    const first = kept.again();
+    people.asked[0]?.answer(["ana"]);
+    await first;
+    keeper.wrote({ path: "/api/v1/projects/web/tasks/7" });
+    await pass(KEPT_SETTLE_MS);
+    expect(people.begun()).toBe(1);
+    keeper.wrote({ path: "/api/v1/people/p1" });
+    await pass(KEPT_SETTLE_MS);
+    expect(people.begun()).toBe(2);
+  });
+
+  it("tries a read that failed again, later each time, and keeps what it showed meanwhile", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    await held(keeper, count, 1);
+    // The person hands the decision on, and the read after it fails.
+    keeper.wrote({ path: "/api/v1/projects/web/decisions/d1/address" });
+    await pass(KEPT_SETTLE_MS);
+    count.asked[0]?.fail(new Error("unreachable"));
+    await settled();
+    expect(count.taken).toEqual([1]);
+    expect(count.begun()).toBe(2);
+    // Not left at one for good: asked again after a moment, then after twice as long.
+    await pass(KEPT_RETRY_MS - 1);
+    expect(count.begun()).toBe(2);
+    await pass(1);
+    expect(count.begun()).toBe(3);
+    count.asked[0]?.fail(new Error("unreachable"));
+    await settled();
+    await pass(KEPT_RETRY_MS * 2 - 1);
+    expect(count.begun()).toBe(3);
+    await pass(1);
+    expect(count.begun()).toBe(4);
+    count.asked[0]?.answer(0);
+    await settled();
+    expect(count.taken).toEqual([1, 0]);
+    // And from there with the beat, as before.
+    await pass(KEPT_AGAIN_MS);
+    expect(count.begun()).toBe(5);
+  });
+
+  it("refuses a first read that failed to whoever asked, and does not try it by itself", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = keeper.keep(count.options);
+    const read = kept.again();
+    const failure = new Error("unreachable");
+    count.asked[0]?.fail(failure);
+    await expect(read).rejects.toBe(failure);
+    await pass(KEPT_AGAIN_MS * 3);
+    expect(count.begun()).toBe(1);
+    // Asked again, it is read, and kept from then on.
+    const again = kept.again();
+    count.asked[0]?.answer(2);
+    await again;
+    await pass(KEPT_AGAIN_MS);
+    expect(count.begun()).toBe(3);
+  });
+
+  it("reads nothing out of view, and everything at one moment when the window comes back", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const count = source<number>();
+    const list = source<readonly string[]>();
+    const lists = source<string>();
+    await held(keeper, count, 1);
+    await held(keeper, list, ["d1"]);
+    const asked = keeper.keep({ ...lists.options, again: "asked" });
+    const first = asked.again();
+    lists.asked[0]?.answer("board");
+    await first;
+
+    hide();
+    // A beat, a write, a change told of: none of them reads while nobody looks.
+    await pass(KEPT_AGAIN_MS * 3);
+    keeper.wrote({ path: "/api/v1/projects/web/decisions/d1/answer" });
+    await pass(KEPT_SETTLE_MS);
+    expect([count.begun(), list.begun(), lists.begun()]).toEqual([1, 1, 1]);
+
+    await show();
+    // What the beat keeps, and what a write left owed, the board's lists among it.
+    expect([count.begun(), list.begun(), lists.begun()]).toEqual([2, 2, 2]);
+    count.asked[0]?.answer(0);
+    list.asked[0]?.answer([]);
+    lists.asked[0]?.answer("board");
+    await settled();
+    // The beat counts from the return: half a minute later, and not before.
+    await pass(KEPT_AGAIN_MS - 1);
+    expect(count.begun()).toBe(2);
+    await pass(1);
+    expect([count.begun(), list.begun(), lists.begun()]).toEqual([3, 3, 2]);
+  });
+
+  it("reads what it is asked for even out of view", async () => {
+    const { keeper, hide } = stage();
+    const count = source<number>();
+    hide();
+    // A page opened in a window nobody looks at yet still stands when it is looked at.
+    const kept = keeper.keep(count.options);
+    const read = kept.again();
+    expect(count.begun()).toBe(1);
+    count.asked[0]?.answer(1);
+    await read;
+    expect(count.taken).toEqual([1]);
+  });
+
+  it("reads what changes seldom every few minutes, and with every beat while a page shows it", async () => {
+    const { keeper, pass } = stage();
+    const people = source<number>();
+    const kept = keeper.keep({ ...people.options, again: "seldom" });
+    const first = kept.again();
+    people.asked[0]?.answer(1);
+    await first;
+    for (let beats = 1; beats < KEPT_SELDOM_BEATS; beats += 1) {
+      await pass(KEPT_AGAIN_MS);
+      expect(people.begun()).toBe(1);
+    }
+    await pass(KEPT_AGAIN_MS);
+    expect(people.begun()).toBe(2);
+    people.asked[0]?.answer(2);
+    await settled();
+
+    // A page that shows it: read at once, then with every beat.
+    const leave = kept.shown();
+    expect(people.begun()).toBe(3);
+    people.asked[0]?.answer(3);
+    await settled();
+    await pass(KEPT_AGAIN_MS);
+    expect(people.begun()).toBe(4);
+    people.asked[0]?.answer(4);
+    await settled();
+    leave();
+    await pass(KEPT_AGAIN_MS * (KEPT_SELDOM_BEATS - 1));
+    expect(people.begun()).toBe(4);
+    await pass(KEPT_AGAIN_MS);
+    expect(people.begun()).toBe(5);
+  });
+
+  it("reads what a stream keeps when it is told of a change, and takes the read under way", async () => {
+    const { keeper, pass, show } = stage();
+    const board = source<string>();
+    const kept = keeper.keep({ ...board.options, again: "asked" });
+    const first = kept.again();
+    board.asked[0]?.answer("one task");
+    await first;
+    // Neither the beat nor a return reads it.
+    await pass(KEPT_AGAIN_MS * KEPT_SELDOM_BEATS);
+    await show();
+    expect(board.begun()).toBe(1);
+
+    // Several events together are one read.
+    kept.changed();
+    kept.changed();
+    await pass(KEPT_SETTLE_MS);
+    expect(board.begun()).toBe(2);
+    // Another event while it is on its way: its answer is taken, since it is newer than what is
+    // shown and a busy board must not stand still, and one more read follows.
+    kept.changed();
+    board.asked[0]?.answer("two tasks");
+    await settled();
+    expect(board.taken).toEqual(["one task", "two tasks"]);
+    expect(board.begun()).toBe(3);
+    board.asked[0]?.answer("three tasks");
+    await settled();
+    expect(board.taken).toEqual(["one task", "two tasks", "three tasks"]);
+  });
+
+  it("lets something be: the read under way is given up and nothing reads it again", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = await held(keeper, count, 1);
+    let done = false;
+    const read = kept.again().then(() => {
+      done = true;
+    });
+    const under = count.asked[0];
+    kept.rest();
+    await read;
+    expect(done).toBe(true);
+    expect(under?.signal.aborted).toBe(true);
+    // An answer that arrives all the same is nobody's.
+    under?.answer(5);
+    await settled();
+    expect(count.taken).toEqual([1]);
+    keeper.wrote({ path: "/api/v1/me" });
+    await pass(KEPT_AGAIN_MS * 2);
+    expect(count.begun()).toBe(2);
+  });
+
+  it("gives up a read that does not end, so that it holds nothing up for good", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    await held(keeper, count, 1);
+    await pass(KEPT_AGAIN_MS);
+    expect(count.begun()).toBe(2);
+    const stuck = count.asked[0];
+    await pass(KEPT_AGAIN_MS * KEPT_GIVEN_UP_BEATS);
+    expect(stuck?.signal.aborted).toBe(true);
+    // Tried again as a read that failed is.
+    await pass(KEPT_RETRY_MS);
+    expect(count.begun()).toBe(3);
+    count.asked.at(-1)?.answer(0);
+    await settled();
+    expect(count.taken).toEqual([1, 0]);
+    // What the one given up answers at last is not taken.
+    stuck?.answer(7);
+    await settled();
+    expect(count.taken).toEqual([1, 0]);
+  });
+});

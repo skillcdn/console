@@ -737,3 +737,43 @@ describe("a verdict in one act (ADR-0215)", () => {
     });
   });
 });
+
+describe("what a client says of its writes (ADR-0304)", () => {
+  it("tells whoever hears of each request that changed something, answered or not, and of no read", async () => {
+    const { send } = fakeFetch({
+      "GET https://console.test/api/v1/projects/web": { body: PROJECT },
+      "POST https://console.test/api/v1/projects/web/archive": { body: PROJECT },
+      "DELETE https://console.test/api/v1/tokens/t1": { status: 204 },
+    });
+    const client = createClient({ baseUrl: "https://console.test/", fetch: send });
+    const heard: string[] = [];
+    const leave = client.onWrite?.((write) => heard.push(write.path));
+    await client.project("web").get();
+    expect(heard).toEqual([]);
+    await client.project("web").archive();
+    await client.revokeToken("t1");
+    // One the console refused is told of too: a write that failed may have been taken.
+    await expect(client.project("gone").archive()).rejects.toBeInstanceOf(ApiError);
+    expect(heard).toEqual([
+      "/api/v1/projects/web/archive",
+      "/api/v1/tokens/t1",
+      "/api/v1/projects/gone/archive",
+    ]);
+    // And one that never reached the console.
+    const lost = createClient({
+      baseUrl: "https://console.test",
+      fetch: async () => {
+        throw new TypeError("offline");
+      },
+    });
+    const unreached: string[] = [];
+    lost.onWrite?.((write) => unreached.push(write.path));
+    await expect(lost.me()).rejects.toMatchObject({ code: "network" });
+    await expect(lost.updateMe({ language: "ko" })).rejects.toMatchObject({ code: "network" });
+    expect(unreached).toEqual(["/api/v1/me"]);
+    // Nobody hears once they left.
+    leave?.();
+    await client.revokeToken("t1");
+    expect(heard).toHaveLength(3);
+  });
+});

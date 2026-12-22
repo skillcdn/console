@@ -1,0 +1,368 @@
+import type { ClientWrite } from "./client.js";
+import { documentView, type PageView } from "./components/plugin-events.js";
+
+// What the pages show and keep current (ADR-0304). A piece of what a page shows, who is signed
+// in with what waits for them, a list of the workspace, a page's own list, is kept by one keeper
+// under one rule, in place of a rule of its own written beside each: it is read again after
+// every write its window made, when it is told that it changed, when the window comes back into
+// view, and with a beat while it is in view. One read of it is under way at a time, so that no
+// answer arrives after a newer one; an answer asked for before a write was answered is not
+// taken; and a read that failed is tried again. A window out of view reads nothing but what it
+// is asked for. Pure: it is given the way to wait and the page's view, so that the hook around
+// it is a few lines and a test needs no page.
+
+/** How often what is kept is read again while its window is in view: the keeper's beat. */
+export const KEPT_AGAIN_MS = 30_000;
+/** How many beats pass between two reads of what is read seldom: five minutes. */
+export const KEPT_SELDOM_BEATS = 10;
+/** How long after a write what it may have changed is read again: writes that come together are read after once. */
+export const KEPT_SETTLE_MS = 150;
+/** How long after a read that failed the next is tried, doubling from the first to the beat. */
+export const KEPT_RETRY_MS = 2_000;
+/** How many beats a read may be under way before it is given up as failed, so that one that never ends holds nothing up. */
+export const KEPT_GIVEN_UP_BEATS = 2;
+
+export interface KeptOptions<T> {
+  /** Reads it; the signal ends a read nobody waits for any more. */
+  readonly read: (signal: AbortSignal) => Promise<T>;
+  /** Takes an answer: never one older than what it took before, never one of before a write. */
+  readonly take: (answer: T) => void;
+  /**
+   * How often the beat reads it again: `often`, with every beat, where left out; `seldom`, every
+   * few minutes, for what changes seldom and is not small; `asked`, never, for what something
+   * else says when to read, a project's stream.
+   */
+  readonly again?: "often" | "seldom" | "asked" | undefined;
+  /** Whether a write may have changed it: every write, where left out. */
+  readonly after?: ((write: ClientWrite) => boolean) | undefined;
+}
+
+export interface Kept {
+  /**
+   * Reads it now, in view or not, and answers once an answer asked for after this call was
+   * taken; refused with the failure where that read failed. One that failed after an answer was
+   * taken is tried again by the keeper; a first read that failed is the asker's to ask again.
+   */
+  again(): Promise<void>;
+  /** Told that it changed, by a stream say: read again a moment later, in view; a read under way is taken and followed by another. */
+  changed(): void;
+  /** A page shows it: read now and with every beat, until what is answered is called. */
+  shown(): () => void;
+  /** Lets it be: the read under way is given up, and nothing reads it until it is asked for again. */
+  rest(): void;
+  /** Ends it for good. */
+  stop(): void;
+}
+
+export interface Keeper {
+  /** Keeps something: nothing is read until it is asked for (`again`), and it is kept current from its first answer on. */
+  keep<T>(options: KeptOptions<T>): Kept;
+  /** Told of a write the window made, once the console answered it or could not be reached. */
+  wrote(write: ClientWrite): void;
+}
+
+export interface KeeperOptions {
+  /** Whether the page is out of view, and a word when it comes back: the document's, where left out. */
+  readonly view?: PageView | undefined;
+  /** Runs something later and answers the way to call it off; `setTimeout`, where left out. */
+  readonly later?: ((run: () => void, ms: number) => () => void) | undefined;
+}
+
+interface Waiter {
+  readonly resolve: () => void;
+  readonly reject: (failure: unknown) => void;
+}
+
+interface Reading {
+  readonly controller: AbortController;
+  /** Whether a write of this window was answered since it began. */
+  stale: boolean;
+  /** How many beats it has been under way. */
+  beats: number;
+}
+
+interface Entry {
+  readonly options: KeptOptions<unknown>;
+  /** Whether it holds an answer: what the beat, a write and a return keep current. */
+  held: boolean;
+  reading: Reading | undefined;
+  /** Whether it is read once more when the read under way ends. */
+  wanted: boolean;
+  /** Whether a read is owed: after a write, a failure, or something asked out of view. */
+  owed: boolean;
+  /** Who waits for the read under way, and who for the one after it. */
+  waiting: Waiter[];
+  next: Waiter[];
+  /** The way to call off the try that waits after a failure. */
+  retry: (() => void) | undefined;
+  failures: number;
+  /** How many beats passed since a read of it began. */
+  beats: number;
+  /** How many pages show it. */
+  shown: number;
+  stopped: boolean;
+}
+
+const soon = (run: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
+
+/** The keeper of what the pages of one console show. */
+export function createKeeper(options: KeeperOptions = {}): Keeper {
+  const view = options.view ?? documentView;
+  const later = options.later ?? soon;
+  const entries = new Set<Entry>();
+  let beat: (() => void) | undefined;
+  let settle: (() => void) | undefined;
+  let unwatch: (() => void) | undefined;
+
+  const paceOf = (entry: Entry): "often" | "seldom" | "asked" =>
+    entry.shown > 0 ? "often" : (entry.options.again ?? "often");
+
+  /** Begins a read, unless one is under way, which is then followed by another. */
+  const start = (entry: Entry, asked: boolean): void => {
+    if (entry.stopped) {
+      return;
+    }
+    if (entry.reading !== undefined) {
+      entry.wanted = true;
+      return;
+    }
+    if (!asked && view.hidden()) {
+      // Read when the window comes back into view.
+      entry.owed = true;
+      return;
+    }
+    entry.retry?.();
+    entry.retry = undefined;
+    entry.owed = false;
+    entry.beats = 0;
+    const reading: Reading = { controller: new AbortController(), stale: false, beats: 0 };
+    entry.reading = reading;
+    entry.waiting = entry.next;
+    entry.next = [];
+    let answer: Promise<unknown>;
+    try {
+      answer = entry.options.read(reading.controller.signal);
+    } catch (failure) {
+      answer = Promise.reject(failure);
+    }
+    answer.then(
+      (read) => ended(entry, reading, { read }),
+      (failure: unknown) => ended(entry, reading, { failure }),
+    );
+  };
+
+  const ended = (
+    entry: Entry,
+    reading: Reading,
+    outcome: { readonly read: unknown } | { readonly failure: unknown },
+  ): void => {
+    if (entry.reading !== reading) {
+      // Let be, given up or ended meanwhile: nobody waits for it.
+      return;
+    }
+    entry.reading = undefined;
+    const waiters = entry.waiting;
+    entry.waiting = [];
+    if (reading.stale) {
+      // Asked for before a write was answered: what it says may be of before, so it is not
+      // taken, and whoever waited for it waits for the read that follows.
+      entry.next = [...waiters, ...entry.next];
+      entry.wanted = false;
+      start(entry, entry.next.length > 0);
+      return;
+    }
+    if ("failure" in outcome) {
+      for (const waiter of waiters) {
+        waiter.reject(outcome.failure);
+      }
+      if (entry.wanted) {
+        entry.wanted = false;
+        start(entry, entry.next.length > 0);
+      } else if (entry.held) {
+        // What is shown stays, and is not left so for good: tried again, a little later each time.
+        const wait = Math.min(KEPT_RETRY_MS * 2 ** entry.failures, KEPT_AGAIN_MS);
+        entry.failures += 1;
+        entry.owed = true;
+        entry.retry = later(() => {
+          entry.retry = undefined;
+          start(entry, false);
+        }, wait);
+      }
+      return;
+    }
+    entry.failures = 0;
+    entry.held = true;
+    entry.options.take(outcome.read);
+    for (const waiter of waiters) {
+      waiter.resolve();
+    }
+    if (entry.wanted) {
+      entry.wanted = false;
+      start(entry, entry.next.length > 0);
+    }
+    follow();
+  };
+
+  /** One beat: what is read often is read again, and what is read seldom when its beats have passed. */
+  const tick = (): void => {
+    beat = undefined;
+    if (view.hidden()) {
+      // Nothing is read out of view; the beat begins again when the window comes back.
+      return;
+    }
+    for (const entry of [...entries]) {
+      if (!entry.held) {
+        continue;
+      }
+      const reading = entry.reading;
+      if (reading !== undefined) {
+        reading.beats += 1;
+        if (reading.beats >= KEPT_GIVEN_UP_BEATS) {
+          reading.controller.abort();
+          ended(entry, reading, { failure: new Error("The read did not end.") });
+        }
+        continue;
+      }
+      entry.beats += 1;
+      const pace = paceOf(entry);
+      if (
+        entry.owed ||
+        pace === "often" ||
+        (pace === "seldom" && entry.beats >= KEPT_SELDOM_BEATS)
+      ) {
+        start(entry, false);
+      }
+    }
+    follow();
+  };
+
+  /** Keeps the beat and the watch on the view for as long as something is held. */
+  const follow = (): void => {
+    const holding = [...entries].some((entry) => entry.held);
+    if (!holding) {
+      beat?.();
+      beat = undefined;
+      settle?.();
+      settle = undefined;
+      unwatch?.();
+      unwatch = undefined;
+      return;
+    }
+    beat ??= later(tick, KEPT_AGAIN_MS);
+    unwatch ??= view.onVisible(() => {
+      // Back in view: everything the beat keeps is read again, at one moment, with what is
+      // owed, and the beat counts from here.
+      for (const entry of [...entries]) {
+        if (entry.held && (entry.owed || paceOf(entry) !== "asked")) {
+          start(entry, false);
+        }
+      }
+      beat?.();
+      beat = later(tick, KEPT_AGAIN_MS);
+    });
+  };
+
+  /**
+   * What may have changed is read again a moment later, once for everything that came together.
+   * A read under way is followed by another; after a write of this window it is not taken
+   * either (`written`), since the page may show that write's own answer by then.
+   */
+  const mark = (entry: Entry, written: boolean): void => {
+    if (entry.reading !== undefined) {
+      entry.reading.stale ||= written;
+      entry.wanted = true;
+      return;
+    }
+    if (!entry.held) {
+      return;
+    }
+    entry.owed = true;
+    settle ??= later(() => {
+      settle = undefined;
+      for (const one of [...entries]) {
+        if (one.owed && one.held) {
+          start(one, false);
+        }
+      }
+    }, KEPT_SETTLE_MS);
+  };
+
+  const rest = (entry: Entry): void => {
+    entry.reading?.controller.abort();
+    entry.reading = undefined;
+    entry.retry?.();
+    entry.retry = undefined;
+    entry.held = false;
+    entry.wanted = false;
+    entry.owed = false;
+    entry.failures = 0;
+    const waiters = [...entry.waiting, ...entry.next];
+    entry.waiting = [];
+    entry.next = [];
+    for (const waiter of waiters) {
+      waiter.resolve();
+    }
+    follow();
+  };
+
+  return {
+    keep<T>(kept: KeptOptions<T>): Kept {
+      const entry: Entry = {
+        options: kept as KeptOptions<unknown>,
+        held: false,
+        reading: undefined,
+        wanted: false,
+        owed: false,
+        waiting: [],
+        next: [],
+        retry: undefined,
+        failures: 0,
+        beats: 0,
+        shown: 0,
+        stopped: false,
+      };
+      entries.add(entry);
+      return {
+        again: () =>
+          new Promise<void>((resolve, reject) => {
+            if (entry.stopped) {
+              resolve();
+              return;
+            }
+            entry.next.push({ resolve, reject });
+            start(entry, true);
+          }),
+        changed: () => mark(entry, false),
+        shown() {
+          entry.shown += 1;
+          if (entry.shown === 1 && entry.held) {
+            start(entry, false);
+          }
+          let over = false;
+          return () => {
+            if (!over) {
+              over = true;
+              entry.shown -= 1;
+            }
+          };
+        },
+        rest: () => rest(entry),
+        stop() {
+          rest(entry);
+          entry.stopped = true;
+          entries.delete(entry);
+        },
+      };
+    },
+    wrote(write) {
+      for (const entry of [...entries]) {
+        if (entry.options.after?.(write) !== false) {
+          mark(entry, true);
+        }
+      }
+    },
+  };
+}

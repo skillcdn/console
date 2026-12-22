@@ -49,6 +49,7 @@ export {
 export {
   ApiError,
   type ClientOptions,
+  type ClientWrite,
   type CommentInput,
   type ConsoleClient,
   createClient,

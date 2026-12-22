@@ -384,7 +384,7 @@ export {
   customPageLabel,
   DEFAULT_COMPONENTS,
 } from "./console.js";
-export { type ConsoleActions, type ConsoleData, useConsoleData } from "./data.js";
+export { type ConsoleActions, type ConsoleData, type KeptList, useConsoleData } from "./data.js";
 export {
   addDays,
   addMonths,
@@ -505,6 +505,7 @@ export {
   reviewsTask,
   shownForReviewOf,
 } from "./judge.js";
+export { KEPT_AGAIN_MS, type Kept, type KeptOptions } from "./kept.js";
 export {
   AGENTS_VIEWS,
   type AgentsView,
