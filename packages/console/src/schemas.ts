@@ -3377,6 +3377,20 @@ export const restEventsSchema = z.object({
 export type RestEvents = z.infer<typeof restEventsSchema>;
 
 /**
+ * What a message of the stream of names carries (`GET /api/v1/changes`, ADR-0316): the names of
+ * what changed (`ChangeName`), never what it changed to, and none of a thing its reader may
+ * not see. A name a reader does not know is of a console newer than it, and is let pass.
+ */
+export const restChangesSchema = z.object({
+  names: z.array(z.string()),
+  /** On the first message: more changed while its reader was away than is told by name, so that everything is read again. */
+  all: z.optional(z.boolean()),
+  /** On the first message: the names this reader is never told, who sees a part of what they stand for: read now and then in place of it. */
+  untold: z.optional(z.array(z.string())),
+});
+export type RestChanges = z.infer<typeof restChangesSchema>;
+
+/**
  * A token a person made for an agent, a script or a console of their own, as their own page
  * lists it. The secret itself is answered once, when the token is made, and never kept.
  */

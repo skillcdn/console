@@ -1038,6 +1038,12 @@ export interface ConsoleClient {
     query?: { readonly after?: number | undefined; readonly limit?: number | undefined },
     signal?: AbortSignal,
   ): Promise<RestTranscriptEvents>;
+  /**
+   * Where the names of what changed are told as it changes (ADR-0316), for an `EventSource`;
+   * with how many seconds ago its reader last heard of anything, whatever changed since is
+   * named first.
+   */
+  changesUrl(away?: number): string;
   /** Where an `EventSource` subscribes to a session's events after number `after`, as they happen. */
   transcriptStreamUrl(handle: string, sessionId: string, after: number): string;
   /** The whole text of one event, where its row keeps the beginning alone. */
@@ -2276,6 +2282,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         restTranscriptEventsSchema,
         signal,
       ),
+    changesUrl: (away) =>
+      withQuery(REST_ROUTES.changes, { away: away === undefined ? undefined : String(away) }),
     transcriptStreamUrl: (handle, sessionId, after) =>
       `${base}${agentPath(handle, "sessions", sessionId, "events", "stream")}?after=${after}`,
     transcriptText: (handle, sessionId, n, signal) =>

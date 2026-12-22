@@ -200,6 +200,8 @@ describe("createClient", () => {
     expect(client.project("web").eventStreamUrl(42)).toBe(
       "https://console.test/api/v1/projects/web/events/stream?after=42",
     );
+    expect(client.changesUrl()).toBe("https://console.test/api/v1/changes");
+    expect(client.changesUrl(90)).toBe("https://console.test/api/v1/changes?away=90");
     await client.project("web").events(0, { task: "0199c4d8-0000-7000-8000-000000000010" });
     await client.events(7);
     expect(calls.map((call) => call.url)).toEqual([

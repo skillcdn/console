@@ -31,7 +31,7 @@ import { createDatabase, type Database } from "../db/client.js";
 import { startEventListener } from "../db/listener.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { createApp } from "../http/app.js";
-import type { AppAuth } from "../http/auth.js";
+import { type AppAuth, createAccess } from "../http/auth.js";
 import { createClientAddressResolver } from "../http/client-address.js";
 import { LiveFeed } from "../http/live-feed.js";
 import { PictureCache } from "../http/pictures.js";
@@ -85,6 +85,13 @@ export const ORGANIZATION_SYNC_INTERVAL_MS = 10 * 60_000;
 const FEED_HEARTBEAT_MS = 25_000;
 /** How long a subscriber goes without asking, nudge or no nudge: a missed nudge costs this much. */
 const FEED_POLL_MS = 15_000;
+/**
+ * How long the nudges of the board are gathered before it is looked at for the windows' streams
+ * of names, and how soon after a look the next is taken (ADR-0316): short enough that a change
+ * shows at once to a person, and under a second's work a second however much is written.
+ */
+const FEED_GATHER_MS = 200;
+const FEED_REST_MS = 1_000;
 /** How long a read of a decision may hold its request for the answer: under what proxies allow. */
 const DECISION_WAIT_MS = 50_000;
 /**
@@ -130,6 +137,14 @@ export interface ApiPorts {
   readonly previews?: Previews | undefined;
 }
 
+/** The times of the live feed; for the tests, which shorten them. */
+export interface FeedTiming {
+  readonly gatherMs?: number | undefined;
+  readonly restMs?: number | undefined;
+  readonly heartbeatMs?: number | undefined;
+  readonly pollMs?: number | undefined;
+}
+
 export type ApiConfig = Pick<Config, "workspace"> & {
   /** Left out, nobody signs in. What it needs of the providers arrives through the ports. */
   readonly auth?: Omit<AuthConfig, "github" | "google"> | undefined;
@@ -140,7 +155,7 @@ export type ApiConfig = Pick<Config, "workspace"> & {
   > &
     Partial<Pick<Config["http"], "clientPlaceHeaders">>;
   /** The timing of the live feed; the built-in values when left out. For tests. */
-  readonly feed?: { readonly heartbeatMs?: number; readonly pollMs?: number } | undefined;
+  readonly feed?: FeedTiming | undefined;
   /** How long a read of a decision may wait for its answer; the built-in value when left out. For tests. */
   readonly agents?: { readonly waitMs?: number } | undefined;
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. For tests. */
@@ -301,13 +316,6 @@ export function createApi(
     logger,
   });
 
-  const feed = new LiveFeed({
-    database,
-    pageLimit: EVENTS_PAGE_LIMIT,
-    heartbeatMs: config.feed?.heartbeatMs ?? FEED_HEARTBEAT_MS,
-    pollMs: config.feed?.pollMs ?? FEED_POLL_MS,
-  });
-
   const skillsConfig = config.skills ?? { source: "https://skillcdn.ai", address: undefined };
   const skills = new Skills({
     config: skillsConfig,
@@ -328,6 +336,21 @@ export function createApi(
   });
 
   const plugins = ports.plugins ?? Plugins.none(database, workspace, clock, logger);
+
+  const access = createAccess(auth);
+  const feed = new LiveFeed({
+    database,
+    workspace,
+    standing: (held) => access.standing(held),
+    readersOf: (plugin, members) => plugins.readersOf(plugin, members),
+    clock,
+    logger,
+    pageLimit: EVENTS_PAGE_LIMIT,
+    gatherMs: config.feed?.gatherMs ?? FEED_GATHER_MS,
+    restMs: config.feed?.restMs ?? FEED_REST_MS,
+    heartbeatMs: config.feed?.heartbeatMs ?? FEED_HEARTBEAT_MS,
+    pollMs: config.feed?.pollMs ?? FEED_POLL_MS,
+  });
   const app = createApp({
     database,
     workspace,
@@ -539,7 +562,8 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     connectionString: config.database.url,
     ca: config.database.ca,
     logger,
-    onNudge: () => feed.nudge(),
+    onNudge: (payload) => feed.nudge(payload),
+    onMissed: () => feed.missed(),
     onAgentNudge: (accountId) => feed.agents.nudge(accountId),
   });
   // A single-container install has no worker; the flag makes this process carry its work.

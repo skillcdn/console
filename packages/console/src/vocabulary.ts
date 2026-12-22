@@ -533,6 +533,26 @@ export const EVENT_KINDS = [
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 /**
+ * What the stream of names (`GET /api/v1/changes`, ADR-0316) says changed, for a page to read
+ * again: who is signed in with what waits for them, one of the workspace's lists or the person's
+ * tokens. What there are many of is named with its key, `project:web`: a project's board, an
+ * agent account's page, a plugin's own events.
+ */
+export const CHANGE_NAMES = [
+  "me",
+  "tokens",
+  "projects",
+  "people",
+  "teams",
+  "categories",
+  "plugins",
+  "agents",
+] as const;
+
+export type ChangeName =
+  (typeof CHANGE_NAMES)[number] | `project:${string}` | `agent:${string}` | `plugin:${string}`;
+
+/**
  * The states of a plugin (docs/specs/plugins.md, "Lifecycle"): in the directory and loading;
  * failed to read or load; enabled by an administrator; a new version waiting for consent to
  * what it asks; disabled; the install kept while the package left the directory.

@@ -1,36 +1,177 @@
 import {
+  agentPath,
   projectPath,
   REST_ROUTES,
-  restEventSchema,
+  type RestChanges,
+  restAgentSchema,
+  restAgentsSchema,
+  restChangesSchema,
   restMeSchema,
+  restPersonSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, drizzleOf } from "./db/client.js";
-import { recordEvent } from "./db/queries/events.js";
-import { tasks } from "./db/schema.js";
+import {
+  accountsWatchedBy,
+  listChangesSince,
+  projectsSeenBy,
+  tellPlugin,
+} from "./db/queries/changes.js";
+import { latestEventId, recordEvent } from "./db/queries/events.js";
+import { projects, tasks } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
-// The feed of a project as it happens, as a browser or an agent reads it.
+// The names of what changed, as a window hears them while it is looked at (ADR-0316): what is
+// told, to whom, and when the telling ends.
 
 let testDatabase: TestDatabase;
 let h: Harness;
 let alice: string;
-/** The project the tests work in, under its key. */
-const IN = projectPath("web");
+let bob: string;
+let bobId: string;
+/** Two projects: one everyone of the workspace sees, one its members alone. */
+const WEB = projectPath("web");
+const VAULT = projectPath("vault");
+
+/** The console's clock, which a test moves on. */
+let ahead = 0;
+const clock = { now: () => new Date(Date.now() + ahead) };
+
+const OPTIONS = {
+  clock,
+  providers: [createFixtureProvider()],
+  admins: ["alice"],
+  listed: ["alice", "bob", "carol", "dana"],
+  live: true,
+};
+
+const send = (cookie: string, method: string, path: string, body?: unknown) =>
+  h.request(path, {
+    method,
+    headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+const done = async (answer: Promise<Response>) => {
+  const response = await answer;
+  expect(response.ok, await response.clone().text()).toBe(true);
+  return response;
+};
+const meOf = async (cookie: string) => {
+  const { person } = restMeSchema.parse(
+    await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json(),
+  );
+  if (person === null) {
+    throw new Error("the cookie carries nobody's session");
+  }
+  return person;
+};
+const writeTask = (path: string, title: string) =>
+  done(send(alice, "POST", `${path}/tasks`, { title }));
+
+interface Told {
+  readonly event: string;
+  readonly data: RestChanges;
+}
+
+/** A window's stream of names, read as it comes. */
+function windowOf(response: Response) {
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    throw new Error("no body to read");
+  }
+  const decoder = new TextDecoder();
+  const told: Told[] = [];
+  let text = "";
+  let ended = false;
+  const reading = (async () => {
+    for (;;) {
+      const { done: over, value } = await reader.read();
+      if (over) {
+        break;
+      }
+      text += decoder.decode(value, { stream: true });
+      const blocks = text.split("\n\n");
+      text = blocks.pop() ?? "";
+      for (const block of blocks) {
+        told.push({
+          event: /^event: (.*)$/m.exec(block)?.[1] ?? "",
+          data: restChangesSchema.parse(JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "")),
+        });
+      }
+    }
+    ended = true;
+  })().catch(() => {
+    ended = true;
+  });
+  const wait = async (what: string, is: () => boolean, timeoutMs = 5000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (!is()) {
+      if (Date.now() > deadline) {
+        throw new Error(`${what} did not come:\n${JSON.stringify(told)}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  const names = () =>
+    told.filter((one) => one.event === "changed").flatMap((one) => one.data.names);
+  return {
+    told,
+    /** The names told since it opened, but for those of its greeting. */
+    names,
+    /** Waits until each of the names was told since it opened. */
+    hears: (...wanted: readonly string[]) =>
+      wait(wanted.join(", "), () => wanted.every((name) => names().includes(name))),
+    /** Waits for two beats from now, before which whatever was to be told has been. */
+    async beats() {
+      const before = told.filter((one) => one.event === "beat").length;
+      await wait("a beat", () => told.filter((one) => one.event === "beat").length >= before + 2);
+    },
+    ends: () => wait("the end", () => ended),
+    get ended() {
+      return ended;
+    },
+    async close() {
+      await reader.cancel();
+      await reading;
+    },
+  };
+}
+
+/** Opens a stream and waits for its greeting. */
+async function open(headers: Record<string, string>, away?: number, harness = h) {
+  const query = away === undefined ? "" : `?away=${away}`;
+  const response = await harness.request(`${REST_ROUTES.changes}${query}`, { headers });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toContain("text/event-stream");
+  expect(response.headers.get("x-accel-buffering")).toBe("no");
+  const window = windowOf(response);
+  await expect.poll(() => window.told[0]?.event).toBe("hello");
+  return window;
+}
+
+/** A stream that heard whatever the tests before did, and has it behind it. */
+async function openQuiet(headers: Record<string, string>, harness = h) {
+  const window = await open(headers, undefined, harness);
+  await window.beats();
+  window.told.length = 0;
+  return window;
+}
 
 beforeAll(async () => {
   testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
   h = createHarness(testDatabase, {
-    providers: [createFixtureProvider()],
-    live: true,
-    feed: { heartbeatMs: 300, pollMs: 60_000 },
+    ...OPTIONS,
+    feed: { gatherMs: 20, restMs: 50, heartbeatMs: 150, pollMs: 60_000 },
   });
   alice = await h.signIn("alice");
+  bob = await h.signIn("bob");
+  bobId = (await meOf(bob)).id;
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
+  await h.project(alice, { key: "vault", name: "The vault", visibility: "private" });
 });
 
 afterAll(async () => {
@@ -38,197 +179,128 @@ afterAll(async () => {
   await testDatabase?.drop();
 });
 
-/** Reads an SSE stream a chunk at a time and hands back what it has seen so far. */
-function tail(response: Response) {
-  const reader = response.body?.getReader();
-  if (reader === undefined) {
-    throw new Error("no body to read");
-  }
-  const decoder = new TextDecoder();
-  let text = "";
-  let ended = false;
-  return {
-    /** Waits until the stream has carried `predicate` true, or it ended, or the deadline passes. */
-    async until(predicate: (text: string) => boolean, timeoutMs = 5000): Promise<string> {
-      const deadline = Date.now() + timeoutMs;
-      while (!predicate(text) && !ended) {
-        if (Date.now() > deadline) {
-          throw new Error(`the stream did not carry what was waited for:\n${text}`);
-        }
-        const { done, value, timedOut } = await Promise.race([
-          reader.read().then((read) => ({ ...read, timedOut: false })),
-          new Promise<{ done: true; value: undefined; timedOut: true }>((resolve) =>
-            setTimeout(
-              () => resolve({ done: true, value: undefined, timedOut: true }),
-              deadline - Date.now(),
-            ),
-          ),
-        ]);
-        if (value !== undefined) {
-          text += decoder.decode(value, { stream: true });
-        } else if (done) {
-          ended = !timedOut;
-          break;
-        }
-      }
-      return text;
-    },
-    cancel: () => reader.cancel(),
-    get text() {
-      return text;
-    },
-    /** Whether the server ended the stream, as against the deadline passing. */
-    get ended() {
-      return ended;
-    },
-  };
-}
-
-/** The events a stream carried, parsed. */
-function eventsOf(text: string) {
-  return text
-    .split("\n\n")
-    .filter((block) => block.includes("data:"))
-    .map((block) => {
-      const id = /^id: (\d+)$/m.exec(block)?.[1];
-      const data = /^data: (.*)$/m.exec(block)?.[1] ?? "";
-      return { id: Number(id), event: restEventSchema.parse(JSON.parse(data)) };
-    });
-}
-
-const writeTask = (title: string) =>
-  h.request(`${IN}/tasks`, {
-    method: "POST",
-    headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-    body: JSON.stringify({ title }),
+describe("the names of what changed", () => {
+  it("are told as it changes, with nothing of what it says, and a beat between", async () => {
+    const window = await openQuiet({ cookie: bob });
+    await writeTask(WEB, "Wake the window");
+    await window.hears("project:web");
+    await window.beats();
+    const changed = window.told.filter((one) => one.event === "changed");
+    expect(changed).toEqual([{ event: "changed", data: { names: ["project:web"] } }]);
+    expect(window.told.find((one) => one.event === "beat")?.data).toEqual({ names: [] });
+    await window.close();
   });
 
-describe("the live feed of a project", () => {
-  it("carries what happens in it after the cursor as it happens, numbered, with heartbeats between", async () => {
-    const stream = await h.request(`${IN}/events/stream?after=0`, {
-      headers: { cookie: alice, accept: "text/event-stream" },
-    });
-    expect(stream.status).toBe(200);
-    expect(stream.headers.get("content-type")).toContain("text/event-stream");
-    const reading = tail(stream);
-    // What was there already comes first: the project being made. Who joined the workspace is
-    // the workspace's own and not the project's.
-    await reading.until((text) => text.includes("project.created"));
-
-    const created = await writeTask("Wake the feed");
-    expect(created.status).toBe(201);
-    const text = await reading.until((seen) => seen.includes("task.created"));
-    const events = eventsOf(text);
-    expect(events.map((entry) => entry.event.kind)).toEqual(["project.created", "task.created"]);
-    expect(events[1]?.id).toBe(events[1]?.event.id);
-    expect(events[1]?.event.data.title).toBe("Wake the feed");
-    expect(text).not.toContain("person.joined");
-
-    await reading.until((seen) => seen.includes(": ping"));
-    await reading.cancel();
+  it("begin with what changed since the window last heard of anything, and a little before", async () => {
+    await writeTask(WEB, "Written while the page was read");
+    const first = await open({ cookie: bob });
+    expect(first.told[0]?.data.names).toContain("project:web");
+    await first.close();
+    // Half an hour later, a window that was away for a minute and one that was for an hour.
+    ahead += 30 * 60_000;
+    const short = await open({ cookie: bob }, 60);
+    expect(short.told[0]?.data).toEqual({ names: [], untold: [] });
+    const long = await open({ cookie: bob }, 3_600);
+    expect(long.told[0]?.data.names).toEqual(
+      expect.arrayContaining(["people", "project:web", "projects"]),
+    );
+    expect(long.told[0]?.data.all).toBeUndefined();
+    await short.close();
+    await long.close();
   });
 
-  it("starts where the browser says it was, which wins over the query", async () => {
-    const all = await (
-      await h.request(`${IN}/events?after=0`, { headers: { cookie: alice } })
-    ).json();
-    const latest = (all as { items: { id: number }[] }).items.at(-1)?.id ?? 0;
-    const stream = await h.request(`${IN}/events/stream?after=0`, {
-      headers: { cookie: alice, "last-event-id": String(latest) },
-    });
-    const reading = tail(stream);
-    await writeTask("After the cursor");
-    const text = await reading.until((seen) => seen.includes("After the cursor"));
-    const events = eventsOf(text);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.id).toBeGreaterThan(latest);
-    await reading.cancel();
+  it("are not looked for one by one where a window was away for more than so many changes", async () => {
+    const [task] = await drizzleOf(testDatabase.database).select().from(tasks).limit(1);
+    const workspaceId = task?.workspaceId ?? "";
+    const through = await latestEventId(testDatabase.database, workspaceId);
+    const since = (within: number, from: Date) =>
+      listChangesSince(testDatabase.database, workspaceId, from, through, within);
+    const whole = await since(1_000, new Date(0));
+    expect(whole).toMatchObject({ far: false });
+    expect(whole.items.length).toBeGreaterThan(3);
+    expect(await since(3, new Date(0))).toMatchObject({ far: true });
+    // Far is how much happened since, not how long ago it was.
+    expect(await since(3, new Date(clock.now().getTime() + 1))).toEqual({ items: [], far: false });
   });
 
-  it("is read with a token as well as a session, and not for a project the person may not see", async () => {
-    const made = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ name: "a watcher" }),
-    });
-    expect(made.status).toBe(201);
-    const { secret } = restTokenCreatedSchema.parse(await made.json());
-    const stream = await h.request(`${IN}/events/stream?after=0`, {
-      headers: { authorization: `Bearer ${secret}`, accept: "text/event-stream" },
-    });
-    expect(stream.status).toBe(200);
-    const reading = tail(stream);
-    const text = await reading.until((seen) => seen.includes("project.created"));
-    expect(eventsOf(text)[0]?.event.kind).toBe("project.created");
-    await reading.cancel();
-    const nowhere = await h.request(`${projectPath("nothing")}/events/stream?after=0`, {
-      headers: { cookie: alice },
-    });
-    expect(nowhere.status).toBe(404);
+  it("say what is a member's own to that member alone", async () => {
+    const bobs = await open({ cookie: bob });
+    const carols = await openQuiet({ cookie: await h.signIn("carol") });
+    const made = await done(send(bob, "POST", REST_ROUTES.tokens, { name: "a watcher" }));
+    restTokenCreatedSchema.parse(await made.json());
+    await bobs.hears("tokens");
+    // A decision that waits for Bob.
+    await done(
+      send(alice, "POST", `${WEB}/decisions`, {
+        question: "Which?",
+        options: [{ label: "This" }, { label: "That" }],
+        deciderId: bobId,
+      }),
+    );
+    await bobs.hears("me", "project:web");
+    await carols.beats();
+    expect(carols.names()).toEqual(["project:web"]);
+    await bobs.close();
+    await carols.close();
   });
 
-  it("ends for a subscriber who may no longer read the project, by the next delivery or heartbeat", async () => {
-    // Bob reads a private project as its member, with a token of his own.
-    const bob = await h.signIn("bob");
-    await h.project(alice, { key: "vault", name: "The vault", visibility: "private" });
-    const bobId = restMeSchema.parse(
-      await (await h.request(REST_ROUTES.me, { headers: { cookie: bob } })).json(),
-    ).person?.id;
-    const vault = projectPath("vault");
-    const asAlice = (path: string, method: string, body?: unknown) =>
-      h.request(path, {
-        method,
-        headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-    expect((await asAlice(`${vault}/members`, "POST", { personId: bobId })).ok).toBe(true);
-    const made = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { cookie: bob, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ name: "a watcher" }),
-    });
-    const { secret } = restTokenCreatedSchema.parse(await made.json());
-    const stream = await h.request(`${vault}/events/stream?after=0`, {
-      headers: { authorization: `Bearer ${secret}`, accept: "text/event-stream" },
-    });
-    expect(stream.status).toBe(200);
-    const reading = tail(stream);
-    await reading.until((seen) => seen.includes("project.created"));
-    // Taken off the project, Bob's stream ends; what happens in it after is not his to read.
-    expect((await asAlice(`${vault}/members/${bobId}`, "DELETE")).ok).toBe(true);
-    expect((await asAlice(`${vault}/tasks`, "POST", { title: "After Bob left" })).ok).toBe(true);
-    const text = await reading.until(() => false, 5000);
-    expect(reading.ended).toBe(true);
-    expect(text).not.toContain("After Bob left");
+  it("tell of an agent account whoever supervises it, and of a plugin nobody where there is none", async () => {
+    const window = await open({ cookie: alice });
+    const bobs = await open({ cookie: bob });
+    const made = await done(
+      send(alice, "POST", REST_ROUTES.agents, {
+        host: "gh",
+        login: "dana",
+        handle: "mira",
+        name: "Mira",
+      }),
+    );
+    expect(restAgentSchema.parse(await made.json()).person.handle).toBe("mira");
+    await window.hears("agents", "people");
+    await done(
+      send(alice, "POST", agentPath("mira", "signals"), { kind: "tell", text: "Good morning" }),
+    );
+    await window.hears("agent:mira");
+    await drizzleOf(testDatabase.database).transaction((tx) => tellPlugin(tx, "hello"));
+    await window.hears("plugin:hello");
+    await bobs.beats();
+    expect(bobs.names()).not.toContain("agent:mira");
+    expect(bobs.names()).not.toContain("plugin:hello");
+    await window.close();
+    await bobs.close();
   });
 
-  it("shows a page nothing beyond what has settled, and its stream then carries an event numbered before another and committed after it (ADR-0125)", async () => {
-    expect((await writeTask("Numbered around")).status).toBe(201);
-    expect((await writeTask("Commented on meanwhile")).status).toBe(201);
-    const handle = drizzleOf(testDatabase.database);
-    const [task] = await handle.select().from(tasks).where(eq(tasks.title, "Numbered around"));
-    const [other] = await handle
-      .select()
-      .from(tasks)
-      .where(eq(tasks.title, "Commented on meanwhile"));
-    if (task === undefined || other === undefined) {
-      throw new Error("the tasks are not there");
+  it("are gathered: a hundred changes at once are told in a few messages", async () => {
+    const slower = createHarness(testDatabase, {
+      ...OPTIONS,
+      feed: { gatherMs: 200, restMs: 1_000, heartbeatMs: 25_000, pollMs: 60_000 },
+    });
+    try {
+      const window = await open({ cookie: alice }, undefined, slower);
+      const from = performance.now();
+      await Promise.all(
+        Array.from({ length: 100 }, (_, index) => writeTask(WEB, `Imported ${index}`)),
+      );
+      await window.hears("project:web");
+      await new Promise((resolve) => setTimeout(resolve, 1_300));
+      const seconds = (performance.now() - from) / 1_000;
+      const changed = window.told.filter((one) => one.event === "changed");
+      expect(changed.length).toBeLessThanOrEqual(Math.ceil(seconds) + 1);
+      expect(window.names()).not.toContain("projects");
+      await window.close();
+    } finally {
+      await slower.close();
     }
-    const commentOn = (id: string, body: string) =>
-      h.request(`${IN}/tasks/${id}/comments`, {
-        method: "POST",
-        headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify({ body }),
-      });
-    /** The feed as a page reads it to show the board, from which its stream goes on. */
-    const shown = async () =>
-      (
-        (await (
-          await h.request(`${IN}/events?latest=true`, { headers: { cookie: alice } })
-        ).json()) as { items: { id: number }[] }
-      ).items;
-    const settled = (await shown()).at(-1)?.id ?? 0;
-    // A change that is given its event's number and is slow to commit.
+  }, 30_000);
+
+  it("wait for a change numbered before another and committed after it (ADR-0125)", async () => {
+    await writeTask(VAULT, "Slow to commit");
+    const handle = drizzleOf(testDatabase.database);
+    const [task] = await handle.select().from(tasks).where(eq(tasks.title, "Slow to commit"));
+    if (task === undefined) {
+      throw new Error("the task is not there");
+    }
+    const window = await openQuiet({ cookie: alice });
     let numbered: () => void = () => {};
     let commit: () => void = () => {};
     const wasNumbered = new Promise<void>((resolve) => {
@@ -244,38 +316,25 @@ describe("the live feed of a project", () => {
         kind: "task.commented",
         actor: undefined,
         taskId: task.id,
-        data: { number: task.number, title: task.title, excerpt: "Slow to commit", files: 0 },
-        now: new Date(),
+        data: { number: task.number, title: task.title, excerpt: "Still to come", files: 0 },
+        now: clock.now(),
       });
       numbered();
       await mayCommit;
     });
-    let reading: ReturnType<typeof tail> | undefined;
     try {
       await wasNumbered;
-      // The next event is numbered after it and committed before it.
-      expect((await commentOn(other.id, "Committed first")).status).toBe(201);
-      // The page is shown neither, so the number its stream goes on from is before both.
-      expect((await shown()).at(-1)?.id).toBe(settled);
-      const stream = await h.request(`${IN}/events/stream?after=${settled}`, {
-        headers: { cookie: alice, accept: "text/event-stream" },
-      });
-      reading = tail(stream);
-      await reading.until((seen) => seen.includes(": ping"));
-      expect(eventsOf(reading.text)).toEqual([]);
+      // Numbered after it and committed before it: told of neither until both are there to read,
+      // so that no page takes the feed for read as far as the second and misses the first.
+      await writeTask(WEB, "Committed first");
+      await window.beats();
+      expect(window.names()).toEqual([]);
     } finally {
       commit();
       await slow;
     }
-    // Once the slow change is committed the stream carries both, in the order they were numbered.
-    const text = await reading.until((seen) => seen.includes("Committed first"));
-    const carried = eventsOf(text);
-    expect(carried.map((entry) => entry.event.data.excerpt)).toEqual([
-      "Slow to commit",
-      "Committed first",
-    ]);
-    expect(carried.map((entry) => entry.id)).toEqual([settled + 1, settled + 2]);
-    await reading.cancel();
+    await window.hears("project:vault", "project:web");
+    await window.close();
   });
 
   it("refuses to say where the feed stands in a process that never saw it settle, so that no page begins from nothing (ADR-0125)", async () => {
@@ -289,7 +348,7 @@ describe("the live feed of a project", () => {
       { providers: [createFixtureProvider()] },
     );
     const handle = drizzleOf(testDatabase.database);
-    const [task] = await handle.select().from(tasks).where(eq(tasks.title, "Numbered around"));
+    const [task] = await handle.select().from(tasks).where(eq(tasks.title, "Slow to commit"));
     if (task === undefined) {
       throw new Error("the task is not there");
     }
@@ -304,7 +363,7 @@ describe("the live feed of a project", () => {
     try {
       const cookie = await other.signIn("alice");
       const read = (query: string) =>
-        other.request(`${IN}/events?${query}`, { headers: { cookie } });
+        other.request(`${VAULT}/events?${query}`, { headers: { cookie } });
       const slow = handle.transaction(async (tx) => {
         await recordEvent(tx, {
           workspaceId: task.workspaceId,
@@ -328,6 +387,11 @@ describe("the live feed of a project", () => {
           expect(refused.headers.get("retry-after"), query).toBe("1");
           expect(await refused.json(), query).toMatchObject({ error: { code: "feed.unsettled" } });
         }
+        // Nor does a stream begin, which could not say what its window has read already.
+        const stream = await other.request(REST_ROUTES.changes, { headers: { cookie } });
+        expect(stream.status).toBe(503);
+        expect(await stream.json()).toMatchObject({ error: { code: "feed.unsettled" } });
+        expect(other.feed.streams).toBe(0);
       } finally {
         commit();
         await slow;
@@ -343,18 +407,157 @@ describe("the live feed of a project", () => {
       await database.close();
     }
   }, 30_000);
+});
 
-  it("ends every stream when the feed closes, so that shutdown can finish", async () => {
-    const stream = await h.request(`${IN}/events/stream?after=1000000`, {
-      headers: { cookie: alice },
-    });
-    const reading = tail(stream);
-    await reading.until((seen) => seen.includes(": ping"));
+describe("whom a name is told", () => {
+  it("is not whoever may not see what it stands for, who is told nothing at all", async () => {
+    const window = await openQuiet({ cookie: bob });
+    await writeTask(VAULT, "Behind the door");
+    await window.beats();
+    // No message without names either: that something happened is told too.
+    expect(window.told.filter((one) => one.event === "changed")).toEqual([]);
+    await window.close();
+  });
+
+  it("is of many at once what a request of each is answered", async () => {
+    const members = await Promise.all(
+      ["alice", "bob", "carol", "dana"].map(async (login) => {
+        const cookie = await h.signIn(login);
+        return { cookie, id: (await meOf(cookie)).id };
+      }),
+    );
+    const ids = members.map((member) => member.id);
+    const [web, vault] = await drizzleOf(testDatabase.database)
+      .select()
+      .from(projects)
+      .orderBy(desc(projects.key));
+    const mira = members[3]?.id ?? "";
+    const seen = await projectsSeenBy(testDatabase.database, ids, [web?.id ?? "", vault?.id ?? ""]);
+    const watched = await accountsWatchedBy(testDatabase.database, ids, [mira]);
+    for (const { cookie, id } of members) {
+      const answered: string[] = [];
+      for (const key of ["vault", "web"]) {
+        if ((await h.request(projectPath(key), { headers: { cookie } })).ok) {
+          answered.push(key);
+        }
+      }
+      expect(seen.flatMap((one) => (one.personId === id ? [one.key] : [])).sort()).toEqual(
+        answered,
+      );
+      const agents = restAgentsSchema.parse(
+        await (await h.request(REST_ROUTES.agents, { headers: { cookie } })).json(),
+      ).items;
+      const supervises = agents.some((one) => one.person.id === mira && one.supervised);
+      expect(watched.some((one) => one.personId === id)).toBe(supervises || id === mira);
+    }
+    expect(seen).toHaveLength(5);
+    expect(watched.map((one) => one.handle)).toEqual(["mira", "mira"]);
+  });
+
+  it("is looked at again each time: a member taken off a project hears that, and then nothing of it", async () => {
+    const window = await open({ cookie: bob });
+    await done(send(alice, "POST", `${VAULT}/members`, { personId: bobId }));
+    await window.hears("projects", "project:vault");
+    await done(send(alice, "DELETE", `${VAULT}/members/${bobId}`));
+    await window.beats();
+    expect(window.told.at(-1)?.event).toBe("beat");
+    const heard = window.names();
+    expect(heard.filter((name) => name === "projects").length).toBeGreaterThanOrEqual(2);
+    await writeTask(VAULT, "After Bob left");
+    await window.beats();
+    expect(window.names()).toEqual(heard);
+    await window.close();
+  });
+
+  it("is an administrator only while they are one", async () => {
+    await done(send(alice, "PATCH", `${REST_ROUTES.people}/${bobId}`, { role: "admin" }));
+    const window = await open({ cookie: bob });
+    await writeTask(VAULT, "For administrators");
+    await window.hears("project:vault");
+    await done(send(alice, "PATCH", `${REST_ROUTES.people}/${bobId}`, { role: "member" }));
+    // What a member sees less of is read again.
+    await window.hears("me", "projects", "people", "agents", "plugins");
+    await window.beats();
+    const heard = window.names();
+    await writeTask(VAULT, "For administrators still");
+    await window.beats();
+    expect(window.names()).toEqual(heard);
+    await window.close();
+  });
+
+  it("is nobody whose people are narrowed, where it is of people: they are told that they are not", async () => {
+    const narrow = (peopleVisibility: string) =>
+      done(send(alice, "PATCH", REST_ROUTES.workspace, { peopleVisibility }));
+    await narrow("shared_projects");
+    try {
+      ahead += 60_000;
+      const bobs = await open({ cookie: bob });
+      const alices = await open({ cookie: alice });
+      expect(bobs.told[0]?.data.untold).toEqual(["people", "teams", "agents"]);
+      expect(alices.told[0]?.data.untold).toEqual([]);
+      await bobs.beats();
+      const heard = bobs.names();
+      await done(send(alice, "POST", REST_ROUTES.teams, { key: "apart", name: "Apart" }));
+      await alices.hears("teams");
+      await bobs.beats();
+      expect(bobs.names()).toEqual(heard);
+      await bobs.close();
+      await alices.close();
+    } finally {
+      await narrow("everyone");
+    }
+  });
+});
+
+describe("the stream of names ends", () => {
+  it("with the session it was opened with, ended elsewhere", async () => {
+    const second = await h.signIn("bob");
+    const window = await open({ cookie: second });
+    const kept = await open({ cookie: bob });
+    await done(send(bob, "DELETE", `${REST_ROUTES.sessions}/others`));
+    await window.ends();
+    expect(window.told.at(-1)).toEqual({ event: "end", data: { names: [] } });
+    await kept.beats();
+    expect(kept.ended).toBe(false);
+    await kept.close();
+  });
+
+  it("with the token it was opened with, taken back", async () => {
+    const made = restTokenCreatedSchema.parse(
+      await (await done(send(bob, "POST", REST_ROUTES.tokens, { name: "a console" }))).json(),
+    );
+    const window = await open({ authorization: `Bearer ${made.secret}` });
+    await done(send(bob, "DELETE", `${REST_ROUTES.tokens}/${made.token.id}`));
+    await window.ends();
+    expect(window.told.at(-1)?.event).toBe("end");
+  });
+
+  it("with the member, taken out of the workspace", async () => {
+    const carol = await h.signIn("carol");
+    const { id } = await meOf(carol);
+    const window = await open({ cookie: carol });
+    const out = await done(
+      send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, { status: "deactivated" }),
+    );
+    expect(restPersonSchema.parse(await out.json()).status).toBe("deactivated");
+    await window.ends();
+    expect(window.told.at(-1)?.event).toBe("end");
+  });
+
+  it("where nudges may have been missed, without a word, so that its window comes back and asks", async () => {
+    const window = await open({ cookie: bob });
+    h.feed.missed();
+    await window.ends();
+    expect(window.told.map((one) => one.event)).not.toContain("end");
+    await expect.poll(() => h.feed.streams).toBe(0);
+  });
+
+  it("when the process does, so that shutdown can finish", async () => {
+    const window = await open({ cookie: bob });
     h.feed.close();
-    const done =
-      (await stream.body?.getReader) === undefined ? "" : await reading.until(() => false, 2000);
-    expect(typeof done).toBe("string");
+    await window.ends();
+    expect(window.told.map((one) => one.event)).not.toContain("end");
     await h.feed.idle();
-    expect(h.feed.size).toBe(0);
+    expect(h.feed.streams).toBe(0);
   });
 });

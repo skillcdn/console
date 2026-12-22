@@ -5,6 +5,7 @@ import {
   createToken,
   deleteToken,
   findToken,
+  findTokensStanding,
   listTokensOf,
   TokenError,
   type TokenRecord,
@@ -128,6 +129,13 @@ export class Tokens {
       });
     }
     return found;
+  }
+
+  /** Of some tokens, by their ids, those that are still good, with whose each is: what a stream that outlives its request is held to (ADR-0316). */
+  standing(
+    ids: readonly string[],
+  ): Promise<{ readonly id: string; readonly person: PersonRecord }[]> {
+    return findTokensStanding(this.#options.database, ids, this.#options.clock.now());
   }
 
   /** The person's live tokens, newest first. */

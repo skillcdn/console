@@ -36,7 +36,7 @@ import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
 import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { Previews } from "../previews/previews.js";
-import { createApi } from "../roles/api.js";
+import { createApi, type FeedTiming } from "../roles/api.js";
 import type { FixtureProvider } from "./fixture-provider.js";
 
 // Test support: the `api` role wired to a test database, and to fixture providers when people
@@ -128,7 +128,7 @@ export interface HarnessOptions {
   readonly tokenDaysAtMost?: number;
   /** Listen on the database's channel, so that the feed is woken as a deployment's is. */
   readonly live?: boolean;
-  readonly feed?: { readonly heartbeatMs?: number; readonly pollMs?: number };
+  readonly feed?: FeedTiming;
   /** How long an agent's `ask` waits for an answer. */
   readonly agents?: { readonly waitMs?: number };
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. */
@@ -255,7 +255,8 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
       ? startEventListener({
           connectionString: testDatabase.connectionString,
           logger,
-          onNudge: () => feed.nudge(),
+          onNudge: (payload) => feed.nudge(payload),
+          onMissed: () => feed.missed(),
           onAgentNudge: (accountId) => feed.agents.nudge(accountId),
         })
       : undefined;

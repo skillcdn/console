@@ -18,8 +18,13 @@ export interface EventListenerOptions {
   /** The authority the server's certificate is checked against, as the pool's is. */
   readonly ca?: string | undefined;
   readonly logger: Logger;
-  /** Called on every nudge, on no particular tick. It says nothing but that there is something new. */
-  readonly onNudge: () => void;
+  /**
+   * Called on every nudge, on no particular tick, with what the notification says: nothing where
+   * the board changed, or whose own and what (`tellPeople`), or which plugin said something.
+   */
+  readonly onNudge: (payload: string) => void;
+  /** Called when the connection is back after it was lost: nudges may have been missed. `onNudge`, where left out. */
+  readonly onMissed?: (() => void) | undefined;
   /**
    * Called when an agent account has something new, with the account's id; with none when a
    * nudge may have been missed, and every account is to look. Left out, the channel is not
@@ -39,9 +44,12 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
  */
 export function startEventListener(options: EventListenerOptions): EventListener {
   const { connectionString, logger, onNudge, onAgentNudge } = options;
+  const onMissed = options.onMissed ?? (() => onNudge(""));
   const firstDelay = options.reconnectDelayMs ?? 1000;
   let client: Client | undefined;
   let closed = false;
+  /** Whether it was connected before. */
+  let before = false;
   let delay = firstDelay;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -58,7 +66,7 @@ export function startEventListener(options: EventListenerOptions): EventListener
       if (message.channel === AGENTS_CHANNEL) {
         onAgentNudge?.(message.payload === "" ? undefined : message.payload);
       } else {
-        onNudge();
+        onNudge(message.payload ?? "");
       }
     });
     const lost = (error?: unknown): void => {
@@ -95,7 +103,12 @@ export function startEventListener(options: EventListenerOptions): EventListener
     client = next;
     delay = firstDelay;
     // Whatever was missed while connecting is found by asking now.
-    onNudge();
+    if (before) {
+      onMissed();
+    } else {
+      onNudge("");
+    }
+    before = true;
     onAgentNudge?.(undefined);
   };
   void connect();

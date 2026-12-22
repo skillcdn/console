@@ -17,6 +17,7 @@ import {
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { decisionFiles, decisions, people, pluginLinks, projects, runs, tasks } from "../schema.js";
+import { tellPeople } from "./changes.js";
 import { recordLinks } from "./documents.js";
 import { type Actor, recordEvent, type Scope } from "./events.js";
 import {
@@ -419,6 +420,7 @@ export async function raiseDecision(
       },
       now,
     });
+    await tellPeople(tx, [actor.id, ...deciderIds]);
     const written = await readDecision(tx, scope, inserted.id);
     if (written === undefined) {
       throw new Error("the decision written was not found");
@@ -426,6 +428,13 @@ export async function raiseDecision(
     return written;
   });
 }
+
+/** Whose own decisions one is among: who raised it and whom it is for. Their windows are told when it changes (ADR-0316). */
+const whoseOwn = (decision: {
+  readonly raisedById: string;
+  readonly deciderId: string;
+  readonly deciderIds: readonly string[];
+}): readonly string[] => [decision.raisedById, decision.deciderId, ...decision.deciderIds];
 
 /**
  * Answers a decision that waits, with one of its options or with the person's own words, and
@@ -459,6 +468,9 @@ export async function answerDecision(
         taskId: decisions.taskId,
         runId: decisions.runId,
         outcome: decisions.outcome,
+        raisedById: decisions.raisedById,
+        deciderId: decisions.deciderId,
+        deciderIds: decisions.deciderIds,
       })
       .from(decisions)
       .where(and(eq(decisions.projectId, scope.projectId), eq(decisions.id, decisionId)))
@@ -511,6 +523,7 @@ export async function answerDecision(
       },
       now,
     });
+    await tellPeople(tx, whoseOwn(current));
     if (current.runId !== null) {
       // The run goes on, unless another decision of its still waits.
       await tx
@@ -568,6 +581,7 @@ export async function addressDecision(
         answeredAt: decisions.answeredAt,
         taskId: decisions.taskId,
         runId: decisions.runId,
+        raisedById: decisions.raisedById,
         deciderId: decisions.deciderId,
         deciderIds: decisions.deciderIds,
       })
@@ -628,6 +642,7 @@ export async function addressDecision(
         },
         now,
       });
+      await tellPeople(tx, [...whoseOwn(current), ...deciderIds]);
     }
     const written = await readDecision(tx, scope, decisionId);
     if (written === undefined) {
@@ -669,6 +684,9 @@ export async function updateDecision(
         outcome: decisions.outcome,
         taskId: decisions.taskId,
         runId: decisions.runId,
+        raisedById: decisions.raisedById,
+        deciderId: decisions.deciderId,
+        deciderIds: decisions.deciderIds,
       })
       .from(decisions)
       .where(and(eq(decisions.projectId, scope.projectId), eq(decisions.id, decisionId)))
@@ -720,6 +738,7 @@ export async function updateDecision(
         },
         now,
       });
+      await tellPeople(tx, whoseOwn(current));
     }
     const written = await readDecision(tx, scope, decisionId);
     if (written === undefined) {

@@ -90,6 +90,14 @@ export interface AccessCaller {
   readonly person: PersonRecord;
   readonly token: TokenRecord | undefined;
   readonly command?: CommandSession | undefined;
+  /** What the request was let in by, for a stream to be held to while it lasts. */
+  readonly by: Credential;
+}
+
+/** What lets a request in, by its id: a session, a browser's or the command's, or a token. Never the secret. */
+export interface Credential {
+  readonly kind: "session" | "token";
+  readonly id: string;
 }
 
 /**
@@ -117,6 +125,12 @@ export interface Access {
    * command's session, whatever it is worth: what is held to what a token may ask (ADR-0021).
    */
   presentsToken(c: Context<AppEnv>): boolean;
+  /**
+   * Whose each of some credentials is at this moment, by the credential's id, as every request
+   * is decided: one that ended, or whose person is out, is not among them. What the streams
+   * of names are held to while they last (ADR-0316), all of them in one asking.
+   */
+  standing(held: readonly Credential[]): Promise<ReadonlyMap<string, PersonRecord>>;
   /** A session the operator no longer honours is taken away with the answer. */
   signedOut(c: Context<AppEnv>): void;
   /**
@@ -169,19 +183,47 @@ export function createAccess(auth: AppAuth | undefined): Access {
           return undefined;
         }
         return "token" in found
-          ? { person: found.person, token: found.token }
-          : { person: found.person, token: undefined, command: found.command };
+          ? {
+              person: found.person,
+              token: found.token,
+              by: { kind: "token", id: found.token.id },
+            }
+          : {
+              person: found.person,
+              token: undefined,
+              command: found.command,
+              by: { kind: "session", id: found.command.id },
+            };
       }
-      const person = await auth.sessions.resolve(c.req.header("cookie"), clientOf(c), stillIn);
-      if (person === undefined) {
+      const session = await auth.sessions.resolve(c.req.header("cookie"), clientOf(c), stillIn);
+      if (session === undefined) {
         return undefined;
       }
+      const { person } = session;
       // A login taken off the list is out at once, and the browser's cookie goes with the answer.
       if (!auth.membership.allows(person)) {
         this.signedOut(c);
         return undefined;
       }
-      return { person, token: undefined };
+      return { person, token: undefined, by: { kind: "session", id: session.id } };
+    },
+    async standing(held) {
+      if (auth === undefined || held.length === 0) {
+        return new Map();
+      }
+      const ids = (kind: Credential["kind"]) => [
+        ...new Set(held.filter((one) => one.kind === kind).map((one) => one.id)),
+      ];
+      const found = await Promise.all([
+        auth.sessions.standing(ids("session")),
+        auth.tokens.standing(ids("token")),
+      ]);
+      return new Map(
+        found
+          .flat()
+          .filter((one) => auth.membership.allows(one.person))
+          .map((one) => [one.id, one.person]),
+      );
     },
     async person(c) {
       return (await this.caller(c))?.person;

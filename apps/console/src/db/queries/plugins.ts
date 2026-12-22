@@ -844,23 +844,24 @@ export async function rolesGrantedApart(
 }
 
 /**
- * The people a role of a plugin was granted to: by name, with everyone, or as members of a project,
- * decided as membership is everywhere (auth/policy.ts). An administrator's holding every role is
- * no grant.
+ * The people a role of a plugin was granted to, or any role where none is named: by name, with
+ * everyone, or as members of a project, decided as membership is everywhere (auth/policy.ts).
+ * An administrator's holding every role is no grant.
  */
 export async function peopleGranted(
   database: Database,
   workspaceId: string,
   key: string,
-  role: string,
+  role?: string,
 ): Promise<ReadonlySet<string>> {
+  const ofRole = role === undefined ? sql`true` : sql`${pluginGrants.role} = ${role}`;
   const rows = await drizzleOf(database)
     .select({ id: people.id })
     .from(people)
     .where(
       and(
         eq(people.workspaceId, workspaceId),
-        sql`exists (select 1 from ${pluginGrants} where ${pluginGrants.workspaceId} = ${workspaceId} and ${pluginGrants.pluginKey} = ${key} and ${pluginGrants.role} = ${role} and (${pluginGrants.personId} = ${people.id} or ${pluginGrants.everyone} or exists (select 1 from ${projects} where ${projects.id} = ${pluginGrants.projectId} and ${memberOfProject(people.id)}) or exists (select 1 from ${teamMembers} where ${teamMembers.teamId} = ${pluginGrants.teamId} and ${teamMembers.personId} = ${people.id})))`,
+        sql`exists (select 1 from ${pluginGrants} where ${pluginGrants.workspaceId} = ${workspaceId} and ${pluginGrants.pluginKey} = ${key} and ${ofRole} and (${pluginGrants.personId} = ${people.id} or ${pluginGrants.everyone} or exists (select 1 from ${projects} where ${projects.id} = ${pluginGrants.projectId} and ${memberOfProject(people.id)}) or exists (select 1 from ${teamMembers} where ${teamMembers.teamId} = ${pluginGrants.teamId} and ${teamMembers.personId} = ${people.id})))`,
       ),
     );
   return new Set(rows.map((row) => row.id));

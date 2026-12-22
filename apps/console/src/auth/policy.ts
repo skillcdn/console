@@ -77,6 +77,15 @@ export function projectVisibleTo(person: PersonRecord): SQL {
 }
 
 /**
+ * On a `projects` row joined with a `people` row: whether that person may see the project, as
+ * `projectVisibleTo` says of one asker. For a read that asks it of many people at once, the
+ * stream of names of everyone whose window listens (ADR-0316).
+ */
+export function projectVisibleToMember(): SQL {
+  return sql`(${people.role} = 'admin' or ${memberOfProject(people.id)})`;
+}
+
+/**
  * On a `projects` row: whether the project is in use, which an archived one is not (ADR-0193).
  * What is read across projects, a listing, a plate, a briefing, a telling, takes the projects
  * in use alone; one project read by its key is read archived too, since its record stays and
@@ -161,6 +170,18 @@ export function supervises(asker: PersonRecord): SQL {
   return administers(asker)
     ? sql`(${people.kind} = 'agent' and ${people.id} <> ${asker.id}::uuid)`
     : sql`(${people.kind} = 'agent' and ${aboveInLine(asker.id)})`;
+}
+
+/**
+ * On a `people` row joined with another of an alias of the table: whether the member is an agent
+ * account that the other supervises, as `supervises` says of one asker, or is itself. Who hears
+ * that an account's page changed (ADR-0316).
+ */
+export function supervisedBy(watcher: {
+  readonly id: AnyPgColumn;
+  readonly role: AnyPgColumn;
+}): SQL {
+  return sql`(${people.kind} = 'agent' and (${watcher.id} = ${people.id} or ${watcher.role} = 'admin' or ${aboveInLine(watcher.id)}))`;
 }
 
 /**

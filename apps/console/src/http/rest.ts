@@ -198,7 +198,6 @@ import {
 import { settledEnd } from "../db/queries/event-order.js";
 import {
   type Actor,
-  latestEventId,
   listEventsAfter,
   listEventsByIds,
   listLatestEvents,
@@ -479,6 +478,8 @@ const VERSION_NUMBER = /^[1-9]\d{0,8}$/;
 /** The most a read of a decision may ask to wait, in seconds; the server's own bound is lower. */
 const MAX_WAIT_SECONDS = 600;
 const DAY_MS = 86_400_000;
+/** The longest a window says it was away; one away for longer reads everything again as it is. */
+const SECONDS_AWAY_AT_MOST = 366 * 86_400;
 
 /** The board of one project: `/api/v1/projects/:key/...`. */
 const PROJECT = `${REST_ROUTES.projects}/:key`;
@@ -547,6 +548,10 @@ const runsQuery = z
   .refine((query) => query.mine !== "true" || query.person === undefined, {
     message: "Say mine or person, not both.",
   });
+const changesQuery = z.object({
+  /** How many seconds ago the window last heard of anything; what changed since is named first. */
+  away: z.coerce.number().int().min(0).max(SECONDS_AWAY_AT_MOST).default(0),
+});
 const eventsQuery = z.object({
   after: z.coerce.number().int().min(0).default(0),
   /** `true` for the newest events, oldest first, and whether there are earlier ones; `after` is not looked at then. */
@@ -1266,27 +1271,16 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     decisionId: string,
     waitMs: number,
   ): Promise<DecisionRecord | undefined> => {
-    const after = await latestEventId(database, scope.workspaceId);
-    const decision = await getDecision(database, scope, decisionId);
+    const read = () => getDecision(database, scope, decisionId);
+    const decision = await read();
     if (decision === undefined || decision.answer !== undefined || waitMs <= 0) {
       return decision;
     }
-    const subscription = feed.subscribe(after, { ...scope, decisionId });
-    const timer = setTimeout(() => subscription.end(), waitMs);
-    try {
-      for await (const message of subscription) {
-        if (
-          message.kind === "events" &&
-          message.items.some((event) => event.kind === "decision.answered")
-        ) {
-          break;
-        }
-      }
-    } finally {
-      clearTimeout(timer);
-      subscription.end();
-    }
-    return getDecision(database, scope, decisionId);
+    await feed.answered(decisionId, waitMs, async () => {
+      const now = await read();
+      return now !== undefined && now.answer === undefined;
+    });
+    return read();
   };
 
   // The workspace: its people, its projects, its own events, and the tokens.
@@ -2403,6 +2397,45 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         : await listEventsAfter(database, scope, query.data.after, query.data.limit, through);
     const body: RestEvents = { items: page.items.map(restEvent), more: page.more };
     return c.json(body);
+  });
+
+  // The names of what changed, as it changes (ADR-0316): a window holds one stream while it is
+  // looked at, and reads again what it shows of what is named. What is told is decided for its
+  // person at the moment it is told, and the stream ends with what let it in.
+  app.get(REST_ROUTES.changes, async (c) => {
+    const query = changesQuery.safeParse(c.req.query());
+    if (!query.success) {
+      return invalid(c, firstProblem(query));
+    }
+    const caller = await askingCaller(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    // A stream is bounded per person and per process: a browser with a window too many, or a
+    // script that opens streams and never closes them, is told to close one or try again later.
+    const refused = tooManyStreams(c, feed, quotas, caller.person.id);
+    if (refused !== undefined) {
+      return refused;
+    }
+    const opened = await feed.openWindow(caller.person, caller.by, query.data.away * 1000);
+    if (opened === undefined) {
+      return feedUnsettled(c);
+    }
+    // A proxy that buffers would hold the names back; this header asks it not to.
+    c.header("x-accel-buffering", "no");
+    return streamSSE(
+      c,
+      async (stream) => {
+        stream.onAbort(() => opened.end());
+        for await (const message of opened.messages()) {
+          await stream.writeSSE({ event: message.event, data: JSON.stringify(message.data) });
+        }
+      },
+      async (error) => {
+        opened.end();
+        logger.warn({ err: error, requestId: c.get("requestId") }, "a stream of names failed");
+      },
+    );
   });
 
   // The tokens of whoever is signed in: made and removed on the console's own pages only.

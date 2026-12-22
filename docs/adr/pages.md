@@ -26,10 +26,21 @@ Spec: [package.md](../architecture/package.md), "The package and custom consoles
 
 ## ADR-0304: What the pages show is kept current by one keeper, told of every write by the client
 
-Every piece a page shows is kept by one keeper: read again after every write the window's client made, when the window comes back into view and on a slow beat while it is in view, one read of a piece at a time, a failed one tried again. No action names what is read after it, and a window out of view reads nothing.
+Every piece a page shows is kept by one keeper: read again after every write the window's client made, when the window comes back into view and on a slow beat while it is in view, one read of a piece at a time, a failed one tried again.
+No action names what is read after it, and a window out of view reads nothing.
 Why: a count and the list under it disagreed because each re-read was written by hand beside an action, never tried again and never ordered; a rule that hangs on the client cannot be forgotten by a new page or action.
 Rejected: a re-read named in each action, which is what failed; a query-cache library, a browser dependency for what a small module does; a stream of the whole workspace, a change of the REST contract for what a slow read gives; reading on window focus, which fires at every click out of a plugin's frame.
 Spec: [package.md](../architecture/package.md), "The package and custom consoles".
+
+## ADR-0316: A window holds one stream of names, and reads what is named by its own request
+
+While a window is looked at it holds one stream for the whole console, which says the names of what changed and nothing of what it changed to: a project, a list of the workspace, what is the person's own.
+A process looks at the board once for all its windows when notifications of the database say that something changed, and asks the policy at that moment who may hear each name; whoever may not is sent nothing, not even an empty message.
+What no event of the board says, a token or a mark of what was read, is told by the same notification with whom it is for.
+Why: a stream for each project left everything else to timers, and every stream asked the database again on every change of any project; one look costs the same for one window as for thirty.
+Rejected: contents in the stream, which spare some 1,000 small reads a minute for thirty busy windows and make a second, ordered way into every piece; a WebSocket, an upgrade, a check of the origin and a reconnection of its own where a window has nothing to send;
+`ETag`, which spares bytes and no query, where thirty idle windows move 0.3 MB a minute; a slower pace alone, under which whole lists read every three seconds still take fifty seconds of the server's thread in a minute; the number of the feed's end in each message, which tells a reader how much happens where they may not look.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/changes?away=`".
 
 ## ADR-0275, ADR-0279: A list a press grows says how many a press shows of how many are left, as the listing counts
 

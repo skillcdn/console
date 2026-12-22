@@ -17,6 +17,7 @@ import {
 } from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { decisions, notifications, people, projects, taskFollows } from "../schema.js";
+import { tellPeople } from "./changes.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
 // What a member is told of what happens on the board (ADR-0157): the notifications the worker
@@ -187,6 +188,9 @@ export async function makeNotification(
     })
     .onConflictDoNothing()
     .returning({ id: notifications.id });
+  if (made.length > 0 && !input.woken) {
+    await tellPeople(tx, [input.personId]);
+  }
   return made.length > 0;
 }
 
@@ -298,6 +302,9 @@ export async function markNotificationsRead(
       ),
     )
     .returning({ id: notifications.id });
+  if (marked.length > 0) {
+    await tellPeople(drizzleOf(database), [person.id]);
+  }
   return marked.length;
 }
 

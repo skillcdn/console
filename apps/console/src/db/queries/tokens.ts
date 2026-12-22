@@ -1,7 +1,8 @@
-import { and, count, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf } from "../client.js";
 import { people, tokens } from "../schema.js";
+import { tellPeople } from "./changes.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
 // The tokens people made for their agents, scripts and consoles of their own. The holder
@@ -116,6 +117,7 @@ export async function createToken(
     if (row === undefined) {
       throw new Error("token insert returned no row");
     }
+    await tellPeople(tx, [token.personId], ["tokens"]);
     return toToken(row);
   });
 }
@@ -135,6 +137,23 @@ export async function findToken(
   return row === undefined
     ? undefined
     : { token: toToken(row.token), person: toPerson(row.person) };
+}
+
+/** Of some tokens, by their ids, those that are still good, each with whose it is: what a stream is held to while it lasts (ADR-0316). */
+export async function findTokensStanding(
+  database: Database,
+  ids: readonly string[],
+  now: Date,
+): Promise<{ readonly id: string; readonly person: PersonRecord }[]> {
+  if (ids.length === 0) {
+    return [];
+  }
+  const rows = await drizzleOf(database)
+    .select({ id: tokens.id, person: personColumns(people) })
+    .from(tokens)
+    .innerJoin(people, eq(people.id, tokens.personId))
+    .where(and(inArray(tokens.id, [...ids]), live(now)));
+  return rows.map((row) => ({ id: row.id, person: toPerson(row.person) }));
 }
 
 /** Notes that a token was presented, and by which version of the command when one said. */
@@ -174,6 +193,9 @@ export async function deleteToken(
     .delete(tokens)
     .where(and(eq(tokens.id, tokenId), eq(tokens.personId, personId)))
     .returning({ id: tokens.id });
+  if (rows.length > 0) {
+    await tellPeople(drizzleOf(database), [personId], ["tokens"]);
+  }
   return rows.length > 0;
 }
 

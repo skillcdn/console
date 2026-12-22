@@ -28,6 +28,7 @@ import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import type { RunnerLoadKept } from "../schema.js";
 import { agentRunners, agentSignalFiles, agentSignals, events, people } from "../schema.js";
+import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -548,6 +549,11 @@ export async function recordHeartbeat(
     if (row === undefined) {
       throw new Error("agent runner update returned no row");
     }
+    // What a page of the account shows at once; what a heartbeat says over and over, when it
+    // was heard and what is left of its allowance, a page reads on its own beat.
+    if (tell || row.delivered !== before.delivered || before.heardAt === null) {
+      await tellAgent(tx, account.id);
+    }
     if (ending && signIn !== null) {
       // Told apart from how the account stands, and not within the hour's bound of that: once
       // for an end, and once a day at the most.
@@ -817,6 +823,7 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
     });
   }
   await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${account.id})`);
+  await tellAgent(tx, account.id);
   return next;
 }
 

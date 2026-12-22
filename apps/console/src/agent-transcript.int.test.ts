@@ -1122,12 +1122,10 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       expect(third.status).toBe(429);
       expect(await errorOf(third)).toBe("feed.too_many");
       expect(third.headers.get("retry-after")).toBe("30");
-      // The feed's own stream is one of the same.
-      const feed = await narrow.request(`${projectPath("ops", "events")}/stream`, {
-        headers: { cookie: alice },
-      });
-      expect(feed.status).toBe(429);
-      expect(await errorOf(feed)).toBe("feed.too_many");
+      // A window's stream of names is one of the same.
+      const names = await narrow.request(REST_ROUTES.changes, { headers: { cookie: alice } });
+      expect(names.status).toBe(429);
+      expect(await errorOf(names)).toBe("feed.too_many");
       // One let go makes room for one.
       await first.body?.cancel();
       await expect.poll(() => narrow.feed.streamsOf(aliceId)).toBe(1);

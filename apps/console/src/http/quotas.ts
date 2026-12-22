@@ -30,9 +30,9 @@ export interface Quotas {
   readonly decisionsPerProject: number;
   readonly documentsPerProject: number;
   readonly runsPerTask: number;
-  /** How many streams one person holds at once, across their tabs and scripts: of the live feed, of an agent account's signals, of a session's transcript. */
+  /** How many streams one person holds at once, across their windows in view and scripts: of the names of what changed, of an agent account's signals, of a session's transcript. */
   readonly streamsPerPerson: number;
-  /** How many streams this process holds for everyone: each costs a query on every change. */
+  /** How many streams this process holds for everyone: each is a connection held open, and written to on every change its person may hear of. */
   readonly streams: number;
   /**
    * What an agent account's runner writes in an hour (ADR-0132): the events one session's

@@ -199,6 +199,7 @@ describe("who may ask", () => {
       `${IN}/events`,
       `${IN}/skills`,
       `${IN}/events/stream`,
+      REST_ROUTES.changes,
     ]) {
       const response = await h.request(path);
       expect(response.status, path).toBe(401);
@@ -1851,9 +1852,9 @@ describe("the quotas", () => {
       const run = await as(admin, "POST", `${at}/runs`, { taskId: first.id });
       expect(run.status).toBe(409);
       expect(await errorOf(run)).toBe("run.too_many");
-      // Streams of the feed: per person, and per process for everyone.
+      // Streams: per person, and per process for everyone.
       const stream = (cookie: string) =>
-        bounded.request(`${at}/events/stream?after=0`, {
+        bounded.request(REST_ROUTES.changes, {
           headers: { cookie, accept: "text/event-stream" },
         });
       const admins = await stream(admin);

@@ -14,6 +14,7 @@ import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
 import { type Database, drizzleOf } from "../client.js";
 import { people, transcriptEvents, transcriptFiles, transcriptSessions } from "../schema.js";
 import { AGENTS_CHANNEL } from "./agent-runners.js";
+import { tellAgent } from "./changes.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
 // The transcript of an agent account's sessions (ADR-0086): the sessions, a row each, which
@@ -440,6 +441,7 @@ export async function beginSession(
       .update(transcriptSessions)
       .set({ chain: chainStart(row.id) })
       .where(eq(transcriptSessions.id, row.id));
+    await tellAgent(tx, account.id);
     return { session: toSession(row), tookOver: open.map((previous) => previous.id) };
   });
 }
@@ -472,6 +474,7 @@ export async function endSession(
       .returning();
     if (row !== undefined) {
       await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${sessionId})`);
+      await tellAgent(tx, account.id);
       return toSession(row);
     }
     const [ended] = await tx

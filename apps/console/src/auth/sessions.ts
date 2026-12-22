@@ -14,6 +14,7 @@ import {
   endSessionById,
   endSessionOf,
   findSession,
+  findSessionsStanding,
   listPastSessionsOf,
   listSessionsOf,
   type PastSessionRow,
@@ -300,17 +301,24 @@ export class Sessions {
       : { person: session.person, command: { id: session.id, name: session.name ?? "" } };
   }
 
-  /** Who the request's cookie says is signed in, or nobody; `stillIn` as for a command's session. */
+  /** Who the request's cookie says is signed in, with the session's id, or nobody; `stillIn` as for a command's session. */
   async resolve(
     cookieHeader: string | null | undefined,
     client: SessionClient,
     stillIn?: (person: PersonRecord) => boolean,
-  ): Promise<PersonRecord | undefined> {
+  ): Promise<{ readonly id: string; readonly person: PersonRecord } | undefined> {
     const token = readCookie(cookieHeader, this.#cookie);
     if (token === undefined) {
       return undefined;
     }
-    return (await this.#find(hashToken(token), "browser", client, stillIn))?.person;
+    return this.#find(hashToken(token), "browser", client, stillIn);
+  }
+
+  /** Of some sessions, by their ids, those that still stand, with whose each is: what a stream that outlives its request is held to (ADR-0316). */
+  standing(
+    ids: readonly string[],
+  ): Promise<{ readonly id: string; readonly person: PersonRecord }[]> {
+    return findSessionsStanding(this.#options.database, ids, this.#options.clock.now());
   }
 
   /**

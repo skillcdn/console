@@ -1,7 +1,8 @@
 import type { ProviderKey, SessionKind, SignInEnd } from "@skillcdn/console/api";
-import { and, desc, eq, gt, isNull, lte, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lte, ne, type SQL, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { people, sessions } from "../schema.js";
+import { tellAgent, tellPeople } from "./changes.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
 /** An address and its place, as kept with a session (ADR-0241): each part null when unknown. */
@@ -211,6 +212,8 @@ export async function createSession(
   if (row === undefined) {
     throw new Error("session insert returned no row");
   }
+  // An agent account's page waits for its first sign-in; nobody else's is told of by this.
+  await tellAgent(drizzleOf(database), session.personId);
   return toRow(row);
 }
 
@@ -250,6 +253,23 @@ export async function findSession(
       };
 }
 
+/** Of some sessions, by their ids, those that still stand, each with whose it is: what a stream is held to while it lasts (ADR-0316). */
+export async function findSessionsStanding(
+  database: Database,
+  ids: readonly string[],
+  now: Date,
+): Promise<{ readonly id: string; readonly person: PersonRecord }[]> {
+  if (ids.length === 0) {
+    return [];
+  }
+  const rows = await drizzleOf(database)
+    .select({ id: sessions.id, person: personColumns(people) })
+    .from(sessions)
+    .innerJoin(people, eq(people.id, sessions.personId))
+    .where(and(inArray(sessions.id, [...ids]), living(now)));
+  return rows.map((row) => ({ id: row.id, person: toPerson(row.person) }));
+}
+
 /**
  * Ends one session by its id, whoever holds it: what a command does of its own when it signs
  * out, which is how the row says it ended. True when it was there.
@@ -264,11 +284,15 @@ export async function endSessionById(
         .update(sessions)
         .set(ended(ending.now, "sign_out"))
         .where(and(eq(sessions.id, sessionId), living(ending.now)))
-        .returning({ id: sessions.id })
+        .returning({ personId: sessions.personId })
     : await drizzleOf(database)
         .delete(sessions)
         .where(eq(sessions.id, sessionId))
-        .returning({ id: sessions.id });
+        .returning({ personId: sessions.personId });
+  await tellPeople(
+    drizzleOf(database),
+    rows.map((row) => row.personId),
+  );
   return rows.length > 0;
 }
 
@@ -312,11 +336,15 @@ export async function endSession(
         .set(ended(ending.now, "sign_out"))
         // One whose time ran out ended then, and the sweep says so.
         .where(and(eq(sessions.tokenHash, tokenHash), living(ending.now)))
-        .returning({ id: sessions.id })
+        .returning({ personId: sessions.personId })
     : await drizzleOf(database)
         .delete(sessions)
         .where(eq(sessions.tokenHash, tokenHash))
-        .returning({ id: sessions.id });
+        .returning({ personId: sessions.personId });
+  await tellPeople(
+    drizzleOf(database),
+    rows.map((row) => row.personId),
+  );
   return rows.length > 0;
 }
 
@@ -395,9 +423,11 @@ export async function endSessionOf(
       .delete(sessions)
       .where(mine)
       .returning({ tokenHash: sessions.tokenHash });
-    return gone === undefined
-      ? undefined
-      : { current: current !== undefined && gone.tokenHash === current };
+    if (gone === undefined) {
+      return undefined;
+    }
+    await tellPeople(drizzleOf(database), [personId]);
+    return { current: current !== undefined && gone.tokenHash === current };
   }
   const [row] = await drizzleOf(database)
     .update(sessions)
@@ -412,9 +442,11 @@ export async function endSessionOf(
     )
     .where(mine)
     .returning({ endedBy: sessions.endedBy });
-  return row === undefined
-    ? undefined
-    : { current: current !== undefined && row.endedBy === "sign_out" };
+  if (row === undefined) {
+    return undefined;
+  }
+  await tellPeople(drizzleOf(database), [personId]);
+  return { current: current !== undefined && row.endedBy === "sign_out" };
 }
 
 /**
@@ -436,8 +468,15 @@ export async function endOtherSessionsOf(
         .update(sessions)
         .set(ended(ending.now, "ended"))
         .where(and(others, living(ending.now)))
-        .returning({ id: sessions.id })
-    : await drizzleOf(database).delete(sessions).where(others).returning({ id: sessions.id });
+        .returning({ personId: sessions.personId })
+    : await drizzleOf(database)
+        .delete(sessions)
+        .where(others)
+        .returning({ personId: sessions.personId });
+  await tellPeople(
+    drizzleOf(database),
+    rows.map((row) => row.personId),
+  );
   return rows.length;
 }
 

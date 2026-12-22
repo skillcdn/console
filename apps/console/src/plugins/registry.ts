@@ -75,6 +75,7 @@ import {
   languageOf,
   listPeople,
   type PersonRecord,
+  peopleWithReports,
 } from "../db/queries/people.js";
 import {
   beginCursor,
@@ -103,6 +104,7 @@ import {
   type PluginGrantRecord,
   type PluginInstallRecord,
   type PluginSecretSummary,
+  peopleGranted,
   purgeInstall,
   readKeyedSecret,
   readSecret,
@@ -847,6 +849,37 @@ export class Plugins {
       granted,
       followed: await this.followedBy(entry.manifest, workspace.id, person),
     });
+  }
+
+  /**
+   * Which of some members read the plugin's own events, as its route decides of one who asks:
+   * whoever holds a role in it, everyone where it declares none. Asked of all whose windows
+   * listen at once, when the plugin said something (ADR-0316).
+   */
+  async readersOf(key: string, members: readonly PersonRecord[]): Promise<ReadonlySet<string>> {
+    const manifest = this.entries.get(key)?.manifest;
+    const readers = new Set(members.filter(configuresPlugins).map((member) => member.id));
+    if (manifest === undefined || readers.size === members.length) {
+      return readers;
+    }
+    const roles = Object.values(manifest.roles);
+    if (roles.length === 0 || manifest.defaultRole !== undefined) {
+      return new Set(members.map((member) => member.id));
+    }
+    const workspace = await this.options.workspace();
+    const { database } = this.options;
+    const [granted, managing] = await Promise.all([
+      peopleGranted(database, workspace.id, key),
+      roles.some((role) => role.follows === "reports")
+        ? peopleWithReports(database, workspace.id)
+        : undefined,
+    ]);
+    for (const { id } of members) {
+      if (granted.has(id) || managing?.has(id) === true) {
+        readers.add(id);
+      }
+    }
+    return readers;
   }
 
   /**

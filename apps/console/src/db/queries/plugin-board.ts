@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { pluginCursors, pluginEvents, pluginJobs, pluginLinks, projects } from "../schema.js";
+import { tellPlugin } from "./changes.js";
 import { holdEventOrder, settledEnd } from "./event-order.js";
 
 // What a plugin leaves on the board and in the stream of events (ADR-0052, docs/specs/plugins.md,
@@ -147,6 +148,7 @@ export async function emitPluginEvent(
     if (row === undefined) {
       throw new Error("plugin event insert returned no row");
     }
+    await tellPlugin(tx, input.key);
     return row.id;
   });
 }

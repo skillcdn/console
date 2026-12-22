@@ -26,6 +26,7 @@ import * as z from "zod";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
+import { tellPeople } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
 
 // The people of the workspace: everyone who signed in through an identity provider and was let
@@ -1245,6 +1246,7 @@ export async function setHome(
     .update(people)
     .set({ home: home ?? null, updatedAt: now })
     .where(eq(people.id, personId));
+  await tellPeople(drizzleOf(database), [personId]);
 }
 
 /** The language the person reads in, or nothing until the pages have seen them. */
@@ -1271,6 +1273,7 @@ export async function setLanguage(
     .update(people)
     .set({ language: language ?? null, updatedAt: now })
     .where(eq(people.id, personId));
+  await tellPeople(drizzleOf(database), [personId]);
 }
 
 /** What narrows the people read: the policy's condition, and a login looked up. */

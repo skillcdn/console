@@ -268,7 +268,11 @@ export const MAX_GOALS_PER_PROJECT = 1_000;
 export const MAX_DECISIONS_PER_PROJECT = 20_000;
 export const MAX_DOCUMENTS_PER_PROJECT = 5_000;
 export const MAX_RUNS_PER_TASK = 500;
-/** How many streams of the live feed one person holds at once, across their tabs, and how many one process of the console holds for everyone. */
+/**
+ * How many streams one person holds at once, and how many one process of the console holds for
+ * everyone: a window holds one while it is looked at (ADR-0316), and one more where it shows an
+ * agent account's session as it runs.
+ */
 export const MAX_STREAMS_PER_PERSON = 20;
 export const MAX_STREAMS = 1_000;
 /** How many of a person's past sign-ins their sessions page lists, the last ended first (ADR-0256). */

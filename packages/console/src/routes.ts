@@ -37,6 +37,8 @@ export const REST_ROUTES = {
   projects: "/api/v1/projects",
   /** The workspace's own events, the ones about no project: who joined, who was made what. */
   events: "/api/v1/events",
+  /** The names of what changed that the asker may see, as it changes (ADR-0316): a stream, which a page listens to in place of asking now and then. */
+  changes: "/api/v1/changes",
   /** The tokens of whoever asks: what their agents, scripts and consoles act as them with. */
   tokens: "/api/v1/tokens",
   /** The browsers whoever asks is signed in on (board #309), seen and ended by a person on the console's own pages; `/others` under it ends every other. */

@@ -1048,6 +1048,44 @@ An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`), the `acto
 `null` when a person acted themselves), `projectId`, `taskId`, `decisionId`, `runId`, `documentId` and `goalId` (or `null`), `data` (what a feed shows without asking for the subject:
 `number`, `title`, `fields`, `changes`, `from`, `to`, `question`, `option`, `login`, `role`, `key`, `name`, `agent`, `status`, `label`, `excerpt`, `commentId`, `verdict`, `path`, `version`, each only when the kind has it), and `createdAt`.
 
+### `GET /api/v1/changes?away=`
+
+The names of what changed, as it changes, as server-sent events ([ADR-0316](../adr/pages.md)): what a window listens to while it is looked at, one stream for everything it shows.
+A name says that something may be another than it was and never what it is: whoever hears it reads it by the request that answers it.
+
+Each message is an `event` with `{ "names": [name, ...] }` as its data:
+
+- `hello`, the first: what changed since the reader last heard of anything, `away` seconds ago (a whole number, 0 where left out), and in the half minute before that, in which a page that opens the stream may have read.
+  Where more happened meanwhile than is looked through, it carries `all: true` and no names, and everything is to be read again.
+  `untold` lists the names this reader is never told, below.
+- `changed`: what changed since the message before.
+- `beat`, every 25 seconds, with no names: a stream that says nothing for longer than two of them is dead, or held back by a proxy.
+- `end`: whoever listened is signed in no more, and is not to open the stream again as they are.
+  A stream that ends without it, as when the process closes, is opened again.
+
+The names (`CHANGE_NAMES`):
+
+| Name | What it stands for |
+|---|---|
+| `me` | `GET /api/v1/me`, the reader's own decisions and what they are told of |
+| `tokens` | the reader's tokens |
+| `projects`, `people`, `teams`, `categories`, `plugins`, `agents` | the workspace's list of them, as far as the reader sees it |
+| `project:<key>` | anything of the project: its tasks, decisions, goals, runs, pages, members and settings |
+| `agent:<handle>` | what the account's page says of it: how it stands, its sessions and what was sent to it |
+| `plugin:<key>` | the plugin's own events |
+
+A name nobody has said yet may be told by a later console, and a reader lets pass what it does not know.
+A thing is named to whoever may see it at that moment, asked again each time, and to nobody else: whoever may not is sent nothing, not even a message without names.
+So a member taken off a project is told `projects` and hears nothing of the project from then on.
+A member whose people are narrowed to those of their projects ([ADR-0035](../adr/workspace.md)) is told of no change of `people`, `teams` and `agents`, which would say that something happened to somebody they do not see: `untold` names the three, and they are read now and then.
+The stream ends with the session or the token that opened it, and with its person.
+
+Changes that come together are told together: the board is looked at a fifth of a second after a change, once for every stream of the process, and not again within a second of the last look, so that an import of hundreds of tasks is a few messages.
+What is told ends at the feed's settled end, as every read of the feed does ([below](#get-apiv1projectskeyeventsstreamafter)), and a process that knows none yet answers `feed.unsettled` (`503`).
+Events are what most names are told from; a token, a decision that waits for the reader or a mark of what was read is no event, and is told in the half minute after it and not to a reader who was away for longer: after a gap a page reads `me`, `tokens`, and what it shows of an agent account or a plugin, without being told.
+
+A person holds at most `MAX_STREAMS_PER_PERSON` streams at once and a process `MAX_STREAMS` for everyone, this one, an agent account's signals and a session's transcript counted together: one more is `feed.too_many` (`429`, `retry-after`).
+
 ### `GET /api/v1/projects/<key>/events/stream?after=`
 
 The same events as they happen, as server-sent events: one message per event, with `id` the event's number, `event` its kind and `data` the event as JSON; a comment (`: ping`) every 25 seconds of silence.
