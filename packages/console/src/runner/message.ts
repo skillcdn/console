@@ -6,7 +6,7 @@ import type { WakePart } from "./types.js";
 // console's own, which writes a wake of the board's so too (`../wake-text.ts`).
 export { quotedLines, wakePartsOf, wakeTextOf } from "../wake-text.js";
 
-// How a signal reaches the agent (docs/specs/runner.md, "How a signal reaches the product"): a
+// How a signal reaches the agent (docs/specs/runner/how-a-signal-reaches-the-product.md): a
 // message with a header that carries the session's mark, which nothing outside the session
 // knows, so that nothing the agent reads elsewhere passes for the console. Signals that arrive
 // together go as one message, in order, bounded; what does not fit is said, never dropped

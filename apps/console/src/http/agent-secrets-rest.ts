@@ -1,4 +1,4 @@
-// The routes of an agent account's secret store (docs/specs/rest.md, "Agent accounts";
+// The routes of an agent account's secret store (docs/specs/rest.md, "The secret store";
 // ADR-0087): the account reads, writes and removes its own, on a session of its own; a
 // supervisor seeds one write-only, removes one, and reads the account's record of them. A value
 // is answered to the account alone, on the one route that reads it, and is never logged.

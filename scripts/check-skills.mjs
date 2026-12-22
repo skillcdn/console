@@ -4,7 +4,7 @@
 // before this in `pnpm check`; this checks what only this repository knows:
 //   1. every `console <command>` a skill or the manifest names is a command of the command line
 //      (the table in packages/console/src/cli/help.ts, plus help and version);
-//   2. every `/api/v1/...` path a skill names is in docs/specs/rest.md, spelled as there;
+//   2. every `/api/v1/...` path a skill names is in docs/specs/rest.md or a page of docs/specs/rest/, spelled as there;
 //   3. every link a skill or the manifest makes to a file of the repository resolves;
 //   4. a skill's name is its directory's, and its description is within the authoring limit;
 //   5. the manifest's document directories and exclusions exist;
@@ -65,7 +65,13 @@ if (commands.size < 10) {
 }
 
 // 2. The routes the REST API documents.
-const rest = read("docs/specs/rest.md");
+const restPages = path.join(root, "docs/specs/rest");
+const rest = [
+  "docs/specs/rest.md",
+  ...(existsSync(restPages) ? readdirSync(restPages).map((page) => `docs/specs/rest/${page}`) : []),
+]
+  .map(read)
+  .join("\n");
 
 const files = ["SKILLCDN.md"];
 for (const entry of readdirSync(path.join(root, "skills"), { withFileTypes: true })) {
@@ -89,7 +95,10 @@ for (const file of files) {
   }
   for (const match of text.matchAll(/`(?:(?:GET|POST|PATCH|PUT|DELETE) )?(\/api\/v1[^`]*)`/g)) {
     if (!rest.includes(match[1])) {
-      fail(file, `names \`${match[1]}\`, which docs/specs/rest.md does not spell so`);
+      fail(
+        file,
+        `names \`${match[1]}\`, which the specification of the REST API does not spell so`,
+      );
     }
   }
   for (const match of text.matchAll(/\]\(([^)\s]+)\)/g)) {

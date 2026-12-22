@@ -4,9 +4,9 @@ import { isSecretName } from "../schemas.js";
 import { hasForbiddenCodePoint } from "../text.js";
 import { RUNNER_JOB_WAKES } from "../vocabulary.js";
 
-// `runner.json` (docs/specs/runner.md): in the desk, the working directory the runner is started
-// in; written by setup, the agent's from then on. It names things and holds no secret. A file
-// the agent wrote is read as any input is: by schema, bounded, and refused whole when it does
+// `runner.json` (docs/specs/runner/runner-json.md): in the desk, the working directory the runner
+// is started in; written by setup, the agent's from then on. It names things and holds no secret. A
+// file the agent wrote is read as any input is: by schema, bounded, and refused whole when it does
 // not read.
 
 /** A module's name, as a registry spells one. */

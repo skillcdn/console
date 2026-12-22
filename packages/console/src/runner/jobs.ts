@@ -7,7 +7,7 @@ import { fenced } from "./message.js";
 import { cutShownEnd, type Redactor } from "./redact.js";
 import type { CommandEnd, RunCommand } from "./types.js";
 
-// The jobs of a runner (ADR-0295, docs/specs/runner.md): what the desk's `runner.json` names
+// The jobs of a runner (ADR-0295, docs/specs/runner/jobs.md): what the desk's `runner.json` names
 // under `jobs`, each a command the runner runs by itself every so many minutes. A run costs the
 // agent no turn; the agent is woken only where what the entry names holds, a failure or
 // something written, once for as long as it lasts. What a job wrote is material for the agent

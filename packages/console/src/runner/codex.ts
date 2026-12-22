@@ -31,12 +31,12 @@ import {
 } from "./types.js";
 import { saysUsageLimit } from "./usage.js";
 
-// The `codex` driver (docs/specs/runner.md, ADR-0153): the Codex binary, unmodified, run as its
-// app server, `codex app-server`: one process a session, spoken to over its standard input and
-// output, a JSON-RPC message a line. A conversation is a thread of the product's, begun or gone
-// on with when the session opens. A message starts a turn, and one that arrives while a turn
-// runs is put into that turn (`turn/steer`), where the product reads it after the step under
-// way; one that is to be read now stops the turn first.
+// The `codex` driver (docs/specs/runner/the-driver.md, "The `codex` driver"; ADR-0153): the Codex
+// binary, unmodified, run as its app server, `codex app-server`: one process a session, spoken to
+// over its standard input and output, a JSON-RPC message a line. A conversation is a thread of the
+// product's, begun or gone on with when the session opens. A message starts a turn, and one that
+// arrives while a turn runs is put into that turn (`turn/steer`), where the product reads it after
+// the step under way; one that is to be read now stops the turn first.
 //
 // Written from the protocol as the binary itself writes it out (`codex app-server
 // generate-ts`, 0.172.0), from the product's own source at that build, and from what the binary

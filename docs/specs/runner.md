@@ -13,22 +13,22 @@ The console calls no model API and starts no agent, still.
 
 The specification is a page a subject, under [`runner/`](runner/), each read when work on its subject begins.
 
-| Page | Begins |
+| Page | What it answers |
 |---|---|
-| [The heartbeat](runner/the-heartbeat.md) | `PUT /api/v1/agents/me/runner`, every thirty seconds, and at once when the state changes. |
-| [Signals](runner/signals.md) | A signal is a record of the console's, numbered per agent account from 1, whoever raised it: |
-| [How a signal reaches the product](runner/how-a-signal-reaches-the-product.md) | A signal is fed into the open session as a message with a header, never by restarting the product: |
-| [The board's wakes](runner/the-boards-wakes.md) | The board wakes an agent account with its notifications ([ADR-0157](../adr/decisions-and-notifications.md)): the worker makes each member a notification of what an event means to them, a person and an agent account by the same rules, and for an agent account the notification is sent as a wake, the two made together or not at all. |
-| [An account's own wakes](runner/an-accounts-own-wakes.md) | An agent account raises a wake for itself ([ADR-0145](../adr/agent-sessions.md)), signed in as itself, on its command or in its browser, never with a token it made: `POST /api/v1/agents/me/wakes` with `{ "text"?, "at"?, "key"? }`, on the command `console agent wake me` ([cli.md](cli.md#agent-accounts)). |
-| [An account's own reset](runner/an-accounts-own-reset.md) | An agent account begins a new conversation for itself ([ADR-0154](../adr/agent-sessions.md)), where its work has a break: a large task done, a conversation grown long. |
+| [The heartbeat](runner/the-heartbeat.md) | The body of `PUT /api/v1/agents/me/runner` field by field (`state`, `reason`, `until`, `usage`, `signIn`, `kept`, `load`, `delivered`, `machine`, `sources`, `jobs`), what the console answers, when an account is `unheard`, and what its manager is told of a state |
+| [Signals](runner/signals.md) | What a signal is: its kinds (`wake`, `tell`, `interrupt`, `stop`, `restart`, `reset`, `set`), sending one, one that waits, the record, the runner's stream of them and going on after a break |
+| [How a signal reaches the product](runner/how-a-signal-reaches-the-product.md) | The message the agent reads: the header and the session's mark, the lines at a session's start, when a word is taken in a turn, files that come with one, grouping, when a signal counts as delivered |
+| [The board's wakes](runner/the-boards-wakes.md) | What on the board wakes an agent account and what only waits, what a wake says of a task, a decision and a comment, the briefings of a day and a week, a run the console ended, the keeper's round of the pack |
+| [An account's own wakes](runner/an-accounts-own-wakes.md) | `console agent wake me` as the console and the runner carry it out: the moment, the key, the bounds |
+| [An account's own reset](runner/an-accounts-own-reset.md) | `console agent reset me`: when the new conversation begins and what the agent is told first |
 | [A session's life](runner/a-sessions-life.md) | What ends a session once no turn is under way, a model or an effort chosen for a product that takes them when it starts, the account's own reset, an update of the command and a `runner.json` that changed, waits for the sub-agents at work in the background of the session too, as many as its driver last said there are ([`background`](runner/the-driver.md)). |
-| [The transcript](runner/the-transcript.md) | Built on the console's side ([rest.md](rest.md#the-sessions-and-the-transcript)). |
-| [The desk](runner/the-desk.md) | The desk is the agent account's own repository ([ADR-0088](../adr/agent-accounts.md)), and the directory the runner is started in. |
-| [`runner.json`](runner/runner-json.md) | In the desk, the working directory the runner is started in; written by setup, the agent's from then on; no secret in it. |
-| [Jobs](runner/jobs.md) | What an agent account must do often and cheaply, the runner does for it ([ADR-0295](../adr/runner.md)): `jobs` in the desk's `runner.json` names commands the runner runs by itself at an interval. |
-| [The relay before the browser](runner/the-relay-before-the-browser.md) | `console runner browser [--window]` is what the product starts as its `chrome-devtools` server ([ADR-0207](../adr/agent-browser.md)): a form of the command for the product and for nobody at a terminal, started in the desk on the command signed in as the account. |
+| [The transcript](runner/the-transcript.md) | What the runner reports of a session (`kind`, `text`, `data`, `files`), what is taken out before it leaves the machine, sending while the console is away, months put away, sealing an event |
+| [The desk](runner/the-desk.md) | The files of an agent account's desk and what its `AGENTS.md` says and why, `records/`, `web/` and `work/`, its git and the autosave, and a person's desk |
+| [`runner.json`](runner/runner-json.md) | Every key of the file and its default: `driver`, `conversation`, `secrets`, `permissions`, `autosave`, `browser`, `wake`, `gather`, `status`, `jobs`; and how a file that changed is taken |
+| [Jobs](runner/jobs.md) | A command the runner runs by itself at an interval: the entry, the clock, what of its output is kept, when it wakes the agent |
+| [The relay before the browser](runner/the-relay-before-the-browser.md) | `fill_secret` and `keep_secret`, how a value is typed and kept from everything the agent reads, the host a secret belongs to, pages by plain http, frames and fields with no uid, pictures of a page, the working folders, and the clipboard for the `chrome` browser |
 | [Wake sources](runner/wake-sources.md) | A wake source is a module that raises wakes from outside the console: what is said to the agent at a messenger, and what else is written where it is a member, gathered. |
-| [The service](runner/the-service.md) | A service is the module that keeps the runner running across restarts of the machine, a platform each: `launchd` on macOS, `systemd-user` on Linux, `task-scheduler` on Windows; |
+| [The service](runner/the-service.md) | How the runner is kept running (`launchd`, `launchd-daemon`, `systemd-user`, `task-scheduler`), what a logout ends, holding the machine awake, and what is said after a stretch it did not run |
 | [The driver](runner/the-driver.md) | The runner knows its modules by name, from four registries (`createRunnerModules`): drivers, wake sources, services and boundaries. |
 
 ## Words

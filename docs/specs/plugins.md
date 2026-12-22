@@ -844,7 +844,8 @@ The frame's `lang` is the person's language, which the SDK sets at `init` on a d
 The Settings page lists the plugins with their state, for an administrator, one that runs with a problem marked beside it, each leading to its own page, and `/settings/plugins` is that list alone; `/settings/plugins/<key>` is one, read at a glance and with as few words as it takes: its name, key, version and state in the head, with the way to disable it;
 why it cannot run, where it cannot, and its problems where it runs with one, a job that keeps failing ([ADR-0128](../adr/plugins.md));
 a row each for its board project, the projects it is on, the capabilities it holds, those it can go without each with a box to turn it on or off, its jobs, each with how its last run went, since when it has failed and when it runs next, its commands and queries, and what agents read of it; where it is not enabled, the form that enables it, in three parts:
-the capabilities, each by the name the pages give it in the person's language with one sentence of what it opens (the packs' `plugins.capability`; the catalogue above is what they say), in two lists: those it requires, on and not the administrator's to turn off, one a new version asks marked as new, and those it can go without, off until turned on, those consented to before on already;
+the capabilities, each by the name the pages give it in the person's language with one sentence of what it opens (the packs' `plugins.capability`; the catalogue under [Capabilities](#capabilities) is what they say), in two lists:
+those it requires, on and not the administrator's to turn off, one a new version asks marked as new, and those it can go without, off until turned on, those consented to before on already;
 the board project, to make (the form filled from `board.defaults`, with the mark as it will be beside the icon and the colour, to keep or change) or to choose; the projects, all or some; the settings form from the manifest, and each secret with when it was set, never its value, a keyed one with each of its keys, how its value stands and the way to remove it, and a key and a value to set one;
 the roles the plugin declares, each with what it is for and who holds it, every member for `defaultRole`, each grant (a person, a project's members, a team, another plugin, everyone) a chip with the way to revoke it, and one choice to grant the role to someone not holding it yet;
 the plugin's events; export and purge, the latter offered once the plugin is disabled and asking for the key to be typed.
@@ -871,7 +872,7 @@ Whatever its manifest asks and whatever was consented to, a plugin cannot:
 | hold the console: run past its time, grow past its memory, send more than fits | the bounds; the thread ended alone |
 | hide: run a command, change the board or fail without a trace | the events and the log |
 
-**The reach, by capability,** is the last column of the catalogue above.
+**The reach, by capability,** is the last column of the catalogue under [Capabilities](#capabilities).
 In sum: a plugin reaches what its role holders may see through it and what its consented capabilities open; sending anything out needs an `outbound` capability the administrator consented to; what it does on a board is marked and reversible.
 
 **Who may do what on the board** is one model ([ADR-0080](../adr/plugin-permissions.md)), each rule the shape of one in wide use, and a new rule is weighed against them:

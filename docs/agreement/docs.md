@@ -22,6 +22,7 @@ A future session starts with no memory of this one; the repository must be enoug
 | A workspace's entry points or how it is used | that workspace's `README.md`, which names the entry points and what each is for, never every export: a constant, a helper or a type beside them is described where it is declared, in its doc comment |
 | An item of the roadmap is started, finished or dropped | `docs/roadmap.md`, kept as its "How this page is kept" says: a few sentences an entry, no history |
 | A document is added or retired (a spec, a workspace's README) | its row in `docs/README.md`, the map of the documents |
+| A page of a specification comes to answer something its row does not say, or a page is added | its row in the table of that specification's own file (`docs/specs/rest.md`, `cli.md`, `plugins.md`, `runner.md`), in the words someone would look for it by |
 | A rule of the whole repository | `AGENTS.md` when every session needs it, else the page of this folder it belongs to, named in the last section of `AGENTS.md` with when it is read |
 | A rule or a gotcha of one workspace | "Rules" or "Gotchas" in that workspace's `AGENTS.md`, or the page beside it that holds them |
 | You learned a durable gotcha the hard way | [`gotchas.md`](gotchas.md), or the workspace's gotchas when it is that workspace's alone |

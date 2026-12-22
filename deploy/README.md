@@ -583,7 +583,7 @@ None is on by default: a console of one organization needs none of them.
   without them every request is the proxy's own, one address's bound is everyone's, and every request to connect looks as if it came from the browser's own address.
   `PROXY_HEADERS` names a known proxy's headers at once, the place of an address among them.
 - **What a project may hold.**
-  The package's bounds hold the rows of every project ([docs/specs/rest.md](../docs/specs/rest.md), the `too_many` refusals); the bytes of a project's files together are the one bound the deployment sets, since they are what a bucket costs: `PROJECT_FILE_BYTES_AT_MOST`, at what one project may reasonably hold, say a gibibyte (`1073741824`).
+  The package's bounds hold the rows of every project ([docs/specs/rest.md](../docs/specs/rest.md), "The refusals", the `too_many` ones); the bytes of a project's files together are the one bound the deployment sets, since they are what a bucket costs: `PROJECT_FILE_BYTES_AT_MOST`, at what one project may reasonably hold, say a gibibyte (`1073741824`).
   A file over it is refused before any byte is kept, and nothing is deleted on its own.
 - **The files in a bucket**, not in PostgreSQL ([The bucket](#the-bucket)): on a shared console they are many, and the database is not where they belong.
 - **Tokens that end.**

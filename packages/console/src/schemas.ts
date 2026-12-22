@@ -1013,8 +1013,8 @@ const runnerOffers = z.object({
 });
 
 /**
- * What `PUT /api/v1/agents/me/runner` is sent (ADR-0085, docs/specs/runner.md): the runner's
- * heartbeat, every thirty seconds and when the agent's state changes.
+ * What `PUT /api/v1/agents/me/runner` is sent (ADR-0085, docs/specs/runner/the-heartbeat.md): the
+ * runner's heartbeat, every thirty seconds and when the agent's state changes.
  */
 export const restRunnerHeartbeatInputSchema = z.object({
   /** How the runner says its agent stands; `unheard` is the console's word, never the runner's. */

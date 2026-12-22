@@ -26,7 +26,7 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
   What a token does is attributed to its person, and the event names the agent: the token's name, or what the agent called itself on its run.
 - The command signed in as the account itself ([ADR-0084](../adr/agent-accounts.md)) holds a session of its own in place of a token, and presents its secret (`cns_a_...`) the same way, as `Authorization: Bearer <secret>`.
   It is the account: what is done with it names no agent beside the member, since the member did it.
-  Presented as a token is, it is held to what a token may ask, and whatever is said below of a token's request holds for it, but for what is an agent account's own, the routes under `/api/v1/agents/me`:
+  Presented as a token is, it is held to what a token may ask, and whatever is said of a token's request holds for it, but for what is an agent account's own, the routes under `/api/v1/agents/me`:
   they take the command's session as they take a browser's, and the runner's among them take nothing else.
   Where a rule names "a session" and no kind of one, it means a browser's.
   Each kind is read only where it is presented: a command's secret in a cookie is nobody, and so is a browser's token in the header.
@@ -47,9 +47,13 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
   Text is trimmed where it is a line, bounded everywhere (`MAX_TITLE_LENGTH` and the rest of `@skillcdn/console/api`), and refused when it carries control or invisible characters.
   Links are `https` URLs only.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.
+  Every code and when it is answered is under [The refusals](#the-refusals).
   The code is stable; the message is in English, for whoever reads the API by hand or through the command.
   The pages never show it: they read the code in the language pack, `errors`, and a test holds every code the server can answer to having words in every pack, so that a person meets a failure in their own language ([ADR-0012](../adr/pages.md)).
 - The plugins' routes, under `/api/v1/plugins`, are in [plugins.md](plugins.md) with their refusals; every event carries `plugin`, the key of the plugin that caused it, or `null` for the console's own doing.
+- What belongs to a project is under `/api/v1/projects/<key>`, for whoever may see the project; what changes it needs a member (with a session from the console's own pages, or a token), what configures it an owner, the same way.
+
+### The refusals
 
 | Status | `code` | When |
 |---|---|---|
@@ -591,8 +595,6 @@ A request that is refused because the member is out is no use of the session: it
 The session is listed among the member's own ([`GET /api/v1/sessions`](#get-apiv1sessions-delete-apiv1sessionsid-and-delete-apiv1sessionsothers)) and ended there, or by a supervisor of an agent account ([`.../sign-ins`](#get-apiv1agentshandlesign-ins-and-delete-sign-insid)).
 
 ## A project
-
-Everything below is under `/api/v1/projects/<key>`, for whoever may see the project; what changes it needs a member (with a session from the console's own pages, or a token), what configures it an owner, the same way.
 
 ### `GET /api/v1/projects/<key>` and `PATCH /api/v1/projects/<key>`
 
