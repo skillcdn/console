@@ -9766,6 +9766,21 @@ describe("the workspace's settings", () => {
     expect(gitlab).toContain(
       '<option value="service" selected="">A service account, the host&#x27;s own for a machine</option>',
     );
+    // A form is named by what it is, in every language, and never by who makes an account of
+    // it, which is the organization's to say (ADR-0094).
+    expect(gitlab).toContain(
+      '<option value="">A person&#x27;s account, which signs in at a page</option>',
+    );
+    const gitlabInKorean = renderToStaticMarkup(
+      <LanguageContext.Provider value={KOREAN}>
+        <WorkspaceServicesForm workspace={atGitLab} onSubmit={() => undefined} />
+      </LanguageContext.Provider>,
+    );
+    expect(gitlabInKorean).toContain(
+      '<option value="">일반 계정 (웹 페이지에서 로그인하는 계정)</option>',
+    );
+    expect(gitlab).not.toMatch(/a person makes|person's to make/i);
+    expect(gitlabInKorean).not.toMatch(/사람이 만드는|사람이 만든/);
     expect(renderToStaticMarkup(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
       "An agent called mira is acme-mira there.",
     );

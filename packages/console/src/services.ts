@@ -152,8 +152,8 @@ const github: ServiceProvider = {
 const gitlabHost = (service: RestWorkspaceService): string => service.host ?? "gitlab.com";
 
 /**
- * GitLab, as a git host. An account there has one of two forms: a person's, which a person
- * makes and the agent signs in with, as at GitHub; or a service account, the form the host has
+ * GitLab, as a git host. An account there has one of two forms: a person's, which the agent
+ * signs in with at a page, as at GitHub; or a service account, the form the host has
  * for a machine, which signs in at no page and holds a token alone, made and seeded by whoever
  * keeps the group. The second has no namespace of its own to keep a desk in: its desk is a
  * project of the group.

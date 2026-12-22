@@ -1442,7 +1442,7 @@ export const en = {
         form: "Form of account",
       },
       forms: {
-        user: "A person's account, which a person makes",
+        user: "A person's account, which signs in at a page",
         service: "A service account, the host's own for a machine",
       },
       accountHint:

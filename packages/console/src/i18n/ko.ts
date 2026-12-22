@@ -1328,7 +1328,7 @@ export const ko: Messages = {
         form: "계정 형태",
       },
       forms: {
-        user: "사람이 만드는 일반 계정",
+        user: "일반 계정 (웹 페이지에서 로그인하는 계정)",
         service: "서비스 계정 (호스트가 기계용으로 두는 계정)",
       },
       accountHint:
