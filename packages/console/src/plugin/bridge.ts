@@ -158,18 +158,6 @@ export interface BridgeDownload {
   readonly id: string;
 }
 
-/**
- * A link a person pressed in a frame built before 0.4.6, for the console's page to open in a new
- * tab (ADR-0067): such a frame's sandbox opened no window itself. The page opens one for a web
- * or a mail address alone, and only as far as it can tell of a press in that frame (ADR-0078). A
- * frame since opens its links itself, and the page stops hearing this at the next line.
- */
-export interface BridgeOpen {
-  readonly v: 1;
-  readonly t: "open";
-  readonly url: string;
-}
-
 export interface BridgeSubscribe {
   readonly v: 1;
   readonly t: "subscribe";
@@ -193,7 +181,6 @@ export type BridgeToPage =
   | BridgeResize
   | BridgeTitle
   | BridgeDownload
-  | BridgeOpen
   | BridgeSubscribe;
 
 /** A path of the console's, as `navigate` and `path` carry one: absolute, no scheme, no host, one line. */
@@ -227,7 +214,7 @@ export function isBridgePath(value: unknown): value is string {
 const OPENABLE_SCHEMES: ReadonlySet<string> = new Set(["https:", "http:", "mailto:"]);
 export const MAX_BRIDGE_URL_LENGTH = 2048;
 
-/** True for an address the page may open in a new tab for a frame: an absolute web or mail address, one line. */
+/** True for an address a frame may open in a new tab (ADR-0078): an absolute web or mail address, one line. */
 export function isBridgeUrl(value: unknown): value is string {
   if (
     typeof value !== "string" ||
@@ -243,15 +230,6 @@ export function isBridgeUrl(value: unknown): value is string {
     return false;
   }
   return OPENABLE_SCHEMES.has(new URL(value).protocol);
-}
-
-/**
- * True for an address the page opens for a frame (ADR-0067): a web or a mail address that is not
- * the console's own, given as `origin`, since a page of the console's is `navigate`'s, in the
- * person's tab.
- */
-export function isOpenableFrom(value: unknown, origin: string): value is string {
-  return isBridgeUrl(value) && new URL(value).origin !== origin;
 }
 
 function isTheme(value: unknown): value is Record<string, string> {
@@ -374,8 +352,6 @@ export function isBridgeToPage(value: unknown): value is BridgeToPage {
       );
     case "download":
       return isLine(value.id, MAX_ID_LENGTH);
-    case "open":
-      return isBridgeUrl(value.url);
     case "subscribe":
       return (
         Array.isArray(value.kinds) &&

@@ -389,9 +389,9 @@ describe("the example plugin in a browser", () => {
     }
   });
 
-  it("opens a tab for a frame built before 0.4.6 for a press in it alone, as far as the page can tell (ADR-0067)", async () => {
-    // Such a frame asks the page over the bridge; the page refuses a press that was not in the
-    // frame as far as it sees one, before the browser is asked anything.
+  it("opens no tab for a frame that asks the page to over the bridge (ADR-0078)", async () => {
+    // A frame opens its links itself; a link asked of the page is a message the page does not
+    // know, dropped unread.
     const page = await signedIn(BROWSER_ADMIN);
     const context = page.context();
     // The address is answered here, so that nothing leaves the machine.
@@ -405,25 +405,14 @@ describe("the example plugin in a browser", () => {
     context.on("page", () => {
       opened += 1;
     });
-    const ask = `window.parent.postMessage({ v: 1, t: "open", url: "https://example.com/" }, "*")`;
-    const asked = async (): Promise<void> => {
-      await frame.evaluate(ask);
-      await page.waitForTimeout(800);
-    };
-    // A press on the console's own page is recent for the whole page, and is not the frame's.
-    await page.locator("#sc-content").click({ position: { x: 2, y: 2 } });
-    await asked();
+    // Right after a press in the frame, which holds the page's focus with it: a link the frame
+    // opens itself would open now.
+    await frame.click("input.sc-input");
+    await frame.evaluate(
+      `window.parent.postMessage({ v: 1, t: "open", url: "https://example.com/" }, "*")`,
+    );
+    await page.waitForTimeout(800);
     expect(opened).toBe(0);
-    // A press in the frame is: one tab, and asking again without another press opens nothing.
-    await frame.click("input.sc-input");
-    await asked();
-    expect(opened).toBe(1);
-    await asked();
-    expect(opened).toBe(1);
-    // Another press in it opens another.
-    await frame.click("input.sc-input");
-    await asked();
-    expect(opened).toBe(2);
     await context.close();
   });
 

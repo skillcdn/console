@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  isBridgePath,
-  isBridgeToFrame,
-  isBridgeToPage,
-  isBridgeUrl,
-  isOpenableFrom,
-} from "./bridge.js";
+import { isBridgePath, isBridgeToFrame, isBridgeToPage, isBridgeUrl } from "./bridge.js";
 
 const INIT = {
   v: 1,
@@ -117,8 +111,6 @@ describe("isBridgeToPage", () => {
     expect(isBridgeToPage({ v: 1, t: "resize", height: 320 })).toBe(true);
     expect(isBridgeToPage({ v: 1, t: "title", text: "Leave" })).toBe(true);
     expect(isBridgeToPage({ v: 1, t: "download", id: "f1" })).toBe(true);
-    expect(isBridgeToPage({ v: 1, t: "open", url: "https://forms.example/leave" })).toBe(true);
-    expect(isBridgeToPage({ v: 1, t: "open", url: "mailto:hr@example.com" })).toBe(true);
     expect(isBridgeToPage({ v: 1, t: "subscribe", kinds: ["records", "plugin"] })).toBe(true);
   });
 
@@ -133,11 +125,16 @@ describe("isBridgeToPage", () => {
     expect(isBridgeToPage({ v: 1, t: "resize", height: -1 })).toBe(false);
     expect(isBridgeToPage({ v: 1, t: "resize", height: Number.NaN })).toBe(false);
     expect(isBridgeToPage({ v: 1, t: "title", text: "a\nb" })).toBe(false);
-    expect(isBridgeToPage({ v: 1, t: "open", url: "javascript:alert(1)" })).toBe(false);
-    expect(isBridgeToPage({ v: 1, t: "open", url: "/projects/web" })).toBe(false);
     expect(isBridgeToPage({ v: 1, t: "subscribe", kinds: ["everything"] })).toBe(false);
     expect(isBridgeToPage({ v: 1, t: "init" })).toBe(false);
     expect(isBridgeToPage([])).toBe(false);
+  });
+
+  it("drops a link a frame asks the page to open, as any message it does not know (ADR-0078)", () => {
+    // A frame opens its links itself; the page opens none for it, a web or a mail address included.
+    expect(isBridgeToPage({ v: 1, t: "open", url: "https://forms.example/leave" })).toBe(false);
+    expect(isBridgeToPage({ v: 1, t: "open", url: "mailto:hr@example.com" })).toBe(false);
+    expect(isBridgeToPage({ v: 1, t: "anything" })).toBe(false);
   });
 });
 
@@ -156,18 +153,6 @@ describe("isBridgeUrl", () => {
     expect(isBridgeUrl(`https://forms.example/${"a".repeat(2048)}`)).toBe(false);
     expect(isBridgeUrl("")).toBe(false);
     expect(isBridgeUrl(42)).toBe(false);
-  });
-});
-
-describe("isOpenableFrom", () => {
-  it("opens an address elsewhere for a frame, and never a page of the console's own (ADR-0067)", () => {
-    const origin = "https://console.example";
-    expect(isOpenableFrom("https://forms.example/leave", origin)).toBe(true);
-    expect(isOpenableFrom("mailto:hr@example.com", origin)).toBe(true);
-    expect(isOpenableFrom("https://console.example/settings/plugins/leave", origin)).toBe(false);
-    expect(isOpenableFrom("https://CONSOLE.example:443/people", origin)).toBe(false);
-    expect(isOpenableFrom("http://console.example/people", origin)).toBe(true);
-    expect(isOpenableFrom("javascript:alert(1)", origin)).toBe(false);
   });
 });
 
