@@ -442,7 +442,7 @@ interface WeekRowProps<T extends RestTaskBrief> {
   readonly onPick?: ((day: string) => void) | undefined;
 }
 
-/** The goals that aim at each day, by day: those with a target day, still planned or worked towards. */
+/** The goals that aim at each day, by day: those with a target day, but one let go. */
 function goalsOnDays(goals: readonly RestGoal[]): ReadonlyMap<string, readonly RestGoal[]> {
   const on = new Map<string, RestGoal[]>();
   for (const goal of goals) {

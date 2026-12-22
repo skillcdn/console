@@ -51,7 +51,7 @@ export function hasPartIn(
 }
 
 /**
- * Who a card, a row or a bar names beside a task's workers: who judges it, where it names a
+ * Who a row or a bar names beside a task's workers: who judges it, where it names a
  * reviewer or is up for review, and nobody otherwise, the owner of a task that names none being
  * said by the task's page alone until their verdict is waited for. Nobody either where the
  * console is of before reviewers (`reviewer` left out) and the task is not up for review.
