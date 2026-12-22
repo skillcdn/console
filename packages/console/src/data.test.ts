@@ -114,6 +114,8 @@ function fakeConsole() {
     waiting: [DECISION.id],
     unread: 0,
     people: [ANA],
+    /** The agent accounts the person sees, by login. */
+    agents: [] as string[],
     archived: false,
     signedIn: true,
     /** What the token asking is called, where a token asks and no session. */
@@ -148,9 +150,20 @@ function fakeConsole() {
         return { items: so.people, listed: [], organization: null };
       case "GET /api/v1/plugins":
         return { items: [], sql: false };
+      case "GET /api/v1/agents":
+        return {
+          items: so.agents.map((handle, index) => ({
+            person: {
+              ...BEN,
+              id: `0199c4d8-0000-7000-8000-0000000001${String(index).padStart(2, "0")}`,
+              login: handle,
+            },
+            manager: null,
+            supervised: true,
+          })),
+        };
       case "GET /api/v1/teams":
       case "GET /api/v1/categories":
-      case "GET /api/v1/agents":
       case "GET /api/v1/tokens":
         return { items: [] };
       case "GET /api/v1/decisions":
@@ -269,10 +282,12 @@ function windowOn(client: ConsoleClient) {
     me: RestMe | undefined;
     projects: readonly string[];
     people: readonly string[];
+    /** The agent accounts by login; nothing until the list answered, or was taken as none. */
+    agents: readonly string[] | undefined;
     decisions: readonly string[];
     /** Whether the workspace stands: who is signed in and every list of theirs answered. */
     loaded: boolean;
-  } = { me: undefined, projects: [], people: [], decisions: [], loaded: false };
+  } = { me: undefined, projects: [], people: [], agents: undefined, decisions: [], loaded: false };
   const workspace: WorkspaceKept = keepWorkspace(keeper, client, {
     me: (answer) => {
       shown.me = answer;
@@ -286,7 +301,9 @@ function windowOn(client: ConsoleClient) {
     teams: () => undefined,
     categories: () => undefined,
     plugins: () => undefined,
-    agents: () => undefined,
+    agents: (items) => {
+      shown.agents = items.map((agent) => agent.person.login);
+    },
     tokens: () => undefined,
     loaded: () => {
       shown.loaded = true;
@@ -628,12 +645,35 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     expect(console_.count("GET /api/v1/tokens")).toBe(asked);
   });
 
+  it("take a list for none where the console has no such route, and not where its read only failed", async () => {
+    const console_ = fakeConsole();
+    console_.so.agents = ["io"];
+    // The console is restarting as the window opens: no answer, which is no word on agent accounts.
+    console_.fail("GET /api/v1/agents");
+    const page = windowOn(console_.client);
+    const [me, lists] = page.opening();
+    await me;
+    await expect(lists).rejects.toMatchObject({ code: "network" });
+    await settled();
+    expect(page.shown.agents).toBeUndefined();
+    expect(page.shown.loaded).toBe(false);
+    // Tried again a moment later, as every read that failed: the account is there, not
+    // missing until the minutes of what changes seldom have passed.
+    await page.pass(KEPT_RETRY_MS);
+    expect(page.shown.agents).toEqual(["io"]);
+    expect(page.shown.loaded).toBe(true);
+  });
+
   it("stand with none of a list an older console does not answer, and keep what they showed where a later read fails", async () => {
     const console_ = fakeConsole();
-    console_.fail("GET /api/v1/teams");
+    // A console older than teams and agent accounts has no such routes, and says so.
+    console_.refuse("GET /api/v1/teams", 404, "not_found");
+    console_.refuse("GET /api/v1/agents", 404, "not_found");
     const page = windowOn(console_.client);
     // The console opens all the same.
     await page.open();
+    expect(page.shown.loaded).toBe(true);
+    expect(page.shown.agents).toEqual([]);
     expect(page.shown.people).toEqual(["ana"]);
     console_.so.people = [ANA, BEN];
     console_.fail("GET /api/v1/people");

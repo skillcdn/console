@@ -630,8 +630,10 @@ export function keepWorkspace(
   taken: WorkspaceTaken,
 ): WorkspaceKept {
   /**
-   * A list a console older than it does not answer: none the first time, as that console has
-   * none; once it was read, a read that fails leaves what is shown and is tried again.
+   * A list a console older than it has no route for: none the first time, as that console has
+   * none, where the console says that nothing is at the path. Any other failure, no answer,
+   * a 5xx, is no word on the list and the keeper's to try again; and once the list was read, a
+   * read that fails leaves what is shown.
    */
   const orNone = <T>(read: (signal: AbortSignal) => Promise<T>, none: T) => {
     let held = false;
@@ -642,7 +644,8 @@ export function keepWorkspace(
           return answer;
         },
         (failure: unknown) => {
-          if (held || signal.aborted) {
+          const noRoute = failure instanceof ApiError && failure.status === 404;
+          if (held || signal.aborted || !noRoute) {
             throw failure;
           }
           return none;
