@@ -14,9 +14,12 @@ const MIGRATIONS_SCHEMA = "drizzle";
 const MIGRATIONS_TABLE = "__drizzle_migrations";
 /** Arbitrary constant: serializes migration runs that start at the same time, the plugins' with the console's own. */
 const MIGRATION_LOCK_KEY = 5_434_002;
-/** How long a run waits for the migrations' lock another run holds: the connection's lock timeout. */
+/** How long a run waits for the migrations' lock another run holds, a plugin's as the console's own: the connection's lock timeout. */
 const MIGRATION_LOCK_WAIT_MS = 10_000;
 const MIGRATION_LOCK_RETRY_MS = 100;
+
+/** Another run held the migrations' lock past the wait; the message says which session holds it. */
+export class MigrationLockHeldError extends Error {}
 
 interface Journal {
   readonly entries: readonly { readonly tag: string; readonly when: number }[];
@@ -47,7 +50,7 @@ export async function migrateDatabase(
   await client.connect();
   let indexes: IndexesBuilt;
   try {
-    await takeMigrationLock(client, MIGRATION_LOCK_WAIT_MS);
+    await takeMigrationLock(client);
     await migrate(drizzle({ client }), {
       migrationsFolder: MIGRATIONS_FOLDER,
       migrationsSchema: MIGRATIONS_SCHEMA,
@@ -67,9 +70,14 @@ export async function migrateDatabase(
  * waits for every snapshot older than its own, so that the run building one would wait for this
  * one while this one waited for it, until the database ended the build as a deadlock (ADR-0285).
  * The lock is the session's, held until `client` ends. A plugin's migrations run under it too
- * (`plugins/sql.ts`), and ask for it for as long as another holds it, with no `waitMs`.
+ * (`plugins/sql.ts`) and give up as the console's own do: a process starts the plugins before it
+ * listens, and one that waited without an end answered nobody and said nothing.
  */
-export async function takeMigrationLock(client: Client, waitMs?: number): Promise<void> {
+export async function takeMigrationLock(
+  client: Client,
+  /** How long to wait; shorter only in a test that sees a run give up. */
+  waitMs: number = MIGRATION_LOCK_WAIT_MS,
+): Promise<void> {
   const began = Date.now();
   for (;;) {
     const { rows } = await client.query<{ locked: boolean }>(
@@ -79,14 +87,26 @@ export async function takeMigrationLock(client: Client, waitMs?: number): Promis
     if (rows[0]?.locked === true) {
       return;
     }
-    if (waitMs !== undefined && Date.now() - began >= waitMs) {
-      // A failure of the role, as the lock's timeout was where the run waited in a statement.
-      throw new Error(
-        `another run of the migrations held their lock for more than ${waitMs / 1000} s`,
+    if (Date.now() - began >= waitMs) {
+      throw new MigrationLockHeldError(
+        `another run of the migrations held their lock for more than ${waitMs / 1000} s: ${await lockHolder(client)}`,
       );
     }
     await new Promise((resolve) => setTimeout(resolve, MIGRATION_LOCK_RETRY_MS));
   }
+}
+
+/** Who holds the migrations' lock, for whoever reads why a run gave up: what to wait for, or to end. */
+async function lockHolder(client: Client): Promise<string> {
+  // A lock of one number lies in the catalog as its two halves, the higher one zero here.
+  const { rows } = await client.query<{ pid: number; name: string; since: Date | null }>(
+    "select a.pid, a.application_name as name, a.backend_start as since from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and l.granted and l.classid = 0 and l.objid = $1 and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())",
+    [MIGRATION_LOCK_KEY],
+  );
+  const [holder] = rows;
+  return holder === undefined
+    ? "it ended just now, so try again"
+    : `${holder.name}, process ${holder.pid} at the database${holder.since === null ? "" : `, there since ${holder.since.toISOString()}`}; try again once it has ended`;
 }
 
 export interface SchemaStatus {

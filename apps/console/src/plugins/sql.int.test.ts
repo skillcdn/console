@@ -34,9 +34,8 @@ function closedSaid(): unknown[] {
   return said;
 }
 
-beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  service = new PluginSqlService({
+const serviceOf = (options: { readonly lockWaitMs?: number } = {}) =>
+  new PluginSqlService({
     database: testDatabase.database,
     connectionString: testDatabase.connectionString,
     ca: undefined,
@@ -44,7 +43,12 @@ beforeAll(async () => {
       { level: "warn" },
       { write: (line: string) => void logged.push(JSON.parse(line) as Record<string, unknown>) },
     ),
+    ...options,
   });
+
+beforeAll(async () => {
+  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
+  service = serviceOf();
   migrations = await mkdtemp(join(tmpdir(), "console-plugin-migrations-"));
   await writeFile(
     join(migrations, "0001-init.sql"),
@@ -102,11 +106,26 @@ describe("a plugin's schema", () => {
   it("asks for the migrations' lock and waits for it in no statement, so that the run that holds it builds its index (ADR-0285)", async () => {
     const db = drizzleOf(testDatabase.database);
     // A run of `migrate` under way: it holds the migrations' lock, and has an index to build.
-    const run = new Client({ connectionString: testDatabase.connectionString });
+    const run = new Client({
+      connectionString: testDatabase.connectionString,
+      application_name: "console-migrate",
+    });
     await run.connect();
+    const hasty = serviceOf({ lockWaitMs: 200 });
     try {
       await run.query("select pg_advisory_lock(5434002)");
       await run.query("drop index public.events_task_order_idx");
+      // With every migration in, as at a start after `migrate` ran, the lock is not asked for.
+      expect(await hasty.applyMigrations("tallytest", migrations)).toBe(0);
+      await writeFile(join(migrations, "0003-late.sql"), "create table late (id int);\n");
+      // One to apply waits for the run and gives up as the console's own migrations do, saying
+      // which session holds the lock.
+      await expect(hasty.applyMigrations("tallytest", migrations)).rejects.toMatchObject({
+        code: "plugin.unavailable",
+        message: expect.stringMatching(
+          /^another run of the migrations held their lock for more than 0\.2 s: console-migrate, process \d+ at the database, there since \S+Z; try again once it has ended$/,
+        ),
+      });
       // A process that starts meanwhile applies the plugin's migrations, and is not given the lock.
       const applying = service.applyMigrations("tallytest", migrations).then(
         (applied) => applied,
@@ -128,8 +147,9 @@ describe("a plugin's schema", () => {
       // the database ended one of them as a deadlock.
       expect(await buildIndexes(run)).toEqual({ built: ["events_task_order_idx"], failed: [] });
       await run.query("select pg_advisory_unlock(5434002)");
-      expect(await applying).toBe(0);
+      expect(await applying).toBe(1);
     } finally {
+      await hasty.stop();
       await run.end();
     }
   }, 30_000);

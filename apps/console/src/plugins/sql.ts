@@ -25,7 +25,7 @@ import {
 import { sql } from "drizzle-orm";
 import { Client, Pool, type PoolClient, type QueryConfig } from "pg";
 import { type Database, drizzleOf, SESSION_OPTIONS, sslOf } from "../db/client.js";
-import { takeMigrationLock } from "../db/migrate.js";
+import { MigrationLockHeldError, takeMigrationLock } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 
 /** The bytes a result may hold as JSON: `MAX_PLUGIN_MESSAGE_BYTES`, measured before it crosses to the host. */
@@ -75,6 +75,8 @@ export interface PluginSqlOptions {
   readonly transactionMs?: number | undefined;
   /** How long one migration of a plugin's may run; what a step of a plugin's life has unless a test says otherwise. */
   readonly migrationMs?: number | undefined;
+  /** How long a run waits for the migrations' lock; as long as the console's own unless a test says otherwise. */
+  readonly lockWaitMs?: number | undefined;
 }
 
 export interface SqlResult {
@@ -981,14 +983,44 @@ export class PluginSqlService {
     }
   }
 
+  /** The names of the migrations applied, and none where nothing was yet; `make` makes the table they are kept in, under the lock alone. */
+  private async appliedOf(key: string, make = false): Promise<ReadonlySet<string>> {
+    // A session of the role as a statement gets one: waited for where another process holds
+    // them all, as several do that start together.
+    const book = await this.connect(key);
+    try {
+      if (make) {
+        await book.query(
+          "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
+        );
+      } else {
+        const { rows } = await book.query<{ there: boolean }>(
+          "select to_regclass('_migrations') is not null as there",
+        );
+        if (rows[0]?.there !== true) {
+          return new Set();
+        }
+      }
+      const { rows } = await book.query<{ name: string }>("select name from _migrations");
+      return new Set(rows.map((row) => row.name));
+    } finally {
+      await this.giveBack(book);
+    }
+  }
+
   /**
    * Applies the plugin's migrations, in the order of their names, as the plugin's role, under the
    * console's migration lock; those applied are recorded in the schema's own `_migrations`.
-   * Answers how many were applied now.
+   * Answers how many were applied now. Where none is left to apply, as at every start after
+   * `migrate` ran, the lock is not asked for: no run elsewhere holds up a process that starts.
    */
   async applyMigrations(key: string, dir: string): Promise<number> {
     const names = (await readdir(dir)).filter((name) => MIGRATION_NAME.test(name)).sort();
     await this.fit(key);
+    const before = await this.appliedOf(key);
+    if (names.every((name) => before.has(name))) {
+      return 0;
+    }
     const lock = new Client({
       connectionString: this.options.connectionString,
       ssl: sslOf(this.options.ca),
@@ -997,26 +1029,16 @@ export class PluginSqlService {
     await lock.connect();
     let applied = 0;
     try {
-      // The console's own migration lock, asked for for as long as another holds it and never
-      // in a statement that waits: an index a run of `migrate` builds under the lock would wait
-      // for that statement, which waits for the run (ADR-0285).
-      await takeMigrationLock(lock);
-      // A session of the role as a statement gets one: waited for where another process holds
-      // them all, as several do that start together.
-      const book = await this.connect(key);
-      let done: Set<string>;
-      try {
-        await book.query(
-          "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
-        );
-        done = new Set(
-          (await book.query<{ name: string }>("select name from _migrations")).rows.map(
-            (row) => row.name,
-          ),
-        );
-      } finally {
-        await this.giveBack(book);
-      }
+      // The console's own migration lock, never asked for in a statement that waits: an index a
+      // run of `migrate` builds under the lock would wait for that statement, which waits for
+      // the run (ADR-0285).
+      await takeMigrationLock(lock, this.options.lockWaitMs).catch((error: unknown) => {
+        throw error instanceof MigrationLockHeldError
+          ? new PluginRefusal("plugin.unavailable", error.message)
+          : error;
+      });
+      // Read again under the lock: the run that held it may have applied them.
+      const done = await this.appliedOf(key, true);
       for (const name of names) {
         if (done.has(name)) {
           continue;
