@@ -568,19 +568,23 @@ async function readProject(scope: ProjectClient, signal: AbortSignal) {
 const BOARDS_OWN = /^\/api\/v1\/projects\/[^/]+\/(?:tasks|decisions|runs|goals|docs|files)(?:\/|$)/;
 const PERSONS_OWN = /^\/api\/v1\/(?:me|notifications)(?:\/|$)/;
 const SAID_TO_AN_AGENT = /^\/api\/v1\/agents\/[^/]+\/signals$/;
+const PLUGINS_DOING = /^\/api\/v1\/plugins\/[^/]+\/(?:commands|invoke|files)(?:\/|$)/;
 
 /**
  * Whether a write may have changed a list of the workspace: every write but those made often
  * that change none, to a board's own things (a task, a decision, a run, a goal, a page, a
- * file), to the person's own marks, and a word said to an agent account. A path this does not
- * know is taken to change them: a list is read once too often, never left stale. Who is signed
- * in, with what waits for them, is read again after every write.
+ * file), to the person's own marks, a word said to an agent account, and what a plugin does
+ * when its page asks it to, a command of its own, which writes to a board and to its own
+ * records and to no list. A path this does not know is taken to change them: a list is read
+ * once too often, never left stale. Who is signed in, with what waits for them, is read again
+ * after every write.
  */
 export function changesWorkspaceLists(write: ClientWrite): boolean {
   return (
     !BOARDS_OWN.test(write.path) &&
     !PERSONS_OWN.test(write.path) &&
-    !SAID_TO_AN_AGENT.test(write.path)
+    !SAID_TO_AN_AGENT.test(write.path) &&
+    !PLUGINS_DOING.test(write.path)
   );
 }
 

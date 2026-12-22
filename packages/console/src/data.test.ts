@@ -492,7 +492,10 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     expect(changesWorkspaceLists({ path: "/api/v1/me" })).toBe(false);
     expect(changesWorkspaceLists({ path: "/api/v1/notifications/read" })).toBe(false);
     expect(changesWorkspaceLists({ path: "/api/v1/agents/io/signals" })).toBe(false);
-    // The project itself, its members, a person, a team, a plugin's command, and a path nobody
+    // A plugin's command, which its page may send as often as a person presses: it writes to
+    // a board and to the plugin's own records.
+    expect(changesWorkspaceLists({ path: "/api/v1/plugins/leave/commands/ask" })).toBe(false);
+    // The project itself, its members, a person, a team, a plugin turned on, and a path nobody
     // named here: each may have.
     for (const path of [
       "/api/v1/projects",
@@ -502,7 +505,7 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
       "/api/v1/people/p1",
       "/api/v1/teams/design/members",
       "/api/v1/agents/io",
-      "/api/v1/plugins/leave/commands/ask",
+      "/api/v1/plugins/leave/enable",
       "/api/v1/something-new",
     ]) {
       expect(changesWorkspaceLists({ path }), path).toBe(true);
