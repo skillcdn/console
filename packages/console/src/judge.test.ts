@@ -42,8 +42,6 @@ describe("who judges a task, as the pages say it (ADR-0253)", () => {
   it("is the reviewer a task names, and its owner where it names none", () => {
     expect(judgeOf(task({ reviewer }))).toBe(reviewer);
     expect(judgeOf(task())).toBe(owner);
-    // A console of before reviewers answers no such field: the owner judges every task.
-    expect(judgeOf({ owner })).toBe(owner);
   });
 
   it("waits for a verdict only while the task is up for review", () => {
@@ -91,8 +89,5 @@ describe("who judges a task, as the pages say it (ADR-0253)", () => {
     expect(judgeShownOf(task({ reviewer, state: "done" }))).toBe(reviewer);
     expect(judgeShownOf(task())).toBeUndefined();
     expect(judgeShownOf(task({ state: "in_review" }))).toBe(owner);
-    // A console of before: nobody is named until the task is up for review, where its owner is.
-    expect(judgeShownOf({ owner, state: "ready" })).toBeUndefined();
-    expect(judgeShownOf({ owner, state: "in_review" })).toBe(owner);
   });
 });

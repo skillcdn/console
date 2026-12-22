@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RestPerson, RestRun, RestRuns, RestTask, RestTasks } from "./api.js";
+import type { RestPerson, RestRunBrief, RestRunBriefs, RestTask, RestTasks } from "./api.js";
 import type { RunFilter, TaskFilter } from "./client.js";
 import {
   DESK_PROJECTS,
@@ -36,12 +36,20 @@ const alice: RestPerson = {
   avatarParts: null,
 };
 
-const web: DeskProject = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+const web: DeskProject = {
+  key: "web",
+  name: "The web app",
+  color: null,
+  symbol: null,
+  glyph: null,
+  icon: null,
+};
 const docs: DeskProject = {
   key: "docs",
   name: "The docs",
   color: "green",
   symbol: "D",
+  glyph: null,
   icon: null,
 };
 
@@ -68,6 +76,10 @@ const task = (overrides: Partial<RestTask> = {}): RestTask => ({
   dueOn: null,
   startedAt: null,
   doneAt: null,
+  plugin: null,
+  agent: null,
+  reviewer: null,
+  lastRunEndedAt: null,
   archivedAt: null,
   links: [],
   openDecisions: 0,
@@ -77,7 +89,7 @@ const task = (overrides: Partial<RestTask> = {}): RestTask => ({
   ...overrides,
 });
 
-const run = (overrides: Partial<RestRun> = {}): RestRun => ({
+const run = (overrides: Partial<RestRunBrief> = {}): RestRunBrief => ({
   id: id(),
   taskId: id(),
   taskNumber: 7,
@@ -88,9 +100,10 @@ const run = (overrides: Partial<RestRun> = {}): RestRun => ({
   endedAt: "2026-10-06T12:00:00.000Z",
   lastHeardAt: "2026-10-06T12:00:00.000Z",
   summary: null,
-  reports: [],
+  reportCount: 0,
   artifacts: [],
   waitingFor: null,
+  sessionId: null,
   ...overrides,
 });
 
@@ -239,20 +252,24 @@ describe("the words of a search", () => {
 
 /** A reader that answers from what it is given and keeps what it was asked: a desk asks for the brief form of both. */
 function readerOf(answers: {
-  readonly tasks?: (key: string, filter: TaskFilter) => RestTasks;
-  readonly runs?: (key: string, filter: RunFilter) => RestRuns;
+  readonly tasks?: (key: string, filter: TaskFilter) => Omit<RestTasks, "total">;
+  readonly runs?: (key: string, filter: RunFilter) => RestRunBriefs;
 }): {
   readonly reader: DeskReader;
   readonly asked: { readonly key: string; readonly what: string; readonly filter: unknown }[];
 } {
   const asked: { key: string; what: string; filter: unknown }[] = [];
+  const listed = (page: Omit<RestTasks, "total">): RestTasks => ({
+    ...page,
+    total: page.items.length,
+  });
   return {
     asked,
     reader: {
       project: (key) => ({
         taskBriefs: async (filter = {}) => {
           asked.push({ key, what: "tasks", filter });
-          return answers.tasks?.(key, filter) ?? { items: [], more: false };
+          return listed(answers.tasks?.(key, filter) ?? { items: [], more: false });
         },
         runBriefs: async (filter = {}) => {
           asked.push({ key, what: "runs", filter });

@@ -138,7 +138,7 @@ export const en = {
     showMore: (n: number, of: number) => `Show ${n} more of ${of}`,
     /** The same where the console counted no further than a limit: `of` or more are left. */
     showMoreOfAtLeast: (n: number, of: number) => `Show ${n} more of ${of}+`,
-    /** The way to more where a console from before said there is more and not how much. */
+    /** The way to more where there is more and how much is not known. */
     more: "Show more",
     pager: {
       label: "Pages",

@@ -27,7 +27,7 @@ export function awaitsVerdictOf(task: Judged, personId: string): boolean {
  * day they are written, they would be every task the owner wrote.
  */
 export function reviewsTask(task: Judged, personId: string): boolean {
-  return task.reviewer != null ? task.reviewer.id === personId : awaitsVerdictOf(task, personId);
+  return task.reviewer === null ? awaitsVerdictOf(task, personId) : task.reviewer.id === personId;
 }
 
 /**
@@ -53,12 +53,8 @@ export function hasPartIn(
 /**
  * Who a row or a bar names beside a task's workers: who judges it, where it names a
  * reviewer or is up for review, and nobody otherwise, the owner of a task that names none being
- * said by the task's page alone until their verdict is waited for. Nobody either where the
- * console is of before reviewers (`reviewer` left out) and the task is not up for review.
+ * said by the task's page alone until their verdict is waited for.
  */
 export function judgeShownOf(task: Judged): RestPerson | undefined {
-  if (task.reviewer != null) {
-    return task.reviewer;
-  }
-  return task.state === "in_review" ? task.owner : undefined;
+  return task.reviewer ?? (task.state === "in_review" ? task.owner : undefined);
 }

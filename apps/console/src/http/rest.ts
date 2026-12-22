@@ -2315,17 +2315,16 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       const project = projectOf(task.projectId);
       return project === undefined ? [] : [{ project, task: taskOf(task) }];
     };
-    const body: RestWorkBrief = {
+    const body: Omit<RestWorkBrief, "reviewing"> = {
       tasks: tasks.flatMap(withProject),
       closed: closed.flatMap(withProject),
       reviews: reviews.flatMap(withProject),
-      ...(brief ? { reviewing: reviewing.flatMap(withProject) } : {}),
       decisions: decisions.flatMap((decision) => {
         const project = projectOf(decision.projectId);
         return project === undefined ? [] : [{ project, decision: decisionOf(decision) }];
       }),
     };
-    return c.json(body);
+    return c.json(brief ? { ...body, reviewing: reviewing.flatMap(withProject) } : body);
   });
 
   // Another person's plate, for whoever oversees them: an administrator, or an owner of a
@@ -2368,13 +2367,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       const project = projectOf(task.projectId);
       return project === undefined ? [] : [{ project, task: taskOf(task) }];
     };
-    const body: RestPersonWorkBrief = {
+    const body: Omit<RestPersonWorkBrief, "reviewing"> = {
       tasks: tasks.flatMap(withProject),
       closed: closed.flatMap(withProject),
       reviews: reviews.flatMap(withProject),
-      ...(brief ? { reviewing: reviewing.flatMap(withProject) } : {}),
     };
-    return c.json(body);
+    return c.json(brief ? { ...body, reviewing: reviewing.flatMap(withProject) } : body);
   });
 
   // The workspace's own events: what happened to its people, which no project holds; read by

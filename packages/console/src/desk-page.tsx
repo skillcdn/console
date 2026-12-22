@@ -103,7 +103,8 @@ export function DeskPage(props: DeskPageProps) {
       project.name,
       project.color,
       project.symbol,
-      project.icon ?? null,
+      project.glyph,
+      project.icon,
     ]),
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: the list is held by what it says, not by the array that holds it
@@ -114,7 +115,8 @@ export function DeskPage(props: DeskPageProps) {
         name: project.name,
         color: project.color,
         symbol: project.symbol,
-        icon: project.icon ?? null,
+        glyph: project.glyph,
+        icon: project.icon,
       })),
     [listed],
   );

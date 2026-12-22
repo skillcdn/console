@@ -1357,7 +1357,7 @@ function TaskPage(props: {
       <components.TaskView
         task={task}
         people={data.people.filter(inWorkspace)}
-        reviewers={namesReviewers([task]) ? reviewersOf(data.members, data.people) : undefined}
+        reviewers={reviewersOf(data.members, data.people)}
         tasks={data.tasks}
         parent={parent}
         findTasks={data.actions.findTasks}
@@ -1463,11 +1463,11 @@ function TaskPage(props: {
         }
         // The verdict is given by whoever may change the task's state (ADR-0215), which the
         // console says is anyone who sees the project while it is in use: nobody in an archived
-        // one (ADR-0193), and nobody at a console of before, which has no verdict to take. The
-        // task as it now stands is the board's; the discussion is read again for the words. It
-        // is under the page's busy state, as every change is, and its refusal is the form's to say.
+        // one (ADR-0193). The task as it now stands is the board's; the discussion is read again
+        // for the words. It is under the page's busy state, as every change is, and its refusal
+        // is the form's to say.
         onVerdict={
-          archived || !namesReviewers([task])
+          archived
             ? undefined
             : (input) =>
                 send(async () => {
@@ -1753,9 +1753,7 @@ function ProjectPage(props: {
         <section className="sc-panel sc-panel-form" aria-label={words.task.newAria}>
           <TaskForm
             people={data.people.filter(inWorkspace)}
-            reviewers={
-              namesReviewers(data.tasks) ? reviewersOf(data.members, data.people) : undefined
-            }
+            reviewers={reviewersOf(data.members, data.people)}
             // What the console refused of the reviewer is said at its field, by the form.
             error={refusesReviewer(error, words) ? error : undefined}
             findTasks={data.actions.findTasks}
@@ -2281,9 +2279,9 @@ function ProjectPage(props: {
   return <NothingHere />;
 }
 
-/** Whether a project is archived (ADR-0193); a console of before answers no `archivedAt`. */
+/** Whether a project is archived (ADR-0193). */
 function isArchived(project: RestProject): boolean {
-  return project.archivedAt !== undefined && project.archivedAt !== null;
+  return project.archivedAt !== null;
 }
 
 /**
@@ -2725,19 +2723,14 @@ function SettingsViews(props: {
 
 /**
  * What is left of the notes past a page read from `offset`. The listing says no `more`: what it
- * counts says whether there is, and where a console from before counts nothing, a full page says
- * there may be.
+ * counts says whether there is.
  */
 export function notesLeftAfter(
   page: Pick<RestPackNotes, "items" | "total">,
   offset: number,
 ): number | undefined {
   const held = offset + page.items.length;
-  return restOf({
-    total: page.total,
-    more: page.total === undefined ? page.items.length === RECORD_PAGE_SIZE : page.total > held,
-    held,
-  });
+  return restOf({ total: page.total, more: page.total > held, held });
 }
 
 /**
@@ -2968,7 +2961,7 @@ export function ArchivedProjects(props: {
               <ProjectMark project={project} size="sm" />
               <a href={projectSettingsHref(project.key)}>{project.name}</a>
               <code className="sc-project-key">{project.key}</code>
-              {project.archivedAt !== undefined && project.archivedAt !== null && (
+              {project.archivedAt !== null && (
                 <span className="sc-muted">
                   {settings.archived} <Time iso={project.archivedAt} precision="day" />
                 </span>
@@ -3079,13 +3072,7 @@ function WorkspaceSettingsPage(props: {
   // as on a console that keeps no notes.
   const [keptUnread, setKeptUnread] = useState<Unread>();
   const readNotes = data.actions.packNotes;
-  // A console of before the notes answers no hour of a keeper's round, and none of the notes:
-  // it is asked for none, so that what it does not have is never said to have failed.
-  const keepsNotes = skills?.roundAt !== undefined;
   useEffect(() => {
-    if (!keepsNotes) {
-      return;
-    }
     const controller = new AbortController();
     readNotes({ state: "open", limit: 1 }, controller.signal)
       .then((found) => {
@@ -3100,7 +3087,7 @@ function WorkspaceSettingsPage(props: {
         }
       });
     return () => controller.abort();
-  }, [readNotes, keepsNotes]);
+  }, [readNotes]);
 
   const head = (
     <div className="sc-page-head">
@@ -3522,17 +3509,6 @@ export function reviewersOf(
   ];
 }
 
-/**
- * Whether the console names who judges a task (ADR-0215): it answers a task with `reviewer`,
- * `null` where the task names nobody, and a console of before leaves the field out. Such a one
- * takes no reviewer and has no verdict to give, so a page offers neither there, where the one
- * would be dropped without a word and the other would fail at every press. Where there is no
- * task to read it from, a board with none yet, the console is taken to be this page's own.
- */
-export function namesReviewers(tasks: readonly Pick<RestTask, "reviewer">[]): boolean {
-  return tasks.every((task) => task.reviewer !== undefined);
-}
-
 const uploadOf = (file: File): FileUpload => ({
   name: file.name,
   bytes: file,
@@ -3637,11 +3613,11 @@ function PersonAgentsPage(props: {
 /** What a plate's page shows: the tasks, open and lately closed, and the decisions waiting on the person's own. */
 interface Plate {
   readonly tasks: RestWorkBrief["tasks"];
-  readonly closed?: RestWorkBrief["closed"] | undefined;
+  readonly closed: RestWorkBrief["closed"];
   /** What is up for the member's verdict (ADR-0215), where the console answers it: on their own plate, and on another's for whoever oversees them (ADR-0253). */
-  readonly reviews?: RestWorkBrief["reviews"] | undefined;
+  readonly reviews: RestWorkBrief["reviews"];
   /** What names the member its reviewer and is not up for review yet, for the week (ADR-0253). */
-  readonly reviewing?: RestWorkBrief["reviewing"] | undefined;
+  readonly reviewing: RestWorkBrief["reviewing"];
   readonly decisions?: RestWorkBrief["decisions"] | undefined;
 }
 
@@ -3791,9 +3767,9 @@ function PlatePage(props: {
           </div>
         )
       ) : plate.tasks.length === 0 &&
-        (plate.closed?.length ?? 0) === 0 &&
-        (plate.reviews?.length ?? 0) === 0 &&
-        (plate.reviewing?.length ?? 0) === 0 &&
+        plate.closed.length === 0 &&
+        plate.reviews.length === 0 &&
+        plate.reviewing.length === 0 &&
         (plate.decisions?.length ?? 0) === 0 ? (
         <EmptyState title={props.empty.title} body={props.empty.body} />
       ) : (
@@ -3954,7 +3930,7 @@ export function decisionsReadAgain(
     ...page.items,
     ...(before ?? []).slice(limit).filter((item) => !read.has(item.decision.id)),
   ];
-  const more = page.total === undefined || page.total > items.length;
+  const more = page.total > items.length;
   return { items, rest: restOf({ total: page.total, more, held: items.length }) };
 }
 

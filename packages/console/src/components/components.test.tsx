@@ -20,7 +20,6 @@ import type {
   RestSignal,
   RestTask,
   RestToken,
-  RestWork,
 } from "../api.js";
 import { addDays, deviceLanguage, firstDayOfWeek, today, weekOf } from "../dates.js";
 import { en, type Messages } from "../i18n/en.js";
@@ -168,7 +167,7 @@ import {
   Workers,
 } from "./ui.js";
 import { VerdictForm, verdictToGive } from "./verdict.js";
-import { WorkList } from "./work.js";
+import { WorkList, type WorkListProps } from "./work.js";
 import {
   deviceTimeZone,
   offsetOf,
@@ -229,6 +228,10 @@ const task = (overrides: Partial<RestTask> = {}): RestTask => ({
   dueOn: null,
   startedAt: null,
   doneAt: null,
+  plugin: null,
+  agent: null,
+  reviewer: null,
+  lastRunEndedAt: null,
   archivedAt: null,
   links: [],
   openDecisions: 1,
@@ -256,6 +259,7 @@ const goal = (overrides: Partial<RestGoal> = {}): RestGoal => ({
   dueOn: "2026-11-15",
   createdBy: alice,
   taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 1 },
+  agent: null,
   createdAt: "2026-10-09T10:00:00.000Z",
   updatedAt: "2026-10-09T10:00:00.000Z",
   ...overrides,
@@ -279,12 +283,21 @@ const decision = (overrides: Partial<RestDecision> = {}): RestDecision => ({
   run: null,
   answer: null,
   outcome: null,
+  deciders: [overrides.decider ?? alice],
+  plugin: null,
+  outcomeBy: null,
+  outcomeAgent: null,
+  outcomeAt: null,
+  files: [],
   createdAt: "2026-10-09T10:00:00.000Z",
   updatedAt: "2026-10-09T10:00:00.000Z",
   ...overrides,
 });
 
 const href = (item: RestTask) => `/projects/web/tasks/${item.number}`;
+
+/** A plate with nothing on it: what a test puts on one stands beside it. */
+const EMPTY_PLATE = { tasks: [], closed: [], reviews: [], reviewing: [] };
 
 describe("the language", () => {
   it("is the one above a component, and English where there is none", () => {
@@ -312,6 +325,7 @@ describe("the language", () => {
           decisionId: null,
           runId: null,
           documentId: null,
+          via: null,
           goalId: null,
           plugin: null,
           data: { number: 7, title: "Ship", from: "ready", to: "in_progress" },
@@ -427,6 +441,7 @@ describe("one task", () => {
             decisionId: null,
             runId: null,
             documentId: null,
+            via: null,
             goalId: null,
             plugin: null,
             data: { number: 7, title: "Ship", from: "ready", to: "in_progress" },
@@ -605,7 +620,7 @@ describe("decisions", () => {
       ),
     ).not.toContain("Change who decides");
     const record = decision({
-      answer: { option: "1", note: null, by: alice, at: "2026-10-20T09:00:00.000Z" },
+      answer: { option: "1", note: null, by: alice, at: "2026-10-20T09:00:00.000Z", agent: null },
     });
     expect(
       renderToStaticMarkup(<DecisionCard decision={record} addressing={addressing} />),
@@ -624,20 +639,18 @@ describe("decisions", () => {
     expect(opened).toContain("Remove: carol");
     expect(opened).toContain("Whoever you name finds it among their decisions");
     expect(opened).toContain('<button disabled="" type="submit"');
-    const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+    const web = {
+      key: "web",
+      name: "The web app",
+      color: null,
+      symbol: null,
+      glyph: null,
+      icon: null,
+    };
     const mine = renderToStaticMarkup(
       <MyDecisions
         addressed={{
-          items: [
-            { project: web, decision: decision() },
-            {
-              project: web,
-              decision: decision({
-                id: "0199c4d8-0000-7000-8000-000000000022",
-                answer: { option: "2", note: null, by: bob, at: "2026-10-10T10:00:00.000Z" },
-              }),
-            },
-          ],
+          items: [{ project: web, decision: decision() }],
           more: true,
           rest: 45,
           onMore: () => undefined,
@@ -647,6 +660,23 @@ describe("decisions", () => {
             {
               project: web,
               decision: decision({ id: "0199c4d8-0000-7000-8000-000000000023", decider: bob }),
+            },
+          ],
+        }}
+        record={{
+          items: [
+            {
+              project: web,
+              decision: decision({
+                id: "0199c4d8-0000-7000-8000-000000000022",
+                answer: {
+                  option: "2",
+                  note: null,
+                  by: bob,
+                  at: "2026-10-10T10:00:00.000Z",
+                  agent: null,
+                },
+              }),
             },
           ],
         }}
@@ -674,14 +704,15 @@ describe("decisions", () => {
       <MyDecisions
         addressed={{ items: [] }}
         raised={{ items: [] }}
+        record={{ items: [] }}
         decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
       />,
     );
     expect(nothing).toContain("Nothing waits for your answer.");
     expect(nothing).toContain("You have asked nothing of others.");
     expect(nothing).toContain("Nothing answered yet.");
-    // As the page holds a page: where a console from before counted none, the press still reads
-    // on, as "Show more"; where none are left, there is none.
+    // As the page holds a page: where how many are left is not known, the press still reads on,
+    // as "Show more"; where none are left, there is none.
     const page = (rest: number | undefined) =>
       renderToStaticMarkup(
         <MyDecisions
@@ -691,6 +722,7 @@ describe("decisions", () => {
             onMore: () => undefined,
           })}
           raised={{ items: [] }}
+          record={{ items: [] }}
           decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
         />,
       );
@@ -700,7 +732,14 @@ describe("decisions", () => {
   });
 
   it("count a person's decisions by part and read on in the part that has more: what waits, what was asked of others, and the record (ADR-0291)", () => {
-    const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+    const web = {
+      key: "web",
+      name: "The web app",
+      color: null,
+      symbol: null,
+      glyph: null,
+      icon: null,
+    };
     const id = (n: number) => `0199c4d8-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`;
     const waits = (n: number, fields: Partial<RestDecision> = {}) => ({
       project: web,
@@ -716,6 +755,7 @@ describe("decisions", () => {
           note: null,
           by: bob,
           at: `2026-10-${String(day).padStart(2, "0")}T10:00:00.000Z`,
+          agent: null,
         },
       }),
     });
@@ -792,37 +832,30 @@ describe("decisions", () => {
             Array.from({ length: 25 }, (_, n) => answered(20 + n, 1 + n)),
             undefined,
           ),
-          read("answered of others", [], 0),
+          // One asked by the person and theirs to answer too is of both kinds, and one row.
+          read("answered of others", [answered(20, 1)], 0),
         ])}
         decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
       />,
     );
     expect(long.match(/Answered \d+\?/g)).toHaveLength(25);
     expect(long).not.toContain("sc-pager");
-    // More that a console from before did not count is still read, as "Show more", and the
-    // number is what is shown.
+    // More of which how many is not known is still read, as "Show more", and the number is what
+    // is shown.
     expect(long).toContain(">Show more<");
     expect(long.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toContain("The record 25 ");
-    // A console of before 0.7.4 answers what waits with the answered, whatever it was asked:
-    // the record shows the answered alone, each once, and what waits stays where it waits.
-    const before = renderToStaticMarkup(
-      <MyDecisions
-        addressed={decisionsPageOf(read("waiting", [waits(1)], 0))}
-        raised={decisionsPageOf(read("asked", [], 0))}
-        record={recordPageOf([
-          read("answered", [waits(1), answered(11, 3), answered(11, 3)], 0),
-          read("answered of others", [], 0),
-        ])}
-        decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
-      />,
-    );
-    expect(before.match(/Waiting 1\?/g)).toHaveLength(1);
-    expect(before.match(/Answered 11\?/g)).toHaveLength(1);
   });
 
   it("read the files put on a decision at the decision's own address away from its project: a person's decisions, and a decision reached by its id (ADR-0068)", () => {
     // A decision of a project the person may not see, with a picture its context names and a file after it.
-    const vault = { key: "vault", name: "The vault", color: null, symbol: null, icon: null };
+    const vault = {
+      key: "vault",
+      name: "The vault",
+      color: null,
+      symbol: null,
+      glyph: null,
+      icon: null,
+    };
     const picture = "0199c4d8-0000-7000-8000-000000000041";
     const notes = "0199c4d8-0000-7000-8000-000000000043";
     const withFiles = decision({
@@ -841,6 +874,7 @@ describe("decisions", () => {
       <MyDecisions
         addressed={{ items: [{ project: vault, decision: withFiles }] }}
         raised={{ items: [] }}
+        record={{ items: [] }}
         decisionHref={(_key, id) => `/decisions/${id}`}
         onAnswer={() => undefined}
       />,
@@ -854,6 +888,7 @@ describe("decisions", () => {
       <MyDecisions
         addressed={{ items: [{ project: vault, decision: withFiles }] }}
         raised={{ items: [] }}
+        record={{ items: [] }}
         decisionHref={(_key, id) => `/decisions/${id}`}
         fileHref={(key, fileId, decisionId) => {
           asked.push(`${key} ${fileId} ${decisionId}`);
@@ -903,7 +938,7 @@ describe("decisions", () => {
     const card = renderToStaticMarkup(<DecisionCard decision={through} />);
     expect(card).toContain("answered through Claude Code");
     expect(card).toContain("wrote what followed through Codex");
-    // Done by the person themselves, the record names them alone; an older console answers no agent.
+    // Done by the person themselves, the record names them alone.
     const themselves = renderToStaticMarkup(
       <DecisionCard
         decision={decision({
@@ -918,16 +953,14 @@ describe("decisions", () => {
     expect(themselves).toContain(" answered ");
     expect(themselves).toContain("wrote what followed");
     expect(themselves).not.toContain("through");
-    const older = renderToStaticMarkup(
+    // What followed a decision of before the board kept who wrote it.
+    const unsigned = renderToStaticMarkup(
       <DecisionCard
-        decision={decision({
-          answer: { option: "1", note: null, by: bob, at: "2026-10-09T12:00:00.000Z" },
-          outcome: "We did.",
-        })}
+        decision={{ ...through, outcomeBy: null, outcomeAgent: null, outcomeAt: null }}
       />,
     );
-    expect(older).toContain(" answered ");
-    expect(older).not.toContain("wrote what followed");
+    expect(unsigned).toContain("We did.");
+    expect(unsigned).not.toContain("wrote what followed");
     // The record's rows say it too.
     const rows = renderToStaticMarkup(
       <DecisionList
@@ -968,10 +1001,10 @@ describe("decisions", () => {
   });
 
   it("names who judges a task on its page where a reviewer is named, after its owner (ADR-0215)", () => {
-    const taskView = (reviewer: typeof bob | null | undefined) =>
+    const taskView = (reviewer: typeof bob | null) =>
       renderToStaticMarkup(
         <TaskView
-          task={task(reviewer === undefined ? {} : { reviewer })}
+          task={task({ reviewer })}
           people={[alice, bob]}
           tasks={[]}
           decisions={[]}
@@ -988,11 +1021,10 @@ describe("decisions", () => {
     expect(named.indexOf("<dt>Owner</dt>")).toBeLessThan(named.indexOf("<dt>Reviewer</dt>"));
     expect(named.indexOf("<dt>Reviewer</dt>")).toBeLessThan(named.indexOf("<dt>Workers</dt>"));
     // Its owner judges where nobody is named, and the page says so in words, the owner standing
-    // a row above (ADR-0253); a console of before answers no such field, and nothing is said.
+    // a row above (ADR-0253).
     expect(taskView(null)).toContain(
       '<dt>Reviewer</dt><dd><span class="sc-muted">The owner</span></dd>',
     );
-    expect(taskView(undefined)).not.toContain("Reviewer");
   });
 
   it("list the waiting ones as cards with their options and a line of one's own, and the answered ones as the record, a row each", () => {
@@ -1000,7 +1032,13 @@ describe("decisions", () => {
       id: "0199c4d8-0000-7000-8000-000000000021",
       question: "Name?",
       run: { id: "0199c4d8-0000-7000-8000-000000000040", agent: "Claude Code" },
-      answer: { option: "2", note: "Shorter.", by: bob, at: "2026-10-09T12:00:00.000Z" },
+      answer: {
+        option: "2",
+        note: "Shorter.",
+        by: bob,
+        at: "2026-10-09T12:00:00.000Z",
+        agent: null,
+      },
     });
     const html = renderToStaticMarkup(
       <DecisionList
@@ -1038,7 +1076,7 @@ describe("decisions", () => {
         { id: "2", label: "The second" },
         { id: "3", label: "Neither: both", own: true },
       ],
-      answer: { option: "3", note: null, by: bob, at: "2026-10-09T12:00:00.000Z" },
+      answer: { option: "3", note: null, by: bob, at: "2026-10-09T12:00:00.000Z", agent: null },
     });
     const card = renderToStaticMarkup(<DecisionCard decision={own} />);
     expect(card).toContain("Neither: both");
@@ -1082,6 +1120,7 @@ describe("decisions", () => {
         option: "2",
         note: "Because of [the numbers](numbers).",
         by: bob,
+        agent: null,
         at: "2026-10-09T12:00:00.000Z",
       },
       outcome: "We shipped it; see [what came of it](outcomes/ship).",
@@ -1118,6 +1157,7 @@ describe("the feed", () => {
     actor: alice,
     agent: null,
     documentId: null,
+    via: null,
     goalId: null,
     projectId: null,
     taskId: null,
@@ -1447,6 +1487,7 @@ describe("documents", () => {
     title: "Onboarding <new>",
     version: 3,
     updatedBy: bob,
+    plugin: null,
     agent: "Claude Code",
     archivedAt: null,
     createdAt: "2026-10-10T10:00:00.000Z",
@@ -6641,6 +6682,7 @@ describe("people", () => {
       decisionId: null,
       runId: null,
       documentId: null,
+      via: null,
       goalId: null,
       plugin: null,
       data: { login: "bob", role: "admin" },
@@ -6714,6 +6756,7 @@ describe("runs", () => {
       },
     ],
     waitingFor: "0199c4d8-0000-7000-8000-000000000020",
+    sessionId: null,
   };
 
   it("shows an agent at work, what it reported and handed in, and what it waits for", () => {
@@ -6756,6 +6799,7 @@ describe("runs", () => {
             endedAt: "2026-10-09T11:00:00.000Z",
             summary: "Done.",
             waitingFor: null,
+            sessionId: null,
           },
         ]}
         onAbandon={() => undefined}
@@ -6785,6 +6829,7 @@ describe("runs", () => {
       decisionId: null,
       runId: run.id,
       documentId: null,
+      via: null,
       goalId: null,
       plugin: null,
       data: { number: 7, title: "Ship", agent: "Claude Code" },
@@ -6828,6 +6873,8 @@ describe("projects", () => {
   const project = (overrides: Partial<RestProject> = {}): RestProject => ({
     id: "0199c4d8-0000-7000-8000-000000000050",
     packToken: null,
+    glyph: null,
+    archivedAt: null,
     key: "web",
     name: "The web <app>",
     description: "What we ship.",
@@ -7211,7 +7258,7 @@ describe("projects", () => {
 
   it("lists those in a project, and lets an owner add, change and remove them", () => {
     const members: RestMember[] = [
-      { person: alice, role: "owner", addedAt: "2026-10-09T10:00:00.000Z" },
+      { person: alice, role: "owner", addedAt: "2026-10-09T10:00:00.000Z", listed: true },
     ];
     const read = renderToStaticMarkup(
       <MemberList members={members} people={[alice, bob]} me={alice} />,
@@ -7524,6 +7571,7 @@ describe("the schedule on the board", () => {
       reports: [],
       artifacts: [],
       waitingFor: null,
+      sessionId: null,
     };
     const html = renderToStaticMarkup(
       <Board
@@ -7671,6 +7719,10 @@ describe("the schedule on the board", () => {
           dueOn: "2026-10-24",
           startedAt: "2026-10-21T09:00:00.000Z",
           doneAt: null,
+          plugin: null,
+          agent: null,
+          reviewer: null,
+          lastRunEndedAt: null,
           archivedAt: null,
         })}
         people={[alice, bob]}
@@ -7948,14 +8000,29 @@ describe("the categories", () => {
 
 describe("a person's work", () => {
   it("groups what is on the plate by when it is due, names the project, and lists the decisions waiting", () => {
-    const work: RestWork = {
+    const work: WorkListProps["work"] = {
+      ...EMPTY_PLATE,
       tasks: [
         {
-          project: { key: "web", name: "The web app", color: null, symbol: null, icon: null },
+          project: {
+            key: "web",
+            name: "The web app",
+            color: null,
+            symbol: null,
+            glyph: null,
+            icon: null,
+          },
           task: task({ dueOn: "2026-10-09", title: "Late" }),
         },
         {
-          project: { key: "web", name: "The web app", color: null, symbol: null, icon: null },
+          project: {
+            key: "web",
+            name: "The web app",
+            color: null,
+            symbol: null,
+            glyph: null,
+            icon: null,
+          },
           task: task({
             id: "0199c4d8-0000-7000-8000-000000000011",
             dueOn: "2026-10-14",
@@ -7963,7 +8030,14 @@ describe("a person's work", () => {
           }),
         },
         {
-          project: { key: "docs", name: "The docs", color: "green", symbol: "D", icon: null },
+          project: {
+            key: "docs",
+            name: "The docs",
+            color: "green",
+            symbol: "D",
+            glyph: null,
+            icon: null,
+          },
           task: task({
             id: "0199c4d8-0000-7000-8000-000000000012",
             dueOn: "2026-11-30",
@@ -7971,11 +8045,25 @@ describe("a person's work", () => {
           }),
         },
         {
-          project: { key: "docs", name: "The docs", color: "green", symbol: "D", icon: null },
+          project: {
+            key: "docs",
+            name: "The docs",
+            color: "green",
+            symbol: "D",
+            glyph: null,
+            icon: null,
+          },
           task: task({ id: "0199c4d8-0000-7000-8000-000000000013", dueOn: null, title: "Someday" }),
         },
         {
-          project: { key: "docs", name: "The docs", color: "green", symbol: "D", icon: null },
+          project: {
+            key: "docs",
+            name: "The docs",
+            color: "green",
+            symbol: "D",
+            glyph: null,
+            icon: null,
+          },
           task: task({
             id: "0199c4d8-0000-7000-8000-000000000014",
             number: 9,
@@ -7986,7 +8074,14 @@ describe("a person's work", () => {
       ],
       closed: [
         {
-          project: { key: "docs", name: "The docs", color: "green", symbol: "D", icon: null },
+          project: {
+            key: "docs",
+            name: "The docs",
+            color: "green",
+            symbol: "D",
+            glyph: null,
+            icon: null,
+          },
           task: task({
             id: "0199c4d8-0000-7000-8000-000000000015",
             number: 10,
@@ -7998,7 +8093,14 @@ describe("a person's work", () => {
       ],
       decisions: [
         {
-          project: { key: "web", name: "The web app", color: null, symbol: null, icon: null },
+          project: {
+            key: "web",
+            name: "The web app",
+            color: null,
+            symbol: null,
+            glyph: null,
+            icon: null,
+          },
           decision: decision(),
         },
       ],
@@ -8037,7 +8139,7 @@ describe("a person's work", () => {
     expect(html).toContain('href="/projects/docs/tasks/10"');
     const quiet = renderToStaticMarkup(
       <WorkList
-        work={{ tasks: [], decisions: [] }}
+        work={{ ...EMPTY_PLATE, decisions: [] }}
         today={TODAY}
         taskHref={() => "#"}
         decisionHref={() => "#"}
@@ -8050,7 +8152,7 @@ describe("a person's work", () => {
     // Nothing open, but something closed this week: the week shows it, and the lists stay away.
     const onlyClosed = renderToStaticMarkup(
       <WorkList
-        work={{ tasks: [], closed: work.closed, decisions: [] }}
+        work={{ ...EMPTY_PLATE, closed: work.closed, decisions: [] }}
         today={TODAY}
         taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
         decisionHref={() => "#"}
@@ -8063,7 +8165,7 @@ describe("a person's work", () => {
     // Another person's plate carries no decisions, and says nothing of them.
     const theirs = renderToStaticMarkup(
       <WorkList
-        work={{ tasks: work.tasks }}
+        work={{ ...EMPTY_PLATE, tasks: work.tasks }}
         today={TODAY}
         taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
         decisionHref={() => "#"}
@@ -8301,7 +8403,14 @@ describe("a task with no day of its plan (ADR-0159)", () => {
   /** A moment of a day by this machine's clock, as the board keeps one. */
   const at = (day: string, hour = 10): string =>
     new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).toISOString();
-  const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+  const web = {
+    key: "web",
+    name: "The web app",
+    color: null,
+    symbol: null,
+    glyph: null,
+    icon: null,
+  };
   const n = (tasks: readonly RestTask[]) => tasks.map((one) => one.number);
 
   it("lies where it was worked, by the moments the board keeps, and a planned one on its plan", () => {
@@ -8341,8 +8450,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
         TODAY,
       ),
     ).toEqual({ from: "2026-10-05", to: "2026-10-07" });
-    // Worked with no run, a card moved by hand, or said by a console of before, which names no
-    // run's end: done, through the day it was done.
+    // Worked with no run, a card moved by hand: done, through the day it was done.
     expect(
       daysOf(task({ state: "done", startedAt: at("2026-10-05"), doneAt: at("2026-10-07") }), TODAY),
     ).toEqual({ from: "2026-10-05", to: "2026-10-07" });
@@ -8496,6 +8604,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     const html = renderToStaticMarkup(
       <WorkList
         work={{
+          ...EMPTY_PLATE,
           tasks: [taken, waiting, untouched].map((one) => ({ project: web, task: one })),
           closed: [{ project: web, task: closed }],
         }}
@@ -8555,6 +8664,7 @@ describe("a run and the feed, a page at a time", () => {
       reports: [],
       artifacts: [],
       waitingFor: null,
+      sessionId: null,
     };
     const html = renderToStaticMarkup(<RunList runs={[open]} />);
     expect(html).toContain("last heard");
@@ -8574,6 +8684,7 @@ describe("a run and the feed, a page at a time", () => {
       decisionId: null,
       runId: null,
       documentId: null,
+      via: null,
       goalId: null,
       plugin: null,
       data: { number: index + 1, title: `Task ${index + 1}` },
@@ -8595,7 +8706,7 @@ describe("a run and the feed, a page at a time", () => {
         <EventFeed events={events.slice(0, 10)} earlier={21} onEarlier={earlier} />,
       ),
     ).toContain("Show 21 more of 21");
-    // Before it, nothing: none is offered; a console from before says only that there is more.
+    // Before it, nothing: none is offered; not counted, only that there is more.
     expect(
       renderToStaticMarkup(
         <EventFeed events={events.slice(0, 10)} earlier={0} onEarlier={earlier} />,
@@ -8632,6 +8743,8 @@ describe("a run and the feed, a page at a time", () => {
     const marked: RestProject = {
       id: "0199c4d8-0000-7000-8000-000000000001",
       packToken: null,
+      glyph: null,
+      archivedAt: null,
       key: "web",
       name: "The web app",
       description: "",
@@ -8739,6 +8852,10 @@ describe("the discussion on a task", () => {
     dueOn: null,
     startedAt: null,
     doneAt: null,
+    plugin: null,
+    agent: null,
+    reviewer: null,
+    lastRunEndedAt: null,
     archivedAt: null,
     links: [],
     openDecisions: 0,
@@ -8819,6 +8936,7 @@ describe("the discussion on a task", () => {
       reports: [],
       artifacts: [],
       waitingFor: null,
+      sessionId: null,
     };
     const decision: RestDecision = {
       id: "0199c4d8-0000-7000-8000-000000000030",
@@ -8835,6 +8953,12 @@ describe("the discussion on a task", () => {
       run: { id: run.id, agent: "Claude Code" },
       answer: null,
       outcome: null,
+      deciders: [alice],
+      plugin: null,
+      outcomeBy: null,
+      outcomeAgent: null,
+      outcomeAt: null,
+      files: [],
       createdAt: "2026-10-09T11:00:00.000Z",
       updatedAt: "2026-10-09T11:00:00.000Z",
     };
@@ -8907,6 +9031,7 @@ describe("the rules", () => {
     title: "Rules",
     version: 2,
     updatedBy: bob,
+    plugin: null,
     agent: "Claude Code",
     archivedAt: null,
     createdAt: "2026-10-12T10:00:00.000Z",
@@ -9416,6 +9541,7 @@ describe("a goal in its views", () => {
     dueOn: "2026-11-15",
     createdBy: alice,
     taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 0 },
+    agent: null,
     createdAt: "2026-10-01T09:00:00.000Z",
     updatedAt: "2026-10-01T09:00:00.000Z",
   };
@@ -9462,7 +9588,7 @@ describe("a goal in its views", () => {
     );
     expect(calendar).toContain('id="the-calendar"');
     expect(calendar).not.toContain("sc-views");
-    // Without a board given, the board view falls back to the list, as a console of before shows it.
+    // Without a board given, the board view falls back to the list.
     const list = renderToStaticMarkup(
       <GoalView goal={planned} tasks={[]} taskHref={href} today="2026-10-14" view="board" />,
     );
@@ -9679,6 +9805,7 @@ describe("the archive of the board (ADR-0029)", () => {
       decisionId: null,
       runId: null,
       documentId: null,
+      via: null,
       goalId: null,
       plugin: null,
       data: { number: 7, title: "Ship" },
@@ -10220,7 +10347,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     // One the task named who may no longer be named is shown as they are, not dropped.
     const gone = form({ reviewers: [alice], task: task({ reviewer: carol }) });
     expect(gone).toContain("Carol");
-    // Where the page names nobody who may be, a console of before, the form offers no reviewer.
+    // Where the page names nobody who may be, the form offers no reviewer.
     const before = form({ task: task({ reviewer: carol }) });
     expect(before).not.toContain("Reviewer");
     expect(before.match(/role="combobox"/g)).toHaveLength(1);
@@ -10353,12 +10480,20 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
   });
 
   it("lists what is up for the member's verdict on their plate, between the tasks and the decisions", () => {
-    const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+    const web = {
+      key: "web",
+      name: "The web app",
+      color: null,
+      symbol: null,
+      glyph: null,
+      icon: null,
+    };
     const docs = {
       key: "docs",
       name: "The docs",
       color: "green" as const,
       symbol: "D",
+      glyph: null,
       icon: null,
     };
     const mine = { project: web, task: task({ dueOn: TODAY, title: "Mine to do" }) };
@@ -10371,10 +10506,10 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
         state: "in_review",
       }),
     };
-    const plate = (work: Parameters<typeof WorkList>[0]["work"]) =>
+    const plate = (work: Partial<WorkListProps["work"]>) =>
       renderToStaticMarkup(
         <WorkList
-          work={work}
+          work={{ ...EMPTY_PLATE, ...work }}
           today={TODAY}
           taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
           decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
@@ -10395,17 +10530,12 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     expect(at("Up for your review")).toBeLessThan(at("Decisions waiting for you"));
     // With no day of its own it is on no day of the week, which holds what has one (ADR-0253).
     expect(html.split("Check the figures").length - 1).toBe(1);
-    // Nothing is said of it where there is none, and where a plate carries none: another
-    // member's, or a console of before.
-    expect(plate({ tasks: [mine], reviews: [], decisions: [] })).not.toContain(
-      "Up for your review",
-    );
-    expect(plate({ tasks: [mine], decisions: [] })).not.toContain("Up for your review");
+    // Nothing is said of it where there is none.
     expect(plate({ tasks: [mine] })).not.toContain("Up for your review");
     const korean = renderToStaticMarkup(
       <LanguageContext.Provider value={KOREAN}>
         <WorkList
-          work={{ tasks: [], reviews: [judged], decisions: [] }}
+          work={{ ...EMPTY_PLATE, reviews: [judged] }}
           today={TODAY}
           taskHref={() => "#"}
           decisionHref={() => "#"}
@@ -10448,7 +10578,14 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     dueOn: TODAY,
   });
   const all = [worked, named, waiting];
-  const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+  const web = {
+    key: "web",
+    name: "The web app",
+    color: null,
+    symbol: null,
+    glyph: null,
+    icon: null,
+  };
   const count = (html: string, piece: string) => html.split(piece).length - 1;
 
   it("keeps for a member what they review beside what they work on", () => {
@@ -10642,10 +10779,10 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
   });
 
   it("shows on a member's week what they review, marked, beside what they work on", () => {
-    const plate = (work: Parameters<typeof WorkList>[0]["work"], theirs?: boolean, week?: string) =>
+    const plate = (work: Partial<WorkListProps["work"]>, theirs?: boolean, week?: string) =>
       renderToStaticMarkup(
         <WorkList
-          work={work}
+          work={{ ...EMPTY_PLATE, ...work }}
           today={TODAY}
           week={week}
           taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}

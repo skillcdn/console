@@ -669,7 +669,7 @@ function wordsOf(task: RestTask): string {
     personName(task.owner),
     task.owner.login,
     ...task.workers.flatMap((worker) => [personName(worker), worker.login]),
-    ...(task.reviewer == null ? [] : [personName(task.reviewer), task.reviewer.login]),
+    ...(task.reviewer === null ? [] : [personName(task.reviewer), task.reviewer.login]),
     task.category?.name ?? "",
   ]
     .join("\n")

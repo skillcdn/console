@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { RestDecision, RestPerson, RestRun, RestTask } from "../api.js";
+import type { RestDecision, RestPerson, RestRunBrief, RestTask } from "../api.js";
 import { type DeskProject, type DeskRun, figuresOf } from "../desk.js";
 import { DESK_PAGE_KEY, deskHref, deskPage, deskViewOf } from "../desk-page.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
@@ -32,12 +32,20 @@ const alice: RestPerson = {
   avatarParts: null,
 };
 
-const web: DeskProject = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+const web: DeskProject = {
+  key: "web",
+  name: "The web app",
+  color: null,
+  symbol: null,
+  glyph: null,
+  icon: null,
+};
 const docs: DeskProject = {
   key: "docs",
   name: "The docs",
   color: "green",
   symbol: "D",
+  glyph: null,
   icon: null,
 };
 
@@ -63,6 +71,10 @@ const task = (overrides: Partial<RestTask> = {}): RestTask => ({
   dueOn: null,
   startedAt: null,
   doneAt: null,
+  plugin: null,
+  agent: null,
+  reviewer: null,
+  lastRunEndedAt: null,
   archivedAt: null,
   links: [],
   openDecisions: 0,
@@ -72,7 +84,7 @@ const task = (overrides: Partial<RestTask> = {}): RestTask => ({
   ...overrides,
 });
 
-const run = (overrides: Partial<RestRun> = {}): RestRun => ({
+const run = (overrides: Partial<RestRunBrief> = {}): RestRunBrief => ({
   id: id(),
   taskId: id(),
   taskNumber: 7,
@@ -83,9 +95,10 @@ const run = (overrides: Partial<RestRun> = {}): RestRun => ({
   endedAt: null,
   lastHeardAt: "2026-10-13T12:30:00.000Z",
   summary: null,
-  reports: [],
+  reportCount: 0,
   artifacts: [],
   waitingFor: null,
+  sessionId: null,
   ...overrides,
 });
 
@@ -104,6 +117,12 @@ const decision: RestDecision = {
   run: null,
   answer: null,
   outcome: null,
+  deciders: [alice],
+  plugin: null,
+  outcomeBy: null,
+  outcomeAgent: null,
+  outcomeAt: null,
+  files: [],
   createdAt: "2026-10-09T10:00:00.000Z",
   updatedAt: "2026-10-09T10:00:00.000Z",
 };
@@ -391,6 +410,10 @@ describe("the archive", () => {
     number: 4,
     title: "Closed <b>work</b>",
     doneAt: "2026-10-13T12:00:00.000Z",
+    plugin: null,
+    agent: null,
+    reviewer: null,
+    lastRunEndedAt: null,
   });
   const away = task({
     state: "dropped",

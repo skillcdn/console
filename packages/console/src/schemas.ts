@@ -1605,10 +1605,9 @@ export const restAgentSessionsSchema = z.object({
   more: z.boolean(),
   /**
    * How many there are from where this page begins (`before`), it and every older page after
-   * it: what a page that grows the list by a press says is left (ADR-0275). Read as optional,
-   * for a console from before it.
+   * it: what a page that grows the list by a press says is left (ADR-0275).
    */
-  total: z.optional(count),
+  total: count,
 });
 export type RestAgentSessions = z.infer<typeof restAgentSessionsSchema>;
 
@@ -1891,10 +1890,9 @@ export const restAgentSecretAccessesSchema = z.object({
   more: z.boolean(),
   /**
    * How many there are from where this page begins (`before`), it and every older page after
-   * it: what a page that grows the list by a press says is left (ADR-0275). Read as optional,
-   * for a console from before it.
+   * it: what a page that grows the list by a press says is left (ADR-0275).
    */
-  total: z.optional(count),
+  total: count,
 });
 export type RestAgentSecretAccesses = z.infer<typeof restAgentSecretAccessesSchema>;
 
@@ -2012,11 +2010,8 @@ export type RestPackNote = z.infer<typeof restPackNoteSchema>;
 export const restPackNotesSchema = z.object({
   items: z.array(restPackNoteSchema),
   open: count,
-  /**
-   * How many the listing holds, every page of it: what a page that grows it by a press says is
-   * left (ADR-0275). Read as optional, for a console from before it.
-   */
-  total: z.optional(count),
+  /** How many the listing holds, every page of it: what a page that grows it by a press says is left (ADR-0275). */
+  total: count,
   everyones: z.boolean(),
   kept: z.boolean(),
   keeper: z.nullable(restPersonSchema),
@@ -2317,9 +2312,9 @@ export const restProjectSchema = z.object({
   symbol: z.nullable(z.string()),
   /**
    * The icon of the pack the mark shows in the symbol's place (ADR-0142), by its name, or `null`
-   * for none. Left out by a console older than it; a name the reader's pack lacks is read as none.
+   * for none; a name the reader's pack lacks is read as none.
    */
-  glyph: z.optional(z.nullable(z.string())),
+  glyph: z.nullable(z.string()),
   /** The project's own image for its mark, shown in place of the symbol and of the icon, or `null` for none. */
   icon: z.nullable(restProjectIconSchema),
   /** The pack token the project reads a private pack with (ADR-0028): when it was set, never the token; `null` for none. */
@@ -2332,10 +2327,9 @@ export const restProjectSchema = z.object({
   openRuns: count,
   /**
    * When the project was archived (ADR-0193): out of the listings and written in by nobody, its
-   * record read as before; `null` while it is in use. Left out by a console older than it, where
-   * no project is archived.
+   * record read as before; `null` while it is in use.
    */
-  archivedAt: z.optional(z.nullable(instant)),
+  archivedAt: z.nullable(instant),
   createdAt: instant,
   updatedAt: instant,
 });
@@ -2384,11 +2378,8 @@ export const restMemberSchema = z.object({
   role: z.enum(PROJECT_ROLES),
   /** Since when: the listing's day, or, for a member without one, the later of the project's making and their joining. */
   addedAt: instant,
-  /**
-   * Whether a listing holds them in the project. Read as optional, so that a console older than
-   * this field still answers; everyone it lists is listed.
-   */
-  listed: z.optional(z.boolean()),
+  /** Whether a listing holds them in the project. */
+  listed: z.boolean(),
 });
 export type RestMember = z.infer<typeof restMemberSchema>;
 
@@ -2467,18 +2458,17 @@ export const restTaskSchema = z.object({
   priority: z.enum(TASK_PRIORITIES),
   /** Whose task it is: one person, whoever wrote it. */
   owner: restPersonSchema,
-  /** The plugin that made it, by key (ADR-0052), or `null`; left out by a console older than the plugins. */
-  plugin: z.optional(z.nullable(z.string())),
-  /** The agent the task was written through, or `null` when a person wrote it themselves (ADR-0056); the owner may have changed since. Left out by an older console. */
-  agent: z.optional(z.nullable(z.string())),
+  /** The plugin that made it, by key (ADR-0052), or `null`. */
+  plugin: z.nullable(z.string()),
+  /** The agent the task was written through, or `null` when a person wrote it themselves (ADR-0056); the owner may have changed since. */
+  agent: z.nullable(z.string()),
   /** The people at work on it (ADR-0037), in the order they came to it; `[]` while nobody is. */
   workers: z.array(restPersonSchema),
   /**
    * Who judges it when it is up for review (ADR-0215), or `null` where it names nobody and its
-   * owner does, which is also where the member named may no longer work in the project. Left
-   * out by a console older than it, where the owner judges every task.
+   * owner does, which is also where the member named may no longer work in the project.
    */
-  reviewer: z.optional(z.nullable(restPersonSchema)),
+  reviewer: z.nullable(restPersonSchema),
   /** The task this one is part of, or `null`. */
   parentId: z.nullable(uuid),
   /** The category the task is sorted into, as the workspace keeps it, or `null`. */
@@ -2493,8 +2483,8 @@ export const restTaskSchema = z.object({
   /** What happened: when the task was first moved past ready, and when it was moved to done; each or `null`. The board keeps both. */
   startedAt: z.nullable(instant),
   doneAt: z.nullable(instant),
-  /** When the last of its runs to end ended, or `null` where none has (ADR-0159). Left out by an older console. */
-  lastRunEndedAt: z.optional(z.nullable(instant)),
+  /** When the last of its runs to end ended, or `null` where none has (ADR-0159). */
+  lastRunEndedAt: z.nullable(instant),
   /** When the task was put away (ADR-0029): out of the listings, the board and the calendar, open by its number; `null` while current. */
   archivedAt: z.nullable(instant),
   links: z.array(restTaskLinkSchema),
@@ -2518,11 +2508,8 @@ export type RestArchivedTasks = z.infer<typeof restArchivedTasksSchema>;
 export const restTasksSchema = z.object({
   items: z.array(restTaskSchema),
   more: z.boolean(),
-  /**
-   * How many the listing holds, every page of it: what a page that grows it by a press says is
-   * left (ADR-0275). Read as optional, for a console from before it.
-   */
-  total: z.optional(count),
+  /** How many the listing holds, every page of it: what a page that grows it by a press says is left (ADR-0275). */
+  total: count,
 });
 export type RestTasks = z.infer<typeof restTasksSchema>;
 
@@ -2589,8 +2576,8 @@ export const restGoalSchema = z.object({
   /** The day the goal is meant to be reached by, or `null`. */
   dueOn: z.nullable(day),
   createdBy: restPersonSchema,
-  /** The agent the goal was set through, or `null` when a person set it themselves (ADR-0056); left out by an older console. */
-  agent: z.optional(z.nullable(z.string())),
+  /** The agent the goal was set through, or `null` when a person set it themselves (ADR-0056). */
+  agent: z.nullable(z.string()),
   /** The tasks that work towards it, counted by state. */
   taskCounts: restTaskCountsSchema,
   createdAt: instant,
@@ -2602,11 +2589,8 @@ export type RestGoal = z.infer<typeof restGoalSchema>;
 export const restGoalsSchema = z.object({
   items: z.array(restGoalSchema),
   more: z.boolean(),
-  /**
-   * How many the listing holds, every page of it: what a page that grows it by a press says is
-   * left (ADR-0275). Read as optional, for a console from before it.
-   */
-  total: z.optional(count),
+  /** How many the listing holds, every page of it: what a page that grows it by a press says is left (ADR-0275). */
+  total: count,
 });
 export type RestGoals = z.infer<typeof restGoalsSchema>;
 
@@ -2742,15 +2726,13 @@ export const restDecisionSchema = z.object({
   decider: restPersonSchema,
   /**
    * Everyone the decision is addressed to (ADR-0057), `decider` first: each finds it among their
-   * decisions, any of them may answer, and the first answer ends it. Answered from 0.4.4 and read
-   * as optional, so that a console built on this package still reads an older console's
-   * decisions, where it is `[decider]`.
+   * decisions, any of them may answer, and the first answer ends it.
    */
-  deciders: z.optional(z.array(restPersonSchema)),
+  deciders: z.array(restPersonSchema),
   /** The run that raised it, as the agent asked, or `null` when a person did. */
   run: z.nullable(z.object({ id: uuid, agent: z.string() })),
-  /** The plugin that raised it, by key (ADR-0052), or `null`; left out by a console older than the plugins. */
-  plugin: z.optional(z.nullable(z.string())),
+  /** The plugin that raised it, by key (ADR-0052), or `null`. */
+  plugin: z.nullable(z.string()),
   /** The answer, with who gave it and when; `null` while the decision waits. */
   answer: z.nullable(
     z.object({
@@ -2763,28 +2745,24 @@ export const restDecisionSchema = z.object({
       /**
        * The agent the answer came through, when the person's agent wrote it in their name
        * (`console answer`, ADR-0021), or `null` when they answered themselves (ADR-0056).
-       * Answered from 0.4.4 and read as optional, so that a console built on this package still
-       * reads an older console's decisions.
        */
-      agent: z.optional(z.nullable(z.string())),
+      agent: z.nullable(z.string()),
     }),
   ),
   /** What followed the decision, in Markdown, written afterwards; `null` until someone does. */
   outcome: z.nullable(z.string()),
   /**
    * Who wrote what followed, the agent they wrote it through (`null` when themselves) and when
-   * (ADR-0056); each `null` until someone does. Answered from 0.4.4 and read as optional.
+   * (ADR-0056); each `null` until someone does.
    */
-  outcomeBy: z.optional(z.nullable(restPersonSchema)),
-  outcomeAgent: z.optional(z.nullable(z.string())),
-  outcomeAt: z.optional(z.nullable(instant)),
+  outcomeBy: z.nullable(restPersonSchema),
+  outcomeAgent: z.nullable(z.string()),
+  outcomeAt: z.nullable(instant),
   /**
    * The files put on it when it was raised (ADR-0055), in the order they came; a picture among
-   * them is shown where the context names it as `![words](its name)`, else after it. Answered
-   * from 0.4.3 and read as optional, so that a console built on this package still reads an
-   * older console's decisions.
+   * them is shown where the context names it as `![words](its name)`, else after it.
    */
-  files: z.optional(z.array(restDecisionFileSchema)),
+  files: z.array(restDecisionFileSchema),
   createdAt: instant,
   updatedAt: instant,
 });
@@ -2794,11 +2772,8 @@ export type RestDecision = z.infer<typeof restDecisionSchema>;
 export const restDecisionsSchema = z.object({
   items: z.array(restDecisionSchema),
   more: z.boolean(),
-  /**
-   * How many decisions the listing holds, every page of it: what a page that turns the record
-   * says it is a page of. Read as optional, for a console from before it.
-   */
-  total: z.optional(count),
+  /** How many decisions the listing holds, every page of it: what a page that turns the record says it is a page of. */
+  total: count,
 });
 export type RestDecisions = z.infer<typeof restDecisionsSchema>;
 
@@ -2808,8 +2783,8 @@ const projectRef = z.object({
   name: z.string(),
   color: z.nullable(z.enum(COLOR_NAMES)),
   symbol: z.nullable(z.string()),
-  /** The icon of the pack on the mark, as a project says it; left out by a console older than it. */
-  glyph: z.optional(z.nullable(z.string())),
+  /** The icon of the pack on the mark, as a project says it. */
+  glyph: z.nullable(z.string()),
   icon: z.nullable(restProjectIconSchema),
 });
 
@@ -2817,17 +2792,15 @@ const projectRef = z.object({
  * `GET /api/v1/work`: what is on the asker's plate across the projects they may see (ADR-0019):
  * the open tasks they work on, and the decisions that wait for their answer (ADR-0042), each
  * with its project; and, for the week on the plate, `closed`, the tasks they work on that are
- * done or dropped and not yet put away. Left out by a console older than it. `reviews` is the
- * tasks that are up for the asker's verdict (ADR-0215): in review, and theirs to judge as the
- * reviewer a task names or, where it names none who may judge it, as its owner; the longest in
- * review first.
- * Left out by a console older than it too. What the asker reviews later is answered in the
- * brief form alone (`restWorkBriefSchema`).
+ * done or dropped and not yet put away. `reviews` is the tasks that are up for the asker's
+ * verdict (ADR-0215): in review, and theirs to judge as the reviewer a task names or, where it
+ * names none who may judge it, as its owner; the longest in review first. What the asker
+ * reviews later is answered in the brief form alone (`restWorkBriefSchema`).
  */
 export const restWorkSchema = z.object({
   tasks: z.array(z.object({ project: projectRef, task: restTaskSchema })),
-  closed: z.optional(z.array(z.object({ project: projectRef, task: restTaskSchema }))),
-  reviews: z.optional(z.array(z.object({ project: projectRef, task: restTaskSchema }))),
+  closed: z.array(z.object({ project: projectRef, task: restTaskSchema })),
+  reviews: z.array(z.object({ project: projectRef, task: restTaskSchema })),
   decisions: z.array(z.object({ project: projectRef, decision: restDecisionSchema })),
 });
 export type RestWork = z.infer<typeof restWorkSchema>;
@@ -2840,31 +2813,28 @@ export type RestWork = z.infer<typeof restWorkSchema>;
 export const restMyDecisionsSchema = z.object({
   items: z.array(z.object({ project: projectRef, decision: restDecisionSchema })),
   more: z.boolean(),
-  /**
-   * How many the listing holds, every page of it: what a page that grows it by a press says is
-   * left (ADR-0275). Read as optional, for a console from before it.
-   */
-  total: z.optional(count),
+  /** How many the listing holds, every page of it: what a page that grows it by a press says is left (ADR-0275). */
+  total: count,
 });
 export type RestMyDecisions = z.infer<typeof restMyDecisionsSchema>;
 
 /**
  * `GET /api/v1/decisions/<id>`: one decision wherever it is (ADR-0068), in a project the asker
  * may see or one that reaches them from elsewhere, with its project and whether they may answer
- * it (`mayAnswer`, read as optional).
+ * it (`mayAnswer`).
  */
 export const restReachedDecisionSchema = z.object({
   project: projectRef,
   decision: restDecisionSchema,
-  mayAnswer: z.optional(z.boolean()),
+  mayAnswer: z.boolean(),
 });
 export type RestReachedDecision = z.infer<typeof restReachedDecisionSchema>;
 
 /**
  * What `GET /api/v1/people/<id>/work` answers: another person's open tasks, their closed ones
  * for the week, and `reviews`, the tasks that are up for their verdict (ADR-0253), as the plate
- * of one's own has them and left out by a console older than it; within the projects the asker
- * may see, for whoever oversees them. No decisions, which wait for anyone.
+ * of one's own has them; within the projects the asker may see, for whoever oversees them. No
+ * decisions, which wait for anyone.
  */
 export const restPersonWorkSchema = z.object({
   tasks: restWorkSchema.shape.tasks,
@@ -2880,8 +2850,7 @@ export type RestTaskBrief = z.infer<typeof restTaskBriefSchema>;
 /**
  * `GET /api/v1/projects/<key>/tasks?brief=true`: a page of the board as `.../tasks` answers it,
  * the tasks without their bodies, for whatever lists tasks and shows no body: a listing of
- * the command, a desk's pages. A console from before the brief form answers the tasks whole,
- * which reads the same.
+ * the command, a desk's pages.
  */
 export const restTaskBriefsSchema = z.object({
   items: z.array(restTaskBriefSchema),
@@ -2900,14 +2869,13 @@ export type RestDecisionBrief = z.infer<typeof restDecisionBriefSchema>;
  * than the rest of the plate together. What the pages read; the command reads the plate whole.
  * `reviewing` is answered in this form alone, for the week on the plate (ADR-0253): the open
  * tasks that name the asker their reviewer and are not up for review yet, the sooner due
- * first, so that a member sees on its days what will ask for their verdict. Left out by a
- * console older than it.
+ * first, so that a member sees on its days what will ask for their verdict.
  */
 export const restWorkBriefSchema = z.object({
   tasks: z.array(z.object({ project: projectRef, task: restTaskBriefSchema })),
-  closed: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
-  reviews: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
-  reviewing: z.optional(z.array(z.object({ project: projectRef, task: restTaskBriefSchema }))),
+  closed: z.array(z.object({ project: projectRef, task: restTaskBriefSchema })),
+  reviews: z.array(z.object({ project: projectRef, task: restTaskBriefSchema })),
+  reviewing: z.array(z.object({ project: projectRef, task: restTaskBriefSchema })),
   decisions: z.array(z.object({ project: projectRef, decision: restDecisionBriefSchema })),
 });
 export type RestWorkBrief = z.infer<typeof restWorkBriefSchema>;
@@ -2995,10 +2963,10 @@ const changeOf = <Value extends z.ZodMiniType>(value: Value) =>
   z.object({ from: value, to: value });
 
 /**
- * What a `task.updated` changed (ADR-0257), from 0.7.0: for each field its `fields` names, what
- * it was and what it became, read where the change was made, so that whoever is told of the
- * change says it without reading the task, which may have changed again since. `links` is named
- * in `fields` alone.
+ * What a `task.updated` changed (ADR-0257): for each field its `fields` names, what it was and
+ * what it became, read where the change was made, so that whoever is told of the change says it
+ * without reading the task, which may have changed again since. `links` is named in `fields`
+ * alone. An event the board kept before it said so has none.
  */
 export const restTaskChangesSchema = z.object({
   title: z.optional(changeOf(z.string())),
@@ -3042,7 +3010,7 @@ export const restEventDataSchema = z.object({
   title: z.optional(z.string()),
   /** For `task.updated`, `project.updated`, `goal.updated`, `decision.updated` and `person.updated`: which fields changed. */
   fields: z.optional(z.array(z.string())),
-  /** For `task.updated`, from 0.7.0: what each field named was and became (ADR-0257). */
+  /** For `task.updated`: what each field named was and became (ADR-0257). */
   changes: z.optional(restTaskChangesSchema),
   /** For a `project.updated` whose `fields` are `archived` (ADR-0193): whether the project was archived, or restored. */
   archived: z.optional(z.boolean()),
@@ -3119,14 +3087,14 @@ export const restEventDataSchema = z.object({
   label: z.optional(z.string()),
   /**
    * For `run.reported` and `task.commented`: the first words of what was written. For a
-   * `task.moved` out of review by a verdict that came with words, theirs; and, from 0.7.0, for
-   * a `task.moved` that the end of a run made (the event's `runId` names the run) where it put
+   * `task.moved` out of review by a verdict that came with words, theirs; and for a
+   * `task.moved` that the end of a run made (the event's `runId` names the run) where it put
    * the task up for review and the run ended with words, the first of those.
    */
   excerpt: z.optional(z.string()),
   /**
-   * From 0.7.0, for `task.commented`, and for the `task.moved` of a verdict that came with
-   * words: the id of the comment, which is the one to read where the excerpt is not enough.
+   * For `task.commented`, and for the `task.moved` of a verdict that came with words: the id
+   * of the comment, which is the one to read where the excerpt is not enough.
    */
   commentId: z.optional(uuid),
   /** For `task.commented`, and for `decision.raised` when any came: how many files came with it. */
@@ -3171,8 +3139,8 @@ export const restEventSchema = z.object({
   goalId: z.nullable(uuid),
   /** The plugin that caused it, by key, or `null` (ADR-0052). */
   plugin: z.nullable(z.string()),
-  /** The plugin the person acted through (ADR-0072), by key, when one acted for them; answered from 0.4.5 and read as optional. */
-  via: z.optional(z.nullable(z.string())),
+  /** The plugin the person acted through (ADR-0072), by key, when one acted for them. */
+  via: z.nullable(z.string()),
   data: restEventDataSchema,
   createdAt: instant,
 });
@@ -3208,10 +3176,9 @@ export const restNotificationsSchema = z.object({
   more: z.boolean(),
   /**
    * How many the listing holds, every page of it, counted up to `COUNT_LIMIT`: that many reads
-   * as that many or more. What a page that grows it by a press says is left (ADR-0275). Read as
-   * optional, for a console from before it.
+   * as that many or more. What a page that grows it by a press says is left (ADR-0275).
    */
-  total: z.optional(count),
+  total: count,
   unread: count,
 });
 export type RestNotifications = z.infer<typeof restNotificationsSchema>;
@@ -3346,8 +3313,8 @@ export const restRunSchema = z.object({
   artifacts: z.array(restArtifactSchema),
   /** The id of the decision the run waits for, or `null`. */
   waitingFor: z.nullable(uuid),
-  /** The session of an agent account's runner the run was begun in (ADR-0086), or `null`; read as optional. */
-  sessionId: z.optional(z.nullable(uuid)),
+  /** The session of an agent account's runner the run was begun in (ADR-0086), or `null`. */
+  sessionId: z.nullable(uuid),
 });
 export type RestRun = z.infer<typeof restRunSchema>;
 
@@ -3358,21 +3325,12 @@ export type RestRuns = z.infer<typeof restRunsSchema>;
 /**
  * A run as a listing asks for it: everything but its reports, of which it says how many. The
  * reports are what a run says as it goes, and weigh more than the rest of a listing together.
- * A console from before the brief form (0.5.0) ignores the word and answers the run whole, so
- * what is read is either: the count where the console counted, the reports where it sent them.
  */
 export const restRunBriefSchema = z.extend(z.omit(restRunSchema, { reports: true }), {
-  /** How many reports the run has, as the brief form says it. */
-  reportCount: z.optional(count),
-  /** The reports themselves, from a console from before the brief form; a console that knows it leaves them out. */
-  reports: z.optional(z.array(restReportSchema)),
+  /** How many reports the run has. */
+  reportCount: count,
 });
 export type RestRunBrief = z.infer<typeof restRunBriefSchema>;
-
-/** How many reports a run has, as a listing says it: as the console counted them, else as many as it sent. */
-export function reportCountOf(run: RestRunBrief): number {
-  return run.reportCount ?? run.reports?.length ?? 0;
-}
 
 /** `GET /api/v1/projects/<key>/runs?brief=true`: a page of the runs as `.../runs` answers it, without their reports. */
 export const restRunBriefsSchema = z.object({
@@ -3418,7 +3376,7 @@ export const restEventsSchema = z.object({
    * On a read of the newest (`latest`) of one thing's events, a task's, a run's, a decision's,
    * a document's or a goal's: how many there are up to where the page ends, it and the earlier
    * ones, what a page that reads them a page at a time says is left (ADR-0275). Left out
-   * elsewhere, and by a console from before it.
+   * elsewhere, where nothing is counted.
    */
   total: z.optional(count),
 });
@@ -3854,8 +3812,8 @@ export const restDocumentSummarySchema = z.object({
   /** Who wrote the latest version, and the agent they wrote it through, or `null`. */
   updatedBy: restPersonSchema,
   agent: z.nullable(z.string()),
-  /** The plugin that wrote it, by key (ADR-0052), or `null`; left out by a console older than the plugins. */
-  plugin: z.optional(z.nullable(z.string())),
+  /** The plugin that wrote it, by key (ADR-0052), or `null`. */
+  plugin: z.nullable(z.string()),
   /** When the document was archived, or `null` while it is current. */
   archivedAt: z.nullable(instant),
   createdAt: instant,
@@ -3953,15 +3911,14 @@ export const restRulesSchema = z.object({
   source: z.enum(RULES_SOURCES),
   /**
    * The rules as they hold, Markdown. At the workspace, whole: the console's, then what the
-   * organization adds under a heading of its own, which is what a command of before prints.
-   * `null` for a project that adds none.
+   * organization adds under a heading of its own. `null` for a project that adds none.
    */
   body: z.nullable(z.string()),
   /** The page what is added is written on, or `null` where nothing is added. */
   page: z.nullable(restDocumentSummarySchema),
-  /** At the workspace, from 0.5.1: the console's rules by themselves, as they always hold. */
+  /** At the workspace: the console's rules by themselves, as they always hold; a project's own half has none, nor `added`. */
   own: z.optional(z.string()),
-  /** At the workspace, from 0.5.1: what the organization adds, with its page; `null` where it adds nothing. */
+  /** At the workspace: what the organization adds, with its page; `null` where it adds nothing. */
   added: z.optional(z.nullable(z.object({ body: z.string(), page: restDocumentSummarySchema }))),
   /** At the workspace: every plugin the asker may use, by key; left out in the halves of a project's answer. */
   plugins: z.optional(z.array(restRulesPluginSchema)),
@@ -3973,14 +3930,14 @@ export const restProjectRulesSchema = z.object({
   workspace: restRulesSchema,
   project: restRulesSchema,
   /** The plugins bound to the project, as its board project or on it, that the asker holds a role in. */
-  plugins: z.optional(z.array(restRulesPluginSchema)),
+  plugins: z.array(restRulesPluginSchema),
 });
 export type RestProjectRules = z.infer<typeof restProjectRulesSchema>;
 
 /**
  * What `PUT /api/v1/rules` is sent: what the organization adds, as it is to be. A body that
- * carries the console's rules whole, as a client of before read them, is taken for what stands
- * before and after them.
+ * carries the console's rules whole, as a read of them answers the two, is taken for what
+ * stands before and after them.
  */
 export const restRulesInputSchema = z.object({
   body: paragraphs(MAX_RULES_LENGTH),

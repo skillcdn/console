@@ -19,15 +19,14 @@ export interface WorkListProps {
   readonly work: {
     readonly tasks: RestWorkBrief["tasks"];
     /** The person's tasks done or dropped and not yet put away: on the week, not in the lists. */
-    readonly closed?: RestWorkBrief["closed"] | undefined;
+    readonly closed: RestWorkBrief["closed"];
     /**
      * The tasks in review that the person judges, the longest there first, each leading to its
-     * task, where the verdict is given: left out by a console of before. Nothing is shown of
-     * them where there is none.
+     * task, where the verdict is given. Nothing is shown of them where there is none.
      */
-    readonly reviews?: RestWorkBrief["reviews"] | undefined;
+    readonly reviews: RestWorkBrief["reviews"];
     /** The open tasks that name the person their reviewer and are not up for review yet: on the week, not in the lists. */
-    readonly reviewing?: RestWorkBrief["reviewing"] | undefined;
+    readonly reviewing: RestWorkBrief["reviewing"];
     readonly decisions?: RestWorkBrief["decisions"] | undefined;
   };
   /** The day to count from; the browser's today when left out. */
@@ -51,16 +50,12 @@ export function WorkList(props: WorkListProps) {
   const now = props.today ?? todayOf();
   // This week ends with the week's last day, as the workspace begins its weeks (ADR-0039).
   const weekEnd = weekOf(now, firstDayOfWeek(deviceLanguage(tag), props.weekStart)).at(-1) ?? now;
-  const { tasks, decisions } = props.work;
-  const closed = props.work.closed ?? [];
-  const reviews = props.work.reviews ?? [];
+  const { tasks, closed, reviews, reviewing, decisions } = props.work;
   // What the person works on, and what they review and do not work on: a task that is both is
   // on the week once, as their work.
   const own = [...tasks, ...closed];
   const worked = new Set(own.map((item) => item.task.id));
-  const reviewed = [...reviews, ...(props.work.reviewing ?? [])].filter(
-    (item) => !worked.has(item.task.id),
-  );
+  const reviewed = [...reviews, ...reviewing].filter((item) => !worked.has(item.task.id));
   const reviewedIds = new Set(reviewed.map((item) => item.task.id));
   // A task they work on and judge is their work, and, while its verdict is theirs, that verdict:
   // shown for its review, its stamp inked, where an open dot would say it is off their hands

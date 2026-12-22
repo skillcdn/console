@@ -82,7 +82,7 @@ export function daysOf(task: RestTaskBrief, today: string): TaskDays | undefined
   if (from === undefined) {
     return undefined;
   }
-  const ended = dayOfMoment(task.lastRunEndedAt ?? null);
+  const ended = dayOfMoment(task.lastRunEndedAt);
   // A run left open by hand may end after the task was done, which ended the work.
   const over = ended !== undefined && done !== undefined && done < ended ? done : (ended ?? done);
   const to = task.state === "in_progress" ? today : (over ?? from);

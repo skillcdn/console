@@ -92,7 +92,7 @@ const WHOLE_RULES = new RegExp(
 
 /**
  * The rules as they hold at a workspace, whole: the console's, then what the organization adds
- * under a heading of its own: the `body` a command of before prints as it is.
+ * under a heading of its own: the `body` a read of them answers whole.
  */
 export function rulesWith(added: string | undefined): string {
   const own = CONSOLE_RULES.trimEnd();
@@ -102,10 +102,10 @@ export function rulesWith(added: string | undefined): string {
 
 /**
  * What a text sent as the workspace's rules adds: the text itself; or, where it carries the
- * rules read whole, as a command or a page of before sends them back and as a person copies
- * them from what `console rules` printed, what stands before the console's own and after
- * them, without the heading. Nothing where it is the console's rules alone. Only the whole is
- * the console's: a text that quotes a sentence of the rules, or a part, is kept as it is.
+ * rules read whole, as a person copies them from what `console rules` printed, what stands
+ * before the console's own and after them, without the heading. Nothing where it is the
+ * console's rules alone. Only the whole is the console's: a text that quotes a sentence of
+ * the rules, or a part, is kept as it is.
  */
 export function addedRulesOf(body: string): string {
   const text = body.trim();

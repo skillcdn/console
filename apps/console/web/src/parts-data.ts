@@ -162,6 +162,8 @@ function task(number: number, title: string, more: Partial<RestTask> = {}): Rest
     owner: alice,
     plugin: null,
     agent: null,
+    reviewer: null,
+    lastRunEndedAt: null,
     workers: [],
     parentId: null,
     category: null,

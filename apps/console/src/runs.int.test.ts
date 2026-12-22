@@ -3,7 +3,6 @@ import {
   MAX_FILE_BYTES,
   projectPath,
   REST_ROUTES,
-  reportCountOf,
   restDecisionSchema,
   restErrorSchema,
   restEventsSchema,
@@ -343,7 +342,7 @@ describe("runs", () => {
     expect(runsBrief.items).toEqual(
       runsWhole.items.map(({ reports, ...run }) => ({ ...run, reportCount: reports.length })),
     );
-    expect(Object.fromEntries(runsBrief.items.map((run) => [run.id, reportCountOf(run)]))).toEqual({
+    expect(Object.fromEntries(runsBrief.items.map((run) => [run.id, run.reportCount]))).toEqual({
       [taken[0]?.runId ?? ""]: 2,
       [taken[1]?.runId ?? ""]: 1,
       [taken[2]?.runId ?? ""]: 0,
@@ -352,11 +351,6 @@ describe("runs", () => {
       expect(item).not.toHaveProperty("reports");
     }
     expect(brief.bytes).toBeLessThan(whole.bytes);
-    // What a console from before the brief form answers, the run whole, reads as the brief
-    // form too, its reports counted by whoever reads it.
-    expect(restRunBriefsSchema.parse(whole.json).items.map(reportCountOf)).toEqual(
-      runsWhole.items.map((run) => run.reports.length),
-    );
     // The filters and the pages narrow the brief form as they do the whole.
     const one = restRunBriefsSchema.parse(
       (await read(`${AT}/runs?brief=true&task=${taken[0]?.taskId}&limit=1`)).json,

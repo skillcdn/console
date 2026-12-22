@@ -58,22 +58,15 @@ export interface DecisionCardProps {
 }
 
 /** The word beside who answered: through their agent, when the answer came that way (ADR-0056). */
-function answeredWord(words: ReturnType<typeof useWords>, agent: string | null | undefined) {
-  return agent === null || agent === undefined
+function answeredWord(words: ReturnType<typeof useWords>, agent: string | null) {
+  return agent === null
     ? words.decisions.answeredBy
     : words.decisions.answeredThrough(agentLabel(agent));
 }
 
-/** Everyone a decision is addressed to (ADR-0057): `deciders` where the console answers it, else the one decider. */
-export function decidersOf(decision: RestDecision): readonly RestPerson[] {
-  return decision.deciders !== undefined && decision.deciders.length > 0
-    ? decision.deciders
-    : [decision.decider];
-}
-
 /** The names of everyone a decision is addressed to, one after another. */
 export function deciderNames(decision: RestDecision): string {
-  return decidersOf(decision).map(personName).join(", ");
+  return decision.deciders.map(personName).join(", ");
 }
 
 /**
@@ -83,7 +76,7 @@ export function deciderNames(decision: RestDecision): string {
 function Asked(props: { readonly decision: RestDecision; readonly day?: boolean }) {
   const words = useWords();
   const { decision } = props;
-  const deciders = decidersOf(decision);
+  const { deciders } = decision;
   const addressed = deciders.some((person) => person.id !== decision.raisedBy.id);
   return (
     <>
@@ -239,7 +232,7 @@ export function DecisionAddressForm(props: {
 }) {
   const words = useWords();
   const { decision, addressing } = props;
-  const before = decidersOf(decision);
+  const before = decision.deciders;
   const [deciders, setDeciders] = useState<readonly RestPerson[]>(before);
   const [read, setRead] = useState<readonly RestPerson[] | undefined>(undefined);
   const [problem, setProblem] = useState(false);
@@ -363,10 +356,10 @@ function Outcome(props: {
           ) : (
             <>
               <Markdown source={decision.outcome} docHref={props.docHref} />
-              {decision.outcomeBy != null && decision.outcomeAt != null && (
+              {decision.outcomeBy !== null && decision.outcomeAt !== null && (
                 <p className="sc-decision-meta">
                   <PersonChip person={decision.outcomeBy} />{" "}
-                  {decision.outcomeAgent == null
+                  {decision.outcomeAgent === null
                     ? words.decisions.wroteWhatFollowed
                     : words.decisions.wroteWhatFollowedThrough(
                         agentLabel(decision.outcomeAgent),
@@ -402,7 +395,7 @@ export function DecisionCard(props: DecisionCardProps) {
   const { decision, task } = props;
   const answered = decision.answer !== null;
   // A plugin's decision stays as the plugin addressed it (ADR-0096), so the way is not offered.
-  const addressing = answered || (decision.plugin ?? null) !== null ? undefined : props.addressing;
+  const addressing = answered || decision.plugin !== null ? undefined : props.addressing;
   const [addressingNow, setAddressingNow] = useState(false);
   const handOn = addressing !== undefined && (
     <Button
@@ -417,7 +410,7 @@ export function DecisionCard(props: DecisionCardProps) {
   // The files put on the decision (ADR-0055): a picture the context names by its file name is
   // shown where the text puts it; the rest follow the context, pictures in place and
   // everything else as a link.
-  const files = decision.files ?? [];
+  const { files } = decision;
   const pictures = usePicture();
   const hrefOf = (file: RestDecisionFile) => props.fileHref?.(file.id);
   const named = (source: string): string | undefined => {

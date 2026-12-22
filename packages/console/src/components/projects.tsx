@@ -138,10 +138,8 @@ export function keyOf(name: string): string {
 
 /**
  * What a save says of a project's icon: the one chosen where the form changed it, and nothing
- * where it did not. A console older than the field refuses nothing it was not sent, a project
- * that never had an icon is sent none, and an icon this page's pack does not have, one of a
- * newer console's, which the form shows as none, stays the project's when something else is
- * saved.
+ * where it did not, so that an icon this page's pack does not have, one of a newer console's,
+ * which the form shows as none, stays the project's when something else is saved.
  */
 export function glyphChange(
   before: IconName | null,

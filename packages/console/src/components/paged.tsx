@@ -23,7 +23,7 @@ export const SHORT_PAGE_SIZE = 10;
  * How many of a list read from the console a page at a time are not shown yet. Whether there are
  * any is what the console's `more` says; how many is what it counts (`total`) less what the page
  * holds of it. Where that leaves none while there is more, the list grew since it was counted, or
- * the count stopped at a limit, or a console from before counted none: there is more, and how
+ * the count stopped at a limit; and a list may be one nobody counts. There is more then, and how
  * many is not known (`undefined`).
  */
 export function restOf(page: {
@@ -79,7 +79,7 @@ export function useMoreWords(): (
 
 /** The button under a paged list, saying how many more there are; nothing when there are none. */
 export function ShowMore(props: {
-  /** How many are not shown yet; `undefined` where there is more and a console from before did not say how many. */
+  /** How many are not shown yet; `undefined` where there is more and how many is not known (`restOf`). */
   readonly rest: number | undefined;
   readonly onMore: () => void;
   /** How many a press shows, as the list's `usePaged` was told or the console is asked for; `PAGE_SIZE` when left out. */

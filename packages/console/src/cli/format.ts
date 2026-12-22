@@ -72,7 +72,6 @@ import type {
   RestWork,
   RestWorkspace,
 } from "../schemas.js";
-import { reportCountOf } from "../schemas.js";
 import { RUNNER_SOURCE, type RunnerWake, type TaskVerdict } from "../vocabulary.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
@@ -138,7 +137,7 @@ const asker = (decision: RestDecision): string =>
 /** One project: its key, its name, what the person is in it, and what waits in it. */
 export function formatProjectLine(project: RestProject): string {
   const notes: string[] = [project.role];
-  if (project.archivedAt !== undefined && project.archivedAt !== null) {
+  if (project.archivedAt !== null) {
     notes.push(`archived ${moment(project.archivedAt)}`);
   }
   if (project.openDecisions > 0) {
@@ -160,7 +159,7 @@ export function formatProjectHead(project: RestProject): string {
     `pack token: ${project.packToken === null ? "none" : `set ${moment(project.packToken.setAt)}`}`,
   ];
   // An archived project says so (ADR-0193), and how it is brought back.
-  if (project.archivedAt !== undefined && project.archivedAt !== null) {
+  if (project.archivedAt !== null) {
     lines.push(
       `archived: ${moment(project.archivedAt)}; nothing is written in it until an administrator restores it: console project restore ${project.key}`,
     );
@@ -1049,7 +1048,7 @@ function scheduleLines(task: RestTask): string[] {
  * owner does, and the line says nothing more.
  */
 const standingLine = (task: RestTask, workers = logins): string =>
-  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : workers(task.workers)}${task.reviewer == null ? "" : `  reviewer: ${calledOf(task.reviewer)}`}`;
+  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : workers(task.workers)}${task.reviewer === null ? "" : `  reviewer: ${calledOf(task.reviewer)}`}`;
 
 /**
  * The head of a task, as `console task <n>` begins: its number and title, where it stands, its
@@ -1136,7 +1135,7 @@ const bodyLeftOut = (task: RestTask): string =>
 export function formatTask(
   task: RestTask,
   decisions?: readonly RestDecision[],
-  runs?: readonly RestRunBrief[],
+  runs?: readonly (RestRunBrief | RestRun)[],
   comments?: readonly RestComment[],
   /** The address of the task's page at the console, where the command knows it: what a person is given to open. */
   page?: string,
@@ -1150,7 +1149,7 @@ export function formatTask(
     standingLine(task),
     `id: ${task.id}${task.parentId === null ? "" : `  part of: ${task.parentId}`}`,
     ...(page === undefined ? [] : [pageLine(page)]),
-    ...(task.agent == null ? [] : [`written through: ${task.agent}`]),
+    ...(task.agent === null ? [] : [`written through: ${task.agent}`]),
     ...(follow == null
       ? []
       : [`notifications: ${follow.on ? "on" : "off"}, ${toldOfTask(follow)}`]),
@@ -1207,10 +1206,11 @@ export function formatComment(comment: RestComment): string {
   return lines.join("\n");
 }
 
-export function formatRunLine(run: RestRunBrief): string {
+export function formatRunLine(run: RestRunBrief | RestRun): string {
   // A run of a listing comes without its reports, counted (`?brief=true`); a run read whole,
   // with them.
-  const notes = [plural(reportCountOf(run), "report"), plural(run.artifacts.length, "artifact")];
+  const reports = "reportCount" in run ? run.reportCount : run.reports.length;
+  const notes = [plural(reports, "report"), plural(run.artifacts.length, "artifact")];
   if (run.waitingFor !== null) {
     notes.push(`waiting for decision ${run.waitingFor}`);
   }
@@ -1460,8 +1460,7 @@ export function formatCategoryLine(category: RestCategory): string {
 
 /**
  * What is on a person's plate: their open tasks by project, the tasks that are up for their
- * verdict where there are any (ADR-0215), and the decisions waiting. A console older than the
- * reviews answers none, and nothing is said of them then.
+ * verdict where there are any (ADR-0215), and the decisions waiting.
  */
 export function formatWork(work: RestWork): string {
   const lines: string[] = [];
@@ -1473,7 +1472,7 @@ export function formatWork(work: RestWork): string {
       lines.push(`  ${project.key}  ${formatTaskLine(task)}`);
     }
   }
-  const reviews = work.reviews ?? [];
+  const { reviews } = work;
   if (reviews.length > 0) {
     // A review with a decision about its task waiting (ADR-0255) is judged after the answer:
     // said where there is one, since a session that begins here asked nothing itself.
@@ -1510,36 +1509,28 @@ export function formatPersonWork(person: RestPerson, work: RestPersonWork): stri
           `tasks ${called} works on:`,
           ...work.tasks.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
         ];
-  const reviews = work.reviews ?? [];
-  if (reviews.length > 0) {
+  if (work.reviews.length > 0) {
     lines.push(
       "",
       `up for ${called}'s verdict:`,
-      ...reviews.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
+      ...work.reviews.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
     );
   }
   return lines.join("\n");
 }
 
 /** The agent a thing came through, beside the person (ADR-0056); nothing when they did it themselves. */
-const through = (agent: string | null | undefined): string =>
-  agent === null || agent === undefined ? "" : ` through ${agent}`;
-
-/** Everyone a decision is addressed to (ADR-0057): `deciders` where the console answers it, else the one decider. */
-const decidersOf = (decision: RestDecision): readonly RestPerson[] =>
-  decision.deciders !== undefined && decision.deciders.length > 0
-    ? decision.deciders
-    : [decision.decider];
+const through = (agent: string | null): string => (agent === null ? "" : ` through ${agent}`);
 
 /** The logins of everyone a decision is addressed to, with commas between. */
 export const deciderLogins = (decision: RestDecision): string =>
-  decidersOf(decision).map(calledOf).join(", ");
+  decision.deciders.map(calledOf).join(", ");
 
 /** Whom a decision is for, where that is not the one who asked alone (ADR-0042, ADR-0057). */
 const addressed = (decision: RestDecision, people = logins): string =>
-  decidersOf(decision).every((person) => person.id === decision.raisedBy.id)
+  decision.deciders.every((person) => person.id === decision.raisedBy.id)
     ? ""
-    : `, for ${people(decidersOf(decision))}`;
+    : `, for ${people(decision.deciders)}`;
 
 /**
  * One decision in a line, with when it was asked: a decision that waits holds a run, and whoever
@@ -1696,12 +1687,12 @@ export function formatDecisionStands(
 ): string {
   const lines = [...decisionHead(decision, options.page), answeredLine(decision)];
   if (decision.outcome !== null && decision.outcome.trim().length > 0) {
-    // Who wrote it and when, where the console says so.
+    // Who wrote it and when, where the board kept it.
     const by =
-      decision.outcomeBy == null
+      decision.outcomeBy === null
         ? ""
         : ` by ${calledOf(decision.outcomeBy)}${through(decision.outcomeAgent)}`;
-    const at = decision.outcomeAt == null ? "" : ` at ${moment(decision.outcomeAt)}`;
+    const at = decision.outcomeAt === null ? "" : ` at ${moment(decision.outcomeAt)}`;
     lines.push(`what followed: written${by}${at}`);
   }
   return lines.join("\n");
@@ -1736,7 +1727,7 @@ export function formatDecision(
     lines.push("", decision.body.trimEnd());
   }
   // The files put on it (ADR-0055), each with the command that reads it.
-  const files = decision.files ?? [];
+  const { files } = decision;
   if (files.length > 0) {
     lines.push(
       "",
@@ -1749,7 +1740,7 @@ export function formatDecision(
   lines.push("", "options:", formatOptions(decision), "", formatAnswer(decision));
   if (decision.outcome !== null && decision.outcome.trim().length > 0) {
     lines.push("", "what followed:", indent(decision.outcome));
-    if (decision.outcomeBy != null && decision.outcomeAt != null) {
+    if (decision.outcomeBy !== null && decision.outcomeAt !== null) {
       lines.push(
         indent(
           `written by ${calledOf(decision.outcomeBy)}${through(decision.outcomeAgent)} at ${moment(decision.outcomeAt)}`,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, createClient, type FetchLike } from "./client.js";
-import { reportCountOf, restRunBriefSchema } from "./schemas.js";
+import { restRunBriefSchema } from "./schemas.js";
 
 const PERSON = {
   id: "0199c4d8-0000-7000-8000-000000000001",
@@ -30,6 +30,8 @@ const PROJECT = {
   symbol: null,
   icon: null,
   packToken: null,
+  glyph: null,
+  archivedAt: null,
   role: "owner",
   openDecisions: 0,
   openRuns: 0,
@@ -104,6 +106,10 @@ describe("createClient", () => {
       dueOn: null,
       startedAt: null,
       doneAt: null,
+      plugin: null,
+      agent: null,
+      reviewer: null,
+      lastRunEndedAt: null,
       archivedAt: null,
       links: [],
       openDecisions: 0,
@@ -111,15 +117,16 @@ describe("createClient", () => {
       createdAt: "2026-10-09T10:00:00.000Z",
       updatedAt: "2026-10-09T10:00:00.000Z",
     };
+    const plate = { tasks: [], closed: [], reviews: [] };
     const { send, calls } = fakeFetch({
       [`PATCH /api/v1/projects/web/tasks/${task.id}`]: { body: { ...task, state: "done" } },
       "GET /api/v1/projects/web/tasks?archived=false&open=true&category=engineering&worker=p&dueBy=2026-10-20&q=parser":
         {
-          body: { more: false, items: [task] },
+          body: { more: false, items: [task], total: 1 },
         },
       "GET /api/v1/categories": { body: { more: false, items: [] } },
-      "GET /api/v1/work": { body: { tasks: [], decisions: [] } },
-      [`GET /api/v1/people/${PERSON.id}/work`]: { body: { tasks: [] } },
+      "GET /api/v1/work": { body: { ...plate, decisions: [] } },
+      [`GET /api/v1/people/${PERSON.id}/work`]: { body: plate },
       "DELETE /api/v1/categories/research": { status: 204 },
     });
     const client = createClient({ fetch: send });
@@ -138,13 +145,13 @@ describe("createClient", () => {
     });
     expect(narrowed.items).toHaveLength(1);
     expect((await client.categories()).items).toEqual([]);
-    expect(await client.work()).toEqual({ tasks: [], decisions: [] });
-    expect(await client.personWork(PERSON.id)).toEqual({ tasks: [] });
+    expect(await client.work()).toEqual({ ...plate, decisions: [] });
+    expect(await client.personWork(PERSON.id)).toEqual(plate);
     await client.removeCategory("research");
     expect(calls.at(-1)?.init?.method).toBe("DELETE");
   });
 
-  it("asks for the lists in the brief form, and reads a console from before it, which answers them whole", async () => {
+  it("asks for the lists in the brief form where it is asked to, and whole else", async () => {
     const WHEN = "2026-10-09T10:00:00.000Z";
     const task = {
       id: "0199c4d8-0000-7000-8000-000000000010",
@@ -161,6 +168,10 @@ describe("createClient", () => {
       dueOn: null,
       startedAt: null,
       doneAt: null,
+      plugin: null,
+      agent: null,
+      reviewer: null,
+      lastRunEndedAt: null,
       archivedAt: null,
       links: [],
       openDecisions: 0,
@@ -181,53 +192,33 @@ describe("createClient", () => {
       summary: null,
       artifacts: [],
       waitingFor: null,
+      sessionId: null,
     };
-    const reports = [
-      { id: "0199c4d8-0000-7000-8000-0000000000c1", body: "Found it.", createdAt: WHEN },
-      { id: "0199c4d8-0000-7000-8000-0000000000c2", body: "Fixed it.", createdAt: WHEN },
-    ];
     const TASKS = "GET https://console.test/api/v1/projects/web/tasks?open=true&limit=5&brief=true";
     const RUNS = `GET https://console.test/api/v1/projects/web/runs?open=true&person=${PERSON.id}&brief=true`;
-    // A console that knows the brief form: no body, no report, the reports counted.
+    // The brief form: no body, no report, the reports counted.
     const now = fakeFetch({
-      [TASKS]: { body: { items: [task], more: false } },
+      [TASKS]: { body: { items: [task], more: false, total: 1 } },
       [RUNS]: { body: { items: [{ ...run, reportCount: 7 }], more: true } },
     });
     const brief = createClient({ baseUrl: "https://console.test", fetch: now.send }).project("web");
     expect(await brief.taskBriefs({ open: true, limit: 5 })).toEqual({
       items: [task],
       more: false,
+      total: 1,
     });
     const counted = await brief.runBriefs({ open: true, person: PERSON.id });
     expect(counted.more).toBe(true);
-    expect(counted.items.map(reportCountOf)).toEqual([7]);
+    expect(counted.items.map((one) => one.reportCount)).toEqual([7]);
     expect(now.calls.map((call) => `GET ${call.url}`)).toEqual([TASKS, RUNS]);
-    // A console from before it (0.5.0) ignores the word and answers each whole: the body is let
-    // go, and the reports it sent are counted by whoever reads the run.
-    const before = fakeFetch({
-      [TASKS]: { body: { items: [{ ...task, body: "What to do." }], more: false } },
-      [RUNS]: { body: { items: [{ ...run, reports }], more: false } },
-    });
-    const whole = createClient({ baseUrl: "https://console.test", fetch: before.send }).project(
-      "web",
-    );
-    expect(await whole.taskBriefs({ open: true, limit: 5 })).toEqual({
-      items: [task],
-      more: false,
-    });
-    const sent = await whole.runBriefs({ open: true, person: PERSON.id });
-    expect(sent.items.map(reportCountOf)).toEqual([2]);
-    expect(sent.items[0]?.reports).toEqual(reports);
-    // A run that says neither has none; a hostile count is refused as any answer out of shape.
-    expect(reportCountOf(restRunBriefSchema.parse(run))).toBe(0);
+    // A hostile count is refused as any answer out of shape.
     for (const reportCount of [-1, 1.5, "7", null]) {
       expect(restRunBriefSchema.safeParse({ ...run, reportCount }).success).toBe(false);
     }
-    expect(restRunBriefSchema.safeParse({ ...run, reports: "many" }).success).toBe(false);
-    // The whole forms are asked for as before, without the word.
+    // The whole forms are asked for without the word.
     const plain = fakeFetch({
       "GET https://console.test/api/v1/projects/web/tasks?open=true": {
-        body: { items: [{ ...task, body: "" }], more: false },
+        body: { items: [{ ...task, body: "" }], more: false, total: 1 },
       },
       "GET https://console.test/api/v1/projects/web/runs?open=true": {
         body: { items: [{ ...run, reports: [] }], more: false },
@@ -240,19 +231,12 @@ describe("createClient", () => {
     expect((await full.runs({ open: true })).items[0]?.reports).toEqual([]);
   });
 
-  it("archives a project and restores it, and lists the archived, none from a console older than them (ADR-0193)", async () => {
+  it("archives a project and restores it, and lists the archived (ADR-0193)", async () => {
     const archived = { ...PROJECT, archivedAt: "2026-12-01T09:00:00.000Z" };
     const { send, calls } = fakeFetch({
       "POST https://console.test/api/v1/projects/web/archive": { body: archived },
-      "POST https://console.test/api/v1/projects/web/restore": {
-        body: { ...PROJECT, archivedAt: null },
-      },
-      // The second is as a console older than the archive answers the question, which it
-      // ignores: a project that says nothing of being archived, and is none of the archived.
-      "GET https://console.test/api/v1/projects?archived=true": {
-        body: { items: [archived, { ...PROJECT, key: "ops" }, { ...PROJECT, archivedAt: null }] },
-      },
-      "GET https://console.test/api/v1/projects": { body: { items: [PROJECT] } },
+      "POST https://console.test/api/v1/projects/web/restore": { body: PROJECT },
+      "GET https://console.test/api/v1/projects?archived=true": { body: { items: [archived] } },
     });
     const client = createClient({ baseUrl: "https://console.test", fetch: send });
     expect((await client.project("web").archive()).archivedAt).toBe("2026-12-01T09:00:00.000Z");
@@ -260,8 +244,6 @@ describe("createClient", () => {
     expect(calls.at(-1)?.init?.body).toBeUndefined();
     expect((await client.project("web").restore()).archivedAt).toBeNull();
     expect((await client.archivedProjects()).items).toEqual([archived]);
-    // A project of a console older than the archive is read as it is: the field is left out.
-    expect((await client.projects()).items[0]?.archivedAt).toBeUndefined();
   });
 
   it("gives its own token up", async () => {
@@ -332,6 +314,7 @@ describe("createClient", () => {
       title: "Onboarding",
       version: 1,
       updatedBy: PERSON,
+      plugin: null,
       agent: null,
       archivedAt: "2026-10-10T10:00:00.000Z",
       createdAt: "2026-10-10T10:00:00.000Z",
@@ -526,6 +509,7 @@ describe("createClient", () => {
         },
       ],
       waitingFor: null,
+      sessionId: null,
     };
     const { send, calls } = fakeFetch({
       [`POST https://console.test/api/v1/projects/web/runs/${run.id}/files`]: {
@@ -604,7 +588,12 @@ describe("createClient", () => {
   });
 
   it("lists the projects, makes one, and manages one's settings and members", async () => {
-    const member = { person: PERSON, role: "member", addedAt: "2026-10-09T10:00:00.000Z" };
+    const member = {
+      person: PERSON,
+      role: "member",
+      addedAt: "2026-10-09T10:00:00.000Z",
+      listed: true,
+    };
     const { send, calls } = fakeFetch({
       "GET /api/v1/projects": { body: { more: false, items: [PROJECT] } },
       "POST /api/v1/projects": { status: 201, body: PROJECT },
@@ -672,7 +661,7 @@ describe("what a member is told of (ADR-0157)", () => {
     const AT = "2026-11-24T03:00:00.000Z";
     const { send, calls } = fakeFetch({
       "GET https://console.test/api/v1/notifications?unread=true&limit=5": {
-        body: { items: [], more: false, unread: 0 },
+        body: { items: [], more: false, total: 0, unread: 0 },
       },
       "POST https://console.test/api/v1/notifications/read": {
         body: { read: 2, unread: 1, at: AT },
@@ -690,6 +679,7 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(await client.notifications({ unread: true, limit: 5 })).toEqual({
       items: [],
       more: false,
+      total: 0,
       unread: 0,
     });
     expect(await client.readNotifications({ all: true })).toEqual({ read: 2, unread: 1, at: AT });
@@ -726,6 +716,9 @@ describe("a verdict in one act (ADR-0215)", () => {
       dueOn: null,
       startedAt: null,
       doneAt: "2026-10-09T10:00:00.000Z",
+      plugin: null,
+      agent: null,
+      lastRunEndedAt: null,
       archivedAt: null,
       links: [],
       openDecisions: 0,

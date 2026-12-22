@@ -39,9 +39,9 @@ export interface DecisionsPage {
 }
 
 /**
- * A page of one kind of decisions as a console's page holds it: how many are left, `0` for
- * none and `undefined` for more than a console from before counted. Said as `more` too, so that
- * where no count came the press still reads on, as "Show more".
+ * A page of one kind of decisions as a console's page holds it: how many are left, `0` for none
+ * and `undefined` for more, how many not known (`restOf`). Said as `more` too, so that the press
+ * still reads on then, as "Show more".
  */
 export function decisionsPageOf(read: {
   readonly items: RestMyDecisions["items"];
@@ -87,13 +87,8 @@ export interface MyDecisionsProps {
   readonly addressed: DecisionsPage;
   /** The decisions the person asked of someone else that still wait. */
   readonly raised: DecisionsPage;
-  /**
-   * The record: the answered ones of both kinds (ADR-0291). Given, each of the three parts is a
-   * list of its own, counted and read on by itself. Left out, as before 0.7.4, `addressed` and
-   * `raised` hold the answered ones too: the record is those among them, each number is what
-   * is shown, and the two ways to more read on in lists that hold both.
-   */
-  readonly record?: DecisionsPage | undefined;
+  /** The record: the answered ones of both kinds (ADR-0291), a list of its own, counted and read on by itself as the other two are. */
+  readonly record: DecisionsPage;
   readonly decisionHref: (projectKey: string, decisionId: string) => string;
   /**
    * Where a file put on a decision is read (ADR-0055), by the project's key, the file's id and
@@ -143,25 +138,16 @@ export function MyDecisions(props: MyDecisionsProps) {
   const words = useWords();
   const own = words.myDecisions;
   const { onAnswer, fileHref } = props;
-  // Each part shows what is its own of what it was handed: a console of before 0.7.4 answers
-  // the answered ones with those that wait, whatever it was asked.
-  const waiting = props.addressed.items.filter(({ decision }) => decision.answer === null);
-  const asked = props.raised.items.filter(({ decision }) => decision.answer === null);
-  const answered = new Map(
-    (props.record?.items ?? [...props.addressed.items, ...props.raised.items])
-      .filter(({ decision }) => decision.answer !== null)
-      .map((item) => [item.decision.id, item]),
-  );
+  const waiting = props.addressed.items;
+  const asked = props.raised.items;
+  // One the person asked and may answer too is of both kinds: it is one row of the record.
+  const answered = new Map(props.record.items.map((item) => [item.decision.id, item]));
   const record = [...answered.values()].sort((a, b) =>
     (b.decision.answer?.at ?? "").localeCompare(a.decision.answer?.at ?? ""),
   );
   const projectOf = new Map(record.map((item) => [item.decision.id, item.project]));
-  /**
-   * A part's number: how many there are of it, what is shown and what the console counts past
-   * it; what is shown alone, where the lists are not the parts' own or nothing was counted.
-   */
-  const numberOf = (shown: number, page: DecisionsPage): number =>
-    props.record === undefined ? shown : shown + (page.rest ?? 0);
+  /** A part's number: how many there are of it, what is shown and what the console counts past it. */
+  const numberOf = (shown: number, page: DecisionsPage): number => shown + (page.rest ?? 0);
   const card = (item: Item, answerable: boolean): ReactNode => (
     <DecisionCard
       key={item.decision.id}
@@ -213,16 +199,14 @@ export function MyDecisions(props: MyDecisionsProps) {
       <section aria-label={words.decisions.record}>
         <h2 className="sc-section-title">
           {words.decisions.record}{" "}
-          <span className="sc-column-count">
-            {numberOf(record.length, props.record ?? { items: [] })}
-          </span>
+          <span className="sc-column-count">{numberOf(record.length, props.record)}</span>
         </h2>
         {record.length === 0 ? (
           <p className="sc-muted">{own.noneAnswered}</p>
         ) : (
           <DecisionLog
             decisions={record.map((item) => item.decision)}
-            whole={props.record !== undefined}
+            whole
             decisionHref={(decision) =>
               props.decisionHref(projectOf.get(decision.id)?.key ?? "", decision.id)
             }
@@ -232,7 +216,7 @@ export function MyDecisions(props: MyDecisionsProps) {
             }}
           />
         )}
-        {props.record !== undefined && <More page={props.record} busy={props.busy} />}
+        <More page={props.record} busy={props.busy} />
       </section>
     </div>
   );
@@ -261,8 +245,8 @@ export function ReachedDecision(props: ReachedDecisionProps) {
       decision={decision}
       project={<InProject project={reached.project} />}
       fileHref={(fileId) => decisionFilePath(decision.id, fileId)}
-      onAnswer={reached.mayAnswer === true ? props.onAnswer : undefined}
-      addressing={reached.mayAnswer === true ? props.addressing : undefined}
+      onAnswer={reached.mayAnswer ? props.onAnswer : undefined}
+      addressing={reached.mayAnswer ? props.addressing : undefined}
       busy={props.busy}
     />
   );

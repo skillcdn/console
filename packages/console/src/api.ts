@@ -607,7 +607,6 @@ export {
   type RestWriter,
   type RestWriters,
   type RestWritersInput,
-  reportCountOf,
   restAgentChoiceSchema,
   restAgentConversationSchema,
   restAgentElsewhereSchema,

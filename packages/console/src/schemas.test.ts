@@ -306,10 +306,10 @@ describe("what the server answers", () => {
     ).toBe(false);
   });
 
-  it("reads the files put on a decision, and an older console's decision without them (ADR-0055)", () => {
+  it("reads the files put on a decision, and no decision that says nothing of them (ADR-0055)", () => {
     const field = restDecisionSchema.shape.files;
     const file = { name: "look.png", size: 12, contentType: "image/png", sha256: "ab" };
-    expect(field.safeParse(undefined).success).toBe(true);
+    expect(field.safeParse(undefined).success).toBe(false);
     expect(field.parse([{ id: "0199c4d8-0000-7000-8000-000000000041", file }])).toEqual([
       { id: "0199c4d8-0000-7000-8000-000000000041", file },
     ]);
@@ -335,6 +335,10 @@ describe("what the server answers", () => {
       dueOn: null,
       startedAt: "2026-10-21T09:00:00.000Z",
       doneAt: null,
+      plugin: null,
+      agent: null,
+      reviewer: null,
+      lastRunEndedAt: null,
       archivedAt: null,
       links: [],
       openDecisions: 0,
@@ -357,18 +361,17 @@ describe("what the server answers", () => {
       dueOn: "2026-11-15",
       createdBy: PERSON,
       taskCounts: { idea: 0, ready: 1, in_progress: 0, in_review: 0, done: 2, dropped: 0 },
+      agent: null,
       createdAt: "2026-10-09T10:00:00.000Z",
       updatedAt: "2026-10-09T10:00:00.000Z",
     });
     expect(goal.taskCounts.done).toBe(2);
-    expect(restWorkSchema.parse({ tasks: [], decisions: [] })).toEqual({
-      tasks: [],
-      decisions: [],
-    });
     expect(
       restWorkSchema.safeParse({
         tasks: [{ project: { key: "Web", name: "x" }, task: {} }],
         decisions: [],
+        closed: [],
+        reviews: [],
       }).success,
     ).toBe(false);
   });
@@ -384,6 +387,7 @@ describe("what the server answers", () => {
       decisionId: null,
       runId: null,
       documentId: null,
+      via: null,
       goalId: null,
       plugin: null,
       data: { number: 1, title: "Ship" },
@@ -473,14 +477,15 @@ describe("projects", () => {
       visibility: "private",
       skillsAddress: null,
       packToken: null,
+      glyph: null,
+      archivedAt: null,
       role: "owner",
       openDecisions: 0,
       openRuns: 0,
       createdAt: "2026-10-09T10:00:00.000Z",
       updatedAt: "2026-10-09T10:00:00.000Z",
     };
-    expect(restProjectSchema.parse(answer).glyph).toBeUndefined();
-    expect(restProjectSchema.parse({ ...answer, glyph: null }).glyph).toBeNull();
+    expect(restProjectSchema.parse(answer).glyph).toBeNull();
     expect(restProjectSchema.parse({ ...answer, glyph: "a-glyph-of-a-newer-pack" }).glyph).toBe(
       "a-glyph-of-a-newer-pack",
     );
@@ -501,6 +506,8 @@ describe("projects", () => {
       visibility: "private",
       skillsAddress: null,
       packToken: null,
+      glyph: null,
+      archivedAt: null,
       role: "owner",
       openDecisions: 0,
       openRuns: 1,
@@ -610,6 +617,7 @@ describe("documents", () => {
     title: "Onboarding",
     version: 2,
     updatedBy: PERSON,
+    plugin: null,
     agent: "Claude Code",
     archivedAt: null,
     createdAt: "2026-10-10T10:00:00.000Z",

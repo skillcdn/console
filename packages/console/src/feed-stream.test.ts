@@ -19,6 +19,7 @@ const event = (id: number): RestEvent => ({
   runId: null,
   decisionId: null,
   documentId: null,
+  via: null,
   goalId: null,
   actor: null,
   agent: null,

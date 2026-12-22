@@ -21,8 +21,8 @@ export interface EventFeedProps {
   readonly empty?: ReactNode;
   /**
    * How many events happened before those given, as the console counts them (ADR-0275): the way
-   * to more counts them with those given and not shown yet; `undefined` where some did and a
-   * console from before counted none. Read only with `onEarlier`.
+   * to more counts them with those given and not shown yet; `undefined` where some did and how
+   * many is not known (`restOf`). Read only with `onEarlier`.
    */
   readonly earlier?: number | undefined;
   /**
@@ -72,11 +72,7 @@ function formatFeedDay(day: string, language: string, now: Date = new Date()): s
 
 /** Whether two events were done by the same person as the same agent, so the name is said once. */
 function sameHands(a: RestEvent, b: RestEvent): boolean {
-  return (
-    (a.actor?.id ?? null) === (b.actor?.id ?? null) &&
-    a.agent === b.agent &&
-    (a.via ?? null) === (b.via ?? null)
-  );
+  return (a.actor?.id ?? null) === (b.actor?.id ?? null) && a.agent === b.agent && a.via === b.via;
 }
 
 /** The hour of an event, for a row whose day is in the heading above it. */
@@ -165,7 +161,7 @@ export function EventFeed(props: EventFeedProps) {
                         {words.feed.as(agentLabel(run.actor.agent))}
                       </span>
                     )}
-                    {run.actor.via !== null && run.actor.via !== undefined && (
+                    {run.actor.via !== null && (
                       <span className="sc-feed-agent" title={words.feed.viaTitle}>
                         {words.feed.via(run.actor.via)}
                       </span>

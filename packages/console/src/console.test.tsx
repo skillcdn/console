@@ -22,7 +22,6 @@ import {
   DEFAULT_COMPONENTS,
   decisionsReadAgain,
   languageToKeep,
-  namesReviewers,
   notesLeftAfter,
   onlyOnOwnPages,
   ProjectMissing,
@@ -828,6 +827,7 @@ describe("the pages of an archived project (ADR-0193)", () => {
   const project = (overrides: Partial<RestProject> = {}): RestProject => ({
     id: "0199c4d8-0000-7000-8000-000000000050",
     packToken: null,
+    glyph: null,
     key: "web",
     name: "The web app",
     description: "",
@@ -856,6 +856,7 @@ describe("the pages of an archived project (ADR-0193)", () => {
     dueOn: null,
     createdBy: alice,
     taskCounts: { idea: 0, ready: 0, in_progress: 0, in_review: 0, done: 0, dropped: 0 },
+    agent: null,
     createdAt: "2026-10-09T10:00:00.000Z",
     updatedAt: "2026-10-09T10:00:00.000Z",
   };
@@ -875,6 +876,10 @@ describe("the pages of an archived project (ADR-0193)", () => {
     dueOn: null,
     startedAt: null,
     doneAt: null,
+    plugin: null,
+    agent: null,
+    reviewer: null,
+    lastRunEndedAt: null,
     archivedAt: "2026-11-01T09:00:00.000Z",
     links: [],
     openDecisions: 0,
@@ -1079,14 +1084,14 @@ describe("the pages of an archived project (ADR-0193)", () => {
   });
 
   it("offer nothing on a task's page that changes it: no word in its discussion, no state, no verdict", () => {
-    // A task up for review, at a console that names who judges a task.
+    // A task up for review.
     const judged: RestTask = { ...open, state: "in_review", reviewer: alice };
-    const at = (of: RestProject, tasks: readonly RestTask[] = [judged]): string =>
+    const at = (of: RestProject): string =>
       renderToStaticMarkup(
         <ProjectPages
           route={routeAt(taskHref("web", judged.number))}
           project={of}
-          data={{ ...data, tasks }}
+          data={{ ...data, tasks: [judged] }}
           components={DEFAULT_COMPONENTS}
           navigation={navigation}
           client={{} as ConsoleClient}
@@ -1106,11 +1111,6 @@ describe("the pages of an archived project (ADR-0193)", () => {
     expect(read).toContain("<dd>In review</dd>");
     expect(read).not.toContain('aria-label="Review"');
     expect(read).not.toContain(">Put away</button>");
-    // At a console of before, which names nobody to judge a task, there is no verdict to give,
-    // while the rest of the page is as it was.
-    const older = at(inUse, [{ ...open, state: "in_review" }]);
-    expect(older).not.toContain('aria-label="Review"');
-    expect(older).toContain('aria-label="Write a comment"');
   });
 
   it("bring no task back from the board's archive, which is read still", () => {
@@ -1274,6 +1274,7 @@ describe("who may be named to judge a task, as the page offers it (ADR-0215, ADR
     person: one,
     role: "member" as const,
     addedAt: "2026-10-09T10:00:00.000Z",
+    listed: true,
   });
 
   it("is whoever may work in the project: its members who are in, and the administrators", () => {
@@ -1298,21 +1299,11 @@ describe("who may be named to judge a task, as the page offers it (ADR-0215, ADR
     expect(reviewersOf([], everyone).map((one) => one.login)).toEqual(["alice"]);
     expect(reviewersOf([], [])).toEqual([]);
   });
-
-  it("is offered where the console names who judges a task, and not at a console of before", () => {
-    // `null` is a task that names nobody; a field left out is a console that names none at all.
-    expect(namesReviewers([{ reviewer: null }])).toBe(true);
-    expect(namesReviewers([{ reviewer: person("bob") }, { reviewer: null }])).toBe(true);
-    expect(namesReviewers([{}])).toBe(false);
-    expect(namesReviewers([{ reviewer: undefined }, { reviewer: undefined }])).toBe(false);
-    // A board with no task yet says nothing either way: taken to be this page's own console.
-    expect(namesReviewers([])).toBe(true);
-  });
 });
 
 describe("what is left of the notes on the skills past a page (ADR-0275)", () => {
   it("is what the console counts past the page, and none where the page holds the last of them", () => {
-    const page = (length: number, total?: number) => ({
+    const page = (length: number, total: number) => ({
       items: Array.from({ length }, () => ({}) as RestPackNotes["items"][number]),
       total,
     });
@@ -1321,9 +1312,6 @@ describe("what is left of the notes on the skills past a page (ADR-0275)", () =>
     // A list exactly a page long, or pages long, offers no press past its last page.
     expect(notesLeftAfter(page(20, 20), 0)).toBe(0);
     expect(notesLeftAfter(page(20, 40), 20)).toBe(0);
-    // A console from before counts nothing: a full page may have more behind it, a short one not.
-    expect(notesLeftAfter(page(20), 0)).toBeUndefined();
-    expect(notesLeftAfter(page(7), 20)).toBe(0);
   });
 });
 
@@ -1344,23 +1332,23 @@ describe("a part of a person's decisions read again behind its page (ADR-0304)",
   });
 
   it("is the answer where the answer is the whole part: what was handed on is gone from it", () => {
-    const read = decisionsReadAgain(items(1, 2, 3), { items: items(1, 3), more: false }, 20);
+    const read = decisionsReadAgain(
+      items(1, 2, 3),
+      { items: items(1, 3), more: false, total: 2 },
+      20,
+    );
     expect(ids(read)).toEqual(["d1", "d3"]);
     expect(read.rest).toBe(0);
     // A part read for the first time holds nothing yet.
-    expect(ids(decisionsReadAgain(undefined, { items: items(4), more: false }, 20))).toEqual([
-      "d4",
-    ]);
+    expect(
+      ids(decisionsReadAgain(undefined, { items: items(4), more: false, total: 1 }, 20)),
+    ).toEqual(["d4"]);
   });
 
   it("says what is left past a part read as far as the page held it", () => {
     const read = decisionsReadAgain(items(1, 2), { items: items(1, 2), more: true, total: 7 }, 2);
     expect(ids(read)).toEqual(["d1", "d2"]);
     expect(read.rest).toBe(5);
-    // A console from before counts nothing: there is more, and how many is not said.
-    expect(
-      decisionsReadAgain(items(1, 2), { items: items(1, 2), more: true }, 2).rest,
-    ).toBeUndefined();
   });
 
   it("keeps what the page held past the longest read, each decision once", () => {

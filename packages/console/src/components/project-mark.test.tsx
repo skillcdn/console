@@ -17,6 +17,8 @@ const project: RestProject = {
   symbol: null,
   icon: null,
   packToken: null,
+  glyph: null,
+  archivedAt: null,
   role: "owner",
   openDecisions: 0,
   openRuns: 0,

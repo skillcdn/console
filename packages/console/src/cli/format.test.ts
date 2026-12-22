@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { RestPluginOperation } from "../plugin/rest-schemas.js";
 import {
+  type RestTask,
   restCommentSchema,
   restDecisionSchema,
   restGoalSchema,
@@ -123,6 +124,10 @@ const decision = (overrides: Record<string, unknown> = {}) =>
     plugin: null,
     answer: null,
     outcome: null,
+    deciders: [overrides.decider ?? alice],
+    outcomeBy: null,
+    outcomeAgent: null,
+    outcomeAt: null,
     files: [],
     createdAt: "2026-11-06T08:00:00.000Z",
     updatedAt: "2026-11-06T10:00:00.000Z",
@@ -147,6 +152,9 @@ const task = (overrides: Record<string, unknown> = {}) =>
     dueOn: null,
     startedAt: null,
     doneAt: null,
+    agent: null,
+    reviewer: null,
+    lastRunEndedAt: null,
     archivedAt: null,
     links: [],
     openDecisions: 0,
@@ -167,6 +175,7 @@ const goal = (overrides: Record<string, unknown> = {}) =>
     dueOn: null,
     createdBy: alice,
     taskCounts: { idea: 0, ready: 0, in_progress: 0, in_review: 0, done: 0, dropped: 0 },
+    agent: null,
     createdAt: "2026-11-06T08:00:00.000Z",
     updatedAt: "2026-11-06T08:00:00.000Z",
     ...overrides,
@@ -199,7 +208,7 @@ describe("the agent beside the person", () => {
     );
   });
 
-  it("is left out when the person answered and wrote themselves, and read from an older console", () => {
+  it("is left out when the person answered and wrote themselves, and where the board kept nobody", () => {
     const themselves = formatDecision(
       decision({
         answer: {
@@ -218,27 +227,19 @@ describe("the agent beside the person", () => {
     expect(themselves).toContain("Answered: 1) This, by alice at 2026-11-06T09:00:00.000Z");
     expect(themselves).toContain("written by alice at 2026-11-06T10:00:00.000Z");
     expect(themselves).not.toContain("through");
-    // An older console answers neither the agent nor who wrote what followed.
-    const older = formatDecision(
-      decision({
-        answer: { option: "1", note: null, by: alice, at: "2026-11-06T09:00:00.000Z" },
-        outcome: "Done.",
-      }),
-    );
-    expect(older).toContain("Answered: 1) This, by alice at 2026-11-06T09:00:00.000Z");
-    expect(older).toContain("what followed:");
-    expect(older).not.toContain("written by");
+    // What followed a decision of before the board kept who wrote it.
+    const unsigned = formatDecision(decision({ outcome: "Done." }));
+    expect(unsigned).toContain("what followed:");
+    expect(unsigned).not.toContain("written by");
   });
 
   it("is printed on a task written through an agent and on a goal set through one", () => {
     expect(formatTask(task({ agent: AGENT }))).toContain(`written through: ${AGENT}`);
-    expect(formatTask(task({ agent: null }))).not.toContain("written through");
     expect(formatTask(task())).not.toContain("written through");
     expect(formatGoal(goal({ agent: "Codex on the desk" }))).toContain(
       "set by: alice through Codex on the desk",
     );
-    expect(formatGoal(goal({ agent: null }))).toContain("set by: alice\n");
-    expect(formatGoal(goal())).not.toContain("through");
+    expect(formatGoal(goal())).toContain("set by: alice\n");
   });
 });
 
@@ -262,9 +263,18 @@ describe("the moments of a decision", () => {
     expect(formatDecision(waiting)).toContain("about task #7, at 2026-11-06T17:00:00+09:00\n");
     const plate = formatWork({
       tasks: [],
+      closed: [],
+      reviews: [],
       decisions: [
         {
-          project: { key: "web", name: "The web app", color: null, symbol: null, icon: null },
+          project: {
+            key: "web",
+            name: "The web app",
+            color: null,
+            symbol: null,
+            glyph: null,
+            icon: null,
+          },
           decision: waiting,
         },
       ],
@@ -272,9 +282,8 @@ describe("the moments of a decision", () => {
     expect(plate).toContain(
       `  web  ${waiting.id}  waiting  ${waiting.question}  (asked by ${AGENT} for alice, at 2026-11-06T17:00:00+09:00)`,
     );
-    // Nothing is said of a verdict where none is asked, or where the console answers none.
+    // Nothing is said of a verdict where none is asked.
     expect(plate).not.toContain("verdict");
-    expect(formatWork({ tasks: [], reviews: [], decisions: [] })).not.toContain("verdict");
   });
 
   it("prints the moment of an answer, and of what followed, in the workspace's zone as the others are", () => {
@@ -306,6 +315,7 @@ describe("the rules as they are printed (ADR-0119, ADR-0120)", () => {
     title: "Rules",
     version: 2,
     updatedBy: alice,
+    plugin: null,
     agent: null,
     archivedAt: null,
     createdAt: "2026-11-06T08:00:00.000Z",
@@ -370,19 +380,19 @@ describe("the rules as they are printed (ADR-0119, ADR-0120)", () => {
 
   it("says in a clause of that line who adds nothing, and that no project is named", () => {
     // A project that adds, in an organization that adds nothing.
-    const projects = { workspace: alone, project: own };
+    const projects = { workspace: alone, project: own, plugins: [] };
     expect(formatRules(projects, "en").split("\n")[0]).toBe(
       `Rules ${rulesMark(projects, "en")}: this project's additions first (${OWN.length} characters), then the console's (${CONSOLE.length} characters), the earlier holding where they differ; the organization adds nothing.${laterTake(rulesMark(projects, "en"))}`,
     );
     // A project that adds nothing, in an organization that adds.
-    const organizations = { workspace: adding(), project: none };
+    const organizations = { workspace: adding(), project: none, plugins: [] };
     const theirs = formatRules(organizations, "en");
     expect(theirs.split("\n")[0]).toBe(
       `Rules ${rulesMark(organizations, "en")}: this project adds nothing; the organization's additions first (${ADDED.length} characters), then the console's (${CONSOLE.length} characters), the earlier holding where they differ.${laterTake(rulesMark(organizations, "en"))}`,
     );
     expect(theirs).not.toContain("What this project adds");
     // Neither adds: the console's rules alone, said once, on the first line.
-    const bare = { workspace: alone, project: none };
+    const bare = { workspace: alone, project: none, plugins: [] };
     const mark = rulesMark(bare, "en");
     const text = formatRules(bare, "en");
     expect(text.split("\n")[0]).toBe(
@@ -431,7 +441,7 @@ describe("the rules as they are printed (ADR-0119, ADR-0120)", () => {
     ).not.toBe(mark);
     // Another project's rules: none of its own, or other plugins.
     expect(rulesMark({ ...rules, project: none }, "en")).not.toBe(mark);
-    expect(rulesMark({ workspace: adding(), project: own }, "en")).not.toBe(mark);
+    expect(rulesMark({ workspace: adding(), project: own, plugins: [] }, "en")).not.toBe(mark);
     // Another language: the plugins' lines are read in it, and so are the rules.
     expect(rulesMark(rules, "ko")).not.toBe(mark);
   });
@@ -738,6 +748,7 @@ describe("what a command that wrote on a goal, a project or a decision answers",
       state: "active",
       dueOn: "2026-11-20",
       taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 0 },
+      agent: null,
     });
     expect(formatGoalHead(set)).toBe(
       [
@@ -756,6 +767,8 @@ describe("what a command that wrote on a goal, a project or a decision answers",
   it("names the fields sent on a project, then its head as console project <key> begins, without its description", () => {
     const ops = restProjectSchema.parse({
       packToken: null,
+      glyph: null,
+      archivedAt: null,
       id: "0199c4d8-0000-7000-8000-000000000050",
       key: "ops",
       name: "Operations",
@@ -833,19 +846,26 @@ describe("what a command that wrote on a goal, a project or a decision answers",
 });
 
 describe("a review that waits on a decision (ADR-0255)", () => {
-  const project = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+  const project = {
+    key: "web",
+    name: "The web app",
+    color: null,
+    symbol: null,
+    glyph: null,
+    icon: null,
+  };
 
   it("says on the plate that a task with a decision waiting is judged after its answer, only where there is one", () => {
     const waiting = task({ number: 9, state: "in_review", openDecisions: 1 });
     const plain = task({ state: "in_review" });
-    const plate = formatWork({
-      tasks: [],
-      reviews: [
-        { project, task: plain },
-        { project, task: waiting },
-      ],
-      decisions: [],
-    });
+    const plateOf = (...tasks: RestTask[]) =>
+      formatWork({
+        tasks: [],
+        closed: [],
+        reviews: tasks.map((one) => ({ project, task: one })),
+        decisions: [],
+      });
+    const plate = plateOf(plain, waiting);
     expect(plate).toContain(
       "up for your verdict, given with console task pass or console task back; one with a decision waiting, after its answer:\n",
     );
@@ -853,7 +873,7 @@ describe("a review that waits on a decision (ADR-0255)", () => {
       "  web  #9  in_review  normal  Fix the parser  (owner alice; 1 decision waiting)",
     );
     // Where no review waits on one, the line is as before.
-    expect(formatWork({ tasks: [], reviews: [{ project, task: plain }], decisions: [] })).toContain(
+    expect(plateOf(plain)).toContain(
       "up for your verdict, given with console task pass or console task back:\n",
     );
   });

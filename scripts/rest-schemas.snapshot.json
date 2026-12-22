@@ -3463,7 +3463,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "total"
       ],
       "additionalProperties": false
     },
@@ -4792,7 +4793,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "total"
       ],
       "additionalProperties": false
     },
@@ -9150,7 +9152,8 @@
                 "option",
                 "note",
                 "by",
-                "at"
+                "at",
+                "agent"
               ],
               "additionalProperties": false
             },
@@ -9444,9 +9447,15 @@
         "taskNumber",
         "raisedBy",
         "decider",
+        "deciders",
         "run",
+        "plugin",
         "answer",
         "outcome",
+        "outcomeBy",
+        "outcomeAgent",
+        "outcomeAt",
+        "files",
         "createdAt",
         "updatedAt"
       ],
@@ -10525,7 +10534,8 @@
                 "option",
                 "note",
                 "by",
-                "at"
+                "at",
+                "agent"
               ],
               "additionalProperties": false
             },
@@ -10820,9 +10830,15 @@
         "taskNumber",
         "raisedBy",
         "decider",
+        "deciders",
         "run",
+        "plugin",
         "answer",
         "outcome",
+        "outcomeBy",
+        "outcomeAgent",
+        "outcomeAt",
+        "files",
         "createdAt",
         "updatedAt"
       ],
@@ -11726,7 +11742,8 @@
                       "option",
                       "note",
                       "by",
-                      "at"
+                      "at",
+                      "agent"
                     ],
                     "additionalProperties": false
                   },
@@ -12021,9 +12038,15 @@
               "taskNumber",
               "raisedBy",
               "decider",
+              "deciders",
               "run",
+              "plugin",
               "answer",
               "outcome",
+              "outcomeBy",
+              "outcomeAgent",
+              "outcomeAt",
+              "files",
               "createdAt",
               "updatedAt"
             ],
@@ -12041,7 +12064,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "total"
       ],
       "additionalProperties": false
     },
@@ -13119,6 +13143,7 @@
         "version",
         "updatedBy",
         "agent",
+        "plugin",
         "archivedAt",
         "createdAt",
         "updatedAt",
@@ -13384,6 +13409,7 @@
         "version",
         "updatedBy",
         "agent",
+        "plugin",
         "archivedAt",
         "createdAt",
         "updatedAt"
@@ -13658,6 +13684,7 @@
               "version",
               "updatedBy",
               "agent",
+              "plugin",
               "archivedAt",
               "createdAt",
               "updatedAt"
@@ -15190,6 +15217,7 @@
         "documentId",
         "goalId",
         "plugin",
+        "via",
         "data",
         "createdAt"
       ],
@@ -16133,6 +16161,7 @@
               "documentId",
               "goalId",
               "plugin",
+              "via",
               "data",
               "createdAt"
             ],
@@ -17006,6 +17035,7 @@
         "startsOn",
         "dueOn",
         "createdBy",
+        "agent",
         "taskCounts",
         "createdAt",
         "updatedAt"
@@ -17363,6 +17393,7 @@
               "startsOn",
               "dueOn",
               "createdBy",
+              "agent",
               "taskCounts",
               "createdAt",
               "updatedAt"
@@ -17381,7 +17412,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "total"
       ],
       "additionalProperties": false
     },
@@ -19551,7 +19583,8 @@
       "required": [
         "person",
         "role",
-        "addedAt"
+        "addedAt",
+        "listed"
       ],
       "additionalProperties": false
     },
@@ -19774,7 +19807,8 @@
             "required": [
               "person",
               "role",
-              "addedAt"
+              "addedAt",
+              "listed"
             ],
             "additionalProperties": false
           }
@@ -19873,6 +19907,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -20769,7 +20804,8 @@
                           "option",
                           "note",
                           "by",
-                          "at"
+                          "at",
+                          "agent"
                         ],
                         "additionalProperties": false
                       },
@@ -21064,9 +21100,15 @@
                   "taskNumber",
                   "raisedBy",
                   "decider",
+                  "deciders",
                   "run",
+                  "plugin",
                   "answer",
                   "outcome",
+                  "outcomeBy",
+                  "outcomeAgent",
+                  "outcomeAt",
+                  "files",
                   "createdAt",
                   "updatedAt"
                 ],
@@ -21091,7 +21133,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "total"
       ],
       "additionalProperties": false
     },
@@ -22059,6 +22102,7 @@
             "documentId",
             "goalId",
             "plugin",
+            "via",
             "data",
             "createdAt"
           ],
@@ -22145,6 +22189,7 @@
                 "name",
                 "color",
                 "symbol",
+                "glyph",
                 "icon"
               ],
               "additionalProperties": false
@@ -23270,6 +23315,7 @@
                   "documentId",
                   "goalId",
                   "plugin",
+                  "via",
                   "data",
                   "createdAt"
                 ],
@@ -23356,6 +23402,7 @@
                       "name",
                       "color",
                       "symbol",
+                      "glyph",
                       "icon"
                     ],
                     "additionalProperties": false
@@ -23395,6 +23442,7 @@
       "required": [
         "items",
         "more",
+        "total",
         "unread"
       ],
       "additionalProperties": false
@@ -23822,11 +23870,13 @@
                 "skillsAddress",
                 "color",
                 "symbol",
+                "glyph",
                 "icon",
                 "packToken",
                 "role",
                 "openDecisions",
                 "openRuns",
+                "archivedAt",
                 "createdAt",
                 "updatedAt"
               ],
@@ -25853,6 +25903,7 @@
       "required": [
         "items",
         "open",
+        "total",
         "everyones",
         "kept",
         "keeper",
@@ -26760,6 +26811,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -27578,7 +27630,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -27586,6 +27641,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -27687,6 +27743,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -28505,7 +28562,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -28513,6 +28573,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -28614,6 +28675,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -29432,7 +29494,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -29440,6 +29505,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -29541,6 +29607,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -30359,7 +30426,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -30367,6 +30437,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -30386,7 +30457,10 @@
         }
       },
       "required": [
-        "tasks"
+        "tasks",
+        "closed",
+        "reviews",
+        "reviewing"
       ],
       "additionalProperties": false
     },
@@ -30478,6 +30552,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -31300,7 +31375,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -31308,6 +31386,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -31409,6 +31488,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -32231,7 +32311,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -32239,6 +32322,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -32340,6 +32424,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -33162,7 +33247,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -33170,6 +33258,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -33189,7 +33278,9 @@
         }
       },
       "required": [
-        "tasks"
+        "tasks",
+        "closed",
+        "reviews"
       ],
       "additionalProperties": false
     },
@@ -38094,6 +38185,7 @@
                     "version",
                     "updatedBy",
                     "agent",
+                    "plugin",
                     "archivedAt",
                     "createdAt",
                     "updatedAt"
@@ -38369,6 +38461,7 @@
                         "version",
                         "updatedBy",
                         "agent",
+                        "plugin",
                         "archivedAt",
                         "createdAt",
                         "updatedAt"
@@ -38726,6 +38819,7 @@
                     "version",
                     "updatedBy",
                     "agent",
+                    "plugin",
                     "archivedAt",
                     "createdAt",
                     "updatedAt"
@@ -39001,6 +39095,7 @@
                         "version",
                         "updatedBy",
                         "agent",
+                        "plugin",
                         "archivedAt",
                         "createdAt",
                         "updatedAt"
@@ -39148,7 +39243,8 @@
       },
       "required": [
         "workspace",
-        "project"
+        "project",
+        "plugins"
       ],
       "additionalProperties": false
     },
@@ -39317,11 +39413,13 @@
         "skillsAddress",
         "color",
         "symbol",
+        "glyph",
         "icon",
         "packToken",
         "role",
         "openDecisions",
         "openRuns",
+        "archivedAt",
         "createdAt",
         "updatedAt"
       ],
@@ -39497,11 +39595,13 @@
               "skillsAddress",
               "color",
               "symbol",
+              "glyph",
               "icon",
               "packToken",
               "role",
               "openDecisions",
               "openRuns",
+              "archivedAt",
               "createdAt",
               "updatedAt"
             ],
@@ -39641,6 +39741,7 @@
             "name",
             "color",
             "symbol",
+            "glyph",
             "icon"
           ],
           "additionalProperties": false
@@ -40537,7 +40638,8 @@
                     "option",
                     "note",
                     "by",
-                    "at"
+                    "at",
+                    "agent"
                   ],
                   "additionalProperties": false
                 },
@@ -40832,9 +40934,15 @@
             "taskNumber",
             "raisedBy",
             "decider",
+            "deciders",
             "run",
+            "plugin",
             "answer",
             "outcome",
+            "outcomeBy",
+            "outcomeAgent",
+            "outcomeAt",
+            "files",
             "createdAt",
             "updatedAt"
           ],
@@ -40846,7 +40954,8 @@
       },
       "required": [
         "project",
-        "decision"
+        "decision",
+        "mayAnswer"
       ],
       "additionalProperties": false
     },
@@ -41236,6 +41345,7 @@
                 "version",
                 "updatedBy",
                 "agent",
+                "plugin",
                 "archivedAt",
                 "createdAt",
                 "updatedAt"
@@ -41511,6 +41621,7 @@
                     "version",
                     "updatedBy",
                     "agent",
+                    "plugin",
                     "archivedAt",
                     "createdAt",
                     "updatedAt"
@@ -41954,33 +42065,6 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
-        },
-        "reports": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "body": {
-                "type": "string"
-              },
-              "createdAt": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-              }
-            },
-            "required": [
-              "id",
-              "body",
-              "createdAt"
-            ],
-            "additionalProperties": false
-          }
         }
       },
       "required": [
@@ -41995,7 +42079,9 @@
         "lastHeardAt",
         "summary",
         "artifacts",
-        "waitingFor"
+        "waitingFor",
+        "sessionId",
+        "reportCount"
       ],
       "additionalProperties": false
     },
@@ -42362,33 +42448,6 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "reports": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "body": {
-                      "type": "string"
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "body",
-                    "createdAt"
-                  ],
-                  "additionalProperties": false
-                }
               }
             },
             "required": [
@@ -42403,7 +42462,9 @@
               "lastHeardAt",
               "summary",
               "artifacts",
-              "waitingFor"
+              "waitingFor",
+              "sessionId",
+              "reportCount"
             ],
             "additionalProperties": false
           }
@@ -42853,7 +42914,8 @@
         "summary",
         "reports",
         "artifacts",
-        "waitingFor"
+        "waitingFor",
+        "sessionId"
       ],
       "additionalProperties": false
     },
@@ -44047,7 +44109,8 @@
               "summary",
               "reports",
               "artifacts",
-              "waitingFor"
+              "waitingFor",
+              "sessionId"
             ],
             "additionalProperties": false
           }
@@ -49491,7 +49554,10 @@
         "state",
         "priority",
         "owner",
+        "plugin",
+        "agent",
         "workers",
+        "reviewer",
         "parentId",
         "category",
         "goalId",
@@ -49499,6 +49565,7 @@
         "dueOn",
         "startedAt",
         "doneAt",
+        "lastRunEndedAt",
         "archivedAt",
         "links",
         "openDecisions",
@@ -50328,7 +50395,10 @@
               "state",
               "priority",
               "owner",
+              "plugin",
+              "agent",
               "workers",
+              "reviewer",
               "parentId",
               "category",
               "goalId",
@@ -50336,6 +50406,7 @@
               "dueOn",
               "startedAt",
               "doneAt",
+              "lastRunEndedAt",
               "archivedAt",
               "links",
               "openDecisions",
@@ -50357,7 +50428,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "total"
       ],
       "additionalProperties": false
     },
@@ -51867,7 +51939,10 @@
         "state",
         "priority",
         "owner",
+        "plugin",
+        "agent",
         "workers",
+        "reviewer",
         "parentId",
         "category",
         "goalId",
@@ -51875,6 +51950,7 @@
         "dueOn",
         "startedAt",
         "doneAt",
+        "lastRunEndedAt",
         "archivedAt",
         "links",
         "openDecisions",
@@ -52708,7 +52784,10 @@
               "state",
               "priority",
               "owner",
+              "plugin",
+              "agent",
               "workers",
+              "reviewer",
               "parentId",
               "category",
               "goalId",
@@ -52716,6 +52795,7 @@
               "dueOn",
               "startedAt",
               "doneAt",
+              "lastRunEndedAt",
               "archivedAt",
               "links",
               "openDecisions",
@@ -52737,7 +52817,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "total"
       ],
       "additionalProperties": false
     },
@@ -54893,7 +54974,10 @@
             "state",
             "priority",
             "owner",
+            "plugin",
+            "agent",
             "workers",
+            "reviewer",
             "parentId",
             "category",
             "goalId",
@@ -54901,6 +54985,7 @@
             "dueOn",
             "startedAt",
             "doneAt",
+            "lastRunEndedAt",
             "archivedAt",
             "links",
             "openDecisions",
@@ -55974,6 +56059,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -56792,7 +56878,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -56800,6 +56889,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -56901,6 +56991,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -57719,7 +57810,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -57727,6 +57821,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -57828,6 +57923,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -58646,7 +58742,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -58654,6 +58753,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -58755,6 +58855,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -59573,7 +59674,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -59581,6 +59685,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -59682,6 +59787,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -60575,7 +60681,8 @@
                           "option",
                           "note",
                           "by",
-                          "at"
+                          "at",
+                          "agent"
                         ],
                         "additionalProperties": false
                       },
@@ -60869,9 +60976,15 @@
                   "taskNumber",
                   "raisedBy",
                   "decider",
+                  "deciders",
                   "run",
+                  "plugin",
                   "answer",
                   "outcome",
+                  "outcomeBy",
+                  "outcomeAgent",
+                  "outcomeAt",
+                  "files",
                   "createdAt",
                   "updatedAt"
                 ],
@@ -60888,6 +61001,9 @@
       },
       "required": [
         "tasks",
+        "closed",
+        "reviews",
+        "reviewing",
         "decisions"
       ],
       "additionalProperties": false
@@ -60980,6 +61096,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -61802,7 +61919,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -61810,6 +61930,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -61911,6 +62032,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -62733,7 +62855,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -62741,6 +62866,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -62842,6 +62968,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -63664,7 +63791,10 @@
                   "state",
                   "priority",
                   "owner",
+                  "plugin",
+                  "agent",
                   "workers",
+                  "reviewer",
                   "parentId",
                   "category",
                   "goalId",
@@ -63672,6 +63802,7 @@
                   "dueOn",
                   "startedAt",
                   "doneAt",
+                  "lastRunEndedAt",
                   "archivedAt",
                   "links",
                   "openDecisions",
@@ -63773,6 +63904,7 @@
                   "name",
                   "color",
                   "symbol",
+                  "glyph",
                   "icon"
                 ],
                 "additionalProperties": false
@@ -64669,7 +64801,8 @@
                           "option",
                           "note",
                           "by",
-                          "at"
+                          "at",
+                          "agent"
                         ],
                         "additionalProperties": false
                       },
@@ -64964,9 +65097,15 @@
                   "taskNumber",
                   "raisedBy",
                   "decider",
+                  "deciders",
                   "run",
+                  "plugin",
                   "answer",
                   "outcome",
+                  "outcomeBy",
+                  "outcomeAgent",
+                  "outcomeAt",
+                  "files",
                   "createdAt",
                   "updatedAt"
                 ],
@@ -64983,6 +65122,8 @@
       },
       "required": [
         "tasks",
+        "closed",
+        "reviews",
         "decisions"
       ],
       "additionalProperties": false

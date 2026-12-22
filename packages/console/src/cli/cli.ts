@@ -1815,7 +1815,7 @@ const whoami: Command = async (args, io) => {
     try {
       const found = await session.client.project(named.key).get();
       projectName = found.name;
-      projectArchived = found.archivedAt !== undefined && found.archivedAt !== null;
+      projectArchived = found.archivedAt !== null;
     } catch (error) {
       if (!(error instanceof ApiError && error.code === "project.not_found")) {
         throw error;
@@ -1937,7 +1937,7 @@ const use: Command = async (args, io) => {
   answer(io, session, project, () =>
     [
       // The directory may name an archived project (ADR-0193), whose record is read from here.
-      ...(project.archivedAt === undefined || project.archivedAt === null
+      ...(project.archivedAt === null
         ? []
         : [
             `The project is archived: it is read from here, and nothing is written in it until an administrator restores it: console project restore ${project.key}`,
@@ -3927,7 +3927,7 @@ const rules: Command = async (args, io) => {
       ? {
           workspace: forPerson(found.workspace, readingLanguage(me)),
           project: forPerson(found.project, readingLanguage(me)),
-          ...(found.plugins === undefined ? {} : { plugins: found.plugins }),
+          plugins: found.plugins,
         }
       : forPerson(found, readingLanguage(me));
   // The mark of what is printed goes with --json too, for a program that takes a task next.
@@ -4709,7 +4709,7 @@ async function taking(
   const rules = {
     workspace: forPerson(ruling.workspace, readingLanguage(me)),
     project: forPerson(ruling.project, readingLanguage(me)),
-    ...(ruling.plugins === undefined ? {} : { plugins: ruling.plugins }),
+    plugins: ruling.plugins,
   };
   // A take gives the rules, whole, unless the session says the mark they have (ADR-0119): a
   // mark is known only from having been shown them, so a session that never was, a fresh one
@@ -5009,11 +5009,7 @@ const ask: Command = async (args, io) => {
       options: options.map((label) => ({ label })),
       ...(task === undefined ? { runId } : { taskId: task.id }),
       ...(body === undefined ? {} : { body }),
-      ...(deciderIds.length === 0
-        ? {}
-        : deciderIds.length === 1
-          ? { deciderId: deciderIds[0] }
-          : { deciderId: deciderIds[0], deciderIds }),
+      ...(deciderIds.length === 0 ? {} : { deciderIds }),
     },
     files,
   );

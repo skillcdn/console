@@ -540,7 +540,7 @@ export interface ProjectClient {
   runs(filter?: RunFilter, signal?: AbortSignal): Promise<RestRuns>;
   /**
    * The same page of the runs without their reports, counted (`?brief=true`), for what lists
-   * runs and shows no report: `reportCountOf` says how many reports a run has.
+   * runs and shows no report: `reportCount` says how many reports a run has.
    */
   runBriefs(filter?: RunFilter, signal?: AbortSignal): Promise<RestRunBriefs>;
   run(id: string, signal?: AbortSignal): Promise<RestRun>;
@@ -1088,7 +1088,7 @@ export interface ConsoleClient {
   removeTeamMember(key: string, personId: string): Promise<RestTeam>;
   /** The projects the asker may see that are in use, with what they are in each. */
   projects(signal?: AbortSignal): Promise<RestProjects>;
-  /** The archived projects the asker may see (ADR-0193), each read by its key as before; none from a console older than them. */
+  /** The archived projects the asker may see (ADR-0193), each read by its key as before. */
   archivedProjects(signal?: AbortSignal): Promise<RestProjects>;
   /** Makes a project, whose owner the asker becomes. */
   createProject(input: RestProjectInput): Promise<RestProject>;
@@ -2343,22 +2343,14 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     projects: (signal) =>
       request("GET", `${base}${REST_ROUTES.projects}`, undefined, restProjectsSchema, signal),
-    // A console older than the archive (ADR-0193) ignores the question and answers every
-    // project, none of which says it is archived: those are left out, so that it answers none.
-    archivedProjects: async (signal) => {
-      const found = await request(
+    archivedProjects: (signal) =>
+      request(
         "GET",
         withQuery(REST_ROUTES.projects, { archived: "true" }),
         undefined,
         restProjectsSchema,
         signal,
-      );
-      return {
-        items: found.items.filter(
-          (project) => project.archivedAt !== undefined && project.archivedAt !== null,
-        ),
-      };
-    },
+      ),
     createProject: (input) =>
       request("POST", `${base}${REST_ROUTES.projects}`, input, restProjectSchema),
     project: projectClient,

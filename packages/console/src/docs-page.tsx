@@ -143,7 +143,7 @@ export function DocsPage(props: DocsPageProps) {
   const key = project.key;
   // An archived project's pages are read (ADR-0193): nothing here leads to a form, which the
   // console would refuse what was written in.
-  const written = project.archivedAt === undefined || project.archivedAt === null;
+  const written = project.archivedAt === null;
   // What the feed last brought, by its number: the feed keeps two hundred events at most, so
   // that its length stops growing while events still come.
   const heard = data.events.at(-1)?.id;

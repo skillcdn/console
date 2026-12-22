@@ -42,20 +42,15 @@ export interface DecisionFormProps {
 }
 
 /**
- * What the form sends of whom the decision is for: nothing for the raiser alone, `deciderId` for
- * one other person, `deciderIds` for several (ADR-0057), the first among them repeated as
- * `deciderId` for a console of before.
+ * What the form sends of whom the decision is for: nothing for the raiser alone, else everyone
+ * it is for (ADR-0057).
  */
 export function decidersInput(
   deciders: readonly RestPerson[],
   me: RestPerson | undefined,
-): Pick<RestDecisionInput, "deciderId" | "deciderIds"> {
+): Pick<RestDecisionInput, "deciderIds"> {
   const ids = deciders.map((person) => person.id);
-  if (ids.length === 0 || (ids.length === 1 && ids[0] === me?.id)) {
-    return {};
-  }
-  const first = ids[0] ?? "";
-  return ids.length === 1 ? { deciderId: first } : { deciderId: first, deciderIds: ids };
+  return ids.length === 0 || (ids.length === 1 && ids[0] === me?.id) ? {} : { deciderIds: ids };
 }
 
 export interface DecidersFieldProps {

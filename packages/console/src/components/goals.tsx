@@ -396,7 +396,7 @@ export function GoalView(props: GoalViewProps) {
             <dt>{roadmap.setBy}</dt>
             <dd>
               <PersonChip person={goal.createdBy} />{" "}
-              {goal.agent != null && <>{roadmap.setThrough(agentLabel(goal.agent))} </>}
+              {goal.agent !== null && <>{roadmap.setThrough(agentLabel(goal.agent))} </>}
               <Time iso={goal.createdAt} />
             </dd>
           </div>

@@ -81,6 +81,8 @@ const WEB = {
   symbol: null,
   icon: null,
   packToken: null,
+  glyph: null,
+  archivedAt: null,
   role: "owner",
   openDecisions: 0,
   openRuns: 0,
@@ -102,6 +104,12 @@ const DECISION = {
   run: null,
   answer: null,
   outcome: null,
+  deciders: [ANA],
+  plugin: null,
+  outcomeBy: null,
+  outcomeAgent: null,
+  outcomeAt: null,
+  files: [],
   createdAt: AT,
   updatedAt: AT,
 };
@@ -182,7 +190,14 @@ function fakeConsole() {
       case "GET /api/v1/decisions":
         return {
           items: waiting.map((id) => ({
-            project: { key: "web", name: WEB.name, color: null, symbol: null, icon: null },
+            project: {
+              key: "web",
+              name: WEB.name,
+              color: null,
+              symbol: null,
+              glyph: null,
+              icon: null,
+            },
             decision: { ...DECISION, id },
           })),
           more: false,

@@ -234,7 +234,7 @@ A workspace administrator sees every project, as its owner; a member sees those 
 
 Those in use.
 With `?archived=true`, the archived ones the asker may see, alone ([ADR-0193](../adr/workspace.md)); anything but `true` or `false` there is `request.invalid`.
-A project carries `archivedAt`, when it was archived, or `null` while it is in use; answered from 0.6.5 and read as optional, so that a console older than the archive, which ignores the question and answers every project, names none archived.
+A project carries `archivedAt`, when it was archived, or `null` while it is in use.
 
 ### `POST /api/v1/projects`
 
@@ -355,7 +355,6 @@ For every member of the workspace, signed in or through their agent's token, an 
 An outline names `/api/v1/workspace/skills/rows` and `.../code` for a document's tables and code blocks.
 Each read but the listing is logged with who read which path of which pack, with no project, never with what was read.
 What the command reads in a directory that names no project: a desk, or a folder a repository is about to be made in.
-From 0.5.1.
 
 ### The notes on the pack
 
@@ -375,7 +374,7 @@ A member a note names, whoever left it or closed it, is named to whoever may see
   The console reads no pack when a note is left and does not check the path against it: a path that names nothing in the pack is still a note, which its reader closes.
   A member has `MAX_PACK_NOTES_OPEN_BY_ONE` open at the most, and leaves `MAX_PACK_NOTES_PER_HOUR` within an hour at the most, whatever became of them, which is the bound a script that leaves and takes back in a loop meets (`note.too_many`, `409`, for either).
 - **`GET`** answers `{ "items", "open", "total", "everyones", "kept", "keeper", "roundAt" }`: a page of notes, the oldest first, `limit` 1 to `MAX_PACK_NOTES_PAGE_LIMIT` and `PACK_NOTES_PAGE_LIMIT` where none is said, from `offset`; how many of all the notes the asker reads are open;
-  how many the listing holds, every page of it (`total`, [ADR-0275](../adr/pages.md); read as optional, for a console from before it); whether those are everyone's; and `kept` and `keeper` as leaving a note answers them.
+  how many the listing holds, every page of it (`total`, [ADR-0275](../adr/pages.md)); whether those are everyone's; and `kept` and `keeper` as leaving a note answers them.
   An administrator reads every note.
   Whoever keeps the skills reads every note on the organization's pack, whichever project it was left from, and a note on a pack a project names for itself only where they may see that project: such a note waits for the administrators and for a keeper who is in the project, and is counted in no round of a keeper who is not.
   Either reads their own alone with `mine=true`; anyone else is answered their own whatever they ask.
@@ -404,7 +403,7 @@ the console's rules, which always hold, and what the organization adds to them; 
 `GET` answers `{ "source", "body", "page", "own", "added" }`.
 `body` is what holds at the workspace, whole: the console's rules as this version of the console carries them, then what the organization adds under a heading of its own (`# What this organization adds`).
 `source` is `reference` while the organization adds nothing, with `page: null`; once something is added, `source` is `written` and `page` is the additions' page without its body (as a folder lists one: `path` `rules`, `title` `Rules`, `version`, `updatedBy`, `agent`, `createdAt`, `updatedAt`).
-The two parts come apart as well, from 0.5.1 and read as optional: `own`, the console's rules by themselves, and `added`, `{ "body", "page" }` for what the organization adds, or `null`.
+The two parts come apart as well: `own`, the console's rules by themselves, and `added`, `{ "body", "page" }` for what the organization adds, or `null`.
 `PUT` takes `body` (Markdown, `MAX_RULES_LENGTH`) and optionally `baseVersion`, writes it as the next version of what the organization adds, bringing the page back when it was put away, and answers what `GET` answers.
 The console's rules are never written: a body that carries them whole, as a command or a page of before read them and sends them back, is written as what stands before them and after them, without the heading, and with nothing beside them it puts what was added away, as `POST .../archive` does.
 The whole is known as it was read: with `{language}` as it stands or filled with any words, as `console rules` prints it, and with lines that end in a line feed or in a carriage return and one; a body that quotes a sentence of the rules, or a part of them, is written as it is.
@@ -424,7 +423,6 @@ what is on the asker's plate across the projects they may see ([ADR-0019](../adr
 a task they worked on themselves among them where it is theirs to judge;
 and the decisions that wait for the asker's answer ([ADR-0042](../adr/decisions-and-notifications.md)), a plugin's wherever it is and a person's own while the asker is in its project ([ADR-0077](../adr/decisions-and-notifications.md)), the longest waiting first;
 each with the project it belongs to, so that a page says and links it.
-A console of before answers no `reviews`.
 With `?brief=true` the answer carries `reviewing` too ([ADR-0253](../adr/runs-and-reviews.md)):
 the open tasks that name the asker their reviewer and are not up for review yet, the sooner due first, for the week on the plate's page, which shows on its days what will ask for their verdict; the plate read whole carries none, since it is what waits now.
 A task put away is in none of the lists ([ADR-0030](../adr/board.md)).
@@ -437,9 +435,8 @@ With `?brief=true`, what the pages ask for, the tasks and the decisions come wit
 the decisions addressed to the asker ([ADR-0042](../adr/decisions-and-notifications.md)), alone or among others ([ADR-0057](../adr/decisions-and-notifications.md)), a plugin's wherever it is,
 in a project the asker may see or not ([ADR-0068](../adr/decisions-and-notifications.md);
 the project's key, name and mark come with one from elsewhere, and nothing else of it), and a person's own while the asker is in its project ([ADR-0077](../adr/decisions-and-notifications.md)), a page at a time as the tasks are (`limit`, `offset`, `more`, and `total`, how many the filter keeps, every page of it:
-[ADR-0275](../adr/pages.md), read as optional, for a console from before it): the ones that wait first, the longest waiting first among them, then the answered, newest first, as the record;
-`open=true` keeps only those that wait, and `open=false` only the answered, the last answered first, as a project's listing keeps them, each counted by itself in `total` ([ADR-0291](../adr/decisions-and-notifications.md);
-a console of before 0.7.4 answered both for `open=false`); and `raised=true` answers instead the decisions the asker raised, through their agent or themselves, for someone else, held to the same.
+[ADR-0275](../adr/pages.md)): the ones that wait first, the longest waiting first among them, then the answered, newest first, as the record;
+`open=true` keeps only those that wait, and `open=false` only the answered, the last answered first, as a project's listing keeps them, each counted by itself in `total` ([ADR-0291](../adr/decisions-and-notifications.md)); and `raised=true` answers instead the decisions the asker raised, through their agent or themselves, for someone else, held to the same.
 Each decision comes with the project it belongs to, as the plate's things do, so that a page says and links it.
 What a person's own page of decisions reads, each part as a list of its own, what waits of each kind with `open=true` and the record as the answered of both with `open=false`; and `console decisions --mine` and `--raised`, which read the one list, or with `--open` what waits.
 
@@ -466,7 +463,7 @@ Only a file of that decision: another file of its project, a decision out of the
 What the asker is told of what happens on the board ([ADR-0157](../adr/decisions-and-notifications.md)):
 `{ "items": [{ "id", "kind", "followed", "readAt", "createdAt", "event", "project": { "key", "name", "color", "symbol", "glyph", "icon" } | null }, ...], "more": boolean, "total": count, "unread": count }`, the newest first, 50 unless `limit` says otherwise and 200 at most, from `offset` on; `unread=true` answers those not read alone.
 `total` is how many the listing holds, every page of it, counted among those the asker may still read, up to `COUNT_LIMIT` and one:
-`COUNT_LIMIT` reads as that many or more ([ADR-0275](../adr/pages.md), [ADR-0279](../adr/pages.md); read as optional, for a console from before it).
+`COUNT_LIMIT` reads as that many or more ([ADR-0275](../adr/pages.md), [ADR-0279](../adr/pages.md)).
 `kind` says why they are told: `assigned`, `ready`, `review`, `moved`, `changed`, `commented`, `archived`, `decision`, `answered`, `agent` or `workspace` (for an administrator, how who is in is read, [ADR-0243](../adr/workspace.md)), read as a word, since a later console may add one.
 `followed` is true where they are told because they turned the task's notifications on themselves, whatever their settings say.
 `readAt` is when they read it, `null` while they have not.
@@ -549,7 +546,6 @@ the live tokens of any person, as `GET /api/v1/tokens` lists one's own, and the 
 The open tasks the person is at work on, the sooner due first and those with no day last, and as `closed` those of them done or dropped and not yet put away;
 and as `reviews` the tasks that are up for the person's verdict ([ADR-0253](../adr/runs-and-reviews.md)), as the asker's own plate has them, so that whoever oversees a member sees what waits on them;
 all within the projects the asker may see and no other, each with its project; the decisions are left out, since they wait for anyone.
-A console of before answers no `reviews`.
 `auth.forbidden` for anyone else; `person.not_found` for an id that is nobody's.
 `?brief=true` leaves the tasks' bodies out, as it does on the asker's own plate, and carries `reviewing` as that plate does.
 
@@ -637,7 +633,6 @@ What the project's tile at a glance shows on the front page ([ADR-0105](../adr/p
 `inProgress` and `inReview` are its tasks in those states, the sooner due first, those due on no day after them and the newer first within a day, each as `id`, `number`, `title`, `state`, `dueOn` and `workers` and nothing else of a task;
 `goals` its goals ahead, the active before the planned and the sooner due first as the roadmap lists them, each as `id`, `title`, `state`, `dueOn` and `taskCounts`.
 A list carries 20 rows at most, ordered and cut by the console, and `total` says how many there are in all.
-From 0.5.0.
 
 ### `POST /api/v1/projects/<key>/icon`, `DELETE .../icon` and `GET .../icon`
 
@@ -669,17 +664,16 @@ A project may be left without an owner listed; the administrators own it then.
 ### `GET /api/v1/projects/<key>/tasks?state=&open=&archived=&category=&goal=&worker=&unassigned=&dueBy=&q=&limit=&offset=`
 
 `{ "items": [task, ...], "more": boolean, "total": number }`: the project's board, newest first, a page at a time;
-`brief=true` answers the same page with every task without its `body`, for what lists tasks and shows no body, a listing of the command or a desk's pages, where the bodies weigh more than the rest of a page together (a console from before 0.5.1 ignores the word and answers the tasks whole, which reads the same, so whoever asks for the brief form reads `body` as optional).
-`limit` (1 to `LIST_LIMIT`, the default) and `offset` (from 0) say which page, `more` whether there is one after it, and `total` how many the filter keeps, every page of it, for a page that grows the list by a press and says how many are left ([ADR-0275](../adr/pages.md);
-read as optional, for a console from before it); a `limit` or an `offset` that is not a number in range is `request.invalid`.
+`brief=true` answers the same page with every task without its `body`, for what lists tasks and shows no body, a listing of the command or a desk's pages, where the bodies weigh more than the rest of a page together.
+`limit` (1 to `LIST_LIMIT`, the default) and `offset` (from 0) say which page, `more` whether there is one after it, and `total` how many the filter keeps, every page of it, for a page that grows the list by a press and says how many are left ([ADR-0275](../adr/pages.md)); a `limit` or an `offset` that is not a number in range is `request.invalid`.
 `state` keeps one state of it; `open=true` the tasks not done or dropped, `open=false` the rest; `category=<key>` those sorted into a category; `goal=<id>` those that work towards a goal; `worker=<person id>` those one person is at work on, `unassigned=true` those nobody is at work on (with `worker`, nothing); `dueBy=<day>` (`2026-10-24`) those due on that day or before it;
 `q=<words>` (1 to `MAX_SEARCH_LENGTH` characters) those whose title holds every word, whatever the case and in any order, and the task of that number for a number (`12`, `#12`), which is how a picker or a command finds a task by its title ([ADR-0037](../adr/board.md)).
 The tasks put away ([ADR-0029](../adr/board.md)) are left out; `archived=true` answers them alone, newest first: the archive and the board are two listings, never one.
 A task carries its `number` (the one people say out loud, numbered per project), `title`, `body` (Markdown, to be shown as text or rendered to elements, never as HTML), `state`, `priority`, `owner` (one person, whoever wrote it), `agent` (the agent the task was written through, or `null` when a person wrote it themselves, the owner may have changed since;
-[ADR-0056](../adr/board.md); from 0.4.4, read as optional), `workers` (the people at work on it, in the order they came to it, `[]` while nobody is;
+[ADR-0056](../adr/board.md)), `workers` (the people at work on it, in the order they came to it, `[]` while nobody is;
 [ADR-0037](../adr/board.md)), `parentId`, `category` (its `key`, `name` and `color` as the workspace keeps it, or `null`), `goalId` (or `null`), its plan ([ADR-0019](../adr/board.md)):
 `startsOn` and `dueOn`, each a day (`2026-10-24`) or `null`; its moments, which the board keeps itself: `startedAt`, when it was first moved past `ready`, and `doneAt`, when it was moved to `done`, each an instant or `null`;
-`lastRunEndedAt`, when the last of its runs to end ended, read from the runs, an instant or `null` where none has ([ADR-0159](../adr/board.md); from 0.6.2, read as optional); `archivedAt`, when it was put away, an instant or `null` while it is current;
+`lastRunEndedAt`, when the last of its runs to end ended, read from the runs, an instant or `null` where none has ([ADR-0159](../adr/board.md)); `archivedAt`, when it was put away, an instant or `null` while it is current;
 `links` (`url` and `label`), `openDecisions` (how many decisions about it wait for a person), `openRuns` (how many runs on it are open: begun and not ended, which says nothing of whether an agent is still at it, [ADR-0020](../adr/runs-and-reviews.md)), `createdAt` and `updatedAt`.
 
 ### `POST /api/v1/projects/<key>/tasks`
@@ -695,11 +689,11 @@ One written `in_review` asks whoever judges it for a verdict, as one that went t
 ### `GET /api/v1/projects/<key>/tasks/<id or number>` and `PATCH .../tasks/<id>`
 
 One task, by its id or by its number in the project (`/tasks/7`): the pages hold ids, people and their agents say numbers.
-A task is read with `reviewer`, the member who judges it when it is up for review, or `null` where its owner does; a console of before answers no such field.
+A task is read with `reviewer`, the member who judges it when it is up for review, or `null` where its owner does.
 A member named who may no longer work in the project, deactivated or taken off a private one, is read as `null`, and its owner judges it until they may work there again.
 A patch takes the id and names only what changes, with the same fields as a creation; a field set to `null` clears it, and `workerIds` names the workers whole, in place of those there were, only the newcomers being checked, `[]` leaving nobody on it.
 A change of `state` is a `task.moved` event with `from` and `to`; any other change is one `task.updated` event naming the `fields` (`workers`, `reviewer`, `category`, `goalId`, `startsOn` and `dueOn` among them, as the input names them), and, where the change put anyone to work on it, their ids (`workersAdded`).
-From 0.7.0 the event says what each field named was and became, in `changes` ([ADR-0257](../adr/board.md)): `{ from, to }` for `title`, `priority`, `startsOn`, `dueOn`, `category` (the key), `goalId`, `parentId` and `reviewer` (the member's id), `null` for none;
+The event says what each field named was and became, in `changes` ([ADR-0257](../adr/board.md)): `{ from, to }` for `title`, `priority`, `startsOn`, `dueOn`, `category` (the key), `goalId`, `parentId` and `reviewer` (the member's id), `null` for none;
 `{ added, removed }`, ids, for `workers`; nothing for `links`; and for `body`, `{ diff, added, removed, cut? }`:
 the lines that changed as a unified diff spells them (a head `@@ -<line>,<lines> +<line>,<lines> @@`, then each line after a space where it stayed, `-` where it was taken out, `+` where it was put in, a line of context around a change),
 within `MAX_BODY_DIFF_LENGTH` characters and ended at the end of a line, a line past `MAX_BODY_DIFF_LINE_LENGTH` ended in `…`, `cut: true` where either bound cut it, and `added` and `removed` the lines of the whole change.
@@ -740,7 +734,7 @@ A comment is never rewritten or deleted: a mistake is corrected in the next one.
 Writing one, for whoever may work in the project, with a session or a token, is one request, one comment, one event: as JSON, `{ "body" }` (Markdown, `MAX_BODY_LENGTH`, not blank);
 or as a form (`multipart/form-data`), the part `body`, which may be blank when a file comes, and a part `file` for each file put in, each checked as a file handed in is (a name without a path, not empty, `MAX_FILE_BYTES`), at most `MAX_FILES_PER_COMMENT` of them and together at most `MAX_FILE_BYTES` (`request.too_large`); the whole form is read and found good before any byte is kept.
 A picture among the files is placed in the text as `![words](its name)`, and the pages show it there; the rest of the files follow the text, pictures in place.
-Answers `201` with the comment and writes `task.commented` with the task's `number` and `title`, the comment's id as `commentId` (from 0.7.0), the first words as `excerpt` and how many `files` came.
+Answers `201` with the comment and writes `task.commented` with the task's `number` and `title`, the comment's id as `commentId`, the first words as `excerpt` and how many `files` came.
 At most `MAX_COMMENTS_PER_TASK` on one task (`comment.too_many`).
 
 ### `POST .../tasks/<id or number>/verdict`
@@ -749,7 +743,7 @@ The verdict on a task that is up for review, in one act ([ADR-0215](../adr/runs-
 Takes `{ "verdict": "pass" | "back", "words"? }`: `pass` moves the task to `done` and `back` to `ready`; `words` is Markdown (`MAX_BODY_LENGTH`), and a task sent back says what is wanted, so `back` without words, or with blank ones, is `request.invalid`.
 In one transaction the words, where there are any, are written as a comment of the asker's and the task is moved; a request that is refused writes neither.
 Answers `200` with `{ "task", "comment" }`: the task as it stands, and the comment written, `null` where the verdict came without words.
-Writes `task.commented`, where there are words, and `task.moved`, each with `verdict` in its `data` and the move with the words' `excerpt` too, and, from 0.7.0, with the id of the comment they were written as (`commentId`).
+Writes `task.commented`, where there are words, and `task.moved`, each with `verdict` in its `data` and the move with the words' `excerpt` too and the id of the comment they were written as (`commentId`).
 The board tells of the move alone, once, with the words in what it tells ([runner.md](runner/the-boards-wakes.md)).
 For whoever may change the task, with a session or a token: who is asked for a verdict is the task's `reviewer`, or its owner, and the console holds it to nobody, so that an owner or an administrator stands in for a judge who is away, as with a change of state.
 It is held to no answer either: a verdict is given while a decision about the task waits, and the task answered says so in its `openDecisions` ([ADR-0255](../adr/runs-and-reviews.md)).
@@ -758,14 +752,14 @@ A patch of `state` moves a task out of review as before, without words.
 
 ### `GET /api/v1/projects/<key>/decisions?open=&task=&limit=&offset=`
 
-`{ "items": [decision, ...], "more": boolean, "total": number }`: the project's, the ones that wait first, newest first within each, a page at a time as the tasks are (`limit`, `offset`, `more`), with `total`, how many the listing holds over all its pages, for a page that turns the record a page at a time and says which it shows (read as optional, for a console from before it);
+`{ "items": [decision, ...], "more": boolean, "total": number }`: the project's, the ones that wait first, newest first within each, a page at a time as the tasks are (`limit`, `offset`, `more`), with `total`, how many the listing holds over all its pages, for a page that turns the record a page at a time and says which it shows;
 `open=true` keeps only those that wait, `open=false` only those answered, the record, and `task=<id>` only those about one task.
 A decision carries its `question`, `body` (Markdown: the context it rests on), `options` (each an `id` and a `label`, and the `key` the raiser gave it, if any, for a program to read the answer by;
 the last carries `own: true` when it is the person's own answer, written instead of choosing, and the options given carry no `own`), `taskId` and `taskNumber` (or `null`), `raisedBy`, `decider` (whom it is for, [ADR-0042](../adr/decisions-and-notifications.md): the raiser, unless another person of the project was named;
-the first of them where several were) and `deciders` (everyone it is addressed to, in the order named, [ADR-0057](../adr/decisions-and-notifications.md): each finds it among their decisions, any of them may answer, and the first answer ends it; `[decider]` where one was named;
-answered from 0.4.4 and read as optional), `run` (the `id` and `agent` of the run that raised it, when an agent asked, or `null`), `files` (the files put on it when it was raised, [ADR-0055](../adr/decisions-and-notifications.md): each an `id` and the `file` as a comment's is, `name`, `size`, `contentType`, `sha256`;
-answered from 0.4.3 and read as optional), `answer`: `null` while it waits, else the chosen `option`, a `note` or `null` (the rationale given with it), `by`, `at` and `agent` (the agent the answer came through, when the person's agent wrote it in their name, or `null` when they answered themselves;
-[ADR-0056](../adr/board.md); answered from 0.4.4 and read as optional); and `outcome`, what followed, in Markdown, or `null` until someone writes it, with `outcomeBy`, `outcomeAgent` and `outcomeAt`, who wrote it, through which agent, and when (each `null` until then; from 0.4.4, read as optional).
+the first of them where several were) and `deciders` (everyone it is addressed to, in the order named, [ADR-0057](../adr/decisions-and-notifications.md):
+each finds it among their decisions, any of them may answer, and the first answer ends it), `run` (the `id` and `agent` of the run that raised it, when an agent asked, or `null`), `files` (the files put on it when it was raised, [ADR-0055](../adr/decisions-and-notifications.md):
+each an `id` and the `file` as a comment's is, `name`, `size`, `contentType`, `sha256`), `answer`: `null` while it waits, else the chosen `option`, a `note` or `null` (the rationale given with it), `by`, `at` and `agent` (the agent the answer came through, when the person's agent wrote it in their name, or `null` when they answered themselves;
+[ADR-0056](../adr/board.md)); and `outcome`, what followed, in Markdown, or `null` until someone writes it, with `outcomeBy`, `outcomeAgent` and `outcomeAt`, who wrote it, through which agent, and when (each `null` until then).
 Context, rationale and outcome make the decision a record ([ADR-0009](../adr/documents-and-files.md)); a link in any of them to a document's path is kept both ways, so that the document says the decision refers to it.
 
 ### `POST /api/v1/projects/<key>/decisions`
@@ -804,7 +798,6 @@ An answered decision stays as it was addressed (`decision.answered`), and a plug
 Answers the decision, whose `decider` and `deciders` say whom it is for now; who raised it, what it asks and the run that waits are as before.
 Writes a `decision.addressed` event with the `question`, the logins of everyone it is for now (`deciders`) and the ids of those named anew (`decidersAdded`); the same people in the same order write nothing.
 Those named find it among their decisions from then on, and those left out no longer do.
-From 0.5.0.
 
 ### `PATCH /api/v1/projects/<key>/decisions/<id>`
 
@@ -821,7 +814,7 @@ The roadmap ([ADR-0019](../adr/board.md), [ADR-0026](../adr/board.md)).
 whatever the case, which is how a picker or a command finds a goal ([ADR-0037](../adr/board.md)).
 A goal carries its `title`, `body` (Markdown:
 what reaching it means), `state` (`planned`, `active`, `done`, `dropped`), `category` (its `key`, `name` and `color` as the workspace keeps it, or `null`), its plan, `startsOn` (the day the work towards it is meant to begin, or `null`) and `dueOn` (the day it is meant to be reached by, or `null`), `createdBy` and `agent` (the agent the goal was set through,
-or `null` when a person set it themselves; [ADR-0056](../adr/board.md); from 0.4.4, read as optional), `taskCounts` (the tasks that work towards it, counted by state: `idea`, `ready`, `in_progress`, `in_review`, `done`, `dropped`; read from the board as it stands, never written down), `createdAt` and `updatedAt`.
+or `null` when a person set it themselves; [ADR-0056](../adr/board.md)), `taskCounts` (the tasks that work towards it, counted by state: `idea`, `ready`, `in_progress`, `in_review`, `done`, `dropped`; read from the board as it stands, never written down), `createdAt` and `updatedAt`.
 `POST`, for an owner of the project, from the console's own pages or with a token, takes `title` and optionally `body`, `state` (default `planned`), `category` (the key of a category of the workspace, or `null`;
 `goal.invalid_category`), `startsOn` and `dueOn` (days; the target not before the start, `goal.invalid_dates`), answers `201` with the goal and writes a `goal.created` event with its `title`; a member is `auth.forbidden`.
 
@@ -835,8 +828,8 @@ A task works towards a goal through its `goalId`; the goal's events are read fro
 ### `GET /api/v1/projects/<key>/runs?task=&open=&person=&mine=&limit=&offset=` and `GET .../runs/<id>`
 
 `{ "items": [run, ...], "more": boolean }`: the project's runs, newest first, a page at a time as the tasks are (`limit`, `offset`, `more`);
-`brief=true` answers the same page with every run without its `reports` and with `reportCount`, how many it has, counted and never read, for what lists runs and shows no report (a console from before 0.5.1 ignores the word and answers the runs whole, so whoever asks for the brief form reads `reportCount` and `reports` as optional, and counts the reports it was sent where none were counted:
-`reportCountOf` in the package); `task=<id>` keeps those on one task, `open=true` those not over (`running` or `waiting`) and `open=false` those over.
+`brief=true` answers the same page with every run without its `reports` and with `reportCount`, how many it has, counted and never read, for what lists runs and shows no report;
+`task=<id>` keeps those on one task, `open=true` those not over (`running` or `waiting`) and `open=false` those over.
 `person=<member id>` keeps the runs for one member, whichever of their agents began them and whoever asks, among the runs the asker may list anyway;
 `mine=true` the asker's own: with a token, the runs begun with that token, which is one agent's; on a session, the runs for the person.
 The two together are `request.invalid`.
@@ -1050,7 +1043,7 @@ With it, `before=<n>` keeps the newest of those before event number `n`: the pag
 The workspace's own feed takes `latest` the same way.
 `task=<id>`, `run=<id>`, `decision=<id>`, `document=<id>` or `goal=<id>` keeps the events about one of them: how a page shows everything that happened to a task, a run, a decision, a document or a goal.
 Read so with `latest=true`, the page also answers `total`, how many of them there are up to where the page ends, it and the earlier ones:
-what a page that reads them a page at a time says is left ([ADR-0275](../adr/pages.md); read as optional, for a console from before it); the feed read whole is not counted.
+what a page that reads them a page at a time says is left ([ADR-0275](../adr/pages.md)); the feed read whole is not counted.
 An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`), the `actor` (a person, or, for what an agent did, the person it acts for), `agent` (what the person acted through: the run's agent for what a run did, else the name of the token presented;
 `null` when a person acted themselves), `projectId`, `taskId`, `decisionId`, `runId`, `documentId` and `goalId` (or `null`), `data` (what a feed shows without asking for the subject:
 `number`, `title`, `fields`, `changes`, `from`, `to`, `question`, `option`, `login`, `role`, `key`, `name`, `agent`, `status`, `label`, `excerpt`, `commentId`, `verdict`, `path`, `version`, each only when the kind has it), and `createdAt`.

@@ -203,10 +203,11 @@ function notice(
       documentId: null,
       goalId: null,
       plugin: null,
+      via: null,
       data,
       createdAt: NOW,
     },
-    project: agent ? null : { ...ledger, icon: null },
+    project: agent ? null : { ...ledger, glyph: null, icon: null },
   };
 }
 

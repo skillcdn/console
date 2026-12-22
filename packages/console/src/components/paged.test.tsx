@@ -30,7 +30,7 @@ describe("the way to more", () => {
     expect(restOf({ total: 18, more: false, held: 20 })).toBe(0);
     expect(restOf({ total: 45, more: false, held: 20 })).toBe(0);
     expect(restOf({ total: 20, more: true, held: 20 })).toBeUndefined();
-    // A console from before counts nothing: there is more, unsaid, or there is none.
+    // Not counted: there is more, unsaid, or there is none.
     expect(restOf({ total: undefined, more: true, held: 20 })).toBeUndefined();
     expect(restOf({ total: undefined, more: false, held: 20 })).toBe(0);
   });

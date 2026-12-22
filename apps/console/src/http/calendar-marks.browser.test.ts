@@ -90,6 +90,9 @@ const task = (
     links: [],
     openDecisions: 0,
     openRuns: 0,
+    plugin: null,
+    agent: null,
+    lastRunEndedAt: null,
     createdAt: "2026-12-01T10:00:00.000Z",
     updatedAt: "2026-12-01T10:00:00.000Z",
   };
@@ -124,6 +127,7 @@ const goal: RestGoal = {
   startsOn: null,
   dueOn: "2026-12-09",
   createdBy: other,
+  agent: null,
   taskCounts: { idea: 0, ready: 0, in_progress: 0, in_review: 0, done: 0, dropped: 0 },
   createdAt: "2026-12-01T10:00:00.000Z",
   updatedAt: "2026-12-01T10:00:00.000Z",

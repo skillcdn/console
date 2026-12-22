@@ -78,6 +78,9 @@ const TASK = {
   dueOn: null,
   startedAt: null,
   doneAt: null,
+  plugin: null,
+  agent: null,
+  lastRunEndedAt: null,
   archivedAt: null,
   links: [],
   openDecisions: 0,
@@ -95,6 +98,7 @@ const GOAL = {
   dueOn: "2026-11-15",
   createdBy: PERSON,
   taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 0 },
+  agent: null,
   createdAt: WHEN,
   updatedAt: WHEN,
 };
@@ -119,6 +123,7 @@ const RUN = {
   reports: [],
   artifacts: [],
   waitingFor: null,
+  sessionId: null,
 };
 const DECISION = {
   id: "0199c4d8-0000-7000-8000-000000000030",
@@ -135,12 +140,24 @@ const DECISION = {
   run: { id: RUN.id, agent: "Claude Code" },
   answer: null,
   outcome: null,
+  deciders: [PERSON],
+  plugin: null,
+  outcomeBy: null,
+  outcomeAgent: null,
+  outcomeAt: null,
+  files: [],
   createdAt: WHEN,
   updatedAt: WHEN,
 };
 const ANSWERED = {
   ...DECISION,
-  answer: { option: "2", note: "Carefully.", by: { ...PERSON, login: "bob" }, at: WHEN },
+  answer: {
+    option: "2",
+    note: "Carefully.",
+    by: { ...PERSON, login: "bob" },
+    at: WHEN,
+    agent: null,
+  },
 };
 const COMMENT = {
   id: "0199c4d8-0000-7000-8000-000000000070",
@@ -190,6 +207,8 @@ const CONNECTION = {
 };
 const PROJECT = {
   packToken: null,
+  glyph: null,
+  archivedAt: null,
   id: "0199c4d8-0000-7000-8000-000000000050",
   key: "web",
   name: "The web app",
@@ -211,6 +230,7 @@ const RULES_PAGE = {
   title: "Rules",
   version: 2,
   updatedBy: PERSON,
+  plugin: null,
   agent: null,
   archivedAt: null,
   createdAt: WHEN,
@@ -234,6 +254,7 @@ const RULES = {
     added: null,
   },
   project: { source: "written", body: RULES_DOC.body, page: RULES_PAGE },
+  plugins: [],
 };
 const ORIGIN = "https://console.test";
 const SIGNED_IN = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret", CONSOLE_PROJECT: "web" };
@@ -338,12 +359,27 @@ function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says = {}) 
         { status: 404, headers },
       );
     }
-    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
+    return new Response(answer.body === undefined ? null : JSON.stringify(counted(answer.body)), {
       status: answer.status ?? 200,
       headers,
     });
   };
   return { fetch, calls };
+}
+
+/**
+ * A page of a list as the console answers one: with how many the listing holds, and of a run how
+ * many reports it has, which is what stands here where a test says no other number.
+ */
+function counted(body: unknown): unknown {
+  const page = body as Readonly<Record<"items" | "more" | "open", unknown>> | null;
+  if (!Array.isArray(page?.items) || (page.more ?? page.open) === undefined) {
+    return body;
+  }
+  const items = page.items.map((item) =>
+    Array.isArray(item?.reports) ? { reportCount: item.reports.length, ...item } : item,
+  );
+  return { total: items.length, ...page, items };
 }
 
 /**
@@ -1646,7 +1682,7 @@ describe("the console command", () => {
       }),
     );
     expect(tasks.status).toBe(200);
-    expect(await tasks.json()).toEqual({ more: false, items: [TASK] });
+    expect(await tasks.json()).toEqual({ more: false, items: [TASK], total: 1 });
     const carried = new Headers(
       calls.find((call) => call.key === `GET ${IN}/tasks`)?.init?.headers,
     );
@@ -1768,7 +1804,7 @@ describe("the console command", () => {
       store: memoryStore(one("https://other.test", "cns_t_kept")).store,
     });
     expect(await runCli(["tasks", "--json"], h.io)).toBe(EXIT.ok);
-    expect(JSON.parse(h.out())).toEqual({ more: false, items: [TASK] });
+    expect(JSON.parse(h.out())).toEqual({ more: false, items: [TASK], total: 1 });
     // --json is the console's own answer, whole; the words ask for the listing in the brief form.
     expect(calls[0]?.key).toBe(`GET ${IN}/tasks?limit=50&offset=0`);
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer cns_t_secret");
@@ -2054,8 +2090,16 @@ describe("the console command", () => {
       [`POST ${IN}/decisions/${DECISION.id}/answer`]: { body: ANSWERED },
       [`GET /api/v1/decisions/${DECISION.id}`]: {
         body: {
+          mayAnswer: true,
           decision: DECISION,
-          project: { key: "leave", name: "Leave", color: null, symbol: null, icon: null },
+          project: {
+            key: "leave",
+            name: "Leave",
+            color: null,
+            symbol: null,
+            glyph: null,
+            icon: null,
+          },
         },
       },
     });
@@ -3241,13 +3285,13 @@ describe("the console command", () => {
       login: "bob",
       name: "Bob",
     };
-    const about = { ...DECISION, run: null, decider: bob };
+    const about = { ...DECISION, run: null, decider: bob, deciders: [bob] };
     const table = {
       [`GET ${IN}/tasks/7`]: { body: up },
       "GET /api/v1/people?login=bob": { body: { items: [bob], listed: [], organization: null } },
       [`POST ${IN}/decisions`]: { status: 201, body: about },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: {
-        body: { ...ANSWERED, run: null, decider: bob },
+        body: { ...ANSWERED, run: null, decider: bob, deciders: [bob] },
       },
     };
     const ask = ["ask", "Which?", "--option", "a", "--option", "b", "--to", "bob", "--task", "7"];
@@ -3265,7 +3309,7 @@ describe("the console command", () => {
       question: "Which?",
       options: [{ label: "a" }, { label: "b" }],
       taskId: TASK.id,
-      deciderId: bob.id,
+      deciderIds: [bob.id],
     });
     expect(h.out().split("\n").slice(0, 5)).toEqual([
       `Decision ${DECISION.id} raised about task #7; it waits for bob, and no run waits with it.`,
@@ -3410,8 +3454,13 @@ describe("the console command", () => {
     const addressed = fakeConsole({
       [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
       "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
-      [`POST ${IN}/decisions`]: { status: 201, body: { ...DECISION, decider: BOB } },
-      [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: { body: { ...ANSWERED, decider: BOB } },
+      [`POST ${IN}/decisions`]: {
+        status: 201,
+        body: { ...DECISION, decider: BOB, deciders: [BOB] },
+      },
+      [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: {
+        body: { ...ANSWERED, decider: BOB, deciders: [BOB] },
+      },
     });
     const a = harness({ fetch: addressed.fetch, env: SIGNED_IN });
     expect(
@@ -3421,7 +3470,7 @@ describe("the console command", () => {
       question: "Which?",
       options: [{ label: "a" }, { label: "b" }],
       runId: RUN.id,
-      deciderId: BOB.id,
+      deciderIds: [BOB.id],
     });
     expect(a.out()).toContain(`the run waits for ${BOB.login}.`);
     // Several people (ADR-0057): --to given again, the ids sent together, the first of them as before.
@@ -3469,7 +3518,6 @@ describe("the console command", () => {
       question: "Which?",
       options: [{ label: "a" }, { label: "b" }],
       runId: RUN.id,
-      deciderId: BOB.id,
       deciderIds: [BOB.id, CAROL.id],
     });
     expect(both.out()).toContain("the run waits for bob, carol.");
@@ -3545,7 +3593,14 @@ describe("the console command", () => {
   });
 
   it("lists one's own decisions across the projects with --mine, the waiting first (ADR-0042)", async () => {
-    const web = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+    const web = {
+      key: "web",
+      name: "The web app",
+      color: null,
+      symbol: null,
+      glyph: null,
+      icon: null,
+    };
     const BOB = {
       ...PERSON,
       id: "0199c4d8-0000-7000-8000-000000000002",
@@ -3554,7 +3609,10 @@ describe("the console command", () => {
     };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/decisions?limit=50&offset=0": {
-        body: { items: [{ project: web, decision: { ...DECISION, decider: BOB } }], more: false },
+        body: {
+          items: [{ project: web, decision: { ...DECISION, decider: BOB, deciders: [BOB] } }],
+          more: false,
+        },
       },
       "GET /api/v1/decisions?open=true&limit=50&offset=0": { body: { items: [], more: false } },
       "GET /api/v1/decisions?raised=true&limit=50&offset=0": { body: { items: [], more: false } },
@@ -3633,7 +3691,7 @@ describe("the console command", () => {
   });
 
   it("reaches a decision outside the project it works in, wherever it is (ADR-0068), and answers it there", async () => {
-    const elsewhere = { key: "hr", name: "HR", color: null, symbol: null, icon: null };
+    const elsewhere = { key: "hr", name: "HR", color: null, symbol: null, glyph: null, icon: null };
     const reached = { project: elsewhere, decision: DECISION, mayAnswer: true };
     const answered = {
       ...DECISION,
@@ -3676,20 +3734,20 @@ describe("the console command", () => {
     expect(calls.slice(before).map((call) => call.key)).toEqual([
       `GET /api/v1/decisions/${DECISION.id}`,
     ]);
-    // A console from before that route, or a decision that is nobody's: not found, as before.
-    const older = fakeConsole({
+    // A decision that is nobody's: not found.
+    const none = fakeConsole({
       [`GET ${IN}/decisions/${DECISION.id}`]: {
         status: 404,
         body: { error: { code: "decision.not_found", message: "The decision was not found." } },
       },
     });
-    const gone = harness({ fetch: older.fetch, env: SIGNED_IN });
+    const gone = harness({ fetch: none.fetch, env: SIGNED_IN });
     expect(await runCli(["decision", DECISION.id], gone.io)).toBe(EXIT.failed);
     expect(gone.err()).toContain("decision.not_found");
   });
 
   it("names the files of a decision reached outside the project by the decision, and reads them at its address (ADR-0068)", async () => {
-    const elsewhere = { key: "hr", name: "HR", color: null, symbol: null, icon: null };
+    const elsewhere = { key: "hr", name: "HR", color: null, symbol: null, glyph: null, icon: null };
     const attached = {
       id: "0199c4d8-0000-7000-8000-000000000032",
       file: { name: "plan.pdf", size: 3, contentType: "application/pdf", sha256: "x" },
@@ -3873,6 +3931,7 @@ describe("the console command", () => {
       title: "Onboarding",
       version: 1,
       updatedBy: PERSON,
+      plugin: null,
       agent: "Claude Code",
       archivedAt: null,
       createdAt: WHEN,
@@ -4040,6 +4099,7 @@ describe("the console command", () => {
       title: "How we write",
       version: 1,
       updatedBy: PERSON,
+      plugin: null,
       agent: "Claude Code",
       archivedAt: null,
       createdAt: WHEN,
@@ -4184,7 +4244,7 @@ describe("the console command", () => {
       "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
       [`GET /api/v1/decisions/${DECISION.id}`]: {
         body: {
-          project: { key: "hr", name: "HR", color: null, symbol: null, icon: null },
+          project: { key: "hr", name: "HR", color: null, symbol: null, glyph: null, icon: null },
           decision: ANSWERED,
           mayAnswer: true,
         },
@@ -4232,7 +4292,7 @@ describe("the console command", () => {
     const own = {
       ...DECISION,
       options: [...DECISION.options, { id: "3", label: "Keep it, but warn", own: true }],
-      answer: { option: "3", note: null, by: { ...PERSON, login: "bob" }, at: WHEN },
+      answer: { option: "3", note: null, by: { ...PERSON, login: "bob" }, at: WHEN, agent: null },
     };
     const { fetch } = fakeConsole({ [`GET ${IN}/decisions/${DECISION.id}`]: { body: own } });
     const h = harness({ fetch, env: SIGNED_IN });
@@ -4603,13 +4663,27 @@ describe("the plan on the command line", () => {
         body: {
           tasks: [
             {
-              project: { key: "web", name: "The web app", color: null, symbol: null, icon: null },
+              project: {
+                key: "web",
+                name: "The web app",
+                color: null,
+                symbol: null,
+                glyph: null,
+                icon: null,
+              },
               task: TASK,
             },
           ],
           closed: [
             {
-              project: { key: "web", name: "The web app", color: null, symbol: null, icon: null },
+              project: {
+                key: "web",
+                name: "The web app",
+                color: null,
+                symbol: null,
+                glyph: null,
+                icon: null,
+              },
               task: {
                 ...TASK,
                 id: "0199c4d8-0000-7000-8000-000000000031",
@@ -4620,7 +4694,14 @@ describe("the plan on the command line", () => {
           ],
           reviews: [
             {
-              project: { key: "ops", name: "Operations", color: null, symbol: null, icon: null },
+              project: {
+                key: "ops",
+                name: "Operations",
+                color: null,
+                symbol: null,
+                glyph: null,
+                icon: null,
+              },
               task: {
                 ...TASK,
                 id: "0199c4d8-0000-7000-8000-000000000032",
@@ -4671,13 +4752,28 @@ describe("the plan on the command line", () => {
         body: {
           tasks: [
             {
-              project: { key: "web", name: "The web app", color: null, symbol: null, icon: null },
+              project: {
+                key: "web",
+                name: "The web app",
+                color: null,
+                symbol: null,
+                glyph: null,
+                icon: null,
+              },
               task: { ...TASK, workers: [bob] },
             },
           ],
+          closed: [],
           reviews: [
             {
-              project: { key: "ops", name: "Operations", color: null, symbol: null, icon: null },
+              project: {
+                key: "ops",
+                name: "Operations",
+                color: null,
+                symbol: null,
+                glyph: null,
+                icon: null,
+              },
               task: { ...TASK, number: 9, state: "in_review", title: "Ship the release" },
             },
           ],
@@ -7962,9 +8058,7 @@ describe("configuring, as the person", () => {
       "POST /api/v1/projects/ops/archive": { body: ARCHIVED },
       "POST /api/v1/projects/ops/restore": { body: { ...OPS, archivedAt: null } },
       "GET /api/v1/projects/ops": { body: ARCHIVED },
-      // A console older than the archive ignores the question and answers every project,
-      // none of which says it is archived: those are no archived ones.
-      "GET /api/v1/projects?archived=true": { body: { items: [ARCHIVED, PROJECT] } },
+      "GET /api/v1/projects?archived=true": { body: { items: [ARCHIVED] } },
       "GET /api/v1/me": { body: ME },
       "POST /api/v1/projects/ops/tasks": {
         status: 409,
@@ -8340,17 +8434,19 @@ describe("configuring, as the person", () => {
       "GET /api/v1/people?login=carol": { body: { items: [], listed: [], organization: null } },
       "GET /api/v1/people?login=%40carol": { body: { items: [], listed: [], organization: null } },
       [`GET ${IN}/members`]: {
-        body: { items: [{ person: PERSON, role: "owner", addedAt: WHEN }] },
+        body: { items: [{ person: PERSON, role: "owner", addedAt: WHEN, listed: true }] },
       },
       [`POST ${IN}/members`]: {
         status: 201,
-        body: { person: BOB, role: "member", addedAt: WHEN },
+        body: { person: BOB, role: "member", addedAt: WHEN, listed: true },
       },
-      [`PATCH ${IN}/members/${BOB.id}`]: { body: { person: BOB, role: "owner", addedAt: WHEN } },
+      [`PATCH ${IN}/members/${BOB.id}`]: {
+        body: { person: BOB, role: "owner", addedAt: WHEN, listed: true },
+      },
       [`DELETE ${IN}/members/${BOB.id}`]: { status: 204 },
       "POST /api/v1/projects/ops/members": {
         status: 201,
-        body: { person: BOB, role: "owner", addedAt: WHEN },
+        body: { person: BOB, role: "owner", addedAt: WHEN, listed: true },
       },
       "POST /api/v1/projects/dir/members": {
         status: 409,
@@ -8386,7 +8482,7 @@ describe("configuring, as the person", () => {
       await runCli(["member", "add", "bob", "--project", "ops,dir", "--json"], asJson.io),
     ).toBe(EXIT.ok);
     expect(JSON.parse(asJson.out())).toEqual([
-      { project: "ops", member: { person: BOB, role: "owner", addedAt: WHEN } },
+      { project: "ops", member: { person: BOB, role: "owner", addedAt: WHEN, listed: true } },
       { project: "dir", member: null },
     ]);
     const empty = harness({ fetch, env: SIGNED_IN });
@@ -10248,7 +10344,14 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
   it("names the product and its browser in a new desk, has the desk's git read the token from the store, and ends by handing over (ADR-0140)", async () => {
     const FIRST = {
-      project: { key: "common", name: "Common", color: null, symbol: null, icon: null },
+      project: {
+        key: "common",
+        name: "Common",
+        color: null,
+        symbol: null,
+        glyph: null,
+        icon: null,
+      },
       task: { ...TASK, number: 28, title: "Set up @mira" },
     };
     const { fetch } = consoleOf({
@@ -10258,7 +10361,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         { body: HEARD },
         { body: { ...HEARD, runner: { ...HEARD.runner, session: SESSION.id } } },
       ],
-      "GET /api/v1/work": { body: { tasks: [FIRST], decisions: [] } },
+      "GET /api/v1/work": { body: { tasks: [FIRST], decisions: [], closed: [], reviews: [] } },
     });
     const at = fakeMachine({
       ran: (command, args) =>
@@ -12141,7 +12244,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     // With --json, the console's JSON stays on stdout and the notice on stderr.
     const json = behind("2026-10-15T11:00:00Z", memoryNotices().store);
     expect(await runCli(["tasks", "--json"], json.io)).toBe(EXIT.ok);
-    expect(JSON.parse(json.out())).toEqual({ more: false, items: [] });
+    expect(JSON.parse(json.out())).toEqual({ more: false, items: [], total: 0 });
     expect(json.err()).toContain("A newer command exists");
     // Before 1.0 a command newer than the console, within the minor, is answered and warned.
     const ahead = harness({
@@ -12624,7 +12727,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       "GET /api/v1/me": { body: ME },
       [`GET /api/v1/decisions/${DECISION.id}`]: {
         body: {
-          project: { key: "hr", name: "HR", color: null, symbol: null, icon: null },
+          project: { key: "hr", name: "HR", color: null, symbol: null, glyph: null, icon: null },
           decision: DECISION,
           mayAnswer: true,
         },
@@ -14465,7 +14568,14 @@ describe("the archive on the command line (ADR-0029)", () => {
 });
 
 describe("what the board told a member, on the command line (ADR-0157)", () => {
-  const WEB = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
+  const WEB = {
+    key: "web",
+    name: "The web app",
+    color: null,
+    symbol: null,
+    glyph: null,
+    icon: null,
+  };
   const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
   const happened = (over: Record<string, unknown>) => ({
     id: 41,
@@ -14477,6 +14587,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     decisionId: null,
     runId: null,
     documentId: null,
+    via: null,
     goalId: null,
     plugin: null,
     data: { number: 7, title: TASK.title, excerpt: "Which screen did you mean?" },
@@ -14635,6 +14746,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(JSON.parse(asJson.out())).toEqual({
       items: [COMMENTED, MOVED, UNHEARD, ASKED],
       more: false,
+      total: 4,
       unread: 3,
     });
   });
@@ -15700,6 +15812,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       decisionId: null,
       runId: null,
       documentId: null,
+      via: null,
       goalId: null,
       plugin: "hello",
       data,
@@ -16393,6 +16506,12 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     project: "web",
     at: WHEN,
     outcome: null,
+    deciders: [PERSON],
+    plugin: null,
+    outcomeBy: null,
+    outcomeAgent: null,
+    outcomeAt: null,
+    files: [],
     closedBy: null,
     closedAgent: null,
     closedAt: null,

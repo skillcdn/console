@@ -1491,11 +1491,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
           { open: false, limit: RECORD_PAGE_SIZE, offset },
           signal,
         );
-        // A console from before `total` is counted as far as it was read.
-        return {
-          items: read.items,
-          total: read.total ?? offset + read.items.length + (read.more ? 1 : 0),
-        };
+        return { items: read.items, total: read.total };
       },
       fetchDecision: (id, signal) => scope().decision(id, signal),
       comment: (taskId, input) => scope().comment(taskId, input),

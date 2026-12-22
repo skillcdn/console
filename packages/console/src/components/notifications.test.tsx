@@ -35,6 +35,7 @@ const event = (over: Partial<RestEvent>): RestEvent => ({
   decisionId: null,
   runId: null,
   documentId: null,
+  via: null,
   goalId: null,
   plugin: null,
   data: { number: 12, title: "Fix the import", excerpt: "Is this still due?" },
@@ -49,7 +50,7 @@ const notification = (over: Partial<RestNotification> = {}): RestNotification =>
   readAt: null,
   createdAt: "2026-11-24T02:58:00.000Z",
   event: event({}),
-  project: { key: "ops", name: "Operations", color: null, symbol: null, icon: null },
+  project: { key: "ops", name: "Operations", color: null, symbol: null, glyph: null, icon: null },
   ...over,
 });
 
@@ -265,7 +266,7 @@ describe("what a member chose to be told of", () => {
     expect(seen).toContain(chip("Review", true));
     expect(seen.indexOf("Ready to begin")).toBeLessThan(seen.indexOf("Review<"));
     expect(seen.indexOf("Review<")).toBeLessThan(seen.indexOf("Comment<"));
-    // A console of before answers no such kind, and none is offered.
+    // The console's answer names the kinds: one it leaves out is not offered.
     expect(drawn(settings())).not.toContain("Review<");
   });
 

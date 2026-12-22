@@ -42,8 +42,8 @@ export function projectSymbolOf(project: {
 
 /**
  * The icon of the pack a project's mark shows in its symbol's place (ADR-0142), or nothing: a
- * project that names none, a console older than the field, and a name this pack does not hold,
- * as one a newer console's pack gave, all leave the mark its symbol.
+ * project that names none, and a name this pack does not hold, as one a newer console's pack
+ * gave, leave the mark its symbol.
  */
 export function projectGlyphOf(project: {
   readonly glyph?: string | null | undefined;
