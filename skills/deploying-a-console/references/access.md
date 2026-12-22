@@ -134,7 +134,7 @@ node scratch/github-app.mjs --url https://<hostname> --org <the organization's l
   Everyone of the organization is in from then on; the plan's `GITHUB_ORG` is the organization's login.
 - Without an organization, leave `--org` out: the app signs people in, the key is not kept, and an administrator lets each person in on the People page.
 - Where GitHub refuses the settings, its page says why: go on by hand, below; and so where the person's browser is on another device than this machine, since the page is this machine's own.
-  The script was run against a stand-in for GitHub and not yet against GitHub itself ([ADR-0171](/docs/adr/deploy.md)): say in the record which way the app was made.
+  The script was run at GitHub itself for a personal account, and with `--org` against a stand-in for GitHub alone ([ADR-0171](/docs/adr/deploy.md)): say in the record which way the app was made.
 
 **By hand**, the person, signed in to GitHub as an owner of the organization (checked 2026-10): Your organizations, Settings next to the organization, Developer settings, GitHub Apps, New GitHub App.
 

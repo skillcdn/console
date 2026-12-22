@@ -13,7 +13,7 @@ What it prints never holds a secret, so its lines may be read to the person as t
 | `unknown option: --github-app` | The release is older than this skill. The app is registered by hand, below. |
 | `the image ... does not carry the script that registers a GitHub App` | An image of an older release was named: leave `--image` out, or register by hand, below. |
 | `Nobody pressed "Create GitHub App" within 600 seconds` | Nothing was registered. Say the address to the person again, and run step 3 again. |
-| GitHub shows an error in place of the app to confirm | Tell the person what GitHub's page says, and register by hand, below. The flow was run against a stand-in for GitHub and not yet against GitHub itself ([ADR-0171](/docs/adr/deploy.md)): put GitHub's words in the last message, so that they can be reported. |
+| GitHub shows an error in place of the app to confirm | Tell the person what GitHub's page says, and register by hand, below. Put GitHub's words in the last message, so that they can be reported. |
 | `GitHub refused the exchange`, or its answer was not taken | An app may stand at GitHub with nothing taken from it: the person deletes it (Settings, Developer settings, GitHub Apps), and step 3 is run again. |
 | `the console did not become ready` | `(cd console/deploy && docker compose logs --tail 30 migrate api)` says why; the settings file is not what to read. |
 | Signing in ends on a refusal | The console was opened as `localhost`: open `http://127.0.0.1:11199/`. Or the account that signed in is not the one that pressed: `bash console/deploy/install.sh --admins <their login>` names the first administrator, and they sign in again. |
