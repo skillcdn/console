@@ -231,7 +231,7 @@ The organization's pack, which a project reads when it names none of its own, is
 
 ```
 apps/
-  console/    the single deployable: the API people and agents talk to, the worker, the migrations, and the default UI; roles: api | worker | migrate
+  console/    the single deployable: the API people and agents talk to, the worker, the migrations, and the default UI; roles: api | worker | migrate | verify | admin
 packages/
   console/    @skillcdn/console: what a console of your own is built from (the API client and schemas, the components, the composition), the console command with the runner, and the contract of a plugin
 examples/     plugin-hello, the plugin `console-plugin init` writes; agent-desk and person-desk, the desks an agent account and a person begin with
