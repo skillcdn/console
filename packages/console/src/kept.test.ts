@@ -35,6 +35,7 @@ function stage(): {
   };
   const keeper = createKeeper({
     view,
+    now: () => now,
     later: (run, ms) => {
       const one = { at: now + ms, run };
       waiting.push(one);
@@ -392,6 +393,30 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(people.begun()).toBe(4);
     await pass(KEPT_AGAIN_MS);
     expect(people.begun()).toBe(5);
+  });
+
+  it("reads what changes seldom when the window comes back, and not at every coming and going", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const people = source<number>();
+    const kept = keeper.keep({ ...people.options, again: "seldom" });
+    const first = kept.again();
+    people.asked[0]?.answer(1);
+    await first;
+    // Away for a moment and back, as from one window to the next: it was read just now.
+    hide();
+    await pass(KEPT_AGAIN_MS - 1);
+    await show();
+    expect(people.begun()).toBe(1);
+    // Away for as long as a beat: read on the way back.
+    hide();
+    await pass(1);
+    await show();
+    expect(people.begun()).toBe(2);
+    people.asked[0]?.answer(2);
+    await settled();
+    hide();
+    await show();
+    expect(people.begun()).toBe(2);
   });
 
   it("reads what a stream keeps when it is told of a change, and takes the read under way", async () => {

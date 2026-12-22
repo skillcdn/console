@@ -30,7 +30,8 @@ export interface KeptOptions<T> {
   /**
    * How often the beat reads it again: `often`, with every beat, where left out; `seldom`, every
    * few minutes, for what changes seldom and is not small; `asked`, never, for what something
-   * else says when to read, a project's stream.
+   * else says when to read, a project's stream. A window that comes back into view reads what
+   * is read often, and what is read seldom where a beat has passed since its last read.
    */
   readonly again?: "often" | "seldom" | "asked" | undefined;
   /** Whether a write may have changed it: every write, where left out. */
@@ -66,6 +67,8 @@ export interface KeeperOptions {
   readonly view?: PageView | undefined;
   /** Runs something later and answers the way to call it off; `setTimeout`, where left out. */
   readonly later?: ((run: () => void, ms: number) => () => void) | undefined;
+  /** The moment it is, in milliseconds; the clock's, where left out. */
+  readonly now?: (() => number) | undefined;
 }
 
 interface Waiter {
@@ -96,6 +99,8 @@ interface Entry {
   failures: number;
   /** How many beats passed since a read of it began. */
   beats: number;
+  /** When its last read began. */
+  readAt: number;
   /** How many pages show it. */
   shown: number;
   stopped: boolean;
@@ -110,6 +115,7 @@ const soon = (run: () => void, ms: number): (() => void) => {
 export function createKeeper(options: KeeperOptions = {}): Keeper {
   const view = options.view ?? documentView;
   const later = options.later ?? soon;
+  const now = options.now ?? Date.now;
   const entries = new Set<Entry>();
   let beat: (() => void) | undefined;
   let settle: (() => void) | undefined;
@@ -136,6 +142,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.retry = undefined;
     entry.owed = false;
     entry.beats = 0;
+    entry.readAt = now();
     const reading: Reading = { controller: new AbortController(), beats: 0 };
     entry.reading = reading;
     entry.waiting = entry.next;
@@ -245,10 +252,18 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     }
     beat ??= later(tick, KEPT_AGAIN_MS);
     unwatch ??= view.onVisible(() => {
-      // Back in view: everything the beat keeps is read again, at one moment, with what is
-      // owed, and the beat counts from here.
+      // Back in view: what the beat keeps is read again, at one moment, with what is owed,
+      // and the beat counts from here. What is read seldom is read where a beat has passed
+      // since its last read: a window gone back and forth to does not ask for all of it
+      // each time.
       for (const entry of [...entries]) {
-        if (entry.held && (entry.owed || paceOf(entry) !== "asked")) {
+        const pace = paceOf(entry);
+        if (
+          entry.held &&
+          (entry.owed ||
+            pace === "often" ||
+            (pace === "seldom" && now() - entry.readAt >= KEPT_AGAIN_MS))
+        ) {
           start(entry, false);
         }
       }
@@ -321,6 +336,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         retry: undefined,
         failures: 0,
         beats: 0,
+        readAt: Number.NEGATIVE_INFINITY,
         shown: 0,
         stopped: false,
       };

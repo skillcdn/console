@@ -234,6 +234,7 @@ function windowOn(client: ConsoleClient) {
   };
   const keeper: Keeper = createKeeper({
     view,
+    now: () => now,
     later: (run, ms) => {
       const one = { at: now + ms, run };
       waiting.push(one);
@@ -446,7 +447,14 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     expect(page.shown.people).toEqual(["ana", "ben"]);
 
     console_.so.people = [ANA];
+    // Away for a moment and back, as from one window to the next: read just now, they are
+    // not asked for again.
     page.hide();
+    await page.show();
+    expect(page.shown.people).toEqual(["ana", "ben"]);
+    // Away for as long as a beat: read on the way back.
+    page.hide();
+    await page.pass(KEPT_AGAIN_MS);
     await page.show();
     expect(page.shown.people).toEqual(["ana"]);
 
@@ -526,6 +534,7 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     console_.so.people = [ANA, BEN];
     console_.fail("GET /api/v1/people");
     page.hide();
+    await page.pass(KEPT_AGAIN_MS);
     await page.show();
     expect(page.shown.people).toEqual(["ana"]);
     await page.pass(KEPT_RETRY_MS);
