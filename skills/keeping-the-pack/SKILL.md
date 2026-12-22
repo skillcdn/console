@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in as the member who keeps the pack, or as an administrator for the set-up; for a change to the pack, a checkout of its repository that the member may push to, with what its agreement asks for. The agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.1"
+  version: "1.2"
 skillcdn:
   translations:
     ko:
@@ -26,7 +26,12 @@ How a skill is written, checked, committed and pushed is the pack's own to say, 
 
 The pack's agreement is its owner's word and comes first.
 It may leave its keeper less than this page or more; it says what know-how the pack keeps, and for which readers; and whether a fault found in what the pack took from another pack is told there.
-A change to the agreement itself, to the pack's checks or to its license is proposed to an administrator, never made.
+
+Who changes the agreement itself, the rules of a manifest and the pack's checks is the agreement's to say.
+Where it leaves one of them to its keeper, change it as you change a skill, in a commit of its own apart from any skill's, read by a fresh agent before it is pushed, with the pack's check passing.
+Each one it says nothing of is a person's: propose the change to an administrator, and do not make it.
+A change of the pack's license is always proposed to an administrator, and never made by its keeper.
+
 Whatever the agreement says, these stay:
 
 - **Nothing secret, and nothing of a run.**
