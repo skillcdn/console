@@ -1930,7 +1930,9 @@ describe("the console command", () => {
     expect(out).toContain(
       "console skill --file reads optional references, or one section by its offset and limit.",
     );
-    expect(out).toContain("skill://gh/acme/skills/");
+    // A connection's instructions name no prefix of the skills' URIs (SkillCDN 0.8): a skill's
+    // own URI comes with it, under --json.
+    expect(out).not.toContain("skill://");
     // Every skill; the documents outside them are counted, with the commands that read them,
     // and not listed (SkillCDN 0.6.3): a pack of documents holds hundreds.
     expect(out).toContain("1 skill and 1 document in acme/skills (commit 0123456):");
