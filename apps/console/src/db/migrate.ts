@@ -15,7 +15,7 @@ const MIGRATIONS_TABLE = "__drizzle_migrations";
 /** Arbitrary constant: serializes migration runs that start at the same time, the plugins' with the console's own. */
 const MIGRATION_LOCK_KEY = 5_434_002;
 /** How long a run waits for the migrations' lock another run holds, a plugin's as the console's own: the connection's lock timeout. */
-const MIGRATION_LOCK_WAIT_MS = 10_000;
+export const MIGRATION_LOCK_WAIT_MS = 10_000;
 const MIGRATION_LOCK_RETRY_MS = 100;
 
 /** Another run held the migrations' lock past the wait; the message says which session holds it. */
@@ -75,10 +75,10 @@ export async function migrateDatabase(
  */
 export async function takeMigrationLock(
   client: Client,
-  /** How long to wait; shorter only in a test that sees a run give up. */
+  /** How long to wait, shorter only in a test that sees a run give up, and since when, for one that goes on from another's wait. */
   waitMs: number = MIGRATION_LOCK_WAIT_MS,
+  since: number = Date.now(),
 ): Promise<void> {
-  const began = Date.now();
   for (;;) {
     const { rows } = await client.query<{ locked: boolean }>(
       "select pg_try_advisory_lock($1) as locked",
@@ -87,7 +87,7 @@ export async function takeMigrationLock(
     if (rows[0]?.locked === true) {
       return;
     }
-    if (Date.now() - began >= waitMs) {
+    if (Date.now() - since >= waitMs) {
       throw new MigrationLockHeldError(
         `another run of the migrations held their lock for more than ${waitMs / 1000} s: ${await lockHolder(client)}`,
       );

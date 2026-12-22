@@ -25,7 +25,11 @@ import {
 import { sql } from "drizzle-orm";
 import { Client, Pool, type PoolClient, type QueryConfig } from "pg";
 import { type Database, drizzleOf, SESSION_OPTIONS, sslOf } from "../db/client.js";
-import { MigrationLockHeldError, takeMigrationLock } from "../db/migrate.js";
+import {
+  MIGRATION_LOCK_WAIT_MS,
+  MigrationLockHeldError,
+  takeMigrationLock,
+} from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 
 /** The bytes a result may hold as JSON: `MAX_PLUGIN_MESSAGE_BYTES`, measured before it crosses to the host. */
@@ -318,6 +322,8 @@ export class PluginSqlService {
   private readonly transactions = new Map<string, OpenTransaction>();
   private counter = 0;
   private saidNoPassword = false;
+  /** The last wait for the migrations' lock that ran out: when it began and when it was given up. */
+  private lockWait: { readonly since: number; readonly gaveUpAt: number } | undefined;
 
   constructor(options: PluginSqlOptions) {
     this.options = options;
@@ -1009,6 +1015,28 @@ export class PluginSqlService {
   }
 
   /**
+   * Takes the migrations' lock for a plugin. The plugins of one start are brought up one after
+   * another, before the process listens: where the wait ran out for one, the next goes on from
+   * that wait and asks once, so that a start waits once, however many have a migration to apply.
+   */
+  private async takeLock(lock: Client): Promise<void> {
+    const waitMs = this.options.lockWaitMs ?? MIGRATION_LOCK_WAIT_MS;
+    const last = this.lockWait;
+    const goesOn = last !== undefined && Date.now() - last.gaveUpAt < waitMs;
+    const since = goesOn ? last.since : Date.now();
+    try {
+      await takeMigrationLock(lock, waitMs, since);
+      this.lockWait = undefined;
+    } catch (error) {
+      if (!(error instanceof MigrationLockHeldError)) {
+        throw error;
+      }
+      this.lockWait = { since, gaveUpAt: Date.now() };
+      throw new PluginRefusal("plugin.unavailable", error.message);
+    }
+  }
+
+  /**
    * Applies the plugin's migrations, in the order of their names, as the plugin's role, under the
    * console's migration lock; those applied are recorded in the schema's own `_migrations`.
    * Answers how many were applied now. Where none is left to apply, as at every start after
@@ -1032,11 +1060,7 @@ export class PluginSqlService {
       // The console's own migration lock, never asked for in a statement that waits: an index a
       // run of `migrate` builds under the lock would wait for that statement, which waits for
       // the run (ADR-0285).
-      await takeMigrationLock(lock, this.options.lockWaitMs).catch((error: unknown) => {
-        throw error instanceof MigrationLockHeldError
-          ? new PluginRefusal("plugin.unavailable", error.message)
-          : error;
-      });
+      await this.takeLock(lock);
       // Read again under the lock: the run that held it may have applied them.
       const done = await this.appliedOf(key, true);
       for (const name of names) {

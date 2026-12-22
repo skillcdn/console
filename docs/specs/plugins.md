@@ -410,10 +410,12 @@ The password is drawn by nobody and kept nowhere:
 it is a keyed hash of the role's name (HMAC-SHA-256 under a label of its own), keyed with the password the console's own database address carries, so that every process of a deployment, the `api`, the `worker` and the `migrate` role alike,
 arrives at the same one by itself, and a process that provisions takes the role from no other ([ADR-0148](../adr/plugins.md)).
 The statement that gives the role its password carries what the server keeps of one, its salt and its two keys (SCRAM-SHA-256), and never the password, so a server that logs its statements (`log_statement` of `ddl` or more) writes down nothing a login can be made with.
-Where the database refuses to make the role or to change it, provisioning is refused (`plugin.unavailable`) in words that name the role and give the database's code and words, and never the statement: enabling is refused so, and a plugin enabled before is held failed with those words as its problem.
+Where the database refuses to make the role or to change it, provisioning is refused (`plugin.unavailable`) in words that name the role and give the database's code and words, and never the statement: enabling is refused so, and a plugin enabled before stays enabled, with those words among its problems and in a `plugin.failed` event.
 The plugin's `migrations/*.sql`, in the order of their names, are applied as the plugin's role under the console's migration lock, by the `migrate` role, when an administrator enables the plugin and at every start of a process that finds it enabled, those applied recorded in `plugin_<key>._migrations`.
 Where every one is in, the lock is not asked for.
 A run that has one to apply and finds the lock held waits ten seconds, as the console's own migrations do, and then gives up in words that name the session that holds it (`plugin.unavailable`), told as a refused provisioning is.
+The plugins of one start wait once between them: the next one asks once more and gives up at once, so that a start is held up by ten seconds and not by ten for each plugin.
+The plugin then answers on the schema it has, and its migrations are tried again at the next start of a process or when an administrator enables it again, not in between.
 `ctx.sql.query` and `transaction` run on a pool of the plugin's role in the parent, and a result is bounded to 10,000 rows and 4 MiB.
 
 Between the processes of a deployment the role is one.

@@ -111,7 +111,7 @@ describe("a plugin's schema", () => {
       application_name: "console-migrate",
     });
     await run.connect();
-    const hasty = serviceOf({ lockWaitMs: 200 });
+    const hasty = serviceOf({ lockWaitMs: 1_000 });
     try {
       await run.query("select pg_advisory_lock(5434002)");
       await run.query("drop index public.events_task_order_idx");
@@ -123,9 +123,15 @@ describe("a plugin's schema", () => {
       await expect(hasty.applyMigrations("tallytest", migrations)).rejects.toMatchObject({
         code: "plugin.unavailable",
         message: expect.stringMatching(
-          /^another run of the migrations held their lock for more than 0\.2 s: console-migrate, process \d+ at the database, there since \S+Z; try again once it has ended$/,
+          /^another run of the migrations held their lock for more than 1 s: console-migrate, process \d+ at the database, there since \S+Z; try again once it has ended$/,
         ),
       });
+      // The next plugin of the same start waits no second time: it asks once and is told the same.
+      const asked = Date.now();
+      await expect(hasty.applyMigrations("tallytest", migrations)).rejects.toMatchObject({
+        code: "plugin.unavailable",
+      });
+      expect(Date.now() - asked).toBeLessThan(1_000);
       // A process that starts meanwhile applies the plugin's migrations, and is not given the lock.
       const applying = service.applyMigrations("tallytest", migrations).then(
         (applied) => applied,
