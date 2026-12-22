@@ -131,7 +131,7 @@ and the command that reads its whole plate, `Your whole plate: console work`.
 A line for what there is and none for what there is not, and 2000 characters at the most, whatever the plate holds.
 A briefing says no title of a task ([ADR-0260](../../adr/decisions-and-notifications.md)), as no wake does ([ADR-0272](../../adr/decisions-and-notifications.md)):
 a title is its writer's words, a wake from the schedule is the console's own from its first line to its last, which no runner reads in parts, and the plate shows every task with its title.
-On the week's first day, Sunday where the workspace says so and Monday otherwise, the key is `week`, in the day's place, and it adds the tasks planned for the six days after, three of them by number.
+On the week's first day, Sunday where the workspace says so and Monday otherwise, `auto` included ([ADR-0039](../../adr/board.md)), the key is `week`, in the day's place, and it adds the tasks planned for the six days after, three of them by number.
 Where the account's record names accounts it holds elsewhere, the day's and the week's end with one line more ([ADR-0211](../../adr/decisions-and-notifications.md)):
 to look today at what they were sent, a security notice, what must be done by a day, an invitation, a request made of it, to do what is its own to do and to ask a person what is theirs to decide.
 The line names the services by their short names, in the record's order and never by what the account is called there, while the names have room, 120 characters; the rest are counted, and the line then ends on the command that prints them all, `console agent <handle>`.

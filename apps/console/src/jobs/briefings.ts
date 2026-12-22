@@ -51,7 +51,11 @@ export function dayAfter(day: string, count: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** Whether a day is the first of its week: Sunday where the workspace says so, Monday otherwise. */
+/**
+ * Whether a day is the one an account is briefed on its week: the first of the week as the
+ * workspace says, and Monday where it leaves the week to each reader's device (ADR-0039), since
+ * a briefing is of the work ahead and no device reads it.
+ */
 export function beginsWeek(day: string, weekStart: string): boolean {
   const weekday = new Date(`${day}T00:00:00.000Z`).getUTCDay();
   return weekday === (weekStart === "sunday" ? 0 : 1);

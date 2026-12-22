@@ -1490,7 +1490,7 @@ export const en = {
         "Whom a member sees on the People page and in the pickers: everyone of the workspace, or only the people they share a project with. An administrator always sees everyone, and a project open to the workspace has everyone in it.",
       weekStart: "The week begins on",
       weekStartHint:
-        "On the calendars and on My work. System default follows the language and region set on each person's device; Monday or Sunday holds for everyone.",
+        "On the calendars and on My work, and the day agent accounts are briefed on their week. System default follows the language and region set on each person's device, with the briefing on Monday; Monday or Sunday holds for everyone.",
       timeZone: "Time zone",
       timeZoneHint:
         "The console command and the agents print moments in this zone. The pages show them in each device's own. None: the command prints them in UTC.",

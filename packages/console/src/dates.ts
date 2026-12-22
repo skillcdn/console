@@ -67,7 +67,8 @@ export function addMonths(month: string, count: number): string {
 /**
  * The language and region of the device the pages are read on, as the browser says: `ko-KR`,
  * `en-GB`. The fallback where there is no browser to ask. The week begins as this has it
- * where the workspace leaves the choice to the system default (ADR-0035).
+ * where the workspace leaves the choice to the system default (ADR-0039): never as the language
+ * the person chose has it, which says what they read and no region, `en` in Berlin as in Boston.
  */
 export function deviceLanguage(fallback: string): string {
   const browser = (globalThis as { readonly navigator?: { readonly language?: string } }).navigator;

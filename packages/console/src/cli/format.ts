@@ -861,7 +861,7 @@ export function formatWorkspace(
     // What `auto` means is said where the week is left to it, and not beside a day that was chosen.
     `week begins on: ${
       (workspace.weekStart ?? "auto") === "auto"
-        ? "auto  (the system default, as each device has it)"
+        ? "auto  (as each device has it; an agent account's briefing of the week on Monday)"
         : workspace.weekStart
     }`,
     `time zone: ${zone ?? "none"}  (${zone === null ? "moments are printed as the API gives them, in UTC" : "moments are printed in it, as ISO 8601 with its offset"})`,

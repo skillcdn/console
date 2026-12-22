@@ -55,12 +55,16 @@ Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/tasks/<id or num
 
 ## ADR-0039: This week is the plan's unit, and the week begins as the workspace says
 
-Wherever the board counts what is due soon, it counts this week: the days from today through the last day of the week, for the count of who has what, for a member's plate (their work across the projects) and for the command alike.
-The week begins as the workspace's one setting says (ADR-0035), which left to the language follows the reader's; the command reads the same setting, and no person and no command has one of its own.
+Wherever the board counts what is due soon, it counts this week: the days from today through the last day of the week, on every page and in the command alike.
+The week begins as the workspace's one setting says (ADR-0035), and no person and no command has one of its own.
+Left to the system, it begins as the reader's device has it, by its language and region: on the pages, in a plugin's frame and in the command.
+An agent account's briefing of its week, which the console sends and no device reads, comes on Monday then.
 A task's own due badge is a word about that task and no count of the week.
 Why: an organization plans its work in weeks, and seven days from a Wednesday is not what the week's planning is about; a second way to say when a week begins has two settings mean one thing.
-Rejected: a week start for each person, under which the board's counts differ between people of one workspace; a week start as a flag of the command, since the week is the workspace's; seven days kept beside the week, two meanings of soon.
-Spec: [cli.md](../specs/cli.md), "The commands"; [rest.md](../specs/rest.md), "`GET /api/v1/me`".
+A language a person chose says what they read and names no region, so it is asked only where no device is; and a briefing is of the working week ahead, where a calendar's first column is a region's habit.
+Rejected: the chosen language before the device, by which everyone who reads English begins on Sunday; the briefing by the account's language, a Sunday for every account of a console that set nothing;
+a week start for each person, under which the board's counts differ between people of one workspace; a week start as a flag of the command; seven days kept beside the week, two meanings of soon.
+Spec: [cli.md](../specs/cli.md), "The commands"; [rest.md](../specs/rest.md), "`GET /api/v1/me`"; [the-boards-wakes.md](../specs/runner/the-boards-wakes.md).
 
 ## ADR-0159: A task with no day of its plan lies on a calendar where it was worked, and nothing is written
 

@@ -50,7 +50,7 @@ export interface BridgeWorkspace {
   /** The languages the console speaks, the workspace's first. */
   readonly languages: readonly string[];
   readonly timeZone: string;
-  /** The workspace's setting (ADR-0035): `auto` leaves the week to the language of the pages. */
+  /** The workspace's setting (ADR-0035): `auto` leaves the week to each reader's device (ADR-0039). */
   readonly weekStart: WeekStart;
   /** The day a week begins on with the setting applied, for a calendar to start from: 1 for Monday, 7 for Sunday. */
   readonly firstDay: number;

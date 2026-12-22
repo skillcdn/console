@@ -424,7 +424,7 @@ export interface CliIo {
   readonly notices?: NoticeStore | undefined;
   /** The oldest console this command works with (ADR-0038); left out, the package's own floor. */
   readonly consoleAtLeast?: string | undefined;
-  /** The language and region of this machine (`ko-KR`), for what follows a language where the person chose none; left out, English. */
+  /** The language and region of this machine (`ko-KR`), which a week left to the device begins by; left out, the language the person chose. */
   readonly locale?: string | undefined;
   /** Where the console's own skills are on this machine, shipped with the package; nothing when they are not there. */
   readonly skillsDir?: string | undefined;
@@ -1972,11 +1972,11 @@ function readingLanguage(me: {
 
 /**
  * The last day of this week (ADR-0039): the week begins as the workspace says, or, left to the
- * language, as the person's language has it, else this machine's.
+ * device, as this machine's language and region have it, as the pages ask the browser's.
  */
 async function endOfWeek(io: CliIo, session: Session, today: string): Promise<string> {
   const me = await session.client.me();
-  const language = me.language ?? io.locale ?? me.workspace.language ?? "en";
+  const language = io.locale ?? me.language ?? me.workspace.language ?? "en";
   return weekOf(today, firstDayOfWeek(language, me.workspace.weekStart ?? "auto")).at(-1) ?? today;
 }
 

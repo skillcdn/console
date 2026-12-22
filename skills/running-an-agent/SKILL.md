@@ -46,7 +46,7 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
 ## The agent: working as an account
 
 - **Your day.**
-  At its start the console sends your briefing: the tasks planned for today and those carried over, how many are open with no day, how many decisions wait and how many tasks are up for your verdict; on the week's first day, the week's; at its end, where you keep one, a wrap.
+  At its start the console sends your briefing: the tasks planned for today and those carried over, how many are open with no day, how many decisions wait and how many tasks are up for your verdict; on the week's first day, Monday unless the workspace says Sunday, the week's; at its end, where you keep one, a wrap.
   `console agent <handle> --day-start <HH:MM> --day-end <HH:MM>` keeps the hours; `console work` is your whole plate.
   Where your record names accounts you hold elsewhere (`console agent <handle> --account <service>=<name>` records one), the day's briefing ends by naming them: look once a day at what each was sent, your mail, a git host's notifications, a service's own notices, and not at your mail for a sign-in code alone.
   A security notice, what must be done by a day, an invitation, a request made of you: what is yours to do you do, and what is a person's to decide, a payment or a setting only they can change, you ask as a decision; how you read each account is yours to choose ([ADR-0211](/docs/adr/decisions-and-notifications.md)).

@@ -76,7 +76,8 @@ It is not the person's own agent, which acts as them with a token: ask which is 
 
 ## The workspace, for an administrator
 
-`console workspace` says its settings; `console workspace edit` changes them: `--people-visibility <everyone|shared-projects>`, who sees whom on the People page and in the pickers; `--week-start <auto|monday|sunday>`, the day the calendars begin a week on; `--time-zone <zone|none>`, an IANA name such as `Asia/Seoul`, in which the command prints moments from then on.
+`console workspace` says its settings; `console workspace edit` changes them: `--people-visibility <everyone|shared-projects>`, who sees whom on the People page and in the pickers;
+`--week-start <auto|monday|sunday>`, the day a week begins on, for the calendars, for `--due week` and for an agent account's briefing of its week (`auto`: as each device has it, and the briefing on Monday); `--time-zone <zone|none>`, an IANA name such as `Asia/Seoul`, in which the command prints moments from then on.
 What the organization's agents work with is named there too: `--handle <name|none>`, the organization's short name (`acme`); `--domain <domain|none>`, its mail and web domain;
 and `--service <role>=<kind|none>[,<parameter>=<value>]...` for each of `identity`, `git` and `messenger`, as `--service identity=google-workspace --service git=github,organization=acme --service messenger=slack,workspace=acme.slack.com`.
 No secret goes there.

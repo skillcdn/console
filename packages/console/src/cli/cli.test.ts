@@ -8059,7 +8059,7 @@ describe("configuring, as the person", () => {
     // What auto means is said where the week is left to it, and not beside a day that was
     // chosen: "monday (auto: ...)" read as two answers.
     expect(changed.out()).toContain(
-      "week begins on: auto  (the system default, as each device has it)\n",
+      "week begins on: auto  (as each device has it; an agent account's briefing of the week on Monday)\n",
     );
     const onMonday = harness({
       fetch: fakeConsole({
@@ -15418,7 +15418,7 @@ describe("the console the command works with (ADR-0038)", () => {
 });
 
 describe("this week on the command line (ADR-0039)", () => {
-  it("ends the week as the workspace begins it, else as the person's language has it, else as the machine's", async () => {
+  it("ends the week as the workspace begins it, else as the machine has it, else as the person's language", async () => {
     // Noon on Sunday 2026-10-11 by this machine's clock.
     const NOON = Date.parse("2026-10-11T12:00:00");
     const nothing = { body: { more: false, items: [] } };
@@ -15431,26 +15431,22 @@ describe("this week on the command line (ADR-0039)", () => {
     expect(monday.calls.at(-1)?.key).toBe(
       `GET ${IN}/tasks?dueBy=2026-10-11&limit=50&offset=0&brief=true`,
     );
-    // Left to the language, a Korean week begins on Sunday: the week of the 11th ends on the 17th.
-    const korean = fakeConsole({
-      "GET /api/v1/me": { body: { ...ME, language: "ko" } },
-      [`GET ${IN}/tasks?dueBy=2026-10-17&limit=50&offset=0&brief=true`]: nothing,
-    });
-    const k = harness({ fetch: korean.fetch, env: SIGNED_IN, now: () => NOON, locale: "en-GB" });
-    expect(await runCli(["tasks", "--due", "week"], k.io)).toBe(EXIT.ok);
-    expect(korean.calls.at(-1)?.key).toBe(
-      `GET ${IN}/tasks?dueBy=2026-10-17&limit=50&offset=0&brief=true`,
-    );
-    // No language chosen: the machine's, a British one beginning on Monday.
-    const british = fakeConsole({
-      "GET /api/v1/me": { body: ME },
-      [`GET ${IN}/tasks?dueBy=2026-10-11&limit=50&offset=0&brief=true`]: nothing,
-    });
-    const b = harness({ fetch: british.fetch, env: SIGNED_IN, now: () => NOON, locale: "en-GB" });
-    expect(await runCli(["tasks", "--due", "week"], b.io)).toBe(EXIT.ok);
-    expect(british.calls.at(-1)?.key).toBe(
-      `GET ${IN}/tasks?dueBy=2026-10-11&limit=50&offset=0&brief=true`,
-    );
+    // Left to the device, a British machine's week begins on Monday, whatever language its
+    // person reads in; with no machine to ask, a Korean week begins on Sunday and ends on the 17th.
+    for (const [locale, dueBy] of [
+      ["en-GB", "2026-10-11"],
+      [undefined, "2026-10-17"],
+    ] as const) {
+      const korean = fakeConsole({
+        "GET /api/v1/me": { body: { ...ME, language: "ko" } },
+        [`GET ${IN}/tasks?dueBy=${dueBy}&limit=50&offset=0&brief=true`]: nothing,
+      });
+      const k = harness({ fetch: korean.fetch, env: SIGNED_IN, now: () => NOON, locale });
+      expect(await runCli(["tasks", "--due", "week"], k.io), locale).toBe(EXIT.ok);
+      expect(korean.calls.at(-1)?.key).toBe(
+        `GET ${IN}/tasks?dueBy=${dueBy}&limit=50&offset=0&brief=true`,
+      );
+    }
   });
 });
 

@@ -76,7 +76,7 @@ A table a group, each row a command: what it asks the console, and what it says.
 Everywhere: `--json` prints the console's own answer as JSON, in the shapes of `@skillcdn/console/api`; `--url <origin>` names the console this one command talks to, which must be one signed in to here; `--account <login>` the account there, where several are; `--project <key>` the project.
 A Markdown body given as `-` is read from standard input.
 A day is given as `2026-10-24`, `today`, `tomorrow` or `+7` (days from today by this machine's clock);
-`--due overdue` keeps the open tasks past their day, `--due week` those due by the last day of this week, the week beginning as the workspace says (`console workspace`) or, left to the language, as the person's language has it, else this machine's ([ADR-0039](../adr/board.md)).
+`--due overdue` keeps the open tasks past their day, `--due week` those due by the last day of this week, the week beginning as the workspace says (`console workspace`) or, left to the device, as this machine's language and region have it ([ADR-0039](../adr/board.md)).
 Every argument is bounded and checked by the console, as the REST API's schemas say; the command sends it as it was given.
 
 A member, a person or an agent account, is named the same way wherever a command takes one, `<member>` in the rows: by login, by `@handle`, which is an agent account's, or by the handle alone.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConsoleClient, PluginClient } from "../client.js";
-import { firstDayOfWeek } from "../dates.js";
+import { deviceLanguage, firstDayOfWeek } from "../dates.js";
 import type { Messages } from "../i18n/en.js";
 import { useWords } from "../i18n/index.js";
 import type { PluginWidgetSizeName } from "../plugin/bridge.js";
@@ -303,7 +303,8 @@ export function PluginFrame(props: PluginFrameProps) {
               languages: languagesFirst(me.workspace.language ?? CONSOLE_LANGUAGES[0]),
               timeZone: me.workspace.timeZone ?? "UTC",
               weekStart: weekStartOf(me.workspace),
-              firstDay: firstDayOfWeek(language, weekStartOf(me.workspace)),
+              // As the console's own calendars beside the frame begin theirs.
+              firstDay: firstDayOfWeek(deviceLanguage(language), weekStartOf(me.workspace)),
             },
             roles: plugin.roles,
             path,
