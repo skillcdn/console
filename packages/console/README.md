@@ -436,7 +436,7 @@ One chart has one scale: two measures of different size are two charts, never tw
   A series is its colour wherever it is shown; words never wear one.
 - **The measures** are `@skillcdn/console/charts`, with no dependency, for a bundle that draws the parts itself, a plugin's plain one say:
   `chartLayout(points, series)` (the scale, where each mark of it and zero stand, and where each amount stands, each a share of a hundred), `chartScale`, `columnOf`, `barLengths`, `shareParts`, `sparkPoints`, `labelStep` and `labelledPoints`, `seriesClass`, and `chartMeasure`, a share as an attribute says it (`"62.5%"`).
-  A measure is an attribute of an SVG and never a style, so a chart is as wide as the box the stylesheet gives it, and is drawn the same in a plugin's frame, whose policy lets no style be set on an element.
+  A measure is an attribute of an SVG and never a style, so a chart is as wide as the box the stylesheet gives it, and is drawn the same in a plugin's frame, whose policy refuses a `style` attribute.
   The components lean on React and these alone: a bundle that takes `Chart` from this package takes a few kilobytes and not the console.
 
 ### Icons

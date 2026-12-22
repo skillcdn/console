@@ -49,7 +49,7 @@ Figures on a page are drawn with the charts, parts of the look like any other (A
 Every measure is an attribute of an SVG, a share of the box its part's class gives it, computed by a module that depends on nothing; nothing is a pixel a script measured, and nothing is a style on an element.
 The figures under the pointer show in a tooltip of the chart's own, which stands in the markup of every point and is shown and placed by the stylesheet.
 A chart has one scale, draws a series in one of six colours (ADR-0134), and says what it shows to a reader who cannot see it.
-Why: a plugin's frame lets no style be set on an element (ADR-0054); a chart placed by measures is as wide as where it is put with no script watching its size, and a plugin's bundle without React draws it from the measures alone.
+Why: a plugin's frame refuses a `style` written in markup and lets a script alone set one (ADR-0054), so a chart drawn as markup is placed by attributes; a chart placed by measures is as wide as where it is put with no script watching its size, and a plugin's bundle without React draws it from the measures alone.
 Rejected: a charting library, a dependency with a look of its own, sized by scripts and styled on elements; a round chart for a whole in its parts, since angles are read worse than lengths; a tooltip that follows the pointer or opens in the top layer, placed by a script; the browser's own tooltip, which comes late.
 Spec: [packages/console/README.md](../../packages/console/README.md), "Charts" and "A desk's pages"; [plugins.md](../specs/plugins.md), "The look".
 

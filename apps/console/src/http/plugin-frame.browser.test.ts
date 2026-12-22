@@ -62,8 +62,8 @@ afterAll(async () => {
 });
 
 /** A page of a browser of its own, in English whatever the machine speaks, signed in as the person through the fixture's round trip. */
-async function signedIn(person: string): Promise<Page> {
-  const context = await browser.newContext({ locale: "en-US" });
+async function signedIn(person: string, locale = "en-US"): Promise<Page> {
+  const context = await browser.newContext({ locale });
   const page = await context.newPage();
   page.on("request", (request) => {
     requests.push(request.url());
@@ -106,6 +106,24 @@ const attempt = (expression: string): string =>
 /** A fetch from inside the frame: what answered, or the name of the error it threw. */
 const fetchFrom = (url: string): string =>
   `fetch(${JSON.stringify(url)}).then(() => "answered", (error) => (error instanceof Error ? error.name : String(error)))`;
+
+/** What a property set on an element comes to in the frame: by a style in markup, by the attribute, and by a script on `element.style`. */
+const STYLED = `(() => {
+  const styled = (set) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = "<span></span>";
+    document.body.append(holder);
+    set(holder);
+    const value = getComputedStyle(holder.firstChild).getPropertyValue("--probe").trim();
+    holder.remove();
+    return value;
+  };
+  return {
+    markup: styled((holder) => { holder.innerHTML = '<span style="--probe: set"></span>'; }),
+    attribute: styled((holder) => holder.firstChild.setAttribute("style", "--probe: set")),
+    script: styled((holder) => holder.firstChild.style.setProperty("--probe", "set")),
+  };
+})()`;
 
 /** What the page tells a frame that says it is ready, of the workspace. */
 const WORKSPACE_TOLD = `new Promise((resolve) => {
@@ -302,7 +320,8 @@ describe("the example plugin in a browser", () => {
   });
 
   it("lets nothing but the bridge out of the frame", async () => {
-    const page = await signedIn(BROWSER_ADMIN);
+    // A British browser, whose week begins on Monday where the language alone would say Sunday.
+    const page = await signedIn(BROWSER_ADMIN, "en-GB");
     await page.goto(`${console_.origin}/plugins/hello/greetings`);
     const frame = await frameOf(page, "iframe.sc-plugin-frame");
     await frame.waitForSelector(".pl-hello-page");
@@ -321,9 +340,13 @@ describe("the example plugin in a browser", () => {
     ]) {
       expect(await frame.evaluate(fetchFrom(url))).toBe("TypeError");
     }
+    // A style written on an element is refused, in markup and as an attribute alike; one a
+    // script sets through `element.style` is not, by which the SDK sets the tokens (ADR-0123).
+    expect(await frame.evaluate(STYLED)).toEqual({ markup: "", attribute: "", script: "set" });
     // The bridge performs its own methods, and a call it does not know is dropped unanswered.
     expect(await frame.evaluate(BRIDGE_CALLS)).toEqual({ known: "performed", unknown: "ignored" });
-    // A frame is told the workspace, with the day its week begins on worked out for it, and the
+    // A frame is told the workspace, with the day its week begins on worked out for it, as the
+    // device has it and not the language the page is read in (ADR-0039), and the
     // language for whoever has none, first of the languages (ADR-0081): English, none being set.
     expect(await frame.evaluate(WORKSPACE_TOLD)).toEqual({
       name: expect.any(String),
@@ -331,7 +354,7 @@ describe("the example plugin in a browser", () => {
       languages: ["en", "ko"],
       timeZone: expect.any(String),
       weekStart: "auto",
-      firstDay: expect.any(Number),
+      firstDay: 1,
     });
     await page.context().close();
   });

@@ -8,7 +8,7 @@ How these pages are kept is in [README.md](README.md).
 ## ADR-0054: A plugin's pages run in a sandboxed frame and speak only to their plugin
 
 A plugin's page never runs in the console's own document but in one served under a content security policy and a sandbox, with an opaque origin.
-It loads its plugin's prebuilt bundle and the console's stylesheet from the console and nothing else, connects nowhere, takes no style written on an element, carries no cookie and no session, and may be embedded by the console's page alone (ADR-0083).
+It loads its plugin's prebuilt bundle and the console's stylesheet from the console and nothing else, connects nowhere, takes no `style` attribute, only a style a script sets, carries no cookie and no session, and may be embedded by the console's page alone (ADR-0083).
 It speaks with the console's page over an allow-listed bridge, each accepting the other alone, and the page performs its calls with the person's session under the plugin's own routes alone: a page holds the authority of its plugin's server module, as the person using it.
 The console draws the tabs and the addresses from the manifest and hands the frame its look; a widget is such a frame, and a plugin's settings are the console's own pages, with no plugin code on them.
 Why: code in the console's own document runs as the person, with their session on every route, an open door beside a server side bounded by capabilities (ADR-0050).
