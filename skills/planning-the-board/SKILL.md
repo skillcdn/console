@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person who works in the project, owns it, or administers the workspace, as the step needs. Nothing else; the agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.18"
+  version: "1.19"
 skillcdn:
   translations:
     ko:
@@ -15,9 +15,9 @@ skillcdn:
 # Planning and setting up the board
 
 What a person says goes in: work to put on the board, a plan for a week or a milestone, a project to set up, a member to add, a category, the rules.
-What comes out is the board changed as they said, and the numbers and the ids the commands printed, told back to them.
+What comes out is the board changed as they said, with the numbers and the ids told back.
 Everything is done as the person may, and no further.
-Writing and setting up need no run.
+Writing and setting up need no run; working a task that is on the board is [working-the-board](/skills/working-the-board/SKILL.md).
 
 ## How the person is involved
 
@@ -29,14 +29,14 @@ Writing and setting up need no run.
   One task with everything said, a member, a category: written at once and told.
 - **Go-ahead:** when the person says to go ahead alone, the plan is written at once and reported as the same table, with the numbers.
   The rules of a board are written only when the person asked for exactly that, go-ahead or not.
-- **Changes mid-run:** a task written wrong is changed (`console task edit`), never written twice; one that should not exist is put away (`console task archive`); a plan changed in the message is rewritten from that point and shown again.
+- **Changes mid-run:** a task written wrong is changed, never written twice; one that should not exist is put away; a plan changed in the message is rewritten from that point and shown again.
 
 ## Requirements
 
 | Need | How | When missing |
 |---|---|---|
-| The `console` command, signed in as the person | `console whoami` says as whom, at which console and in which project this directory works. `console projects` says what the person is in each project; `console people` and `console members` say who is who, by login. | Stop and tell the person: `npm install -g @skillcdn/console`, then `console login --url <the console's address>`, which shows an address and a code they approve on the console's own pages. Never look for a token. Refused because the person is out (`auth.deactivated`, `auth.not_admitted`), nothing is written, and the person is told. A project named here that the console does not show this person (`project.not_found`) is said with what named it, as `console whoami` prints, and nothing is written. |
-| The standing the step needs: what the person is in the project or the workspace | A task written, changed or put away: anyone who works in the project. A goal, the project's settings, its mark, its members, its rules, its pack token: an owner of the project (an administrator owns every project). A project made, the workspace's categories, people and settings, its rules and its pack token: an administrator. | What the person may not, the console refuses (`auth.forbidden`): the step is told back to them with who may do it, and never worked around. |
+| The `console` command, signed in as the person | `console whoami` says as whom, at which console and in which project this directory works. `console projects` says what the person is in each project; `console people` and `console members` say who is who, by login. | Stop and tell the person: `npm install -g @skillcdn/console`, then `console login --url <the console's address>`, which shows an address and a code they approve on the console's own pages. Never look for a token. Refused because the person is out (`auth.deactivated`, `auth.not_admitted`), or a project the console does not show them (`project.not_found`, said with what named it, as `console whoami` prints): the person is told, and nothing is written. |
+| The standing the step needs: what the person is in the project or the workspace | A task written, changed or put away: anyone who works in the project. A goal, the project's settings, its mark, its members, its rules, its pack token: an owner of the project (an administrator owns every project). A project made, the workspace's categories, people and settings, its rules and its pack token: an administrator. | The console refuses it (`auth.forbidden`), and it is told back, as the hard rules say. |
 
 The board's words, task, state, goal, category, run, decision, page, project, binding and desk, are said once in [terms.md](/skills/working-the-board/references/terms.md).
 A link from the root (`/docs/...`, `/skills/...`) is a file of the console's repository: in the package on this machine it is under the folder that holds `skills`, which `console whoami` prints.
@@ -54,7 +54,7 @@ A link from the root (`/docs/...`, `/skills/...`) is a file of the console's rep
 
 ## Workflow
 
-The questions of "How the person is involved" are asked before phase 1 when the request leaves them open; after that, each phase ends with one line to the person, and only phase 2 stops for them.
+The questions are asked before phase 1; after that, each phase ends with one line to the person, and only phase 2 stops for them.
 
 ### Phase 1: Read the board
 
@@ -81,21 +81,20 @@ A goal first, for an owner: `console goal new "<title>" [--body <markdown>] [--c
 Then each task: `console task new "<title>" --body <markdown>|--file <path> --state <state> [--priority <priority>] [--category <key>] [--goal <id>] [--starts <day>] [--due <day>] [--worker <member|me>]... [--reviewer <member|me>] [--parent <number|id>]`,
 `--state` given every time, since a task written without it is an `idea`, and a body longer than a line given with `--file` from a scratch file of the run.
 `--reviewer` is given where the person said who judges the work once it is up for review: the board asks that member for the verdict, and the task's owner where none is named.
-The number and the id are read from the lines printed (`Task #<n> written`, `task id:`); `--json` prints the whole answer for a script.
+The lines printed name the number and the id (`Task #<n> written`, `task id:`); `--json` prints the whole answer.
 A change is `console task edit <number> [the same flags]`, `none` clearing a field; a task that should not exist is put away, `console task archive <number>`, and `console task restore <number>` brings it back.
 What the console refuses, it names by a code and words: fixed, or told back.
 `task.invalid_worker` says the person may not work in the project: listing them is a step of phase 4, which the person asks for.
 
 ### Phase 4: Set up, when asked
 
-Produces the **project and the workspace as asked**:
-a project made or changed, its mark, its members, a repository's checkout bound to it, the workspace's categories and people, an agent account made, its settings, the rules, a private pack connected, the keeper of the organization's skills named, a plugin enabled with its board project, each with the command and the standing [setting-up.md](references/setting-up.md) gives it.
+Produces the **project and the workspace as asked**, each step with the command and the standing [setting-up.md](references/setting-up.md) gives it:
+a project with its mark, its members and a checkout bound to it, the workspace's categories, people, settings and rules, an agent account, a private pack, the keeper of the organization's skills, a plugin with its board project.
 A project's rules start from [project-rules.md](references/project-rules.md).
-A plugin that puts decisions, tasks and pages on a board gets its project when an administrator enables it, made from the plugin's own defaults or chosen among those that exist (setting-up.md "A plugin's board project"); it is a project as any, its tasks planned here as any, and what the plugin writes there carries the plugin's name.
 
 ### Phase 5: Tell
 
-Produces the **account**: the table of phase 2 as it stands on the board, with the numbers and the ids, and the console's address from `console whoami`; what was derived (a category, a day, a state, a login) and how to change it (`console task edit <number> ...`); what was refused, and whose step it is.
+Produces the **account**: the table of phase 2 with the numbers and the ids, and the console's address from `console whoami`; what was derived (a category, a day, a state, a login) and how to change it (`console task edit <number> ...`); what was refused, and whose step it is.
 In the person's language, in one message.
 
 ## Verdicts
@@ -119,8 +118,4 @@ In the person's language, in one message.
   The console's rules themselves are nobody's to edit.
 - Never look for, read, print or send a token.
   A pack token is connected with a code the person approves at SkillCDN, or read from standard input, never an argument.
-- What the console refuses goes back to the person, in their words, with who may do it: the console decides on every request, and the agent tries no other way.
-
-## Beside this skill
-
-Working a task that is on the board is [working-the-board](/skills/working-the-board/SKILL.md).
+- What the console refuses goes back to the person, in their words, with who may do it, and the agent tries no other way.

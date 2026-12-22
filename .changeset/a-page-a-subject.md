@@ -1,0 +1,9 @@
+---
+"@skillcdn/console": patch
+---
+
+The long documents that the package carries are a page a subject, so that whoever looks one thing up reads the page of that thing.
+
+The specifications of the REST API, of the command line and of plugins (`docs/specs/rest.md`, `cli.md`, `plugins.md`) are each a map: the conventions that hold everywhere, and a table that says what each page in the folder beside it answers. Three long pages of the runner's are divided the same way. A link to a heading that moved no longer finds it on the old page: the map's table leads to its new one.
+
+The skills' pages follow what a session is there to do. `deploying-a-console` holds what every run needs on its own page, the questions and the phases of a first deployment on another, and a page of commands for each long phase, so that an update or a rotated secret no longer begins with all of them. `keeping-a-desk` has what a page of a desk is built from apart from what a desk keeps, and `planning-the-board` fits one page of `load_skill`.
