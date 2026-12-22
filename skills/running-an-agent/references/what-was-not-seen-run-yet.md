@@ -25,7 +25,7 @@ Not seen on a machine:
 
 Codex takes a message while a turn runs, as Claude Code does: seen with a signed-in Codex on Windows, under the driver alone.
 Behind the `acp` driver a message waits for the turn's end, so several tasks are worked there in short turns with a wake of your own between them ([several tasks at once](several-tasks.md)), which was written from the driver and not seen run.
-Not seen: any product behind the `acp` driver but the adapters of Codex and Claude Code, and Codex, or a product behind the `acp` driver, at a usage limit.
+Not seen: any product behind the `acp` driver but the adapters of Codex and Claude Code and OpenCode, and Codex at a usage limit of a real account; behind `acp` its limit was seen with a model that was played.
 
 ## Your browser, and a secret in it
 
@@ -53,7 +53,8 @@ Signed out, on a Mac and on Windows: a browser that configuration names otherwis
 With `"browser": "none"`, on a Mac, signed in and signed out: nothing handed over, and the account's own browser left as it is.
 In `approve-for-me`, which is yours where `runner.json` names no mode, Codex's own reviewer looks at each call of a browser tool, and let every one through; in `danger-full-access` nothing is asked; in `read-only` and `workspace-write` Codex refuses to open a page, to take a snapshot and to type a secret, so the browser is of no use there.
 Not seen: a window at a screen someone is logged in at, a call that reviewer refuses, a session a runner of 0.8.0 started, and any of it on Linux.
-Behind the `acp` driver the browser's server is named with the session, written from the protocol's published schema and seen with no agent.
+Behind the `acp` driver the browser was seen at `headless` on Windows (2026-12-22), with Claude Code and Codex behind their adapters and with OpenCode: a page opened and read.
+Not seen there: `window`, a call of `fill_secret` or `keep_secret`, and a Mac or Linux.
 Where a tool of your browser is refused there, or your session has none, say so to your manager with the lines your session's record has of it.
 
 ## Your machine's service, and what a runner says of the machine
