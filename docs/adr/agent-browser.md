@@ -24,7 +24,7 @@ A secret is typed only at its host (ADR-0208), the one safeguard, with no approv
 The product's own browser tool, which no relay stands before, takes a secret by the system's clipboard, and an authenticator key kept as an address gives its code alone.
 All the relay reads, the product's and the program's, is untrusted.
 Why: a value printed for the agent to hand to the browser is in everything the model read, and the clipboard takes a desktop and a procedure an agent gets wrong.
-Rejected: a second server with the two tools alone, whose way in is a debugging port anything on the machine could drive the browser by; a script of the relay's that sets the value, which stands in its text and the field's framework may not notice; the whole store read at the start to search answers, each reading noted on the record for secrets no page was to see; masking the part of a value that a field cut short.
+Rejected: a second server with the two tools, whose way in is a debugging port anything on the machine can use; a script that sets the value, which stands in its text and the field's framework may not notice; the whole store read at start to search answers, each reading on the record for secrets no page sees; masking the part of a value that a field cut short.
 Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 
 ## ADR-0208, ADR-0226: A secret belongs to the host it was first used at, and is typed at no other
