@@ -12,7 +12,7 @@ import { buildIndexes, type IndexesBuilt } from "./indexes.js";
 const MIGRATIONS_FOLDER = fileURLToPath(new URL("../../migrations", import.meta.url));
 const MIGRATIONS_SCHEMA = "drizzle";
 const MIGRATIONS_TABLE = "__drizzle_migrations";
-/** Arbitrary constant: serializes migration runs that start at the same time. */
+/** Arbitrary constant: serializes migration runs that start at the same time, the plugins' with the console's own. */
 const MIGRATION_LOCK_KEY = 5_434_002;
 /** How long a run waits for the migrations' lock another run holds: the connection's lock timeout. */
 const MIGRATION_LOCK_WAIT_MS = 10_000;
@@ -47,7 +47,7 @@ export async function migrateDatabase(
   await client.connect();
   let indexes: IndexesBuilt;
   try {
-    await takeMigrationLock(client);
+    await takeMigrationLock(client, MIGRATION_LOCK_WAIT_MS);
     await migrate(drizzle({ client }), {
       migrationsFolder: MIGRATIONS_FOLDER,
       migrationsSchema: MIGRATIONS_SCHEMA,
@@ -66,9 +66,11 @@ export async function migrateDatabase(
  * that waits for it: a statement under way holds a snapshot, and an index built concurrently
  * waits for every snapshot older than its own, so that the run building one would wait for this
  * one while this one waited for it, until the database ended the build as a deadlock (ADR-0285).
+ * The lock is the session's, held until `client` ends. A plugin's migrations run under it too
+ * (`plugins/sql.ts`), and ask for it for as long as another holds it, with no `waitMs`.
  */
-async function takeMigrationLock(client: Client): Promise<void> {
-  const deadline = Date.now() + MIGRATION_LOCK_WAIT_MS;
+export async function takeMigrationLock(client: Client, waitMs?: number): Promise<void> {
+  const began = Date.now();
   for (;;) {
     const { rows } = await client.query<{ locked: boolean }>(
       "select pg_try_advisory_lock($1) as locked",
@@ -77,10 +79,10 @@ async function takeMigrationLock(client: Client): Promise<void> {
     if (rows[0]?.locked === true) {
       return;
     }
-    if (Date.now() >= deadline) {
+    if (waitMs !== undefined && Date.now() - began >= waitMs) {
       // A failure of the role, as the lock's timeout was where the run waited in a statement.
       throw new Error(
-        `another run of the migrations held their lock for more than ${MIGRATION_LOCK_WAIT_MS / 1000} s`,
+        `another run of the migrations held their lock for more than ${waitMs / 1000} s`,
       );
     }
     await new Promise((resolve) => setTimeout(resolve, MIGRATION_LOCK_RETRY_MS));

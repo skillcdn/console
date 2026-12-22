@@ -25,6 +25,7 @@ import {
 import { sql } from "drizzle-orm";
 import { Client, Pool, type PoolClient, type QueryConfig } from "pg";
 import { type Database, drizzleOf, SESSION_OPTIONS, sslOf } from "../db/client.js";
+import { takeMigrationLock } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 
 /** The bytes a result may hold as JSON: `MAX_PLUGIN_MESSAGE_BYTES`, measured before it crosses to the host. */
@@ -51,8 +52,6 @@ const SESSION_WAITS_MS = [100, 200, 400, 800, 1_600, 1_600];
 /** What a statement is told once it waited that long and every session was still taken. */
 const SESSIONS_TAKEN =
   "every connection of the plugin's role is taken, across the processes of the deployment, and stayed so while this statement waited for one: fewer of the plugin's statements at once, or shorter transactions, leave one free";
-/** The console's own migration lock, which the plugins' migrations run under too. */
-const MIGRATION_LOCK_KEY = 5_434_002;
 const MIGRATION_NAME = /^\d{4}-[a-z0-9-]+\.sql$/;
 /** What a role may hold that a plugin's never does: the column that says so, and how it is taken. */
 const ROLE_POWERS = [
@@ -998,7 +997,10 @@ export class PluginSqlService {
     await lock.connect();
     let applied = 0;
     try {
-      await lock.query("select pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
+      // The console's own migration lock, asked for for as long as another holds it and never
+      // in a statement that waits: an index a run of `migrate` builds under the lock would wait
+      // for that statement, which waits for the run (ADR-0285).
+      await takeMigrationLock(lock);
       // A session of the role as a statement gets one: waited for where another process holds
       // them all, as several do that start together.
       const book = await this.connect(key);

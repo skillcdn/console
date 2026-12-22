@@ -7,6 +7,7 @@ import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "../db/client.js";
+import { buildIndexes } from "../db/indexes.js";
 import { settledEnd } from "../db/queries/event-order.js";
 import { recordEvent } from "../db/queries/events.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
@@ -97,6 +98,41 @@ describe("a plugin's schema", () => {
     const jit = await service.query("tallytest", "show jit", []);
     expect(jit.rows[0]).toEqual({ jit: "off" });
   });
+
+  it("asks for the migrations' lock and waits for it in no statement, so that the run that holds it builds its index (ADR-0285)", async () => {
+    const db = drizzleOf(testDatabase.database);
+    // A run of `migrate` under way: it holds the migrations' lock, and has an index to build.
+    const run = new Client({ connectionString: testDatabase.connectionString });
+    await run.connect();
+    try {
+      await run.query("select pg_advisory_lock(5434002)");
+      await run.query("drop index public.events_task_order_idx");
+      // A process that starts meanwhile applies the plugin's migrations, and is not given the lock.
+      const applying = service.applyMigrations("tallytest", migrations).then(
+        (applied) => applied,
+        (error: unknown) => error,
+      );
+      await expect
+        .poll(
+          async () =>
+            (
+              await db.execute<{ n: number }>(
+                sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and application_name = 'console-plugin-migrate' and query like '%advisory_lock%'`,
+              )
+            ).rows[0]?.n,
+          { timeout: 5_000 },
+        )
+        .toBe(1);
+      // A build waits for every snapshot older than its own, and a statement that waits holds
+      // one: waited for so, the lock's holder and its waiter each waited for the other, until
+      // the database ended one of them as a deadlock.
+      expect(await buildIndexes(run)).toEqual({ built: ["events_task_order_idx"], failed: [] });
+      await run.query("select pg_advisory_unlock(5434002)");
+      expect(await applying).toBe(0);
+    } finally {
+      await run.end();
+    }
+  }, 30_000);
 
   it("uses no schema of the console's or of another plugin's, and is refused a table there before any lock (ADR-0133)", async () => {
     const db = drizzleOf(testDatabase.database);
