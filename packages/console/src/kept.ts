@@ -6,10 +6,12 @@ import { documentView, type PageView } from "./components/plugin-events.js";
 // under one rule, in place of a rule of its own written beside each: it is read again after
 // every write its window made, when it is told that it changed, when the window comes back into
 // view, and with a beat while it is in view. One read of it is under way at a time, so that no
-// answer arrives after a newer one; a read asked for before a write was answered is given up
-// for one asked after it; and a read that failed is tried again. A window out of view reads nothing but what it
-// is asked for. Pure: it is given the way to wait and the page's view, so that the hook around
-// it is a few lines and a test needs no page.
+// answer arrives after a newer one, and one wanted meanwhile begins a moment after it ended,
+// never back to back; a read asked for before a write was answered is given up for one asked
+// after it; and a read that failed is tried again, after a pause that grows and that a stream's
+// say does not cut short. A window out of view reads nothing but what it is asked for. Pure: it
+// is given the way to wait and the page's view, so that the hook around it is a few lines and a
+// test needs no page.
 
 /** How often what is kept is read again while its window is in view: the keeper's beat. */
 export const KEPT_AGAIN_MS = 30_000;
@@ -45,7 +47,11 @@ export interface Kept {
    * taken is tried again by the keeper; a first read that failed is the asker's to ask again.
    */
   again(): Promise<void>;
-  /** Told that it changed, by a stream say: read again a moment later, in view; a read under way is taken and followed by another. */
+  /**
+   * Told that it changed, by a stream say: read again a moment later, in view; a read under way
+   * is taken and followed by another a moment after it, and one that failed is tried when its
+   * pause is over, no sooner.
+   */
   changed(): void;
   /** A page shows it: read now and with every beat, until what is answered is called. */
   shown(): () => void;
@@ -91,6 +97,8 @@ interface Entry {
   wanted: boolean;
   /** Whether a read is owed: after a write, a failure, or something asked out of view. */
   owed: boolean;
+  /** Whether it is read when what came together has settled. */
+  settling: boolean;
   /** Who waits for the read under way, and who for the one after it. */
   waiting: Waiter[];
   next: Waiter[];
@@ -141,6 +149,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.retry?.();
     entry.retry = undefined;
     entry.owed = false;
+    entry.settling = false;
     entry.beats = 0;
     entry.readAt = now();
     const reading: Reading = { controller: new AbortController(), beats: 0 };
@@ -175,17 +184,18 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       for (const waiter of waiters) {
         waiter.reject(outcome.failure);
       }
-      if (entry.wanted) {
-        entry.wanted = false;
-        start(entry, entry.next.length > 0);
-      } else if (entry.held) {
-        // What is shown stays, and is not left so for good: tried again, a little later each time.
+      const wanted = entry.wanted;
+      entry.wanted = false;
+      if (wanted || entry.held) {
+        // What is shown stays, and is not left so for good: tried again, a little later each
+        // time. A read wanted meanwhile waits as long: a console that fails is not asked back
+        // to back, however much a stream says.
         const wait = Math.min(KEPT_RETRY_MS * 2 ** entry.failures, KEPT_AGAIN_MS);
         entry.failures += 1;
         entry.owed = true;
         entry.retry = later(() => {
           entry.retry = undefined;
-          start(entry, false);
+          start(entry, entry.next.length > 0);
         }, wait);
       }
       return;
@@ -208,10 +218,26 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       }
     }
     if (entry.wanted) {
+      // Read once more, a moment later and not back to back: with whatever else comes by then.
       entry.wanted = false;
-      start(entry, entry.next.length > 0);
+      owe(entry);
     }
     follow();
+  };
+
+  /** Reads it a moment later, once for everything that came together. */
+  const owe = (entry: Entry): void => {
+    entry.owed = true;
+    entry.settling = true;
+    settle ??= later(() => {
+      settle = undefined;
+      for (const one of [...entries]) {
+        if (one.settling) {
+          one.settling = false;
+          start(one, one.next.length > 0);
+        }
+      }
+    }, KEPT_SETTLE_MS);
   };
 
   /** One beat: what is read often is read again, and what is read seldom when its beats have passed. */
@@ -304,16 +330,11 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       entry.wanted = false;
     } else if (!entry.held) {
       return;
+    } else if (!written && entry.retry !== undefined) {
+      // It failed and waits for its next try, which a say from a stream does not hasten.
+      return;
     }
-    entry.owed = true;
-    settle ??= later(() => {
-      settle = undefined;
-      for (const one of [...entries]) {
-        if (one.owed && (one.held || one.next.length > 0)) {
-          start(one, one.next.length > 0);
-        }
-      }
-    }, KEPT_SETTLE_MS);
+    owe(entry);
   };
 
   const rest = (entry: Entry): void => {
@@ -324,6 +345,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.held = false;
     entry.wanted = false;
     entry.owed = false;
+    entry.settling = false;
     entry.failures = 0;
     const waiters = [...entry.waiting, ...entry.next];
     entry.waiting = [];
@@ -342,6 +364,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         reading: undefined,
         wanted: false,
         owed: false,
+        settling: false,
         waiting: [],
         next: [],
         retry: undefined,

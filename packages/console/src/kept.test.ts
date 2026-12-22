@@ -155,7 +155,7 @@ describe("what the pages keep current (ADR-0304)", () => {
   });
 
   it("has one read under way at a time, so that no answer arrives after a newer one", async () => {
-    const { keeper } = stage();
+    const { keeper, pass } = stage();
     const count = source<string>();
     const kept = keeper.keep(count.options);
     const first = kept.again();
@@ -168,8 +168,11 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(count.begun()).toBe(1);
     count.asked[0]?.answer("older");
     await first;
-    // Whoever asked while it was on its way waits for the read that began after they asked.
+    // Whoever asked while it was on its way waits for the read that began after they asked,
+    // which begins a moment after the first ended.
     expect(second).toBe(false);
+    expect(count.begun()).toBe(1);
+    await pass(KEPT_SETTLE_MS);
     expect(count.begun()).toBe(2);
     count.asked[0]?.answer("newer");
     await again;
@@ -442,10 +445,78 @@ describe("what the pages keep current (ADR-0304)", () => {
     board.asked[0]?.answer("two tasks");
     await settled();
     expect(board.taken).toEqual(["one task", "two tasks"]);
+    // Never back to back: the one more begins a moment later, with whatever else came by then.
+    expect(board.begun()).toBe(2);
+    kept.changed();
+    await pass(KEPT_SETTLE_MS - 1);
+    expect(board.begun()).toBe(2);
+    await pass(1);
     expect(board.begun()).toBe(3);
     board.asked[0]?.answer("three tasks");
     await settled();
     expect(board.taken).toEqual(["one task", "two tasks", "three tasks"]);
+    await pass(KEPT_SETTLE_MS * 4);
+    expect(board.begun()).toBe(3);
+  });
+
+  it("waits out the pause after a read that failed, however much is said meanwhile", async () => {
+    const { keeper, pass } = stage();
+    const board = source<string>();
+    const kept = keeper.keep({ ...board.options, again: "asked" });
+    const first = kept.again();
+    board.asked[0]?.answer("one task");
+    await first;
+    kept.changed();
+    await pass(KEPT_SETTLE_MS);
+    expect(board.begun()).toBe(2);
+    // The stream says more while the read is on its way, and the console refuses the read as
+    // one that is overloaded does.
+    kept.changed();
+    board.asked[0]?.fail(new Error("overloaded"));
+    await settled();
+    // The read that was wanted waits as a try after a failure does, not a moment.
+    await pass(KEPT_SETTLE_MS * 2);
+    expect(board.begun()).toBe(2);
+    // Nor does what the stream says during the pause cut it short.
+    kept.changed();
+    await pass(KEPT_SETTLE_MS * 2);
+    expect(board.begun()).toBe(2);
+    await pass(KEPT_RETRY_MS - KEPT_SETTLE_MS * 4);
+    expect(board.begun()).toBe(3);
+    // And the pause grows where it fails again, as it does with nothing said.
+    kept.changed();
+    board.asked[0]?.fail(new Error("overloaded"));
+    await settled();
+    await pass(KEPT_RETRY_MS * 2 - 1);
+    expect(board.begun()).toBe(3);
+    await pass(1);
+    expect(board.begun()).toBe(4);
+    board.asked[0]?.answer("two tasks");
+    await settled();
+    expect(board.taken).toEqual(["one task", "two tasks"]);
+  });
+
+  it("reads at once for a write of the window and for whoever asks, pause or not", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = await held(keeper, count, 1);
+    await pass(KEPT_AGAIN_MS);
+    count.asked[0]?.fail(new Error("unreachable"));
+    await settled();
+    expect(count.begun()).toBe(2);
+    // The person acts: what they did is read after, a moment later, and the try that waited is
+    // called off, so that it is read once.
+    keeper.wrote({ path: "/api/v1/me" });
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(3);
+    count.asked[0]?.fail(new Error("unreachable"));
+    await settled();
+    const asked = kept.again();
+    expect(count.begun()).toBe(4);
+    count.asked[0]?.answer(2);
+    await asked;
+    await pass(KEPT_RETRY_MS * 4);
+    expect(count.begun()).toBe(4);
   });
 
   it("lets something be: the read under way is given up and nothing reads it again", async () => {

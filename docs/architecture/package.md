@@ -51,7 +51,10 @@ The workspace is loaded as the console opens, its lists asked for along with who
 What the pages show is then kept current by one keeper under one rule, in place of a re-read named beside each action (ADR-0304): a piece is read again after every write the window made, whichever page or action sent it, since the client says of every write that it was answered; when the window comes back into view; and with a beat of half a minute while it is in view.
 Who is signed in, with the number beside My decisions and the bell's mark, the parts of My decisions and a member's work are read with every beat;
 the workspace's lists every five minutes, with every beat while a page shows one, after a write that may have changed one, and on the window's return where half a minute has passed since they were read; the lists of the project the page is on when its stream says something changed, in place of the beat.
-One read of a piece is under way at a time, so that no answer arrives after a newer one; a read asked for before a write was answered is given up for one asked after it; a read that failed is tried again, after two seconds and then further apart; and a window out of view reads nothing, and reads what it owes when it comes back.
+One read of a piece is under way at a time, so that no answer arrives after a newer one, and one wanted meanwhile begins a moment after it ended, with whatever else came by then, never back to back.
+A read asked for before a write was answered is given up for one asked after it.
+A read that failed is tried again, after two seconds and then further apart, and what a stream says meanwhile does not cut that pause short: a write of the window and a page that asks do.
+A window out of view reads nothing, and reads what it owes when it comes back.
 A page of a console of one's own keeps what it reads by itself the same way (`data.actions.keep`), and says which list of the workspace it shows (`data.actions.shows`).
 What grows with every day the project lives is read by the page that shows it, a page at a time, and again on what happened to what it shows ([ADR-0271](../adr/pages.md)):
 the record of the decisions twenty to a page, an answered decision by itself, and the runs on a task and the decisions about it with its discussion.
