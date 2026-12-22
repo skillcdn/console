@@ -787,7 +787,7 @@ export interface PluginContext {
   readonly endpoints: PluginEndpoints;
   readonly log: PluginLog;
   now(): Date;
-  /** The caller's language, `en` for the console. */
+  /** The caller's language; the workspace's where the console itself calls. */
   readonly language: string;
   /** Fires when the call's time is up; the thread is ended soon after. */
   readonly signal: AbortSignal;
