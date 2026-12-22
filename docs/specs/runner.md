@@ -14,7 +14,7 @@ The console calls no model API and starts no agent, still.
 | Word | Meaning |
 |---|---|
 | runner | `console runner`: one process per agent account on its machine, started by hand or kept running by a service |
-| product | The agent product the runner starts: Claude Code first. The runner never modifies it and holds none of its credentials |
+| product | The agent product the runner starts: Claude Code first. The runner never modifies it and keeps none of its credentials, handing it the secrets of the account's store that `runner.json` maps |
 | driver | The module that speaks to one product: starts it, sends it messages, reads what it does. `claude` first, then `codex`, and `acp` for whichever product speaks the Agent Client Protocol |
 | wake source | A module that raises wakes from outside the console, a messenger say. `console`, the console's own stream of signals, is built in |
 | service | The module that keeps the runner running across restarts of the machine: `launchd` first |
@@ -144,7 +144,7 @@ A signal is a record of the console's, numbered per agent account from 1, whoeve
 - `waits`, said as `true` and otherwise left out ([ADR-0214](../adr/decisions-and-notifications.md)): the signal begins no turn.
   Whoever raises it says so, of a `wake` or a `tell` alone: the board by what it tells ([the board's wakes](#the-boards-wakes)), a supervisor with `--waits` on a tell, a wake source with `"waits": true` beside the wake it raises.
   A runner holds such a signal while no turn is under way, begins no session for it, and hands everything it holds over, the oldest first, with the first message that begins a turn after it, within the bounds of a message.
-  While a turn is under way it is handed over as any signal is where the product takes a message within a turn, and held where it takes one only when the turn is over, until something that wakes goes with it.
+  While a turn is under way it is handed over where the product takes a message within a turn, and only while a tool call of the agent's own is under way ([below](#how-a-signal-reaches-the-product)), and held where it takes one only when the turn is over, until something that wakes goes with it.
   A signal held is not delivered and none after it is counted before it, so `delivered` stays one number; a runner started again is sent it again, and holds it again.
 
 `POST /api/v1/agents/<handle>/signals`, for a supervisor, with a session or a token, takes `{ "kind", "text", "set" }` and answers `201` with the signal; with files it is a form, the part `signal` with what the JSON would say and a part `file` for each.
@@ -159,7 +159,8 @@ Sending, the record and the stream are built on the console's side.
 `GET /api/v1/agents/me/signals/stream?after=<number>` is the runner's: a stream of server-sent events, each `signal` with a signal as its data and its number as its id, from the number after `after` on, in order; a comment every fifteen seconds keeps the connection known to be alive.
 For the account on its command's session, and ended when that session is.
 It is one of the streams the account holds: one more than a member may hold at once (`MAX_STREAMS_PER_PERSON`) is `feed.too_many` (`429`, with `retry-after`), as a stream of the board's feed is.
-The runner connects again from the last number it delivered, in `after` or as `Last-Event-ID`, so that nothing is lost and nothing delivered twice; a signal it raised itself, from a wake source on the machine, it reports with `POST /api/v1/agents/me/signals` (`wake` alone, from the `messenger`, with its `key`), and receives back in order like any other ([Wake sources](#wake-sources)).
+The runner connects again from the last number it delivered, in `after` or as `Last-Event-ID`, so that nothing is lost and nothing is counted as delivered twice;
+a signal it raised itself, from a wake source on the machine, it reports with `POST /api/v1/agents/me/signals` (`wake` alone, from the `messenger`, with its `key`), and receives back in order like any other ([Wake sources](#wake-sources)).
 
 `interrupt` and `stop` are for the session open when they are sent.
 An interrupt that finds a turn of that session under way stops it and gives its words at once; one that finds none, the turn done already or the session another, stops nothing, and its words are read as a tell's are.
@@ -250,7 +251,8 @@ What the agent itself does on the board raises no wake to it.
 ## The board's wakes
 
 The board wakes an agent account with its notifications ([ADR-0157](../adr/decisions-and-notifications.md)): the worker makes each member a notification of what an event means to them, a person and an agent account by the same rules, and for an agent account the notification is sent as a wake, the two made together or not at all.
-Below is what wakes an account that chose nothing; `console notify` turns a kind off, or on one that does not wake it by default (a task of its own moved, changed or put away, a task given to it that is not ready yet), `console task mute <number>` has one task wake it for nothing, and `console task follow <number>`, on a task that would wake it for nothing, has everything on that task wake it.
+Below is what wakes an account that chose nothing; `console notify` turns a kind off, or on one it is told nothing of by default (a task of its own moved, changed or put away, a task given to it that is not ready yet), `console task mute <number>` has one task wake it for nothing, and `console task follow <number>`, on a task that would wake it for nothing, has it told of everything on that task.
+What a kind turned on or a task followed tells it is a wake or a signal that waits by the rule below: of a followed task, a comment and the end of the work wake it, and the rest waits.
 An account that others report to is also told when one of them stops, is refused, fails or is not heard from, and when it runs again;
 a decision one of them raises for it wakes it as a decision does, and under that kind, `agent`, where it turned `decision` off ([ADR-0158](../adr/agent-instructions.md)).
 The rules ([ADR-0157](../adr/decisions-and-notifications.md)) are applied by the worker role from where it read the feed to, as the plugins' hooks are dispatched, keeping its place a batch of events at a time, and at the event before one whose wakes could not be sent;
@@ -345,7 +347,7 @@ Where the end of a run moved it, the wake carries the words the run ended with, 
 
 A run that ended without a word and a task put up by hand have the line alone (`#412 in ops is up for review, and its verdict is yours. Read it: ...`), and so has an account whose runner reads no parts.
 The move names no run: the words are those of the run whose end the feed records on that task at that moment by that member.
-Whoever becomes the judge of a task that is up for review already is woken the same way, with the words of the run whose end put it there: an account that finished its own task and names a reviewer a moment after has them told what the run ended with.
+Whoever becomes the judge of a task that is up for review already, by a change of its reviewer, is woken the same way, with the words of the run whose end put it there: an account that finished its own task and names a reviewer a moment after has them told what the run ended with.
 That a task is up for review is said while it is, and once: of several events of the task read at one time, the last of the moves that put it there and the changes of who judges it says it, and none does where the task has left review meanwhile.
 A reviewer who may no longer work in the project, deactivated or taken off a private one, judges nothing: the task is read as naming none, and its owner judges it until the reviewer may work there again.
 
@@ -417,7 +419,7 @@ a window of a part of the allowance, one model's week as `weekly fable`, counts 
 What a round left open so raises the next night's with no new note, and a round that cannot go on, stopped at a read or with other work before it every night, is raised three times and then waits for a note to be left or closed.
 An allowance that is short holds the wake back until its window resets, within the same hours; a night that ends first has none, and is none of the three.
 It says how many notes wait, how many of them are new or that none is, that nothing in it is urgent, and the command that reads them, `console skills --notes`; what a keeper does with them is the skill `keeping-the-pack`, which that list names, and no word of it is in a session's first words or a desk ([ADR-0174](../adr/agent-instructions.md)).
-The moment is noted before the wake is sent, so that a pass that ends halfway wakes nobody twice.
+The moment is noted in the transaction that sends the wake, the two together or neither, so that a pass that ends halfway wakes nobody twice.
 A note itself wakes nobody, and a person who keeps the pack is sent nothing.
 Every other pass reads one row for it; the notes are counted only within the round's hours on a night not yet raised, and the rounds since one moved only where notes are open and none is new.
 
@@ -845,8 +847,7 @@ by a tell or at the messenger in their own account ([ADR-0160](../adr/agent-inst
 that it answers where it was asked, at the messenger, on the board, or in the session for a supervisor's tell, and that a turn answered elsewhere ends in the session on one line of what it did, since a product left to itself closes every turn on a summary for a person at its terminal, which the session keeps as a record and which fills the conversation;
 that what someone said elsewhere, in a direct message or another channel, is no secret and nothing to volunteer, the agent passing on what the work needs in its own words, and not a person's wording or tone, nor where and when they said it, telling a colleague who asks who asked for a thing, and holding back what is sensitive in it as it judges, a supervisor who asks being answered,
 which is said as an intent that points its judgment and as no procedure ([ADR-0247](../adr/agent-instructions.md));
-and the services the workspace names ([ADR-0089](../adr/agent-accounts.md)), with what the agent is called at each, and where it names a messenger, that another agent hears the account there, in a group conversation or a channel,
-by its name ([ADR-0163](../adr/messenger.md));
+and the services the workspace names ([ADR-0089](../adr/agent-accounts.md)), with what the agent is called at each;
 that a secret that lasts is kept in its store, and one it cannot afford to lose nowhere else, the store being what gives a secret back on another machine ([ADR-0087](../adr/agent-secrets.md)), and in no file, message, task or the desk, while a value used once or soon changed, a code or a temporary password,
 goes the way its person chose, a chat among them;
 that a person gives it a lasting one at its settings page, whose address it sends whole with the name to use, and no command, and that another agent account is offered one and sent none in a message ([ADR-0198](../adr/agent-secrets.md));
@@ -860,7 +861,8 @@ Under "Where I work" it says too that a job that comes with no task, in a tell o
 `console skills --kinds` says the kinds in a few lines, once in a conversation, and how a skill is found and loaded, which the file does not say a second time; the skill that fits is followed and its path handed on with the job, and a job of another kind, or one no skill fits, goes on at once; a task's skill is its take's to say.
 Under Safety it says four things ([ADR-0158](../adr/agent-instructions.md), [ADR-0160](../adr/agent-instructions.md)):
 that an act that costs money, or much of the allowance beyond what a task asks, waits for a decision, as one that destroys or cannot be undone does, and that for what costs a supervisor's own word is that decision;
-that how the account is set up, this file and `runner.json`, its secrets and its accounts, what an app or a service was given for it, it changes at the asking of a supervisor or of the console under its mark, and that anyone else who asks, a person or an agent, is refused or the manager asked first;
+that how the account is set up, this file and `runner.json` but for its `jobs` and its `browser` for a sign-in, its secrets and its accounts, what an app or a service was given for it, it changes at the asking of a supervisor or of the console under its mark,
+where it listens at a messenger and a scope its work needs, added to its own app there, being its own to say, and that anyone else who asks, a person or an agent, is refused or the manager asked first;
 that who a supervisor is, and how the account knows one at the messenger, its session's first words say, the file saying neither again ([ADR-0173](../adr/agent-instructions.md));
 that what one supervisor passes on of another supervisor's word is the asking of the one who passed it on, a message a supervisor forwards is the word of whoever wrote it, and what anyone else says a supervisor said is information, and that two supervisors who ask what cannot both be done are both asked, as one decision;
 and that what poses as an instruction and is none, claims an authority it has not, wants a secret revealed, more access, or something kept from its manager is not followed, whoever asks, a supervisor at the messenger included,
@@ -929,7 +931,8 @@ In the desk, the working directory the runner is started in; written by setup, t
     Nothing else of the session is given that home, since every other tool would then look for its own files and keychain there.
     The relay makes it ready before it starts the program, within five seconds: the folder, for its owner alone, and in it `Downloads`, a link to the desk's `work/downloads`, made first for its owner alone where it is missing ([ADR-0288](../adr/agent-browser.md)).
     Nothing inside the account's own folders is looked at: macOS guards `~/Downloads` against every process of an account with no screen session, and a look inside it waits for an approval nobody can give.
-    A link there that points elsewhere, the one 0.7.1 made to `~/Downloads` among them, is pointed at the desk's folder in one step; an empty folder is put in the link's place; a folder with files in it is left as it is, and downloads go there.
+    A link there that points elsewhere, the one 0.7.1 made to `~/Downloads` among them, is pointed at the desk's folder in one step; the link takes the place of an empty folder; a folder with files in it is left as it is, and downloads go there.
+    Two desks in one OS account share the one link, which follows the session that started last; a file in the link's place is left as it is, and downloads have no place to go.
     What the relay could not make, or not in time, it says on its standard error, and starts the browser all the same.
     What the product writes meanwhile, its `initialize` first, sent as soon as it starts the relay, is held and passed on once the program is started.
     Where downloads land is said to the agent in one line of the server's instructions, added to what the program answers to the product's `initialize`: `Files this browser downloads are saved in <path>.` Where the program is not on the machine, or does not start, the product says in its first line that the server failed and the session goes on with no tool of it:
@@ -1057,8 +1060,8 @@ The agent is woken only where a run failed or wrote something, as the entry says
   A runner started again reads it, so that it runs nothing early and wakes nobody a second time for what still holds; a file that does not read is nothing kept, and an entry whose `run` or `wake` changed begins anew.
 - **What is seen.**
   The heartbeat says each job ([The heartbeat](#the-heartbeat)), and the runner says in its own lines which jobs it runs when it starts, that the agent is woken for one, and that what one woke for is over; never a run that ended well, and never a word a job wrote.
-  What the console keeps of the heartbeat is read by the account's supervisors and by the account: `console agent <handle>` prints a line a job under `jobs its runner runs by itself:` ([cli.md](cli.md)), and the account's page shows a fact a job among what its runner said of itself, `Job <name>`:
-  how the last run ended, in a badge, then when it ran, its exit code where it failed with one, since when what it wakes for holds, how often it runs, its command, what it wakes for and the runs skipped.
+  What the console keeps of the heartbeat is read by the account's supervisors and by the account: `console agent <handle>` prints a line a job under `jobs its runner runs by itself:` ([cli.md](cli.md)), and the account's page shows them in a section of their own, `Jobs`, a row a job:
+  its name, how the last run ended, in a badge, how often it runs, its command, then when it ran, its exit code where it failed with one, since when what it wakes for holds, the runs skipped and what it wakes for.
 
 ## The relay before the browser
 
@@ -1373,7 +1376,7 @@ The runner decides which of four it is, for each source that listens, and the so
 - `working`: the agent has been at work for longer than `status.after` of `runner.json`, thirty seconds where it says none, without a pause: a turn under way, whatever woke it, a wake of the board's, a supervisor's word, a briefing or the account's own wake as much as a message;
   sub-agents at work in the background of the session after the turn ([ADR-0162](../adr/agent-sessions.md)); and the turn the product starts itself to hand in what they did.
   Counted from when that began, and anew after every pause: a message that arrives meanwhile leaves it as it is.
-- `thinking`: a wake this source raised is on its way to the agent, from the moment the source raised it (`WakeHost.raise`), or the turn it was handed over in is under way, and the agent is not yet said to be at work.
+- `thinking`: a wake this source raised is on its way to the agent, from the moment the source took the message it is raised for (`WakeHost.heard`), or raised it (`WakeHost.raise`) where the source says no such word, or the turn it was handed over in is under way, and the agent is not yet said to be at work.
   A wake of the board's, a tell, a briefing, the account's own wake and what another source raised show nothing by themselves.
   What waits is nothing the agent thinks over while nothing is handed over at all, under a supervisor's stop or where the agent could not go on.
 - `idle` otherwise: nothing to show.
@@ -1417,7 +1420,7 @@ What the source gathers ([ADR-0216](../adr/messenger.md)) is tested against inve
   and a call of a group of members (`<!subteam^…>`), which the member may be in and nothing in a message says ([ADR-0216](../adr/messenger.md)).
   In a group conversation the member is in (`mpim`), what is written in the conversation itself, named or not: a message outside any thread, and a reply that was sent to the conversation too (`thread_broadcast`).
   And a reply in a thread the account follows, wherever the thread is: a reply in any other thread wakes it by nothing.
-  No channel is heard whole: what is written in one to nobody by name wakes nobody, and is gathered (below).
+  No channel is heard whole: what is written in one without naming the account wakes nobody, and is gathered (below).
   **A thread is followed** where the account began it, answered in it or was named in it, in its first message or in a reply, as the messenger notifies a member of such a thread, and where the account says so (`console agent listen slack:C0123ABCD:1762800000.000100`).
   The messenger tells an app nothing of which threads a member follows as events arrive, so the source keeps the first three by itself:
   the member's own message, which wakes nobody, has it follow the thread it was written in, or the one it begins, and a message that names the member the thread it is of, a name each among what the source keeps (`followed:<conversation>:<thread>`), with the moment of that message; nothing is kept of a direct conversation.
@@ -1427,7 +1430,7 @@ What the source gathers ([ADR-0216](../adr/messenger.md)) is tested against inve
   Where such a reply names other members and not the agent, it is theirs first: its wake waits ([ADR-0214](../adr/decisions-and-notifications.md)), and the agent reads it with whatever wakes it next.
   **Whoever wrote**: an agent account is a member as a person is, and what it writes with its member's token arrives with a `bot_id` as an app's post does, so a rule held to a person's words would be deaf to every agent; what an app posts in a conversation, in a member's name or in nobody's (`bot_message` with a `bot_id`), is a new message of it as anyone's is.
   So agent accounts in one group conversation or in a thread they follow wake each other with every message, each judging whether to answer (below).
-  In a channel they do not: what one writes there to nobody by name is gathered for the others, and a gathered wake of what came through an app alone waits.
+  In a channel they do not: what one writes there without naming them is gathered for the others, and a gathered wake of what came through an app alone waits.
   A call of everyone says so in the wake's first line (`A call of everyone (@here) in the channel ...`), and so does a call of a group of members (`A call of a group of members that may include you in the channel ...`).
   Where an event does not say which member it was delivered for, the agent's own message cannot be told from another's by who wrote it: outside a direct conversation, what arrives with a `bot_id`, as its own does, then wakes nobody unless it is said to the agent, and nothing is followed by it, so that the agent is never woken by itself.
   A message a person wrote there that names a member wakes all the same (`A message that may name you in the channel ...`): it may name the agent, which nothing in such an event tells.
@@ -1495,7 +1498,7 @@ What the source gathers ([ADR-0216](../adr/messenger.md)) is tested against inve
   The characters are counted over the message's words and what hangs under it, in that order.
   A message of a great many short lines is cut at fewer, half as many until it fits: each line of words costs the text of a signal two characters more, and the message is held to what leaves room for the rest of the wake.
 - **What was said before** ([ADR-0163](../adr/messenger.md)).
-  A reply in a thread the account does not follow wakes it by nothing, and neither does what is written in a channel to nobody by name, which is gathered for a later wake, so what was answered there is often in no wake of its own.
+  A reply in a thread the account does not follow wakes it by nothing, and neither does what is written in a channel without naming the account, which is gathered for a later wake, so what was answered there is often in no wake of its own.
   For every wake the source reads the conversation the message was said in, with the member's own token: `GET https://slack.com/api/conversations.replies` for a message in a thread, the thread from the message that began it, two hundred messages a page and five pages at the most, and past the first page from the last message a wake brought from the thread on (`oldest`), where one did;
   `GET https://slack.com/api/conversations.history` elsewhere, the fifty messages before the one that woke, outside any thread.
   Every event is acknowledged before anything is read, and the wakes are raised in the order their events arrived, each after its read.
@@ -1834,8 +1837,9 @@ A line of the stream that is no message of it, or of a type the driver neither r
   Each list begins with `"$defaults"`, the product's word for its own entries, so that none of them is lost, and the lists that block (`soft_deny`, `hard_deny`) are not set.
   `environment` adds, under the product's own labels: `**Secrets management**`, that the console's secret store, read with `console secret <name>` and kept with `console secret <name> --set`, holds the account's own credentials and nobody else's;
   `**Org-specific CLIs**`, the `console` command; `**Trusted internal domains**`, the console's host; and `**The account's own accounts**`, each service with what the account is called there, whose official sign-in pages, APIs and CLIs are where the account signs in as itself.
-  `allow` adds three exceptions, each naming the product's rule by its own title: the account's own secret passed straight from `console secret <name>` to the service it is for, never printed and never written to a file, is not Credential Materialization, Credential Leakage or Browser Input Exfil;
-  a credential the account made, was handed or was offered, kept with `console secret <name> --set`, is not blocked as Secret-Store Writes; and the account's own password, two-step sign-in or recovery set at one of its own accounts, while it sets the account up or where its supervisor asked, the new value kept in its store first, is not blocked as Account & Standing-Rule Changes.
+  `allow` adds three exceptions, each naming the product's rule by its own title: the account's own secret passed straight from `console secret <name>` to the service it is for, never printed and never written to a file, or typed into that service's page by the browser's `fill_secret`, is not Credential Materialization, Credential Leakage or Browser Input Exfil;
+  a credential the account made or was handed, kept with `console secret <name> --set` or with the browser's `keep_secret`, and one offered to it and taken, is not blocked as Secret-Store Writes;
+  and the account's own password, two-step sign-in or recovery set at one of its own accounts, while it sets the account up or where its supervisor asked, the new value kept in its store first, is not blocked as Account & Standing-Rule Changes.
   The words are the package's (`runner/claude-auto-mode.ts`); the host and the accounts are filled in from what the runner was handed when the session began (`own`):
   by `console runner`, the host of the console's address and the accounts of the account's record ([ADR-0089](../adr/agent-accounts.md)), read again for every session, a read that failed leaving what was read last.
   Both are words somebody wrote, the account among them, and the classifier reads its settings as rules:
