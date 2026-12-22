@@ -147,6 +147,14 @@
   padding: var(--sc-main-top) var(--sc-main-side);
 }
 
+/* The word that the session ended stays in reach while the page under it is read and copied
+   from: just under the header, above what passes beneath it. */
+.sc-signed-out {
+  position: sticky;
+  top: calc(var(--sc-header-height) + 2.75rem + var(--sc-space-3));
+  z-index: 2;
+}
+
 /* On the wide page the head and the lead keep out of the board's way. */
 .sc-main-wide .sc-page-head {
   margin-bottom: var(--sc-space-3);

@@ -514,6 +514,20 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(plate.begun()).toBe(6);
   });
 
+  it("asks no sooner for what is refused because nobody is signed in", async () => {
+    const { keeper, pass } = stage();
+    const list = source<number>();
+    // A page opened in a window whose session ended: every answer is the same until someone
+    // signs in, which opens the console anew.
+    const kept = keeper.keep(list.options);
+    const read = kept.again();
+    const refusal = new ApiError(401, "auth.required", "Sign in to continue.");
+    list.asked[0]?.fail(refusal);
+    await expect(read).rejects.toBe(refusal);
+    await pass(KEPT_AGAIN_MS * (KEPT_SELDOM_BEATS - 1));
+    expect(list.begun()).toBe(1);
+  });
+
   it("leaves what a stream keeps and the console refused for good until the stream or a write says", async () => {
     const { keeper, pass, hide, show } = stage();
     const board = source<string>();

@@ -5448,6 +5448,23 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
                 }
           }
         >
+          {data.sessionEnded === true && (
+            // The session ended elsewhere: the page stays under these words with what was
+            // typed into it, which the sign-in page in its place would take along.
+            <div className="sc-signed-out">
+              <Callout
+                tone="warning"
+                title={words.common.signedOut.title}
+                action={
+                  <Button variant="primary" onClick={() => data.actions.signInAgain()}>
+                    {words.common.signedOut.signIn}
+                  </Button>
+                }
+              >
+                {words.common.signedOut.body}
+              </Callout>
+            </div>
+          )}
           {page}
         </components.Shell>
       );

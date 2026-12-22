@@ -68,6 +68,11 @@ export const ko: Messages = {
     couldNotReach: "콘솔에 연결할 수 없습니다",
     loadingWorkspace: "워크스페이스를 불러오는 중",
     loadingProject: "프로젝트를 불러오는 중",
+    signedOut: {
+      title: "로그아웃되었습니다",
+      body: "이 페이지에서는 더 이상 저장되지 않습니다. 쓰던 내용을 복사한 뒤 다시 로그인하세요.",
+      signIn: "로그인",
+    },
     nothingHere: {
       title: "이 주소에는 아무것도 없습니다",
       body: "링크가 잘못됐거나, 가리키던 것이 사라졌습니다.",

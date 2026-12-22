@@ -291,6 +291,8 @@ function windowOn(client: ConsoleClient) {
     loaded: boolean;
     /** How many times another person answered than the one before, and everything began anew. */
     anew: number;
+    /** The answer that the session ended elsewhere, where the pages stay as they were. */
+    ended: RestMe | undefined;
   } = {
     me: undefined,
     projects: [],
@@ -299,6 +301,7 @@ function windowOn(client: ConsoleClient) {
     decisions: [],
     loaded: false,
     anew: 0,
+    ended: undefined,
   };
   /** The reads the console opens with: who is signed in, the lists, the tokens, the page's list. */
   const opening = (): readonly [Promise<void>, Promise<void>, Promise<void>, Promise<void>] => {
@@ -316,6 +319,9 @@ function windowOn(client: ConsoleClient) {
   const workspace: WorkspaceKept = keepWorkspace(keeper, client, {
     me: (answer) => {
       shown.me = answer;
+    },
+    ended: (answer) => {
+      shown.ended = answer;
     },
     another: (answer) => {
       // As the hook does: the pages of the person before go, and the console opens anew.
@@ -658,19 +664,38 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     expect(page.shown.me?.person?.login).toBe("ben");
   });
 
-  it("are let be once nobody is signed in: a session ended elsewhere is seen, and nothing is asked after", async () => {
+  it("are let be once the session ended elsewhere, with the page left as it was and nothing asked after", async () => {
     const console_ = fakeConsole();
     const page = windowOn(console_.client);
     await page.open();
+    // Signed out in another window, ended from the list of sessions, or run out.
     console_.so.signedIn = false;
     await page.pass(KEPT_AGAIN_MS);
-    expect(page.shown.me?.person).toBeNull();
+    // The pages are told that it ended, apart from an answer to show: who was signed in and
+    // what the page listed stay on it, with whatever the person was typing.
+    expect(page.shown.ended?.person).toBeNull();
+    expect(page.shown.me?.person?.login).toBe("ana");
+    expect(page.shown.decisions).toHaveLength(1);
+    // Nothing is asked from then on, the page's own list no more than the workspace's: every
+    // answer would be a refusal.
+    await settled();
     const asked = console_.asked.length;
     await page.pass(KEPT_AGAIN_MS * KEPT_SELDOM_BEATS * 2);
-    // But the page's own list, which its page ends as it goes: nothing of the workspace.
-    expect(console_.asked.slice(asked).filter((key) => key !== "GET /api/v1/decisions")).toEqual(
-      [],
-    );
+    page.hide();
+    await page.show();
+    expect(console_.asked.slice(asked)).toEqual([]);
+  });
+
+  it("show the sign-in where nobody is signed in as the console opens: no session ended in this window", async () => {
+    const console_ = fakeConsole();
+    console_.so.signedIn = false;
+    const page = windowOn(console_.client);
+    await Promise.allSettled(page.opening());
+    expect(page.shown.me?.person).toBeNull();
+    expect(page.shown.ended).toBeUndefined();
+    const asked = console_.asked.length;
+    await page.pass(KEPT_AGAIN_MS * 2);
+    expect(console_.asked.slice(asked)).toEqual([]);
   });
 
   it("stand once every list answered, though one could not be read as the console opened", async () => {

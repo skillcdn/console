@@ -365,6 +365,11 @@ export interface ConsoleActions {
   personTokens(personId: string, signal?: AbortSignal): Promise<RestTokens>;
   revokePersonToken(personId: string, tokenId: string): Promise<void>;
   signOut(): Promise<void>;
+  /**
+   * Leaves the pages of a session that ended (`sessionEnded`) for the sign-in, and asks once
+   * more who is signed in: whoever signed in again in another window meanwhile is let in.
+   */
+  signInAgain(): void;
 }
 
 export interface ConsoleData {
@@ -376,6 +381,13 @@ export interface ConsoleData {
   readonly failure?: unknown;
   /** True once the workspace has been loaded for the first time: the projects, the people, the tokens. */
   readonly loaded: boolean;
+  /**
+   * True once the session ended elsewhere while the pages were shown: signed out in another
+   * window, ended from the list of sessions, run out. `me` and everything else stay as they
+   * were and nothing is read any more, so that what a person was typing stays on the page to
+   * be copied; whatever is sent is refused. `actions.signInAgain` leaves for the sign-in.
+   */
+  readonly sessionEnded?: boolean | undefined;
   /** The projects the person may see, by name. */
   readonly projects: readonly RestProject[];
   /** Everyone of the workspace, those in first, the deactivated last (ADR-0022). */
@@ -590,7 +602,13 @@ export function changesWorkspaceLists(write: ClientWrite): boolean {
 
 /** Where the answers of what is kept of the workspace go. */
 export interface WorkspaceTaken {
+  /** Who is signed in, to show: a person, or nobody where nobody was signed in before. */
   me(answer: RestMe): void;
+  /**
+   * Nobody answers where a person did: their session ended elsewhere. Everything kept was let
+   * be, and whoever is told leaves the pages as they are, with what a person was typing.
+   */
+  ended(answer: RestMe): void;
   /**
    * Another person answers than the one before, signed in over them in another window of the
    * browser: everything kept was let be, the pages' own pieces among it, and whoever is told
@@ -761,12 +779,20 @@ export function keepWorkspace(
         taken.another(answer);
         return;
       }
-      taken.me(answer);
       if (answer.person === null) {
-        // Nobody is signed in, here or any more: nothing of the workspace is theirs to read.
+        // Nobody is signed in, here or any more: nothing is theirs to read, of the workspace
+        // or of a page, and every answer would be a refusal.
+        const before = person;
+        keeper.rest();
         rest();
+        if (before === undefined) {
+          taken.me(answer);
+        } else {
+          taken.ended(answer);
+        }
         return;
       }
+      taken.me(answer);
       person = answer.person.id;
       byToken = answer.agent !== null;
       if (byToken) {
@@ -825,6 +851,11 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   const [skills, setSkills] = useState<RestSkills | undefined>(undefined);
   const [projectPlugins, setProjectPlugins] = useState<readonly RestRulesPlugin[]>([]);
   const [generation, setGeneration] = useState(0);
+  /** The answer that nobody is signed in any more, while the pages of the session that ended stay. */
+  const [ended, setEnded] = useState<RestMe | undefined>(undefined);
+  const endedAs = useRef<RestMe | undefined>(undefined);
+  /** Ends the stream of the project the page is on, where it follows one. */
+  const endStream = useRef<(() => void) | undefined>(undefined);
   const lastEvent = useRef(0);
   const signedIn = me?.person !== null && me !== undefined;
 
@@ -844,11 +875,21 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       keepWorkspace(keeper, client, {
         me: (answer) => {
           answered.current = answer;
+          endedAs.current = undefined;
+          setEnded(undefined);
           setMe(answer);
           if (answer.person === null) {
             stands.current = false;
             setLoaded(false);
           }
+        },
+        ended: (answer) => {
+          // The pages stay as they are, a form with what was typed into it among them: the
+          // sign-in page in their place would take it with them. Nothing is read behind
+          // them, by the keeper or by the project's stream, and a page says where to go.
+          endedAs.current = answer;
+          setEnded(answer);
+          endStream.current?.();
         },
         another: (answer) => {
           // Nothing of the person before stays on the page: the pages go, as they do while
@@ -856,6 +897,8 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
           // anew, the project the page is on with it.
           answered.current = answer;
           stands.current = false;
+          endedAs.current = undefined;
+          setEnded(undefined);
           setMe(answer);
           setLoaded(false);
           setProjects([]);
@@ -977,6 +1020,16 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     const { signal } = controller;
     let unfollow: (() => void) | undefined;
     let toldTimer: ReturnType<typeof setTimeout> | undefined;
+    // A session that ended leaves the page as it is and follows nothing more.
+    let unfollowed = false;
+    const endThis = (): void => {
+      unfollowed = true;
+      clearTimeout(toldTimer);
+      unfollow?.();
+      unfollow = undefined;
+      setLive(false);
+    };
+    endStream.current = endThis;
     const scope = client.project(projectKey);
     const under = projectPath(projectKey);
     // Kept as everything is, but by its stream where the beat keeps the rest: read again on
@@ -1040,7 +1093,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         });
       // The stream begins after the feed read, and is opened again from the last event that
       // arrived when the browser gives it up, while the console restarts say (`feed-stream.ts`).
-      if (signal.aborted) {
+      if (signal.aborted || unfollowed) {
         return;
       }
       unfollow = followFeed({
@@ -1074,6 +1127,9 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       controller.abort();
       clearTimeout(toldTimer);
       unfollow?.();
+      if (endStream.current === endThis) {
+        endStream.current = undefined;
+      }
       lists.stop();
       if (projectKept.current === lists) {
         projectKept.current = undefined;
@@ -1473,14 +1529,29 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         setMe((current) => (current === undefined ? undefined : { ...current, person: null }));
         setLoaded(false);
       },
+      signInAgain() {
+        const nobody = endedAs.current;
+        if (nobody === undefined) {
+          return;
+        }
+        endedAs.current = undefined;
+        stands.current = false;
+        answered.current = nobody;
+        setEnded(undefined);
+        setMe(nobody);
+        setLoaded(false);
+        // Asked once more: whoever signed in again in another window meanwhile is let in.
+        reload();
+      },
     };
-  }, [client, projectKey, keeper, kept, refreshProject]);
+  }, [client, projectKey, keeper, kept, refreshProject, reload]);
 
   return {
     me,
     error,
     failure,
     loaded,
+    sessionEnded: ended !== undefined,
     projects,
     people,
     listed,

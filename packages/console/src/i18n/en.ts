@@ -107,6 +107,12 @@ export const en = {
     couldNotReach: "The console could not be reached",
     loadingWorkspace: "Loading the workspace",
     loadingProject: "Loading the project",
+    /** Over a page whose session ended elsewhere: the page stays, so that what was typed can be copied. */
+    signedOut: {
+      title: "You are signed out",
+      body: "Nothing more can be saved from this page. Copy what you were writing, then sign in again.",
+      signIn: "Sign in",
+    },
     nothingHere: {
       title: "There is nothing at this address",
       body: "The link may be wrong, or what it led to is gone.",

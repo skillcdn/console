@@ -56,8 +56,11 @@ A read asked for before a write was answered is given up for one asked after it,
 A read that failed is tried again, after two seconds and then further apart, and what a stream says meanwhile does not cut that pause short: a write of the window and a page that asks do.
 So is the first read of a piece: the page that asked is told and says that it failed, over what it has, and what a later try answers mends what it shows, a list of the workspace that failed as the console opened among them.
 A project that could not be loaded is the exception, since its feed and its stream begin with it: its page says so with the way to load it again, and nothing is tried behind it.
-One the console refused for good, as not the asker's to see or not there (`403`, `404`), is not tried again a moment later, where the answer is the same: its piece is read after a write that may have changed it, when its stream says, and every five minutes where the beat reads it at all.
+One the console refused for good, because nobody is signed in, or as not the asker's to see or not there (`401`, `403`, `404`), is not tried again a moment later, where the answer is the same: its piece is read after a write that may have changed it, when its stream says, and every five minutes where the beat reads it at all.
 A window out of view reads nothing, and reads what it owes when it comes back.
+Where who is signed in answers nobody where it answered a person, a session ended in another window, from the list of sessions or by running out, everything kept is let be and the project's stream is closed, and the page stays as it is under the word that the person is signed out, with the way to the sign-in:
+a form keeps what was typed into it, to be copied, where the sign-in page in its place would take it along.
+What a page opened after that asks for is refused (`401`) and, like every refusal for good, not tried again a moment later.
 Where who is signed in answers another person than the one before, who signed in over them in another window of the browser, everything kept is let be, the pages go and the console opens anew, so that nothing of the person before stays on the page.
 A page of a console of one's own keeps what it reads by itself the same way (`data.actions.keep`), and says which list of the workspace it shows (`data.actions.shows`).
 What grows with every day the project lives is read by the page that shows it, a page at a time, and again on what happened to what it shows ([ADR-0271](../adr/pages.md)):

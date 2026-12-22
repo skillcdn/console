@@ -30,8 +30,8 @@ export const KEPT_OVERTAKEN_AT_MOST = 2;
 export interface KeptOptions<T> {
   /**
    * Reads it; the signal ends a read nobody waits for any more. A failure that carries the
-   * `status` 403 or 404, as the client's `ApiError` does, is the console's refusal for good:
-   * not the asker's to see, or not there.
+   * `status` 401, 403 or 404, as the client's `ApiError` does, is the console's refusal for
+   * good: nobody is signed in, it is not the asker's to see, or it is not there.
    */
   readonly read: (signal: AbortSignal) => Promise<T>;
   /** Takes an answer: never one older than what it took before, never one of before a write. */
@@ -131,12 +131,12 @@ interface Entry {
   stopped: boolean;
 }
 
-/** Whether a read failed for good: the console said that it is not the asker's to see, or not there. */
+/** Whether a read failed for good: the console said that nobody is signed in, that it is not the asker's to see, or that it is not there. */
 const refusedForGood = (failure: unknown): boolean => {
   if (typeof failure !== "object" || failure === null || !("status" in failure)) {
     return false;
   }
-  return failure.status === 403 || failure.status === 404;
+  return failure.status === 401 || failure.status === 403 || failure.status === 404;
 };
 
 const soon = (run: () => void, ms: number): (() => void) => {
