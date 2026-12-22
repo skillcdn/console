@@ -52,6 +52,7 @@ Spec: [rest.md](../specs/rest.md), "`GET /api/v1/notifications?unread=&limit=&of
 
 The console sends no notification out of itself: it keeps no mail, no push, no templates and no port for them.
 Carrying what happens on the board to a member away from it, and bringing their answer back, is a plugin's work, under a capability an administrator consents to.
+Any other plugin with something of its own to tell emits an event and sends nothing: the carrier hears it and tells it.
 Such a plugin is handed, with each event it hears, whom the console told of it (ADR-0157): that list is the same for every plugin and the most any of them sends on, and the event reaches the plugin whoever was told.
 Which of it one plugin sends, and how, is that plugin's own setting, offered and kept by the plugin: the console's settings name no plugin.
 Under the same capability a plugin reads what a member chose to be told of, in that member's own call alone, and never writes it.
