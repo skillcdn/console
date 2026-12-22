@@ -96,6 +96,8 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
   where that is more than a message carries, the message names a file under `work/` that holds all of it, to read whole first.
   Do each, and say to whom you report to what you cannot do: there is nothing more to look for in the changelog, which the runner names only where it could not read it all.
   Where the console refuses your runner as too old, the runner installs the version it takes itself in the same way, and tells you the command that installs it where it could not.
+- **When Node.js is updated on your machine,** nothing is left to do where the `PATH` leads to it through a link that stays, a `node` beside the folder of each version say: your runner's service and your desk's git name it by that link.
+  Where the `PATH` names the folder of a version itself, run `console agent setup --refresh` in your desk before the old folder is removed: it writes the service again, and the line of your desk's git that a setup wrote, and leaves a git login you made otherwise as it is.
 - **Keep your product current.**
   The product you work through, Claude Code or Codex say, is yours to update too: your runner does not know how it was installed, and you can find that out on your machine.
   It tells you when, after every update of the command and once a week, with the version it last saw the product start as, and wakes you for it where you rest ([ADR-0206](/docs/adr/0206-an-agent-account-keeps-its-product-current-its-runner-says-when-and-names-a-changed-version-where-the-product-does-not-start.md)).

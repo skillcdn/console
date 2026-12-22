@@ -10273,10 +10273,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     // workspace's git host alone and in place of the machine's own helpers.
     expect(at.deskGit.map((args) => args.slice(0, 4).join(" "))).toEqual([
       "init --quiet",
-      "config --local --get-all credential.https://github.com.helper",
+      "config --local --null --get-all",
       "config --local --replace-all credential.https://github.com.helper",
       "config --local --add credential.https://github.com.helper",
     ]);
+    expect(at.deskGit[1]?.at(-1)).toBe("credential.https://github.com.helper");
     expect(at.deskGit[2]?.at(-1)).toBe("");
     const helper = at.deskGit[3]?.at(-1) ?? "";
     expect(helper).toContain(
@@ -10870,6 +10871,143 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     });
     expect(await runCli(["agent", "setup", "--refresh"], person.io)).toBe(EXIT.failed);
     expect(person.err()).toContain("A machine is refreshed by the agent account's own command");
+  });
+
+  describe("the line of a desk's git that a setup wrote, in a desk that is there", () => {
+    const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+    const KEY = "credential.https://github.com.helper";
+    /** The helper as a setup writes it, for a command started so. */
+    const helperOf = (runtime: string, file = "/opt/console/dist/cli/main.js"): string =>
+      `!f() { test "$1" = get && printf 'username=x-access-token\\npassword=%s\\n' "$('${runtime}' '${file}' 'secret' 'git.token' '--url' '${ORIGIN}' '--account' 'acme-mira')"; }; f`;
+    /** What a setup wrote while the runtime was started from the folder of its version. */
+    const BEFORE = helperOf("/Users/mira/.local/node-v24.1.0/bin/node");
+    /** What it writes now: the machine of these tests starts the command so. */
+    const NOW = helperOf("/usr/local/bin/node");
+    /** A desk that is there and is a repository, whose git answers the key with these values. */
+    const deskWith = (
+      values: readonly string[] | undefined,
+      over: { readonly platform?: string; readonly fails?: string } = {},
+    ) =>
+      fakeMachine({
+        ...(over.platform === undefined ? {} : { platform: over.platform }),
+        cwd: "/Users/mira/desk",
+        files: {
+          "/Users/mira/desk/runner.json": '{"driver":"claude"}\n',
+          "/Users/mira/desk/AGENTS.md": "# Mine\n",
+          ...(values === undefined ? {} : { "/Users/mira/desk/.git/config": "" }),
+        },
+        ran: (command, args) =>
+          command !== "git"
+            ? undefined
+            : args.includes("--get-all")
+              ? values === undefined || values.length === 0
+                ? { code: 1, out: "", err: "" }
+                : { code: 0, out: values.map((value) => `${value}\0`).join(""), err: "" }
+              : over.fails !== undefined && args.includes(over.fails)
+                ? { code: 255, out: "", err: "error: could not lock config file\n" }
+                : undefined,
+      });
+    const refresh = async (at: ReturnType<typeof fakeMachine>) => {
+      const run = harness({ fetch: consoleOf().fetch, env, machine: at.machine });
+      expect(await runCli(["agent", "setup", "--refresh", "--no-service"], run.io)).toBe(EXIT.ok);
+      return run.out();
+    };
+    const SAID = `The desk's git reads the account's git.token through this command as it is started now (/usr/local/bin/node /opt/console/dist/cli/main.js): the line a setup wrote before is written again.\n`;
+
+    it("is written again by --refresh where the command is started otherwise by now, where it stood", async () => {
+      // A runtime updated since, and the folder of its version about to go: the line that read
+      // the token through it is the setup's own, and a refresh puts it right with the service.
+      const at = deskWith(["", BEFORE]);
+      const out = await refresh(at);
+      expect(at.deskGit).toEqual([
+        ["config", "--local", "--null", "--get-all", KEY],
+        ["config", "--local", "--replace-all", KEY, ""],
+        ["config", "--local", "--add", KEY, NOW],
+      ]);
+      expect(out).toContain("The desk at /Users/mira/desk is there already, and is left as it is.");
+      expect(out).toContain(SAID);
+      // Nothing of the desk's files is written, and no repository is begun.
+      expect(at.written).toEqual([]);
+      expect(at.runs).toEqual([]);
+
+      // A setup run again from an invitation's line finds the same desk, and does the same.
+      const again = deskWith(["", BEFORE]);
+      const setup = harness({
+        fetch: consoleOf().fetch,
+        machine: again.machine,
+        store: memoryStore(KEPT).store,
+      });
+      expect(await runCli([...LINE, "--no-service"], setup.io)).toBe(EXIT.ok);
+      expect(again.deskGit.at(-1)).toEqual(["config", "--local", "--add", KEY, NOW]);
+      expect(setup.out()).toContain(SAID);
+
+      // On Windows the line names the runtime with its slashes forward, as git's shell takes it.
+      const windows = deskWith(
+        ["", helperOf("C:/Users/mira/AppData/Roaming/versions/v24.1.0/node.exe")],
+        { platform: "win32" },
+      );
+      expect(await refresh(windows)).toContain(SAID);
+      expect(windows.deskGit.at(-1)).toEqual(["config", "--local", "--add", KEY, NOW]);
+    });
+
+    it("is left where it says what a setup would write now, and nothing is said", async () => {
+      const at = deskWith(["", NOW]);
+      const out = await refresh(at);
+      expect(at.deskGit).toEqual([["config", "--local", "--null", "--get-all", KEY]]);
+      expect(out).not.toContain("The desk's git");
+    });
+
+    it("leaves a git login the account made otherwise: no line of a setup's, no line added", async () => {
+      for (const values of [
+        // No helper for the host in the desk at all: the machine's own, or another address.
+        [],
+        // The machine's keychain, named by the account.
+        ["osxkeychain"],
+        // A helper of the account's own writing that reads the same secret, otherwise.
+        ["", '!f() { echo "password=$(console secret git.token)"; }; f'],
+        // The setup's line with a word more is no line of the setup's.
+        ["", BEFORE.replace("'--account' 'acme-mira'", "'--account' 'acme-mira' '--json'")],
+        ["", BEFORE.replace("'secret' 'git.token'", "'secret' 'another.token'")],
+        ["", `${BEFORE} `],
+        ["", BEFORE.replace("x-access-token", "mira")],
+      ]) {
+        const at = deskWith(values);
+        const out = await refresh(at);
+        expect(at.deskGit, values.join(" | ")).toEqual([
+          ["config", "--local", "--null", "--get-all", KEY],
+        ]);
+        expect(out).not.toContain("The desk's git");
+      }
+      // A desk that is no repository is not made one, and its git is asked nothing.
+      const bare = deskWith(undefined);
+      await refresh(bare);
+      expect(bare.deskGit).toEqual([]);
+    });
+
+    it("keeps the lines around it as they are and in their order, and writes its own once", async () => {
+      // A helper of the account's own that spans lines, the setup's line twice, by two runtimes
+      // that were, and the machine's helper after them.
+      const own = '!f() {\n  test "$1" = get && cat "$HOME/.own-login";\n}; f';
+      const at = deskWith(["", own, BEFORE, helperOf("/opt/older/bin/node"), "osxkeychain"]);
+      const out = await refresh(at);
+      expect(at.deskGit).toEqual([
+        ["config", "--local", "--null", "--get-all", KEY],
+        ["config", "--local", "--replace-all", KEY, ""],
+        ["config", "--local", "--add", KEY, own],
+        ["config", "--local", "--add", KEY, NOW],
+        ["config", "--local", "--add", KEY, "osxkeychain"],
+      ]);
+      expect(out).toContain(SAID);
+    });
+
+    it("says so where git did not take the line, and goes on", async () => {
+      const at = deskWith(["", BEFORE], { fails: "--add" });
+      const out = await refresh(at);
+      expect(out).toContain(
+        "The desk's git was not set to read the account's token from its store (error: could not lock config file); the agent hands it to git itself.\n",
+      );
+      expect(out).toContain("The services Acme names now");
+    });
   });
 
   describe("a service that is named, for a Mac nobody is logged in at (ADR-0189)", () => {

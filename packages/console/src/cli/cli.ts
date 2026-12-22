@@ -8060,6 +8060,15 @@ async function settleDesk(
     (await machine.exists(machine.path(desk, "AGENTS.md")))
   ) {
     io.stdout(`The desk at ${desk} is there already, and is left as it is.\n`);
+    await settleDeskGit(
+      io,
+      machine,
+      desk,
+      url,
+      person.login,
+      deskRemoteOf(workspace, handle),
+      true,
+    );
     return desk;
   }
   const remote = on(values, "new-desk") ? undefined : deskRemoteOf(workspace, handle);
@@ -8117,13 +8126,53 @@ async function settleDesk(
   return desk;
 }
 
+/** A word of the helper as git's own shell runs it: in single quotes, a path with its slashes forward, which that shell takes on every system. */
+const helperWord = (text: string): string =>
+  `'${text.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`;
+
+/** The helper around what reads the token: all of it but the command and its words. */
+const HELPER_BEFORE = `!f() { test "$1" = get && printf 'username=x-access-token\\npassword=%s\\n' "$(`;
+const HELPER_AFTER = `)"; }; f`;
+
+/** The credential helper a setup gives a desk's git: the token read from the account's store by this command, as it is started. */
+function deskGitHelper(self: readonly string[], url: string, login: string): string {
+  const read = [...self, "secret", GIT_TOKEN_SECRET, "--url", url, "--account", login]
+    .map(helperWord)
+    .join(" ");
+  return `${HELPER_BEFORE}${read}${HELPER_AFTER}`;
+}
+
+/** What reads the token in a helper a setup wrote: a runtime, a file, and the words after them, each in single quotes. */
+const SETUP_READS = (() => {
+  const quoted = String.raw`'(?:[^']|'\\'')*'`;
+  return new RegExp(
+    `^${quoted} ${quoted} 'secret' '${GIT_TOKEN_SECRET.replaceAll(".", String.raw`\.`)}' '--url' ${quoted} '--account' ${quoted}$`,
+  );
+})();
+
+/**
+ * Whether a credential helper is one a setup wrote, to the letter but for how the command is
+ * started, the console's address and the login: such a line is the setup's own, to write again.
+ * Anything else is the account's, a helper of its own making or the machine's, and stays.
+ */
+function isSetupsHelper(line: string): boolean {
+  return (
+    line.startsWith(HELPER_BEFORE) &&
+    line.endsWith(HELPER_AFTER) &&
+    SETUP_READS.test(line.slice(HELPER_BEFORE.length, line.length - HELPER_AFTER.length))
+  );
+}
+
 /**
  * The desk's own git settings (ADR-0140): a repository where it is none yet, and for the host
  * the workspace keeps its desks at, a credential helper that reads the account's token from its
  * store when git asks, in place of whatever the machine has configured. The agent then pushes
- * with nothing typed, and no copy of the token is left in a keychain or a file. Nothing where
- * the workspace names no git host, the command does not know how it was started, or git is not
- * there; what did not succeed is said and the setup goes on.
+ * with nothing typed, and no copy of the token is left in a keychain or a file. A desk that was
+ * there (`there`) is the agent's: no repository is begun in it and no helper added, and the
+ * one thing put right is a line a setup wrote before, where the command is started by another
+ * name by now, a runtime that was updated say; every other line of the key stays, in its place.
+ * Nothing where the workspace names no git host, the command does not know how it was started,
+ * or git is not there; what did not succeed is said and the setup goes on.
  */
 async function settleDeskGit(
   io: CliIo,
@@ -8132,6 +8181,7 @@ async function settleDeskGit(
   url: string,
   login: string,
   remote: string | undefined,
+  there = false,
 ): Promise<void> {
   const origin = gitOriginOf(remote);
   if (origin === undefined || machine.self === undefined) {
@@ -8139,30 +8189,52 @@ async function settleDeskGit(
   }
   const git = (args: readonly string[]): Promise<Ran> => machine.run("git", ["-C", desk, ...args]);
   if (!(await machine.exists(machine.path(desk, ".git")))) {
-    if ((await git(["init", "--quiet"])).code !== 0) {
+    if (there || (await git(["init", "--quiet"])).code !== 0) {
       return;
     }
   }
-  // The helper as git's own shell runs it: every word in single quotes, a path with its
-  // slashes forward, which that shell takes on every system.
-  const word = (text: string): string => `'${text.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`;
-  const read = [...machine.self, "secret", GIT_TOKEN_SECRET, "--url", url, "--account", login]
-    .map(word)
-    .join(" ");
-  const helper = `!f() { test "$1" = get && printf 'username=x-access-token\\npassword=%s\\n' "$(${read})"; }; f`;
+  const helper = deskGitHelper(machine.self, url, login);
   const key = `credential.${origin}.helper`;
-  const kept = await git(["config", "--local", "--get-all", key]);
-  if (kept.code === 0 && kept.out.includes(GIT_TOKEN_SECRET)) {
+  // Each value to its end, whatever it holds: a helper of the account's own may span lines.
+  const kept = await git(["config", "--local", "--null", "--get-all", key]);
+  const values = kept.code === 0 ? kept.out.split("\0") : [];
+  if (values.at(-1) === "") {
+    values.pop();
+  }
+  const own = values.findIndex(isSetupsHelper);
+  let next: readonly string[];
+  if (own !== -1) {
+    // The setup's line is written again where it stood, once, and the lines around it stay.
+    next = values.flatMap((value, index) =>
+      isSetupsHelper(value) ? (index === own ? [helper] : []) : [value],
+    );
+  } else if (there || values.some((value) => value.includes(GIT_TOKEN_SECRET))) {
+    return;
+  } else {
+    // An empty helper first: whatever the machine has configured for that host is left out.
+    next = ["", helper];
+  }
+  if (next.length === values.length && next.every((value, index) => value === values[index])) {
     return;
   }
-  // An empty helper first: whatever the machine has configured for that host is left out.
-  const cleared = await git(["config", "--local", "--replace-all", key, ""]);
-  const added =
-    cleared.code === 0 ? await git(["config", "--local", "--add", key, helper]) : cleared;
+  // The key holds several values, in order: the first in place of them all, then the others.
+  let set = await git(["config", "--local", "--replace-all", key, next[0] ?? ""]);
+  for (const value of next.slice(1)) {
+    if (set.code !== 0) {
+      break;
+    }
+    set = await git(["config", "--local", "--add", key, value]);
+  }
+  if (set.code !== 0) {
+    io.stdout(
+      `The desk's git was not set to read the account's token from its store (${lastWords(set)}); the agent hands it to git itself.\n`,
+    );
+    return;
+  }
   io.stdout(
-    added.code === 0
-      ? `The desk's git reads the account's ${GIT_TOKEN_SECRET} from its store when ${origin} asks: nothing is typed, and no copy is kept elsewhere.\n`
-      : `The desk's git was not set to read the account's token from its store (${lastWords(added)}); the agent hands it to git itself.\n`,
+    own !== -1
+      ? `The desk's git reads the account's ${GIT_TOKEN_SECRET} through this command as it is started now (${machine.self.join(" ")}): the line a setup wrote before is written again.\n`
+      : `The desk's git reads the account's ${GIT_TOKEN_SECRET} from its store when ${origin} asks: nothing is typed, and no copy is kept elsewhere.\n`,
   );
 }
 

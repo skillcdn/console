@@ -1,5 +1,13 @@
+import { posix, win32 } from "node:path";
 import { describe, expect, it } from "vitest";
-import { openInBrowser, type Ran, type ScreenLook, screenOf } from "./setup-machine.js";
+import {
+  type NamedLook,
+  namedByPath,
+  openInBrowser,
+  type Ran,
+  type ScreenLook,
+  screenOf,
+} from "./setup-machine.js";
 
 /** A machine that answers each program from a table, and keeps what was run. */
 function machineOf(
@@ -91,5 +99,134 @@ describe("openInBrowser", () => {
     const machine = machineOf("freebsd", "mira", {});
     expect(await openInBrowser(machine, URL)).toBe(false);
     expect(machine.ran).toEqual([]);
+  });
+});
+
+describe("namedByPath", () => {
+  /** A machine's files: those that are there, and the links that lead to them. */
+  function lookOf(
+    searchPath: string | undefined,
+    files: readonly string[],
+    links: Readonly<Record<string, string>> = {},
+    over: Partial<Pick<NamedLook, "paths" | "passing">> = {},
+  ): NamedLook {
+    return {
+      searchPath,
+      paths: over.paths ?? posix,
+      passing: over.passing ?? [],
+      real: (path) => links[path] ?? (files.includes(path) ? path : undefined),
+    };
+  }
+  const VERSIONED = "/Users/mira/.local/node-v24.1.0/bin/node";
+  const LINKED = "/Users/mira/.local/node/bin/node";
+
+  it("names a runtime kept behind a link by the link the PATH leads to it through", () => {
+    // What the runtime says of itself is the folder of its version, which the next update removes.
+    const look = lookOf("/Users/mira/.local/node/bin:/usr/bin:/bin", [VERSIONED], {
+      [LINKED]: VERSIONED,
+    });
+    expect(namedByPath(VERSIONED, look)).toBe(LINKED);
+  });
+
+  it("names a runtime behind no link as it is: a system's own package, a folder of the PATH named by the version", () => {
+    expect(
+      namedByPath("/usr/bin/node", lookOf("/usr/local/bin:/usr/bin:/bin", ["/usr/bin/node"])),
+    ).toBe("/usr/bin/node");
+    expect(
+      namedByPath(VERSIONED, lookOf("/Users/mira/.local/node-v24.1.0/bin:/usr/bin", [VERSIONED])),
+    ).toBe(VERSIONED);
+  });
+
+  it("names it as it is where no folder of the PATH leads to it", () => {
+    // Started by its whole path, with another runtime, or none, on the PATH.
+    const other = "/usr/local/bin/node";
+    expect(namedByPath(VERSIONED, lookOf("/usr/local/bin:/usr/bin", [VERSIONED, other]))).toBe(
+      VERSIONED,
+    );
+    expect(namedByPath(VERSIONED, lookOf("/usr/bin:/bin", [VERSIONED]))).toBe(VERSIONED);
+    expect(namedByPath(VERSIONED, lookOf(undefined, [VERSIONED]))).toBe(VERSIONED);
+    expect(namedByPath(VERSIONED, lookOf("", [VERSIONED]))).toBe(VERSIONED);
+    // A program that stands in for the runtime and starts it is another file: no name of this one.
+    const shim = "/Users/mira/.manager/bin/node";
+    expect(
+      namedByPath(
+        VERSIONED,
+        lookOf("/Users/mira/.manager/bin:/usr/bin", [VERSIONED], {
+          [shim]: "/Users/mira/.manager/bin/shim",
+        }),
+      ),
+    ).toBe(VERSIONED);
+    // A runtime whose own file does not read is named as it said.
+    expect(namedByPath(VERSIONED, lookOf("/Users/mira/.local/node/bin", []))).toBe(VERSIONED);
+  });
+
+  it("takes the first folder that leads to the running runtime, past one that holds another", () => {
+    const look = lookOf(
+      "/opt/older/bin:/Users/mira/.local/node/bin:/Users/mira/.local/node-v24.1.0/bin",
+      [VERSIONED, "/opt/older/bin/node"],
+      { [LINKED]: VERSIONED },
+    );
+    expect(namedByPath(VERSIONED, look)).toBe(LINKED);
+  });
+
+  it("passes over a folder for temporary files, and one said from wherever the command runs", () => {
+    // A link of one shell's own, which what manages the versions makes anew for every shell.
+    const shell = "/run/user/502/versions/41_7/bin/node";
+    const files = [VERSIONED];
+    const links = { [shell]: VERSIONED, [LINKED]: VERSIONED, "bin/node": VERSIONED };
+    const passing = ["/run/user/502", "/tmp"];
+    expect(
+      namedByPath(
+        VERSIONED,
+        lookOf("/run/user/502/versions/41_7/bin:/usr/bin", files, links, { passing }),
+      ),
+    ).toBe(VERSIONED);
+    expect(
+      namedByPath(
+        VERSIONED,
+        lookOf("/run/user/502/versions/41_7/bin:/Users/mira/.local/node/bin", files, links, {
+          passing,
+        }),
+      ),
+    ).toBe(LINKED);
+    // A folder that only begins as a temporary one does is a folder as any other.
+    const beside = "/tmpfiles/bin/node";
+    expect(
+      namedByPath(VERSIONED, lookOf("/tmpfiles/bin", files, { [beside]: VERSIONED }, { passing })),
+    ).toBe(beside);
+    expect(namedByPath(VERSIONED, lookOf("bin::.:/usr/bin", files, links))).toBe(VERSIONED);
+  });
+
+  it("goes by the system's own spelling on Windows: a link is taken, and the same path in other letters is not", () => {
+    const real = String.raw`C:\Users\mira\AppData\Roaming\versions\v24.1.0\node.exe`;
+    const linked = String.raw`C:\node\node.exe`;
+    expect(
+      namedByPath(
+        real,
+        lookOf(
+          String.raw`C:\Windows\system32;C:\node`,
+          [real],
+          { [linked]: real },
+          {
+            paths: win32,
+          },
+        ),
+      ),
+    ).toBe(linked);
+    const plain = String.raw`C:\Program Files\nodejs\node.exe`;
+    const lower = String.raw`c:\program files\nodejs\node.exe`;
+    expect(
+      namedByPath(
+        plain,
+        lookOf(
+          String.raw`c:\program files\nodejs\;C:\Windows`,
+          [plain],
+          { [lower]: plain },
+          {
+            paths: win32,
+          },
+        ),
+      ),
+    ).toBe(plain);
   });
 });

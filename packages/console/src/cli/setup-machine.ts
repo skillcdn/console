@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { access, chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { homedir, userInfo } from "node:os";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { homedir, tmpdir, userInfo } from "node:os";
+import { dirname, isAbsolute, type PlatformPath, posix, resolve, win32 } from "node:path";
 import process from "node:process";
 
 // What `console agent setup` needs of the machine it makes an agent's (ADR-0088): where the OS
@@ -23,7 +24,10 @@ export interface SetupMachine {
   readonly user: string;
   readonly home: string;
   readonly uid: number | undefined;
-  /** How this command is started: the runtime and the command's own file, absolute; nothing when unknown. */
+  /**
+   * How this command is started: the runtime, by the name the PATH leads to it through
+   * (`namedByPath`), and the command's own file, absolute; nothing when unknown.
+   */
   readonly self: readonly string[] | undefined;
   /** Where programs are looked for, as the command was started. */
   readonly searchPath: string | undefined;
@@ -99,6 +103,55 @@ export async function openInBrowser(machine: ScreenLook, url: string): Promise<b
   return (await machine.run(command, [...before, url])).code === 0;
 }
 
+/** What of a machine says by which name a program is found. */
+export interface NamedLook {
+  /** Where programs are looked for, as the command was started. */
+  readonly searchPath: string | undefined;
+  /** How the system spells a path: `posix` or `win32` of `node:path`. */
+  readonly paths: Pick<PlatformPath, "basename" | "delimiter" | "isAbsolute" | "join" | "relative">;
+  /** The file a path leads to, every link followed; nothing where it leads to none. */
+  real(path: string): string | undefined;
+  /** Folders that do not last, the system's own for temporary files: a name under one is passed over. */
+  readonly passing: readonly string[];
+}
+
+/**
+ * A program by the name that lasts: its own name in the first folder of the PATH that leads to
+ * the very file, every link followed, which is how the account's shell came to it. A runtime
+ * says of itself only where its file is (`process.execPath`), and where it is kept in a folder
+ * named by its version behind a link that stays, `node` for `node-v24.1.0`, that folder is gone
+ * with the next update: what a setup wrote by it, the runner's service and the desk's git, then
+ * stops. Named by the link, it goes on with the runtime the link leads to by then. Where no
+ * folder of the PATH leads to the file, a command started by a whole path or through a program
+ * that stands in for the runtime, the program is named as it is, as before; and so on a system
+ * that keeps it behind no link, where both names are one. A folder for temporary files is passed
+ * over: a link there is one shell's own, made by what manages the runtime's versions, and is
+ * gone before the folder it leads to.
+ */
+export function namedByPath(program: string, look: NamedLook): string {
+  const { paths: spelled } = look;
+  const file = look.real(program);
+  if (file === undefined || look.searchPath === undefined) {
+    return program;
+  }
+  const within = (folder: string, path: string): boolean => {
+    const away = spelled.relative(folder, path);
+    return !away.startsWith("..") && !spelled.isAbsolute(away);
+  };
+  for (const folder of look.searchPath.split(spelled.delimiter)) {
+    // A folder said from wherever the command happens to run names nothing that lasts.
+    if (!spelled.isAbsolute(folder) || look.passing.some((gone) => within(gone, folder))) {
+      continue;
+    }
+    const named = spelled.join(folder, spelled.basename(program));
+    if (look.real(named) === file) {
+      // The same path spelled another way, a letter's case on Windows, is left as the runtime said it.
+      return spelled.relative(named, program).length === 0 ? program : named;
+    }
+  }
+  return program;
+}
+
 export function createSetupMachine(
   env: Readonly<Record<string, string | undefined>>,
   script: string | undefined,
@@ -143,12 +196,24 @@ export function createSetupMachine(
       });
     });
   const named = user.length === 0 ? "unknown" : user;
+  const runtime = namedByPath(process.execPath, {
+    searchPath: env.PATH,
+    paths: process.platform === "win32" ? win32 : posix,
+    real: (path) => {
+      try {
+        return realpathSync.native(path);
+      } catch {
+        return undefined;
+      }
+    },
+    passing: [tmpdir(), env.XDG_RUNTIME_DIR ?? ""].filter((folder) => isAbsolute(folder)),
+  });
   return {
     platform: process.platform,
     user: named,
     home: homedir(),
     uid: typeof process.getuid === "function" ? process.getuid() : undefined,
-    self: script === undefined ? undefined : [process.execPath, resolve(script)],
+    self: script === undefined ? undefined : [runtime, resolve(script)],
     searchPath: env.PATH,
     path: (...parts) => {
       const [first = "", ...rest] = parts;

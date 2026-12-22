@@ -775,7 +775,9 @@ After the guide:
    for a product whose driver starts it with no browser, no `browser` at all, so that the desk does not read as having one.
    A desk it wrote or cloned is then made a repository where it is none (`git init`) and given, in its own configuration and for the origin of the workspace's git host alone, an empty credential helper followed by one that asks this command for the secret `git.token` (`<runtime> <command> secret git.token --url <origin> --account <login>`):
    the agent's own pushes are handed the token from its store, and the machine's helpers, a keychain among them, are left out.
-   A desk that was there is given none.
+   A desk that was there is given none, and is made no repository.
+   Where its configuration holds, for that origin, a helper a setup wrote before, the same to the letter but for how the command is started, the console's address and the login, that line is written again as the command is started now, in its place and once, and the setup says so.
+   Every other value of the key stays as it is and in its order: a helper of the account's own making, one that reads the same secret otherwise among them, and the machine's.
 4. **It writes the service that keeps the runner running**, by the module of the platform, `launchd` on macOS, `systemd-user` on Linux and `task-scheduler` on Windows ([runner.md](runner.md#the-service)): the runner started as this command was, `runner --url <origin> --account <login>`, in the desk.
    It loads it and looks for half a minute whether the runner is heard from, then says the machine, the operating system and the OS account as the runner said them, or where the runner's own lines are.
    Where a step of the module may fail and did, lingering on Linux that a system keeps for an administrator, it says what is left to do and goes on.
@@ -804,7 +806,15 @@ After the guide:
    A setting that does not answer is not spoken of.
    The last line, on macOS, Linux and Windows, names the one page of the skill running-an-agent for the machine's system, `references/on-a-mac.md`, `on-linux.md` or `on-windows.md`: what a restart and a lost login do there, said once here and in no session.
 
-`--refresh` derives a machine again: a desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is, its `AGENTS.md` too, whatever the template says by now, and one that is not is settled as above; the service's files are written again where they changed, and the services are printed as they are now, for the agent to put its own `AGENTS.md` right.
+**How the command is started** is written in two places, the helper of the desk's git and the service: its runtime, then its own file, each by a whole path.
+The runtime is named as the `PATH` names it: by its own name in the first folder of the `PATH` the command was started with that leads to the very program that runs, every link followed.
+A runtime kept in a folder of its version behind a link that stays, `~/.local/node` for `~/.local/node-v24.1.0` say, is so written by the link, and both places go on working, untouched, once the runtime is updated and the old folder removed; what the runtime says of itself (`process.execPath`) is that folder.
+Where no folder of the `PATH` leads to it, a command started by a whole path or through a program that stands in for the runtime, the runtime is named by where it is, as it is on a system that keeps it behind no link, where both names are one.
+A folder for temporary files, the system's own or the one `XDG_RUNTIME_DIR` names, is passed over: a link there is one shell's own and gone before the folder it leads to.
+A machine whose files name the folder of a version is put right by `console agent setup --refresh`, the service and the desk's git alike.
+
+`--refresh` derives a machine again: a desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is, its `AGENTS.md` too, whatever the template says by now, but for the line of its git a setup wrote (point 3), and one that is not is settled as above;
+the service's files are written again where they changed, and the services are printed as they are now, for the agent to put its own `AGENTS.md` right.
 It runs none of the commands that load the service and unloads nothing, since it may be running under the runner it would end: what it wrote is read when the service is next loaded.
 The service it writes is the one the account is kept by: a service written only where it is named, `launchd-daemon`, is that where its file is in the account's home, so that an account moved to it is not written a launch agent again; `--service <name>` names another, which is how an account moves.
 Where the service leaves a line to an administrator, a refresh prints it while the file the system reads does not hold what was written, and says that nothing is left to do once it does.
