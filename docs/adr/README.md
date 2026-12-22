@@ -35,11 +35,13 @@ Decisions about SkillCDN itself are made in the main repository's pages, never h
 
 ## Reading
 
-- Before you question how something is done, read the page of its area.
-  It is one read.
+- Before you work in an area, or question how something in it is done, read its page: the table above says which, and it is one read.
 - Code and documents cite a decision by its number.
   `git grep -n "^## .*ADR-0118" docs/adr` finds its entry, and the heading alone says what was decided.
-- `git grep -n "^## ADR" docs/adr` lists every decision.
+  For one decision read the entry, the lines from its heading down to the next, and not the page.
+- To find a decision by its subject, search the headings for a word: `git grep -n -i "^## ADR.*secret" docs/adr`.
+  All the headings at once are as long as a page.
+- An entry says what holds and what was turned down, never what held before: `git log -L '/^## ADR-0118/,/^## /:docs/adr/pack.md'` shows how an entry changed.
 - Until 2026-12-22 a decision was a file of its own that was never edited, with its context and its measurements.
   Those 302 records are in git: `git show c2770bb7:docs/adr/` lists them, and a link of a version released before then leads to one of them.
 
