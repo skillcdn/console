@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: A shell with git and the console command (npm install -g @skillcdn/console, Node.js 24 or newer), and an agent that reads and writes files. For pages, npm; a browser the agent can drive is optional. The agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.4"
+  version: "1.5"
 skillcdn:
   translations:
     ko:
@@ -147,7 +147,7 @@ Where a page shows what someone else wrote, the hard rules of [building-a-consol
 `AGENTS.md`, "This desk": one line for each thing the desk now keeps or shows, in the member's words.
 For what is kept: what, in which folder, and when a new entry is written.
 For a page: what it shows, and how it is opened; and `web/README.md`, where it still says the page is empty, says what the page shows.
-A later session records and shows from that line and the folder's `README.md` alone.
+A later session records and shows from that line and the folder's `README.md` alone, a skill of the organization's pack run in the desk too: none carries a recording step of its own.
 
 ### Phase 6: Check, commit and push
 
