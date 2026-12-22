@@ -16,7 +16,10 @@ import type { Child } from "./types.js";
 // other (ADR-0208), and which host a field is at is asked of the page in a way a page cannot
 // answer for another host. It is typed into no page that came by plain http off this machine,
 // and into a frame only where every page around it is of its host or of a domain above it
-// (ADR-0226): each refusal says what the agent does next.
+// (ADR-0226): each refusal says what the agent does next. A field that a snapshot gives no uid,
+// one in a frame of the page's own host that the snapshot does not open, is named by CSS
+// selectors, and typed into by keys under the same rule, the page that proved its host being
+// the one that reads into its frame (ADR-0306).
 //
 // Everything read here is somebody else's: what the product sends is an agent's, and what the
 // program answers is a page's. A line that is no message is passed over, nothing of one is run,
@@ -61,6 +64,16 @@ export const SECRET_TOOLS = [
           type: "string",
           description: "The field, by its uid in the page content snapshot",
         },
+        selector: {
+          type: "string",
+          description:
+            "Or the field by a CSS selector, where a snapshot gives it no uid: in the page's own document, or in the frame that frame names",
+        },
+        frame: {
+          type: "string",
+          description:
+            "With selector, for a field in a frame of the page's own host that a snapshot does not open: its iframe, by a CSS selector in the page's own document",
+        },
         name: { type: "string", description: "The secret's name in your store" },
         code: {
           type: "boolean",
@@ -68,7 +81,7 @@ export const SECRET_TOOLS = [
             "true where the secret is an authenticator key: its one-time code of the moment is typed, never the key",
         },
       },
-      required: ["uid", "name"],
+      required: ["name"],
     },
     annotations: { readOnlyHint: false },
   },
@@ -184,6 +197,14 @@ const SHOWN_SHORT_LINES =
  */
 const KEPT_KEY = (name: string, host: string): string =>
   ` It reads as an authenticator key. Where your sign-in asks for its code at another host than ${host}, the one console secrets shows for your password, say that host once this page took the code it asks for: console secret ${name} --host <host>.`;
+/**
+ * What a tool's answer adds for a value typed by keys into a field named by a selector, where
+ * the field's page was not there afterwards to be asked: a form that sends itself goes on so,
+ * and so does a page that came in the field's place between the last question and the keys,
+ * which nothing tells apart afterwards (ADR-0306).
+ */
+const WENT_ON = (host: string): string =>
+  ` The page went on before the field could be asked whether it took the keys, as a form that sends itself does: see what it shows now. Where that is another site's page that ${host} did not send you to, the keys may have gone to it: tell your manager, since the secret may have to be changed.`;
 /**
  * Whether a kept value is shown as a service shows an authenticator key: one line, an address
  * of a key, or base32 in one case and sixteen letters or more. Fewer letters, or both cases,
@@ -405,11 +426,18 @@ export function createScrubber(): {
   };
 }
 
+/**
+ * What a refusal of `fill_secret` adds where the field may be one a snapshot gives no uid, in a
+ * frame it does not open: how such a field is named (ADR-0306).
+ */
+const UNOPENED =
+  " A field in a frame of the page's own host that the snapshot does not open has no uid: name it by frame and selector, the CSS selectors of its iframe and of the field.";
+
 /** The refusals, each a sentence that says what to do next. */
 export const RELAY_WORDS = {
   arguments: (tool: string): string =>
     tool === "fill_secret"
-      ? "fill_secret takes the field's uid, as the page content snapshot gives it, and the secret's name: lowercase letters, digits, dots, hyphens and underscores; and the page's pageId, a number, where the browser's tools take one. Nothing was typed."
+      ? "fill_secret takes the field, by its uid as the page content snapshot gives it, or by selector, a CSS selector, one of the two, and with selector the frame, the CSS selector of its iframe, where the field is in a frame the snapshot does not open; the secret's name: lowercase letters, digits, dots, hyphens and underscores; and the page's pageId, a number, where the browser's tools take one. Nothing was typed."
       : "keep_secret takes the name to keep under, lowercase letters, digits, dots, hyphens and underscores, and the element by its uid or by a CSS selector, one of the two; the day the value ends on, where you say one, as 2027-03-01; and the page's pageId, a number, where the browser's tools take one. Nothing was kept.",
   whichPage: (tool: string): string =>
     `Several pages are open, and this browser's tools act on the page their pageId names: call ${tool} again with the pageId of the page, as list_pages lists them. Nothing was done.`,
@@ -417,7 +445,7 @@ export const RELAY_WORDS = {
     `The browser's program offers no ${missing} tool here, which this tool works through: nothing was done. Install its latest, ${HEADLESS_TOOL.install}, and the browser started after it has the tool.`,
   /** `keeping`: the value stands on the page, and a snapshot would show it. */
   notFound: (what: string, said: string, keeping: boolean): string =>
-    `The browser did not find ${what}${said.length === 0 ? "" : ` (${said})`}: nothing was done. ${keeping ? "Name it by a CSS selector in the page's own document: a snapshot taken now would show the value." : "Take a snapshot and name the element as it gives it."}`,
+    `The browser did not find ${what}${said.length === 0 ? "" : ` (${said})`}: nothing was done. ${keeping ? "Name it by a CSS selector in the page's own document: a snapshot taken now would show the value." : `Take a snapshot and name the element as it gives it.${UNOPENED}`}`,
   noHost:
     "The element is in a page with no host, a file or an empty page, where no secret belongs: nothing was done. Open the service's own address, and use the tool there.",
   notAnswered: (host: string): string =>
@@ -439,7 +467,22 @@ export const RELAY_WORDS = {
   codeOnly: (name: string): string =>
     `The secret ${name} is an authenticator's address, and its key is never typed: fill again with code: true, which types its one-time code. Nothing was typed.`,
   notTyped: (said: string): string =>
-    `The browser did not take the text${said.length === 0 ? "" : ` (${said})`}: nothing more was done. Take a snapshot and see what the field is.`,
+    `The browser did not take the text${said.length === 0 ? "" : ` (${said})`}: nothing more was done. Take a snapshot and see what the field is.${UNOPENED}`,
+  /** A field named by selectors (ADR-0306): `frame` found no iframe, or more than one element. */
+  frameNotOne: (several: boolean): string =>
+    `${several ? "More than one element" : "No iframe"} of the page's own document matches frame: nothing was typed. Name the one iframe the field is in by a CSS selector that matches it alone, as iframe#<id> or iframe[src*="<a part of its address>"]; evaluate_script reads which the page has.`,
+  /** What `frame` names is a frame the page's scripts do not read, or one at another address than the page's host. */
+  frameOther: (host: string): string =>
+    `Nothing was typed: what frame names is no page of ${host} that this page's scripts read. It is another site's, or has no address of its own. A snapshot opens a frame of another site: name the field by its uid there. Where no snapshot gives it one, no way of typing it there is safe: ask your manager to do that step themselves, at the page's address.`,
+  /** `selector` found no element, or more than one; `framed` where it was looked for in a frame. */
+  fieldNotOne: (several: boolean, framed: boolean): string =>
+    `${several ? "More than one element" : "No element"} of ${framed ? "the frame's document" : "the page's own document"} matches selector: nothing was typed. Name the one field by a CSS selector that matches it alone, as #<id> or input[name="<name>"]; evaluate_script reads which fields are there.${framed ? "" : " A field in a frame the snapshot does not open is named with frame too, the selector of its iframe."}`,
+  notField:
+    "What selector names is no field a secret is typed into, an input that takes text or a textarea, neither disabled nor read-only: nothing was typed. Name the field itself.",
+  notFocused:
+    "The field did not take the focus: nothing was typed. It may not show yet, or something stands over it: see what the page shows, bring the field up, and fill again.",
+  linesBySelector:
+    "A secret of several lines is not typed by keys, to which the end of a line is the key that sends a form, and a field named by a selector is typed into by keys alone: nothing was typed. Name the field by its uid, where a snapshot gives it one.",
   /** A value typed in two parts whose second did not go in; `emptied` where the field was emptied of the first. */
   partTyped: (emptied: boolean): string =>
     emptied
@@ -479,8 +522,16 @@ export const RELAY_WORDS = {
  * taken out of what the browser answers afterwards, which is said in one clause.
  */
 export const RELAY_DONE = {
-  typed: (name: string, host: string, first: boolean, code: boolean, shown = false): string =>
-    `${code ? `The one-time code of ${name} was typed` : `The secret ${name} was typed`} into the field, at ${host}.${first ? ` It belongs to ${host} from now on, and is typed at no other host.` : ""}${shown ? SHOWN_SHORT : ""}`,
+  /** `wentOn`: typed by keys into a field named by a selector, whose page was not there to ask afterwards. */
+  typed: (
+    name: string,
+    host: string,
+    first: boolean,
+    code: boolean,
+    shown = false,
+    wentOn = false,
+  ): string =>
+    `${code ? `The one-time code of ${name} was typed` : `The secret ${name} was typed`} into the field, at ${host}.${first ? ` It belongs to ${host} from now on, and is typed at no other host.` : ""}${shown ? SHOWN_SHORT : ""}${wentOn ? WENT_ON(host) : ""}`,
   /**
    * `more`: how many lines a value of several has, the day it ends on where one was said,
    * whether a line of it is too short to be taken out, and whether it reads as a key.
@@ -566,6 +617,22 @@ function mayBeAround(origin: string, host: string): boolean {
     !frame.numbered &&
     frame.name.endsWith(`.${above.name}`)
   );
+}
+
+/**
+ * The origins of the pages around a frame, as a script handed them back between a word made
+ * for that one question; nothing where what came back holds no such list.
+ */
+function aboveOf(text: string, proof: string): string | undefined {
+  return new RegExp(`${proof}:([^"'\\\\\\n]{0,${MAX_AROUND_LENGTH}}):${proof}`).exec(text)?.[1];
+}
+
+/** The nearest of the pages around a frame of `host` that may not be around it while a secret is typed. */
+function strangerAmong(above: string, host: string): string | undefined {
+  return above
+    .split(" ")
+    .filter((origin) => origin.length > 0)
+    .find((origin) => !mayBeAround(origin, host));
 }
 
 export interface RelayOptions {
@@ -685,6 +752,60 @@ function namesAFile(value: unknown, depth: number): boolean {
 
 const UID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const MAX_SELECTOR_LENGTH = 500;
+/** Whether what an agent gave as a CSS selector is one to hand a page: a text, within a length. */
+const isSelector = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= MAX_SELECTOR_LENGTH;
+
+/** A field named by selectors (ADR-0306): its own, and its iframe's where it is in a frame. */
+interface Sought {
+  readonly selector: string;
+  readonly frame: string | undefined;
+}
+
+/** The inputs that take a text typed by keys, by their type: an input that names none is `text`. */
+const TYPED_INPUTS: readonly string[] = [
+  "text",
+  "password",
+  "email",
+  "tel",
+  "url",
+  "search",
+  "number",
+];
+
+/**
+ * The beginning of a script of the relay's that finds a field named by selectors, from the
+ * page's own document, where the program runs a script it is handed no element for (ADR-0306).
+ *
+ * It hands back nothing where the page is not `host` by https, or by http on this machine, as
+ * the browser's own word for the page's address says, which no page's script changes: a page
+ * elsewhere has no word to answer with, as with a uid. Then it finds the one iframe `frame`
+ * names and reads into it, which the browser lets a page's scripts do for a frame of the page's
+ * own origin and no other, and holds the frame to the page's host and to how the page came, as
+ * the frame says them; then the one element `selector` names there, which is a field that keys
+ * are typed into. What stops it comes back as a word of `stopped`. A script that goes on has
+ * `doc`, the field's document, `frame`, its iframe or `null`, and `el`, the field.
+ *
+ * What is read of a frame here is read in the page's own world, which the page's scripts can
+ * change. So no frame is asked which host a secret is typed at: that is the page's own, proven
+ * of the page, whose scripts are its service's, and a frame that says another is refused.
+ */
+const seeking = (sought: Sought, host: string, stopped: (why: string) => string): string =>
+  [
+    `if (location.host !== ${JSON.stringify(host)} || (location.protocol !== "https:" && location.protocol !== ${JSON.stringify(isLoopbackHost(host) ? "http:" : "https:")})) { return ""; }`,
+    `const all = (root, selector) => { try { return Array.from(root.querySelectorAll(selector)); } catch { return []; } };`,
+    `let doc = document; let frame = null;`,
+    ...(sought.frame === undefined
+      ? []
+      : [
+          `const frames = all(doc, ${JSON.stringify(sought.frame)}); if (frames.length > 1) { return ${stopped("frames")}; }`,
+          `frame = frames.length === 1 ? frames[0] : null; const tag = frame === null ? "" : String(frame.tagName).toUpperCase(); if (tag !== "IFRAME" && tag !== "FRAME") { return ${stopped("noframe")}; }`,
+          `let inner = null; try { inner = frame.contentDocument; } catch { inner = null; } const within = inner ? inner.defaultView : null;`,
+          `if (!inner || !within || within.location.host !== location.host || within.location.protocol !== location.protocol) { return ${stopped("closed")}; } doc = inner;`,
+        ]),
+    `const fields = all(doc, ${JSON.stringify(sought.selector)}); if (fields.length !== 1) { return fields.length === 0 ? ${stopped("nofield")} : ${stopped("fields")}; } const el = fields[0];`,
+    `const kind = String(el.tagName).toUpperCase(); if (!(kind === "TEXTAREA" || (kind === "INPUT" && ${JSON.stringify(TYPED_INPUTS)}.includes(String(el.type).toLowerCase()))) || el.disabled || el.readOnly) { return ${stopped("notfield")}; }`,
+  ].join(" ");
 
 /**
  * The text an element shows, as a script in its page reads it: a field's value, or its words.
@@ -933,11 +1054,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       uid,
       page,
     );
-    const above = proved.failed
-      ? undefined
-      : new RegExp(`${proof}:([^"'\\\\\\n]{0,${MAX_AROUND_LENGTH}}):${proof}`).exec(
-          proved.text,
-        )?.[1];
+    const above = proved.failed ? undefined : aboveOf(proved.text, proof);
     if (above === undefined) {
       throw new RelayRefusal(
         !proved.failed && proved.text.includes(plain)
@@ -945,14 +1062,93 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           : RELAY_WORDS.notAnswered(host),
       );
     }
-    const around = above
-      .split(" ")
-      .filter((origin) => origin.length > 0)
-      .find((origin) => !mayBeAround(origin, host));
+    const around = strangerAmong(above, host);
     if (around !== undefined) {
       throw new RelayRefusal(RELAY_WORDS.framed(host, around));
     }
     return host;
+  };
+
+  /**
+   * A script of the relay's own that begins by finding a field named by selectors (ADR-0306),
+   * from the page's own document: what the program answered, and the word of what stopped the
+   * script where something did.
+   */
+  const seek = async (
+    sought: Sought,
+    page: number | undefined,
+    host: string,
+    then: (stopped: (why: string) => string) => string,
+  ): Promise<{ readonly answered: Answered; readonly why: string | undefined }> => {
+    const stop = options.nonce();
+    const stopped = (why: string): string => JSON.stringify(`${stop}:${why}:${stop}`);
+    const answered = await script(
+      `() => { "use strict"; ${seeking(sought, host, stopped)} ${then(stopped)} }`,
+      undefined,
+      page,
+    );
+    return {
+      answered,
+      why: answered.failed
+        ? undefined
+        : new RegExp(`${stop}:([a-z]{1,16}):${stop}`).exec(answered.text)?.[1],
+    };
+  };
+
+  /** Why a field named by selectors is not typed into, by the word of what stopped the script. */
+  const unsought = (why: string, sought: Sought, host: string): RelayRefusal => {
+    const framed = sought.frame !== undefined;
+    const words: Readonly<Record<string, string>> = {
+      noframe: RELAY_WORDS.frameNotOne(false),
+      frames: RELAY_WORDS.frameNotOne(true),
+      closed: RELAY_WORDS.frameOther(host),
+      nofield: RELAY_WORDS.fieldNotOne(false, framed),
+      fields: RELAY_WORDS.fieldNotOne(true, framed),
+      notfield: RELAY_WORDS.notField,
+      unfocused: RELAY_WORDS.notFocused,
+    };
+    return new RelayRefusal(words[why] ?? RELAY_WORDS.notAnswered(host));
+  };
+
+  /**
+   * Finds a field named by selectors before anything is read from the store for it, in the
+   * page that proved to be `host`, and holds the pages around the field to the rule of a field
+   * with a uid (ADR-0226, ADR-0306): the browser's list of their origins, as the field's own
+   * frame has it, comes back with a word made for this one question and is read as that of a
+   * frame a uid names is.
+   */
+  const locate = async (sought: Sought, page: number | undefined, host: string): Promise<void> => {
+    const proof = options.nonce();
+    const { answered, why } = await seek(
+      sought,
+      page,
+      host,
+      () =>
+        `const above = (frame === null ? location : doc.defaultView.location).ancestorOrigins; if (typeof above !== "object" || above === null) { return ""; } return ${JSON.stringify(`${proof}:`)} + Array.from(above).join(" ") + ${JSON.stringify(`:${proof}`)};`,
+    );
+    if (why !== undefined) {
+      throw unsought(why, sought, host);
+    }
+    const above = answered.failed ? undefined : aboveOf(answered.text, proof);
+    if (above === undefined) {
+      throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
+    }
+    const around = strangerAmong(above, host);
+    if (around !== undefined) {
+      throw new RelayRefusal(RELAY_WORDS.framed(host, around));
+    }
+  };
+
+  /**
+   * What went elsewhere of a value whose field holds `stood` characters of it once it was
+   * typed: its end from there, begun at a whole character, which is a value too from then on.
+   */
+  const strays = (value: string, stood: number, name: string): void => {
+    const low = value.charCodeAt(stood);
+    const strayed = value.slice(stood + (low >= 0xdc00 && low <= 0xdfff ? 1 : 0));
+    if (hides(strayed)) {
+      scrub.add(strayed, name);
+    }
   };
 
   /**
@@ -1044,12 +1240,8 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           const stood = counted === undefined ? value.length : Number(counted);
           if (stood >= at && stood < value.length) {
             // The field took the value as far as it holds it, and the keys after went where the
-            // focus went: the end of the value from there, begun at a whole character.
-            const low = value.charCodeAt(stood);
-            const strayed = value.slice(stood + (low >= 0xdc00 && low <= 0xdfff ? 1 : 0));
-            if (hides(strayed)) {
-              scrub.add(strayed, name);
-            }
+            // focus went.
+            strays(value, stood, name);
           }
         }
       }
@@ -1074,20 +1266,133 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     );
   };
 
+  /**
+   * Has the program type a value into a field named by selectors (ADR-0306), all of it by the
+   * keys of its `type_text`, since its `fill` takes a uid alone. What `fill` does before its
+   * keys a script of the relay's does here, in the page that proved its host: it finds the
+   * field again, gives it the focus, sees that the field holds it, and its iframe within the
+   * page, and empties it, reading nothing of what it held.
+   *
+   * The keys go wherever the focus is. Nothing of the product's goes to the program between
+   * that script and the keys, but nothing holds the page either, which may go on in that
+   * moment: so the field is looked for once more after the keys, the same way. Found, it is
+   * asked what a field with a uid is asked (ADR-0254): for a value of a hundred characters or
+   * more whether it holds as many, and it is emptied where it does not; for a shorter one
+   * nothing more, since a page may move the focus on through boxes of a digit each. Not found,
+   * the page went on, as a form that sends itself does, or came in the field's place before the
+   * keys, which nothing tells apart afterwards: a long value is answered as one a field came
+   * short of, and for a shorter one the answer is `false`, for the tool to say with what it
+   * typed.
+   */
+  const typeBySelector = async (
+    sought: Sought,
+    page: number | undefined,
+    value: string,
+    name: string,
+    host: string,
+  ): Promise<boolean> => {
+    const ready = options.nonce();
+    const made = await seek(
+      sought,
+      page,
+      host,
+      (stopped) =>
+        `el.focus(); if (doc.activeElement !== el || (frame !== null && document.activeElement !== frame)) { return ${stopped("unfocused")}; } if (typeof el.value === "string" && el.value.length > 0) { el.value = ""; } return ${JSON.stringify(ready)};`,
+    );
+    if (made.why !== undefined) {
+      throw unsought(made.why, sought, host);
+    }
+    if (made.answered.failed || !made.answered.text.includes(ready)) {
+      throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
+    }
+    let waited = true;
+    /** The keys were typed to their end, and the field was not seen to hold them. */
+    let elsewhere = false;
+    try {
+      const keyed = await tool(
+        "type_text",
+        { ...onPage("type_text", page), text: value },
+        value.length * KEY_MS,
+      );
+      if (!keyed.failed) {
+        const took = options.nonce();
+        const short = options.nonce();
+        const stands = await seek(
+          sought,
+          page,
+          host,
+          () =>
+            `const held = typeof el.value === "string" ? el.value.length : -1; return held === ${value.length} ? ${JSON.stringify(took)} : ${JSON.stringify(`${short}:`)} + held + ${JSON.stringify(`:${short}`)};`,
+        );
+        const said = stands.answered.failed ? "" : stands.answered.text;
+        if (said.includes(took)) {
+          return true;
+        }
+        const counted = new RegExp(`${short}:(\\d{1,9}):${short}`).exec(said)?.[1];
+        if (value.length < KEYED_BELOW) {
+          return counted !== undefined;
+        }
+        elsewhere = true;
+        const stood = counted === undefined ? value.length : Number(counted);
+        if (stood < value.length) {
+          strays(value, stood, name);
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof RelayRefusal)) {
+        throw error;
+      }
+      // A program that did not answer, or ended, is not waited for a second time.
+      waited = false;
+    }
+    const empty = options.nonce();
+    const emptied =
+      waited &&
+      (await seek(sought, page, host, () => `el.value = ""; return ${JSON.stringify(empty)};`).then(
+        ({ answered }) => !answered.failed && answered.text.includes(empty),
+        () => false,
+      ));
+    throw new RelayRefusal(
+      elsewhere ? RELAY_WORDS.partElsewhere(emptied) : RELAY_WORDS.partTyped(emptied),
+    );
+  };
+
   const fill = async (given: Json): Promise<string> => {
-    const { uid, name, code, pageId } = given;
+    const { uid, name, code, pageId, selector, frame } = given;
+    const byUid = typeof uid === "string" && UID.test(uid);
+    const bySelector = isSelector(selector);
     if (
-      typeof uid !== "string" ||
-      !UID.test(uid) ||
       typeof name !== "string" ||
       !isSecretName(name) ||
+      byUid === bySelector ||
+      (uid !== undefined && !byUid) ||
+      (selector !== undefined && !bySelector) ||
+      (frame !== undefined && !(bySelector && isSelector(frame))) ||
       (code !== undefined && typeof code !== "boolean") ||
       (pageId !== undefined && !isPageId(pageId))
     ) {
       throw new RelayRefusal(RELAY_WORDS.arguments("fill_secret"));
     }
+    const field = byUid ? String(uid) : undefined;
+    const sought: Sought | undefined = bySelector
+      ? { selector, frame: isSelector(frame) ? frame : undefined }
+      : undefined;
     const page = await pageOf(pageId, "fill_secret");
-    const here = await hostOf(uid, page, `the field ${uid}`, true);
+    // Asked before anything else is: a field named by selectors is typed into by keys alone.
+    if (sought !== undefined && !(await offers()).tools.has("type_text")) {
+      throw new RelayRefusal(RELAY_WORDS.noTools("type_text"));
+    }
+    // A field named by selectors is at the host of the page whose document they begin in,
+    // which is asked as the frame of a field with a uid is (ADR-0306).
+    const here = await hostOf(
+      field,
+      page,
+      field === undefined ? "the page" : `the field ${field}`,
+      true,
+    );
+    if (sought !== undefined) {
+      await locate(sought, page, here);
+    }
     const secret = await store.read(name);
     if (secret.host !== null && secret.host !== here) {
       throw new RelayRefusal(RELAY_WORDS.elsewhere(name, secret.host, here));
@@ -1118,6 +1423,11 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         scrub.add(typed, name);
       }
     }
+    // To keys the end of a line is the key that sends a form, and a field named by selectors
+    // has no other way in.
+    if (sought !== undefined && /[\r\n]/.test(typed)) {
+      throw new RelayRefusal(RELAY_WORDS.linesBySelector);
+    }
     const first = secret.host === null;
     if (first) {
       // Said before it is typed: a secret that could not be held to its host is typed nowhere,
@@ -1132,8 +1442,13 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       }
     }
     valueHosts.add(here);
-    await type(uid, page, typed, name, here);
-    return RELAY_DONE.typed(name, here, first, code === true, !hides(typed));
+    let wentOn = false;
+    if (sought === undefined) {
+      await type(String(uid), page, typed, name, here);
+    } else {
+      wentOn = !(await typeBySelector(sought, page, typed, name, here));
+    }
+    return RELAY_DONE.typed(name, here, first, code === true, !hides(typed), wentOn);
   };
 
   const keep = async (given: Json): Promise<string> => {

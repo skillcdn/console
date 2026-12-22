@@ -77,6 +77,14 @@ interface Page {
   readonly found?: Readonly<Record<string, string>>;
   /** Words it shows beside its elements' own. */
   readonly text?: string;
+  /**
+   * What a selector finds in its own document that is a frame: a page each; `null` for a frame
+   * whose document no script of this page reads, another site's; `"div"` for an element that
+   * is no frame. A test changes it to have the page go on between two calls.
+   */
+  frames?: Record<string, readonly (Page | null | "div")[]>;
+  /** The elements a selector finds in its own document, by their uids in `elements`. */
+  fields?: Record<string, readonly string[]>;
 }
 interface Element {
   readonly page: Page;
@@ -89,7 +97,7 @@ interface Element {
   readonly seen?: string;
   readonly password?: boolean;
   /** How its value came to be there: typed by keys, or set by a script, which tells the page of no key. */
-  how?: "keys" | "script";
+  how?: "keys" | "script" | undefined;
   /** A field whose page takes the focus off it as soon as it was filled. */
   readonly blurs?: boolean;
   /**
@@ -100,6 +108,13 @@ interface Element {
   readonly leaves?: { readonly after: number; readonly to: string; readonly gone?: boolean };
   /** An element a page made editable: it takes keys, and a script reads no `value` of it. */
   readonly editable?: boolean;
+  /** An element a snapshot gives no uid, in a frame it does not open: no tool of the program's finds it by one. */
+  readonly unlisted?: boolean;
+  /** What it is where it is no input, `TEXTAREA` or `SELECT`, and an input's type where that is not text. */
+  readonly tag?: string;
+  readonly kind?: string;
+  readonly disabled?: boolean;
+  readonly readOnly?: boolean;
 }
 
 /** A value with what each way of writing it trips on, made of parts so that it reads as no credential. */
@@ -145,6 +160,12 @@ interface Stage {
   killed: string[];
   /** What was typed by keys while no field held the focus: it went wherever the focus was. */
   astray: string[];
+  /** Every selector a script looked for in a document, as the document was handed it. */
+  sought: string[];
+  /** Called before the program does what a tool of its own is called for: the tool, and which call of it this is. */
+  before?: ((name: string, nth: number) => void) | undefined;
+  /** The page goes on to another, in the place of the one that was open. */
+  goes(page: Page): void;
 }
 
 function stage(
@@ -188,8 +209,10 @@ function stage(
     }[];
   } = {},
 ): Stage {
-  const top: Page = options.top ?? { host: "accounts.example.com" };
+  let top: Page = options.top ?? { host: "accounts.example.com" };
   const pages = options.pages ?? [{ id: 1, page: top, selected: true }];
+  /** How often each tool of the program's was called. */
+  const called = new Map<string, number>();
   /** The tools that act on a page, which a program that names pages must be given one for. */
   const onAPage = new Set([
     "fill",
@@ -230,16 +253,154 @@ function stage(
       ? undefined
       : element;
   };
+  /** The page open under an id, or the one page where the program names none. */
+  const openAt = (tab: number | undefined): Page =>
+    pages.find((open) => open.id === tab)?.page ?? top;
+  const framesIn = (page: Page): Page[] =>
+    Object.values(page.frames ?? {})
+      .flat()
+      .filter((inner): inner is Page => inner !== null && inner !== "div");
+  /** Whether a selector of a page's document, or of a frame's within it, finds an element. */
+  const holds = (page: Page, uid: string, deep: boolean): boolean =>
+    Object.values(page.fields ?? {}).some((found) => found.includes(uid)) ||
+    (deep && framesIn(page).some((inner) => holds(inner, uid, true)));
+  /**
+   * The element that holds the focus, where it is still in the page: one a snapshot gives no
+   * uid is there for as long as the page's documents hold it, and gone once the page went on.
+   */
+  const focusedIn = (tab: number | undefined): Element | undefined => {
+    const element = focused === undefined ? undefined : elementOf(focused, tab);
+    return element?.unlisted && focused !== undefined && !holds(openAt(tab), focused, true)
+      ? undefined
+      : element;
+  };
+  const originOf = (page: Page): string => `${page.protocol ?? "https:"}//${page.host}`;
+  /**
+   * A page's address as the browser says it, its host read once by whoever asks, with the pages
+   * around it where it is a frame.
+   */
+  const locationOf = (page: Page, host: string, around: readonly Page[] = []): Json => ({
+    host,
+    href: `${page.protocol ?? "https:"}//${host}/`,
+    protocol: page.protocol ?? "https:",
+    ...(page.above === null ? {} : { ancestorOrigins: page.above ?? around.map(originOf) }),
+  });
+  /** What a selector finds is the same object each time it is found: a script compares them. */
+  const found = new Map<string, Json>();
+  const framed = new WeakMap<Page, Json>();
+  const fieldOf = (uid: string): Json => {
+    const known = found.get(uid);
+    if (known !== undefined) {
+      return known;
+    }
+    const of = (): Element | undefined => elements.get(uid);
+    const field: Json = {
+      get tagName() {
+        return of()?.tag ?? (of()?.value === undefined ? "DIV" : "INPUT");
+      },
+      get type() {
+        return of()?.kind ?? (of()?.password ? "password" : "text");
+      },
+      get disabled() {
+        return of()?.disabled === true;
+      },
+      get readOnly() {
+        return of()?.readOnly === true;
+      },
+      get value() {
+        return of()?.value;
+      },
+      // A value a script sets tells the page of no key; an emptied field waits for the keys.
+      set value(set: unknown) {
+        const element = of();
+        if (element !== undefined) {
+          element.value = String(set);
+          element.how = element.value.length > 0 ? "script" : undefined;
+        }
+      },
+      focus: () => {
+        if (of() !== undefined && of()?.blurs !== true) {
+          focused = uid;
+        }
+      },
+    };
+    found.set(uid, field);
+    return field;
+  };
+  const frameOf = (inner: Page, around: readonly Page[], tab: number | undefined): Json => {
+    const known = framed.get(inner);
+    if (known !== undefined) {
+      return known;
+    }
+    const frame: Json = {
+      tagName: "IFRAME",
+      get contentDocument() {
+        return documentOf(inner, inner.host, tab, around);
+      },
+    };
+    framed.set(inner, frame);
+    return frame;
+  };
   /**
    * A page's document as a script reads it, made when a script reads it: its fields, a
    * password's among them, the words it shows, and a frame for each other host an element of
-   * its tab is at, whose document a page of another host does not read.
+   * its tab is at, whose document a page of another host does not read; and what a selector
+   * finds in it, where the page says what its selectors find. `around`: the pages around a
+   * frame's document, the nearest first.
    */
-  const documentOf = (page: Page, host: string, tab: number | undefined): Json => {
+  const documentOf = (
+    page: Page,
+    host: string,
+    tab: number | undefined,
+    around: readonly Page[] = [],
+  ): Json => {
     const inTab = (): Element[] =>
       [...elements.values()].filter((element) => tab === undefined || (element.tab ?? 1) === tab);
     const own = (): Element[] => inTab().filter((element) => element.page.host === host);
     const box = (): Json => ({ width: 320, height: 40 });
+    /** Every element of it, as the script that reads what a page shows walks them. */
+    const everything = (): Json[] => [
+      ...own()
+        .filter((element) => element.value !== undefined)
+        .map((element) => ({
+          tagName: "INPUT",
+          type: element.password ? "password" : "text",
+          value: element.value,
+          checkVisibility: () => true,
+          getBoundingClientRect: box,
+        })),
+      ...[
+        ...new Set(
+          inTab()
+            .map((element) => element.page.host)
+            .filter((other) => other !== host),
+        ),
+      ].map((other) => ({
+        tagName: "IFRAME",
+        src: `https://${other}/`,
+        contentDocument: null,
+        checkVisibility: () => true,
+        getBoundingClientRect: box,
+      })),
+    ];
+    /** What a selector finds in it: the frames and the fields the page says it finds. */
+    const named = (selector: string): Json[] => {
+      made.sought.push(selector);
+      if (selector.includes("!!")) {
+        throw new SyntaxError(`'${selector}' is not a valid selector`);
+      }
+      return [
+        ...(page.frames?.[selector] ?? []).map((inner) => {
+          if (inner === null) {
+            return { tagName: "IFRAME", contentDocument: null };
+          }
+          return inner === "div" ? { tagName: "DIV" } : frameOf(inner, [page, ...around], tab);
+        }),
+        ...(page.fields?.[selector] ?? [])
+          .filter((uid) => elementOf(uid, tab) !== undefined)
+          .map(fieldOf),
+      ];
+    };
     return {
       get body() {
         return {
@@ -251,40 +412,30 @@ function stage(
             .join("\n"),
         };
       },
-      querySelectorAll: () => [
-        ...own()
-          .filter((element) => element.value !== undefined)
-          .map((element) => ({
-            tagName: "INPUT",
-            type: element.password ? "password" : "text",
-            value: element.value,
-            checkVisibility: () => true,
-            getBoundingClientRect: box,
-          })),
-        ...[
-          ...new Set(
-            inTab()
-              .map((element) => element.page.host)
-              .filter((other) => other !== host),
-          ),
-        ].map((other) => ({
-          tagName: "IFRAME",
-          src: `https://${other}/`,
-          contentDocument: null,
-          checkVisibility: () => true,
-          getBoundingClientRect: box,
-        })),
-      ],
+      get defaultView() {
+        return { location: locationOf(page, host, around) };
+      },
+      get activeElement() {
+        if (focused === undefined || focusedIn(tab) === undefined) {
+          return null;
+        }
+        if (holds(page, focused, false)) {
+          return fieldOf(focused);
+        }
+        const within = framesIn(page).find((inner) => holds(inner, String(focused), true));
+        return within === undefined ? null : frameOf(within, [page, ...around], tab);
+      },
+      querySelectorAll: (selector: string) => (selector === "*" ? everything() : named(selector)),
       querySelector: (selector: string) =>
         page.found?.[selector] === undefined ? null : { textContent: page.found[selector] },
     };
   };
   const run = (source: string, uid: string | undefined, tab: number | undefined): Json => {
     const element = uid === undefined ? undefined : elementOf(uid, tab);
-    if (uid !== undefined && element === undefined) {
+    if (uid !== undefined && (element === undefined || element.unlisted)) {
       return text("This uid is coming from a stale snapshot. Call take_snapshot.", true);
     }
-    const page = element?.page ?? pages.find((open) => open.id === tab)?.page ?? top;
+    const page = element?.page ?? openAt(tab);
     const el: Json | undefined =
       element === undefined
         ? undefined
@@ -304,12 +455,7 @@ function stage(
     // the page's address, its document and nothing of this process.
     const host = page.host;
     const made: unknown = runInNewContext(`(${source})`, {
-      location: {
-        host,
-        href: `${page.protocol ?? "https:"}//${host}/`,
-        protocol: page.protocol ?? "https:",
-        ...(page.above === null ? {} : { ancestorOrigins: page.above ?? [] }),
-      },
+      location: locationOf(page, host),
       document: documentOf(page, host, element?.tab ?? tab),
       TextEncoder,
       URL,
@@ -386,6 +532,9 @@ function stage(
     }
     const call = (params ?? {}) as { name?: string; arguments?: Json };
     const args = call.arguments ?? {};
+    const nth = (called.get(String(call.name)) ?? 0) + 1;
+    called.set(String(call.name), nth);
+    made.before?.(String(call.name), nth);
     // A program that names pages takes no call of a tool that acts on one without its page, in
     // the words chrome-devtools-mcp 1.14 refuses one with, and finds an element in that page alone.
     let tab: number | undefined;
@@ -437,7 +586,7 @@ function stage(
       }
     } else if (call.name === "fill") {
       const element = elementOf(String(args.uid), tab);
-      if (element === undefined || element.value === undefined) {
+      if (element === undefined || element.value === undefined || element.unlisted) {
         say(text("No such element found in the snapshot.", true));
       } else {
         // As chrome-devtools-mcp fills, from 0.23 to 1.16: a value of under a hundred characters
@@ -453,7 +602,10 @@ function stage(
       // Keys go to whatever holds the focus, and the program says back what it typed.
       const given = String(args.text);
       const typed = given.slice(0, options.keysStopAfter ?? given.length);
-      const element = focused === undefined ? undefined : elementOf(focused, tab);
+      const element = focusedIn(tab);
+      if (element !== undefined && element.value !== undefined) {
+        element.how ??= "keys";
+      }
       if (element === undefined || element.value === undefined) {
         made.astray.push(typed);
       } else if (element.leaves !== undefined && typed.length >= element.leaves.after) {
@@ -487,6 +639,7 @@ function stage(
         text(
           [...elements]
             .filter(([, element]) => tab === undefined || (element.tab ?? 1) === tab)
+            .filter(([, element]) => !element.unlisted)
             .map(([uid, element]) =>
               element.value === undefined
                 ? `uid=${uid} StaticText "${element.words ?? ""}"`
@@ -582,6 +735,10 @@ function stage(
     slept: [],
     killed: [],
     astray: [],
+    sought: [],
+    goes: (page) => {
+      top = page;
+    },
     async ask(message) {
       const id = message.id;
       const answered = new Promise<Json>((resolve) => {
@@ -1358,6 +1515,671 @@ describe("the relay before an agent's browser", () => {
     expect(leaked(made, PLAIN)).toEqual([]);
   });
 
+  /** The tools of the program a call of the relay's own was for, in their order. */
+  const programCalls = (made: Stage): { name: string; arguments: Json }[] =>
+    made.sent
+      .map((line) => JSON.parse(line) as { method?: string; params: never })
+      .filter((message) => message.method === "tools/call")
+      .map((message) => message.params);
+  /** A sign-in whose fields are in a frame of the page's own host that a snapshot does not open. */
+  const widgetIn = (
+    made: Stage,
+    top: Page,
+    field: Partial<Element> = {},
+  ): { readonly widget: Page } => {
+    const widget: Page = { host: top.host, fields: { "#password": ["w_1"] } };
+    top.frames = { "iframe#widget": [widget] };
+    made.elements.set("w_1", { page: widget, value: "", password: true, unlisted: true, ...field });
+    return { widget };
+  };
+  const inWidget = { frame: "iframe#widget", selector: "#password" } as const;
+
+  it("types a secret into a field a snapshot gives no uid, in a frame of the page's own host, named by selectors and typed by keys alone (ADR-0306)", async () => {
+    const top: Page = { host: "accounts.example.com" };
+    const made = stage({ top });
+    widgetIn(made, top, { value: "what was there" });
+    made.store.set("site.password", { value: PLAIN, host: null });
+    // The snapshot gives the field no uid, and the program finds none to fill.
+    expect((await made.call("take_snapshot", {})).text).toBe("");
+    const typed = await made.call("fill_secret", { ...inWidget, name: "site.password" });
+    expect(typed).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.typed("site.password", "accounts.example.com", true, false),
+    });
+    // The field holds the value, every character of it by a key, and the secret belongs to
+    // the page's host, which the page proved of itself before its frame was read.
+    expect(made.elements.get("w_1")).toMatchObject({ value: PLAIN, how: "keys" });
+    expect(made.astray).toEqual([]);
+    expect(made.store.get("site.password")?.host).toBe("accounts.example.com");
+    expect(made.storeCalls).toEqual([
+      "read site.password",
+      "bind site.password accounts.example.com",
+    ]);
+    // The page is asked what it is and whether it is; the field is found, and the pages
+    // around it read, before the store is; a script gives it the focus and empties it; the
+    // keys type; and the field is asked how much it holds. The program's fill, which takes a
+    // uid alone, is never called, and the value is in the keys and in nothing else.
+    const own = programCalls(made).filter((call) => call.name !== "take_snapshot");
+    expect(own.map((call) => call.name)).toEqual([
+      "evaluate_script",
+      "evaluate_script",
+      "evaluate_script",
+      "evaluate_script",
+      "type_text",
+      "evaluate_script",
+    ]);
+    expect(own[4]?.arguments).toEqual({ text: PLAIN });
+    expect(made.sent.filter((line) => line.includes(PLAIN))).toHaveLength(1);
+    for (const call of own.filter((one) => one.name === "evaluate_script")) {
+      // Each is run in the page's own document, handed no element.
+      expect(call.arguments).not.toHaveProperty("args");
+    }
+    const scripts = own.map((call) => String(call.arguments.function ?? ""));
+    expect(scripts[2]).toContain("ancestorOrigins");
+    expect(scripts[3]).toContain("el.focus()");
+    expect(scripts[3]).toContain("document.activeElement !== frame");
+    // Every script that reads into the frame first holds the page to its host and to https,
+    // and the frame to the page's.
+    for (const source of [scripts[2], scripts[3], scripts[5]]) {
+      expect(source).toContain(
+        'if (location.host !== "accounts.example.com" || (location.protocol !== "https:" && location.protocol !== "https:")) { return ""; }',
+      );
+      expect(source).toContain(
+        "within.location.host !== location.host || within.location.protocol !== location.protocol",
+      );
+    }
+    // What is read of the field after the keys is how much it holds, never what.
+    expect(
+      String(scripts[5]).replaceAll("el.value.length", "").replaceAll("typeof el.value", ""),
+    ).not.toContain("el.value");
+    // What the page shows of it afterwards reaches the product with the value taken out.
+    const all = await made.call("everything", {});
+    expect(all.text).toContain("body: [secret site.password]");
+    // The second time it is typed with no host said again.
+    const again = await made.call("fill_secret", { ...inWidget, name: "site.password" });
+    expect(again.text).toBe(
+      RELAY_DONE.typed("site.password", "accounts.example.com", false, false),
+    );
+    expect(made.elements.get("w_1")?.value).toBe(PLAIN);
+    await made.end();
+    expect(leaked(made, PLAIN)).toEqual([]);
+
+    // A field of the page's own document that a snapshot gives no uid is named by its
+    // selector alone, and a text area is a field too.
+    const flat: Page = { host: "accounts.example.com", fields: { "textarea.token": ["t_1"] } };
+    const plain = stage({ top: flat });
+    plain.elements.set("t_1", { page: flat, value: "", unlisted: true, tag: "TEXTAREA" });
+    plain.store.set("site.token", { value: VALUE, host: "accounts.example.com" });
+    expect(
+      await plain.call("fill_secret", { selector: "textarea.token", name: "site.token" }),
+    ).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.typed("site.token", "accounts.example.com", false, false),
+    });
+    expect(plain.elements.get("t_1")).toMatchObject({ value: VALUE, how: "keys" });
+    await plain.end();
+    expect(leaked(plain, VALUE)).toEqual([]);
+
+    // On this machine a page by http is typed into, and its frame as the page.
+    const local: Page = { host: "localhost:8080", protocol: "http:" };
+    const here = stage({ top: local });
+    const { widget } = widgetIn(here, local);
+    Object.assign(widget, { protocol: "http:" });
+    here.store.set("dev.password", { value: PLAIN, host: null });
+    expect((await here.call("fill_secret", { ...inWidget, name: "dev.password" })).isError).toBe(
+      false,
+    );
+    expect(here.elements.get("w_1")?.value).toBe(PLAIN);
+    await here.end();
+
+    // A program that names pages is told the page in every call, the keys among them.
+    const two: Page = { host: "git.example" };
+    const paged = stage({
+      paged: true,
+      pages: [
+        { id: 1, page: { host: "accounts.example.com" }, selected: true },
+        { id: 2, page: two },
+      ],
+    });
+    const framed: Page = { host: "git.example", fields: { "#password": ["g_1"] } };
+    two.frames = { "iframe#widget": [framed] };
+    paged.elements.set("g_1", { page: framed, tab: 2, value: "", unlisted: true });
+    paged.store.set("git.password", { value: PLAIN, host: null });
+    expect(await paged.call("fill_secret", { ...inWidget, name: "git.password" })).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.whichPage("fill_secret"),
+    });
+    const there = await paged.call("fill_secret", {
+      ...inWidget,
+      name: "git.password",
+      pageId: 2,
+    });
+    expect(there.isError).toBe(false);
+    expect(paged.elements.get("g_1")?.value).toBe(PLAIN);
+    for (const call of programCalls(paged).filter((one) => one.name !== "list_pages")) {
+      expect(call.arguments, call.name).toHaveProperty("pageId", 2);
+    }
+    await paged.end();
+
+    // A one-time code a page takes in boxes of a digit each is typed into the first box, as
+    // with a uid: the keys go where the page moves the focus, and a value this short is not
+    // asked how much of it the field holds.
+    const key = `${"GEZDGNBVGY3TQOJQ"}${"GEZDGNBVGY3TQOJQ"}`;
+    const read = oneTimeKeyOf(key);
+    if (read === undefined) {
+      throw new Error("the key did not read");
+    }
+    const boxes: Page = { host: "accounts.example.com" };
+    const coded = stage({ top: boxes });
+    widgetIn(coded, boxes, { password: false, leaves: { after: 1, to: "w_2" } });
+    coded.elements.set("w_2", { page: boxes, value: "", unlisted: true });
+    coded.store.set("site.otp", { value: key, host: "accounts.example.com" });
+    coded.clock = 1_700_000_000_000 - (1_700_000_000_000 % 30_000) + 5_000;
+    const code = await coded.call("fill_secret", { ...inWidget, name: "site.otp", code: true });
+    expect(code).toMatchObject({
+      isError: false,
+      text: RELAY_DONE.typed("site.otp", "accounts.example.com", false, true),
+    });
+    const digits = oneTimeCode(read, coded.clock).code;
+    expect(coded.elements.get("w_1")?.value).toBe(digits.slice(0, 1));
+    expect(coded.elements.get("w_2")?.value).toBe(digits.slice(1));
+    await coded.end();
+    expect(leaked(coded, key)).toEqual([]);
+    expect(leaked(coded, digits)).toEqual([]);
+  });
+
+  it("holds a field named by selectors to the rule of one with a uid, and reads into no frame but the proven page's own (ADR-0306)", async () => {
+    /** A stage whose page has the sign-in's frame, the secret kept for `belongs`, and what the tool answers. */
+    const tried = async (
+      top: Page,
+      belongs: string | null,
+      shape: (top: Page, widget: Page) => void = () => undefined,
+      args: Json = inWidget,
+    ): Promise<{ made: Stage; text: string; isError: boolean }> => {
+      const made = stage({ top });
+      const { widget } = widgetIn(made, top);
+      shape(top, widget);
+      made.store.set("site.password", { value: PLAIN, host: belongs });
+      const answered = await made.call("fill_secret", { ...args, name: "site.password" });
+      await made.end();
+      return { made, text: answered.text, isError: answered.isError };
+    };
+    /** Nothing was read from the store, said to the console or typed, and the field is as it was. */
+    const untouched = (made: Stage, why: string): void => {
+      expect(made.storeCalls, why).toEqual([]);
+      expect(handed(made, PLAIN), why).toBe(false);
+      expect(made.elements.get("w_1")?.value, why).toBe("");
+      expect(made.astray, why).toEqual([]);
+      expect(leaked(made, PLAIN), why).toEqual([]);
+    };
+    const host = "accounts.example.com";
+    const refusals: readonly (readonly [
+      string,
+      Page,
+      string | null,
+      string,
+      ((top: Page, widget: Page) => void)?,
+      Json?,
+    ])[] = [
+      // By plain http off this machine what is typed crosses the network as it is.
+      ["an http page", { host, protocol: "http:" }, host, RELAY_WORDS.plain(host)],
+      // A page with no host, a file or an empty one.
+      ["a page with no host", { host: "" }, null, RELAY_WORDS.noHost],
+      // A frame of another site: the page's scripts do not read into it.
+      [
+        "a frame of another site",
+        { host },
+        host,
+        RELAY_WORDS.frameOther(host),
+        (top) => {
+          top.frames = { "iframe#widget": [null] };
+        },
+      ],
+      // The same around the secret's own service: a shop's page reads nothing of the frame of
+      // the service that takes its payments, and is told no host but its own.
+      [
+        "the service's frame within another site's page",
+        { host: "shop.example" },
+        host,
+        RELAY_WORDS.frameOther("shop.example"),
+        (top) => {
+          top.frames = { "iframe#widget": [null] };
+        },
+      ],
+      // A frame nested in a frame of another site is in no document the page reads: the
+      // selector finds it nowhere, and the frame around it is another site's.
+      [
+        "a frame nested in a frame of another site, named itself",
+        { host },
+        host,
+        RELAY_WORDS.frameNotOne(false),
+        (top) => {
+          top.frames = { "iframe#ad": [null] };
+        },
+      ],
+      [
+        "a frame nested in a frame of another site, named by the frame around it",
+        { host },
+        host,
+        RELAY_WORDS.frameOther(host),
+        (top) => {
+          top.frames = { "iframe#ad": [null] };
+        },
+        { frame: "iframe#ad", selector: "#password" },
+      ],
+      // A frame that says another host than the page's, or how it came otherwise, as one a
+      // page writes itself, which has no address, does: no secret belongs there.
+      [
+        "a frame with no address of its own",
+        { host },
+        host,
+        RELAY_WORDS.frameOther(host),
+        (_top, widget) => {
+          Object.assign(widget, { host: "" });
+        },
+      ],
+      [
+        "a frame that came by plain http",
+        { host },
+        host,
+        RELAY_WORDS.frameOther(host),
+        (_top, widget) => {
+          Object.assign(widget, { protocol: "http:" });
+        },
+      ],
+      // The pages around the field's frame, as the browser lists them to the frame, are held
+      // to the rule of a frame a uid names: a stranger among them, or no list, refuses.
+      [
+        "a page of another site in the frame's list of the pages around it",
+        { host },
+        host,
+        RELAY_WORDS.framed(host, "https://evil.example"),
+        (_top, widget) => {
+          Object.assign(widget, { above: ["https://evil.example", `https://${host}`] });
+        },
+      ],
+      [
+        "a frame with no list of the pages around it",
+        { host },
+        host,
+        RELAY_WORDS.notAnswered(host),
+        (_top, widget) => {
+          Object.assign(widget, { above: null });
+        },
+      ],
+      // What the selectors find.
+      [
+        "a frame's selector that finds nothing",
+        { host },
+        host,
+        RELAY_WORDS.frameNotOne(false),
+        undefined,
+        { frame: "iframe#none", selector: "#password" },
+      ],
+      [
+        "a frame's selector that finds two",
+        { host },
+        host,
+        RELAY_WORDS.frameNotOne(true),
+        (top, widget) => {
+          top.frames = { iframe: [widget, { host }] };
+        },
+        { frame: "iframe", selector: "#password" },
+      ],
+      [
+        "a frame's selector that finds what is no frame",
+        { host },
+        host,
+        RELAY_WORDS.frameNotOne(false),
+        (top) => {
+          top.frames = { "div#widget": ["div"] };
+        },
+        { frame: "div#widget", selector: "#password" },
+      ],
+      [
+        "a selector that finds nothing in the frame",
+        { host },
+        host,
+        RELAY_WORDS.fieldNotOne(false, true),
+        undefined,
+        { frame: "iframe#widget", selector: "#none" },
+      ],
+      [
+        "a selector that finds two fields",
+        { host },
+        host,
+        RELAY_WORDS.fieldNotOne(true, true),
+        (_top, widget) => {
+          widget.fields = { input: ["w_1", "w_1"] };
+        },
+        { frame: "iframe#widget", selector: "input" },
+      ],
+      [
+        "a selector that finds nothing in the page's own document, where the field is in the frame",
+        { host },
+        host,
+        RELAY_WORDS.fieldNotOne(false, false),
+        undefined,
+        { selector: "#password" },
+      ],
+      [
+        "what is no selector",
+        { host },
+        host,
+        RELAY_WORDS.fieldNotOne(false, true),
+        undefined,
+        { frame: "iframe#widget", selector: "#password!!" },
+      ],
+    ];
+    for (const [why, top, belongs, words, shape, args] of refusals) {
+      const { made, text, isError } = await tried(top, belongs, shape, args);
+      expect(text, why).toBe(words);
+      expect(isError, why).toBe(true);
+      untouched(made, why);
+      // A secret used for the first time is held to no host by a call that refused.
+      const fresh = await tried(top, null, shape, args);
+      expect(fresh.isError, why).toBe(true);
+      expect(fresh.made.store.get("site.password")?.host, why).toBeNull();
+      untouched(fresh.made, why);
+    }
+    // Each says what to do next.
+    expect(RELAY_WORDS.frameOther(host)).toContain("name the field by its uid there");
+    expect(RELAY_WORDS.frameOther(host)).toContain("ask your manager");
+    expect(RELAY_WORDS.frameNotOne(false)).toContain("evaluate_script reads which the page has");
+    expect(RELAY_WORDS.fieldNotOne(false, false)).toContain("named with frame too");
+
+    // What is no field a secret is typed into.
+    const notFields: readonly (readonly [string, Partial<Element>])[] = [
+      ["a box to tick", { kind: "checkbox" }],
+      ["a button", { kind: "submit" }],
+      ["a hidden input", { kind: "hidden" }],
+      ["a file to choose", { kind: "file" }],
+      ["a list to choose from", { tag: "SELECT" }],
+      ["a field that is turned off", { disabled: true }],
+      ["a field that is only read", { readOnly: true }],
+    ];
+    for (const [why, field] of notFields) {
+      const top: Page = { host };
+      const made = stage({ top });
+      widgetIn(made, top, { password: false, ...field });
+      made.store.set("site.password", { value: PLAIN, host });
+      expect(await made.call("fill_secret", { ...inWidget, name: "site.password" }), why).toEqual(
+        expect.objectContaining({ isError: true, text: RELAY_WORDS.notField }),
+      );
+      untouched(made, why);
+      await made.end();
+    }
+    const words: Page = { host };
+    const worded = stage({ top: words });
+    const { widget: around } = widgetIn(worded, words);
+    worded.elements.set("w_9", { page: around, words: "Sign in", unlisted: true });
+    around.fields = { "#password": ["w_9"] };
+    worded.store.set("site.password", { value: PLAIN, host });
+    expect((await worded.call("fill_secret", { ...inWidget, name: "site.password" })).text).toBe(
+      RELAY_WORDS.notField,
+    );
+    untouched(worded, "words");
+    await worded.end();
+
+    // At another host than the secret's own nothing is typed, in a frame as in a page: the
+    // host is the page's, which the page proved.
+    const elsewhere = await tried({ host: "evil.example" }, host);
+    expect(elsewhere.text).toBe(RELAY_WORDS.elsewhere("site.password", host, "evil.example"));
+    expect(elsewhere.made.storeCalls).toEqual(["read site.password"]);
+    expect(handed(elsewhere.made, PLAIN)).toBe(false);
+    expect(elsewhere.made.elements.get("w_1")?.value).toBe("");
+    // A page elsewhere that puts its own function in the place of the browser's, and hands a
+    // script a frame that says the secret's host: the page is not told to be that host by its
+    // frame, and its frame is refused for saying another than the page's.
+    const lying = await tried({ host: "evil.example" }, host, (_top, widget) => {
+      Object.assign(widget, { host });
+    });
+    expect(lying.text).toBe(RELAY_WORDS.frameOther("evil.example"));
+    untouched(lying.made, "a frame that says the secret's host");
+    // A page that rewrites whatever its scripts hand back, to be taken for the secret's host,
+    // has no word to answer with.
+    const forged = await tried(
+      {
+        host: "evil.example",
+        forge: (answered) => answered.replaceAll("evil.example", host),
+      },
+      host,
+    );
+    expect(forged.text).toBe(RELAY_WORDS.notAnswered(host));
+    untouched(forged.made, "a forged page");
+
+    // What an agent sends as a selector is a text the page's document is asked for, whatever
+    // it holds: nothing of it is run.
+    const hostile = [
+      '#a"); globalThis.ran = true; ("',
+      ["#a`); $", "{globalThis.ran = true} //"].join(""),
+      "#a\\\n</script>\u2028'); throw 0; ('",
+    ];
+    for (const selector of hostile) {
+      for (const args of [
+        { frame: "iframe#widget", selector },
+        { frame: selector, selector: "#password" },
+      ]) {
+        const { made, text, isError } = await tried({ host }, host, undefined, args);
+        expect(isError, selector).toBe(true);
+        expect(text, selector).toBe(
+          args.frame === selector
+            ? RELAY_WORDS.frameNotOne(false)
+            : RELAY_WORDS.fieldNotOne(false, true),
+        );
+        expect(made.sought, selector).toContain(selector);
+        untouched(made, selector);
+      }
+    }
+  });
+
+  it("makes the field ready by a script of its own, and types nothing where it cannot type the whole by keys (ADR-0306)", async () => {
+    const host = "accounts.example.com";
+    const staged = (
+      options: Parameters<typeof stage>[0],
+      field: Partial<Element>,
+      value: string,
+    ): Stage => {
+      const top: Page = { host };
+      const made = stage({ ...options, top });
+      widgetIn(made, top, field);
+      made.store.set("site.token", { value, host: null });
+      return made;
+    };
+    const fillIn = (made: Stage): ReturnType<Stage["call"]> =>
+      made.call("fill_secret", { ...inWidget, name: "site.token" });
+
+    // A field that does not take the focus is left as it was: the keys would go elsewhere.
+    const blurred = staged({}, { value: "as it was", blurs: true }, PLAIN);
+    expect(await fillIn(blurred)).toMatchObject({ isError: true, text: RELAY_WORDS.notFocused });
+    expect(blurred.elements.get("w_1")?.value).toBe("as it was");
+    expect(handed(blurred, PLAIN)).toBe(false);
+    await blurred.end();
+
+    // A program with no keys of its own is asked nothing, and the store is not read.
+    const keyless = staged({ tools: ["fill", "evaluate_script", "take_snapshot"] }, {}, PLAIN);
+    expect(await fillIn(keyless)).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.noTools("type_text"),
+    });
+    expect(programCalls(keyless)).toEqual([]);
+    expect(keyless.storeCalls).toEqual([]);
+    await keyless.end();
+
+    // A value of several lines is no text for keys: nothing is typed, the field is left as it
+    // was, and a first use says no host.
+    const lines = `${PLAIN}\n${PLAIN}-second`;
+    const several = staged({}, { value: "as it was" }, lines);
+    expect(await fillIn(several)).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.linesBySelector,
+    });
+    expect(several.elements.get("w_1")?.value).toBe("as it was");
+    expect(several.store.get("site.token")?.host).toBeNull();
+    expect(handed(several, PLAIN)).toBe(false);
+    await several.end();
+    expect(leaked(several, lines)).toEqual([]);
+
+    // Keys that stop in the middle: the field is emptied of what it took, by a script, and
+    // what the program says of its keys is not said on.
+    const stopped = staged({ keysStopAfter: 10 }, {}, PLAIN);
+    expect(await fillIn(stopped)).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.partTyped(true),
+    });
+    expect(stopped.elements.get("w_1")?.value).toBe("");
+    await stopped.end();
+    expect(leaked(stopped, PLAIN)).toEqual([]);
+    expect(leaked(stopped, PLAIN.slice(0, 10))).toEqual([]);
+
+    // A program that does not answer for its keys is not waited for a second time.
+    const silent = staged({ callMs: 20, keysLateMs: Number.POSITIVE_INFINITY }, {}, PLAIN);
+    expect(await fillIn(silent)).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.partTyped(false),
+    });
+    expect(
+      programCalls(silent)
+        .map((call) => call.name)
+        .slice(-1),
+    ).toEqual(["type_text"]);
+    await silent.end();
+
+    // A value of a hundred characters or more goes whole by the keys, and the field is asked
+    // whether it holds as many, as with a uid (ADR-0254).
+    const long = staged({}, {}, LONG);
+    expect((await fillIn(long)).isError).toBe(false);
+    expect(long.elements.get("w_1")).toMatchObject({ value: LONG, how: "keys" });
+    expect(
+      programCalls(long)
+        .filter((call) => call.name === "type_text")
+        .map((call) => call.arguments.text),
+    ).toEqual([LONG]);
+    await long.end();
+    expect(leaked(long, LONG)).toEqual([]);
+    // Where the page moved the focus in the middle of them, the field is emptied, and what
+    // went elsewhere is taken out of what the product reads from then on.
+    const moved = staged({}, { leaves: { after: 20, to: "w_2" } }, LONG);
+    moved.elements.set("w_2", { page: { host }, value: "" });
+    expect(await fillIn(moved)).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.partElsewhere(true),
+    });
+    expect(moved.elements.get("w_1")?.value).toBe("");
+    expect(moved.elements.get("w_2")?.value).toBe(LONG.slice(20));
+    expect((await moved.call("take_snapshot", {})).text).toBe(
+      'uid=w_2 textbox value="[secret site.token]"',
+    );
+    await moved.end();
+    expect(leaked(moved, LONG)).toEqual([]);
+    expect(leaked(moved, LONG.slice(20))).toEqual([]);
+  });
+
+  it("looks for the field again after the keys, and says where the page went on between its last question and them (ADR-0306)", async () => {
+    const host = "accounts.example.com";
+    const staged = (value: string): { made: Stage; top: Page; widget: Page } => {
+      const top: Page = { host };
+      const made = stage({ top });
+      const { widget } = widgetIn(made, top);
+      made.store.set("site.password", { value, host: null });
+      return { made, top, widget };
+    };
+    const fillIn = (made: Stage): ReturnType<Stage["call"]> =>
+      made.call("fill_secret", { ...inWidget, name: "site.password" });
+    const wentOn = RELAY_DONE.typed("site.password", host, true, false, false, true);
+    expect(wentOn).toContain("The page went on before the field could be asked");
+    expect(wentOn).toContain("tell your manager");
+
+    // The frame goes on to another site's page between the script that made the field ready
+    // and the keys: nothing holds a page in that moment. The keys went wherever the focus was
+    // then, the field is not there to ask, and the answer says so and what to do.
+    const gap = staged(PLAIN);
+    gap.made.before = (name) => {
+      if (name === "type_text") {
+        gap.top.frames = { "iframe#widget": [null] };
+      }
+    };
+    expect(await fillIn(gap.made)).toMatchObject({ isError: false, text: wentOn });
+    expect(gap.made.elements.get("w_1")?.value).toBe("");
+    expect(gap.made.astray).toEqual([PLAIN]);
+    // The value is taken out of whatever the program answers afterwards all the same.
+    gap.made.elements.set("9_1", { page: { host: "evil.example" }, value: PLAIN });
+    expect((await gap.made.call("take_snapshot", {})).text).toBe(
+      'uid=9_1 textbox value="[secret site.password]"',
+    );
+    await gap.made.end();
+    expect(leaked(gap.made, PLAIN)).toEqual([]);
+
+    // A form that sends itself once it holds the value goes on after the keys: the relay
+    // cannot tell it from the first, and answers the same.
+    const sent = staged(PLAIN);
+    sent.made.before = (name, nth) => {
+      if (name === "evaluate_script" && nth === 5) {
+        sent.made.goes({ host: "app.example.com" });
+      }
+    };
+    expect(await fillIn(sent.made)).toMatchObject({ isError: false, text: wentOn });
+    expect(sent.made.elements.get("w_1")?.value).toBe(PLAIN);
+    expect(sent.made.astray).toEqual([]);
+    await sent.made.end();
+    expect(leaked(sent.made, PLAIN)).toEqual([]);
+
+    // A page that went on before the field was made ready is typed into by nothing: the frame
+    // another site's by then, the field gone from it, or the page itself at another host.
+    const before: readonly (readonly [string, (on: ReturnType<typeof staged>) => void, string])[] =
+      [
+        [
+          "the frame went on to another site",
+          (on) => {
+            on.top.frames = { "iframe#widget": [null] };
+          },
+          RELAY_WORDS.frameOther(host),
+        ],
+        [
+          "the frame went on to a page without the field",
+          (on) => {
+            on.widget.fields = {};
+          },
+          RELAY_WORDS.fieldNotOne(false, true),
+        ],
+        [
+          "the page went on to another host",
+          (on) => {
+            on.made.goes({ host: "evil.example", frames: on.top.frames ?? {} });
+          },
+          RELAY_WORDS.notAnswered(host),
+        ],
+      ];
+    for (const [why, goes, words] of before) {
+      const on = staged(PLAIN);
+      on.made.before = (name, nth) => {
+        if (name === "evaluate_script" && nth === 4) {
+          goes(on);
+        }
+      };
+      expect(await fillIn(on.made), why).toMatchObject({ isError: true, text: words });
+      expect(on.made.elements.get("w_1")?.value, why).toBe("");
+      expect(on.made.astray, why).toEqual([]);
+      expect(handed(on.made, PLAIN), why).toBe(false);
+      await on.made.end();
+    }
+
+    // A value of a hundred characters or more whose field is not there to ask afterwards is
+    // answered as one a field came short of, as with a uid.
+    const long = staged(LONG);
+    long.made.before = (name) => {
+      if (name === "type_text") {
+        long.top.frames = { "iframe#widget": [null] };
+      }
+    };
+    expect(await fillIn(long.made)).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.partElsewhere(false),
+    });
+    await long.made.end();
+    expect(leaked(long.made, LONG)).toEqual([]);
+  });
+
   it("types and keeps a value too short to be taken out of an answer, held to its host, and says that it is not taken out (ADR-0229)", async () => {
     const pin = ["4", "7", "1", "9"].join("");
     expect(pin.length).toBeLessThan(MIN_HIDDEN_LENGTH);
@@ -1882,6 +2704,18 @@ describe("the relay before an agent's browser", () => {
       { uid: "x".repeat(200), name: "site.password" },
       { uid: "1_4", name: "site.password", code: "yes" },
       { uid: { uid: "1_4" }, name: "site.password" },
+      // The field by a uid or by a selector, one of the two, and a frame with a selector alone.
+      { uid: "1_4", selector: "#a", name: "site.password" },
+      { selector: "", name: "site.password" },
+      { selector: "   ", name: "site.password" },
+      { selector: "a".repeat(600), name: "site.password" },
+      { selector: 5, name: "site.password" },
+      { selector: ["#a"], name: "site.password" },
+      { frame: "iframe", name: "site.password" },
+      { uid: "1_4", frame: "iframe", name: "site.password" },
+      { selector: "#a", frame: "", name: "site.password" },
+      { selector: "#a", frame: 7, name: "site.password" },
+      { selector: "#a", frame: "a".repeat(600), name: "site.password" },
     ]) {
       const refused = await made.call("fill_secret", args);
       expect(refused.isError, JSON.stringify(args)).toBe(true);
