@@ -1588,7 +1588,7 @@ export const decisions = pgTable(
     raisedById: uuid()
       .notNull()
       .references(() => people.id),
-    /** The first of those to answer (ADR-0042): the raiser, unless others of the project were named; kept beside the list for the readers of before. */
+    /** The first of those to answer (ADR-0042): the raiser, unless others of the project were named. */
     deciderId: uuid()
       .notNull()
       .references(() => people.id),

@@ -547,7 +547,7 @@ export async function addressDecision(
     readonly scope: Scope;
     readonly actor: Actor;
     readonly decisionId: string;
-    /** Everyone it is for from now on, the first being the one a reader of before is told. */
+    /** Everyone it is for from now on, the first being its `decider`. */
     readonly deciderIds: readonly string[];
     readonly now: Date;
   },

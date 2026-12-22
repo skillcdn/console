@@ -9124,17 +9124,6 @@ describe("the rules", () => {
     expect(folded).toContain("Write in English.");
     expect(folded).toContain("Ask first.");
     expect(folded).not.toContain("{language}");
-    // A console of before answers the whole and no parts: read as it is, and not changed from here.
-    const before = renderToStaticMarkup(
-      <RulesView
-        rules={{ source: "written", body: "Ask first.", page }}
-        scope="workspace"
-        editHref="/settings?rules"
-        onArchive={() => undefined}
-      />,
-    );
-    expect(before).toContain("Ask first.");
-    expect(before).not.toContain("sc-button");
     const project = renderToStaticMarkup(
       <RulesView
         rules={{ source: "written", body: "Ask first.", page }}

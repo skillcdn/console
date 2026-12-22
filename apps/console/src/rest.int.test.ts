@@ -95,7 +95,6 @@ import {
 import { eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import * as z from "zod";
 import { createDirectorySource } from "./adapters/directory-packs.js";
 import { MAX_WAITING_PER_ADDRESS } from "./auth/connect.js";
 import { drizzleOf } from "./db/client.js";
@@ -4006,14 +4005,6 @@ describe("the rules", () => {
     return restRulesSchema.parse(await response.json());
   };
 
-  /** The answer as a command of 0.5.0 reads it: the shape its schema had, copied here. */
-  const rulesOfBefore = z.object({
-    source: z.enum(["reference", "written", "none"]),
-    body: z.nullable(z.string()),
-    page: z.nullable(z.looseObject({ path: z.string(), version: z.number() })),
-    plugins: z.optional(z.array(z.unknown())),
-  });
-
   it("are the console's, which always hold, with what an administrator adds for the organization: written, versioned, put away and written again (ADR-0120)", async () => {
     const named = createHarness(testDatabase, {
       providers: [createFixtureProvider()],
@@ -4068,9 +4059,8 @@ describe("the rules", () => {
       projectId: null,
       data: { path: "rules", title: "Rules", version: 1 },
     });
-    // Everyone reads both. What a command of 0.5.0 reads of the answer is all there, as it knew it.
-    const read: unknown = await (await get(bob, RULES)).json();
-    expect(rulesOfBefore.parse(read)).toMatchObject({
+    // Everyone reads both.
+    expect(await rulesOf(await get(bob, RULES))).toMatchObject({
       source: "written",
       body: rulesWith("Ask first."),
       page: { path: "rules", version: 1 },
@@ -4078,8 +4068,8 @@ describe("the rules", () => {
     // A write from a version the additions have moved on from is refused.
     const stale = await as(admin, "PUT", RULES, { body: "Older.", baseVersion: 3 }, named);
     expect(await errorOf(stale)).toBe("document.conflict");
-    // A command or a page of before sends the whole back, changed: what follows the console's
-    // rules is what is added, and the console's rules are copied nowhere.
+    // Someone sends the whole back, changed: what follows the console's rules is what is
+    // added, and the console's rules are copied nowhere.
     const next = await rulesOf(
       await as(
         admin,
@@ -4112,9 +4102,9 @@ describe("the rules", () => {
       ).json(),
     );
     expect(after.items.at(-1)).toMatchObject({ kind: "document.archived", projectId: null });
-    // Added once more, for what follows, as a command of 0.5.0 sends the whole back: as it
-    // printed it for a person who reads Korean, from a file that ends its lines with a carriage
-    // return. The page comes back again, with what was added alone on it.
+    // Added once more, for what follows, as the whole sent back: as `console rules` printed it
+    // for a person who reads Korean, from a file that ends its lines with a carriage return.
+    // The page comes back again, with what was added alone on it.
     const printed = fillRules(rulesWith("# Ours again"), "ko").split("\n").join("\r\n");
     expect(printed).not.toContain(CONSOLE_RULES.trim());
     const once = await rulesOf(await as(admin, "PUT", RULES, { body: printed }, named));

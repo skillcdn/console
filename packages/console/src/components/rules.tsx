@@ -51,7 +51,7 @@ export function RulesView(props: RulesViewProps) {
   }
   const text = <Markdown source={fillRules(rules.body, language)} docHref={props.docHref} />;
   // A project's own are changed here. The workspace's come this way folded, on a project's
-  // page, or whole from a console of before, which says no parts: read, and changed elsewhere.
+  // page: read, and changed elsewhere.
   const changed = scope === "project";
   return (
     <div>
@@ -158,8 +158,7 @@ export function RulesForm(props: RulesFormProps) {
   const words = useWords();
   const language = useLanguage().tag;
   const { rules, scope } = props;
-  // A console of before says the whole and no parts, and takes the whole back.
-  const parts = scope === "workspace" && rules.own !== undefined;
+  const parts = scope === "workspace";
   /** What is written now: what the organization adds, or the page as it holds; nothing where nothing is. */
   const current = parts
     ? rules.added?.body

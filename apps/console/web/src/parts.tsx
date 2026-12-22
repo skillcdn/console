@@ -2395,8 +2395,8 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
           <div className="sc-settings-item">
             <dt>Console</dt>
             <dd>
-              0.5.1
-              <span className="sc-settings-note">takes the command from 0.5.0 on</span>
+              0.8.1
+              <span className="sc-settings-note">takes the command from 0.8.0 on</span>
             </dd>
           </div>
           <div className="sc-settings-item">

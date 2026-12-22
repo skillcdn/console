@@ -20,8 +20,7 @@ import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
 /**
  * How a change is said on the workspace's feed: as a change of the member, `person.updated`
- * with the field `account`, and `set` for whether the account is theirs now. A kind of event
- * of its own would be one a command of before does not read (ADR-0043).
+ * with the field `account`, and `set` for whether the account is theirs now.
  */
 const said = { fields: ["account"], set: true };
 const gone = { fields: ["account"], set: false };

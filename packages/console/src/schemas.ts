@@ -2901,7 +2901,11 @@ export const restDecisionInputSchema = z.object({
   taskId: z.optional(z.nullable(uuid)),
   /** The run that asks, when an agent does: the decision is about its task, and it waits for the answer. */
   runId: z.optional(z.nullable(uuid)),
-  /** Who is to answer (ADR-0042): a person who may work in the project; the asker when left out. */
+  /**
+   * Who is to answer (ADR-0042), where it is one: a person who may work in the project; the
+   * asker when left out. The command and the pages send `deciderIds`; a page of 0.7 left open in
+   * a browser while its console moves to 0.8 sends this for one person.
+   */
   deciderId: z.optional(uuid),
   /**
    * Several to answer (ADR-0057), in place of `deciderId`: each a person who may work in the
