@@ -127,11 +127,17 @@ const fileSchema = z.object({
   version: z.literal(2),
   default: z.optional(z.string().check(z.minLength(1), z.maxLength(2048))),
   logins: z.array(loginSchema).check(z.maxLength(MAX_LOGINS)),
-  // Left out by a command from before ADR-0129, which reads the file without it and writes it
-  // back without it: a connection that waited is begun again.
+  // Left out where no connection waits (ADR-0129).
   pending: z.optional(z.array(pendingSchema).check(z.maxLength(MAX_LOGINS))),
 });
-/** The file as the command kept it before 2026-10: one console, one token. */
+/**
+ * The file as the command kept it up to 0.1.18, of 2026-10-13: one console, one token. A later
+ * version writes the file anew only when it has something to keep, a login, a logout or the
+ * workspace's zone, so a machine signed in then and updated since may still hold this shape, and
+ * would be signed in nowhere without it. A token of that time lasts 90 days unless more was
+ * asked for: from 2027-02 on this can go, and whoever holds one that lasts longer signs in once
+ * more.
+ */
 const firstFileSchema = z.object({
   url: z.string().check(z.minLength(1)),
   token: z.string().check(z.minLength(1)),

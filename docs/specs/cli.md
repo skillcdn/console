@@ -25,7 +25,7 @@ A token made by hand on the Agents page is read from standard input with `--toke
 Either way the command keeps the token as a login, with the console's address, the person's login there and the workspace's time zone as the console last said it (at `login`, `whoami` or `workspace`; the moments the command prints are in it, as ISO 8601 with its offset, and as the API gives them, in UTC, while none is known or with `--json`;
 [ADR-0035](../adr/workspace.md)), in `$XDG_CONFIG_HOME/skillcdn-console/credentials.json` (`~/.config/skillcdn-console/credentials.json` when `XDG_CONFIG_HOME` is unset),
 readable by the person alone where the system can say so and written whole in one step ([ADR-0027](../adr/sign-in.md)).
-A file in its first shape, one address and one token, is read as one login, the default, and is written in the current shape when it is next written.
+A file in its first shape, one address and one token, as a machine signed in with 0.1.18 or before still holds it, is read as one login, the default, and is written in the current shape when it is next written; that reading goes once a token of that time is over (from 2027-02).
 One machine holds a login per console and account: `login` at a second console adds one beside the first, the first is the default console, `--default` makes another the default, and `login` repeated for the same console and account replaces the token, giving the old one up at the console.
 `console logins` lists them, never a token.
 `logout [--url <origin>] [--account <login>]` gives one login's token up at its console (`DELETE /api/v1/me/token`) and forgets it; a console out of reach leaves the token to the Agents page, where its person or an administrator removes it;
