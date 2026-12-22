@@ -654,7 +654,6 @@ A change to `DEPLOY.md` or `README.md` alone does not run the workflow (its `pat
 ## The console's own secret replaced
 
 `AUTH_SECRET` keys everything the console seals, so it is never overwritten alone: it is replaced in three steps, and then nothing sealed is lost and nobody is signed out ([deploy/README.md](/deploy/README.md#rotating-the-secret)).
-The console must be at 0.5.1 or later (`console whoami` says its version); an older one is moved to a new version first.
 The plan names the three steps and the two pushes.
 
 **1.

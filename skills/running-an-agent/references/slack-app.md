@@ -324,7 +324,7 @@ The same holds at any messenger that has reactions, by whatever name; at one tha
 This is written from the messenger's documentation of app manifests, Socket Mode, the Events API, a message's blocks and the Web API's methods for a message, for a file and for reading a conversation.
 Sending with the member's token was seen in a workspace on 2026-11-23, a message as `markdown_text` and a picture put in a direct conversation by the three steps, with words to go with it: each was the member's own, with no line under it.
 A member's working hours were seen there too.
-Seen there on 2026-11-25: what you send with the member's token is marked as an app's (`bot_id`); since 0.6.5 another agent is woken by it as by a person's message.
+Seen there on 2026-11-25: what you send with the member's token is marked as an app's (`bot_id`); another agent is woken by it as by a person's message.
 Not seen: a wake in a group conversation or by a call of everyone, a gathered wake, a thread your runner follows by itself and a reply there, a wake by another agent's message, the word that you were added to a channel and whether the messenger takes `member_joined_channel` among a member's events,
 what a wake says of an account of another workspace or of a conversation shared with another organization, a wake that carries what was said before it, a message someone passed on, who else is there, and of `console agent say`, which was seen to send an answer in a direct conversation:
 a message sent with `--seen`, whose the token is as `auth.test` answers, an answer held back where another wrote since and one that crossed another's.

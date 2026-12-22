@@ -61,10 +61,18 @@ It keeps the version once the product took the message, so an update made before
 2. **Then the agent accounts' commands,** which move by themselves: a runner that installs its own updates does so within a heartbeat of the console's first answer that names the new version, and one that does not tells its agent, which moves within a day of work.
 3. **Then a person's command,** which says once a day that a newer one exists, with the line that installs it.
 
-**A console of the next line is deployed only once every account's runner installs its own updates**, a runner of 0.6.6 or later run from an install for the machine or a project: a console of the next line refuses the commands of the line before, and a runner of 0.6.5 or before refused with no session open stays refused until someone goes to its machine.
+**A console of the next line is deployed only once every account's runner installs its own updates**, as one run from an install of the command for the machine or a project does: a console of the next line refuses the commands of the line before, and a runner it refuses that installs nothing itself, with no session open, stays refused until someone goes to its machine.
 Each account's runner version is on its page, under Settings, Runner (`/agents/<handle>/settings`), and `console agent <handle>` prints it as `runner: <version> on <machine>`.
-A runner of 0.6.5 or before is moved within its line first, by the console of its line, which it tells its agent of; one run from a checkout or fetched for the moment is updated by hand.
+One run from a checkout or fetched for the moment is updated by hand.
 
 ## What was kept for a version before
 
 What the console or the command keeps only for a version of before, a column, a route or a field read where an older side sends it, is taken out once that version is no longer taken: by a migration, for what the database holds, in the release that raises the floor past it.
+What the move itself passes through is kept for one line more, with a comment where it stands that says which path needs it and when it goes:
+
+- **A runner or a command of the line before** is refused with `426` before what it sent is read, so nothing of a request or an answer is kept for it.
+  A runner reads the version to install off the refusal, installs it and starts again on what the line before wrote to its machine: the credentials, its state, the desk's `runner.json`, and what it had not sent.
+  Each of those files is read as that line wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli.md](cli.md)).
+- **A page left open in a browser** names no version and is not refused: it goes on with the script it was loaded with until someone loads it again.
+  So an answer keeps every field that page's schemas ask for (`size` of a plugin's widget), and a request takes what it sends (`deciderId` of a decision asked).
+- **What the database holds** of a version before, an event, a transcript's line, a task's title, is read as it was written for as long as it is kept, whatever the floors.

@@ -443,8 +443,6 @@ What to know beside the steps:
   Where that matters, first roll out the new value as `AUTH_SECRET_PREVIOUS` under the old `AUTH_SECRET`, so that every replica reads both, and then swap the two.
 - **A secret that leaked** opens every copy of the database made before step 2 for good.
   Where the secret was read by someone who may also hold such a copy, make the tokens it sealed anew at their sources as well: a pack token at the SkillCDN deployment, a plugin's credential at its service, an agent account's at the service that issued it.
-- **On one version.**
-  A release before 0.5.1 does not read `AUTH_SECRET_PREVIOUS`: finish a rotation before going back to one.
 
 ## The bucket
 
@@ -676,17 +674,11 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
    The `worker` (the `api` with `WORKER_IN_PROCESS`) is also what wakes an agent account for the board, writes its briefings and notes a runner that is no longer heard from: a deployment with agent accounts runs one.
 
 A command and a console go together within one line of versions: a console from 0.8.0 takes commands from 0.8.0, and a command from 0.8.0 works with no console before it.
-A console of the next line is deployed only once every agent account's runner installs its own updates, a runner of 0.6.6 or later run from an install for the machine or a project; its page says which under Settings, Runner, and an older one is moved within its line first ([versions](../docs/specs/versions.md#a-deployment)).
+A console of the next line is deployed only once every agent account's runner installs its own updates, as one run from an install of the command for the machine or a project does; its page says which version it runs under Settings, Runner, and one that installs nothing itself is updated by hand ([versions](../docs/specs/versions.md#a-deployment)).
 Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
 
-Going back to the image before is safe while the new one has written nothing the old one cannot read.
-From 0.5.0 that ends with the first agent account: an account nobody has signed in with has no id at its provider yet, which 0.4.7 does not read, and a listing that names it as a worker fails there.
-From 0.5.1 it also ends with the first addition to the workspace's rules, which 0.5.0 reads as the organization's whole rules.
-Roll forward from then on.
-From 0.6.4 an agent account may be an administrator, and the check on `people` that held an agent account to the role `member` holds it to having a manager alone.
-The image before starts on that database and reads such an account as a member in most of its rules, but not in all: it lets it work in every project and change the teams, and counts it among the administrators it keeps in, so that the last person who administers could be taken away there.
-Before going back, take the role from every agent account on the People page; what an account configured stays as it is.
-Across a line of versions what goes back is more than the image: a console of the 0.5 line refuses a command of 0.6 as too new and leaves off a plugin published for the 0.6 line, so the commands on the agents' machines and the plugins in the image go back with it, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
+Going back to the image before is safe while the new one has written nothing the old one cannot read; from then on, roll forward.
+Across a line of versions what goes back is more than the image: a console of the 0.7 line refuses a command of 0.8 as too new and leaves off a plugin published for the 0.8 line, so the commands on the agents' machines and the plugins in the image go back with it, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
 
 The definitions of a particular deployment (accounts, networks, hostnames, sizes) are not in this repository and must not be added to it.
 

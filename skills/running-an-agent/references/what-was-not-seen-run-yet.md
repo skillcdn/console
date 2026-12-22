@@ -69,7 +69,7 @@ Seen there that day in a home made for the trial: after `console agent setup --r
 Not seen: the line with the words it ends with now, a real runner loaded again by it, its end where no try loads the unit, a Node.js that a version manager put there, a disk that waits to be unlocked, a runner run in a login for a step that needs a window, and the way back to the launch agent.
 
 **What keeps a runner** ([ADR-0292](/docs/adr/runner-service.md)) was seen said by runners under `launchd-daemon`, and a setup there that opens no page and prints the address where nobody is logged in at the screen.
-Not seen: a runner under a launch agent, under systemd or under the task scheduler saying which keeps it, the line and the page's row of a runner that a login keeps, `console agent me` as an account of a live console reads itself with it since 0.7.5, and a setup on a Mac whose screen is the account's own.
+Not seen: a runner under a launch agent, under systemd or under the task scheduler saying which keeps it, the line and the page's row of a runner that a login keeps, `console agent me` as an account of a live console reads itself with it from 0.8.0 on, and a setup on a Mac whose screen is the account's own.
 
 **What a runner measures of its machine** ([ADR-0293](/docs/adr/runner-service.md), [ADR-0298](/docs/adr/runner-service.md)) was seen on a Mac and on Windows, on a Mac beside what the system's own tools say and in the command's lines and the account's page, with the jobs a runner runs by itself.
 Not seen: a look on Linux, a meter in its warning or its danger tone from a runner's own figures, a job that fails under a runner, and an agent told of a process that passed a day.
