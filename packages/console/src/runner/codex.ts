@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { type Answer, answerOf } from "./answer.js";
 import {
   BROWSER_NOT_STARTED,
   drivesBrowser,
@@ -461,18 +462,22 @@ function callOf(
   }
 }
 
-/** What came back from a tool call, where the product says: a command's output, or what a tool answered. */
-function resultOf(item: Json, cut: Cut): string {
+/**
+ * What came back from a tool call, where the product says: a command's output, or what a tool
+ * of a server answered, its words and its pictures, and as data where it holds neither.
+ */
+function resultOf(item: Json, name: string, cut: Cut): Answer {
   if (item.type === "commandExecution") {
-    return textOf(item.aggregatedOutput) ?? "";
+    return { text: textOf(item.aggregatedOutput) ?? "", pictures: [] };
   }
-  if (item.type === "mcpToolCall") {
-    if (isObject(item.error) && typeof item.error.message === "string") {
-      return item.error.message;
-    }
-    return item.result === undefined || item.result === null ? "" : shown(item.result, cut);
+  if (item.type !== "mcpToolCall") {
+    return { text: "", pictures: [] };
   }
-  return "";
+  const answer = answerOf(item, name);
+  const read = answer.text.length > 0 || answer.pictures.length > 0;
+  return read || item.result === undefined || item.result === null
+    ? answer
+    : { text: shown(item.result, cut), pictures: [] };
 }
 
 const wait = (ms: number): Promise<"timeout"> =>
@@ -568,6 +573,8 @@ function sessionOf(
   let busy = false;
   /** The tool calls said already, by the product's id for each. */
   const called = new Set<string>();
+  /** How many results of tools were said, which name the pictures among them. */
+  let results = 0;
   /** The last error said, which the product writes twice where a turn fails of it. */
   let lastError: string | undefined;
   /**
@@ -861,7 +868,13 @@ function sessionOf(
     if (exit !== null) {
       data.exit = exit;
     }
-    emit({ type: "event", kind: "tool_result", text: resultOf(item, cut), data, pictures: [] });
+    results += 1;
+    emit({
+      type: "event",
+      kind: "tool_result",
+      ...resultOf(item, `tool-${results}`, cut),
+      data,
+    });
   };
 
   const onTurnCompleted = (params: Json): void => {

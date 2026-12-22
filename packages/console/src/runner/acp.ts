@@ -1,8 +1,5 @@
-import { MAX_FILE_BYTES } from "../limits.js";
-import {
-  TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS,
-  TRANSCRIPT_PICTURE_TYPES,
-} from "../vocabulary.js";
+import { TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS } from "../vocabulary.js";
+import { type Answer, answerOf, blocksOf } from "./answer.js";
 import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
@@ -16,7 +13,6 @@ import {
   errorsShown,
   type Fact,
   notStarted,
-  type Picture,
   type Probe,
   plainCut,
   plainCutEnd,
@@ -120,14 +116,6 @@ export function acpMode(named: string | undefined): (typeof MODES)[number] {
   }
   return named === "allow" || named === "deny" ? named : LEAST_MODE;
 }
-
-const PICTURE_TYPES: ReadonlySet<string> = new Set(TRANSCRIPT_PICTURE_TYPES);
-const EXTENSIONS: Readonly<Record<string, string>> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/gif": "gif",
-  "image/webp": "webp",
-};
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -265,12 +253,8 @@ function inputOf(input: unknown, cut: Cut): string {
 }
 
 /** The text and the pictures of what a tool call holds: blocks of content, a change to a file, a terminal. */
-function contentOf(
-  content: unknown,
-  name: string,
-): { readonly text: string; readonly pictures: Picture[] } {
-  const texts: string[] = [];
-  const pictures: Picture[] = [];
+function contentOf(content: unknown, name: string): Answer {
+  const blocks: Json[] = [];
   for (const item of listOf(content)) {
     if (!isObject(item)) {
       continue;
@@ -287,60 +271,15 @@ function contentOf(
           : said === "add" || (said === undefined && fresh)
             ? "Wrote"
             : "Changed";
-      if (!texts.includes(`${what} ${path}`)) {
-        texts.push(`${what} ${path}`);
+      const text = `${what} ${path}`;
+      if (!blocks.some((block) => block.text === text)) {
+        blocks.push({ type: "text", text });
       }
-      continue;
-    }
-    if (item.type !== "content" || !isObject(item.content)) {
-      continue;
-    }
-    const block = item.content;
-    if (block.type === "text" && typeof block.text === "string") {
-      texts.push(block.text);
-    } else if (block.type === "image") {
-      const type = textOf(block.mimeType) ?? "";
-      const data = textOf(block.data);
-      // A picture of a kind a transcript keeps, within the bound on a file; anything else is said and left.
-      if (
-        data !== undefined &&
-        PICTURE_TYPES.has(type) &&
-        data.length <= Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4
-      ) {
-        const bytes = Buffer.from(data, "base64");
-        if (bytes.byteLength > 0 && bytes.byteLength <= MAX_FILE_BYTES) {
-          pictures.push({
-            name: `${name}-${pictures.length + 1}.${EXTENSIONS[type] ?? "png"}`,
-            contentType: type,
-            bytes,
-          });
-          continue;
-        }
-      }
-      texts.push("[a picture the transcript does not keep]");
-    } else if (block.type === "resource_link") {
-      texts.push(textOf(block.uri) ?? "");
+    } else if (item.type === "content" && isObject(item.content)) {
+      blocks.push(item.content);
     }
   }
-  return { text: texts.filter((text) => text.length > 0).join("\n"), pictures };
-}
-
-/**
- * What a tool of a server answered, as the blocks a call holds, where an agent hands the answer
- * on as the call's output and not as its content: under `result`, as the adapter that puts Codex
- * behind the protocol does, or as it came. The blocks of the two protocols are the same; why a
- * tool did not answer is its words.
- */
-function answeredOf(raw: unknown): readonly Json[] {
-  if (!isObject(raw)) {
-    return [];
-  }
-  const answer = isObject(raw.result) ? raw.result : raw;
-  const why = isObject(raw.error) ? textOf(raw.error.message) : undefined;
-  return [
-    ...listOf(answer.content).filter(isObject),
-    ...(why === undefined ? [] : [{ type: "text", text: why }]),
-  ].map((content) => ({ type: "content", content }));
+  return blocksOf(blocks, name);
 }
 
 /** What the agent says it is: its name as people read it, and its version. */
@@ -626,10 +565,11 @@ function sessionOf(
       results += 1;
       const name = `tool-${results}`;
       const own = contentOf(call.content, name);
+      // An agent may hand on what a tool of a server answered as the call's output, and not as
+      // its content: under `result`, as the adapter that puts Codex behind the protocol does,
+      // or as it came.
       const result =
-        own.text.length > 0 || own.pictures.length > 0
-          ? own
-          : contentOf(answeredOf(call.raw), name);
+        own.text.length > 0 || own.pictures.length > 0 ? own : answerOf(call.raw, name);
       const output =
         result.text.length > 0
           ? result.text

@@ -214,7 +214,8 @@ The product calls its app server experimental; it is what its own terminal and i
   A turn the product began by itself is known by what it says, and a message is put into it the same way.
   `turn_completed` is said when a turn ended and nothing waits.
 - **What it reads** are the product's notifications of the conversation's thread; another thread's, an agent's it started say, are none of the session's.
-  An item that is an `agentMessage` becomes `assistant`, and its `reasoning` `thinking`; a `commandExecution`, a `fileChange`, an `mcpToolCall` and a `webSearch` become `tool_call` when they start and `tool_result` when they complete, a command with its output and what it ended in, and one its sandbox or its reviewer did not let run as an error;
+  An item that is an `agentMessage` becomes `assistant`, and its `reasoning` `thinking`;
+  a `commandExecution`, a `fileChange`, an `mcpToolCall` and a `webSearch` become `tool_call` when they start and `tool_result` when they complete, a command with its output and what it ended in, what a server's tool answered as its words with its pictures handed in, or as data where it holds neither, and one its sandbox or its reviewer did not let run as an error;
   an `error` becomes an `error`, a try that is made again among them, said once where the product writes it twice.
   A block is read whole, at its end.
   An item names no agent it is of, so no event says a sub-agent made it.

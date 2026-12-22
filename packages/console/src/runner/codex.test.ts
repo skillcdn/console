@@ -1075,16 +1075,69 @@ describe("the codex driver", () => {
       ["tool_call", "rm -rf /", { tool: "command_execution", id: "call_4" }],
       ["tool_result", "", { id: "call_4", error: true }],
       ["tool_call", '{"query":"release"}', { tool: "board.search", id: "call_5" }],
-      [
-        "tool_result",
-        '{"content":[{"type":"text","text":"Two tasks."}],"structured',
-        { id: "call_5", error: false },
-      ],
+      ["tool_result", "Two tasks.", { id: "call_5", error: false }],
       ["tool_call", "{}", { tool: "board.write", id: "call_6" }],
       ["tool_result", "not allowed", { id: "call_6", error: true }],
       ["tool_call", "release notes", { tool: "web_search", id: "call_7" }],
       ["assistant", "Done.", undefined],
       "turn_completed",
+    ]);
+  });
+
+  it("reads what a server's tool answered as its words, with its pictures handed in", async () => {
+    const { session, product, opens, answers, said } = started();
+    await opens();
+    await session.send(message("Go."));
+    await answers("turn/start", { turn: turnOf(TURN) });
+    const png = Buffer.from("a picture").toString("base64");
+    const answered = (id: string, result: Record<string, unknown>) =>
+      itemOf("item/completed", {
+        type: "mcpToolCall",
+        id,
+        server: "chrome-devtools",
+        tool: "take_screenshot",
+        status: "completed",
+        arguments: {},
+        result,
+        error: null,
+      });
+    product.says(
+      // As 0.178.0 wrote what the browser's program answered a call for a screenshot.
+      answered("call_1", {
+        content: [
+          { type: "text", text: "Took a screenshot of the current page's viewport." },
+          { type: "image", data: png, mimeType: "image/png" },
+        ],
+        structuredContent: null,
+        _meta: null,
+      }),
+      answered("call_2", { content: [{ type: "image", data: png, mimeType: "image/jpeg" }] }),
+      answered("call_3", {
+        content: [
+          { type: "image", data: png, mimeType: "image/svg+xml" },
+          { type: "resource", resource: { uri: "notes://1", text: "A note." } },
+          { type: "resource_link", uri: "notes://2", name: "Another" },
+        ],
+      }),
+      // An answer in no block the transcript reads is shown as the data it is.
+      answered("call_4", { content: [], structuredContent: { tasks: 2 } }),
+      turnCompleted(TURN),
+    );
+    const results = (await said(12)).flatMap((event) =>
+      event.type === "event" && event.kind === "tool_result"
+        ? [
+            [
+              event.text,
+              event.pictures?.map((one) => [one.name, one.contentType, one.bytes.length]),
+            ],
+          ]
+        : [],
+    );
+    expect(results).toEqual([
+      ["Took a screenshot of the current page's viewport.", [["tool-1-1.png", "image/png", 9]]],
+      ["", [["tool-2-1.jpg", "image/jpeg", 9]]],
+      ["[a picture the transcript does not keep]\nA note.\nnotes://2", []],
+      ['{"content":[],"structuredContent":{"tasks":2}}', []],
     ]);
   });
 
@@ -1159,7 +1212,8 @@ describe("the codex driver", () => {
 
   it("cuts what it shows of a call with what it was handed to cut with, and never by itself first", async () => {
     // What the runner hands a session takes the account's secrets out before it cuts: the
-    // driver hands it a command, a tool's arguments and what a tool answered whole.
+    // driver hands it a command, a tool's arguments and an answer it shows as data whole. What a
+    // tool answered in words is the event's whole text, which the runner cuts as it keeps it.
     const asked: { length: number; most: number }[] = [];
     const { session, product, opens, answers, said } = started({
       cut: (text, most) => {
@@ -1182,17 +1236,27 @@ describe("the codex driver", () => {
         server: "board",
         tool: "search",
         arguments: { query: "q".repeat(9000) },
-        result: { content: [{ type: "text", text: "r".repeat(9000) }] },
+        result: { content: [], structuredContent: { rows: "r".repeat(9000) } },
+        status: "completed",
+      }),
+      itemOf("item/completed", {
+        type: "mcpToolCall",
+        id: "m2",
+        server: "board",
+        tool: "read",
+        arguments: {},
+        result: { content: [{ type: "text", text: "w".repeat(9000) }] },
         status: "completed",
       }),
       turnCompleted(TURN),
     );
-    const events = await said(8);
+    const events = await said(10);
     const texts = events.flatMap((event) => (event.type === "event" ? [event.text] : []));
     expect(texts).toContain("[cut to 4000 of 1000000]");
     expect(texts.filter((text) => text.startsWith("[cut to 4000 of 90"))).toHaveLength(2);
     expect(asked.every((one) => one.most === 4000)).toBe(true);
     expect(asked.map((one) => one.length)).toContain(1_000_000);
+    expect(texts).toContain("w".repeat(9000));
   });
 
   it("puts a message that arrives while a turn runs into that turn, and says it taken when the product reads it", async () => {
