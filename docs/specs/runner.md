@@ -1068,7 +1068,8 @@ A browser with no relay lists no `fill_secret`, and no secret goes into its page
 
 It adds two tools to the program's own, under the server's name, so `mcp__chrome-devtools__fill_secret` and `mcp__chrome-devtools__keep_secret` in Claude Code:
 
-- **`fill_secret { uid, name, code?, pageId? }`** types a secret of the account's store into a field.
+- **`fill_secret { uid | selector, frame?, name, code?, pageId? }`** types a secret of the account's store into a field.
+  The field is named by its uid in a page content snapshot, or, where a snapshot gives it none, by CSS selectors, as said below.
   The relay reads the secret from the console as `console secret <name>` does, the reading noted on the account's record, and has the program type it by keys, with its own `fill` and, for a value of a hundred characters or more, its `type_text` after it, as said below;
   with `code: true` the secret is an authenticator key, in base32 or as an `otpauth://totp/` address, and what is typed is its one-time code of the moment (RFC 6238), the next one where fewer than eight seconds of this one are left.
   A key kept as an `otpauth://` address is typed as its code alone, and a call without `code` is refused; one kept bare is base32 letters, which cannot be told from a password, and is typed as it is where `code` is left out.
@@ -1154,6 +1155,35 @@ The second compares the browser's own word for the address with that host and ha
 For `fill_secret` the second asks too how the page came, and hands a page by plain http off this machine another word, which only refuses; and once the page proved to be the host by https, whose own scripts are its service's, it hands back the list of the pages around its frame with the word.
 `keep_secret` asks once more in the script that reads the value, before it reads anything: the value comes back between words made for that reading, and a page that came in the proven one's place meanwhile is handed back other words alone, none it could answer a value of its own with.
 
+**A field that a snapshot gives no uid is named to `fill_secret` by CSS selectors, and held to the rule of a field with a uid** (ADR-0306).
+A sign-in may have its fields in a frame of the page's own host that the program's snapshot does not open: a script of the page reaches them, and no uid names them.
+`selector` names the field and `frame` its iframe, in the place of `uid`: `frame` is looked for in the page's own document and `selector` in the frame's, and `selector` alone in the page's own document.
+Each finds one element, and what is no selector finds none: no iframe or several, and no element or several, are refused, and nothing is guessed.
+
+The scripts that find the field are run in the page's own document, where the program runs a script it is handed no element for.
+So the host the secret is held to is the page's: the page is asked what it is and whether it is, as above, by https or on this machine, with its own list of the pages around it.
+Every script that reads on begins by holding the page to that host and to how it came, by the browser's own word, and hands a page elsewhere nothing.
+The frame is read into only where the browser lets the page's scripts read it, which it does for a frame of the page's own origin and no other, and where the frame says the page's host and how the page came: a frame of another site, a frame nested in one, and a frame with no address of its own, which a page writes itself, are refused.
+No frame is asked which host a secret is typed at: what is read of a frame is read in the page's world, which the page's own scripts can change, and a page elsewhere would have its frame say the secret's host.
+The list of the pages around the field's frame, as the browser gives it to that frame, is read as the list of a frame a uid names is, by the same rule.
+The field is an `input` that takes text (`text`, `password`, `email`, `tel`, `url`, `search`, `number`) or a `textarea`, neither disabled nor read-only.
+All of it is asked before the store is read: a call that is refused there reads no secret and says no host for one.
+
+**Such a field is typed into by the program's `type_text` alone**, since its `fill` takes a uid.
+What `fill` does before its keys a script of the relay's does: it finds the field again, gives it the focus, sees that the field holds it, and its iframe within the page, and empties it, reading nothing of what it held.
+A field that does not take the focus is left as it was.
+The keys go wherever the focus is, and nothing holds the page between that script and them: so the field is looked for once more after the keys, the same way.
+Found, it is asked what a field with a uid is asked: for a value of a hundred characters or more whether it holds as many, and it is emptied by a script where it does not, with the same three answers; for a shorter one nothing more, so that a code goes into boxes of a digit each as with a uid.
+Not found, the page went on, as a form that sends itself does, or came in the field's place before the keys, and nothing tells the two apart afterwards: a value of a hundred characters or more is answered as one whose field was not seen to hold it,
+and a shorter one as typed, with one sentence more, `The page went on before the field could be asked whether it took the keys`, which says to see what the page shows, and, where that is another site's page that the host did not send the agent to, to tell the manager, since the secret may have to be changed.
+A secret of several lines is not typed so, the end of a line being the key that sends a form: the tool says to name the field by its uid.
+A program with no `type_text` is asked nothing, and answered with the line that installs its latest.
+
+A refusal of a field named so says what to do next: for a selector that finds no element or several, to name the one by a selector that matches it alone, which `evaluate_script` reads off the page;
+for a frame the page's scripts do not read, to name the field by its uid, which a snapshot gives in a frame of another site, and where none does, to ask the manager to do that step themselves;
+for what is no field, to name the field itself; for a field that took no focus, to see what the page shows, bring the field up and fill again.
+And where the program finds no element for a uid, or takes no text for one, the refusal says how a field in a frame the snapshot does not open is named.
+
 A secret kept before its console kept hosts has none, and its first use says one, as for any secret with no host yet.
 Where another session of the account said meanwhile that the secret belongs to no host (`console secret <name> --host none`), the first use that said where it was used is refused in a sentence that says so, typing nothing and keeping nothing over a secret kept before, and the agent calls the tool again.
 Where the command has no sign-in, the tools answer what the command says of it, and the browser is there all the same.
@@ -1185,7 +1215,8 @@ a password and a one-time code typed and read back as their marks, a token kept 
 And that day a session of Claude Code 2.1.337 in `-p`, with the relay as its server, started by a script and not by the driver, before 1.15.0 with no window and three pages open:
 it signed in with both tools, naming the page by its id from the tools' listing alone, was refused a picture while the code showed, cleared the field and took it, and took the token off its page before a picture of it, no value in its record.
 Read on 2026-12-14 in the source of `chrome-devtools-mcp` 0.23.0 and 1.16.0: how its `fill` types a value and sets one, and that `type_text` types by keys into whatever holds the focus.
-Not seen run: a value of a hundred characters or more typed in its two parts before the program itself, or taken by a field a framework manages; the relay before the program on a Mac or on Linux, or in a session the driver started under a runner; a refusal of the host read by an agent in a session, since those sessions stopped at the host `console secrets` showed and asked the tool for nothing;
+Not seen run: a field named by selectors typed into before the program itself, or at a sign-in whose fields a snapshot gives no uid, which the package's tests hold against a program that is played, as of 2026-12-22: that the program's keys reach a field a script gave the focus inside a frame is read off the report that asked for it, and not seen here;
+a value of a hundred characters or more typed in its two parts before the program itself, or taken by a field a framework manages; the relay before the program on a Mac or on Linux, or in a session the driver started under a runner; a refusal of the host read by an agent in a session, since those sessions stopped at the host `console secrets` showed and asked the tool for nothing;
 the clipboard on a Mac and on Linux; a one-time code taken by a service; a code put on a clipboard by `--copy --code` and pasted, recovery codes kept from a service's own page a line each, and a code filled into boxes of a digit each, which the package's tests hold against a program and a clipboard that are played.
 
 ## Wake sources
