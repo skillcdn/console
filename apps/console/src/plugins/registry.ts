@@ -10,6 +10,7 @@ import {
   CONSOLE_LANGUAGES,
   type ColorName,
   isIconName,
+  LIST_LIMIT,
   type PluginState,
   pluginPath,
   type RestPlugin,
@@ -2226,8 +2227,10 @@ export class Plugins {
   /**
    * Who runs a command (docs/specs/plugins.md, "The context"): the person, the agent where a
    * token acts, the project the call is on as the caller may see it, their open run in the
-   * plugin's board project (else in the project the call is on), and their language. One open
-   * run there is theirs; with several, `run` says which, else none is named.
+   * plugin's board project, and their language. One open run there is theirs; with several,
+   * `run` says which, else none is named. A plugin with no board project is told of no run: the
+   * project a call is on is one it may not be placed on, and a call takes it nowhere it is not
+   * (ADR-0080).
    */
   async invokerOf(
     key: string,
@@ -2247,16 +2250,17 @@ export class Plugins {
       }
     }
     const install = await findInstall(this.options.database, workspace.id, key);
-    const runsIn = install?.boardProjectId ?? project?.id;
+    const board = install?.boardProjectId;
     let run: Invoker["run"];
-    if (runsIn !== undefined) {
+    if (board !== undefined) {
       const { items } = await listRuns(
         this.options.database,
-        { workspaceId: workspace.id, projectId: runsIn },
+        { workspaceId: workspace.id, projectId: board },
         {
           open: true,
           ...(token === undefined ? { personId: person.id } : { tokenId: token.id }),
-          limit: 10,
+          brief: true,
+          limit: LIST_LIMIT,
         },
       );
       const chosen =
@@ -2273,10 +2277,7 @@ export class Plugins {
       }
       run = chosen === undefined ? undefined : { id: chosen.id, taskNumber: chosen.taskNumber };
     } else if (options.run !== undefined) {
-      throw new PluginRefusal(
-        "plugin.invalid_args",
-        "run: the plugin has no board project, and the call names no project",
-      );
+      throw new PluginRefusal("plugin.invalid_args", "run: the plugin has no board project");
     }
     return {
       person,

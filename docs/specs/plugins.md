@@ -231,7 +231,7 @@ The parent decides each call by the capabilities consented to and, for a person'
 
 Some members need more than their row:
 
-- `ctx.caller`: in a command, a query or a person's endpoint, the person (`id`, `login`, `name`, `language`, `admin`), the agent's name where a token acts, their roles in this plugin, their open run in the board project if any, and the project the call is on,
+- `ctx.caller`: in a command, a query or a person's endpoint, the person (`id`, `login`, `name`, `language`, `admin`), the agent's name where a token acts, their roles in this plugin, their open run in the board project if any, `null` where the plugin has none, and the project the call is on,
   one the plugin acts in only where it is placed on it ([ADR-0080](../adr/plugin-permissions.md)); in a job, a hook, an upgrade or a webhook, `console`, with every role;
   in an `api` call another plugin made from its own job, hook or webhook, `plugin`, with that plugin's key and the roles granted to it here, and, where it acts for a person, `for` the person (`id`, `login`, `name`, `language`,
   `admin: false`) and the roles the plugin and the person both hold ([ADR-0072](../adr/plugin-permissions.md)); a plugin that knows only the first two kinds refuses the third, which fails safe.

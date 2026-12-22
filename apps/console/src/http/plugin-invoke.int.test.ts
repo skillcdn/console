@@ -75,6 +75,16 @@ async function invoke(
   return h.request(pluginPath("gate", "invoke"), json({ argv, ...extra }, cookie));
 }
 
+/** Enables the plugin with this board project, or enables it again with another, or with none. */
+async function enableOn(board: Record<string, unknown> | null) {
+  const enabled = await h.request(
+    pluginPath("gate", "enable"),
+    json({ consent: ["endpoints", "files"], board, projects: ["gate-board"] }, admin),
+  );
+  expect(enabled.status).toBe(200);
+  return restPluginDetailSchema.parse(await enabled.json());
+}
+
 beforeAll(async () => {
   testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
   root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-invoke-")), [
@@ -130,21 +140,9 @@ beforeAll(async () => {
     json({ key: "ops", name: "Operations", visibility: "workspace" }, admin),
   );
   expect(elsewhere.status).toBe(201);
-  const enabled = await h.request(
-    pluginPath("gate", "enable"),
-    json(
-      {
-        consent: ["endpoints", "files"],
-        board: {
-          create: { key: "gate-board", name: "Gate board", description: "Where the gate decides." },
-        },
-        projects: ["gate-board"],
-      },
-      admin,
-    ),
-  );
-  expect(enabled.status).toBe(200);
-  const detail = restPluginDetailSchema.parse(await enabled.json());
+  const detail = await enableOn({
+    create: { key: "gate-board", name: "Gate board", description: "Where the gate decides." },
+  });
   expect(detail.board?.key).toBe("gate-board");
   // The board project is private: bob is listed in it, so that he works there.
   const listed = await h.request(
@@ -339,6 +337,16 @@ describe("a command by the words as typed", () => {
       caller: { run: { id: runId }, project: null },
       project: { key: "gate-board" },
     });
+    // With no board project the plugin is told of no run, not of one in the project the call is
+    // on either, and none can be named (ADR-0080).
+    await enableOn(null);
+    const on = { project: "gate-board" };
+    const boardless = restPluginInvocationSchema.parse(
+      await (await invoke(member, ["echo", "--n", "2"], on)).json(),
+    );
+    expect(boardless.data).toMatchObject({ caller: { run: null, project: { key: "gate-board" } } });
+    expect((await invoke(member, ["echo", "--n", "2"], { ...on, run: runId })).status).toBe(400);
+    await enableOn({ project: "gate-board" });
   });
 
   it("takes a file uploaded first, by its handle, for the caller who uploaded it", async () => {

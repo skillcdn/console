@@ -255,7 +255,7 @@ export interface PersonCaller {
   /** The agent's name where a token acts, or none for a person on the pages. */
   readonly agent: string | null;
   readonly roles: readonly string[];
-  /** The caller's open run in the board project, if any. */
+  /** The caller's open run in the board project, if any; `null` where the plugin has no board project. */
   readonly run: { readonly id: string; readonly taskNumber: number | null } | null;
   /** The project the call is on, if any: one the plugin acts in only where it is placed on it (ADR-0080). */
   readonly project: CallerProject | null;
