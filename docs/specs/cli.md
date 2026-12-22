@@ -760,7 +760,7 @@ After the guide:
    `--browser chrome` looks for the product's own browser tool instead: Google Chrome wherever a person keeps it, an OS account's own Applications on macOS and a command of its name on Linux among it.
    `--no-browser` says the agent signs in at no page, and nothing of a browser is looked for; `--browser` with a name that is neither `headless` nor `chrome`, or beside `--no-browser`, is refused, exit 2.
    Whatever is missing is listed at once, each with what installs it, and the command ends there, exit 1, with nothing signed in, written or run.
-   Where nothing is, it says what it found, and in a line each what it could not see or does not give: the browser's extension where `--browser chrome` named that tool, whether the product is signed in, and that a product its driver starts with no browser has none.
+   Where nothing is, it says what it found, and in a line each what it could not see or does not give: the browser's extension where `--browser chrome` named that tool, whether the product is signed in, and that a product has no browser of the kind asked for, as Codex has no browser tool of its own.
 2. **It signs the command in as the account.**
    A connection that asks to be the account itself ([above](#signed-in-as-the-account-itself)), named `console as <OS account> on <machine>`, which is what the account's page shows beside the session.
    The command opens the page in the machine's browser, only where its address is the console's own, prints the address and the code, and waits for the account, signed in there, to say that the command is it.
@@ -774,7 +774,8 @@ After the guide:
    Else, where the workspace's git host says where a desk is cloned from (`https://github.com/<account>/desk.git` for `github`) and the account keeps the secret `git.token`, which is an account that pushed a desk before, the desk is cloned:
    `git clone` is run with the token in its environment, answered by a credential helper named in the environment too, for the remote's own origin and no other host, so that the token is on no command line and in no file; a clone that fails stops the setup, and `--new-desk` begins a new desk instead.
    Otherwise the template is written ([runner.md](runner.md#the-desk)), over no file that is there, its `runner.json` naming the driver of the product found and the browser looked for and found, `"browser": "headless"` or, where `--browser chrome` said so, `"browser": "chrome"`, and `"browser": "none"` where `--no-browser` said that;
-   for a product whose driver starts it with no browser, no `browser` at all, so that the desk does not read as having one.
+   `"browser": "none"` too where the product is started with no browser of the kind asked for, since a desk that said nothing would mean the one with no window;
+   and for a product the setup looks for no browser of, behind `acp`, no `browser` at all.
    A desk it wrote or cloned is then made a repository where it is none (`git init`) and given, in its own configuration and for the origin of the workspace's git host alone, an empty credential helper followed by one that asks this command for the secret `git.token` (`<runtime> <command> secret git.token --url <origin> --account <login>`):
    the agent's own pushes are handed the token from its store, and the machine's helpers, a keychain among them, are left out.
    A desk that was there is given none, and is made no repository.

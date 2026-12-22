@@ -33,6 +33,11 @@ a field named by `selector` and `frame`, one a snapshot gives no uid, typed into
 the two before that program on a Mac or on Linux, or in a session the driver started under a runner; a one-time code taken by a service, typed or put on the clipboard by `--copy --code`, or filled into boxes of a digit each; recovery codes kept from a service's own page, a line each; the clipboard on a Mac or on Linux; and any of it in a session under a runner.
 Where a tool of the two fails in a way its sentence does not explain, say so to your manager with the sentence, and go on with what needs no secret typed.
 
+Under the `codex` driver your browser is handed to Codex with the conversation (ADR-0307), which was written on 2026-12-22 and seen that day on Windows with Codex 0.179.0, signed out, in homes of its own:
+a server that stood in for the relay was started by the product for a conversation begun and for one gone on with, in the desk, over an entry of the same name in the home's configuration, with one that starts a browser under another name left out, and a command that is not there was said on the session's record.
+Not seen: a turn of Codex that calls a tool of the browser, the relay or the browser's program under it, how each of Codex's modes answers such a tool, and any of it on a Mac, on Linux or under a runner.
+Where a tool of your browser is refused there, or your session has none, say so to your manager with the lines your session's record has of it.
+
 The service that has a Mac start your runner with nobody logged in, `launchd-daemon` ([ADR-0189](/docs/adr/0189-on-a-mac-a-service-that-is-named-starts-the-runner-with-the-machine-and-an-administrator-loads-it-with-one-line.md)), is held by tests: its unit, the line it leaves to an administrator and what a setup prints.
 Seen on a Mac on 2026-12-17 and 2026-12-18, by accounts of a live console that share it:
 accounts moved from the launch agent with `console agent setup --refresh --service launchd-daemon` and the line it printed, Claude Code signed in by its token, a git host's command line handed its token from the store, a browser with no window under it,

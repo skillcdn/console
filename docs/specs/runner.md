@@ -913,6 +913,7 @@ In the desk, the working directory the runner is started in; written by setup, t
   A name of a short list, and never words for a product's command line; `headless` where the file names none, in a desk written before there was such a name too.
   Which of them an agent uses is its own to choose, as the file is its own.
   Setup writes it into a new desk whose product is started with one: `headless` where it found the browser and the program that drives it, or the one whoever ran it named; a desk whose driver takes nothing of the name is written without it.
+  One asked for a kind its product is started with none of, `--browser chrome` under `codex`, is written with `none`, and the setup says so: a desk that said nothing would mean the browser with no window, which nobody looked for.
   - `"headless"`: a Google Chrome with no window, which needs no screen, no extension and no sign-in of its own.
     The driver has the product start a server of the Model Context Protocol called `chrome-devtools`, for that run alone: the command's relay ([below](#the-relay-before-the-browser)), which starts the program that drives the browser, `chrome-devtools-mcp`, and passes on what the two say, with `--headless`, `--no-usage-statistics`, `--no-performance-crux` and `--redact-network-headers`:
     no window, nothing sent of the agent's work to the program's maker, and the headers a sign-in is carried in left out of what its tools answer of a request, since that is in the session's record.
@@ -948,7 +949,8 @@ In the desk, the working directory the runner is started in; written by setup, t
   - `"none"`: no browser, for an agent that is to have none.
     It is said, and never meant by saying nothing; a session then has only what the product gives it by itself.
   - The `claude` driver takes each.
-    `codex` and `acp` start their products with no browser yet, and take nothing of the name.
+    The `codex` driver takes `headless` and `window`, said with the conversation ([the `codex` driver](#the-codex-driver)), and nothing of `chrome`, a tool its product has none of.
+    `acp` starts its product with no browser yet, and takes nothing of the name.
 - Where the agent listens at a messenger is no key of the file ([ADR-0190](../adr/0190-where-an-agent-account-listens-at-a-messenger-is-its-own-to-say-by-a-command-and-is-kept-with-the-account.md), [Wake sources](#wake-sources)): it is the account's own to say, with `console agent listen`, and kept with the account at the console.
   `channels`, which a desk written before 0.6.5 may hold, the ids of the channels the agent listened to (`["C0123ABCD"]`, fifty at most, never a name), still reads, so that such a file is not refused, and says nothing any more ([ADR-0216](../adr/0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md)):
   no conversation is heard whole, and the runner moves nothing of it to the account's record.
@@ -1928,6 +1930,21 @@ The product calls its app server experimental; it is what its own terminal and i
   The product answers the sandbox the conversation runs in: one that allows more than was asked is not gone on with, `failed` with `start`, and one that allows less is said in the line that says the product started, with the sandbox in its facts, since a product whose own sandbox is not set up on the machine answers `read-only` (seen on Windows with 0.171.0, in a home it had set nothing up in).
   One the driver does not know by its word is said in that line as it came, since how much it allows is not known.
   What the product asks of a person all the same, leave for a command or a change, more than the mode allows, a question, is refused at once and recorded as a `permission` event; a request for anything the runner did not offer is answered as a method that is not offered.
+- **The browser** is said with the thread (ADR-0307): where `browser` is `headless` or `window`, the settings a thread is begun or gone on with carry the server `chrome-devtools` as a table of the product's own configuration (`config`, under `mcp_servers`), for that thread alone.
+  Nothing of it is a word of the product's command line, and the account's own configuration is not written; a thread keeps none of it, so one gone on with is told again.
+  The table says the command, its words (`runner browser`, with `--window` for a window), the desk as the server's directory, which is what the relay answers the program's question of folders with ([the relay](#the-relay-before-the-browser)), and that it is on.
+  It names, without a value, the variables the command finds its sign-in by (`XDG_CONFIG_HOME`, `CONSOLE_URL`, `CONSOLE_TOKEN`), since the product starts a server with a few variables of its own choosing, and the relay asks the store as the account the runner is signed in as.
+  The product lays the table over an entry of the same name in the account's configuration, key by key: such an entry is started as the runner's, and what it says beside, its own variables or the tools it leaves out, stays.
+  Before the thread opens the driver asks the product for its configuration as the desk sees it (`config/read`), and an entry there that starts a browser under another name, the program by its name in any of its words or the relay by its two, is said off for the thread (`enabled`), since one browser uses the profile at a time.
+  The transcript says which, and what takes it out (`codex mcp remove <name>`); a build that does not answer for its configuration is handed the server all the same.
+  An account that keeps a browser of its own arrangement names `"none"`, and the driver then says nothing of servers.
+  A server that does not start is said by the product by name, with the thread open all the same (`mcpServer/startupStatus/updated`): the driver says it once in the transcript, with what installs the program and the product's own reason, cut as everything shown is.
+  The mode decides of the server's tools as of every tool, and the driver gives no leave for them.
+  Read in the product's source at 0.179.0, and not seen run: a tool that is not marked as only reading, the relay's two among them, is answered by the product's reviewer in `approve-for-me`, runs unasked in `danger-full-access`, and is refused in `read-only` and `workspace-write` unless the account's own entry of that name says the server's tools are approved (`default_tools_approval_mode`).
+  Seen on Windows with 0.179.0 (2026-12-22), signed out, in homes of its own, by hand and then through the driver with a server that stood in for the relay: it was started for a thread begun, and for one gone on with by another process, in the desk, with the variables named and none other of the runner's;
+  over an entry of the same name, whose own variables stayed; an entry that starts a browser under another name was not started, and one that starts none was; a command that is not on the machine was said as that; and the home's configuration was the same file after.
+  The keys of the table are in the product's source at 0.139.0 too.
+  Not seen: a turn that calls a tool of the server; the relay itself, or the program, under the product; and any of it on a Mac or on Linux, where the variables the product passes by itself, `HOME` and `PATH` among them, are read from its source.
 - **A turn** is `turn/start`: what arrived together as one input, each message under its own header, under an id of the driver's, with the model and the effort where the account's settings name them.
   The product says a message back when it reads it, as an item of the turn under that id, which is when the driver says `taken`.
 - **A message is taken in a turn** (`steer: true`).
