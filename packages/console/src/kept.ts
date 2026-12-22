@@ -8,10 +8,11 @@ import { documentView, type PageView } from "./components/plugin-events.js";
 // view, and with a beat while it is in view. One read of it is under way at a time, so that no
 // answer arrives after a newer one, and one wanted meanwhile begins a moment after it ended,
 // never back to back; a read asked for before a write was answered is given up for one asked
-// after it; and a read that failed is tried again, after a pause that grows and that a stream's
-// say does not cut short. A window out of view reads nothing but what it is asked for. Pure: it
-// is given the way to wait and the page's view, so that the hook around it is a few lines and a
-// test needs no page.
+// after it, a bounded many in a row; and a read that failed is tried again, the first read of a
+// piece as any later one, after a pause that grows and that a stream's say does not cut short,
+// but for one the console refused for good, which is asked for seldom. A window out of view
+// reads nothing but what it is asked for. Pure: it is given the way to wait and the page's
+// view, so that the hook around it is a few lines and a test needs no page.
 
 /** How often what is kept is read again while its window is in view: the keeper's beat. */
 export const KEPT_AGAIN_MS = 30_000;
@@ -49,8 +50,9 @@ export interface KeptOptions<T> {
 export interface Kept {
   /**
    * Reads it now, in view or not, and answers once an answer asked for after this call was
-   * taken; refused with the failure where that read failed. One that failed after an answer was
-   * taken is tried again by the keeper; a first read that failed is the asker's to ask again.
+   * taken; refused with the failure where that read failed. It is kept from this call on, first
+   * answer or none: a read that failed is tried again by the keeper, so that whoever asked says
+   * that it failed and need not ask again, since what is taken later mends what the page shows.
    */
   again(): Promise<void>;
   /**
@@ -68,7 +70,7 @@ export interface Kept {
 }
 
 export interface Keeper {
-  /** Keeps something: nothing is read until it is asked for (`again`), and it is kept current from its first answer on. */
+  /** Keeps something: nothing is read until it is asked for (`again`), and it is kept current from then on. */
   keep<T>(options: KeptOptions<T>): Kept;
   /** Told of a write the window made, once the console answered it or could not be reached. */
   wrote(write: ClientWrite): void;
@@ -96,8 +98,8 @@ interface Reading {
 
 interface Entry {
   readonly options: KeptOptions<unknown>;
-  /** Whether it holds an answer: what the beat, a write and a return keep current. */
-  held: boolean;
+  /** Whether it was asked for and not let be since: what the beat, a write and a return keep current, answered yet or not. */
+  kept: boolean;
   reading: Reading | undefined;
   /** Whether it is read once more when the read under way ends. */
   wanted: boolean;
@@ -221,10 +223,10 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         if (wanted) {
           owe(entry);
         }
-      } else if (wanted || entry.held) {
+      } else {
         // What is shown stays, and is not left so for good: tried again, a little later each
-        // time. A read wanted meanwhile waits as long: a console that fails is not asked back
-        // to back, however much a stream says.
+        // time, a first read as any other. A read wanted meanwhile waits as long: a console
+        // that fails is not asked back to back, however much a stream says.
         const wait = Math.min(KEPT_RETRY_MS * 2 ** entry.failures, KEPT_AGAIN_MS);
         entry.failures += 1;
         entry.owed = true;
@@ -233,11 +235,11 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
           start(entry, entry.next.length > 0);
         }, wait);
       }
+      follow();
       return;
     }
     entry.failures = 0;
     entry.refused = false;
-    entry.held = true;
     // What takes it may be a page of another's making. Where it throws, the console answered
     // all the same: whoever asked is refused with what was thrown, and the keeper goes on.
     let thrown: { readonly failure: unknown } | undefined;
@@ -284,7 +286,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       return;
     }
     for (const entry of [...entries]) {
-      if (!entry.held) {
+      if (!entry.kept) {
         continue;
       }
       const reading = entry.reading;
@@ -309,18 +311,16 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     follow();
   };
 
-  /** Keeps the beat and the watch on the view for as long as something is held. */
+  /** Keeps the beat and the watch on the view for as long as something is kept. */
   const follow = (): void => {
-    const holding = [...entries].some((entry) => entry.held);
+    const holding = [...entries].some((entry) => entry.kept);
     if (!holding) {
       beat?.();
       beat = undefined;
       unwatch?.();
       unwatch = undefined;
-      if (![...entries].some((entry) => entry.next.length > 0)) {
-        settle?.();
-        settle = undefined;
-      }
+      settle?.();
+      settle = undefined;
       return;
     }
     beat ??= later(tick, KEPT_AGAIN_MS);
@@ -332,7 +332,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       for (const entry of [...entries]) {
         const pace = paceOf(entry);
         if (
-          entry.held &&
+          entry.kept &&
           (entry.owed ||
             pace === "often" ||
             (pace === "seldom" && now() - entry.readAt >= KEPT_AGAIN_MS))
@@ -368,7 +368,8 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       entry.next = [...entry.waiting, ...entry.next];
       entry.waiting = [];
       entry.wanted = false;
-    } else if (!entry.held) {
+    } else if (!entry.kept) {
+      // Never asked for, or let be: nothing reads it.
       return;
     } else if (!written && entry.retry !== undefined) {
       // It failed and waits for its next try, which a say from a stream does not hasten.
@@ -382,7 +383,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.reading = undefined;
     entry.retry?.();
     entry.retry = undefined;
-    entry.held = false;
+    entry.kept = false;
     entry.wanted = false;
     entry.owed = false;
     entry.settling = false;
@@ -402,7 +403,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     keep<T>(kept: KeptOptions<T>): Kept {
       const entry: Entry = {
         options: kept as KeptOptions<unknown>,
-        held: false,
+        kept: false,
         reading: undefined,
         wanted: false,
         owed: false,
@@ -426,13 +427,15 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
               resolve();
               return;
             }
+            entry.kept = true;
             entry.next.push({ resolve, reject });
             start(entry, true);
+            follow();
           }),
         changed: () => mark(entry, false),
         shown() {
           entry.shown += 1;
-          if (entry.shown === 1 && entry.held) {
+          if (entry.shown === 1 && entry.kept) {
             start(entry, false);
           }
           let over = false;

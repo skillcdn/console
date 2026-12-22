@@ -381,8 +381,9 @@ A page that is not among the pages given shows nothing there.
   the `navigation`, the `search` of its address (the query, `?view=...`, by which a page of several views says which is shown, as every page's address does), the `words` of the language the pages speak, and that `language`'s tag.
   A page acts as whoever the console acts as.
   On a console of your own that is you: `console serve` adds your token on the way and the page never holds it, so a page may do on the board what you may do, and no more.
-- **What a page reads from the client by itself** it keeps as the console's own pages do, with `data.actions.keep({ read, take })`: read again after every write the window makes, when the window comes back into view and every half a minute while it is in view (`KEPT_AGAIN_MS`), never two reads at once, and a read that failed tried again.
-  `again()` on what it answers is the first read, and `stop()` the page's leaving.
+- **What a page reads from the client by itself** it keeps as the console's own pages do, with `data.actions.keep({ read, take })`: read again after every write the window makes, when the window comes back into view and every half a minute while it is in view (`KEPT_AGAIN_MS`), never two reads at once, and a read that failed tried again, the first as any later one.
+  `again()` on what it answers is the first read, refused with the failure where it failed, for the page to say; the keeper tries again by itself, so `take` takes away what the page said.
+  `stop()` is the page's leaving.
   Where `take` throws, whoever asked with `again()` is refused with what was thrown, and the keeper reads the piece again at its pace.
   A page that shows one of the workspace's lists says so (`data.actions.shows("people")`, until what it answers is called), and the list is read as often meanwhile.
 - **What a page may read beside the board,** on a console served by `console serve --records <dir>`, is that directory at `/records/`, a file at a time (`fetch("/records/<file>")`): what a desk keeps.

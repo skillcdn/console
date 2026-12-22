@@ -349,22 +349,134 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(count.begun()).toBe(5);
   });
 
-  it("refuses a first read that failed to whoever asked, and does not try it by itself", async () => {
+  it("refuses a first read that failed to whoever asked, and tries it again by itself", async () => {
     const { keeper, pass } = stage();
     const count = source<number>();
     const kept = keeper.keep(count.options);
     const read = kept.again();
     const failure = new Error("unreachable");
     count.asked[0]?.fail(failure);
+    // The page is told, and says so.
     await expect(read).rejects.toBe(failure);
-    await pass(KEPT_AGAIN_MS * 3);
+    // And is not left so until it is opened again: tried after a moment, then after twice as
+    // long, as a read that failed after an answer is.
+    await pass(KEPT_RETRY_MS - 1);
     expect(count.begun()).toBe(1);
-    // Asked again, it is read, and kept from then on.
-    const again = kept.again();
-    count.asked[0]?.answer(2);
-    await again;
-    await pass(KEPT_AGAIN_MS);
+    await pass(1);
+    expect(count.begun()).toBe(2);
+    count.asked[0]?.fail(failure);
+    await settled();
+    await pass(KEPT_RETRY_MS * 2 - 1);
+    expect(count.begun()).toBe(2);
+    await pass(1);
     expect(count.begun()).toBe(3);
+    count.asked[0]?.answer(2);
+    await settled();
+    expect(count.taken).toEqual([2]);
+    // Kept from then on, with the beat.
+    await pass(KEPT_AGAIN_MS);
+    expect(count.begun()).toBe(4);
+  });
+
+  it("reads what never answered after a write and when the window comes back, as it reads the rest", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const count = source<number>();
+    const kept = keeper.keep(count.options);
+    kept.again().catch(() => undefined);
+    count.asked[0]?.fail(new Error("unreachable"));
+    await settled();
+    // The person acts in the window: read a moment later, the try that waited called off.
+    keeper.wrote({ path: "/api/v1/projects/web/decisions/d1/answer" });
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(2);
+    count.asked[0]?.fail(new Error("unreachable"));
+    await settled();
+    // Out of view nothing is tried, and it is owed for the return.
+    hide();
+    await pass(KEPT_AGAIN_MS * 2);
+    expect(count.begun()).toBe(2);
+    await show();
+    expect(count.begun()).toBe(3);
+    count.asked[0]?.answer(1);
+    await settled();
+    expect(count.taken).toEqual([1]);
+  });
+
+  it("asks one beat apart at most for what keeps failing, the beat and the try never both", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = keeper.keep(count.options);
+    kept.again().catch(() => undefined);
+    const failing = async () => {
+      count.asked[0]?.fail(new Error("unreachable"));
+      await settled();
+    };
+    await failing();
+    // Two seconds, four, eight, sixteen, then the beat's half minute: five tries in the first minute.
+    for (const wait of [1, 2, 4, 8, 15]) {
+      await pass(KEPT_RETRY_MS * wait);
+      await failing();
+    }
+    expect(count.begun()).toBe(6);
+    // From there one read a beat, though the beat and the try both come round.
+    for (let beats = 1; beats <= 4; beats += 1) {
+      await pass(KEPT_AGAIN_MS);
+      await failing();
+    }
+    expect(count.begun()).toBe(10);
+  });
+
+  it("refuses a first read the console refused for good, and asks again every few minutes", async () => {
+    const { keeper, pass } = stage();
+    const plate = source<string>();
+    const kept = keeper.keep(plate.options);
+    const read = kept.again();
+    const refusal = new ApiError(403, "auth.forbidden", "Not the asker's.");
+    plate.asked[0]?.fail(refusal);
+    await expect(read).rejects.toBe(refusal);
+    await pass(KEPT_AGAIN_MS * (KEPT_SELDOM_BEATS - 1));
+    expect(plate.begun()).toBe(1);
+    await pass(KEPT_AGAIN_MS);
+    expect(plate.begun()).toBe(2);
+    // Theirs again: shown, and read with every beat.
+    plate.asked[0]?.answer("a week");
+    await settled();
+    expect(plate.taken).toEqual(["a week"]);
+    await pass(KEPT_AGAIN_MS);
+    expect(plate.begun()).toBe(3);
+  });
+
+  it("tries nothing for what was let be after its first read failed", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const count = source<number>();
+    const kept = keeper.keep(count.options);
+    kept.again().catch(() => undefined);
+    count.asked[0]?.fail(new Error("unreachable"));
+    await settled();
+    // The page that asked says so and offers to ask again: nothing reads behind it.
+    kept.rest();
+    keeper.wrote({ path: "/api/v1/me" });
+    await pass(KEPT_AGAIN_MS * 3);
+    hide();
+    await show();
+    expect(count.begun()).toBe(1);
+  });
+
+  it("gives up a first read that does not end, and tries it again", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = keeper.keep(count.options);
+    const read = kept.again();
+    read.catch(() => undefined);
+    const stuck = count.asked[0];
+    await pass(KEPT_AGAIN_MS * KEPT_GIVEN_UP_BEATS);
+    expect(stuck?.signal.aborted).toBe(true);
+    await expect(read).rejects.toThrow("The read did not end.");
+    await pass(KEPT_RETRY_MS);
+    expect(count.begun()).toBe(2);
+    count.asked.at(-1)?.answer(1);
+    await settled();
+    expect(count.taken).toEqual([1]);
   });
 
   it("does not ask again with every beat for what the console refused for good", async () => {

@@ -598,6 +598,11 @@ export interface WorkspaceTaken {
   plugins(items: readonly RestPlugin[]): void;
   agents(items: readonly RestAgent[]): void;
   tokens(items: readonly RestToken[]): void;
+  /**
+   * Told once who is signed in and every list of theirs answered: the workspace stands,
+   * whichever read was the last and however many tries of the keeper's it took.
+   */
+  loaded(): void;
 }
 
 export interface WorkspaceKept {
@@ -644,37 +649,76 @@ export function keepWorkspace(
         },
       );
   };
-  const list = <T>(read: (signal: AbortSignal) => Promise<T>, take: (answer: T) => void): Kept =>
-    keeper.keep({ read, take, again: "seldom", after: changesWorkspaceLists });
+  /** The lists that answered since everything was last let be. */
+  const answered = new Set<KeptList>();
+  /** Whether someone is signed in, as last answered, and whether a token asks, which lists no tokens. */
+  let signedIn = false;
+  let byToken = false;
+  let stood = false;
+  /** Says that the workspace stands, once: who is signed in and every list of theirs answered. */
+  const stand = (): void => {
+    if (stood || !signedIn) {
+      return;
+    }
+    for (const name of Object.keys(lists) as KeptList[]) {
+      if (!answered.has(name) && !(name === "tokens" && byToken)) {
+        return;
+      }
+    }
+    stood = true;
+    taken.loaded();
+  };
+  const list = <T>(
+    name: KeptList,
+    read: (signal: AbortSignal) => Promise<T>,
+    take: (answer: T) => void,
+  ): Kept =>
+    keeper.keep({
+      read,
+      take: (answer) => {
+        take(answer);
+        answered.add(name);
+        stand();
+      },
+      again: "seldom",
+      after: changesWorkspaceLists,
+    });
   const lists: Record<KeptList, Kept> = {
     projects: list(
+      "projects",
       (signal) => client.projects(signal),
       (answer) => taken.projects(answer.items),
     ),
     people: list(
+      "people",
       (signal) => client.people(signal),
       (answer) => taken.people(answer),
     ),
     teams: list(
+      "teams",
       // A console older than teams (ADR-0073) answers nothing, which is no team.
       orNone((signal) => client.teams(signal), { items: [] }),
       (answer) => taken.teams(answer.items),
     ),
     categories: list(
+      "categories",
       (signal) => client.categories(signal),
       (answer) => taken.categories(answer.items),
     ),
     plugins: list(
+      "plugins",
       // A console without plugins answers none; one older than them answers nothing, which is none too.
       orNone((signal) => client.plugins(signal), { items: [], sql: false }),
       (answer) => taken.plugins(answer.items),
     ),
     agents: list(
+      "agents",
       // And one older than agent accounts (ADR-0084), no agent account.
       orNone((signal) => client.agents(signal), { items: [] }),
       (answer) => taken.agents(answer.items),
     ),
     tokens: list(
+      "tokens",
       (signal) => client.tokens(signal),
       (answer) => taken.tokens(answer.items),
     ),
@@ -692,6 +736,10 @@ export function keepWorkspace(
     for (const one of Object.values(lists)) {
       one.rest();
     }
+    answered.clear();
+    signedIn = false;
+    byToken = false;
+    stood = false;
   };
   const me = keeper.keep({
     read: (signal) => client.me(signal),
@@ -700,7 +748,18 @@ export function keepWorkspace(
       if (answer.person === null) {
         // Nobody is signed in, here or any more: nothing of the workspace is theirs to read.
         rest();
+        return;
       }
+      signedIn = true;
+      byToken = answer.agent !== null;
+      if (byToken) {
+        // A token cannot list tokens: a console that holds one has none to show, and the
+        // workspace stands without them.
+        lists.tokens.rest();
+        answered.delete("tokens");
+        taken.tokens([]);
+      }
+      stand();
     },
   });
   return {
@@ -761,6 +820,8 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   useEffect(() => client.onWrite?.((write) => keeper.wrote(write)), [client, keeper]);
   /** Who is signed in as last answered, for the load that waits for it. */
   const answered = useRef<RestMe | undefined>(undefined);
+  /** Whether the workspace stands, for a read that failed to be said only while it does not. */
+  const stands = useRef(false);
   const kept = useMemo(
     () =>
       keepWorkspace(keeper, client, {
@@ -768,8 +829,17 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
           answered.current = answer;
           setMe(answer);
           if (answer.person === null) {
+            stands.current = false;
             setLoaded(false);
           }
+        },
+        loaded: () => {
+          // Every list answered, at once or at a later try of the keeper's: what was said of
+          // a read that failed as the console opened is said no more.
+          stands.current = true;
+          setLoaded(true);
+          setError(undefined);
+          setFailure(undefined);
         },
         projects: setProjects,
         people: (answer) => {
@@ -797,8 +867,20 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the trigger
   useEffect(() => {
     let over = false;
+    stands.current = false;
     setError(undefined);
     setFailure(undefined);
+    /**
+     * A read that failed as the console opened is said, and is no end: the keeper tries it
+     * again, and the workspace stands once everything answered (`loaded`), which takes the
+     * words away. Said only while it does not stand.
+     */
+    const say = (failure: unknown, words: string): void => {
+      if (!over && !stands.current) {
+        setFailure(failure);
+        setError(wordsOf(failure, words));
+      }
+    };
     const run = async () => {
       // The workspace's lists and the person's tokens are asked for along with who is signed
       // in, rather than once that answer has come: a round trip fewer before a page stands.
@@ -812,40 +894,21 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       try {
         await kept.me.again();
       } catch (failure) {
-        kept.rest();
-        if (!over) {
-          setFailure(failure);
-          setError(wordsOf(failure, "The server could not be reached."));
-        }
+        say(failure, "The server could not be reached.");
         return;
       }
       const answer = answered.current;
-      if (over || answer === undefined) {
+      if (over || answer === undefined || answer.person === null) {
+        // Nobody: everything was let be as the answer was taken.
         return;
-      }
-      if (answer.person === null) {
-        // Everything was let be as the answer was taken.
-        setLoaded(false);
-        return;
-      }
-      if (answer.agent !== null) {
-        kept.lists.tokens.rest();
-        setTokens([]);
       }
       try {
         await lists;
         if (answer.agent === null) {
           await mine;
         }
-        if (over) {
-          return;
-        }
-        setLoaded(true);
       } catch (failure) {
-        if (!over) {
-          setFailure(failure);
-          setError(wordsOf(failure, "The workspace could not be loaded."));
-        }
+        say(failure, "The workspace could not be loaded.");
       }
     };
     void run();
@@ -906,6 +969,9 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         lastEvent.current = feed.at(-1)?.id ?? 0;
         setProjectLoaded(true);
       } catch (failure) {
+        // The page says so and offers to load it again, feed and stream with it: nothing is
+        // tried behind it meanwhile.
+        lists.rest();
         if (!signal.aborted) {
           setProjectFailure(failure);
           setProjectError(wordsOf(failure, "The project could not be loaded."));
@@ -1367,6 +1433,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         await client.signOut();
         // Nobody is signed in: nothing of the workspace is read again.
         kept.rest();
+        stands.current = false;
         setMe((current) => (current === undefined ? undefined : { ...current, person: null }));
         setLoaded(false);
       },

@@ -116,9 +116,12 @@ function fakeConsole() {
     people: [ANA],
     archived: false,
     signedIn: true,
+    /** What the token asking is called, where a token asks and no session. */
+    agent: null as string | null,
   };
   const asked: string[] = [];
   const failing = new Map<string, number>();
+  const refusing = new Map<string, { readonly status: number; readonly code: string }>();
   const held = new Map<string, Promise<void>>();
   const answerOf = (key: string): unknown => {
     // A decision of an archived project waits for nobody (ADR-0193).
@@ -133,7 +136,7 @@ function fakeConsole() {
           },
           language: null,
           person: so.signedIn ? ANA : null,
-          agent: null,
+          agent: so.signedIn ? so.agent : null,
           decisions: so.signedIn ? { waiting: waiting.length } : null,
           notifications: so.signedIn ? { unread: so.unread } : null,
           signIn: [{ key: "gh", label: "GitHub" }],
@@ -185,6 +188,13 @@ function fakeConsole() {
       failing.set(key, times - 1);
       throw new TypeError("offline");
     }
+    const refusal = refusing.get(key);
+    if (refusal !== undefined) {
+      return new Response(
+        JSON.stringify({ error: { code: refusal.code, message: "Refused by the test." } }),
+        { status: refusal.status, headers: { "content-type": "application/json" } },
+      );
+    }
     // Answered as things stand now, then on its way for as long as the test holds it.
     const body = answerOf(key);
     const slow = held.get(key);
@@ -204,6 +214,13 @@ function fakeConsole() {
     /** The next reads of it fail, so many times. */
     fail(key: string, times = 1) {
       failing.set(key, times);
+    },
+    /** It is refused from now on, with a status and a code, until it is allowed again. */
+    refuse(key: string, status: number, code: string) {
+      refusing.set(key, { status, code });
+    },
+    allow(key: string) {
+      refusing.delete(key);
     },
     /** Its next answer is held on its way back until what is answered is called. */
     hold(key: string): () => void {
@@ -253,7 +270,9 @@ function windowOn(client: ConsoleClient) {
     projects: readonly string[];
     people: readonly string[];
     decisions: readonly string[];
-  } = { me: undefined, projects: [], people: [], decisions: [] };
+    /** Whether the workspace stands: who is signed in and every list of theirs answered. */
+    loaded: boolean;
+  } = { me: undefined, projects: [], people: [], decisions: [], loaded: false };
   const workspace: WorkspaceKept = keepWorkspace(keeper, client, {
     me: (answer) => {
       shown.me = answer;
@@ -269,6 +288,9 @@ function windowOn(client: ConsoleClient) {
     plugins: () => undefined,
     agents: () => undefined,
     tokens: () => undefined,
+    loaded: () => {
+      shown.loaded = true;
+    },
   });
   /** The list of My decisions, kept as its page keeps it: a page's own read, under the same keeper. */
   const list = keeper.keep<RestMyDecisions>({
@@ -280,13 +302,27 @@ function windowOn(client: ConsoleClient) {
   return {
     keeper,
     workspace,
+    list,
     shown,
     /** The number beside My decisions, and the unread mark on the bell. */
     tab: () => shown.me?.decisions?.waiting,
     unread: () => shown.me?.notifications?.unread,
     /** The console opens: who is signed in and the lists are read, and the page its list. */
     async open() {
-      await Promise.all([workspace.me.again(), workspace.again(), list.again()]);
+      await Promise.all(this.opening());
+    },
+    /** The reads the console opens with, each for a test to look at: who is signed in, the lists, the tokens, the page's list. */
+    opening(): readonly [Promise<void>, Promise<void>, Promise<void>, Promise<void>] {
+      const reads = [
+        workspace.me.again(),
+        workspace.again(),
+        workspace.lists.tokens.again(),
+        list.again(),
+      ] as const;
+      for (const read of reads) {
+        read.catch(() => undefined);
+      }
+      return reads;
     },
     async pass(ms: number) {
       const until = now + ms;
@@ -402,6 +438,26 @@ describe("what waits for the person, beside My decisions and on its page (board 
     await page.pass(KEPT_RETRY_MS);
     expect(page.tab()).toBe(0);
     expect(console_.count("GET /api/v1/me")).toBe(3);
+  });
+
+  it("is listed on My decisions though the page's first read failed, as the console restarted under it", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    console_.fail("GET /api/v1/decisions");
+    const [, , , list] = page.opening();
+    // The page is told that its read failed, and says so over what it has.
+    await expect(list).rejects.toMatchObject({ code: "network" });
+    await settled();
+    expect(page.tab()).toBe(1);
+    expect(page.shown.decisions).toHaveLength(0);
+    // It is not left so until the page is opened again: the keeper tries, and the decision is
+    // listed under its count.
+    await page.pass(KEPT_RETRY_MS);
+    expect(page.shown.decisions).toHaveLength(1);
+    // From then on it follows what is done elsewhere, at the moment the count does.
+    console_.so.waiting = [];
+    await page.pass(KEPT_AGAIN_MS);
+    expect([page.tab(), page.shown.decisions.length]).toEqual([0, 0]);
   });
 
   it("never shows an older answer that arrives after a newer one", async () => {
@@ -525,6 +581,51 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     expect(console_.asked.slice(asked).filter((key) => key !== "GET /api/v1/decisions")).toEqual(
       [],
     );
+  });
+
+  it("stand once every list answered, though one could not be read as the console opened", async () => {
+    const console_ = fakeConsole();
+    console_.fail("GET /api/v1/people");
+    const page = windowOn(console_.client);
+    const [me, lists] = page.opening();
+    await me;
+    // The page is told, and says that the workspace could not be loaded: it does not stand on
+    // half of it.
+    await expect(lists).rejects.toMatchObject({ code: "network" });
+    await settled();
+    expect(page.shown.loaded).toBe(false);
+    // Nor does it wait for good: the keeper tries the list again, and the workspace stands.
+    await page.pass(KEPT_RETRY_MS);
+    expect(page.shown.people).toEqual(["ana"]);
+    expect(page.shown.loaded).toBe(true);
+  });
+
+  it("stand once who is signed in answered, though the console could not be reached as it opened", async () => {
+    const console_ = fakeConsole();
+    console_.fail("GET /api/v1/me");
+    const page = windowOn(console_.client);
+    const [me, lists] = page.opening();
+    await expect(me).rejects.toMatchObject({ code: "network" });
+    await lists;
+    await settled();
+    // The lists answered, and nobody is known to be signed in yet.
+    expect(page.shown.loaded).toBe(false);
+    await page.pass(KEPT_RETRY_MS);
+    expect(page.shown.me?.person?.login).toBe("ana");
+    expect(page.shown.loaded).toBe(true);
+  });
+
+  it("stand without the tokens where a token asks, which lists none, and ask for them no more", async () => {
+    const console_ = fakeConsole();
+    console_.so.agent = "laptop";
+    console_.refuse("GET /api/v1/tokens", 403, "auth.session_required");
+    const page = windowOn(console_.client);
+    await Promise.allSettled(page.opening());
+    await settled();
+    expect(page.shown.loaded).toBe(true);
+    const asked = console_.count("GET /api/v1/tokens");
+    await page.pass(KEPT_AGAIN_MS * KEPT_SELDOM_BEATS * 2);
+    expect(console_.count("GET /api/v1/tokens")).toBe(asked);
   });
 
   it("stand with none of a list an older console does not answer, and keep what they showed where a later read fails", async () => {

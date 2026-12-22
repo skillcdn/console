@@ -5118,8 +5118,9 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
     let content: React.ReactNode;
     // The shell waits for the workspace's lists as it waits for who is asking: its tabs name the
     // plugins, and tabs drawn before those are known move under the pointer when they arrive.
-    const listsToCome =
-      data.me !== undefined && data.me.person !== null && !data.loaded && data.error === undefined;
+    // A list that could not be read is said as who is asking is, with the way to try again;
+    // the console tries by itself meanwhile (ADR-0304), and the pages stand once it answered.
+    const listsToCome = data.me !== undefined && data.me.person !== null && !data.loaded;
     if (data.me === undefined || listsToCome) {
       content = (
         <Ground>
