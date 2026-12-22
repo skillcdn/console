@@ -26,10 +26,14 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
   What a token does is attributed to its person, and the event names the agent: the token's name, or what the agent called itself on its run.
 - The command signed in as the account itself ([ADR-0084](../adr/agent-accounts.md)) holds a session of its own in place of a token, and presents its secret (`cns_a_...`) the same way, as `Authorization: Bearer <secret>`.
   It is the account: what is done with it names no agent beside the member, since the member did it.
-  Presented as a token is, it is held to what a token may ask, and whatever is said below of a token's request holds for it; where a rule names "a session", it means a browser's.
+  Presented as a token is, it is held to what a token may ask, and whatever is said below of a token's request holds for it, but for what is an agent account's own, the routes under `/api/v1/agents/me`:
+  they take the command's session as they take a browser's, and the runner's among them take nothing else.
+  Where a rule names "a session" and no kind of one, it means a browser's.
   Each kind is read only where it is presented: a command's secret in a cookie is nobody, and so is a browser's token in the header.
 - A token configures as its person does ([ADR-0021](../adr/sign-in.md)):
-  every request a session may make, a token may make, within the same roles, except the tokens themselves, the sessions and the approval of a connection, which stay a person's own doing, signed in on the console's own pages; the one thing a token does about the tokens is give itself up (`DELETE /api/v1/me/token`).
+  every request a session may make, a token may make, within the same roles, except the tokens themselves, the sessions, a member's own and an agent account's, the approval of a connection and the grant of the Workspace's directory ([ADR-0242](../adr/workspace.md)),
+  which stay a person's own doing, signed in on the console's own pages (`auth.session_required`); the one thing a token does about the tokens is give itself up (`DELETE /api/v1/me/token`).
+  A token an agent account made is refused what is the account's own as well, the routes under `/api/v1/agents/me`: its secret store (`secret.own_session`), and its runner's routes, its record of signals and what it says for itself (`agent.own_command`).
 - An agent connects without anyone copying a token ([ADR-0011](../adr/sign-in.md)): [`POST /api/v1/connect`](#connecting-an-agent) is nobody's, the approval is a person's own doing on the console's own pages, and the claim is the command's, with the secret it was given.
 - The command names its version on every request, as the product token of its `user-agent` (`skillcdn-console/0.1.18 (cli; node 24.11.0; linux)`), and every answer under `/api` says the console's version (`console-version`) and the range of command versions it takes (`console-client-range`, as npm spells one:
   `>=0.1.18 <0.2.0`) ([ADR-0025](../adr/cli.md)).
@@ -79,7 +83,7 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
 | 401 | `auth.required` | Nobody is signed in, or the session has ended, or the token is nothing. The cookie is taken away when the operator no longer lists the login. |
 | 403 | `auth.forbidden_origin` | A request that changes something on a session did not come from the console's own pages. |
 | 403 | `auth.forbidden` | A member asked for what only an administrator, or only an owner of the project, may do. |
-| 403 | `auth.session_required` | A token asked for what only a person signed in may do: the tokens themselves, the sessions, and the approval of an agent's connection, which makes one. |
+| 403 | `auth.session_required` | A token, or a command's session, asked for what only a person signed in may do: the tokens themselves, the sessions, a member's own and an agent account's, the approval of an agent's connection, which makes one, and letting the Workspace's directory go. |
 | 403 | `auth.deactivated` | A token the console knows, for a person deactivated: the token is kept, refused on every route while they are out, `GET /api/v1/me` included, and theirs again when they are taken back in ([ADR-0044](../adr/sign-in.md)). |
 | 403 | `auth.not_admitted` | A token the console knows, for a person no longer let in: what let them in, the domain or the organization, is no longer named. Kept and refused the same way, and theirs again when they are back in. |
 | 403 | `run.not_yours` | The run is another person's. |
@@ -564,7 +568,7 @@ The session is listed among the member's own ([`GET /api/v1/sessions`](#get-apiv
 
 ## A project
 
-Everything below is under `/api/v1/projects/<key>`, for whoever may see the project; what changes it needs a member (with a session from the console's own pages, or a token), what configures it an owner signed in.
+Everything below is under `/api/v1/projects/<key>`, for whoever may see the project; what changes it needs a member (with a session from the console's own pages, or a token), what configures it an owner, the same way.
 
 ### `GET /api/v1/projects/<key>` and `PATCH /api/v1/projects/<key>`
 
