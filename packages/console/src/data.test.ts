@@ -187,7 +187,9 @@ function fakeConsole() {
     }
     // Answered as things stand now, then on its way for as long as the test holds it.
     const body = answerOf(key);
-    await held.get(key);
+    const slow = held.get(key);
+    held.delete(key);
+    await slow;
     return new Response(JSON.stringify(body ?? null), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -203,7 +205,7 @@ function fakeConsole() {
     fail(key: string, times = 1) {
       failing.set(key, times);
     },
-    /** Its answers are held on their way back until what is answered is called. */
+    /** Its next answer is held on its way back until what is answered is called. */
     hold(key: string): () => void {
       let release: () => void = () => undefined;
       held.set(
@@ -212,10 +214,7 @@ function fakeConsole() {
           release = resolve;
         }),
       );
-      return () => {
-        held.delete(key);
-        release();
-      };
+      return () => release();
     },
   };
 }
@@ -418,13 +417,14 @@ describe("what waits for the person, beside My decisions and on its page (board 
     // Meanwhile the person hands the decision on.
     await console_.client.project("web").addressDecision(DECISION.id, [BEN.id]);
     await page.pass(KEPT_SETTLE_MS);
-    // No second read beside the slow one: it would answer first and be written over.
-    expect(console_.count("GET /api/v1/me")).toBe(2);
+    // The slow one is given up for a read asked after the hand-over, which does not wait for
+    // it: the count follows while the slow one is still on its way.
+    expect(console_.count("GET /api/v1/me")).toBe(3);
+    expect(page.tab()).toBe(0);
     release();
     await settled();
     await settled();
-    // What the slow one says is of before the hand-over and is not shown; the read that
-    // follows it is.
+    // What the slow one says is of before the hand-over: it arrives last and is not shown.
     expect(console_.count("GET /api/v1/me")).toBe(3);
     expect(page.tab()).toBe(0);
     await page.pass(KEPT_AGAIN_MS);

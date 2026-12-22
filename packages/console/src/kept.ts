@@ -6,8 +6,8 @@ import { documentView, type PageView } from "./components/plugin-events.js";
 // under one rule, in place of a rule of its own written beside each: it is read again after
 // every write its window made, when it is told that it changed, when the window comes back into
 // view, and with a beat while it is in view. One read of it is under way at a time, so that no
-// answer arrives after a newer one; an answer asked for before a write was answered is not
-// taken; and a read that failed is tried again. A window out of view reads nothing but what it
+// answer arrives after a newer one; a read asked for before a write was answered is given up
+// for one asked after it; and a read that failed is tried again. A window out of view reads nothing but what it
 // is asked for. Pure: it is given the way to wait and the page's view, so that the hook around
 // it is a few lines and a test needs no page.
 
@@ -75,8 +75,6 @@ interface Waiter {
 
 interface Reading {
   readonly controller: AbortController;
-  /** Whether a write of this window was answered since it began. */
-  stale: boolean;
   /** How many beats it has been under way. */
   beats: number;
 }
@@ -138,7 +136,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.retry = undefined;
     entry.owed = false;
     entry.beats = 0;
-    const reading: Reading = { controller: new AbortController(), stale: false, beats: 0 };
+    const reading: Reading = { controller: new AbortController(), beats: 0 };
     entry.reading = reading;
     entry.waiting = entry.next;
     entry.next = [];
@@ -166,14 +164,6 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.reading = undefined;
     const waiters = entry.waiting;
     entry.waiting = [];
-    if (reading.stale) {
-      // Asked for before a write was answered: what it says may be of before, so it is not
-      // taken, and whoever waited for it waits for the read that follows.
-      entry.next = [...waiters, ...entry.next];
-      entry.wanted = false;
-      start(entry, entry.next.length > 0);
-      return;
-    }
     if ("failure" in outcome) {
       for (const waiter of waiters) {
         waiter.reject(outcome.failure);
@@ -245,10 +235,12 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     if (!holding) {
       beat?.();
       beat = undefined;
-      settle?.();
-      settle = undefined;
       unwatch?.();
       unwatch = undefined;
+      if (![...entries].some((entry) => entry.next.length > 0)) {
+        settle?.();
+        settle = undefined;
+      }
       return;
     }
     beat ??= later(tick, KEPT_AGAIN_MS);
@@ -267,24 +259,32 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
 
   /**
    * What may have changed is read again a moment later, once for everything that came together.
-   * A read under way is followed by another; after a write of this window it is not taken
-   * either (`written`), since the page may show that write's own answer by then.
+   * A read under way is followed by another. After a write of this window (`written`) it is
+   * given up instead: what it would answer may be of before the write, whose own answer the
+   * page may show by then, and the read asked for after the write does not wait for it, however
+   * long it is on its way. Whoever waited for it waits for that one.
    */
   const mark = (entry: Entry, written: boolean): void => {
-    if (entry.reading !== undefined) {
-      entry.reading.stale ||= written;
+    const reading = entry.reading;
+    if (reading !== undefined && !written) {
       entry.wanted = true;
       return;
     }
-    if (!entry.held) {
+    if (reading !== undefined) {
+      reading.controller.abort();
+      entry.reading = undefined;
+      entry.next = [...entry.waiting, ...entry.next];
+      entry.waiting = [];
+      entry.wanted = false;
+    } else if (!entry.held) {
       return;
     }
     entry.owed = true;
     settle ??= later(() => {
       settle = undefined;
       for (const one of [...entries]) {
-        if (one.owed && one.held) {
-          start(one, false);
+        if (one.owed && (one.held || one.next.length > 0)) {
+          start(one, one.next.length > 0);
         }
       }
     }, KEPT_SETTLE_MS);

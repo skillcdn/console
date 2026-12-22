@@ -176,8 +176,8 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(count.begun()).toBe(2);
   });
 
-  it("does not take an answer asked for before a write was answered, and reads again", async () => {
-    const { keeper } = stage();
+  it("gives up a read asked for before a write was answered, and does not wait for it to read again", async () => {
+    const { keeper, pass } = stage();
     const count = source<number>();
     const kept = await held(keeper, count, 1);
     // A read is on its way when the person hands their decision on in this window.
@@ -185,17 +185,35 @@ describe("what the pages keep current (ADR-0304)", () => {
     const read = kept.again().then(() => {
       done = true;
     });
+    const older = count.asked[0];
     keeper.wrote({ path: "/api/v1/projects/web/decisions/d1/address" });
-    // It answers what was so before the write: one still waits.
-    count.asked[0]?.answer(1);
-    await settled();
-    expect(count.taken).toEqual([1]);
-    expect(done).toBe(false);
-    // The read that follows was asked for after the write, and is what the page shows.
+    expect(older?.signal.aborted).toBe(true);
+    // The read asked for after the write begins while the older one is still on its way,
+    // however slow that is, and is what the page shows.
+    await pass(KEPT_SETTLE_MS);
     expect(count.begun()).toBe(3);
-    count.asked[0]?.answer(0);
+    count.asked[1]?.answer(0);
     await read;
+    expect(done).toBe(true);
     expect(count.taken).toEqual([1, 0]);
+    // The older one answers what was so before the write, late: it is not taken.
+    older?.answer(1);
+    await settled();
+    expect(count.taken).toEqual([1, 0]);
+    expect(count.begun()).toBe(3);
+  });
+
+  it("reads again a first read a write overtook, for whoever waits for it", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = keeper.keep(count.options);
+    const read = kept.again();
+    keeper.wrote({ path: "/api/v1/me" });
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(2);
+    count.asked[1]?.answer(2);
+    await read;
+    expect(count.taken).toEqual([2]);
   });
 
   it("reads everything a write may have changed at one moment, once for writes that come together", async () => {
