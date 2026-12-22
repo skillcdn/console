@@ -2,7 +2,7 @@
 
 A plugin of the SkillCDN Console, written from the template `console-plugin init` ships: greetings kept as records, a command that greets, a query that reads the latest, a page and a widget that show them, and a skill an agent reads first.
 
-The contract is `docs/specs/plugins.md` of the console's repository, shipped in `node_modules/@skillcdn/console/docs/specs/plugins.md`: every field of the manifest, every member of `ctx`, every bound and every refusal is there.
+The contract is `docs/specs/plugins.md` of the console's repository, shipped in `node_modules/@skillcdn/console/docs/specs/plugins.md`: every field of the manifest, every member of `ctx`, every bound and every refusal is there or on the page it names.
 
 ## Where things are
 
