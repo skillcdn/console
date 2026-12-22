@@ -37,6 +37,7 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
 - An agent connects without anyone copying a token ([ADR-0011](../adr/sign-in.md)): [`POST /api/v1/connect`](#connecting-an-agent) is nobody's, the approval is a person's own doing on the console's own pages, and the claim is the command's, with the secret it was given.
 - The command names its version on every request, as the product token of its `user-agent` (`skillcdn-console/0.1.18 (cli; node 24.11.0; linux)`), and every answer under `/api` says the console's version (`console-version`) and the range of command versions it takes (`console-client-range`, as npm spells one:
   `>=0.1.18 <0.2.0`) ([ADR-0025](../adr/cli.md)).
+  The version the console says is the package's, read from its manifest when the process starts.
   Before 1.0 the range is the console's line, every patch of its major.minor, from the floor the console names where a release raised one:
   the oldest command whose requests and answers still fit it, raised only by a release that changed what passes between them ([ADR-0038](../adr/cli.md)); from 1.0, the console's major and a minor within one, either way.
   A command outside the range is refused with `426` before anything else is asked of its request, `client.outdated` or `client.too_new`, the message naming both versions and the range.
@@ -223,7 +224,7 @@ A path whose key no team has is `team.not_found`.
 ### `GET /api/v1/projects`
 
 `{ "items": [project, ...] }`: the projects the asker may see, by name.
-A project carries its `key` (what paths and the command say; lowercase letters, digits and hyphens; immutable), `name`, `description`, `visibility` (`workspace`: everyone of the workspace is a member; `private`:
+A project carries its `key` (what paths and the command say; lowercase letters, digits and hyphens, and not `new`, the one word the pages keep under `/projects/`, [ADR-0010](../adr/pages.md); immutable), `name`, `description`, `visibility` (`workspace`: everyone of the workspace is a member; `private`:
 only those listed), `skillsAddress` (canonical, or `null` for the organization's), `packToken` (`{ setAt }` while the project holds a token for a private pack, never the token itself, or `null`, [ADR-0028](../adr/pack.md)), its mark, `color` (one of `COLOR_NAMES`,
 or `null`) and `symbol` (up to `MAX_PROJECT_SYMBOL_LENGTH` characters with no whitespace, or `null`; where either is `null` the pages choose one from the key and the name, `projectColorOf` and `projectSymbolOf`, so that projects are told apart either way), `glyph` (the name of an icon of the console's pack, shown on the colour in the symbol's place, or `null`;
 left out by a console older than it, and a name the reader's pack lacks is read as none: `projectGlyphOf`; [ADR-0142](../adr/look.md)), `icon` (the project's own image for its mark, shown in place of the symbol and of the icon: its `sha256` and its `contentType`, one of `PROJECT_ICON_TYPES`;
@@ -262,6 +263,7 @@ Keeps the language the person reads in ([ADR-0012](../adr/pages.md), [ADR-0065](
 either or both, `request.invalid` with neither.
 Answers what `GET` answers.
 From the console's own pages, or with a token: a console of a person's own keeps the choice on the person too.
+The server reads no `accept-language`: the pages alone first say a person's language.
 
 ### `PATCH /api/v1/workspace`
 
@@ -281,6 +283,7 @@ A service that does not read is `request.invalid`, and the message says which an
 The service named for `identity` is one the deployment signs people in through, since an agent account signs in to the console with it (`workspace.identity_unavailable`).
 The workspace answers them, `handle` and `domain` `null` for none and `services` with the roles that are named, on `GET /api/v1/me` for every member, and leaves the three out for nobody signed in, who is told the board's name, its language and the ways in and not what its accounts are named from; `workspace.updated` says which changed, a service by its role (`services.git`).
 The console derives nothing from them by itself: whoever makes an agent account puts its login together from them (`agentLoginOf` in the package), and the console takes it as any login.
+A name the template gives that is taken at the service is not resolved by the console: whoever makes the account chooses another, with a number after it where they want one and no suffix that says what kind of account it is.
 
 And who keeps the organization's skills ([ADR-0178](../adr/pack.md)):
 `packKeeperId`, the id of a member who is in, a person or an agent account, or `null` for nobody (`workspace.keeper_not_found` for an id that is no such member's); and `packRoundAt`, the hour of the keeper's round as `HH:MM`, in the workspace's time zone, or `null` for no round; `03:00` on a workspace where nobody said.
@@ -320,6 +323,12 @@ The grant itself is answered nowhere.
 Connecting it is a navigation, not a call: `GET /auth/google/directory` (`AUTH_ROUTES.directory`) from the settings sends an administrator's browser to Google's page, and Google sends it back to `/auth/google/callback`, the address registered for signing in, which tells the answer apart by the cookie the attempt left.
 It comes back to `/settings?directory=connected`, or `?directory=<failure>` with `&google_project=<number>` for `api_off` where Google named the project (not `project`, which the pages read as a project of the console's own).
 A navigation from anywhere else, a token, or a member who is no administrator is sent to `/settings` and begins nothing.
+A grant is kept only where the directory's permission was granted, Google handed over a refresh token, the domain's users list with somebody in, and the administrator who finishes the attempt is the one who began it;
+a grant that is not kept is taken back at Google, unless one is kept already, since Google treats the two as one grant.
+
+The administrators who are in are told, under the kind `workspace` ([ADR-0243](../adr/workspace.md)): once of a directory not read for hours or whose grant was taken back, and once of a Workspace's directory that is not connected, again only after it was connected and let go.
+When a directory they were told of is read again, they are told that too, as news that asks nothing of them.
+An administrator who lets the directory go is not told of it, and the other administrators are; connecting it tells nobody.
 
 ### `GET /api/v1/workspace/skills`, `.../skills/one`, `.../skills/file`, `.../skills/browse`, `.../skills/find`, `.../skills/rows` and `.../skills/code`
 
@@ -347,6 +356,7 @@ A member a note names, whoever left it or closed it, is named to whoever may see
   `body` is 1 to `MAX_PACK_NOTE_LENGTH` characters once its edges are trimmed, with its line breaks;
   `path` a path of the pack from its root, of up to `MAX_PACK_NOTE_PATH_LENGTH`, with no slash at either end, no backslash, no control character and no `.` or `..` among its parts, or `.` alone for a pack that is one skill at its root (`request.invalid` otherwise), and left out or `null` for a job no skill fit;
   `project` the key of a project the asker may see (`project.not_found` otherwise), whose pack the note is then on, the organization's where the project names no address of its own.
+  The console reads no pack when a note is left and does not check the path against it: a path that names nothing in the pack is still a note, which its reader closes.
   A member has `MAX_PACK_NOTES_OPEN_BY_ONE` open at the most, and leaves `MAX_PACK_NOTES_PER_HOUR` within an hour at the most, whatever became of them, which is the bound a script that leaves and takes back in a loop meets (`note.too_many`, `409`, for either).
 - **`GET`** answers `{ "items", "open", "total", "everyones", "kept", "keeper", "roundAt" }`: a page of notes, the oldest first, `limit` 1 to `MAX_PACK_NOTES_PAGE_LIMIT` and `PACK_NOTES_PAGE_LIMIT` where none is said, from `offset`; how many of all the notes the asker reads are open;
   how many the listing holds, every page of it (`total`, [ADR-0275](../adr/pages.md); read as optional, for a console from before it); whether those are everyone's; and `kept` and `keeper` as leaving a note answers them.
@@ -446,7 +456,7 @@ What the asker is told of what happens on the board ([ADR-0157](../adr/decisions
 `readAt` is when they read it, `null` while they have not.
 `event` is the feed's own event, as `GET .../events` answers one, and `project` the project it happened in, `null` for what happened to the workspace itself, an agent account's standing say.
 A notification of an agent account is sent it as a signal, one that wakes it or, for news that asks nothing of it, one that waits for what wakes it next ([ADR-0214](../adr/decisions-and-notifications.md), [runner.md](runner.md#the-boards-wakes)), and is read as it is made, since the signal says it.
-A notification is the asker's own, a person's or an agent account's alike, and their agent's with their token; it is answered only while the asker may still see what it is of: a task of a project they may see, a decision that reaches them, an agent account they supervise.
+A notification is the asker's own, a person's or an agent account's alike, and their agent's with their token; it is answered only while the asker may still see what it is of: a task of a project they may see, a decision that reaches them, an agent account they supervise, and how who is in is read while they administer the workspace.
 `/api/v1/me` counts those not read (`notifications.unread`).
 Notifications are kept ninety days.
 
@@ -462,6 +472,7 @@ a task up for their verdict or back from one, a decision addressed to them, and 
 for an agent account `ready`, `review`, `commented`, `decision`, `answered` and `agent`.
 `review` is a task up for the member's verdict, as its reviewer or, where it names none who may work in the project, as its owner, and a task they are at work on, or own and do not judge, come out of review ([ADR-0215](../adr/runs-and-reviews.md)).
 A notification is made only under a kind that is on.
+An event that is several kinds to one member makes one notification, under the first of them the member has on, the one that says most first: a task made ready that they are at work on is `ready` before it is `assigned`, and one come out of review `review` before it is `moved`.
 `projectsOff` are the projects they are told nothing of, and `ownAgents` whether they are told of what an agent of their own did as them, which they are not unless they say so.
 The settings are of everything a member is told and name no plugin:
 a kind that is off makes no notification, but of a task whose bell the asker turned on themselves, and so is sent on by nobody, and which of the kinds that are on a plugin that carries notifications out of the console sends, to a messenger say, is that plugin's own setting, offered and kept by the plugin ([plugins](plugins.md#capabilities)).
@@ -535,6 +546,7 @@ Fetched from a public address only, the host resolved first: an address of the c
 What comes back must say it is a picture (`image/*`) and be at most `MAX_FILE_BYTES`; the origin's error, its silence or anything else is `picture.unavailable` (`502`).
 Answered with the picture's bytes and type, an `etag` of the bytes, `cache-control: private, max-age=86400`, so that a browser keeps it a day and asks with `if-none-match` after (`304`), and the headers a file is served with, under a policy that runs nothing.
 The console keeps what it fetched in memory, within a bounded room, for an hour before it asks the origin again with what the origin said the picture was; keeps serving it for a day when the origin cannot be reached; and keeps a refusal five minutes, so that a dead link costs one try in a while.
+One fetch at a time goes to an address, whoever asks for it meanwhile waiting for that one, and what the room cannot hold is let go of oldest first.
 The pages read every picture from elsewhere through here, a person's picture from the git host included, and load nothing from elsewhere themselves.
 
 ### Connecting an agent
@@ -547,8 +559,10 @@ when the request expires (fifteen minutes after it began, [ADR-0240](../adr/sign
 The answer is read within bounds (`restConnectionSchema`):
 the code up to 64 characters, the page's address up to `MAX_URL_LENGTH`, the secret up to `MAX_SECRET_LENGTH`, the instant up to 40 characters and the wait up to 600 seconds, none empty, each no wider than the command's credentials file reads back,
 since the route answers nobody and the command keeps the answer while it waits ([ADR-0129](../adr/sign-in.md)); an answer beyond them is not a console's, and is refused.
-A deployment holds a bounded number of requests at once (`connect.too_many`), and a bounded number from one address, as the trusted proxies resolve it: at that bound the oldest request of the address not yet approved makes way for the new one, and its claim is `connect.not_found`;
+A deployment holds a hundred requests at once (`connect.too_many`), and ten from one address, as the trusted proxies resolve it: at that bound the oldest request of the address not yet approved makes way for the new one, and its claim is `connect.not_found`;
 an address whose requests are all approved is `connect.too_many` ([ADR-0047](../adr/sign-in.md)).
+A request whose address the console cannot tell is bounded by the deployment's count alone.
+On a deployment where nobody signs in, `POST /api/v1/connect` and the claim are answered `auth.required`.
 
 `GET /api/v1/connect/<code>`, for a person signed in, answers what asks: `{ "code", "agent", "createdAt", "expiresAt", "approved", "as", "from", "command", "sameAddress" }`.
 A code is read as a person types it: any case, with or without the hyphen.
@@ -673,6 +687,7 @@ From 0.7.0 the event says what each field named was and became, in `changes` ([A
 `{ added, removed }`, ids, for `workers`; nothing for `links`; and for `body`, `{ diff, added, removed, cut? }`:
 the lines that changed as a unified diff spells them (a head `@@ -<line>,<lines> +<line>,<lines> @@`, then each line after a space where it stayed, `-` where it was taken out, `+` where it was put in, a line of context around a change),
 within `MAX_BODY_DIFF_LENGTH` characters and ended at the end of a line, a line past `MAX_BODY_DIFF_LINE_LENGTH` ended in `…`, `cut: true` where either bound cut it, and `added` and `removed` the lines of the whole change.
+The comparison is bounded in the pairs of lines it compares: past the bound, the lines between the first and the last that differ are told as taken out and put in whole.
 What was taken out of a title or a body is kept by the event, for whoever reads the feed.
 A reviewer is checked only where the patch names another than the task is read with: one named who may no longer work in the project is kept by a patch that names nobody, which changes nothing, and refused where named again.
 A patch that changes nothing writes nothing and answers the task as it is.
@@ -687,6 +702,8 @@ whoever is at work on it `review`, `ready`, `changed`, `commented` and `archived
 `PUT` takes `{ "on": boolean }` and answers the same three.
 Turned on where `usual` is off, the task tells them of everything that happens on it, its changes, its moves, its comments and its being put away, whatever their kinds and whatever its project;
 turned off where `usual` is on, of nothing of it, its owner and those at work on it among them; turned to what `usual` says, nothing is kept of the choice, so that a task turned off and on again tells them by their kinds as before.
+A decision about the task is told to whom it is for whatever they made of the task's notifications, and to nobody for following the task.
+What a run does on the task, a report or what it hands in, tells nobody, a member who turned the task's notifications on among them.
 For anyone who may see the task, a person or an agent account, and their agent with their token.
 
 ### `POST .../tasks/<id>/archive`, `POST .../tasks/<id>/restore` and `POST /api/v1/projects/<key>/tasks/archive`
@@ -841,9 +858,11 @@ A picture among the files is shown on the task's page small, and large when pres
 Wherever a member's file reaches the board's files, on a run, in a comment, on a decision, on a page, as a project's image, for a plugin's command or with a signal to an agent account, a PNG, a JPEG, a GIF or a WebP, told by how its bytes begin and never by its name or its media type, is kept without what is written in it beside the image:
 the camera's data and the editor's, which say where it was taken, when, on what and by whom, its words, a smaller copy of it, and whatever follows its end.
 The image is kept byte for byte, with its colour profile, the density of its pixels and how it is turned: the parts its kind's layout names as the image, none longer than the layout gives it, so that nothing rides behind one ([ADR-0268](../adr/documents-and-files.md)).
+How it is turned is the one thing kept of its camera's data: where that data says the picture is turned, a camera's data of that one entry is written in its place, for a JPEG, a WebP and a PNG alike, and none where the picture is upright or the data cannot be read.
+What is kept of each kind is a list in the code (`apps/console/src/picture-bytes.ts`), an animation's frames with how it loops and what makes a picture clear among it.
 The `size` and the `sha256` answered are of the bytes kept, never more than were sent; a bound on what a project's or a plugin's files hold counts the file as it was sent.
 A file that begins as one of the four and cannot be read to its end is `file.unreadable_picture` (`400`), and nothing sent with it is kept.
-Any other file is kept as it was sent.
+Any other file is kept as it was sent, a picture of a kind the console does not show in place, a HEIC, an AVIF or a TIFF, and a document that names its author among them.
 A picture a session's runner hands in for the transcript is kept the same way, and one that cannot be read to its end is refused alone, its event kept without it ([ADR-0278](../adr/documents-and-files.md); [runner.md](runner.md)).
 
 The bytes of any file of the project, handed in by a run, put in a comment or on a decision, or attached to a page, are read back at `/api/v1/projects/<key>/files/<file id>`, the project's one address for files, by whoever may see the project, with a session or a token:
@@ -855,9 +874,12 @@ A file put on a decision is also read at the decision's own address, `GET /api/v
 Every address that serves a file, the project's, a decision's, a page's, a signal's and a session's pictures, takes `?preview=<size>`, a size of `PREVIEW_EDGES` (512, 1024, 1600, 2048), and answers the picture drawn again by the console, its longer side the size at most and its bytes within `previewBytesAtMost` of it:
 upright, with its colour profile and nothing else written beside its image, a PNG or a JPEG read off its bytes and answered under that type, `inline` under its name with that ending, with `nosniff`, the policy that runs nothing, the address's own caching, and `x-preview: <size>`.
 A PNG or a JPEG already within the size and the bytes is answered as it is kept.
+A PNG is drawn as a PNG where that is within the bytes and else as a JPEG, a JPEG as a JPEG, over white where the picture was clear and at a lower quality until it is within the bytes; an animated PNG's preview is drawn from its default image.
 The address finds the file and decides the asker may read it before anything is read or drawn, as without a size.
 Where none is drawn, the file itself is answered as it would be without one, with `x-preview: none` and `x-preview-reason`: `unsupported`, a file that is no PNG or JPEG by its bytes, a WebP and a GIF among them;
-`too_large`, a picture its header says would take more to draw than the console gives one; `busy`, too many being drawn just now; `failed`, one that could not be drawn, not tried again for ten minutes.
+`too_large`, a picture its header says would take more to draw than the console gives one, a side past `PREVIEW_SIDE_AT_MOST` pixels or more bytes to decode it and write its preview than `PREVIEW_WORK_BYTES`, reckoned from its width and its height before a byte of its image is decoded;
+`busy`, too many being drawn just now, `PREVIEW_WAITING_AT_MOST` waiting while one is drawn or `PREVIEW_WAITING_PER_ASKER` of them the asker's, two askers of the same preview waiting for one drawing; `failed`, one that could not be drawn, not tried again for ten minutes.
+The four bounds are declared in `apps/console/src/previews/previews.ts`.
 A size outside the list is `request.invalid` (`400`).
 
 ### `POST .../runs/<id>/end`
@@ -1049,6 +1071,8 @@ what stands under "In the contract" is read by every command and console from 0.
   Its data: `login`, `handle`, `state` (`running`, `stopped`, `refused`, `failed` or `unheard`), `was` (the state before, `null` where none had been said), `detail` (why, in a few words, where one was said) and `until` (until when it stands so, where its runner said:
   the moment a usage limit resets, [ADR-0150](../adr/transcript-and-usage.md)) and `window` (for `usage_limit`, the window the limit stands in by the name its product gave it,
   `5-hour` or `weekly`, where the product said which, [ADR-0232](../adr/transcript-and-usage.md)).
+  The window is, of those the product last said, the one that resets when the limit ends, within a minute; where the limit names no end, or several windows reset then, the one of them used up; and none is named where that is not one window (`usageLimitWindow` in the package).
+  The event names the window the console had by the heartbeat that told the limit; the command and the pages read the same rule when they are asked, from what is kept then.
   Its actor is the account itself, whose runner said so; the supervisor whose `stop` stopped it; or nobody, where the console noted an account it has not heard from.
   It is told where the state changes, and where a usage limit comes or its moment moves while the account stands as `failed` all along, `was` then being `failed` too: an account that had failed for another reason, or was refused at the reset by a longer window, is said with the moment that holds now.
 - **`agent.sign_in_ending`**, an event of the workspace's feed ([ADR-0261](../adr/runner.md)): an agent account's sign-in to its product ends within three days, as its runner said with its heartbeat.
@@ -1074,6 +1098,7 @@ it never changes), `name` (a line up to `MAX_PERSON_NAME_LENGTH`), `title` (opti
 `managerId`, an active member of the workspace, a person or an agent account, whoever makes the account where none is named (`agent.invalid_manager` for anyone else, or for one who reports to the account).
 The account is made in no project ([ADR-0181](../adr/agent-accounts.md)): it is in every project open to the workspace as every member is, and a private one lists it when an owner adds it.
 The member's row is written at once, so that work is assigned to it before anyone signed in with it, and the login is let in as a listing lets one in ([ADR-0022](../adr/workspace.md)); its first sign-in is the account's `person.joined`.
+A listing made for the login before is the account's from then on, and a grant of the administrator's role that waits on it ([ADR-0244](../adr/workspace.md)) waits on for the account's first sign-in.
 A Workspace makes its own addresses: there the account may be made on the way, and the first sign-in with that address binds the provider's account to the row.
 At a git host a login goes to whoever registers it, so the account has to be the organization's before it is added here, as the pages, the command and the guide say, and the console holds the first sign-in to more than the name ([ADR-0126](../adr/agent-accounts.md)).
 Where the deployment names the organization at the host, the console asks it, as the account is added, which of its members the login is, in one question whose answer says both that the login is a member and which account the membership is of, so that no account that came to carry the name between two questions is read in its place, and binds the row to the host's id of that account:
@@ -1089,11 +1114,13 @@ It writes `person.listed` with `login` and `handle`.
 With the account the console makes its onboarding ([ADR-0181](../adr/agent-accounts.md)):
 its first message to the account, a `wake` of source `console` under the reference `onboarding` (`ONBOARDING_KEY`), sent by nobody, on the account's record of signals ([runner.md](runner.md#the-boards-wakes)), written in the transaction that makes the account, so that there is an account with its message or neither.
 It says what the agent does itself and what it cannot, to be asked for as decisions, in the words of the services the workspace names (`onboardingOf` in the package), within `MAX_SIGNAL_LENGTH`, and nothing is asked there of the account it signs in with, which comes before it.
+Words that would pass the bound, which names of an unusual length alone reach, are cut at the last whole line within it, with a line that says so.
 Whatever the services are, it says the one rule and how help is asked: the agent does everything it can itself, and asks for help only with what it cannot do ([ADR-0152](../adr/agent-instructions.md)).
 It names the account's own address where the account signs in with one, the login it was made with, and has it ask which address an invitation goes to where it does not, offering none; and it says that it is a message and no task;
 that a decision is asked on a task the account writes for its setup in a project it is in (`console task new "Set up @<handle>" --project <key> --take`), whose run stays open while a decision waits, the answer waking the account;
 that where it is in no project yet it says what it needs in its answer, which its supervisors read on its page; and that when nothing waits on anyone it says to its manager what is set up and what is not.
 The message waits on the account's record until a runner first connects, which is handed it as any signal not delivered yet, once.
+No page shows it while it waits: whoever supervises the account reads it, and whether it was delivered, with `console agent signals <handle>`.
 No task is made and nobody is listed in a project.
 
 A login a member already carries is refused, `409` `agent.login_is_member`, unless the input says `convert: true` ([ADR-0104](../adr/agent-accounts.md)): a persona's proposed login may spell a colleague's, and nobody is made an agent account by a name that happens to be theirs.
@@ -1183,12 +1210,16 @@ A change on a browser's session comes from the console's own pages.
 `PUT .../<name>` seeds a secret, write-only: the same body, answered without the value, the secret marked `seeded`.
 `DELETE .../<name>` removes one.
 The account is sent a wake at once for a secret put in, for a value changed and for one taken out ([runner.md](runner.md), [ADR-0196](../adr/agent-secrets.md)); what the account does to its own store wakes nobody.
+The store is changed whether the wake is sent or not: a wake that fails is logged by the secret's name, and the account's listing and its record have the change either way.
 No route of a supervisor's answers a value: `GET .../<name>` is nothing.
 The account's page sends the same from Settings, `/agents/<handle>/settings` ([ADR-0184](../adr/agent-secrets.md)): the value typed unseen, or the text of a file the person chose, read in the browser and sent as the value, never as a file, and the day it ends on where one is said.
+A file comes to the value `--file` of the command makes of it, its text whole but for the one newline it ends with (`secretOfFile` in the package):
+the page refuses a file that is no text, UTF-8 or UTF-16 by its mark with no control character but a tab and the ends of a line, one with nothing in it, one whose text is past `MAX_AGENT_SECRET_BYTES`, and, unread, one past `MAX_SECRET_FILE_BYTES`.
 A member who opens that address and supervises the account not is shown the way to offer one, below.
 
 **A secret offered to an account** ([ADR-0169](../adr/agent-secrets.md)), under `/api/v1/agents/<handle>/secret-offers` and `/api/v1/agents/me/secret-offers`.
 An offer is kept sealed apart from the store, changes nothing the account keeps, and no route answers its value.
+The offerer takes an offer back by no route: one made by mistake waits its days unless the account leaves it, and a value that leaked is rotated where it was made.
 
 - `POST /api/v1/agents/<handle>/secret-offers` offers one, for any member who sees the account, with a session or a token; `agent.not_found` for an account the member may not see, and `409 secret.offer_own` for the account itself.
   The body is `{ "name", "value", "note"?, "expiresOn"? }`: a secret's name, a value of at most 8 KiB (`secret.too_large`), what it is for in one line of at most 200 characters, and the day the value ends on.
@@ -1206,6 +1237,7 @@ An offer is kept sealed apart from the store, changes nothing the account keeps,
 `GET /api/v1/agents/<handle>/secret-accesses?before=&limit=` is the account's record of its store, for its supervisors: `{ "items": [{ "id", "name", "action", "by", "agent", "seeded", "at" }, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the line `before` on;
 `total` is how many there are from there on, this page and every one after it ([ADR-0275](../adr/pages.md); read as optional, for a console from before it).
 A line says what was done to which secret (`set`, `read` or `removed`), by whom, through which agent where they acted with a token, and whether it was a supervisor's doing; never a value.
+A rotation of the deployment's secret ([ADR-0127](../adr/deploy.md)) seals each value again as it was and notes nothing on the record: nobody set, read or removed a value.
 
 ### The runner: `PUT /api/v1/agents/me/runner` and the signals
 
@@ -1352,6 +1384,8 @@ and `older`, what of its events the asker does not read ([ADR-0230](../adr/trans
 - `POST .../<id>/files` takes a form with one part `file`, a picture (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) up to `MAX_FILE_BYTES`, and answers `201` with `{ "id", "name", "size", "contentType" }`, what an event names it by.
   The picture is kept without what is written beside its image, and `size` is of the bytes kept; one that cannot be read to its end is `file.unreadable_picture` (`400`), and nothing of it is kept ([ADR-0278](../adr/documents-and-files.md)).
   `transcript.too_fast` (`429`) beyond 60 a minute for one session.
+  A picture is read through only once its session takes it ([ADR-0281](../adr/documents-and-files.md)): one sent to a session that is not the account's or not open, or past the rate, is answered so, an unreadable one among them.
+  A picture a transcript already keeps is never written again: one kept by a console of before with what was written beside its image keeps its bytes and its hash.
 - `POST .../<id>/end` takes `{ "how" }` and answers the session; ended already, it stays as it ended.
 
 **Reading**, under `/api/v1/agents/<handle>/sessions`, for the account's supervisors, with a session or a token, and for the account itself, as `me` or by its handle, on a session of its own (`auth.forbidden` for whoever sees the account and does not supervise it; `agent.own_command` for a token the account made).
