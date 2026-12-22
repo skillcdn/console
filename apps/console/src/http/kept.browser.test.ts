@@ -117,8 +117,10 @@ async function failingOnce(
 
 /** The number beside My decisions in the navigation; none shown is none waiting. */
 const tabCount = async (page: Page): Promise<number> => {
-  const count = page.locator('a.sc-tab[href="/decisions"] .sc-nav-count');
-  return (await count.count()) === 0 ? 0 : Number(await count.first().textContent());
+  // Read in one asking. Counted and then read, a number that went in between is waited for
+  // until the test gives up, with the last answer it had: the page right, and the test wrong.
+  const [count] = await page.locator('a.sc-tab[href="/decisions"] .sc-nav-count').allTextContents();
+  return count === undefined ? 0 : Number(count);
 };
 const waiting = (page: Page) => page.locator('section[aria-label="Waiting for you"]');
 /** How many decisions the page lists as waiting for the person. */
