@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RestPerson, RestRun, RestRuns, RestTask, RestTasks } from "./api.js";
-import type { TaskFilter } from "./client.js";
+import type { RunFilter, TaskFilter } from "./client.js";
 import {
   DESK_PROJECTS,
   DESK_RUNS,
@@ -29,7 +29,6 @@ const alice: RestPerson = {
   source: "listed",
   deactivatedAt: null,
 };
-const bob: RestPerson = { ...alice, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
 
 const web: DeskProject = { key: "web", name: "The web app", color: null, symbol: null, icon: null };
 const docs: DeskProject = {
@@ -235,10 +234,7 @@ describe("the words of a search", () => {
 /** A reader that answers from what it is given and keeps what it was asked: a desk asks for the brief form of both. */
 function readerOf(answers: {
   readonly tasks?: (key: string, filter: TaskFilter) => RestTasks;
-  readonly runs?: (
-    key: string,
-    filter: { readonly open?: boolean; readonly limit?: number; readonly offset?: number },
-  ) => RestRuns;
+  readonly runs?: (key: string, filter: RunFilter) => RestRuns;
 }): {
   readonly reader: DeskReader;
   readonly asked: { readonly key: string; readonly what: string; readonly filter: unknown }[];
@@ -262,7 +258,7 @@ function readerOf(answers: {
 }
 
 describe("reading a person's closed work", () => {
-  it("asks each project three bounded questions, and keeps the person's own runs", async () => {
+  it("asks each project three bounded questions, all of them for the person's own", async () => {
     const closed = task({
       state: "done",
       doneAt: noon("2026-10-13"),
@@ -275,7 +271,6 @@ describe("reading a person's closed work", () => {
       title: "Put away",
     });
     const mine = run({ taskId: closed.id, endedAt: noon("2026-10-13") });
-    const theirs = run({ person: bob, endedAt: noon("2026-10-14") });
     const { reader, asked } = readerOf({
       tasks: (key, filter) =>
         key !== "web"
@@ -283,8 +278,7 @@ describe("reading a person's closed work", () => {
           : filter.archived === true
             ? { items: [away], more: true }
             : { items: [closed], more: false },
-      runs: (key) =>
-        key === "web" ? { items: [theirs, mine], more: false } : { items: [], more: false },
+      runs: (key) => ({ items: key === "web" ? [mine] : [], more: false }),
     });
     const history = await readHistory(reader, { projects: [web, docs], personId: alice.id });
     expect(asked).toHaveLength(6);
@@ -299,7 +293,11 @@ describe("reading a person's closed work", () => {
         what: "tasks",
         filter: { worker: alice.id, q: undefined, limit: DESK_TASKS, offset: 0, archived: true },
       },
-      { key: "web", what: "runs", filter: { open: false, limit: DESK_RUNS, offset: 0 } },
+      {
+        key: "web",
+        what: "runs",
+        filter: { person: alice.id, open: false, limit: DESK_RUNS, offset: 0 },
+      },
     ]);
     // The last closed first: put away on the 14th, then done on the 13th.
     expect(history.tasks.map((item) => item.task.title)).toEqual([
@@ -373,7 +371,7 @@ describe("reading a person's closed work", () => {
 });
 
 describe("reading a person's open runs", () => {
-  it("asks only the projects where a task of the plate says a run is open", async () => {
+  it("asks only the projects where a task of the plate says a run is open, for the person's own", async () => {
     const working = task({ state: "in_progress", openRuns: 1, title: "At work" });
     const quiet = task({ state: "ready", openRuns: 0 });
     const mine = run({
@@ -383,9 +381,8 @@ describe("reading a person's open runs", () => {
       lastHeardAt: noon("2026-10-13"),
     });
     const waiting = run({ status: "waiting", endedAt: null, lastHeardAt: noon("2026-10-14") });
-    const theirs = run({ person: bob, status: "running", endedAt: null });
     const { reader, asked } = readerOf({
-      runs: () => ({ items: [mine, theirs, waiting], more: false }),
+      runs: () => ({ items: [mine, waiting], more: false }),
     });
     const runs = await readOpenRuns(reader, {
       tasks: [
@@ -394,8 +391,9 @@ describe("reading a person's open runs", () => {
       ],
       personId: alice.id,
     });
-    expect(asked).toEqual([{ key: "web", what: "runs", filter: { open: true, limit: DESK_RUNS } }]);
-    // The last heard from first; another person's run on the same task is not the person's.
+    // With no page asked for: none of the person's open runs is past what is read.
+    expect(asked).toEqual([{ key: "web", what: "runs", filter: { person: alice.id, open: true } }]);
+    // The last heard from first.
     expect(runs.map((item) => item.run.id)).toEqual([waiting.id, mine.id]);
     expect(runs.map((item) => item.title)).toEqual([undefined, "At work"]);
   });

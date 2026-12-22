@@ -176,7 +176,7 @@ describe("createClient", () => {
       { id: "0199c4d8-0000-7000-8000-0000000000c2", body: "Fixed it.", createdAt: WHEN },
     ];
     const TASKS = "GET https://console.test/api/v1/projects/web/tasks?open=true&limit=5&brief=true";
-    const RUNS = "GET https://console.test/api/v1/projects/web/runs?open=true&mine=true&brief=true";
+    const RUNS = `GET https://console.test/api/v1/projects/web/runs?open=true&person=${PERSON.id}&brief=true`;
     // A console that knows the brief form: no body, no report, the reports counted.
     const now = fakeFetch({
       [TASKS]: { body: { items: [task], more: false } },
@@ -187,7 +187,7 @@ describe("createClient", () => {
       items: [task],
       more: false,
     });
-    const counted = await brief.runBriefs({ open: true, mine: true });
+    const counted = await brief.runBriefs({ open: true, person: PERSON.id });
     expect(counted.more).toBe(true);
     expect(counted.items.map(reportCountOf)).toEqual([7]);
     expect(now.calls.map((call) => `GET ${call.url}`)).toEqual([TASKS, RUNS]);
@@ -204,7 +204,7 @@ describe("createClient", () => {
       items: [task],
       more: false,
     });
-    const sent = await whole.runBriefs({ open: true, mine: true });
+    const sent = await whole.runBriefs({ open: true, person: PERSON.id });
     expect(sent.items.map(reportCountOf)).toEqual([2]);
     expect(sent.items[0]?.reports).toEqual(reports);
     // A run that says neither has none; a hostile count is refused as any answer out of shape.

@@ -13,7 +13,7 @@ import { addDays, dayOf, weekOf } from "./dates.js";
 export const DESK_PROJECTS = 12;
 /** How many tasks of a listing a project gives one visit at once. */
 export const DESK_TASKS = 100;
-/** How many runs a project gives one visit at once: a run carries its reports, so fewer. */
+/** How many of the person's ended runs a project gives one visit at once. */
 export const DESK_RUNS = 30;
 /** How many weeks the figures count back, this week among them. */
 export const DESK_WEEKS = 8;
@@ -224,8 +224,8 @@ export interface DeskHistory {
 /**
  * A page of the person's closed work, across their projects: from each of the first
  * `DESK_PROJECTS`, the closed tasks they worked on that are on the board, those put away, and
- * the runs that ended, of which theirs are kept. Three requests a project, each bounded;
- * `words` narrows the tasks at the console and the runs here; `page` is which page of each.
+ * their runs that ended. Three requests a project, each bounded; `words` narrows the tasks at
+ * the console and the runs here; `page` is which page of each.
  */
 export async function readHistory(
   reader: DeskReader,
@@ -253,14 +253,16 @@ export async function readHistory(
       const [closed, away, ended] = await Promise.all([
         client.taskBriefs({ ...filter, open: false }, signal),
         client.taskBriefs({ ...filter, archived: true }, signal),
-        client.runBriefs({ open: false, limit: DESK_RUNS, offset: page * DESK_RUNS }, signal),
+        client.runBriefs(
+          { person: input.personId, open: false, limit: DESK_RUNS, offset: page * DESK_RUNS },
+          signal,
+        ),
       ]);
       const tasks = [...closed.items, ...away.items];
       const titles = new Map(tasks.map((task) => [task.id, task.title]));
       return {
         tasks: tasks.map((task) => ({ project, task })),
         runs: ended.items
-          .filter((run) => run.person.id === input.personId)
           .map((run) => ({ project, run, title: titles.get(run.taskId) }))
           .filter((run) => runHolds(run, words)),
         more: closed.more || away.more || ended.more,
@@ -300,8 +302,10 @@ export function withHistory(earlier: DeskHistory, later: DeskHistory): DeskHisto
 }
 
 /**
- * The person's runs that are open, in the projects where a task on their plate says one is:
- * one request a project, `DESK_PROJECTS` at most, each run with its task's title from the plate.
+ * The person's runs that are open, whichever of their agents began them, in the projects where a
+ * task on their plate says one is: one request a project, each run with its task's title from the
+ * plate. The console narrows them to the person's and answers them all, so none is left out:
+ * read as the project's newest, theirs went missing behind the newer runs of others.
  */
 export async function readOpenRuns(
   reader: DeskReader,
@@ -316,13 +320,11 @@ export async function readOpenRuns(
   }
   const titles = new Map(input.tasks.map(({ task }) => [task.id, task.title]));
   const read = await Promise.all(
-    [...projects.values()].slice(0, DESK_PROJECTS).map(async (project) => {
+    [...projects.values()].map(async (project) => {
       const open = await reader
         .project(project.key)
-        .runBriefs({ open: true, limit: DESK_RUNS }, signal);
-      return open.items
-        .filter((run) => run.person.id === input.personId)
-        .map((run) => ({ project, run, title: titles.get(run.taskId) }));
+        .runBriefs({ person: input.personId, open: true }, signal);
+      return open.items.map((run) => ({ project, run, title: titles.get(run.taskId) }));
     }),
   );
   return read.flat().sort((a, b) => b.run.lastHeardAt.localeCompare(a.run.lastHeardAt));

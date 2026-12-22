@@ -1332,7 +1332,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   runs: {
     usage: "runs [--task <number|id>] [--open] [--mine] [--limit <n>] [--offset <n>]",
     synopsis: "The runs, newest first, each with when its agent was last heard from.",
-    about: `The runs, newest first, each with when its agent was last heard from: --open keeps the ones not over, --mine those begun with this token, which is one agent's: a run of the same person begun through another agent, or before a new sign-in, is listed without --mine, and the listing says so. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on.`,
+    about: `The runs, newest first, each with when its agent was last heard from: --open keeps the ones not over, --mine yours, whichever of your agents began them, which each line names. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on.`,
   },
   run: {
     usage: "run <id>  |  run --task <number|id>",

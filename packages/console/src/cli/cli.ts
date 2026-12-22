@@ -911,12 +911,10 @@ async function openRunsOfThePerson(
   project: ProjectClient,
 ): Promise<readonly RestRunBrief[]> {
   try {
-    const [me, open] = await Promise.all([
-      session.client.me(),
-      project.runBriefs({ open: true, limit: LIST_LIMIT }),
-    ]);
-    const person = me.person;
-    return person === null ? [] : open.items.filter((run) => run.person.id === person.id);
+    const { person } = await session.client.me();
+    return person === null
+      ? []
+      : (await project.runBriefs({ person: person.id, open: true })).items;
   } catch (error) {
     if (error instanceof ApiError) {
       return [];
@@ -5734,48 +5732,24 @@ const runs: Command = async (args, io) => {
   const project = await session.project();
   const ref = text(values, "task");
   const taskId = ref === undefined ? undefined : (await project.task(ref)).id;
-  const mine = on(values, "mine");
+  // The person's own, as `tasks --mine` has them: whichever of their agents began a run, which
+  // its line names. The API's `mine` is one token's, and a new sign-in would lose the rest.
+  const person = on(values, "mine") ? await personIdOf(session, "me") : undefined;
   const filter = {
     ...(taskId === undefined ? {} : { task: taskId }),
     ...(on(values, "open") ? { open: true } : {}),
-    ...(mine ? { mine: true } : {}),
+    ...(typeof person === "string" ? { person } : {}),
     ...page,
   };
-  const [found, agent] = await Promise.all([
-    // A line a run, its reports counted: the brief form, unless --json asks for the console's own.
-    session.json ? project.runs(filter) : project.runBriefs(filter),
-    // With a token, --mine is the runs begun with that token, one agent's, and a person may
-    // have more: an empty listing would read as if they had none, so whose these are is said.
-    mine && !session.json ? tokenNameOf(session) : undefined,
-  ]);
-  const others =
-    "A run of yours begun through another agent, or before a new sign-in, is listed without --mine, where each line says whom it is for and through which agent.";
-  answer(io, session, found, () => {
-    if (found.items.length === 0) {
-      return agent === undefined
-        ? "No runs."
-        : `No runs begun through this agent (${agent}). ${others}`;
-    }
-    const listed =
-      found.items.map(formatRunLine).join("\n") + formatMore(found.more, page.limit, page.offset);
-    return agent === undefined
-      ? listed
-      : `${listed}\nThese are the runs begun through this agent (${agent}). ${others}`;
-  });
+  // A line a run, its reports counted: the brief form, unless --json asks for the console's own.
+  const found = session.json ? await project.runs(filter) : await project.runBriefs(filter);
+  answer(io, session, found, () =>
+    found.items.length === 0
+      ? "No runs."
+      : found.items.map(formatRunLine).join("\n") + formatMore(found.more, page.limit, page.offset),
+  );
   return EXIT.ok;
 };
-
-/** What the token the command acts with is called, or nothing where it acts on a session or cannot be asked. */
-async function tokenNameOf(session: Session): Promise<string | undefined> {
-  try {
-    return (await session.client.me()).agent ?? undefined;
-  } catch (error) {
-    if (error instanceof ApiError) {
-      return undefined;
-    }
-    throw error;
-  }
-}
 
 const RUN_USAGE =
   "Say which run: console run <id>, or console run --task <number|id> for the latest run on a task";

@@ -534,14 +534,19 @@ const goalsQuery = z.object({
 const decisionQuery = z.object({
   wait: z.coerce.number().int().min(0).max(MAX_WAIT_SECONDS).default(0),
 });
-const runsQuery = z.object({
-  task: z.string().regex(UUID).optional(),
-  open: z.enum(["true", "false"]).optional(),
-  mine: z.enum(["true", "false"]).optional(),
-  /** `true` for the runs without their reports, counted, for what lists them and shows none. */
-  brief: z.enum(["true", "false"]).optional(),
-  ...page,
-});
+const runsQuery = z
+  .object({
+    task: z.string().regex(UUID).optional(),
+    open: z.enum(["true", "false"]).optional(),
+    mine: z.enum(["true", "false"]).optional(),
+    person: z.string().regex(UUID).optional(),
+    /** `true` for the runs without their reports, counted, for what lists them and shows none. */
+    brief: z.enum(["true", "false"]).optional(),
+    ...page,
+  })
+  .refine((query) => query.mine !== "true" || query.person === undefined, {
+    message: "Say mine or person, not both.",
+  });
 const eventsQuery = z.object({
   after: z.coerce.number().int().min(0).default(0),
   /** `true` for the newest events, oldest first, and whether there are earlier ones; `after` is not looked at then. */
@@ -3637,7 +3642,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       open: query.data.open === undefined ? undefined : query.data.open === "true",
       // An agent's own runs are the ones begun with its token; a person's, the ones for them.
       tokenId: mine && found.token !== undefined ? found.token.id : undefined,
-      personId: mine && found.token === undefined ? found.person.id : undefined,
+      // `person` is whose they are whatever token asks: a member's across their agents.
+      personId: mine && found.token === undefined ? found.person.id : query.data.person,
       brief: query.data.brief === "true",
       limit: query.data.limit,
       offset: query.data.offset,

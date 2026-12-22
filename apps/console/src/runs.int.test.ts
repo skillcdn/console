@@ -287,6 +287,13 @@ describe("runs", () => {
     expect(
       restRunsSchema.parse(await (await asPerson(bob, "GET", `${IN}/runs?mine=true`)).json()).items,
     ).toEqual([]);
+    // By the person they are for, whichever token asks and whichever began them; not with `mine`.
+    const forAlice = `person=${mine.person.id}`;
+    expect(await list(codex, `?open=true&${forAlice}`)).toEqual([theirs.id, mine.id]);
+    expect(await list(codex, `?person=${task.id}`)).toEqual([]);
+    for (const refused of [`${forAlice}&mine=true`, "person=alice"]) {
+      expect((await asAgent(codex, "GET", `${IN}/runs?${refused}`)).status, refused).toBe(400);
+    }
     const failed = await asAgent(codex, "POST", `${IN}/runs/${theirs.id}/end`, {
       status: "failed",
       summary: "Could not.",

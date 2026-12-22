@@ -428,6 +428,18 @@ export interface TaskFilter extends Page {
   readonly archived?: boolean | undefined;
 }
 
+/** What the runs of a project are narrowed to: those on one task, open or over, the asker's own, or one person's; and which page of them. */
+export interface RunFilter extends Page {
+  /** The id of a task. */
+  readonly task?: string | undefined;
+  /** True for the runs not over; false for those over. */
+  readonly open?: boolean | undefined;
+  /** True for the asker's own: with a token, those begun with that token alone. Not with `person`. */
+  readonly mine?: boolean | undefined;
+  /** The id of the member the runs are for, whichever of their agents began them. */
+  readonly person?: string | undefined;
+}
+
 /** What a folder's listing, or a search, of the documents is narrowed to. */
 export interface DocumentFilter {
   /** The folder to list, `""` or left out for the root. */
@@ -524,19 +536,13 @@ export interface ProjectClient {
   updateDecision(id: string, patch: RestDecisionPatch): Promise<RestDecision>;
   /** Addresses a decision that waits anew (ADR-0096): the people named, by id, take the place of those it was for. */
   addressDecision(id: string, deciderIds: readonly string[]): Promise<RestDecision>;
-  /** The runs, newest first; or only those on one task, only the open ones, only the asker's own; a page of them. */
-  runs(
-    filter?: { readonly task?: string; readonly open?: boolean; readonly mine?: boolean } & Page,
-    signal?: AbortSignal,
-  ): Promise<RestRuns>;
+  /** The runs, newest first, narrowed by `filter`; a page of them. */
+  runs(filter?: RunFilter, signal?: AbortSignal): Promise<RestRuns>;
   /**
    * The same page of the runs without their reports, counted (`?brief=true`), for what lists
    * runs and shows no report: `reportCountOf` says how many reports a run has.
    */
-  runBriefs(
-    filter?: { readonly task?: string; readonly open?: boolean; readonly mine?: boolean } & Page,
-    signal?: AbortSignal,
-  ): Promise<RestRunBriefs>;
+  runBriefs(filter?: RunFilter, signal?: AbortSignal): Promise<RestRunBriefs>;
   run(id: string, signal?: AbortSignal): Promise<RestRun>;
   /** Takes a task: a run begins, for the person the asker is or acts for. */
   startRun(input: RestRunInput): Promise<RestRun>;
@@ -1380,12 +1386,11 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     offset: number(filter.offset),
   });
   /** What narrows a page of the runs, as the query of its address. */
-  const runsQuery = (
-    filter: { readonly task?: string; readonly open?: boolean; readonly mine?: boolean } & Page,
-  ): Record<string, string | undefined> => ({
+  const runsQuery = (filter: RunFilter): Record<string, string | undefined> => ({
     task: filter.task,
     open: flag(filter.open),
     mine: flag(filter.mine),
+    person: filter.person,
     limit: number(filter.limit),
     offset: number(filter.offset),
   });

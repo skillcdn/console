@@ -2622,7 +2622,8 @@ describe("the console command", () => {
   });
 
   it("names the person's open runs begun through another of their agents, before any word of taking", async () => {
-    const OTHERS = `GET ${IN}/runs?open=true&limit=500&brief=true`;
+    // The console is asked for the person's own, so that none is past what one page reads.
+    const OTHERS = `GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`;
     const waiting = {
       ...RUN,
       id: "0199c4d8-0000-7000-8000-000000000023",
@@ -2631,16 +2632,10 @@ describe("the console command", () => {
       waitingFor: DECISION.id,
     };
     const second = { ...waiting, id: "0199c4d8-0000-7000-8000-000000000025", waitingFor: null };
-    const bobs = {
-      ...RUN,
-      id: "0199c4d8-0000-7000-8000-000000000024",
-      person: { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" },
-      agent: "Bob's agent",
-    };
     const one = fakeConsole({
       [OPEN_RUNS]: { body: { more: false, items: [] } },
       "GET /api/v1/me": { body: ME },
-      [OTHERS]: { body: { more: false, items: [waiting, bobs] } },
+      [OTHERS]: { body: { more: false, items: [waiting] } },
     });
     // Every command on a run says the same: the run is there, and --run goes on with it.
     for (const args of [
@@ -2671,8 +2666,7 @@ describe("the console command", () => {
         ),
         args.join(" "),
       ).toBe(true);
-      // Another person's run is not theirs to go on with, and taking is not what to do first.
-      expect(err).not.toContain(bobs.id);
+      // Taking is not what to do first.
       expect(err).not.toContain("console take");
     }
     // Several: each is named, and one of them is chosen.
@@ -2693,7 +2687,7 @@ describe("the console command", () => {
     const nobodys = fakeConsole({
       [OPEN_RUNS]: { body: { more: false, items: [] } },
       "GET /api/v1/me": { body: ME },
-      [OTHERS]: { body: { more: false, items: [bobs] } },
+      [OTHERS]: { body: { more: false, items: [] } },
     });
     const none = harness({ fetch: nobodys.fetch, env: SIGNED_IN });
     expect(await runCli(["report", "x"], none.io)).toBe(EXIT.failed);
@@ -2707,48 +2701,23 @@ describe("the console command", () => {
     expect(m.err()).toContain("run.none: no run of yours is open in this project.");
   });
 
-  it("says whose the runs of --mine are: this agent's, with how the person's others are listed", async () => {
-    const MINE = `GET ${IN}/runs?mine=true&limit=50&offset=0&brief=true`;
-    const OTHERS =
-      " A run of yours begun through another agent, or before a new sign-in, is listed without --mine, where each line says whom it is for and through which agent.\n";
-    const empty = fakeConsole({
+  it("lists with --mine the person's runs, whichever of their agents began them", async () => {
+    const MINE = `GET ${IN}/runs?person=${PERSON.id}&limit=50&offset=0`;
+    const { fetch } = fakeConsole({
+      [`${MINE}&brief=true`]: { body: { more: false, items: [RUN] } },
       [MINE]: { body: { more: false, items: [] } },
-      [`GET ${IN}/runs?mine=true&limit=50&offset=0`]: { body: { more: false, items: [] } },
       "GET /api/v1/me": { body: ME },
-    });
-    const none = harness({ fetch: empty.fetch, env: SIGNED_IN });
-    expect(await runCli(["runs", "--mine"], none.io)).toBe(EXIT.ok);
-    expect(none.out()).toBe(`No runs begun through this agent (Claude Code on laptop).${OTHERS}`);
-    const some = fakeConsole({
-      [MINE]: { body: { more: false, items: [RUN] } },
-      "GET /api/v1/me": { body: ME },
-    });
-    const listed = harness({ fetch: some.fetch, env: SIGNED_IN });
-    expect(await runCli(["runs", "--mine"], listed.io)).toBe(EXIT.ok);
-    expect(listed.out().startsWith(`${RUN.id}  running  Claude Code for alice`)).toBe(true);
-    expect(
-      listed
-        .out()
-        .endsWith(
-          `\nThese are the runs begun through this agent (Claude Code on laptop).${OTHERS}`,
-        ),
-    ).toBe(true);
-    // Signed in as the account itself there is one sign-in and no token: the runs are the
-    // account's, and nothing more is to be said. Nor in --json, nor without --mine.
-    const itself = fakeConsole({
-      [MINE]: { body: { more: false, items: [] } },
-      "GET /api/v1/me": { body: { ...ME, agent: null } },
       [`GET ${IN}/runs?limit=50&offset=0&brief=true`]: { body: { more: false, items: [] } },
     });
-    const account = harness({ fetch: itself.fetch, env: SIGNED_IN });
-    expect(await runCli(["runs", "--mine"], account.io)).toBe(EXIT.ok);
-    expect(account.out()).toBe("No runs.\n");
-    const all = harness({ fetch: itself.fetch, env: SIGNED_IN });
-    expect(await runCli(["runs"], all.io)).toBe(EXIT.ok);
-    expect(all.out()).toBe("No runs.\n");
-    const json = harness({ fetch: empty.fetch, env: SIGNED_IN });
+    const listed = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["runs", "--mine"], listed.io)).toBe(EXIT.ok);
+    expect(listed.out()).toMatch(new RegExp(`^${RUN.id}  running  Claude Code for alice.*\\n$`));
+    const json = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["runs", "--mine", "--json"], json.io)).toBe(EXIT.ok);
     expect(JSON.parse(json.out())).toEqual({ more: false, items: [] });
+    const all = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["runs"], all.io)).toBe(EXIT.ok);
+    expect(all.out()).toBe("No runs.\n");
   });
 
   it("hands in a link as it is, and a file as its bytes, and says where the file is read", async () => {
@@ -3356,7 +3325,9 @@ describe("the console command", () => {
     const none = fakeConsole({
       [OPEN_RUNS]: { body: { more: false, items: [] } },
       "GET /api/v1/me": { body: ME },
-      [`GET ${IN}/runs?open=true&limit=500&brief=true`]: { body: { more: false, items: [] } },
+      [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: {
+        body: { more: false, items: [] },
+      },
     });
     const h = harness({ fetch: none.fetch, env: SIGNED_IN });
     expect(await runCli(["ask", "Which?", "--option", "a", "--option", "b"], h.io)).toBe(

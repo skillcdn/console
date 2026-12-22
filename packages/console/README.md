@@ -494,8 +494,8 @@ Nothing of it is mounted by the shell; each is added by a line.
   what was done by week, as columns; and what was done by project and by category, as bars; where nothing was closed in the weeks, what would be counted) and `DeskArchive` (the closed tasks and the ended runs, found by words, a page at a time).
   `DeskPage` reads for them through the client, as the member, a page of each project at a time, in the brief form of the lists (`taskBriefs` and `runBriefs` of a project's client: the tasks without their bodies, the runs without their reports, which no view shows):
   `readOpenRuns` and `readHistory` (bounded by `DESK_PROJECTS`, `DESK_TASKS` and `DESK_RUNS`; `withHistory` joins the next page), `standingOf` and `figuresOf` (`DESK_WEEKS` weeks, as the workspace begins a week).
-  Of the runs it keeps those that are for the member, on the page, and never asks for `mine`: with a token that is the runs begun with that token, which a person who signs their command in again would lose.
-  The figures and the archive say where there was more than they read; the open runs of what stands now are read within `DESK_PROJECTS` and `DESK_RUNS`, and that view says nothing of any past them.
+  The runs it asks for are the member's (`person`), and never `mine`: with a token that is the runs begun with that token, which a person who signs their command in again would lose.
+  The figures and the archive say where there was more than they read; what stands now shows every open run of the member's.
 - **The ready views are an example** of a page of figures built from the parts, laid out as [Charts](#charts) are meant: the few numbers that matter first (`Stats`), then one chart, then what breaks them down (`BarList`).
   No figure stands twice at one level: a chart's own figures are its table for a reader who cannot see it, and a `FigureTable` is for figures no chart beside it shows, an item's days say.
   Where there is nothing yet a view says what would fill it (`EmptyState`) and draws no empty axis.

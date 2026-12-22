@@ -22,7 +22,7 @@ The threshold is one number for the deployment, its operator's to set or to turn
 Nothing is claimed of the agent (ADR-0020): the run is ended because the board has not heard from it.
 Why: the runs left open are mostly of agents closed with their terminal or their session, whose tasks nobody takes over and nobody goes back to mark, so the moment a run was last heard from is there to judge by and nobody judges; the silence of a run that waits is the person's, not the agent's.
 Rejected: a status of its own for a run that fell silent, another word for every page and command to know; a threshold for each project or task, a setting nobody would tune; ending a run that waits for a person, whose delay would end the agent's work.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/runs?task=&open=&mine=&limit=&offset=` and `GET .../runs/<id>`"; [deploy/README.md](../../deploy/README.md), "Environment contract".
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/runs?task=&open=&person=&mine=&limit=&offset=` and `GET .../runs/<id>`"; [deploy/README.md](../../deploy/README.md), "Environment contract".
 
 ## ADR-0114: The end of a run leaves no task at work behind it
 

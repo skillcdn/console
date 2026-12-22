@@ -816,11 +816,14 @@ The patch, for an owner, takes any of `title`, `body`, `state`, `category`, `sta
 A goal is never deleted: one let go is `dropped`.
 A task works towards a goal through its `goalId`; the goal's events are read from the project's feed with `goal=<id>`.
 
-### `GET /api/v1/projects/<key>/runs?task=&open=&mine=&limit=&offset=` and `GET .../runs/<id>`
+### `GET /api/v1/projects/<key>/runs?task=&open=&person=&mine=&limit=&offset=` and `GET .../runs/<id>`
 
 `{ "items": [run, ...], "more": boolean }`: the project's runs, newest first, a page at a time as the tasks are (`limit`, `offset`, `more`);
 `brief=true` answers the same page with every run without its `reports` and with `reportCount`, how many it has, counted and never read, for what lists runs and shows no report (a console from before 0.5.1 ignores the word and answers the runs whole, so whoever asks for the brief form reads `reportCount` and `reports` as optional, and counts the reports it was sent where none were counted:
-`reportCountOf` in the package); `task=<id>` keeps those on one task, `open=true` those not over (`running` or `waiting`) and `open=false` those over, `mine=true` the asker's own: with a token, the runs begun with that token, which is one agent's; on a session, the runs for the person.
+`reportCountOf` in the package); `task=<id>` keeps those on one task, `open=true` those not over (`running` or `waiting`) and `open=false` those over.
+`person=<member id>` keeps the runs for one member, whichever of their agents began them and whoever asks, among the runs the asker may list anyway;
+`mine=true` the asker's own: with a token, the runs begun with that token, which is one agent's; on a session, the runs for the person.
+The two together are `request.invalid`.
 A run is one agent's work on one task for one person: `taskId` and `taskNumber` (the one people say), `person` (whom the agent acts for), `agent` (what it calls itself), `status` (`running`, that is open, `waiting` for a decision, `finished`, `failed`, `abandoned`), `startedAt`, `endedAt` or `null`, `lastHeardAt` (when the agent was last heard from through the run:
 its start, then its latest report, hand-in or question; the console knows nothing of an agent but what it sends, and claims nothing more, [ADR-0020](../adr/runs-and-reviews.md);
 a run `running` and not heard from for twelve hours, or the hours the deployment sets, which after the answer to a decision it waited for are counted from the answer, is ended by the console as `abandoned`, its `summary` saying so and `run.ended` naming no actor and `reason: "unheard"`, while a run `waiting` for an answer waits on, [ADR-0041](../adr/runs-and-reviews.md)), `summary` (Markdown,

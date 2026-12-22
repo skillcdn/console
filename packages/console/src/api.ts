@@ -62,6 +62,7 @@ export {
   type PackClient,
   type Page,
   type ProjectClient,
+  type RunFilter,
   type TaskFilter,
 } from "./client.js";
 export {
