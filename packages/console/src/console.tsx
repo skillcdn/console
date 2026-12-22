@@ -2989,9 +2989,10 @@ export function ArchivedProjects(props: {
 }
 
 /**
- * The workspace's settings (ADR-0023): its rules, the console's own until an administrator
- * writes the organization's; its categories, kept on their own page; and where its skills come
- * from, which whoever runs the console set. Read by everyone; the rules written by an administrator.
+ * The workspace's settings (ADR-0023, ADR-0120): its rules, the console's own with what an
+ * administrator adds for the organization under them; its categories, kept on their own page;
+ * and where its skills come from, which whoever runs the console set. Read by everyone; what
+ * is added to the rules is written by an administrator.
  */
 function WorkspaceSettingsPage(props: {
   readonly form: "rules" | "workspace" | "services" | "pack-token" | "skills" | undefined;

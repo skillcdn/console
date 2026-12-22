@@ -43,7 +43,7 @@
   --sc-color-neutral: #4b5563;
   --sc-color-neutral-subtle: #e7eaf0;
   /* The series of a chart (ADR-0123, ADR-0134): blue, coral, raspberry, teal, violet, green, the warm coral
-     second so that the commonest charts, of two series, put the two that stand furthest apart side
+     second so that the commonest charts, of two series, put two that stand well apart side
      by side, to full colour vision and to a reader who does not tell red from green. The console's
      own hues, and a coral between its pink and its orange, each stepped until any two of the
      six are told apart, also by a reader who does not tell red from green, and until each

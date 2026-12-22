@@ -122,8 +122,8 @@ export const USAGE_LIMIT_WINDOW_MS = 60_000;
  * The window a usage limit stands in (ADR-0232), by the name its product gave it: of the windows
  * the product last said, the one that resets when the limit ends; where the limit names no end,
  * or several windows reset then, the one of them used up. Nothing where that is not one window:
- * a product that says nothing of its windows (Codex and a product over `acp`, as their drivers
- * read them) is named no window, and none is guessed between two.
+ * a product that says nothing of its windows (one over `acp`, as its driver reads it) is named
+ * no window, and none is guessed between two.
  */
 export function usageLimitWindow(
   usage:
