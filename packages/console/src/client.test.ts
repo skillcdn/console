@@ -777,6 +777,54 @@ describe("what a client says of its writes (ADR-0304)", () => {
     expect(heard).toHaveLength(3);
   });
 
+  it("says nothing of a claim that still waits, asked again and again, and tells of it once it waits no more", async () => {
+    const CLAIM = "POST https://console.test/api/v1/projects/web/pack-token/connect/claim";
+    const WORKSPACES = "POST https://console.test/api/v1/workspace/pack-token/connect/claim";
+    const AGENTS = "POST https://console.test/api/v1/connect/claim";
+    const at = "2026-10-09T10:00:00.000Z";
+    const pending = {
+      status: "pending",
+      code: "ABCD-EFGH",
+      url: "https://skillcdn.example/connect",
+      expiresAt: at,
+      intervalSeconds: 5,
+    };
+    const answers: Record<string, { status?: number; body?: unknown }> = {
+      [CLAIM]: { body: pending },
+      [WORKSPACES]: { body: pending },
+      [AGENTS]: { body: { status: "pending", expiresAt: at } },
+    };
+    const { send } = fakeFetch(answers);
+    const client = createClient({ baseUrl: "https://console.test", fetch: send });
+    const heard: string[] = [];
+    client.onWrite?.((write) => heard.push(write.path));
+    // A page asks every few seconds while the person approves elsewhere, and nothing a page
+    // shows has changed: read after each, everything would be read every few seconds.
+    await client.project("web").claimPackTokenConnection();
+    await client.project("web").claimPackTokenConnection();
+    await client.claimWorkspacePackTokenConnection();
+    await client.claimConnection("the secret of the test");
+    expect(heard).toEqual([]);
+    // Nor has it where the console refuses the asking, which the page repeats.
+    answers[CLAIM] = { status: 503, body: { error: { code: "internal", message: "Later." } } };
+    await expect(client.project("web").claimPackTokenConnection()).rejects.toBeInstanceOf(ApiError);
+    expect(heard).toEqual([]);
+    // The token is kept: what the pages show of the project is read again.
+    answers[CLAIM] = { body: { status: "connected", project: PROJECT } };
+    await client.project("web").claimPackTokenConnection();
+    expect(heard).toEqual(["/api/v1/projects/web/pack-token/connect/claim"]);
+    // A request that ended, or one the console no longer has, waits no more either.
+    answers[WORKSPACES] = { body: { status: "ended", reason: "expired" } };
+    await client.claimWorkspacePackTokenConnection();
+    answers[CLAIM] = { body: { status: "none" } };
+    await client.project("web").claimPackTokenConnection();
+    expect(heard).toEqual([
+      "/api/v1/projects/web/pack-token/connect/claim",
+      "/api/v1/workspace/pack-token/connect/claim",
+      "/api/v1/projects/web/pack-token/connect/claim",
+    ]);
+  });
+
   it("answers a write as the console did where whoever hears of it throws, and tells the others", async () => {
     const { send, calls } = fakeFetch({
       "POST https://console.test/api/v1/projects/web/archive": { body: PROJECT },

@@ -120,6 +120,8 @@ function fakeConsole() {
     signedIn: true,
     /** Who the browser's session is: one cookie for every window of it. */
     who: ANA,
+    /** Whether the person approved the pack token's connection at the deployment. */
+    approved: false,
     /** What the token asking is called, where a token asks and no session. */
     agent: null as string | null,
   };
@@ -186,6 +188,16 @@ function fakeConsole() {
       case "POST /api/v1/projects/web/restore":
         so.archived = false;
         return WEB;
+      case "POST /api/v1/projects/web/pack-token/connect/claim":
+        return so.approved
+          ? { status: "connected", project: WEB }
+          : {
+              status: "pending",
+              code: "ABCD-EFGH",
+              url: "https://skillcdn.example/connect",
+              expiresAt: AT,
+              intervalSeconds: 2,
+            };
       case "POST /api/v1/notifications/read":
         so.unread = 0;
         return { read: 1, unread: 0, at: AT };
@@ -662,6 +674,27 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     // Ben stays ben: the next answers are his own and begin nothing anew.
     expect(page.shown.anew).toBe(1);
     expect(page.shown.me?.person?.login).toBe("ben");
+  });
+
+  it("are left alone while a pack token's connection waits to be approved, and read once it is kept", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    const reads = () => console_.asked.filter((key) => key.startsWith("GET ")).length;
+    const before = reads();
+    // The settings ask the console to claim the token every few seconds, for as long as the
+    // person takes to approve at the deployment: nothing a page shows has changed by it.
+    for (let asked = 0; asked < 5; asked += 1) {
+      await console_.client.project("web").claimPackTokenConnection();
+      await page.pass(2_000);
+    }
+    expect(reads()).toBe(before);
+    // Approved: the claim keeps the token, and what the pages show follows as after any write.
+    console_.so.approved = true;
+    await console_.client.project("web").claimPackTokenConnection();
+    await page.pass(KEPT_SETTLE_MS);
+    expect(console_.count("GET /api/v1/me")).toBe(2);
+    expect(console_.count("GET /api/v1/projects")).toBe(2);
   });
 
   it("are let be once the session ended elsewhere, with the page left as it was and nothing asked after", async () => {

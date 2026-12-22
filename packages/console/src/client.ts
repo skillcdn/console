@@ -352,7 +352,7 @@ export interface ClientOptions {
   readonly userAgent?: string;
 }
 
-/** A request of a client that changed something: any other than a read. */
+/** A request of a client that changed something: any other than a read, and than a claim that still waits. */
 export interface ClientWrite {
   /** The path it was sent to, without the console's address and without a query: `/api/v1/…`. */
   readonly path: string;
@@ -822,7 +822,10 @@ export interface ConsoleClient {
    * Hears of every request of this client that changed something, once the console answered it
    * or could not be reached, until what is answered is called. The pages read again after each
    * what it may have changed (ADR-0304), whichever page or action sent it. Without it, a client
-   * of another making, what its writes changed is read again with the beat alone.
+   * of another making, what its writes changed is read again with the beat alone. A claim a page
+   * repeats while a person approves elsewhere (`claimPackTokenConnection`, the workspace's, and
+   * `claimConnection`) is heard of once it waits no more, and not while it answers that it
+   * still waits, is refused or is not answered. What a listener throws is dropped.
    */
   readonly onWrite?: ((hear: (write: ClientWrite) => void) => () => void) | undefined;
   me(signal?: AbortSignal): Promise<RestMe>;
@@ -1245,6 +1248,13 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     body: unknown,
     schema: Schema<T> | undefined,
     signal?: AbortSignal,
+    /**
+     * For a request a page repeats until something is done elsewhere, a claim while a person
+     * approves: whether its answer says that it still waits. Such an answer changed nothing,
+     * and neither did an asking the console refused or did not answer, which the page
+     * repeats: it is heard of as a write (`onWrite`) once it waits no more.
+     */
+    waits?: (answer: T) => boolean,
   ): Promise<T> => {
     const form = body instanceof FormData;
     let response: Response;
@@ -1267,13 +1277,17 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       });
     } catch (error) {
       // A write that was not answered may have been taken all the same.
-      wrote(method, url);
+      if (waits === undefined) {
+        wrote(method, url);
+      }
       if (signal?.aborted === true) {
         throw error;
       }
       throw new ApiError(0, "network", "The server could not be reached.");
     }
-    wrote(method, url);
+    if (waits === undefined) {
+      wrote(method, url);
+    }
     if (!response.ok) {
       throw await failure(response);
     }
@@ -1283,6 +1297,9 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     const parsed = schema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) {
       throw new ApiError(response.status, "invalid_response", INVALID);
+    }
+    if (waits !== undefined && !waits(parsed.data)) {
+      wrote(method, url);
     }
     return parsed.data;
   };
@@ -1682,6 +1699,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           undefined,
           restPackConnectSchema,
           signal,
+          (answer) => answer.status === "pending",
         ),
       cancelPackTokenConnection: () =>
         request("DELETE", `${base}${at()}/pack-token/connect`, undefined, undefined),
@@ -1915,6 +1933,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         undefined,
         restWorkspacePackConnectSchema,
         signal,
+        (answer) => answer.status === "pending",
       ),
     cancelWorkspacePackTokenConnection: () =>
       request("DELETE", `${base}${REST_ROUTES.workspacePackToken}/connect`, undefined, undefined),
@@ -2474,7 +2493,14 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     denyConnection: (code) =>
       request("POST", `${base}${connectPath(code, "deny")}`, undefined, undefined),
     claimConnection: (secret) =>
-      request("POST", `${base}${CLAIM_PATH}`, { secret }, restClaimSchema),
+      request(
+        "POST",
+        `${base}${CLAIM_PATH}`,
+        { secret },
+        restClaimSchema,
+        undefined,
+        (answer) => answer.status === "pending",
+      ),
     signOut: () => request("POST", `${base}${AUTH_ROUTES.logout}`, undefined, undefined),
   };
 }

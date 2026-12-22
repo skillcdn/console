@@ -66,6 +66,7 @@ const { items } = await client.tasks({ state: "ready" });
   It takes a `fetch` and reads nothing else.
   `onWrite(hear)` says of every request that may have changed something, every one but a `GET`, that the console answered it or could not be reached, with its path: what the pages keep what they show current by.
   What a listener throws is dropped, and the write is answered as the console answered it.
+  A claim that is repeated while a person approves elsewhere (`claimPackTokenConnection`, `claimWorkspacePackTokenConnection`, `claimConnection`) is said once it waits no more, not at every asking.
   With `userAgent`, every request names the client: the command sends `skillcdn-console/<version>`, by which the console holds it to the versions it takes ([ADR-0025](https://github.com/skillcdn/console/blob/main/docs/adr/cli.md));
   `me()` answers the console's version and that range as `console`, and the `compat` module (`parseVersion`, `compareVersions`, `judgeClient`, `clientRange`, `commonRange`, `judgeConsole`, `consoleRange`, `userAgentOf`, `clientVersionOf`, the headers `VERSION_HEADER` and `CLIENT_RANGE_HEADER`, `CLIENT_POLICY`, the oldest command a console answers,
   by which the package narrows the common rule and never widens it, and `CONSOLE_AT_LEAST`, the oldest console the command works with; within a line of SkillCDN the two go together whatever the patch, and a release that changes what passes between them raises the floors, ADR-0038) is exported for a console or a script that compares itself with it.
