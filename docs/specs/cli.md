@@ -372,7 +372,7 @@ Some commands need more than their row:
 | `member add <member> [--role owner\|member] [--project <key>[,<key>...]]`, `member role <member> <owner\|member>`, `member remove <member>` | `GET /api/v1/people?login=` for the id, then `POST .../members` (once per project when `--project` names several with commas), `PATCH .../members/<id>`, `DELETE .../members/<id>` | the member as they are now, or that they are no longer listed; with several projects, one line per project, a person listed already said so; for an owner. In a project open to the workspace everyone is a member already: `add` lists an owner with `--role owner` and refuses a member (`member.open_project`), `role <member> owner` lists one and `role <member> member` takes the listing away, `remove` takes a listing away and the person stays a member |
 | `category new <key> <name> [--color <name>]`, `category edit <key> [--name <name>] [--color <name>]`, `category remove <key>` | `POST /api/v1/categories`, `PATCH .../categories/<key>`, `DELETE .../categories/<key>` | the category as it is now, or that it is gone; for an administrator |
 
-Some commands need more than their row:
+One row needs more than it holds:
 
 - `project archive <key>`, `project restore <key>`: One that stands so already is answered the same.
   For an administrator, a person or an agent account, and no owner ([ADR-0193](../adr/0193-a-project-is-archived-never-deleted-read-as-before-and-written-in-by-nobody.md)).

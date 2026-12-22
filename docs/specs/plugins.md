@@ -674,7 +674,7 @@ Some routes need more than their row:
 | `plugin <key> skills [--search "<words>"]`, `plugin <key> skill <path>` | `GET .../skills...` | as `console skills` and `console skill` |
 | `plugin <key> enable [--consent <capability>,...] [--board new\|<key>] [--projects all\|<key>,...] [--set <key>=<value>]...`, `plugin <key> disable`, `plugin <key> capabilities [--consent <capability>,...|none]`, `plugin <key> settings [--set ...]`, `plugin <key> secret <name> [--key <key>]` (the value typed unseen at the terminal, or piped in; never an argument; `--key` for a keyed secret, one key at a time), `plugin <key> grant <role> --person <member>\|--project <key>\|--everyone`, `plugin <key> revoke <grant>` | the administrator's routes | what changed |
 
-One command needs more than its row:
+One row needs more than it holds:
 
 - `plugin <key> enable [--consent <capability>,...] [--board new|<key>] [--projects all|<key>,...] [--set <key>=<value>]...`, `plugin <key> disable`, `plugin <key> capabilities [--consent <capability>,...|none]`, `plugin <key> settings [--set ...]`, `plugin <key> secret <name> [--key <key>]` (the value typed unseen at the terminal, or piped in; never an argument;
   `--key` for a keyed secret, one key at a time), `plugin <key> grant <role> --person <member>|--project <key>|--everyone`, `plugin <key> revoke <grant>`:
