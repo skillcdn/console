@@ -5,6 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { pluginPath, REST_ROUTES, restErrorSchema, restPluginsSchema } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
+import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "../adapters/pg-blob-store.js";
@@ -57,8 +58,33 @@ const logger = pino({ level: "warn" }, { write: () => {} });
 const provider = createFixtureProvider("gh");
 let workspace: WorkspaceRecord;
 
+/** The plugin enabled before, on a console that could: the start that comes after is the next boot. */
+async function enabledBefore(): Promise<void> {
+  const tally = (await discoverPlugins(root)).plugins.find((plugin) => plugin.key === "tally");
+  if (tally === undefined) {
+    throw new Error("the fixture is not there");
+  }
+  await enableInstall(testDatabase.database, {
+    workspaceId: workspace.id,
+    key: "tally",
+    packageName: tally.packageName,
+    version: tally.version,
+    dataVersion: tally.manifest.dataVersion,
+    consent: ["storage:sql"],
+    boardProjectId: undefined,
+    projects: "all",
+    settings: {},
+    name: "Tally",
+    actor: { id: alice.id },
+    now: new Date(),
+  });
+}
+
 /** The plugins of a console whose plugins' schemas are made by `sqlService`, in a host of their own, started. */
-async function pluginsWith(sqlService: PluginSqlService): Promise<Plugins> {
+async function pluginsWith(
+  sqlService: PluginSqlService,
+  options: { readonly schemaRetryMs?: number } = {},
+): Promise<Plugins> {
   const holder: { current: Plugins | undefined } = { current: undefined };
   const host = new PluginHost({
     entry: HOST_ENTRY,
@@ -71,6 +97,7 @@ async function pluginsWith(sqlService: PluginSqlService): Promise<Plugins> {
         : holder.current.contextHandler(call),
   });
   const made = new Plugins({
+    ...options,
     database: testDatabase.database,
     workspace: async () => workspace,
     host,
@@ -161,25 +188,7 @@ describe("a plugin with a schema of its own, where the console may not close the
     url.username = user;
     url.password = password;
     userDatabase = createDatabase({ connectionString: url.href, maxConnections: 2 });
-    // Enabled before, on a console that could: this start is the next boot.
-    const tally = (await discoverPlugins(root)).plugins.find((plugin) => plugin.key === "tally");
-    if (tally === undefined) {
-      throw new Error("the fixture is not there");
-    }
-    await enableInstall(testDatabase.database, {
-      workspaceId: workspace.id,
-      key: "tally",
-      packageName: tally.packageName,
-      version: tally.version,
-      dataVersion: tally.manifest.dataVersion,
-      consent: ["storage:sql"],
-      boardProjectId: undefined,
-      projects: "all",
-      settings: {},
-      name: "Tally",
-      actor: { id: alice.id },
-      now: new Date(),
-    });
+    await enabledBefore();
     refusing = await pluginsWith(
       new PluginSqlService({
         database: userDatabase,
@@ -303,5 +312,55 @@ describe("a plugin with a schema of its own", () => {
       sql`select count(*)::int as n from pg_roles where rolname = 'plugin_tally'`,
     );
     expect(roles.rows[0]?.n).toBe(0);
+  });
+
+  it("has the problem of a lock another run held no more, once tried again by itself or enabled again", async () => {
+    await enabledBefore();
+    const run = new Client({
+      connectionString: testDatabase.connectionString,
+      application_name: "console-migrate",
+    });
+    await run.connect();
+    const started: Plugins[] = [];
+    const start = async (options: { readonly schemaRetryMs?: number }): Promise<Plugins> => {
+      const made = await pluginsWith(
+        new PluginSqlService({
+          database: testDatabase.database,
+          connectionString: testDatabase.connectionString,
+          ca: undefined,
+          logger,
+          lockWaitMs: 100,
+        }),
+        options,
+      );
+      started.push(made);
+      return made;
+    };
+    const problems = async (of: Plugins) => (await of.get("tally", alice))?.problems;
+    const held = [
+      expect.stringMatching(/: console-migrate, .*, which the console does by itself$/),
+    ];
+    try {
+      await run.query("select pg_advisory_lock(5434002)");
+      // Two processes that start while a run of `migrate` holds the lock: one tries again soon.
+      const soon = await start({ schemaRetryMs: 100 });
+      const late = await start({});
+      expect(await problems(soon)).toEqual(held);
+      expect(await problems(late)).toEqual(held);
+      await run.end();
+      await expect.poll(() => problems(soon)).toEqual([]);
+      expect((await soon.invoke("tally", "command", "count", {}, invoker())).text).toBe("0");
+      // The other has nothing left to apply, and names the problem until it is brought to look.
+      expect(await problems(late)).toEqual(held);
+      const by = { person: alice, actor: { id: alice.id } };
+      expect(
+        await late.enable("tally", { consent: ["storage:sql"], board: null, projects: "all" }, by),
+      ).toMatchObject({ state: "enabled", problems: [] });
+    } finally {
+      await run.end();
+      for (const made of started) {
+        await made.stop();
+      }
+    }
   });
 });

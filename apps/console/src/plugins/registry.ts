@@ -146,8 +146,11 @@ import type { RecordScope, RecordStore, Visibility, Writer } from "./records.js"
 import { type SweepTarget, sweepCollections } from "./retention.js";
 import { mayUse, namesAnyone, rolesHeld } from "./roles.js";
 import { failsRepeatedly, type JobTarget } from "./scheduler.js";
-import type { PluginSqlService } from "./sql.js";
+import { MigrationsWaitRefusal, type PluginSqlService } from "./sql.js";
 import { runPluginUpgrades, type UpgradeOutcome } from "./upgrades.js";
+
+/** How often a process tries again the plugins whose migrations another run's lock kept from it. */
+const SCHEMA_RETRY_MS = 30_000;
 
 /** A plugin as the registry knows it at runtime: the package read, and the module loaded or not. */
 interface Entry {
@@ -159,7 +162,18 @@ interface Entry {
   description: PluginDescription | undefined;
   /** Why the plugin cannot run: the package did not read, or the module did not load. */
   problems: string[];
+  /**
+   * Why its schema is not what it must be, until provisioning goes through; `waits` where only
+   * the migrations' lock was in the way, and the process tries again by itself.
+   */
+  schemaProblem?: { readonly said: string; readonly waits: boolean } | undefined;
 }
+
+/** Everything the registry has to say against a plugin. */
+const problemsOf = (entry: Entry): string[] =>
+  entry.schemaProblem === undefined
+    ? entry.problems
+    : [...entry.problems, entry.schemaProblem.said];
 
 export interface PluginsOptions {
   readonly database: Database;
@@ -198,6 +212,8 @@ export interface PluginsOptions {
   readonly outbound?: Outbound | undefined;
   /** The webhook requests one plugin takes a minute; the package's bound when left out, lower in tests. */
   readonly webhooksPerMinute?: number | undefined;
+  /** How often the plugins whose migrations wait for another run's lock are tried again; half a minute unless a test says otherwise. */
+  readonly schemaRetryMs?: number | undefined;
   /**
    * The console's public origin (`PUBLIC_URL`), which a plugin's server reads as
    * `ctx.console.workspace().url` and in `ctx.endpoints.url(name)`, to register a callback with a
@@ -460,6 +476,10 @@ export class Plugins {
   private readonly options: PluginsOptions;
   private readonly entries = new Map<string, Entry>();
   private started = false;
+  private stopped = false;
+  /** The next try of the plugins whose migrations wait for a lock, and the one under way. */
+  private schemaRetry: NodeJS.Timeout | undefined;
+  private retrying: Promise<void> = Promise.resolve();
   /** Whether this deployment gives a plugin a schema of its own: the SQL service, and a database user that may make roles. */
   private sqlAvailable = false;
   /** The webhook requests each plugin took this minute. */
@@ -612,34 +632,95 @@ export class Plugins {
         install.consent.includes("storage:sql")
       ) {
         // Every boot brings the schema and its role to what they must be; one not there is made.
-        try {
-          await this.provisionSql(entry as Entry & { manifest: PluginManifest });
-        } catch (error) {
-          logger.error(
-            { err: error, plugin: install.key },
-            "the plugin's schema could not be provisioned",
-          );
-          // A refusal of the console's own says what to do; what the database said stays in the log.
-          entry.problems.push(
-            error instanceof PluginRefusal
-              ? `the plugin's schema could not be provisioned: ${error.message}`
-              : "the plugin's schema could not be provisioned",
-          );
-        }
+        await this.bringSchema(entry as Entry & { manifest: PluginManifest });
       }
-      if (entry.problems.length > 0 && install.state === "enabled") {
+      if (problemsOf(entry).length > 0 && install.state === "enabled") {
         await recordPluginFailure(this.options.database, {
           workspaceId: workspace.id,
           key: install.key,
           projectId: install.boardProjectId,
-          problem: entry.problems.join("; "),
+          problem: problemsOf(entry).join("; "),
           now,
+        });
+      }
+    }
+    this.retrySchemasLater();
+  }
+
+  /** Provisions the schema of a plugin that is enabled; what keeps it from that is its problem until it goes through. */
+  private async bringSchema(entry: Entry & { manifest: PluginManifest }): Promise<void> {
+    try {
+      await this.provisionSql(entry);
+    } catch (error) {
+      const waits = error instanceof MigrationsWaitRefusal;
+      // One that waits still is told once and not at every try.
+      if (!waits || entry.schemaProblem?.waits !== true) {
+        this.options.logger.error(
+          { err: error, plugin: entry.key },
+          "the plugin's schema could not be provisioned",
+        );
+      }
+      // A refusal of the console's own says what to do; what the database said stays in the log.
+      const said =
+        error instanceof PluginRefusal
+          ? `the plugin's schema could not be provisioned: ${error.message}${waits ? ", which the console does by itself" : ""}`
+          : "the plugin's schema could not be provisioned";
+      entry.schemaProblem = { said, waits };
+    }
+  }
+
+  /**
+   * Tries again, by one timer, the plugins whose migrations only another run's lock kept from
+   * this process: that run may have applied them, and this one would go on naming a problem
+   * nobody has any more. It ends where none waits, and with the process.
+   */
+  private retrySchemasLater(): void {
+    if (this.stopped || ![...this.entries.values()].some((entry) => entry.schemaProblem?.waits)) {
+      return;
+    }
+    this.schemaRetry = setTimeout(() => {
+      this.retrying = this.retrySchemas()
+        .catch((error: unknown) => {
+          this.options.logger.warn({ err: error }, "the plugins' migrations were not tried again");
+        })
+        .then(() => this.retrySchemasLater());
+    }, this.options.schemaRetryMs ?? SCHEMA_RETRY_MS);
+    this.schemaRetry.unref();
+  }
+
+  private async retrySchemas(): Promise<void> {
+    const { database, logger } = this.options;
+    const workspace = await this.options.workspace();
+    for (const entry of this.entries.values()) {
+      if (this.stopped || entry.schemaProblem?.waits !== true) {
+        continue;
+      }
+      const install = await findInstall(database, workspace.id, entry.key);
+      if (install?.state !== "enabled") {
+        // Disabled meanwhile: enabling it again provisions it.
+        entry.schemaProblem = undefined;
+        continue;
+      }
+      await this.bringSchema(entry as Entry & { manifest: PluginManifest });
+      const problem = entry.schemaProblem;
+      if (problem === undefined) {
+        logger.info({ plugin: entry.key }, "the plugin's schema was provisioned at a later try");
+      } else if (!problem.waits) {
+        await recordPluginFailure(database, {
+          workspaceId: workspace.id,
+          key: entry.key,
+          projectId: install.boardProjectId,
+          problem: problem.said,
+          now: this.options.clock.now(),
         });
       }
     }
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
+    clearTimeout(this.schemaRetry);
+    await this.retrying;
     await this.options.sql?.stop();
     await this.options.host?.stop();
   }
@@ -714,6 +795,7 @@ export class Plugins {
         );
       }
     }
+    entry.schemaProblem = undefined;
   }
 
   /** The plugins whose packages this console has and reads, by key: an install of any other says nothing. */
@@ -907,7 +989,7 @@ export class Plugins {
       console: manifest?.console ?? null,
       state: this.stateOf(entry, install),
       problems: [
-        ...entry.problems,
+        ...problemsOf(entry),
         ...recordsBehind(manifest, install, hidden),
         ...failing.map((row) => saidOfFailing(row, hidden)),
       ],

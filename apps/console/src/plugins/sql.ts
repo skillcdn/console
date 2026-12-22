@@ -56,6 +56,11 @@ const SESSION_WAITS_MS = [100, 200, 400, 800, 1_600, 1_600];
 /** What a statement is told once it waited that long and every session was still taken. */
 const SESSIONS_TAKEN =
   "every connection of the plugin's role is taken, across the processes of the deployment, and stayed so while this statement waited for one: fewer of the plugin's statements at once, or shorter transactions, leave one free";
+/**
+ * How long a wait for the migrations' lock that ran out is gone on from: whoever asks within it
+ * asks once and waits no more. Past it the lock may be another run's, and is waited for anew.
+ */
+const LOCK_WAIT_KEPT_MS = 60_000;
 const MIGRATION_NAME = /^\d{4}-[a-z0-9-]+\.sql$/;
 /** What a role may hold that a plugin's never does: the column that says so, and how it is taken. */
 const ROLE_POWERS = [
@@ -310,6 +315,9 @@ interface OpenTransaction {
   /** Why the console ended it, where it did: what a statement cut short is told. */
   over: "time" | "stopped" | undefined;
 }
+
+/** What a plugin's migrations are refused with where only another run's lock was in their way: tried again later, they go through. */
+export class MigrationsWaitRefusal extends PluginRefusal {}
 
 export class PluginSqlService {
   private readonly options: PluginSqlOptions;
@@ -1017,22 +1025,22 @@ export class PluginSqlService {
   /**
    * Takes the migrations' lock for a plugin. The plugins of one start are brought up one after
    * another, before the process listens: where the wait ran out for one, the next goes on from
-   * that wait and asks once, so that a start waits once, however many have a migration to apply.
+   * that wait and asks once, so that a start waits once, however many have a migration to apply,
+   * and so does the process as it tries them again.
    */
   private async takeLock(lock: Client): Promise<void> {
-    const waitMs = this.options.lockWaitMs ?? MIGRATION_LOCK_WAIT_MS;
     const last = this.lockWait;
-    const goesOn = last !== undefined && Date.now() - last.gaveUpAt < waitMs;
+    const goesOn = last !== undefined && Date.now() - last.gaveUpAt < LOCK_WAIT_KEPT_MS;
     const since = goesOn ? last.since : Date.now();
     try {
-      await takeMigrationLock(lock, waitMs, since);
+      await takeMigrationLock(lock, this.options.lockWaitMs ?? MIGRATION_LOCK_WAIT_MS, since);
       this.lockWait = undefined;
     } catch (error) {
       if (!(error instanceof MigrationLockHeldError)) {
         throw error;
       }
       this.lockWait = { since, gaveUpAt: Date.now() };
-      throw new PluginRefusal("plugin.unavailable", error.message);
+      throw new MigrationsWaitRefusal("plugin.unavailable", error.message);
     }
   }
 
