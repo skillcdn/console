@@ -154,7 +154,7 @@ import {
   weekStartOf,
 } from "./components/workspace.js";
 import { ConnectPage } from "./connect-page.js";
-import { type ConsoleData, useConsoleData } from "./data.js";
+import { type ConsoleActions, type ConsoleData, type KeptList, useConsoleData } from "./data.js";
 import { monthOf, today } from "./dates.js";
 import { DocsPage } from "./docs-page.js";
 import { createGlanceReader, type GlanceReader } from "./glances.js";
@@ -168,7 +168,8 @@ import {
   useWords,
 } from "./i18n/index.js";
 import { shownForReviewOf } from "./judge.js";
-import { COUNT_LIMIT } from "./limits.js";
+import type { Kept } from "./kept.js";
+import { COUNT_LIMIT, LIST_LIMIT } from "./limits.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
 import {
@@ -574,25 +575,24 @@ function ProjectsPage(props: {
   const { busy, error, act } = useAction();
   const href = (project: RestProject) => projectHref(project.key);
   const glances = useGlances(client);
-  // What waits in each project is read with the projects, once when the console opens. Each
-  // time the front page is shown after that, and when the person comes back to its window,
-  // the projects are read again, and the glances with them.
-  const { refreshProjects } = data.actions;
-  const loaded = useRef(data.loaded);
+  // What waits in each project is read with the projects, which the front page says it shows
+  // (ADR-0304): read again each time it is shown, every half a minute while it is, and when the
+  // person comes back to its window, and the glances with them then.
+  const { shows } = data.actions;
   const { renew } = glances;
   useEffect(() => {
-    if (loaded.current) {
-      refreshProjects().catch(() => undefined);
-    }
+    const leave = shows("projects");
     const back = () => {
       if (document.visibilityState === "visible") {
-        refreshProjects().catch(() => undefined);
         renew();
       }
     };
     document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [refreshProjects, renew]);
+    return () => {
+      leave();
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [shows, renew]);
   // A project is made by an administrator (ADR-0045): a member sees the list alone, the form's
   // address included.
   const administrator = data.me?.person?.role === "admin";
@@ -780,6 +780,7 @@ function PluginSettingsPage(props: {
         <div className="sc-page-head">
           <h1 className="sc-page-title">{settings.title}</h1>
         </div>
+        <ListsShown data={data} lists={["plugins"]} />
         <PluginSettingsList
           plugins={data.plugins}
           language={language}
@@ -3693,6 +3694,8 @@ function PlatePage(props: {
   readonly components: ConsoleComponents;
   /** Reads the plate; stable across renders, since the page reads again whenever it changes. */
   readonly load: (signal: AbortSignal) => Promise<Plate>;
+  /** Keeps the plate current while the page shows it (ADR-0304). */
+  readonly keep: ConsoleActions["keep"];
   /** What the plate is remembered by, with whose it is: come back to, the page shows it at once and reads again. */
   readonly remember: string;
   /** The name the plate was asked for under as the console opened (`askEarly`), where it was; taken once. */
@@ -3720,40 +3723,51 @@ function PlatePage(props: {
   readonly theirs?: boolean | undefined;
 }) {
   const words = useWords();
-  const { components, load, couldNotLoad, refused, remember, early } = props;
+  const { components, load, keep, couldNotLoad, refused, remember, early } = props;
   const [plate, setPlate] = useState<Plate | undefined>(() => rememberedAs<Plate>(remember));
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [forbidden, setForbidden] = useState(false);
   useEffect(() => {
-    const controller = new AbortController();
+    let over = false;
     setPlate(rememberedAs<Plate>(remember));
     setProblem(undefined);
     setForbidden(false);
     // What was asked for as the console opened is taken; else the plate is read now.
-    const asked = early === undefined ? undefined : takeEarly<Plate>(early);
-    (asked === undefined ? load(controller.signal) : asked.catch(() => load(controller.signal)))
-      .then((answer) => {
-        if (!controller.signal.aborted) {
-          shownBefore.set(remember, answer);
-          setPlate(answer);
-        }
-      })
-      .catch((failure: unknown) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (
-          refused !== undefined &&
-          failure instanceof ApiError &&
-          failure.code === "auth.forbidden"
-        ) {
-          setForbidden(true);
-        } else {
-          setProblem(errorWords(failure, couldNotLoad, words));
-        }
-      });
-    return () => controller.abort();
-  }, [load, couldNotLoad, refused, remember, early, words]);
+    let asked = early === undefined ? undefined : takeEarly<Plate>(early);
+    // Kept while the page shows it: what is done elsewhere to a task or a decision on the
+    // plate is on it without the page being opened again.
+    const kept = keep<Plate>({
+      read: (signal) => {
+        const first = asked;
+        asked = undefined;
+        return first === undefined ? load(signal) : first.catch(() => load(signal));
+      },
+      take: (answer) => {
+        shownBefore.set(remember, answer);
+        setPlate(answer);
+        setProblem(undefined);
+        setForbidden(false);
+      },
+    });
+    kept.again().catch((failure: unknown) => {
+      if (over) {
+        return;
+      }
+      if (
+        refused !== undefined &&
+        failure instanceof ApiError &&
+        failure.code === "auth.forbidden"
+      ) {
+        setForbidden(true);
+      } else {
+        setProblem(errorWords(failure, couldNotLoad, words));
+      }
+    });
+    return () => {
+      over = true;
+      kept.stop();
+    };
+  }, [load, keep, couldNotLoad, refused, remember, early, words]);
   return (
     <>
       {props.headless !== true && (
@@ -3886,8 +3900,8 @@ interface DecisionsRead {
   readonly busy: boolean;
   readonly problem: string | undefined;
   readonly readMore: () => void;
-  /** Reads the first page again, after an answer changed what waits. */
-  readonly reload: () => void;
+  /** Reads the part again now, as far as the page holds it: answered once it is shown, or could not be read. */
+  readonly reload: () => Promise<void>;
 }
 
 /** The first page of a part of a person's decisions as it was shown last, remembered for the next time. */
@@ -3909,70 +3923,149 @@ const DECISION_PARTS = {
 } as const;
 type DecisionPart = keyof typeof DECISION_PARTS;
 
-/** One part of a person's decisions (ADR-0042), read a page at a time. */
+/**
+ * A part of a person's decisions once its beginning was read again, `limit` long: the answer
+ * where it is the whole part, and else the answer with what the page held past it, each
+ * decision once, so that a part a press grew is not cut back by a read behind it.
+ */
+export function decisionsReadAgain(
+  before: RestMyDecisions["items"] | undefined,
+  page: RestMyDecisions,
+  limit: number,
+): RememberedDecisions {
+  if (!page.more) {
+    return { items: page.items, rest: 0 };
+  }
+  const read = new Set(page.items.map((item) => item.decision.id));
+  const items = [
+    ...page.items,
+    ...(before ?? []).slice(limit).filter((item) => !read.has(item.decision.id)),
+  ];
+  const more = page.total === undefined || page.total > items.length;
+  return { items, rest: restOf({ total: page.total, more, held: items.length }) };
+}
+
+/**
+ * One part of a person's decisions (ADR-0042), read a page at a time and kept while its page
+ * shows it (ADR-0304): read again, as far as the page holds it, after every write of the window,
+ * when the window comes back into view and with the beat, at the moment the count beside My
+ * decisions is, so that the two agree.
+ */
 function useMyDecisions(
-  myDecisions: ConsoleData["actions"]["myDecisions"],
+  actions: Pick<ConsoleActions, "myDecisions" | "keep">,
   part: DecisionPart,
   couldNotLoad: string,
-  /** Whose they are: the first page is remembered by the part and its person. */
+  /** Whose they are: what the part showed last is remembered by the part and its person. */
   whose: string,
 ): DecisionsRead {
+  const { myDecisions, keep } = actions;
   const words = useWords();
   const remember = `decisions:${whose}:${part}`;
-  const [items, setItems] = useState<RestMyDecisions["items"] | undefined>(
-    () => rememberedAs<RememberedDecisions>(remember)?.items,
-  );
-  const [rest, setRest] = useState<number | undefined>(
-    () => rememberedAs<RememberedDecisions>(remember)?.rest ?? 0,
+  const [shown, setShown] = useState<RememberedDecisions | undefined>(() =>
+    rememberedAs<RememberedDecisions>(remember),
   );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const read = useCallback(
-    async (offset: number, signal?: AbortSignal) => {
-      setBusy(true);
-      try {
-        const ask = () =>
-          myDecisions({ ...DECISION_PARTS[part], limit: RECORD_PAGE_SIZE, offset }, signal);
-        // The first page may have been asked for as the console opened: taken, else read now.
-        const asked = offset === 0 ? takeEarly<RestMyDecisions>(`decisions:${part}`) : undefined;
-        const page = asked === undefined ? await ask() : await asked.catch(ask);
-        if (signal?.aborted === true) {
-          return;
-        }
-        const left = restOf({
-          total: page.total,
-          more: page.more,
-          held: offset + page.items.length,
-        });
-        if (offset === 0) {
-          shownBefore.set(remember, { items: page.items, rest: left });
-        }
-        setItems((before) => (offset === 0 ? page.items : [...(before ?? []), ...page.items]));
-        setRest(left);
-      } catch (failure: unknown) {
-        if (signal?.aborted !== true) {
-          setProblem(errorWords(failure, couldNotLoad, words));
-        }
-      } finally {
-        if (signal?.aborted !== true) {
+  /** What the page holds of the part, for a read behind it to go as far. */
+  const holds = useRef<RememberedDecisions | undefined>(shown);
+  const kept = useRef<Kept | undefined>(undefined);
+  useEffect(() => {
+    const put = (next: RememberedDecisions | undefined) => {
+      holds.current = next;
+      setShown(next);
+    };
+    put(rememberedAs<RememberedDecisions>(remember));
+    setProblem(undefined);
+    // The first page may have been asked for as the console opened: taken, else read now.
+    let early = takeEarly<RestMyDecisions>(`decisions:${part}`);
+    const one = keep<{ readonly page: RestMyDecisions; readonly limit: number }>({
+      read: async (signal) => {
+        const limit = Math.min(
+          Math.max(holds.current?.items.length ?? 0, RECORD_PAGE_SIZE),
+          LIST_LIMIT,
+        );
+        const ask = () => myDecisions({ ...DECISION_PARTS[part], limit, offset: 0 }, signal);
+        const asked = limit === RECORD_PAGE_SIZE ? early : undefined;
+        early = undefined;
+        return { page: asked === undefined ? await ask() : await asked.catch(ask), limit };
+      },
+      take: ({ page, limit }) => {
+        const next = decisionsReadAgain(holds.current?.items, page, limit);
+        shownBefore.set(remember, next);
+        put(next);
+        setProblem(undefined);
+      },
+    });
+    kept.current = one;
+    setBusy(true);
+    one.again().then(
+      () => {
+        if (kept.current === one) {
           setBusy(false);
         }
+      },
+      (failure: unknown) => {
+        if (kept.current === one) {
+          setBusy(false);
+          setProblem(errorWords(failure, couldNotLoad, words));
+        }
+      },
+    );
+    return () => {
+      one.stop();
+      if (kept.current === one) {
+        kept.current = undefined;
       }
-    },
-    [myDecisions, part, couldNotLoad, remember, words],
-  );
-  useEffect(() => {
-    const controller = new AbortController();
-    const kept = rememberedAs<RememberedDecisions>(remember);
-    setItems(kept?.items);
-    setRest(kept?.rest ?? 0);
-    setProblem(undefined);
-    void read(0, controller.signal);
-    return () => controller.abort();
-  }, [read, remember]);
-  const readMore = useCallback(() => void read(items?.length ?? 0), [read, items]);
-  const reload = useCallback(() => void read(0), [read]);
-  return { items, rest, busy, problem, readMore, reload };
+    };
+  }, [keep, myDecisions, part, couldNotLoad, remember, words]);
+  const readMore = useCallback(() => {
+    const mine = kept.current;
+    const offset = holds.current?.items.length ?? 0;
+    setBusy(true);
+    myDecisions({ ...DECISION_PARTS[part], limit: RECORD_PAGE_SIZE, offset })
+      .then(
+        (page) => {
+          if (kept.current !== mine) {
+            return;
+          }
+          // A part that moved between two reads answers a decision a second time: each is shown once.
+          const before = holds.current?.items ?? [];
+          const held = new Set(before.map((item) => item.decision.id));
+          const next = {
+            items: [...before, ...page.items.filter((item) => !held.has(item.decision.id))],
+            rest: restOf({
+              total: page.total,
+              more: page.more,
+              held: offset + page.items.length,
+            }),
+          };
+          holds.current = next;
+          shownBefore.set(remember, next);
+          setShown(next);
+        },
+        (failure: unknown) => {
+          if (kept.current === mine) {
+            setProblem(errorWords(failure, couldNotLoad, words));
+          }
+        },
+      )
+      .finally(() => {
+        if (kept.current === mine) {
+          setBusy(false);
+        }
+      });
+  }, [myDecisions, part, couldNotLoad, remember, words]);
+  const reload = useCallback(async () => {
+    await kept.current?.again();
+  }, []);
+  return {
+    items: shown?.items,
+    rest: shown === undefined ? 0 : shown.rest,
+    busy,
+    problem,
+    readMore,
+    reload,
+  };
 }
 
 /** Whether the console keeps what a member is told of (ADR-0157): an older one answers none of it. */
@@ -4162,29 +4255,28 @@ function NotificationSettingsPage(props: { readonly data: ConsoleData }) {
  */
 function MyDecisionsPage(props: { readonly data: ConsoleData }) {
   const words = useWords();
-  const { myDecisions, answerReachedDecision, addressDecisionIn, membersOf } = props.data.actions;
+  const { answerReachedDecision, addressDecisionIn, membersOf } = props.data.actions;
   const whose = props.data.me?.person?.id ?? "";
   const { couldNotLoad } = words.myDecisions;
-  const addressed = useMyDecisions(myDecisions, "addressed", couldNotLoad, whose);
-  const raised = useMyDecisions(myDecisions, "raised", couldNotLoad, whose);
-  const answered = useMyDecisions(myDecisions, "answered", couldNotLoad, whose);
-  const answeredRaised = useMyDecisions(myDecisions, "answeredRaised", couldNotLoad, whose);
+  const addressed = useMyDecisions(props.data.actions, "addressed", couldNotLoad, whose);
+  const raised = useMyDecisions(props.data.actions, "raised", couldNotLoad, whose);
+  const answered = useMyDecisions(props.data.actions, "answered", couldNotLoad, whose);
+  const answeredRaised = useMyDecisions(props.data.actions, "answeredRaised", couldNotLoad, whose);
   const parts = [addressed, raised, answered, answeredRaised];
   const { busy, error, act } = useAction();
   const problem = parts.find((one) => one.problem !== undefined)?.problem ?? error;
-  // An answer, or a change of whom one is for, moves a decision from one part to another.
-  const reload = () => {
-    for (const one of parts) {
-      one.reload();
-    }
-  };
+  // An answer, or a change of whom one is for, moves a decision from one part to another. The
+  // parts are read again after it as after every write (ADR-0304): this only waits until they
+  // are shown, so that a decision answered is not pressed twice. A read that fails is the
+  // keeper's to try again, and no failure of the answer.
+  const reload = () => Promise.all(parts.map((one) => one.reload().catch(() => undefined)));
   // Answered at the decision's own address (ADR-0068), so that one that reaches the person from a
   // project they are not in, a plugin's up the reporting line or one they were named in before
   // they left it, is answered here as it is read here.
   const onAnswer = (_projectKey: string, decision: RestDecision, input: RestAnswerInput) =>
     void act(async () => {
       await answerReachedDecision(decision.id, input);
-      reload();
+      await reload();
     });
   const held = (read: DecisionsRead) => ({
     items: read.items ?? [],
@@ -4226,7 +4318,7 @@ function MyDecisionsPage(props: { readonly data: ConsoleData }) {
                   decision.id,
                   deciders.map((person) => person.id),
                 );
-                reload();
+                await reload();
               }),
           })}
           busy={busy || parts.some((one) => one.busy)}
@@ -4236,31 +4328,23 @@ function MyDecisionsPage(props: { readonly data: ConsoleData }) {
   );
 }
 
-/** How often the agents are read again while a page that says how they stand is in view. */
-const AGENTS_AGAIN_MS = 30_000;
-
 /**
- * Keeps the agent accounts as they stand while a page shows them, how each stands and what its
- * allowance has used (ADR-0156): read again as the page is opened, every half a minute while its
- * window is in view, as often as a runner says how it stands, and when the person comes back to
- * it. A window nobody looks at asks nothing.
+ * Says which lists of the workspace the page it stands on shows (ADR-0304): each is read again
+ * as the page opens, every half a minute while its window is in view, as often as a runner says
+ * how an agent account stands, and when the person comes back to it; every few minutes
+ * otherwise. A window nobody looks at asks nothing.
  */
-function AgentsKept(props: { readonly data: ConsoleData }) {
-  const { refreshAgents } = props.data.actions;
+function ListsShown(props: { readonly data: ConsoleData; readonly lists: readonly KeptList[] }) {
+  const { shows } = props.data.actions;
+  const named = props.lists.join(" ");
   useEffect(() => {
-    const again = () => {
-      if (document.visibilityState === "visible") {
-        refreshAgents().catch(() => undefined);
+    const leave = (named.split(" ") as KeptList[]).map((list) => shows(list));
+    return () => {
+      for (const one of leave) {
+        one();
       }
     };
-    again();
-    const timer = setInterval(again, AGENTS_AGAIN_MS);
-    document.addEventListener("visibilitychange", again);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", again);
-    };
-  }, [refreshAgents]);
+  }, [shows, named]);
   return null;
 }
 
@@ -4276,11 +4360,12 @@ function WorkPage(props: {
       components={props.components}
       under={
         <>
-          <AgentsKept data={props.data} />
+          <ListsShown data={props.data} lists={["agents"]} />
           <AgentsNeedingYou agents={props.data.agents} me={props.data.me?.person?.id} />
         </>
       }
       load={plate}
+      keep={props.data.actions.keep}
       remember={`work:${props.data.me?.person?.id ?? ""}`}
       early="work"
       title={words.work.title}
@@ -4311,6 +4396,7 @@ function PersonWorkPage(props: {
     <PlatePage
       components={props.components}
       load={load}
+      keep={data.actions.keep}
       remember={`work:${data.me?.person?.id ?? ""}:${id}`}
       title={words.people.workOf(name)}
       lead={person?.title ?? undefined}
@@ -4345,6 +4431,7 @@ function AgentWork(props: {
     <PlatePage
       components={props.components}
       load={load}
+      keep={data.actions.keep}
       remember={`work:${data.me?.person?.id ?? ""}:${id}`}
       title={words.people.workOf(name)}
       headless
@@ -4547,6 +4634,7 @@ function WorkspacePage(props: {
         <div className="sc-page-head">
           <h1 className="sc-page-title">{words.settings.title}</h1>
         </div>
+        <ListsShown data={data} lists={["categories"]} />
         {!holdsToken(data) && <SettingsViews on="categories" told={keepsNotifications(data)} />}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         <components.CategoryList
@@ -4626,6 +4714,7 @@ function WorkspacePage(props: {
             <span className="sc-tab-count">{data.teams.length}</span>
           </a>
         </nav>
+        <ListsShown data={data} lists={["people", "teams", "agents"]} />
         {narrowed && <p className="sc-lead">{words.people.narrowed}</p>}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         {makingTeam && (
@@ -4858,7 +4947,7 @@ function WorkspacePage(props: {
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         {view !== "connected" ? (
           <>
-            <AgentsKept data={data} />
+            <ListsShown data={data} lists={["agents"]} />
             <section className="sc-people-group" aria-label={agents.views.mine}>
               <p className="sc-lead">{accounts.intro}</p>
               <components.AgentAccountList

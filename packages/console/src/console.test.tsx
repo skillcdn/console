@@ -6,6 +6,7 @@ import {
   type ProjectClient,
   type RestGoal,
   type RestMe,
+  type RestMyDecisions,
   type RestPackNotes,
   type RestPerson,
   type RestProject,
@@ -18,6 +19,7 @@ import {
   createConsole,
   customPageLabel,
   DEFAULT_COMPONENTS,
+  decisionsReadAgain,
   languageToKeep,
   namesReviewers,
   notesLeftAfter,
@@ -1323,5 +1325,44 @@ describe("what is left of the notes on the skills past a page (ADR-0275)", () =>
     // A console from before counts nothing: a full page may have more behind it, a short one not.
     expect(notesLeftAfter(page(20), 0)).toBeUndefined();
     expect(notesLeftAfter(page(7), 20)).toBe(0);
+  });
+});
+
+describe("a part of a person's decisions read again behind its page (ADR-0304)", () => {
+  const items = (...ids: number[]) =>
+    ids.map((id) => ({ decision: { id: `d${id}` } }) as RestMyDecisions["items"][number]);
+  const ids = (read: { readonly items: RestMyDecisions["items"] }) =>
+    read.items.map((item) => item.decision.id);
+
+  it("is the answer where the answer is the whole part: what was handed on is gone from it", () => {
+    const read = decisionsReadAgain(items(1, 2, 3), { items: items(1, 3), more: false }, 20);
+    expect(ids(read)).toEqual(["d1", "d3"]);
+    expect(read.rest).toBe(0);
+    // A part read for the first time holds nothing yet.
+    expect(ids(decisionsReadAgain(undefined, { items: items(4), more: false }, 20))).toEqual([
+      "d4",
+    ]);
+  });
+
+  it("says what is left past a part read as far as the page held it", () => {
+    const read = decisionsReadAgain(items(1, 2), { items: items(1, 2), more: true, total: 7 }, 2);
+    expect(ids(read)).toEqual(["d1", "d2"]);
+    expect(read.rest).toBe(5);
+    // A console from before counts nothing: there is more, and how many is not said.
+    expect(
+      decisionsReadAgain(items(1, 2), { items: items(1, 2), more: true }, 2).rest,
+    ).toBeUndefined();
+  });
+
+  it("keeps what the page held past the longest read, each decision once", () => {
+    // A page grown past what one read answers: the read is its beginning, and the rest stays,
+    // without the decision the beginning now holds where one before it left the part.
+    const read = decisionsReadAgain(
+      items(1, 2, 3, 4, 5),
+      { items: items(2, 3, 4), more: true, total: 4 },
+      3,
+    );
+    expect(ids(read)).toEqual(["d2", "d3", "d4", "d5"]);
+    expect(read.rest).toBe(0);
   });
 });
