@@ -2018,7 +2018,7 @@ describe("the console command", () => {
     expect(l.out()).toContain(
       "skills at /local/acme/skills, read from the console's machine: ready",
     );
-    expect(l.out()).toContain("skill://local/acme/skills/");
+    expect(l.out()).not.toContain("skill://");
     expect(l.out()).not.toContain("a person makes at");
   });
 
