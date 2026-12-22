@@ -370,7 +370,7 @@ describe("the codex driver", () => {
     const { driver } = started();
     expect(driver.name).toBe("codex");
     // The build a turn of a signed-in product ran through the driver with is listed as tried.
-    expect(driver.product).toEqual({ name: "Codex", tried: ["0.171.0-alpha.13.2"] });
+    expect(driver.product).toEqual({ name: "Codex", tried: ["0.171.0-alpha.13.2", "0.179.0"] });
     // A message is put into the turn under way; a picture is taken as a file, by its path in
     // the desk; the model is said with a turn. A message it says taken is one the product
     // said back out of the conversation, or began a turn with: it stands there (ADR-0166).

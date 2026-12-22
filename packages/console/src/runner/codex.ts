@@ -1364,13 +1364,15 @@ function offeredOf(text: string): { models: string[]; efforts: string[] } {
 }
 
 /**
- * The builds of the binary the driver ran a turn of a signed-in product against, on Windows
- * (2026-11-24): a turn with a command and a file written in the desk, a message put into a turn
- * while a command ran, a turn stopped for a message, and the allowance as the product says it.
+ * The builds of the binary the driver ran a turn of a signed-in product against. On Windows
+ * (2026-11-24, 0.171.0-alpha.13.2): a turn with a command and a file written in the desk, a
+ * message put into a turn while a command ran, a turn stopped for a message, and the allowance
+ * as the product says it. On a Mac (2026-12-22, 0.179.0): turns with the browser's tools under
+ * each permission mode, and a conversation gone on with by another process.
  * The app server was spoken to signed out with 0.139.0, 0.167.0 and 0.172.0, which is where the
  * shapes of the tests that say so were written down from.
  */
-const TRIED: readonly string[] = ["0.171.0-alpha.13.2"];
+const TRIED: readonly string[] = ["0.171.0-alpha.13.2", "0.179.0"];
 
 export function createCodexDriver(host: DriverHost): Driver {
   const command = host.command ?? "codex";

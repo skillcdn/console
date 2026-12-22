@@ -152,7 +152,7 @@ The Codex binary, unmodified, run as its app server, `codex app-server` ([ADR-01
 Written from the protocol as the binary itself writes it out (`codex app-server generate-ts`, 0.172.0), from the product's own source at that build, and from what the binary answered when it was spoken to signed out, 0.139.0, 0.167.0 and 0.172.0, each by hand and then through the driver (2026-11-24, on a Mac):
 a thread begun and gone on with, a turn started and its message said back, a message put into a turn, a turn stopped, a turn that failed for the sign-in, what it refuses, and how its process ends.
 That is what the fixtures marked so are written down from, in tests that call nobody.
-A turn of a signed-in product was run through the driver on Windows with 0.171.0-alpha.13.2 (2026-11-24), which is the build listed as tried: a command and its output, a file written in the desk, a message put into a turn while a command ran and read in that turn, a turn stopped for a message, and the allowance as the product says it.
+A turn of a signed-in product was run through the driver on Windows with 0.171.0-alpha.13.2 (2026-11-24), which is listed as tried with 0.179.0, run on a Mac since (2026-12-22, the browser below): a command and its output, a file written in the desk, a message put into a turn while a command ran and read in that turn, a turn stopped for a message, and the allowance as the product says it.
 Its reasoning, a search and what it asks leave for are read in the shapes of that protocol and were not seen; a tool of a server was, on a Mac (2026-12-22, the browser below).
 The product calls its app server experimental; it is what its own terminal and its editor extension speak.
 
