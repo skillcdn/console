@@ -181,6 +181,8 @@ function fakeConsole() {
             },
             manager: null,
             supervised: true,
+            state: null,
+            runner: null,
           })),
         };
       case "GET /api/v1/teams":
@@ -800,7 +802,7 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     expect(console_.count("GET /api/v1/tokens")).toBe(asked);
   });
 
-  it("take a list for none where the console has no such route, and not where its read only failed", async () => {
+  it("never take a list for none where its read failed", async () => {
     const console_ = fakeConsole();
     console_.so.agents = ["io"];
     // The console is restarting as the window opens: no answer, which is no word on agent accounts.
@@ -819,16 +821,10 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     expect(page.shown.loaded).toBe(true);
   });
 
-  it("stand with none of a list an older console does not answer, and keep what they showed where a later read fails", async () => {
+  it("keep what they showed where a later read fails", async () => {
     const console_ = fakeConsole();
-    // A console older than teams and agent accounts has no such routes, and says so.
-    console_.refuse("GET /api/v1/teams", 404, "not_found");
-    console_.refuse("GET /api/v1/agents", 404, "not_found");
     const page = windowOn(console_.client);
-    // The console opens all the same.
     await page.open();
-    expect(page.shown.loaded).toBe(true);
-    expect(page.shown.agents).toEqual([]);
     expect(page.shown.people).toEqual(["ana"]);
     console_.so.people = [ANA, BEN];
     console_.fail("GET /api/v1/people");

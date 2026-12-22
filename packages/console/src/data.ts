@@ -306,7 +306,7 @@ export interface ConsoleActions {
   /**
    * What happened to one task of the project, a page of it `PAGE_SIZE` long, oldest first: the
    * newest page, or the newest before an event's number (`before`), and how many events happened
-   * before it (ADR-0275); `undefined` where some did and a console from before counted none.
+   * before it (ADR-0275); `undefined` where some did and how many is not known (`restOf`).
    */
   taskHistory(
     taskId: string,
@@ -563,10 +563,11 @@ async function readProject(scope: ProjectClient, signal: AbortSignal) {
     readDecisions(scope, signal),
     readGoals(scope, signal),
     scope.members(signal),
-    // The plugins bound to the project come with its rules; a console older than them names none.
+    // The plugins bound to the project come with its rules; the page stands without them where
+    // the rules could not be read.
     scope
       .rules(signal)
-      .then((rules) => rules.plugins ?? [])
+      .then((rules) => rules.plugins)
       .catch((): readonly RestRulesPlugin[] => []),
   ]);
   return {
@@ -655,29 +656,6 @@ export function keepWorkspace(
   client: ConsoleClient,
   taken: WorkspaceTaken,
 ): WorkspaceKept {
-  /**
-   * A list a console older than it has no route for: none the first time, as that console has
-   * none, where the console says that nothing is at the path. Any other failure, no answer,
-   * a 5xx, is no word on the list and the keeper's to try again; and once the list was read, a
-   * read that fails leaves what is shown.
-   */
-  const orNone = <T>(read: (signal: AbortSignal) => Promise<T>, none: T) => {
-    let held = false;
-    return (signal: AbortSignal): Promise<T> =>
-      read(signal).then(
-        (answer) => {
-          held = true;
-          return answer;
-        },
-        (failure: unknown) => {
-          const noRoute = failure instanceof ApiError && failure.status === 404;
-          if (held || signal.aborted || !noRoute) {
-            throw failure;
-          }
-          return none;
-        },
-      );
-  };
   /** The lists that answered since everything was last let be. */
   const answered = new Set<KeptList>();
   /** Who is signed in, as last answered, by id; and whether a token asks, which lists no tokens. */
@@ -725,8 +703,7 @@ export function keepWorkspace(
     ),
     teams: list(
       "teams",
-      // A console older than teams (ADR-0073) answers nothing, which is no team.
-      orNone((signal) => client.teams(signal), { items: [] }),
+      (signal) => client.teams(signal),
       (answer) => taken.teams(answer.items),
     ),
     categories: list(
@@ -736,14 +713,12 @@ export function keepWorkspace(
     ),
     plugins: list(
       "plugins",
-      // A console without plugins answers none; one older than them answers nothing, which is none too.
-      orNone((signal) => client.plugins(signal), { items: [], sql: false }),
+      (signal) => client.plugins(signal),
       (answer) => taken.plugins(answer.items),
     ),
     agents: list(
       "agents",
-      // And one older than agent accounts (ADR-0084), no agent account.
-      orNone((signal) => client.agents(signal), { items: [] }),
+      (signal) => client.agents(signal),
       (answer) => taken.agents(answer.items),
     ),
     tokens: list(
