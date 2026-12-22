@@ -195,6 +195,12 @@ describe("createClient", () => {
       "GET https://console.test/api/v1/events?after=7": {
         body: { items: [], more: false },
       },
+      "GET https://console.test/api/v1/projects/web/events?after=7&tasks=true": {
+        body: { items: [], more: false, tasks: [] },
+      },
+      "GET https://console.test/api/v1/projects/web/tasks?before=40&through=true&limit=100": {
+        body: { items: [], more: false, total: 0, through: 7 },
+      },
     });
     const client = createClient({ baseUrl: "https://console.test", fetch: send });
     expect(client.project("web").eventStreamUrl(42)).toBe(
@@ -204,9 +210,15 @@ describe("createClient", () => {
     expect(client.changesUrl(90)).toBe("https://console.test/api/v1/changes?away=90");
     await client.project("web").events(0, { task: "0199c4d8-0000-7000-8000-000000000010" });
     await client.events(7);
+    expect((await client.project("web").events(7, { tasks: true })).tasks).toEqual([]);
+    expect(
+      (await client.project("web").tasks({ before: 40, through: true, limit: 100 })).through,
+    ).toBe(7);
     expect(calls.map((call) => call.url)).toEqual([
       "https://console.test/api/v1/projects/web/events?after=0&task=0199c4d8-0000-7000-8000-000000000010",
       "https://console.test/api/v1/events?after=7",
+      "https://console.test/api/v1/projects/web/events?after=7&tasks=true",
+      "https://console.test/api/v1/projects/web/tasks?before=40&through=true&limit=100",
     ]);
   });
 

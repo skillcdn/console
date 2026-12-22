@@ -42,6 +42,15 @@ Rejected: contents in the stream, which spare some 1,000 small reads a minute fo
 `ETag`, which spares bytes and no query, where thirty idle windows move 0.3 MB a minute; a slower pace alone, under which whole lists read every three seconds still take fifty seconds of the server's thread in a minute; the number of the feed's end in each message, which tells a reader how much happens where they may not look.
 Spec: [rest.md](../specs/rest.md), "`GET /api/v1/changes?away=`".
 
+## ADR-0317: A project's tasks are read whole once, and from then on by the number of its last event
+
+A page that keeps a project's tasks reads them whole once, with the number of the last event they are no older than, and from then on asks what happened after that number and is answered the events and the tasks they are about.
+It reads the board whole again where it is further behind than one page of events, or where the console never gave the number it holds.
+What it holds is replaced by the number and the task's own moment, never by the order in which answers arrive.
+Why: a board was read whole by every window on every event of its project, which was nearly every row and byte the console served, for the handful of tasks that had changed.
+Rejected: `brief` for the board, which spares 46% of the bytes and none of the time, and opens a task without its body, so it is a change of its own; the changed tasks in the stream itself (ADR-0316); the changed tasks asked for by their ids, which the reader does not know before it has read the events.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/tasks?state=&open=&archived=&category=&goal=&worker=&unassigned=&dueBy=&q=&limit=&offset=`" and "`GET /api/v1/projects/<key>/events?after=&limit=&task=&run=&decision=&document=&goal=`".
+
 ## ADR-0275, ADR-0279: A list a press grows says how many a press shows of how many are left, as the listing counts
 
 A list a press grows says how many a press shows of how many are left, whether the page holds the list or reads it from the console.

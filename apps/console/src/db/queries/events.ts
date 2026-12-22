@@ -371,6 +371,19 @@ export async function listLatestEvents(
   };
 }
 
+/** The number of the newest event of `scope` up to `through`, or `0` where nothing has happened in it yet. */
+export async function latestEventOf(
+  database: Database,
+  scope: EventScope,
+  through: number,
+): Promise<number> {
+  const [row] = await drizzleOf(database)
+    .select({ latest: sql<number | string | null>`max(${events.id})` })
+    .from(events)
+    .where(and(within(scope), lte(events.id, through)));
+  return Number(row?.latest ?? 0);
+}
+
 /**
  * The number of the workspace's newest event within the feed's settled end, or `0` when nothing
  * has happened yet: where whoever waits for what happens next begins, so that an event numbered

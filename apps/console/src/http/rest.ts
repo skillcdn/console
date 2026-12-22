@@ -195,9 +195,10 @@ import {
   setArchived,
   writeDocument,
 } from "../db/queries/documents.js";
-import { settledEnd } from "../db/queries/event-order.js";
+import { highestCommitted, settledEnd } from "../db/queries/event-order.js";
 import {
   type Actor,
+  latestEventOf,
   listEventsAfter,
   listEventsByIds,
   listLatestEvents,
@@ -280,7 +281,9 @@ import {
   listReviewingFor,
   listReviewsFor,
   listTasks,
+  listTasksByIds,
   listTasksOf,
+  listTasksUncounted,
   restoreTask,
   TaskError,
   type TaskRecord,
@@ -505,6 +508,9 @@ const tasksQuery = z.object({
   q: z.string().trim().min(1).max(MAX_SEARCH_LENGTH).optional(),
   /** `true` for the tasks without their bodies, for what lists them and shows none. */
   brief: z.enum(["true", "false"]).optional(),
+  /** The tasks numbered before this one, and `through=true` for the number of the last event they are no older than: how the board is read whole. */
+  before: z.coerce.number().int().min(1).optional(),
+  through: z.enum(["true", "false"]).optional(),
   ...page,
 });
 const decisionsQuery = z.object({
@@ -564,6 +570,8 @@ const eventsQuery = z.object({
   decision: z.string().regex(UUID).optional(),
   document: z.string().regex(UUID).optional(),
   goal: z.string().regex(UUID).optional(),
+  /** `true` for the tasks the events are about as well; not looked at with `latest`. */
+  tasks: z.enum(["true", "false"]).optional(),
 });
 const documentsQuery = z.object({
   folder: z
@@ -3112,30 +3120,46 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
-    const page = await listTasks(database, found.scope, {
-      state: query.data.state,
-      open: query.data.open === undefined ? undefined : query.data.open === "true",
-      category: query.data.category,
-      goalId: query.data.goal,
-      workerId: query.data.worker,
-      unassigned: query.data.unassigned === "true",
-      dueBy: query.data.dueBy,
-      query: query.data.q,
-      archived: query.data.archived === "true",
-      limit: query.data.limit,
-      offset: query.data.offset,
-    });
+    // The number is taken before the tasks are read (ADR-0317): what happens meanwhile is read
+    // once more, and nothing is passed over.
+    let through: number | undefined;
+    if (query.data.through === "true") {
+      const end = await settledEnd(database, "console");
+      if (end === undefined) {
+        return feedUnsettled(c);
+      }
+      through = await latestEventOf(database, found.scope, end);
+    }
+    const whole = through !== undefined || query.data.before !== undefined;
+    const { items, ...rest } = await (whole ? listTasksUncounted : listTasks)(
+      database,
+      found.scope,
+      {
+        state: query.data.state,
+        open: query.data.open === undefined ? undefined : query.data.open === "true",
+        category: query.data.category,
+        goalId: query.data.goal,
+        workerId: query.data.worker,
+        unassigned: query.data.unassigned === "true",
+        dueBy: query.data.dueBy,
+        query: query.data.q,
+        archived: query.data.archived === "true",
+        before: query.data.before,
+        limit: query.data.limit,
+        offset: query.data.offset,
+      },
+    );
+    const said = { ...rest, ...(through === undefined ? {} : { through }) };
     // The brief form: without the bodies, which a listing does not show and which weigh more
     // than everything else of a page together.
     if (query.data.brief === "true") {
       const brief: RestTaskBriefs = {
-        items: page.items.map(restTaskBrief),
-        more: page.more,
-        total: page.total,
+        items: items.map(restTaskBrief),
+        ...said,
       };
       return c.json(brief);
     }
-    const body: RestTasks = { items: page.items.map(restTask), more: page.more, total: page.total };
+    const body: RestTasks = { items: items.map(restTask), ...said };
     return c.json(body);
   });
 
@@ -5150,7 +5174,23 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         query.data.limit,
         through,
       );
-      const body: RestEvents = { items: page.items.map(restEvent), more: page.more };
+      // The tasks they are about, read after the events, so that none is older than them
+      // (ADR-0317). None at all where the reader is to read the board whole: further behind
+      // than a page, or after a number no event was given, as over a database put back from a copy.
+      const known =
+        query.data.after <= through ||
+        query.data.after <= (await highestCommitted(database, "console"));
+      const tasks =
+        query.data.tasks === "true" && !page.more && known
+          ? await listTasksByIds(database, found.scope, [
+              ...new Set(page.items.flatMap((event) => event.taskId ?? [])),
+            ])
+          : undefined;
+      const body: RestEvents = {
+        items: page.items.map(restEvent),
+        more: page.more,
+        ...(tasks === undefined ? {} : { tasks: tasks.map(restTask) }),
+      };
       return c.json(body);
     }
     const page = await listLatestEvents(

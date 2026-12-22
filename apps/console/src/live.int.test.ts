@@ -6,8 +6,11 @@ import {
   restAgentSchema,
   restAgentsSchema,
   restChangesSchema,
+  restEventsSchema,
   restMeSchema,
   restPersonSchema,
+  restTaskSchema,
+  restTasksSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { desc, eq } from "drizzle-orm";
@@ -387,6 +390,10 @@ describe("the names of what changed", () => {
           expect(refused.headers.get("retry-after"), query).toBe("1");
           expect(await refused.json(), query).toMatchObject({ error: { code: "feed.unsettled" } });
         }
+        const tasksRefused = await other.request(`${VAULT}/tasks?through=true`, {
+          headers: { cookie },
+        });
+        expect(tasksRefused.status).toBe(503);
         // Nor does a stream begin, which could not say what its window has read already.
         const stream = await other.request(REST_ROUTES.changes, { headers: { cookie } });
         expect(stream.status).toBe(503);
@@ -506,6 +513,70 @@ describe("whom a name is told", () => {
     } finally {
       await narrow("everyone");
     }
+  });
+});
+
+describe("a project read by its number (ADR-0317)", () => {
+  const read = async (path: string) =>
+    await (await done(h.request(path, { headers: { cookie: bob } }))).json();
+  const tasksOf = async (query: string) =>
+    restTasksSchema.parse(await read(`${WEB}/tasks?${query}`));
+  const eventsAfter = async (after: number, query = "") =>
+    restEventsSchema.parse(await read(`${WEB}/events?after=${after}&tasks=true${query}`));
+  const make = async (title: string) =>
+    restTaskSchema.parse(await (await writeTask(WEB, title)).json());
+
+  it("answers the tasks its events are about as they are now, those put away among them, and no other", async () => {
+    const titled = await make("To be titled");
+    const discussed = await make("To be discussed");
+    const gone = await make("To be put away");
+    await make("Left as it is");
+    const { items, through, total } = await tasksOf("through=true");
+    // Read whole, the board is not counted as well.
+    expect(total).toBeUndefined();
+    expect(items.map((task) => task.title)).toContain("Left as it is");
+    const none = await eventsAfter(through ?? 0);
+    expect(none).toEqual({ items: [], more: false, tasks: [] });
+    await done(send(alice, "PATCH", `${WEB}/tasks/${titled.id}`, { title: "Titled" }));
+    await done(send(alice, "PATCH", `${WEB}/tasks/${titled.id}`, { title: "Titled again" }));
+    await done(send(alice, "POST", `${WEB}/tasks/${discussed.id}/comments`, { body: "Said." }));
+    await done(send(alice, "POST", `${WEB}/tasks/${gone.id}/archive`));
+    await done(send(alice, "POST", `${WEB}/goals`, { title: "No task's" }));
+    const page = await eventsAfter(through ?? 0);
+    expect(page.items.map((event) => event.kind)).toEqual([
+      "task.updated",
+      "task.updated",
+      "task.commented",
+      "task.archived",
+      "goal.created",
+    ]);
+    expect(page.tasks?.map((task) => [task.title, task.archivedAt !== null])).toEqual([
+      ["To be put away", true],
+      ["To be discussed", false],
+      ["Titled again", false],
+    ]);
+    // Asked for by nobody else: what an agent account reads of the feed is as it was.
+    expect(await read(`${WEB}/events?after=${through}`)).not.toHaveProperty("tasks");
+  });
+
+  it("answers no tasks where the board is to be read whole: a page behind, or after a number never given", async () => {
+    expect(await eventsAfter(0, "&limit=2")).not.toHaveProperty("tasks");
+    expect(await eventsAfter(1_000_000_000)).toEqual({ items: [], more: false });
+  });
+
+  it("is read whole without passing over a task, whatever is put away between two pages", async () => {
+    const all = (await tasksOf("through=true")).items;
+    const first = await tasksOf("through=true&limit=3");
+    const [newest] = first.items;
+    await done(send(alice, "POST", `${WEB}/tasks/${newest?.id}/archive`));
+    const second = await tasksOf(`before=${first.items.at(-1)?.number}`);
+    expect(second.total).toBeUndefined();
+    expect([...first.items, ...second.items].map((task) => task.number)).toEqual(
+      all.map((task) => task.number),
+    );
+    // What was put away meanwhile is among what happened after the first page's number.
+    const after = await eventsAfter(first.through ?? 0);
+    expect(after.tasks?.map((task) => task.id)).toEqual([newest?.id]);
   });
 });
 

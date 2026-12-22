@@ -83,7 +83,7 @@ function settlingOf(database: Database, stream: EventStream): Settling {
 }
 
 /** The highest number committed in the stream as this statement sees it, 0 where it is empty. */
-async function highestCommitted(database: Database, stream: EventStream): Promise<number> {
+export async function highestCommitted(database: Database, stream: EventStream): Promise<number> {
   const table = stream === "console" ? events : pluginEvents;
   const [row] = await drizzleOf(database)
     .select({ highest: sql<number | string | null>`max(${table.id})` })

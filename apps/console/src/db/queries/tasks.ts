@@ -177,6 +177,8 @@ export interface TaskFilter {
   readonly query?: string | undefined;
   /** True for the tasks put away alone (ADR-0029); false, or left out, for the current ones. */
   readonly archived?: boolean | undefined;
+  /** The tasks numbered before this one: where a reader of the whole board goes on, which no task put away meanwhile moves (ADR-0317). */
+  readonly before?: number | undefined;
   readonly limit: number;
   readonly offset?: number | undefined;
 }
@@ -887,6 +889,7 @@ function narrowing(filter: Omit<TaskFilter, "limit">): (SQL | undefined)[] {
     filter.unassigned === true ? hasNoWorker : undefined,
     filter.dueBy === undefined ? undefined : lte(tasks.dueOn, filter.dueBy),
     filter.query === undefined ? undefined : matching(filter.query),
+    filter.before === undefined ? undefined : lt(tasks.number, filter.before),
     // The archive and the board are two listings, never one (ADR-0029).
     filter.archived === true ? isNotNull(tasks.archivedAt) : isNull(tasks.archivedAt),
   ];
@@ -920,9 +923,25 @@ export async function listTasks(
   };
 }
 
+/** Some tasks of the project by their ids, those put away among them: what its events are about (ADR-0317). */
+export async function listTasksByIds(
+  database: Database,
+  scope: Scope,
+  ids: readonly string[],
+): Promise<TaskRecord[]> {
+  if (ids.length === 0) {
+    return [];
+  }
+  const rows = await selectTasks(drizzleOf(database))
+    .where(and(eq(tasks.projectId, scope.projectId), inArray(tasks.id, [...ids])))
+    .orderBy(desc(tasks.number));
+  return rows.map(toTask);
+}
+
 /**
  * A page of the board as `listTasks` reads it, and whether there is more, without counting what
- * the filter keeps: for a reader that says no total, a plugin's (ADR-0275).
+ * the filter keeps: for a reader that says no total, a plugin (ADR-0275), or one that reads the
+ * board whole (ADR-0317).
  */
 export async function listTasksUncounted(
   database: Database,

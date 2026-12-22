@@ -669,6 +669,10 @@ A project may be left without an owner listed; the administrators own it then.
 `state` keeps one state of it; `open=true` the tasks not done or dropped, `open=false` the rest; `category=<key>` those sorted into a category; `goal=<id>` those that work towards a goal; `worker=<person id>` those one person is at work on, `unassigned=true` those nobody is at work on (with `worker`, nothing); `dueBy=<day>` (`2026-10-24`) those due on that day or before it;
 `q=<words>` (1 to `MAX_SEARCH_LENGTH` characters) those whose title holds every word, whatever the case and in any order, and the task of that number for a number (`12`, `#12`), which is how a picker or a command finds a task by its title ([ADR-0037](../adr/board.md)).
 The tasks put away ([ADR-0029](../adr/board.md)) are left out; `archived=true` answers them alone, newest first: the archive and the board are two listings, never one.
+A reader that keeps the whole board ([ADR-0317](../adr/pages.md)) asks for its first page with `through=true`, which adds `through`, the number of the project's last event the tasks are no older than, and for each page after it with `before=<number>`, the tasks numbered before the last one read:
+a task put away between two pages then moves no other past the reader, as it does with `offset`.
+Neither page is counted (`total` is left out), and `through=true` is `feed.unsettled` (`503`) as a read of the feed is.
+From there it goes on with `GET .../events?after=<through>&tasks=true` ([below](#get-apiv1projectskeyeventsafterlimittaskrundecisiondocumentgoal)).
 A task carries its `number` (the one people say out loud, numbered per project), `title`, `body` (Markdown, to be shown as text or rendered to elements, never as HTML), `state`, `priority`, `owner` (one person, whoever wrote it), `agent` (the agent the task was written through, or `null` when a person wrote it themselves, the owner may have changed since;
 [ADR-0056](../adr/board.md)), `workers` (the people at work on it, in the order they came to it, `[]` while nobody is;
 [ADR-0037](../adr/board.md)), `parentId`, `category` (its `key`, `name` and `color` as the workspace keeps it, or `null`), `goalId` (or `null`), its plan ([ADR-0019](../adr/board.md)):
@@ -1043,7 +1047,10 @@ With it, `before=<n>` keeps the newest of those before event number `n`: the pag
 The workspace's own feed takes `latest` the same way.
 `task=<id>`, `run=<id>`, `decision=<id>`, `document=<id>` or `goal=<id>` keeps the events about one of them: how a page shows everything that happened to a task, a run, a decision, a document or a goal.
 Read so with `latest=true`, the page also answers `total`, how many of them there are up to where the page ends, it and the earlier ones:
-what a page that reads them a page at a time says is left ([ADR-0275](../adr/pages.md)); the feed read whole is not counted.
+what a page that reads them a page at a time says is left ([ADR-0275](../adr/pages.md); read as optional, for a console from before it); the feed read whole is not counted.
+With `after`, `tasks=true` adds `tasks`: the tasks these events are about, each once and as it is now, those put away among them (`archivedAt`), read after the events and so never older than they are ([ADR-0317](../adr/pages.md)).
+`tasks` is left out where `more` is true, and where `after` is a number no event was given, as over a database put back from a copy: whoever keeps the board reads it whole then.
+What an event about no task changes in one is read whole too: a category renamed or taken away, a member's name, who may judge a task of a project they left.
 An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`), the `actor` (a person, or, for what an agent did, the person it acts for), `agent` (what the person acted through: the run's agent for what a run did, else the name of the token presented;
 `null` when a person acted themselves), `projectId`, `taskId`, `decisionId`, `runId`, `documentId` and `goalId` (or `null`), `data` (what a feed shows without asking for the subject:
 `number`, `title`, `fields`, `changes`, `from`, `to`, `question`, `option`, `login`, `role`, `key`, `name`, `agent`, `status`, `label`, `excerpt`, `commentId`, `verdict`, `path`, `version`, each only when the kind has it), and `createdAt`.

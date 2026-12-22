@@ -2498,8 +2498,18 @@ export type RestArchivedTasks = z.infer<typeof restArchivedTasksSchema>;
 export const restTasksSchema = z.object({
   items: z.array(restTaskSchema),
   more: z.boolean(),
-  /** How many the listing holds, every page of it: what a page that grows it by a press says is left (ADR-0275). */
-  total: count,
+  /**
+   * How many the listing holds, every page of it: what a page that grows it by a press says is
+   * left (ADR-0275). Read as optional, for a console from before it, and left out where the
+   * board is read whole (`through`, `before`), which counts it by reading it.
+   */
+  total: z.optional(count),
+  /**
+   * Where it is asked for: the number of the project's last event these tasks are no older
+   * than, from which a reader that keeps them goes on (`GET .../events?after=&tasks=true`,
+   * ADR-0317).
+   */
+  through: z.optional(count),
 });
 export type RestTasks = z.infer<typeof restTasksSchema>;
 
@@ -3373,6 +3383,12 @@ export const restEventsSchema = z.object({
    * elsewhere, where nothing is counted.
    */
   total: z.optional(count),
+  /**
+   * With `tasks=true`: the tasks these events are about, as they are now, those put away among
+   * them (ADR-0317). Left out where there is more than one page of events, or where the console
+   * never gave the number they are asked for after: the reader reads the board whole.
+   */
+  tasks: z.optional(z.array(restTaskSchema)),
 });
 export type RestEvents = z.infer<typeof restEventsSchema>;
 

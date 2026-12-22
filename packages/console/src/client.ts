@@ -390,6 +390,8 @@ export interface EventFilter {
   readonly before?: number | undefined;
   /** How many a page holds at most; the console's most when left out. */
   readonly limit?: number | undefined;
+  /** True for the tasks the events are about as well, as they are now: what whoever keeps a project's tasks reads in place of all of them (ADR-0317). */
+  readonly tasks?: boolean | undefined;
 }
 
 /** One page of a listing: how many items, from which one on; the server's bounds apply. */
@@ -428,6 +430,10 @@ export interface TaskFilter extends Page {
   readonly dueBy?: string | undefined;
   /** True for the tasks put away alone (ADR-0029); false, or left out, for the current ones. */
   readonly archived?: boolean | undefined;
+  /** The tasks numbered before this one: the page after one that ended with it, however the board changed between the two (ADR-0317). */
+  readonly before?: number | undefined;
+  /** True to be told the number of the project's last event the tasks are no older than. */
+  readonly through?: boolean | undefined;
 }
 
 /** What the runs of a project are narrowed to: those on one task, open or over, the asker's own, or one person's; and which page of them. */
@@ -1390,6 +1396,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     unassigned: flag(filter.unassigned),
     dueBy: filter.dueBy,
     q: filter.q,
+    before: number(filter.before),
+    through: flag(filter.through),
     limit: number(filter.limit),
     offset: number(filter.offset),
   });
@@ -1679,6 +1687,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
             run: filter.run,
             decision: filter.decision,
             document: filter.document,
+            tasks: filter.tasks === true ? "true" : undefined,
           }),
           undefined,
           restEventsSchema,
