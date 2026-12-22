@@ -118,6 +118,8 @@ function fakeConsole() {
     agents: [] as string[],
     archived: false,
     signedIn: true,
+    /** Who the browser's session is: one cookie for every window of it. */
+    who: ANA,
     /** What the token asking is called, where a token asks and no session. */
     agent: null as string | null,
   };
@@ -137,7 +139,7 @@ function fakeConsole() {
             skills: { source: "https://skillcdn.example", address: null },
           },
           language: null,
-          person: so.signedIn ? ANA : null,
+          person: so.signedIn ? so.who : null,
           agent: so.signedIn ? so.agent : null,
           decisions: so.signedIn ? { waiting: waiting.length } : null,
           notifications: so.signedIn ? { unread: so.unread } : null,
@@ -287,10 +289,43 @@ function windowOn(client: ConsoleClient) {
     decisions: readonly string[];
     /** Whether the workspace stands: who is signed in and every list of theirs answered. */
     loaded: boolean;
-  } = { me: undefined, projects: [], people: [], agents: undefined, decisions: [], loaded: false };
+    /** How many times another person answered than the one before, and everything began anew. */
+    anew: number;
+  } = {
+    me: undefined,
+    projects: [],
+    people: [],
+    agents: undefined,
+    decisions: [],
+    loaded: false,
+    anew: 0,
+  };
+  /** The reads the console opens with: who is signed in, the lists, the tokens, the page's list. */
+  const opening = (): readonly [Promise<void>, Promise<void>, Promise<void>, Promise<void>] => {
+    const reads = [
+      workspace.me.again(),
+      workspace.again(),
+      workspace.lists.tokens.again(),
+      list.again(),
+    ] as const;
+    for (const read of reads) {
+      read.catch(() => undefined);
+    }
+    return reads;
+  };
   const workspace: WorkspaceKept = keepWorkspace(keeper, client, {
     me: (answer) => {
       shown.me = answer;
+    },
+    another: (answer) => {
+      // As the hook does: the pages of the person before go, and the console opens anew.
+      shown.anew += 1;
+      shown.me = answer;
+      shown.loaded = false;
+      shown.projects = [];
+      shown.people = [];
+      shown.decisions = [];
+      opening();
     },
     projects: (items) => {
       shown.projects = items.map((project) => project.key);
@@ -326,21 +361,10 @@ function windowOn(client: ConsoleClient) {
     unread: () => shown.me?.notifications?.unread,
     /** The console opens: who is signed in and the lists are read, and the page its list. */
     async open() {
-      await Promise.all(this.opening());
+      await Promise.all(opening());
     },
-    /** The reads the console opens with, each for a test to look at: who is signed in, the lists, the tokens, the page's list. */
-    opening(): readonly [Promise<void>, Promise<void>, Promise<void>, Promise<void>] {
-      const reads = [
-        workspace.me.again(),
-        workspace.again(),
-        workspace.lists.tokens.again(),
-        list.again(),
-      ] as const;
-      for (const read of reads) {
-        read.catch(() => undefined);
-      }
-      return reads;
-    },
+    /** Those reads, each for a test to look at. */
+    opening,
     async pass(ms: number) {
       const until = now + ms;
       for (;;) {
@@ -583,6 +607,55 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     ]) {
       expect(changesWorkspaceLists({ path }), path).toBe(true);
     }
+  });
+
+  it("begin anew where another person answers than the one before, with nothing of theirs kept", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    // A piece of a page of the person's own, kept beside the workspace: their week, say.
+    let weeks = 0;
+    const week = page.keeper.keep({
+      read: async () => {
+        weeks += 1;
+        return weeks;
+      },
+      take: () => undefined,
+    });
+    await week.again();
+    expect(page.shown.me?.person?.login).toBe("ana");
+    expect(page.shown.projects).toEqual(["web"]);
+    expect(page.tab()).toBe(1);
+
+    // In another window ana signs out and ben signs in: one browser, one cookie, and this
+    // window is told of neither. Ben is in no project and nothing waits for him.
+    console_.so.who = BEN;
+    console_.so.archived = true;
+    const before = {
+      me: console_.count("GET /api/v1/me"),
+      projects: console_.count("GET /api/v1/projects"),
+      people: console_.count("GET /api/v1/people"),
+      tokens: console_.count("GET /api/v1/tokens"),
+    };
+    await page.pass(KEPT_AGAIN_MS);
+    // The read of who is signed in answers ben: the header is his, and so is everything else,
+    // asked for anew, where ana's project and her tokens stayed until something else read them.
+    expect(page.shown.anew).toBe(1);
+    expect(page.shown.me?.person?.login).toBe("ben");
+    expect(page.shown.projects).toEqual([]);
+    expect(page.shown.decisions).toEqual([]);
+    expect(page.shown.loaded).toBe(true);
+    expect(console_.count("GET /api/v1/projects")).toBe(before.projects + 1);
+    expect(console_.count("GET /api/v1/people")).toBe(before.people + 1);
+    expect(console_.count("GET /api/v1/tokens")).toBe(before.tokens + 1);
+    // What ana's page kept by itself was let be with the rest: her page is gone, and nothing
+    // reads behind it.
+    const read = weeks;
+    await page.pass(KEPT_AGAIN_MS * 3);
+    expect(weeks).toBe(read);
+    // Ben stays ben: the next answers are his own and begin nothing anew.
+    expect(page.shown.anew).toBe(1);
+    expect(page.shown.me?.person?.login).toBe("ben");
   });
 
   it("are let be once nobody is signed in: a session ended elsewhere is seen, and nothing is asked after", async () => {

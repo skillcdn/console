@@ -74,6 +74,11 @@ export interface Keeper {
   keep<T>(options: KeptOptions<T>): Kept;
   /** Told of a write the window made, once the console answered it or could not be reached. */
   wrote(write: ClientWrite): void;
+  /**
+   * Lets everything be, the pages' own pieces among it: whoever the pages were shown to is
+   * signed in no more. Nothing is read until it is asked for again.
+   */
+  rest(): void;
 }
 
 export interface KeeperOptions {
@@ -453,6 +458,11 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
           entries.delete(entry);
         },
       };
+    },
+    rest() {
+      for (const entry of [...entries]) {
+        rest(entry);
+      }
     },
     wrote(write) {
       for (const entry of [...entries]) {

@@ -591,6 +591,12 @@ export function changesWorkspaceLists(write: ClientWrite): boolean {
 /** Where the answers of what is kept of the workspace go. */
 export interface WorkspaceTaken {
   me(answer: RestMe): void;
+  /**
+   * Another person answers than the one before, signed in over them in another window of the
+   * browser: everything kept was let be, the pages' own pieces among it, and whoever is told
+   * shows nothing of the person before and opens the console anew.
+   */
+  another(answer: RestMe): void;
   projects(items: readonly RestProject[]): void;
   people(answer: RestPeople): void;
   teams(items: readonly RestTeam[]): void;
@@ -654,13 +660,13 @@ export function keepWorkspace(
   };
   /** The lists that answered since everything was last let be. */
   const answered = new Set<KeptList>();
-  /** Whether someone is signed in, as last answered, and whether a token asks, which lists no tokens. */
-  let signedIn = false;
+  /** Who is signed in, as last answered, by id; and whether a token asks, which lists no tokens. */
+  let person: string | undefined;
   let byToken = false;
   let stood = false;
   /** Says that the workspace stands, once: who is signed in and every list of theirs answered. */
   const stand = (): void => {
-    if (stood || !signedIn) {
+    if (stood || person === undefined) {
       return;
     }
     for (const name of Object.keys(lists) as KeptList[]) {
@@ -740,20 +746,28 @@ export function keepWorkspace(
       one.rest();
     }
     answered.clear();
-    signedIn = false;
+    person = undefined;
     byToken = false;
     stood = false;
   };
   const me = keeper.keep({
     read: (signal) => client.me(signal),
     take: (answer) => {
+      if (answer.person !== null && person !== undefined && person !== answer.person.id) {
+        // Another person than the one every piece was read for: nothing of it is theirs. All of
+        // it is let be, what the pages keep by themselves too, and the console opens anew.
+        keeper.rest();
+        rest();
+        taken.another(answer);
+        return;
+      }
       taken.me(answer);
       if (answer.person === null) {
         // Nobody is signed in, here or any more: nothing of the workspace is theirs to read.
         rest();
         return;
       }
-      signedIn = true;
+      person = answer.person.id;
       byToken = answer.agent !== null;
       if (byToken) {
         // A token cannot list tokens: a console that holds one has none to show, and the
@@ -836,6 +850,25 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
             setLoaded(false);
           }
         },
+        another: (answer) => {
+          // Nothing of the person before stays on the page: the pages go, as they do while
+          // the workspace loads, what they showed is emptied, and everything is asked for
+          // anew, the project the page is on with it.
+          answered.current = answer;
+          stands.current = false;
+          setMe(answer);
+          setLoaded(false);
+          setProjects([]);
+          setPeople([]);
+          setListed([]);
+          setOrganization(null);
+          setTeams([]);
+          setAgents([]);
+          setCategories([]);
+          setPlugins([]);
+          setTokens([]);
+          reload();
+        },
         loaded: () => {
           // Every list answered, at once or at a later try of the keeper's: what was said of
           // a read that failed as the console opened is said no more.
@@ -856,7 +889,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         agents: setAgents,
         tokens: setTokens,
       }),
-    [keeper, client],
+    [keeper, client, reload],
   );
 
   /** The lists of the project the page is on, as they are kept; none where it is on no project. */

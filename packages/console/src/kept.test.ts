@@ -757,6 +757,33 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(count.begun()).toBe(2);
   });
 
+  it("lets everything be at once, a page's own piece with the rest, until each is asked for again", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const count = source<number>();
+    const list = source<readonly string[]>();
+    await held(keeper, count, 1);
+    const page = await held(keeper, list, ["d1"]);
+    await pass(KEPT_AGAIN_MS);
+    const under = list.asked[0];
+    // Whoever the pages were shown to is signed in no more.
+    keeper.rest();
+    expect(under?.signal.aborted).toBe(true);
+    under?.answer(["of the person before"]);
+    await settled();
+    expect(list.taken).toEqual([["d1"]]);
+    keeper.wrote({ path: "/api/v1/me" });
+    await pass(KEPT_AGAIN_MS * 2);
+    hide();
+    await show();
+    expect([count.begun(), list.begun()]).toEqual([2, 2]);
+    // A page that opens anew asks, and is kept from there.
+    const again = page.again();
+    list.asked.at(-1)?.answer([]);
+    await again;
+    await pass(KEPT_AGAIN_MS);
+    expect([count.begun(), list.begun()]).toEqual([2, 4]);
+  });
+
   it("goes on where what takes an answer throws: whoever asked is refused with it, and the beat reads again", async () => {
     const { keeper, pass } = stage();
     const count = source<number>();
