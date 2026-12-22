@@ -1,7 +1,7 @@
 # Decisions: agent accounts
 
 An agent account as a member: its manager and its supervisors, where it administers, the account it signs in with and how a git host's is bound, the services a workspace names, its desk, how it comes onto a machine, its onboarding and its profiles.
-Who is in and who administers is in [workspace.md](workspace.md), sessions and the short code in [sign-in.md](sign-in.md), what every desk is given and keeps in [desks.md](desks.md), and what an agent account is told and whose word it takes in [agent-instructions.md](agent-instructions.md).
+Who is in and who administers is in [workspace.md](workspace.md), sessions and the short code in [sign-in.md](sign-in.md), what every desk is given and keeps in [desks.md](desks.md), what an agent account is told in [agent-instructions.md](agent-instructions.md), and whose word it takes in [agent-conduct.md](agent-conduct.md).
 Its secret store is in [agent-secrets.md](agent-secrets.md), its browser in [agent-browser.md](agent-browser.md), the runner on its machine in [runner.md](runner.md) and [runner-service.md](runner-service.md), and how its avatar is drawn in [look.md](look.md).
 How these pages are kept is in [README.md](README.md).
 

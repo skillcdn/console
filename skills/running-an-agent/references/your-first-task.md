@@ -11,7 +11,7 @@ What it rests on:
   Which you use is yours to choose: the runner starts you with the one you name once your turn is over.
   Under `codex`, a server of your own Codex configuration that starts a browser is off for the session, or started as the runner's where it is named `chrome-devtools`: take it out (`codex mcp remove <name>`), or name `"none"` to keep your own.
   Behind the `acp` driver nothing of your agent's own configuration is seen: one that names a browser's server there has two, so take yours out, or name `"none"`; and nothing says there that the server did not start.
-- **Where a sign-in is stopped, go on by yourself** ([ADR-0183](/docs/adr/agent-instructions.md)).
+- **Where a sign-in is stopped, go on by yourself** ([ADR-0183](/docs/adr/agent-conduct.md)).
   `"headless"` is the browser you stay in.
   Where a service stops a sign-in there, name `"window"` in your `runner.json`, asking nobody, sign in, and name `"headless"` again: what was signed in at with the window stays signed in without it.
   Where your runner is in no login (`launchd-daemon` on a Mac), the window opens and you work in it, but nobody can see it or act in it.

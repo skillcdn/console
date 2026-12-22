@@ -78,8 +78,8 @@ Spec: [deploy/README.md](../../deploy/README.md), "Rotating the secret".
 
 The reference deployment is a skill, `skills/deploying-a-console`: an agent on the person's machine goes from a cloud account and a domain to a console that is signed in to, shows the cost of each size before anything is made, and leaves a deployment repository of the organization's that builds the image and redeploys on every push, `migrate` first.
 The shape is one for every size: the image as container tasks with no load balancer, reached only through a tunnel whose connector runs beside the `api` container, a managed PostgreSQL, a bucket, and the secrets in the platform's store.
-The code is not tied to its clouds (ADR-0002), and an organization's own deployment stays outside the repository.
-Why: a person who is no developer has to get from an empty cloud account to a console their organization signs in to, cheap for one person, still right for a hundred, and priced first.
+The code stays tied to no cloud (ADR-0002).
+Why: a person who is no developer has to get from an empty cloud account to a console their organization signs in to, cheap for one person and still right for a hundred.
 Rejected: a load balancer, which the tunnel makes unnecessary; functions, since the roles are long-lived; a virtual machine with compose, nobody's to patch and back up; Cloudflare Access in front of the console, a second sign-in that `console login` cannot pass; the deployment's definitions in this repository, which is public.
 Spec: [deploy/README.md](../../deploy/README.md), "The reference deployment"; [SKILL.md](../../skills/deploying-a-console/SKILL.md), "Deploying a console for an organization".
 

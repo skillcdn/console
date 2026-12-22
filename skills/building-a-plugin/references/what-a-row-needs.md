@@ -38,10 +38,10 @@ A decision's context shows a picture where it names one of its `files`: `ctx.con
 
 The console keeps the secrets of the exchange: what an answer gives back that is secret, the tokens of an exchange, sealed by the console into `secret` settings with `seal` before the plugin reads the answer, with their expiry,
 the answer's `sealed` saying what became of each (a token endpoint is asked for JSON, since the body of an answer that is no JSON is withheld), and sealed again by a job that reads `ctx.secrets.status(name)`;
-what the same answer hands out that the plugin has no use for, a verification token beside the secret it seals, named in `withhold` and taken out by the console before the plugin reads the answer, kept nowhere, the answer's `withheld` saying what became of each ([ADR-0264](/docs/adr/plugins.md)),
-in a plugin whose manifest's `console` starts at `>=0.7.0`, since an older console reads past it, which `console-plugin check` refuses otherwise ([ADR-0273](/docs/adr/plugins.md));
+what the same answer hands out that the plugin has no use for, a verification token beside the secret it seals, named in `withhold` and taken out by the console before the plugin reads the answer, kept nowhere, the answer's `withheld` saying what became of each ([ADR-0264](/docs/adr/plugin-outbound.md)),
+in a plugin whose manifest's `console` starts at `>=0.7.0`, since an older console reads past it, which `console-plugin check` refuses otherwise ([ADR-0273](/docs/adr/plugin-outbound.md));
 a token per installation of a service, one for each workspace an app is installed in, a `secret` setting declared `keyed: { max }`, sealed under the key the same answer names (`seal: { <setting>: { path, key: "$.team.id" } }`), put in by its key (`secret: { name, key, as }`), listed with `ctx.secrets.keys(name)`,
-forgotten with `forget(name, key)` when the installation is gone, and an upgrade's `move(name, key)` keeping the one value of before under a key ([ADR-0111](/docs/adr/plugins.md));
+forgotten with `forget(name, key)` when the installation is gone, and an upgrade's `move(name, key)` keeping the one value of before under a key ([ADR-0111](/docs/adr/plugin-outbound.md));
 a callback the service is to call is `ctx.endpoints.url(name)`, the full address of one of the plugin's endpoints, and a link back to the console starts from `ctx.console.workspace().url`.
 
 ## It reads another plugin as itself

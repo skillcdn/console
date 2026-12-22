@@ -1,7 +1,7 @@
 # Decisions: an agent account at a messenger
 
 What wakes an agent account at a messenger and what a wake carries, whose account wrote, where the account listens, how it answers and writes at a team's chat, and the status it shows.
-Whose word an account takes there, and a reaction in place of a message, are in [agent-instructions.md](agent-instructions.md); a signal that wakes or waits and what a wake of the board's carries are in [decisions-and-notifications.md](decisions-and-notifications.md).
+Whose word an account takes there, and a reaction in place of a message, are in [agent-conduct.md](agent-conduct.md); a signal that wakes or waits and what a wake of the board's carries are in [decisions-and-notifications.md](decisions-and-notifications.md).
 How a signal reaches the product is in [agent-sessions.md](agent-sessions.md), the runner's own files and bounds in [runner.md](runner.md), and a plugin's capabilities in [plugins.md](plugins.md).
 How these pages are kept is in [README.md](README.md).
 

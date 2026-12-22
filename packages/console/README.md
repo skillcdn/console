@@ -519,7 +519,7 @@ On the organization's console, `DeskWords` is the block of the Agents page that 
 ### The skills, for an agent
 
 What an agent reads to work the board, to plan and set it up, to build a console, to write a plugin, to try a console on one computer, to deploy one, to run an agent account,
-to keep a desk or to keep an organization's pack is in the console's repository as skills in the SkillCDN Format ([ADR-0015](https://github.com/skillcdn/console/blob/main/docs/adr/pack.md)), served by SkillCDN at `skillcdn.ai/gh/skillcdn/console` with the architecture,
+to keep a desk or to keep an organization's pack is in the console's repository as skills in the SkillCDN Format ([ADR-0015](https://github.com/skillcdn/console/blob/main/docs/adr/skills.md)), served by SkillCDN at `skillcdn.ai/gh/skillcdn/console` with the architecture,
 the decisions and the specifications, and shipped in this package:
 `skills/working-the-board/SKILL.md`, `skills/planning-the-board/SKILL.md`, `skills/building-a-console/SKILL.md`, `skills/building-a-plugin/SKILL.md`, `skills/deploying-a-console/SKILL.md`, `skills/running-an-agent/SKILL.md`, `skills/keeping-a-desk/SKILL.md`, `skills/keeping-the-pack/SKILL.md` and `skills/trying-a-console/SKILL.md`, each with its references,
 the deploying skill with its scripts, their manifest `SKILLCDN.md` with the rules they share, the specifications they point to under `docs/specs/` (`rest.md`, `cli.md`, `plugins.md`, `runner.md`, `records.md`), and the sources under `src/` without the tests, so that `npm install` brings what an agent needs to read, at the version installed.

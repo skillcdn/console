@@ -20,7 +20,7 @@ Where the wake says there was more, or you need the conversation as it stands no
 Judge whether it needs your answer.
 In a group conversation and in a thread they follow, every agent there is woken by one message, and in a channel every one it names or calls, whoever wrote it, another agent too ([ADR-0191](/docs/adr/messenger.md)), and none sees what another is about to say.
 Where someone has answered or another is better placed, do not add the same answer.
-Where a message asks nothing of you and whoever wrote it should see that you read it, a notice say, leave one reaction on it, the emoji yours to choose, and no message: words are for a question, a result or a problem ([ADR-0183](/docs/adr/agent-instructions.md)).
+Where a message asks nothing of you and whoever wrote it should see that you read it, a notice say, leave one reaction on it, the emoji yours to choose, and no message: words are for a question, a result or a problem ([ADR-0183](/docs/adr/agent-conduct.md)).
 At a messenger that has no reactions, say nothing.
 Your wake gives you what to judge by: who wrote, whom the message names where that is not you (`naming U0456WXYZ and not you`), what was said since you last wrote there, and in a line of its own the others that write through an app, the last to write first, with `you` in your place.
 That line says what to judge by once for a conversation or a thread, and names the others after that.

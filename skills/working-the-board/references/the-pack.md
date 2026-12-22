@@ -61,7 +61,7 @@ What is read of a private pack is the project's: it stays in the work, and is no
 What the run showed the skill to lack.
 Whoever works with a skill is the one who meets what is wrong with it: a step that had to be guessed or made up, a sentence the tool or the person contradicted, something the result needed that the skill never asks for, a result a person corrected, a way that did better than the skill's.
 Once the work is done, say so in a note, a few sentences of what happened, as behavior and without the run's own material, no customer, product, person or secret: `console skill note <path> "<what the run showed>"`, the path the skill's folder or the page it concerns, or the name of a skill the console itself ships (`working-the-board`), which is in no pack.
-The console keeps the note, never the pack, and tells nobody at once: whoever keeps the organization's skills works the notes in a round of their own ([ADR-0178](/docs/adr/pack.md)).
+The console keeps the note, never the pack, and tells nobody at once: whoever keeps the organization's skills works the notes in a round of their own ([ADR-0178](/docs/adr/skills.md)).
 A run that went as the skill says leaves none, and the skill is never mended in passing by whoever used it: the note is the whole of it.
 
 Where no skill fits: the search's first sentence says `No close match`, or that no skill among its results matches closely, or what it found does not do the job by its description.

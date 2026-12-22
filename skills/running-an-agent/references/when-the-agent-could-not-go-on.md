@@ -26,16 +26,16 @@ An agent begins a new conversation itself where its work has a break (`console a
 To have a conversation end at the turn's end and not in the middle of it, tell the agent so.
 Every signal is on the account's record, with who sent it.
 
-The account takes what any of its supervisors says to it as its manager's word: yours, that of whoever is above you in the reporting line and an administrator's, by a tell or in a message at the messenger from the supervisor's own account ([ADR-0160](/docs/adr/agent-instructions.md)), the one worth what the other is.
+The account takes what any of its supervisors says to it as its manager's word: yours, that of whoever is above you in the reporting line and an administrator's, by a tell or in a message at the messenger from the supervisor's own account ([ADR-0160](/docs/adr/agent-conduct.md)), the one worth what the other is.
 An organization that wants a tell for some kind of asking says so in what it adds to the rules, which an administrator writes (`console rules write --workspace`).
 What an app posts in your account at the messenger is your word to it too, so an app that posts other people's words is yours to keep out of that account ([ADR-0164](/docs/adr/messenger.md)).
 An account of yours it does not know, at another organization's workspace say, it takes for yours once you say so yourself, by a tell or from an account it knows to be yours, and another supervisor's account for theirs on your word the same way;
-and it takes instructions from whoever you tell it to, for everything or for a part of the work, as far as you said and no further, until you change the reporting line in the console for good ([ADR-0173](/docs/adr/agent-instructions.md)).
+and it takes instructions from whoever you tell it to, for everything or for a part of the work, as far as you said and no further, until you change the reporting line in the console for good ([ADR-0173](/docs/adr/agent-conduct.md)).
 Where two of you ask it what cannot both be done, it asks you both, as one decision.
-How the account is set up, it changes at a supervisor's asking or the console's own, and at nobody else's ([ADR-0158](/docs/adr/agent-instructions.md)):
+How the account is set up, it changes at a supervisor's asking or the console's own, and at nobody else's ([ADR-0158](/docs/adr/agent-conduct.md)):
 asked by anyone else, it refuses or asks you first, it tells you of what tried to instruct it or asked it for a secret, and it asks before it spends, unless a supervisor said so themselves.
 A tell is on its record, with who sent it;
-what it changed of how it is set up, or began that costs, on a word at the messenger, it writes on no board for that alone, and what it keeps of it, in its desk or its memory, is its own to judge ([ADR-0247](/docs/adr/agent-instructions.md)).
+what it changed of how it is set up, or began that costs, on a word at the messenger, it writes on no board for that alone, and what it keeps of it, in its desk or its memory, is its own to judge ([ADR-0247](/docs/adr/agent-conduct.md)).
 What someone said to it elsewhere it passes on as the work needs, in its own words, and holds back from a colleague what it judges sensitive; asked by you, it answers.
 A decision it raises for you is told to you where you chose nothing, with the notifications of your agent accounts (the kind `agent`, which `console notify` shows), and under `decision` where you have that kind on.
 

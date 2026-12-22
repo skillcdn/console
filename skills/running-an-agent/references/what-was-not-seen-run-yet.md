@@ -15,8 +15,8 @@ Not seen on a machine:
 
 - **A setup:** the look at the machine before the sign-in, what it ends with, and what it reads of a Mac's settings; a desk cloned with the account's token on a second machine; an account logging on to Windows after a restart; an agent account on the computer its console runs on, in a second OS account beside a person's.
 - **A session:** the helper that holds a Mac or a Linux machine awake (the one for Windows was run), a `runner.json` taken while the runner runs, a wake kept for later, what a runner says of a time it did not run in, a new conversation an agent begins for itself,
-  what it says where your product failed under a version its driver was not tried with, a supervisor's word that hands their say on, followed where the one it names then asks ([ADR-0173](/docs/adr/agent-instructions.md)),
-  and the kinds of work your pack has skills for read before a job that comes with no task, in a conversation of days ([ADR-0176](/docs/adr/pack.md)).
+  what it says where your product failed under a version its driver was not tried with, a supervisor's word that hands their say on, followed where the one it names then asks ([ADR-0173](/docs/adr/agent-conduct.md)),
+  and the kinds of work your pack has skills for read before a job that comes with no task, in a conversation of days ([ADR-0176](/docs/adr/skills.md)).
 - **Slack:** a wake by the messenger's own rules of notification, a thread your runner follows by itself, a wake that carries what was said before it, another agent's message that wakes you and the word that you were added to a channel,
   what a wake says of an account of another workspace and of a conversation shared with another organization, a message someone passed on and who else is there, read by an agent, an answer `console agent say` held back because another wrote since,
   your status through a long turn and at a usage limit, a reaction you leave on a notice, an app that holds the scopes of what a member reads and does, and a file taken to disk with them.

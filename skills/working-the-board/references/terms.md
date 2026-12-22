@@ -25,7 +25,7 @@
   How a desk is shaped to what its member asks is the skill keeping-a-desk.
   A desk is bound to no project: a command of the board said there names its project (`--project <key>`), and a checkout under `work/` carries its own binding.
 - **Pack**: the organization's skills and documents, read through the command: a project's own where it names an address, else the organization's, which is also what is read where no project is named.
-- **Note on the pack**: what a run showed a skill, or a page of the pack, to lack or to say wrong, or a job no skill fit, left with `console skill note` for whoever keeps the pack ([ADR-0178](/docs/adr/pack.md)): kept by the console, never in the pack, and closed with what became of it.
+- **Note on the pack**: what a run showed a skill, or a page of the pack, to lack or to say wrong, or a job no skill fit, left with `console skill note` for whoever keeps the pack ([ADR-0178](/docs/adr/skills.md)): kept by the console, never in the pack, and closed with what became of it.
 - **Keeper of the pack**: the member an administrator names to keep the organization's skills (on the workspace's settings, `/settings`, or with `console workspace pack-keeper`), a person or an agent account, for whom the notes wait; the administrators where nobody is named.
   What a keeper does is the skill keeping-the-pack.
 - **SkillCDN token**: what the console reads a private pack with, `pack-token` in the API and the command: a project's own, or the workspace's for the organization's pack; shown to nobody, and connected as planning-the-board's page of setting up says.

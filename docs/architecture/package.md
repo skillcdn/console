@@ -18,7 +18,7 @@ The command stays English.
 The default UI the image serves is exactly that composition with the default configuration: `apps/console/web` is one page that calls `createConsole().mount(...)`, built with Vite into static files the `api` role serves from `WEB_ROOT`, with the package's own serving of a build (`@skillcdn/console/web`: the files, the page for every other path, the policy).
 A custom console is a small repository that depends on the package, holds a configuration and a CI job, and builds to static files: the organization's takes the default UI's place in the image ([deploy/README.md](../../deploy/README.md#a-custom-console-in-the-image)); a person's own is served from their machine.
 Nothing of the server is in the package but that serving, which the image and the command share.
-The package also carries the console's skills with their manifest, the specifications they point to, and its sources without the tests, so that an agent that installed it reads how a console is built, and from what, in `node_modules` ([ADR-0015](../adr/pack.md)).
+The package also carries the console's skills with their manifest, the specifications they point to, and its sources without the tests, so that an agent that installed it reads how a console is built, and from what, in `node_modules` ([ADR-0015](../adr/skills.md)).
 
 The package is meant for two kinds of custom console: the organization's, which replaces the default UI the image serves, and a person's own, which a member builds from the package and runs for themselves, against the organization's console, with pages and components of their choosing.
 The second is served from the person's machine by the command ([ADR-0014](../adr/cli.md)):

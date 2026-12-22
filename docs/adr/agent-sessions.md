@@ -2,7 +2,7 @@
 
 A runner's session with its product: the signals an agent account is sent and how they reach its product, when a message is recorded and delivered, files sent with a tell, what an account sends itself, what waits for the turn, and the three drivers.
 The runner as a process on a machine, its service, its updates and its `runner.json` are in [runner.md](runner.md); what a session leaves, the transcript and the usage limit, in [transcript-and-usage.md](transcript-and-usage.md).
-What the board wakes an agent account for and what a briefing says are in [decisions-and-notifications.md](decisions-and-notifications.md), a wake from a messenger in [messenger.md](messenger.md), and what an agent is told and holds to in [agent-instructions.md](agent-instructions.md).
+What the board wakes an agent account for and what a briefing says are in [decisions-and-notifications.md](decisions-and-notifications.md), a wake from a messenger in [messenger.md](messenger.md), and what an agent is told in [agent-instructions.md](agent-instructions.md).
 How these pages are kept is in [README.md](README.md).
 
 ## ADR-0085: A runner on the agent's machine is told by signals and keeps one session at a time

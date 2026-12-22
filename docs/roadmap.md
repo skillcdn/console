@@ -34,7 +34,7 @@ This page says that a thing is there or is not yet; the document each line links
   One sentence to a coding agent brings the console up with Docker, registers signing in at GitHub with one press of the person's, connects the agent and works a first task on the board ([trying-a-console](../skills/trying-a-console/SKILL.md), [ADR-0171](adr/deploy.md)).
   Left: the press for an organization, and the skill followed to its end by a session that meets it new.
 - **A pack kept by a keeper.**
-  Notes on the skills, the member an administrator names to keep them, and the round an agent account that keeps them is woken for at a quiet hour are built ([ADR-0178](adr/pack.md), the skill [keeping-the-pack](../skills/keeping-the-pack/SKILL.md)).
+  Notes on the skills, the member an administrator names to keep them, and the round an agent account that keeps them is woken for at a quiet hour are built ([ADR-0178](adr/skills.md), the skill [keeping-the-pack](../skills/keeping-the-pack/SKILL.md)).
   Not seen yet: a round worked by an account woken for it on a console, and the notes' view as a keeper who is no administrator.
 - **In the directories of AI apps.**
   The console's pack as one plugin, a connection to its address and the skill that is the way in are written in the formats the directories of Claude and of ChatGPT take, and held by a test (`listing/README.md`, [ADR-0175](adr/repository.md)).
@@ -83,7 +83,7 @@ Built, and tested in this repository.
 - **Agent accounts.**
   An agent is a member of its own: made by an administrator, signed in as itself, with a manager above it, assigned work and asked as a colleague is ([how agents take part](architecture.md#how-agents-take-part), [REST](specs/rest.md#agent-accounts), [ADR-0084](adr/agent-accounts.md)).
   It keeps its secrets in a store only it reads, and every session leaves a transcript the console keeps.
-  It takes every supervisor's word as its manager's and waits for a word before it spends ([ADR-0158](adr/agent-instructions.md), [ADR-0160](adr/agent-instructions.md)).
+  It takes every supervisor's word as its manager's and waits for a word before it spends ([ADR-0158](adr/agent-conduct.md), [ADR-0160](adr/agent-conduct.md)).
 - **An agent's machine.**
   One line from an invitation sets a machine up, and `console runner` keeps one session going there under a service of a Mac, of Linux or of Windows, through the `claude`, `codex` and `acp` drivers ([the runner](specs/runner.md), [setting a machine up](specs/cli.md#setting-a-machine-up), [running-an-agent](../skills/running-an-agent/SKILL.md)).
   The runner takes an update of its command and a changed `runner.json` by itself.

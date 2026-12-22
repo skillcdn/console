@@ -138,7 +138,7 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
 "person": ... | null, "agent": "..." | null, "session": { "kind", "name" } | null, "language": "..." | null, "signIn": [{ "key", "label", "admits": { "organization", "domains" } }, ...], "console": { "version", "clientRange" }, "decisions": { "waiting" } | null, "notifications": { "unread" } | null }`:
 what the board is called, the most days a token may be good for here (or `null` where a person chooses), where the organization's skills come from (`source`, the origin of the SkillCDN deployment they are read through, and `address`, the organization's, canonical, which a project without one of its own reads, or `null`;
 and `packToken`, when the SkillCDN token the organization's pack is read with was set, `{ setAt }`, or `null`;
-`keeperId`, the id of the member who keeps the organization's skills, or `null` for nobody, left out for a member who may not see them, as the notes name them, and `roundAt`, the hour of their round as `HH:MM`, or `null` for none, [ADR-0178](../adr/pack.md)), who sees whom on the People page (`peopleVisibility`:
+`keeperId`, the id of the member who keeps the organization's skills, or `null` for nobody, left out for a member who may not see them, as the notes name them, and `roundAt`, the hour of their round as `HH:MM`, or `null` for none, [ADR-0178](../adr/skills.md)), who sees whom on the People page (`peopleVisibility`:
 `everyone`, or `shared_projects`, where a member sees only the people they share a project with and an administrator everyone; [ADR-0035](../adr/workspace.md)), the day the calendars begin a week on, this week is counted by and an agent account is briefed on its week (`weekStart`:
 `monday`, `sunday`, or `auto`, as the device has it that reads, and the briefing on Monday; [ADR-0039](../adr/board.md)) and the workspace's time zone (`timeZone`:
 an IANA name, in which the command prints moments, or `null` for none; `language`:
@@ -287,7 +287,7 @@ The workspace answers them, `handle` and `domain` `null` for none and `services`
 The console derives nothing from them by itself: whoever makes an agent account puts its login together from them (`agentLoginOf` in the package), and the console takes it as any login.
 A name the template gives that is taken at the service is not resolved by the console: whoever makes the account chooses another, with a number after it where they want one and no suffix that says what kind of account it is.
 
-And who keeps the organization's skills ([ADR-0178](../adr/pack.md)):
+And who keeps the organization's skills ([ADR-0178](../adr/skills.md)):
 `packKeeperId`, the id of a member who is in, a person or an agent account, or `null` for nobody (`workspace.keeper_not_found` for an id that is no such member's); and `packRoundAt`, the hour of the keeper's round as `HH:MM`, in the workspace's time zone, or `null` for no round; `03:00` on a workspace where nobody said.
 The keeper reads and closes every note on the pack ([below](#the-notes-on-the-pack)), as an administrator does, and holds nothing else by it.
 The workspace answers them as `skills.keeperId` and `skills.roundAt`, and `workspace.updated` names the field that changed.
@@ -360,7 +360,7 @@ What the command reads in a directory that names no project: a desk, or a folder
 
 ### The notes on the pack
 
-`POST /api/v1/pack-notes`, `GET /api/v1/pack-notes?state=&mine=&path=&limit=&offset=` and `POST /api/v1/pack-notes/<id>/close` ([ADR-0178](../adr/pack.md)):
+`POST /api/v1/pack-notes`, `GET /api/v1/pack-notes?state=&mine=&path=&limit=&offset=` and `POST /api/v1/pack-notes/<id>/close` ([ADR-0178](../adr/skills.md)):
 what a run showed a skill, or a page of the pack, to lack or to say wrong, and the jobs no skill fit, left by whoever met them for whoever keeps the pack.
 A note is a record of the console's own, kept beside the pack and never in it: it is no event of any feed, makes no notification and wakes nobody.
 
@@ -483,7 +483,7 @@ The pages read the whole list at one moment, when a member opens it under the be
 
 What the asker is told of: `{ "kinds": { "<kind>": boolean, ... }, "defaults": { ... }, "projectsOff": [{ "key", "name" }, ...], "ownAgents": boolean }`.
 `kinds` is each kind on or off, and `defaults` what it would be had they chosen nothing: for a person `review`, `decision`, `agent` and `workspace`, what waits for them and for nobody else:
-a task up for their verdict or back from one, a decision addressed to them, and how the agent accounts that report to them stand, with a decision one of them raises for them where they turned `decision` off ([ADR-0158](../adr/agent-instructions.md));
+a task up for their verdict or back from one, a decision addressed to them, and how the agent accounts that report to them stand, with a decision one of them raises for them where they turned `decision` off ([ADR-0158](../adr/agent-conduct.md));
 for an agent account `ready`, `review`, `commented`, `decision`, `answered` and `agent`.
 `review` is a task up for the member's verdict, as its reviewer or, where it names none who may work in the project, as its owner, and a task they are at work on, or own and do not judge, come out of review ([ADR-0215](../adr/runs-and-reviews.md)).
 A notification is made only under a kind that is on.
@@ -1169,7 +1169,7 @@ With the account the console makes its onboarding ([ADR-0181](../adr/agent-accou
 its first message to the account, a `wake` of source `console` under the reference `onboarding` (`ONBOARDING_KEY`), sent by nobody, on the account's record of signals ([runner.md](runner/the-boards-wakes.md)), written in the transaction that makes the account, so that there is an account with its message or neither.
 It says what the agent does itself and what it cannot, to be asked for as decisions, in the words of the services the workspace names (`onboardingOf` in the package), within `MAX_SIGNAL_LENGTH`, and nothing is asked there of the account it signs in with, which comes before it.
 Words that would pass the bound, which names of an unusual length alone reach, are cut at the last whole line within it, with a line that says so.
-Whatever the services are, it says the one rule and how help is asked: the agent does everything it can itself, and asks for help only with what it cannot do ([ADR-0152](../adr/agent-instructions.md)).
+Whatever the services are, it says the one rule and how help is asked: the agent does everything it can itself, and asks for help only with what it cannot do ([ADR-0152](../adr/agent-conduct.md)).
 It names the account's own address where the account signs in with one, the login it was made with, and has it ask which address an invitation goes to where it does not, offering none; and it says that it is a message and no task;
 that a decision is asked on a task the account writes for its setup in a project it is in (`console task new "Set up @<handle>" --project <key> --take`), whose run stays open while a decision waits, the answer waking the account;
 that where it is in no project yet it says what it needs in its answer, which its supervisors read on its page; and that when nothing waits on anyone it says to its manager what is set up and what is not.

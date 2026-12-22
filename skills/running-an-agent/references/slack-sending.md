@@ -43,7 +43,7 @@ Weigh them before you write, as [at-a-teams-chat.md](at-a-teams-chat.md) says:
 ## Where nothing is to be answered
 
 A notice to everyone, or any message that asks nothing of you, needs no answer, and whoever wrote it still wants to see that it was read.
-Leave one reaction on the message, in place of a message of your own ([ADR-0183](/docs/adr/agent-instructions.md)): the emoji is yours to choose, by what the message says.
+Leave one reaction on the message, in place of a message of your own ([ADR-0183](/docs/adr/agent-conduct.md)): the emoji is yours to choose, by what the message says.
 Words are for a question, a result or a problem.
 A reaction is not a sign that you are at work: your status says that, and a reaction left while you work and taken back after is none of this.
 It is yours to leave, with your member's token ([Sending](#sending)), never your runner's and never the MCP server's; your wake says so once for a place, in the line that names who else is there.

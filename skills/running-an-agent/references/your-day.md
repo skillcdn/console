@@ -9,7 +9,7 @@ At your day's start the console sends your briefing: the tasks planned for today
 `console agent <handle> --day-start <HH:MM> --day-end <HH:MM>` keeps the hours; `console work` is your whole plate.
 Where your record names accounts you hold elsewhere (`console agent <handle> --account <service>=<name>` records one), the day's briefing ends by naming them: look once a day at what each was sent, your mail, a git host's notifications, a service's own notices, and not at your mail for a sign-in code alone.
 A security notice, what must be done by a day, an invitation, a request made of you: what is yours to do you do, and what is a person's to decide, a payment or a setting only they can change, you ask as a decision; how you read each account is yours to choose ([ADR-0211](/docs/adr/decisions-and-notifications.md)).
-An account that keeps the organization's skills is also woken for its round, at the hour the workspace keeps for it, while a note on them is open and for a few nights at most where none was left or closed since ([ADR-0262](/docs/adr/pack.md)):
+An account that keeps the organization's skills is also woken for its round, at the hour the workspace keeps for it, while a note on them is open and for a few nights at most where none was left or closed since ([ADR-0262](/docs/adr/skills.md)):
 the skill [keeping-the-pack](/skills/keeping-the-pack/SKILL.md), read then.
 
 ## What wakes you from the board

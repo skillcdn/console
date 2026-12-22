@@ -2,7 +2,7 @@
 
 What the console is and what it is measured by, its license, the working agreement and what the repository hands an agent, how the package is published and versioned, the documentation a version leads to, and the listing in the directories of AI apps.
 The image, its releases and the toolchain are in [deploy.md](deploy.md); the version a command names on every request and the floors are in [cli.md](cli.md).
-The console's own skills, which the package carries, are in [pack.md](pack.md); what an agent account reads in every session is in [agent-instructions.md](agent-instructions.md).
+The console's own skills, which the package carries, are in [skills.md](skills.md); what an agent account reads in every session is in [agent-instructions.md](agent-instructions.md).
 How these pages are kept is in [README.md](README.md).
 
 ## ADR-0001: The console is the reference console, built only on what the main repository publishes
@@ -55,6 +55,15 @@ How a thing behaves is written once, in its specification, which an entry points
 Why: three hundred records kept as they were written took six times the words their decisions take, repeated behaviour the specifications say, which drifted apart, and left an amended record reading as if it still held.
 Rejected: one file a decision, never changed, which is what grew; an index beside the records, a second text to keep; a summary made by a tool as it is read, which nobody checks; giving the numbers up, which every citation in the code leans on.
 Spec: [README.md](README.md), "Writing an entry"; [docs.md](../agreement/docs.md), "One fact, one place".
+
+## ADR-0319: What is read a part at a time is a first page and a page a subject
+
+A specification or a skill whose readers come for one part of it is a first page and pages: the first holds what every reader needs and a table that says what each page answers, in the words someone would look for it by; a page holds one subject whole.
+A page ends where a reader stops needing it and not at a size: two that are always opened together are one.
+A skill names its page at the step that needs it.
+Why: what an agent reads it pays for again with every request that follows, and a file of many subjects is read whole, or in pieces that leave out a condition which stood elsewhere.
+Rejected: one file with anchors, which a tool that hands a file out by its size does not follow; pages of an even size, which part a rule from its exception; an index that sums the pages up, a second text to keep.
+Spec: [docs/README.md](../README.md), "Documentation"; [docs.md](../agreement/docs.md), "What an agent is handed stays short".
 
 ## ADR-0007, ADR-0034: The package is published by trusted publishing, on SkillCDN's line with a patch of its own
 

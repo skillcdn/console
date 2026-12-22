@@ -6,7 +6,7 @@ The board wakes an agent account with its notifications ([ADR-0157](../../adr/de
 Below is what wakes an account that chose nothing; `console notify` turns a kind off, or on one it is told nothing of by default (a task of its own moved, changed or put away, a task given to it that is not ready yet), `console task mute <number>` has one task wake it for nothing, and `console task follow <number>`, on a task that would wake it for nothing, has it told of everything on that task.
 What a kind turned on or a task followed tells it is a wake or a signal that waits by the rule below: of a followed task, a comment and the end of the work wake it, and the rest waits.
 An account that others report to is also told when one of them stops, is refused, fails or is not heard from, and when it runs again;
-a decision one of them raises for it wakes it as a decision does, and under that kind, `agent`, where it turned `decision` off ([ADR-0158](../../adr/agent-instructions.md)).
+a decision one of them raises for it wakes it as a decision does, and under that kind, `agent`, where it turned `decision` off ([ADR-0158](../../adr/agent-conduct.md)).
 The rules ([ADR-0157](../../adr/decisions-and-notifications.md)) are applied by the worker role from where it read the feed to, as the plugins' hooks are dispatched, keeping its place a batch of events at a time, and at the event before one whose wakes could not be sent;
 an `api` role that carries the worker's work applies them itself.
 It reads no further than the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/deploy.md)), so that an event numbered before another and committed after it wakes whom it should once it is there.
@@ -135,7 +135,7 @@ The line names the services by their short names, in the record's order and neve
 An account that records none has no such line, and a wrap never has.
 At the day's end, where it has one, the key is `wrap`:
 to report on its open runs, to leave what a skill should tell the next to do the same work as a note on that skill and not in its own memory, by the command the wake names,
-while this person's ways and this machine's stay its own ([ADR-0262](../../adr/pack.md)), and to commit and push its desk.
+while this person's ways and this machine's stay its own ([ADR-0262](../../adr/skills.md)), and to commit and push its desk.
 Each is sent once a day, and an account first heard from after its hour is told at once.
 `runner.json` begins a new conversation with `day` or `week` where its `conversation` says so.
 
@@ -161,10 +161,10 @@ As with an offer, it is said by its own wake and in no session's first words or 
 Every word of the wake is the console's, so it has no parts.
 
 **The round of whoever keeps the pack.**
-Where the workspace names an agent account as the keeper of its skills and keeps an hour for the round ([ADR-0178](../../adr/pack.md);
+Where the workspace names an agent account as the keeper of its skills and keeps an hour for the round ([ADR-0178](../../adr/skills.md);
 `packRoundAt`, 03:00 where it says no other, [rest.md](../rest.md#patch-apiv1workspace)), the same pass sends that account a wake from the `schedule` with the key `pack-round`, once a night at the most.
 The round's hours run from that hour to the start of the account's day, in the workspace's time zone: within one day where the hour is before the day's start, and past midnight where it is after, the small hours then belonging to the night before.
-Within them the wake is sent when four things hold ([ADR-0262](../../adr/pack.md)): no wake was sent for this night; a note on the pack is open, of those the keeper reads;
+Within them the wake is sent when four things hold ([ADR-0262](../../adr/skills.md)): no wake was sent for this night; a note on the pack is open, of those the keeper reads;
 fewer than three rounds (`PACK_ROUND_STILL`) were raised since such a note was last left or closed, counted as the schedule's wakes under that key in the account's own record of signals;
 and no window of the account's allowance that still stands, as its runner last said it, is four fifths used or more (`USAGE_NEAR`), the week's among them, of the windows the model it runs with draws on (`usageDrawnOn`):
 a window of a part of the allowance, one model's week as `weekly fable`, counts only where the model its runner says it runs with names that part, and every window counts where the runner says no model.

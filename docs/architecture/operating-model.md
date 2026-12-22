@@ -31,7 +31,7 @@ Four consequences shape the design:
   A supervisor records there what the account is called at a service elsewhere, and reads under its secrets the record of its store: who put in, read or removed which secret.
   Beside the account's conversation a supervisor wakes it, with a line of words where it helps, while it is not stopped; a stopped account is offered the restart in its place.
   And the notes on the skills are a view of the settings, `/settings/skill-notes`: everyone's for whoever keeps the skills and for an administrator, their own for anyone else, an open one closed there with what became of it;
-  who keeps the skills and the hour of the round are facts of the workspace's settings, which an administrator changes at `/settings?skills` ([ADR-0195](../adr/pack.md)).
+  who keeps the skills and the hour of the round are facts of the workspace's settings, which an administrator changes at `/settings?skills` ([ADR-0195](../adr/skills.md)).
 
 ## What the console is measured by
 

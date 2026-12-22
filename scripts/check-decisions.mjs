@@ -59,12 +59,11 @@ for (const page of pages) {
   let open;
   const close = (end) => {
     if (open === undefined) return;
-    // The bound is on what an entry says: its `Spec:` line is a path, as long as the page is far.
-    const chars = lines
-      .slice(open.at + 1, end)
-      .filter((line) => !line.startsWith("Spec: "))
-      .join("\n")
-      .trim().length;
+    // The bound is on what an entry says: its `Spec:` line, which ends it and may be broken in
+    // two, is a path, as long as the page is far.
+    const said = lines.slice(open.at + 1, end);
+    const spec = said.findIndex((line) => line.startsWith("Spec: "));
+    const chars = (spec === -1 ? said : said.slice(0, spec)).join("\n").trim().length;
     const where = `${page}:${open.at + 1}: ${open.numbers}`;
     if (chars > ENTRY_FAIL_CHARS)
       failures.push(
@@ -77,7 +76,11 @@ for (const page of pages) {
     open = undefined;
   };
   lines.forEach((line, at) => {
-    if (open !== undefined && line.startsWith("Spec: ")) specs.push({ page, at, line });
+    if (open !== undefined && line.startsWith("Spec: ")) {
+      const rest = lines.slice(at);
+      const end = rest.findIndex((next) => next.trim() === "");
+      specs.push({ page, at, line: rest.slice(0, end === -1 ? undefined : end).join(" ") });
+    }
     if (!/^#{1,3} /.test(line)) return;
     close(at);
     if (!/^#{2,3} .*ADR-\d/.test(line)) return;

@@ -1,7 +1,7 @@
 # Decisions: an agent account's secrets
 
 An agent account's secret store, an offer of a secret, the page a person puts one in at and how a secret changes hands.
-The relay that types a secret into a page and keeps it at the host it belongs to is in [agent-browser.md](agent-browser.md); the account, its desk and its machine are in [agent-accounts.md](agent-accounts.md), what it is told in every session in [agent-instructions.md](agent-instructions.md), and a plugin's secrets in [plugins.md](plugins.md).
+The relay that types a secret into a page and keeps it at the host it belongs to is in [agent-browser.md](agent-browser.md); the account, its desk and its machine are in [agent-accounts.md](agent-accounts.md), what it is told in every session in [agent-instructions.md](agent-instructions.md), and a plugin's secrets in [plugin-outbound.md](plugin-outbound.md).
 How these pages are kept is in [README.md](README.md).
 
 ## ADR-0087, ADR-0196: An agent account keeps its secrets in a store of its own that only it reads
