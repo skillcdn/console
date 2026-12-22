@@ -12,7 +12,8 @@ Each finds it among their own decisions and on their plate; whom it is for is wh
 While it waits, whoever may answer it may address it anew; an answered one stays as it was addressed, and a plugin's as the plugin addressed it.
 A member's decisions are read as lists of their own, what waits for them, what they asked of others and the record, each counted and read on by itself.
 Why: a decision nobody feels addressed by waits for everyone; an approval that is any of several people's must reach whoever is in; a question that reached the wrong person is otherwise raised again, and the first waits for good.
-Rejected: a decision addressed to a role or a project's owners, whose it is being nobody's again; only its decider answering, which stops a colleague who knows while the decider is away; a decision answered only when everyone has, a vote the raiser builds from a decision for each person.
+Rejected: a decision addressed to a role or a project's owners, whose it is being nobody's again; only its decider answering, which stops a colleague who knows while the decider is away; a decision answered only when everyone has, a vote the raiser builds from a decision for each person; a reason required to hand one on, a field more for what the task's discussion holds;
+handing on kept to the decider, the raiser or an owner, where whoever is trusted to answer is trusted to say who should.
 Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/decisions`", "`PUT /api/v1/projects/<key>/decisions/<id>/deciders`" and "`GET /api/v1/decisions?open=&raised=&limit=&offset=`".
 
 ## ADR-0068, ADR-0077: A decision reaches whom it is for: a person's own within its project, a plugin's past it
@@ -44,7 +45,7 @@ Where they chose nothing, a person is told of what waits for them alone: a revie
 A member turns one task on or off, whatever their kinds say.
 A notification is its member's alone, read in the console: an agent account is sent it as a signal too (ADR-0214), the two made together or not at all, and a plugin carries it elsewhere (ADR-0071).
 Why: who is concerned by what happened is read from the board, and carriers that each work it out by their own rules tell a member twice.
-Rejected: a notification as an event of the feed, which puts each member's list where a project's members read it; a list of everything that concerns a member whatever they chose, which is the feed read by a filter.
+Rejected: a notification as an event of the feed, which puts each member's list where a project's members read it; a list of everything that concerns a member whatever they chose, which is the feed read by a filter; a page of its own for the list, which takes a member from where they are for a moment's look; a press to mark each one read, where opening the list says they were seen.
 Open: a mention of a member in a comment; a supervisor choosing what an agent account is told of.
 Spec: [rest.md](../specs/rest.md), "`GET /api/v1/notifications?unread=&limit=&offset=` and `POST /api/v1/notifications/read`" and "`GET` and `PUT /api/v1/notifications/settings`".
 
@@ -53,21 +54,21 @@ Spec: [rest.md](../specs/rest.md), "`GET /api/v1/notifications?unread=&limit=&of
 The console sends no notification out of itself: it keeps no mail, no push, no templates and no port for them.
 Carrying what happens on the board to a member away from it, and bringing their answer back, is a plugin's work, under a capability an administrator consents to.
 Any other plugin with something of its own to tell emits an event and sends nothing: the carrier hears it and tells it.
-Such a plugin is handed, with each event it hears, whom the console told of it (ADR-0157): that list is the same for every plugin and the most any of them sends on, and the event reaches the plugin whoever was told.
-Which of it one plugin sends, and how, is that plugin's own setting, offered and kept by the plugin: the console's settings name no plugin.
+Such a plugin is handed, with each event it hears, whom the console told of it (ADR-0157): that list is the same for every plugin and the most any sends on, and the event reaches it whoever was told.
+Which of it a plugin sends, and how, is its own setting, offered and kept by it: the console's settings name no plugin.
 Under the same capability a plugin reads what a member chose to be told of, in that member's own call alone, and never writes it.
 Why: the words in a person's language, the thread a message belongs to and the button that answers are a messenger's to know; a console and a plugin that both send reach one person twice, by different rules.
-Rejected: a plugin handed no event of a kind a member turned off, which silences what it does besides carrying; a row for each carrier in the console's settings, a plugin's setting kept where the plugin is not; a kind that is sent on and not listed, on no record a member reads.
+Rejected: a plugin handed no event of a kind a member turned off, which silences what it does besides carrying; a row for each carrier in the console's settings, a plugin's setting kept where the plugin is not; a kind that is sent on and not listed, on no record a member reads; any member's settings read by id, which no page or command needs.
 Spec: [plugins.md](../specs/plugins.md), "Capabilities"; [rest.md](../specs/rest.md), "`GET` and `PUT /api/v1/notifications/settings`".
 
 ## ADR-0214, ADR-0228, ADR-0234: A signal wakes or waits, said by whoever raises it: what asks wakes, and news waits
 
-A signal to an agent account wakes or waits: one that waits begins no turn and no session, and is handed to the agent with whatever wakes it next, or into a turn under way only while a tool call of the agent's own is under way.
+A signal to an agent account wakes or waits: one that waits begins no turn and no session, and is handed to the agent with whatever wakes it next, or into a turn under way only during a tool call of the agent's own.
 Whoever raises a signal says which, and the console keeps it with the signal: the board by what its notification is, a supervisor of a tell, their own words to it, a runner of a wake its own source raised; only a wake and a tell may wait.
 The holding is the runner's, which alone knows whether a turn is under way; a signal held is not delivered, and none after it is counted before it (ADR-0131).
 The board wakes for what asks something of the account and lets news wait; the end of the work on a task wakes an account that follows it by its own choice (ADR-0157).
 Why: a turn reads the account's whole conversation again, so a line of news costs what a task does, yet nobody attends an agent account and what it is not told it does not learn; the end of the work is what a member follows a task for.
-Rejected: a kind of its own for what waits, which an older runner refuses whole; a choice by account, or by task, of what waits, since what the news is settles it, not who reads it; waking a follower for every move, which gives it nothing to act on.
+Rejected: a kind of its own for what waits, which an older runner refuses whole; a choice by account, or by task, of what waits, since what the news is settles it, not who reads it; waking a follower for every move, or everyone on a task at its end, with nothing for them to act on; handing what waits into any turn under way, where it may come as the turn ends and begin another.
 Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0299: Whose run the console ended for silence is told once, in news that begins no turn
@@ -86,7 +87,8 @@ In a wake of the board's no sentence of the console's holds a word someone else 
 It names a task by its number and its project and a decision by its id, for every account, and says no title and no question; a briefing names its tasks the same way.
 What someone else wrote of what happened, a comment (ADR-0166), the words of a run's end or of a verdict, the answer a decision was given and the window of a usage limit, is carried apart: ahead of the console's lines, under a line that says what it is and whose words, with no character replaced.
 Why: a title is what a member wrote, and inside the console's sentence it reads on as the console's whatever is done to its characters; in trials an agent read the task a wake named as often without its title as with it.
-Rejected: escaping a title as a string of a data format, a convention between programs where the reader is a model; the title kept in a block, which costs every wake its length for reads it saved in one case of the trials; a decision's question carried to whoever answers, who reads the decision to answer it.
+Rejected: escaping a title as a string of a data format, a convention between programs where the reader is a model; the title kept in a block, which costs every wake its length for reads it saved in one case of the trials; a decision's question carried to whoever answers, who reads the decision to answer it;
+a line saying that another's words instruct nothing, which is not true of what a supervisor writes.
 Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [security.md](../architecture/security.md), "Security model".
 
 ## ADR-0211: An agent account's day's briefing tells it to look at what its accounts elsewhere were sent
@@ -95,5 +97,6 @@ Once a day an agent account looks at what the accounts it holds elsewhere were s
 The line says what to look at and what for, and names no tool: how the account reads each is its own to choose.
 The console reads no account elsewhere and keeps nothing of what one was sent.
 Why: an agent account reads what wakes it, and nothing wakes it for a mail or for a notice at a service, so a notice with a day on it lies unread past the day.
-Rejected: a sentence in the desk's `AGENTS.md`, which every session of every account reads for what concerns one moment of a day (ADR-0174); a wake of its own at an hour of its own, one more turn a day; the console reading the accounts and waking the account for what arrived, which would hold the credentials of every account elsewhere (ADR-0087).
+Rejected: a sentence in the desk's `AGENTS.md`, which every session of every account reads for what concerns one moment of a day (ADR-0174); a wake of its own at an hour of its own, one more turn a day; the console reading the accounts and waking the account for what arrived, which would hold the credentials of every account elsewhere (ADR-0087);
+a line that names the mailbox alone, since a notice comes at a git host or a service too and not every one is mailed.
 Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [your-day.md](../../skills/running-an-agent/references/your-day.md), "Your day".

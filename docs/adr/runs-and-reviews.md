@@ -30,7 +30,8 @@ The end of a run moves its task, where the task is still at work and no other ru
 The move is the ender's, and nobody's where the console ended the run (ADR-0041); a task a person moved meanwhile is theirs to place.
 A task the console itself gave back wakes nobody, and the member whose run it was is told once, in news that begins no turn (ADR-0299).
 Why: a run that fails, is given up or falls silent would leave its task at work with nobody at it; agents never move a task by hand around a run, and a run the console ends has no agent to do it; an account woken for a task the console gave back would take it, fall silent and be woken again.
-Rejected: a failed run giving the task back as ready, which says it can be taken as written when the run has just said it cannot; a state of its own for a task whose run failed, another word for every page, filter and command; an abandoned run always giving the task back as ready, which makes ready an idea no person had made ready.
+Rejected: a failed run giving the task back as ready, which says it can be taken as written when the run has just said it cannot; a state of its own for a task whose run failed, another word for every page, filter and command; an abandoned run always giving the task back as ready, which makes ready an idea no person had made ready;
+a failed run making its task an idea, out of sight of the person who must look at it.
 Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/end`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0246: A run is finished at the end its task describes, a person's word where they shape the work
@@ -50,7 +51,8 @@ The board tells the judge when the task goes up for review, under a kind of its 
 A verdict is one act, on the command and on the task's page: any words it has become a comment and the task moves, both or neither, told once, by the move.
 Whoever may change the task's state may give it, and whether a member judges work they did is the project's rules' to say.
 Why: a board that does not know who judges tells nobody, so the account that finished says so elsewhere and the verdict comes in two or three acts, each a turn of everyone who hears it; a reviewer who may no longer work in the project would leave a review with nobody.
-Rejected: a reviewer by default, since the console knows no shape of a team; several reviewers, since a question for several is a decision (ADR-0057); a verdict only the judge may give, since a task would wait while they are away; a verdict as a record of its own, a third thing to read beside its comment and move.
+Rejected: a reviewer by default, since the console knows no shape of a team; several reviewers, since a question for several is a decision (ADR-0057); a verdict only the judge may give, since a task would wait while they are away; a verdict as a record of its own, a third thing to read beside its comment and move;
+telling the judge under the kind `moved`, which tells of every move of a task one owns and so is off by default.
 Spec: [rest.md](../specs/rest.md), "`POST .../tasks/<id or number>/verdict`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0253: A member's tasks are those they work on or review, by one rule on every page
@@ -61,7 +63,8 @@ A row and a task's page say who judges a task; a card on the board does not.
 The list of a member's work has what is up for their verdict, for whoever oversees them too; what they review later is answered to the pages alone.
 How a calendar draws a task shown for its review is ADR-0274.
 Why: on pages that know a task's workers alone a member who mostly reviews narrows the board to themselves and sees nothing, and one with verdicts waiting reads as idle.
-Rejected: a filter of its own for reviewers, two fields to say whose tasks; the owner pictured as the judge of every task that names nobody, whose picture most rows would carry twice; the judge on a board's card, a second row of pictures for what the column and the row say; what is reviewed later answered to the command, which an agent would pay for at every start.
+Rejected: a filter of its own for reviewers, two fields to say whose tasks; the owner pictured as the judge of every task that names nobody, whose picture most rows would carry twice; the judge on a board's card, a second row of pictures for what the column and the row say; what is reviewed later answered to the command, which an agent would pay for at every start;
+an owner's task that names no reviewer counted as theirs to review before it is up, which is every task they wrote.
 Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest.md](../specs/rest.md), "`GET /api/v1/work`" and "`GET /api/v1/people/<id>/work`".
 
 ## ADR-0255: A person is asked about a task with no run, and a verdict is held to no answer
@@ -71,6 +74,6 @@ It is not kept to the member who judges the task, nor to a task that is up for r
 The task stays where it is, keeps its reviewer and carries the decision among those that wait on it, and the answer wakes whoever asked.
 A verdict is held to no answer: it goes through while a decision about the task waits.
 Why: whoever judges a task has no run on it, and a run of their own would move it; a comment with the question and a change of reviewer carries no options, takes the reviewer off the task and wakes nobody when the answer comes.
-Rejected: refusing a verdict while a decision about the task waits, since a decision is never withdrawn and whoever is asked often answers by judging; a state between review and done, one more in every board, list, filter and plugin for what the count of waiting decisions says;
-holding the question to the task's judge, since a stand-in could give the verdict and not ask about it; a run of the judge's own for a review, since a run is work with an end that moves its task.
+Rejected: refusing a verdict while a decision about the task waits, since a decision is never withdrawn and whoever is asked often answers by judging; a state between review and done, one more in every board, list, filter and plugin for what the count of waiting decisions says; holding the question to the task's judge, since a stand-in could give the verdict and not ask about it;
+a run of the judge's own for a review, since a run is work with an end that moves its task; the command asking from the asker's own open run on the task it names, since a run that waits unasked is a surprise.
 Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/decisions`" and "`POST .../tasks/<id or number>/verdict`"; [cli.md](../specs/cli.md), "Commands for working a task".

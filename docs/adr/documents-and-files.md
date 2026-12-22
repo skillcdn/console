@@ -13,7 +13,7 @@ A Markdown link to a document's path, read from the project's root wherever it i
 Pages are found by their words through the database's own text search, and take files as a run hands them in.
 A decision's record, its context, its rationale and what followed, is kept on the decision and is no document.
 Why: what the work rests on otherwise lives in conversations, agents' memories and machines; on the board tasks link to it, and what rests on a page is seen before it is changed.
-Rejected: a git repository served through SkillCDN, since agents write mid-run with no commit in the way; a wiki syntax, since Markdown links already; links resolved from the document's folder, which two readers resolve differently; deleting, which leaves links dangling.
+Rejected: a git repository served through SkillCDN, since agents write mid-run with no commit in the way; a wiki syntax, since Markdown links already; links resolved from the document's folder, which two readers resolve differently; deleting, which leaves links dangling; a decision as a document, since it is a question answered once and its record grows on it.
 Open: moving a page, with its links rewritten.
 Spec: [rest.md](../specs/rest.md), "The documents"; [cli.md](../specs/cli.md), "The documents".
 
@@ -24,7 +24,7 @@ A comment with its files is one request and one event, found good before a byte 
 Its files are rows of their own that name a hash in the blob store, and every file of a project is read at one address by its id, and the command saves one on the agent's machine.
 The task's page reads the comments, the runs and the decisions as one thread in the order they came.
 Why: a remark, a question that is no decision or a screenshot otherwise goes into the task's body, into a decision or into a chat the next agent never sees; an agent reads a picture with its own tools while its token stays with the command.
-Rejected: comments as reports on a run, since a person has no run; files uploaded before the comment that names them, which leaves files nothing refers to.
+Rejected: comments as reports on a run, since a person has no run; files uploaded before the comment that names them, which leaves files nothing refers to; a comment first and its files one by one after it, which shows it before its pictures and tells the board nothing of them.
 Open: whether a comment may be corrected or taken back, and whether an agent's comment counts as its run being heard from.
 Spec: [rest.md](../specs/rest.md), "`GET .../tasks/<id or number>/comments` and `POST .../tasks/<id or number>/comments`" and "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [agents.md](../architecture/agents.md), "How agents take part".
 
@@ -35,7 +35,8 @@ What is kept is listed, never what is dropped: the parts its kind's layout names
 A picture that cannot be read to its end is refused with everything sent beside it, and a transcript's alone, its event kept without it.
 What keeps a file, on the board or in a transcript, takes by its type only the bytes one function makes (`keptBytesOf`).
 Why: a phone's picture says where it was taken and when to everyone its place on the board reaches, and a transcript keeps it longest; a plugin cleans what its page sends, never what an agent sends.
-Rejected: an option on a plugin's file argument, which covers no other route; keeping an unreadable picture as bytes never shown, which hands over the place; taking the data out on the runner's machine, since the console holds the rule for every way in.
+Rejected: an option on a plugin's file argument, which covers no other route; keeping an unreadable picture as bytes never shown, which hands over the place; taking the data out on the runner's machine, since the console holds the rule for every way in; drawing the picture again to clean it, which changes its pixels and flattens an animation;
+refusing a transcript's event for its picture, which loses what the agent did.
 Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
 
 ## ADR-0287: A picture's preview is drawn by the console in a thread of its own, within what its header says
@@ -45,7 +46,8 @@ A kind is drawn from only where a decoder of it is kept up, cannot overwrite mem
 A picture is weighed by its header before a byte of its image is decoded, and drawn in one worker thread with an empty environment, one at a time within a time and a queue, never in one that answers requests.
 Whoever may read the file may read its preview, decided before anything is read or drawn, and the API, the command, the pages and the plugins read the same one.
 Why: a picture seen small otherwise travels whole, to a page, a messenger or an agent's context; a decoder reads bytes anyone who may hand a file in chose, and the fast ones are in C, whose mistakes overwrite memory.
-Rejected: sharp, by its license and its C, its WebAssembly build reaching the process's file system; previews in storage, a second copy that outlives its file; drawing in the browser, which loads the whole file and serves no command or plugin.
+Rejected: sharp, by its license and its C, its WebAssembly build reaching the process's file system; previews in storage, a second copy that outlives its file; drawing in the browser, which loads the whole file and serves no command or plugin; a WebP's preview by its codec, built from C sources older than the fix of a known flaw;
+a process of its own, as a plugin has, since the thread holds nothing of the console's to keep from it.
 Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".
 
 ## ADR-0048: A picture from elsewhere is read through the console, from a public address, and kept a while

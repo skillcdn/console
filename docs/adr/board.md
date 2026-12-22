@@ -11,7 +11,8 @@ A task and a goal are each planned in two calendar days, a start and a day due, 
 A category is the workspace's word for a kind of work, kept by an administrator, its colour a name from a fixed list, and a task or a goal carries one or none.
 A goal is a project's, set by an owner of it: it keeps no moments and no progress, since an owner says when it is reached and its progress is read from its tasks counted by state; a roadmap is its goals read as months.
 Why: the board knows the moment a task was done, so nobody types it and nobody takes a plan for a fact; a kind of work kept at the workspace means the same on every board; a goal is an outcome and not a sum, and it spans months, not days.
-Rejected: a planned start kept in step with the actual one, since a manager needs both; categories for each project; a stored percentage on a goal, which drifts from the board as it is written; labels or tags, which grow until they mean nothing; an assignee on a goal, whose people are on its tasks.
+Rejected: a planned start kept in step with the actual one, since a manager needs both; categories for each project; a stored percentage on a goal, which drifts from the board as it is written; labels or tags, which grow until they mean nothing; an assignee on a goal, whose people are on its tasks; a goal across projects, since the project is the unit of work and of permission;
+goals as bars on the month grid, which holds days where a goal spans months.
 Open: a roadmap across projects, and whether a goal has an owner of its own.
 Spec: [vocabulary.md](../architecture/vocabulary.md), "Vocabulary"; [rest.md](../specs/rest.md), "`GET /api/v1/categories`" and "`GET .../goals/<id>` and `PATCH .../goals/<id>`".
 
@@ -21,7 +22,7 @@ A task has one owner, who answers for it, and any number of workers within `MAX_
 The API takes the workers whole, and a run that takes a task adds its member beside those there are; a task counts for each of its workers wherever a page asks whose it is, and which tasks are a member's beside those is ADR-0253.
 The task another is part of and the goal it works towards are found by a search of titles, a page at a time, in a form as on the command: a form is given a search and nothing of either listing, while the pages go on holding the current tasks whole (ADR-0271).
 Why: work is shared by two or three, so one assignee makes the board say less than the truth and a second take wipes the first off the task; a form that needs the whole listing gets slower as the organization works more.
-Rejected: the owner as one of the workers, since the one answers for the task and the others do it; a fixed number of worker columns; a picker over the lists the page holds; the database's text search for a title, a line in which a person expects each word found as a substring; a search that reads the archive.
+Rejected: the owner as one of the workers, since the one answers for the task and the others do it; a fixed number of worker columns; a picker over the lists the page holds; the database's text search for a title, a line in which a person expects each word found as a substring; a search that reads the archive too, since what a new task is part of is a current one.
 Open: a cursor in place of the offset, should a listing outgrow it.
 Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/tasks`"; [cli.md](../specs/cli.md), "Commands for work, tasks and goals".
 
@@ -71,8 +72,8 @@ Spec: [cli.md](../specs/cli.md), "The commands"; [rest.md](../specs/rest.md), "`
 A task with no day of its plan lies on every calendar on the days it was worked, read from the moments the board keeps and from the end of its last run.
 One function reads them for a project's month, a goal's and the week of a plate, and nothing is written: the plan stays as people left it, such a task still has no day set and is never late, and a task with a day of its plan lies on its plan whatever happened to it.
 Why: much work is never planned in days, since an agent writes a task and takes it at once and leaves the plan to the person, so a calendar of the plan alone shows an agent account that works every day an empty week.
-Rejected: the command, the rules or the console writing today as the start day of a task taken, a plan nobody made, not told afterwards from one a person set (ADR-0019);
-a task lying through the days it waits for its review, since a verdict is no day of work; a moment of its own for going up for review, a second record of what the runs say; a calendar of what happened beside that of the plan, two pages for one week.
+Rejected: the command, the rules or the console writing today as the start day of a task taken, a plan nobody made, not told afterwards from one a person set (ADR-0019); a task lying through the days it waits for its review, since a verdict is no day of work; a moment of its own for going up for review, a second record of what the runs say;
+a calendar of what happened beside that of the plan, two pages for one week; a task dropped or given back lying through the day it was last changed, which any later change would move.
 Open: whether a bar that is a record, not a plan, gets a look of its own.
 Spec: [packages/console/README.md](../../packages/console/README.md), "The components and the composition"; [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/tasks?state=&open=&archived=&category=&goal=&worker=&unassigned=&dueBy=&q=&limit=&offset=`".
 
@@ -83,5 +84,6 @@ Its fill says whose turn it is: filled while it is theirs, the stamp inked whole
 A task they both work on and judge is shown for its review while its verdict is theirs, and a goal's target day is the icon pack's flag.
 Beside the categories' colours the legend says only the marks the calendar draws, drawn as the days do, and no word on a calendar addresses its reader.
 Why: a member looks on a day for what is on their hands, and what a page marks is read from the mark: a ring for a task shown for its review reads as a dot drawn wrong.
-Rejected: a word or a badge of the state on each item, for which a phone's day has no room; a glyph for a task that waits or a mark for every state, more shapes to learn where the card says the state.
+Rejected: a word or a badge of the state on each item, for which a phone's day has no room; a glyph for a task that waits or a mark for every state, more shapes to learn where the card says the state; a dot kept beside the stamp on a wide calendar, its fill meaning one thing there and another on a phone;
+a late task's project mark ringed in the danger colour, which would say it is off its workers' hands.
 Spec: [packages/console/src/styles/README.md](../../packages/console/src/styles/README.md), "The catalogue"; [packages/console/README.md](../../packages/console/README.md), "The components and the composition".
