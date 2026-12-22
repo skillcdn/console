@@ -5131,13 +5131,6 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
       }
     }, [toKeep, data.actions]);
 
-    // An address that moved is shown at its new one, in its place.
-    useEffect(() => {
-      if (route.name === "moved") {
-        navigation.replace(route.to);
-      }
-    }, [route, navigation]);
-
     useEffect(() => {
       if (typeof document !== "undefined") {
         document.documentElement.lang = pack.tag;
@@ -5362,7 +5355,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         );
       };
       let page: ReactNode;
-      if (!data.loaded || route.name === "moved") {
+      if (!data.loaded) {
         page = (
           <div className="sc-loading">
             <Spinner label={words.common.loadingWorkspace} />

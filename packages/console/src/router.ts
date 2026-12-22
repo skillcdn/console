@@ -157,8 +157,6 @@ export type Route =
   | { readonly name: "connect"; readonly code: string | undefined }
   /** What an invitation's code opens (ADR-0088): the guide of an agent account's setup, read without a sign-in. */
   | { readonly name: "setup"; readonly code: string }
-  /** An address that moved: the page takes the person to `to` in its place. */
-  | { readonly name: "moved"; readonly to: string }
   /** A page a console adds of its own (`createConsole({ pages })`): on the workspace, or on a project. */
   | { readonly name: "custom"; readonly level: "workspace"; readonly page: string }
   | {
@@ -274,20 +272,6 @@ const PLAIN_PAGES: readonly Exclude<
 >[] = ["archive", "feed", "skills", "members"];
 const NOT_FOUND: Route = { name: "not-found" };
 
-/** Where an address of the 0.1 line before this one leads now, or nothing for a current one. */
-export function movedFrom(pathname: string): string | undefined {
-  if (pathname === "/tokens") {
-    return PATHS.agents;
-  }
-  if (pathname === "/p" || pathname.startsWith("/p/")) {
-    return `${PATHS.project}${pathname.slice(2)}`;
-  }
-  if (pathname === PATHS.project) {
-    return PATHS.projects;
-  }
-  return undefined;
-}
-
 const taskFormOf = (params: URLSearchParams): TaskFormKind | undefined =>
   params.has("edit") ? "edit" : params.has("ask") ? "ask" : undefined;
 
@@ -335,12 +319,9 @@ function weekShown(params: URLSearchParams): { readonly week: string | undefined
 
 export function matchRoute(pathname: string, search = ""): Route {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  const moved = movedFrom(path);
-  if (moved !== undefined) {
-    return { name: "moved", to: `${moved}${search}` };
-  }
   const params = new URLSearchParams(search);
-  if (path === PATHS.projects) {
+  // What a project's address begins with is the projects', for one who takes the rest away.
+  if (path === PATHS.projects || path === PATHS.project) {
     return { name: "projects" };
   }
   if (path === PATHS.newProject) {

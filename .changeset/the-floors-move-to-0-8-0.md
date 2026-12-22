@@ -9,5 +9,6 @@ A plugin whose manifest names the consoles it runs on within the 0.7 line (`"con
 Breaking: what was kept for a command, a runner or a console below 0.8.0 is gone with the floors, since none of them is answered any more. What a console of your own or a plugin changes for it:
 
 - `BOARD_PARTS_FROM` is no export: the console writes every wake of the board's that carries someone's words in parts (`wakeTextOf`), whatever version the account's runner last said.
+- `movedFrom` is no export and `matchRoute` answers no route named `moved`: the addresses of the 0.1 line (`/p/<key>`, `/tokens`) lead nowhere. `/projects` shows the projects where it is.
 
 The REST snapshot is taken again at the floors.

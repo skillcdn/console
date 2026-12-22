@@ -527,7 +527,6 @@ export {
   type GoalTaskView,
   goalHref,
   matchRoute,
-  movedFrom,
   type Navigation,
   newDecisionHref,
   newGoalHref,

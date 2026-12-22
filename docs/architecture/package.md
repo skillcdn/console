@@ -43,7 +43,7 @@ the board's and the calendar's filter by person keep both, the words typed on th
 a calendar marks a task shown for its review, the week of a member's work holds what they review, who has what counts what waits for a verdict, and another member's work lists what is up for theirs.
 Every form has an address (`/projects/new`, `.../tasks/new`, `.../decisions/new`, `.../roadmap/new`, `/agents/new`, and `?edit`, `?ask`, `?new`, `?version=`, `?q=`, `?month=`, `?week=` and `?page=` on what they are about;
 the board's filters, `?category=`, `?goal=`, `?person=`, `?mine` and `?q=`, the words typed, are part of its address), the navigation has two levels (the tabs of the level the person is on,
-and the person's menu with the workspace's pages), every link to one of the console's addresses is followed in place, the history is one entry per step, and the addresses of before (`/p/<key>`, `/tokens`) lead to the new ones.
+and the person's menu with the workspace's pages), every link to one of the console's addresses is followed in place, and the history is one entry per step.
 What a form made takes the form's place in the history and a redirect replaces what led to it, a cancelled form goes back to where it was opened from, or to its page where there is nowhere to go back to, and the same address again is no entry.
 A link that names a task by its id is taken to the address of its number.
 Every path that is not a file of the build is answered with the page, under a content security policy that runs nothing inline and loads nothing from elsewhere: a picture from elsewhere is read through the console, which fetches it from a public address and keeps it a while ([ADR-0048](../adr/documents-and-files.md)).

@@ -48,7 +48,6 @@ import {
   docHref,
   goalHref,
   matchRoute,
-  movedFrom,
   myDecisionHref,
   type Navigation,
   newDecisionHref,
@@ -76,6 +75,7 @@ const ID = "0199c4d8-0000-7000-8000-000000000010";
 describe("matchRoute", () => {
   it("knows the workspace's pages, a project's under its key, and nothing else", () => {
     expect(matchRoute("/")).toEqual({ name: "projects" });
+    expect(matchRoute("/projects/")).toEqual({ name: "projects" });
     expect(matchRoute("/projects/new")).toEqual({ name: "new-project" });
     expect(matchRoute("/people/")).toEqual({ name: "people" });
     expect(matchRoute("/people/new")).toEqual({ name: "new-listing" });
@@ -519,20 +519,6 @@ describe("matchRoute", () => {
       form: "skills",
     });
     expect(settingsHref("skills")).toBe("/settings?skills");
-  });
-
-  it("takes the addresses of the line before to the new ones", () => {
-    expect(movedFrom("/p/web/decisions")).toBe("/projects/web/decisions");
-    expect(movedFrom("/tokens")).toBe("/agents");
-    expect(movedFrom("/projects")).toBe("/");
-    expect(movedFrom("/people")).toBeUndefined();
-    expect(matchRoute(`/p/web/tasks/${ID}`, "?edit")).toEqual({
-      name: "moved",
-      to: `/projects/web/tasks/${ID}?edit`,
-    });
-    expect(matchRoute("/p/web/")).toEqual({ name: "moved", to: "/projects/web" });
-    expect(matchRoute("/tokens")).toEqual({ name: "moved", to: "/agents" });
-    expect(matchRoute("/projects/")).toEqual({ name: "moved", to: "/" });
   });
 
   it("reads why a sign-in did not complete off the page, and drops it afterwards", () => {
