@@ -1,5 +1,6 @@
 import { MAX_FILE_BYTES } from "../limits.js";
 import { TRANSCRIPT_PICTURE_TYPES } from "../vocabulary.js";
+import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
@@ -121,6 +122,36 @@ const isObject = (value: unknown): value is Json =>
 const textOf = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/**
+ * The servers a session is opened with (ADR-0307): the one for the agent's browser where the
+ * desk names it, in the shape the protocol has for a server the agent starts itself, which
+ * every agent of the protocol takes, and none otherwise. Named with the session, for that
+ * session alone: nothing of the agent's own configuration is read or written, so one that
+ * names a browser's server there has two, and the driver sees neither that nor a server that
+ * did not start, the protocol having no word for either. Written from the protocol's
+ * published schema, version 1, and seen with no agent.
+ */
+export function acpServers(
+  options: Pick<StartOptions, "browser">,
+  host: Pick<DriverHost, "platform" | "self" | "home">,
+): Json[] {
+  const server = drivesBrowser(options.browser)
+    ? headlessServers(host.platform, options.browser === "window", host.self, host.home).mcpServers[
+        HEADLESS_TOOL.server
+      ]
+    : undefined;
+  return server === undefined
+    ? []
+    : [
+        {
+          name: HEADLESS_TOOL.server,
+          command: server.command,
+          args: [...server.args],
+          env: Object.entries(server.env).map(([name, value]) => ({ name, value })),
+        },
+      ];
+}
 
 const wait = (ms: number): Promise<"timeout"> =>
   new Promise((resolve) => {
@@ -328,6 +359,8 @@ function sessionOf(
   own: string | undefined,
   /** How long a choice set in the running session is waited for. */
   setMs: number = SET_TIMEOUT_MS,
+  /** The servers the session is opened with: the agent's browser, or none. */
+  servers: readonly Json[] = [],
 ): DriverSession {
   /** What cuts a text to what is shown of it: the runner's, which takes the account's secrets out first. */
   const cut = options.cut ?? plainCut;
@@ -900,7 +933,7 @@ function sessionOf(
       capabilities.sessionCapabilities.resume !== null &&
       capabilities.sessionCapabilities.resume !== false;
     const loads = capabilities.loadSession === true;
-    const place = { cwd: options.cwd, mcpServers: [] };
+    const place = { cwd: options.cwd, mcpServers: servers };
     let opened: unknown;
     if (options.resume !== undefined && (resumes || loads)) {
       // Gone on with where the agent can: without its history said again where it resumes, and
@@ -942,7 +975,25 @@ function sessionOf(
     // the runner counts nothing the agent was handed before as held by it.
     const anew = session === undefined && options.resume !== undefined;
     if (session === undefined) {
-      opened = await connection.request("session/new", place);
+      opened = await connection.request("session/new", place).catch((error: unknown) => {
+        // An agent that refuses a session it is named the browser's server with is opened one
+        // without it, and that is said: a session with no browser, where there would be none
+        // at all. Not signed in is said as that, and a process that is gone where its output ends.
+        if (
+          servers.length === 0 ||
+          !(error instanceof RpcError) ||
+          error.code === AUTH_REQUIRED ||
+          SIGN_IN.test(error.message)
+        ) {
+          throw error;
+        }
+        emit({
+          type: "event",
+          kind: "status",
+          text: `The agent refused a session with the browser's server (${error.message}): one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.`,
+        });
+        return connection.request("session/new", { ...place, mcpServers: [] });
+      });
       session = isObject(opened) ? textOf(opened.sessionId) : undefined;
       if (session === undefined) {
         cannotStart("The product opened a session and did not say which.", "start");
@@ -1162,7 +1213,13 @@ export function createAcpDriver(host: DriverHost): Driver {
           "runner.json names the driver acp and no command for it: say which program speaks the protocol, as product.command.",
         );
       }
-      return sessionOf(start(options.cwd, options.env), options, host.version, host.timing?.setMs);
+      return sessionOf(
+        start(options.cwd, options.env),
+        options,
+        host.version,
+        host.timing?.setMs,
+        acpServers(options, host),
+      );
     },
   };
 }

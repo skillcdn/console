@@ -75,13 +75,12 @@ describe("the onboarding of an agent account", () => {
       '"headless", which is yours where the file names none, is a Google Chrome with no window and a profile of its own, driven with the tools of the server chrome-devtools',
     );
     expect(own).toContain(
-      '"chrome", under claude alone, is Claude Code\'s own browser tool in the Google Chrome of your OS account, which takes the Claude in Chrome extension there',
+      '"chrome", under the claude driver alone, is Claude Code\'s own browser tool in the Google Chrome of your OS account, which takes the Claude in Chrome extension there',
     );
     // The same browser with its window is a name the agent writes itself, for when someone is
-    // to see it; and the browsers are two drivers', which a desk behind another is told.
+    // to see it; and the product's own tool is one driver's, which a desk under another is told.
     expect(own).toContain('"window" is the same browser and profile with its window');
-    expect(own).toContain('Under the claude and the codex driver, "headless"');
-    expect(own).toContain("Behind the acp driver your product is started with no browser yet.");
+    expect(own).not.toContain("no browser yet");
     expect(own).toContain("Which you use is yours to choose.");
     expect(own).not.toMatch(/ask for "chrome"|has none for/);
     // The wake source is taken by the runner by itself, and where to see that it is.

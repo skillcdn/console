@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { acpMode, createAcpDriver } from "./acp.js";
 import { parseRunnerConfig } from "./config.js";
 import { ownRunnerModules } from "./modules.js";
+import type { DriverHost } from "./registry.js";
 import type { Child, DriverEvent, DriverSession, StartOptions } from "./types.js";
 
 // The `acp` driver against an agent that is not there: a child whose answers the test writes, in
@@ -205,8 +206,14 @@ const OPTIONS: StartOptions = {
   resume: undefined,
 };
 
-function driverFor(agent: ReturnType<typeof fakeAgent>, version?: string, setMs?: number) {
+function driverFor(
+  agent: ReturnType<typeof fakeAgent>,
+  version?: string,
+  setMs?: number,
+  machine: Partial<DriverHost> = {},
+) {
   return createAcpDriver({
+    ...machine,
     version,
     ...(setMs === undefined ? {} : { timing: { setMs } }),
     spawn: (command, args, options) => {
@@ -960,6 +967,180 @@ describe("the acp driver", () => {
       type: "turn_completed",
     });
     await session.stop();
+  });
+
+  it("names the browser's relay to a session, begun or gone on with, as a server the agent starts itself (ADR-0307)", async () => {
+    // The command the runner is, as its host says it was started, and the machine it is on.
+    const machine = {
+      self: { command: "/opt/node/bin/node", args: ["/opt/console/cli.js"] },
+      platform: "linux",
+      home: "/home/mira",
+    } as const;
+    const relay = (...more: string[]): Json => ({
+      name: "chrome-devtools",
+      command: "/opt/node/bin/node",
+      args: ["/opt/console/cli.js", "runner", "browser", ...more],
+      env: [],
+    });
+    const agent = agentThat();
+    const session = driverFor(agent, undefined, undefined, machine).start({
+      ...OPTIONS,
+      env: { GIT_TOKEN: "not-a-real-token" },
+      browser: "headless",
+    });
+    await until(session, [], isType("running"));
+    // In the protocol's own shape, every key it requires said, and no word on a command line.
+    expect(agent.started).toEqual({ command: "lathe", args: ["--acp"], cwd: "/home/mira/desk" });
+    expect(agent.of("session/new").map((one) => one.params)).toEqual([
+      { cwd: "/home/mira/desk", mcpServers: [relay()] },
+    ]);
+    // No value the session was started with is said to the agent.
+    expect(JSON.stringify(agent.sent)).not.toContain("not-a-real-token");
+    await session.stop();
+
+    // With its window where the desk names one, and to a conversation gone on with as well.
+    const resumes = agentThat({
+      initialized: {
+        ...INITIALIZED,
+        agentCapabilities: { sessionCapabilities: { resume: {} }, loadSession: true },
+      },
+      other: (sent, one) => {
+        if (sent.method === "session/resume") {
+          one.says({ id: sent.id, result: {} });
+          return true;
+        }
+        return false;
+      },
+    });
+    const resumed = driverFor(resumes, undefined, undefined, machine).start({
+      ...OPTIONS,
+      resume: "sess-9",
+      browser: "window",
+    });
+    await until(resumed, [], isType("running"));
+    expect(resumes.of("session/resume").map((one) => one.params)).toEqual([
+      { sessionId: "sess-9", cwd: "/home/mira/desk", mcpServers: [relay("--window")] },
+    ]);
+    await resumed.stop();
+    const loads = agentThat({
+      other: (sent, one) => {
+        if (sent.method === "session/load") {
+          one.says({ id: sent.id, result: { configOptions: CONFIG } });
+          return true;
+        }
+        return false;
+      },
+    });
+    const loaded = driverFor(loads, undefined, undefined, machine).start({
+      ...OPTIONS,
+      resume: "sess-9",
+      browser: "headless",
+    });
+    await until(loaded, [], isType("running"));
+    expect(loads.of("session/load").map((one) => one.params)).toEqual([
+      { sessionId: "sess-9", cwd: "/home/mira/desk", mcpServers: [relay()] },
+    ]);
+    await loaded.stop();
+
+    // A desk that names the product's own browser, or none, or a word that is no browser, is
+    // named no server; and a runner that does not know how its command was started names the
+    // program itself, with its environment in the protocol's pairs.
+    for (const browser of ["chrome", "none", "headless --isolated", undefined]) {
+      const without = agentThat();
+      const none = driverFor(without, undefined, undefined, machine).start({ ...OPTIONS, browser });
+      await until(none, [], isType("running"));
+      expect(without.of("session/new").map((one) => one.params)).toEqual([
+        { cwd: "/home/mira/desk", mcpServers: [] },
+      ]);
+      await none.stop();
+    }
+    const plain = agentThat();
+    const bare = driverFor(plain, undefined, undefined, { platform: "linux" }).start({
+      ...OPTIONS,
+      browser: "headless",
+    });
+    await until(bare, [], isType("running"));
+    expect(plain.of("session/new").map((one) => one.params)).toEqual([
+      {
+        cwd: "/home/mira/desk",
+        mcpServers: [
+          {
+            name: "chrome-devtools",
+            command: "chrome-devtools-mcp",
+            args: [
+              "--headless",
+              "--no-usage-statistics",
+              "--no-performance-crux",
+              "--redact-network-headers",
+            ],
+            env: [{ name: "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS", value: "1" }],
+          },
+        ],
+      },
+    ]);
+    await bare.stop();
+
+    // What an agent offers to choose from is asked with no server: nobody works in that session.
+    const asked = agentThat();
+    await driverFor(asked, undefined, undefined, machine).probe();
+    expect(asked.of("session/new").map((one) => one.params)).toEqual([
+      { cwd: "/home/mira/desk", mcpServers: [] },
+    ]);
+  });
+
+  it("opens a session without the browser's server where the agent refuses one with it, and says so", async () => {
+    const machine = { self: { command: "/opt/node/bin/node", args: ["/opt/console/cli.js"] } };
+    const refuses = agentThat({
+      other: (sent, one) => {
+        const servers = (sent.params as { mcpServers?: unknown[] } | undefined)?.mcpServers ?? [];
+        if (sent.method === "session/new" && servers.length > 0) {
+          one.says({ id: sent.id, error: { code: -32602, message: "mcpServers: not taken" } });
+          return true;
+        }
+        return false;
+      },
+    });
+    const session = driverFor(refuses, undefined, undefined, machine).start({
+      ...OPTIONS,
+      browser: "headless",
+    });
+    expect(await until(session, [], isType("running"))).toEqual([
+      {
+        type: "event",
+        kind: "status",
+        text: 'The agent refused a session with the browser\'s server (mcpServers: not taken): one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.',
+      },
+      { type: "conversation", id: "sess-1" },
+      { type: "running", model: "lathe-small", effort: "low", version: "2.3.1" },
+    ]);
+    expect(
+      refuses
+        .of("session/new")
+        .map((one) => (one.params as { mcpServers: unknown[] }).mcpServers.length),
+    ).toEqual([1, 0]);
+    await session.stop();
+
+    // An agent that is not signed in is said as that, and asked no second time.
+    const signedOut = agentThat({
+      other: (sent, one) => {
+        if (sent.method === "session/new") {
+          one.says({ id: sent.id, error: { code: -32000, message: "Authentication required" } });
+          return true;
+        }
+        return false;
+      },
+    });
+    const out = driverFor(signedOut, undefined, undefined, machine).start({
+      ...OPTIONS,
+      browser: "headless",
+    });
+    expect((await until(out, [], isType("cannot_go_on"))).at(-1)).toEqual({
+      type: "cannot_go_on",
+      state: "failed",
+      reason: "sign_in",
+    });
+    expect(signedOut.of("session/new")).toHaveLength(1);
+    await out.stop();
   });
 
   it("goes on with a conversation where the agent can: resumed, or loaded with what it replays left unread", async () => {

@@ -6,11 +6,11 @@ An account made by a console before 0.6.4 has a task instead, "Set up @<handle>"
 What it rests on:
 
 - **Sign in at pages in the browser you are started with,** the one `runner.json` names as `browser`: it keeps a profile, so a sign-in stays there from one session to the next.
-  Under the `claude` and the `codex` driver, `"headless"`, which is yours where the file names none, is a Google Chrome with no window and a profile of its own, driven with the tools of the server `chrome-devtools`;
-  `"window"` is the same browser and profile with its window, for when someone is to see it or to act in it; `"chrome"`, under `claude` alone, is Claude Code's own browser tool in the Google Chrome of your OS account, with the Claude in Chrome extension.
+  `"headless"`, which is yours where the file names none, is a Google Chrome with no window and a profile of its own, driven with the tools of the server `chrome-devtools`;
+  `"window"` is the same browser and profile with its window, for when someone is to see it or to act in it; `"chrome"`, under the `claude` driver alone, is Claude Code's own browser tool in the Google Chrome of your OS account, with the Claude in Chrome extension.
   Which you use is yours to choose: the runner starts you with the one you name once your turn is over.
   Under `codex`, a server of your own Codex configuration that starts a browser is off for the session, or started as the runner's where it is named `chrome-devtools`: take it out (`codex mcp remove <name>`), or name `"none"` to keep your own.
-  Behind the `acp` driver your product is started with no browser yet.
+  Behind the `acp` driver nothing of your agent's own configuration is seen: one that names a browser's server there has two, so take yours out, or name `"none"`; and nothing says there that the server did not start.
 - **Where a sign-in is stopped, go on by yourself** ([ADR-0183](/docs/adr/0183-an-agent-account-acts-without-a-word-where-a-word-would-only-cost-a-reaction-for-a-notice-and-a-window-for-a-sign-in.md)).
   `"headless"` is the browser you stay in.
   Where a service stops a sign-in there, name `"window"` in your `runner.json`, asking nobody, sign in, and name `"headless"` again: what was signed in at with the window stays signed in without it.

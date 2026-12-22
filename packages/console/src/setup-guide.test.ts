@@ -146,13 +146,13 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     expect(BROWSER_OF_AN_AGENT).toContain('"headless", which is yours where the file names none');
     expect(BROWSER_OF_AN_AGENT).toContain("the Claude in Chrome extension");
     expect(BROWSER_OF_AN_AGENT).toContain("Which you use is yours to choose.");
-    // The browsers are the claude and the codex driver's (ADR-0307), the product's own tool the
-    // first one's alone: a desk behind another driver is not told it has one.
-    expect(BROWSER_OF_AN_AGENT.startsWith("Under the claude and the codex driver, ")).toBe(true);
-    expect(BROWSER_OF_AN_AGENT).toContain('"chrome", under claude alone, is Claude Code\'s own');
+    // The first two are every driver's (ADR-0307), and the product's own tool one driver's:
+    // a desk under another is not told it has that one.
+    expect(BROWSER_OF_AN_AGENT.startsWith('"headless", which is yours')).toBe(true);
     expect(BROWSER_OF_AN_AGENT).toContain(
-      "Behind the acp driver your product is started with no browser yet.",
+      '"chrome", under the claude driver alone, is Claude Code\'s own',
     );
+    expect(BROWSER_OF_AN_AGENT).not.toContain("no browser yet");
     expect(browser?.steps.map((step) => step.body).join(" ")).not.toContain(
       "over a remote desktop",
     );

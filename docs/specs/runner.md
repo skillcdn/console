@@ -912,7 +912,7 @@ In the desk, the working directory the runner is started in; written by setup, t
 - `browser`: the agent's browser, for a driver that starts its product with one ([ADR-0140](../adr/0140-a-machine-is-given-its-least-and-the-agent-does-the-rest-itself.md), [ADR-0151](../adr/0151-an-agents-browser-is-a-chrome-with-no-window-unless-its-desk-names-the-products-own.md)).
   A name of a short list, and never words for a product's command line; `headless` where the file names none, in a desk written before there was such a name too.
   Which of them an agent uses is its own to choose, as the file is its own.
-  Setup writes it into a new desk whose product is started with one: `headless` where it found the browser and the program that drives it, or the one whoever ran it named; a desk whose driver takes nothing of the name is written without it.
+  Setup writes it into a new desk whose product is started with one: `headless` where it found the browser and the program that drives it, or the one whoever ran it named; a desk for a product the setup looks for nothing of, behind `acp`, is written without it, and so means `headless`.
   One asked for a kind its product is started with none of, `--browser chrome` under `codex`, is written with `none`, and the setup says so: a desk that said nothing would mean the browser with no window, which nobody looked for.
   - `"headless"`: a Google Chrome with no window, which needs no screen, no extension and no sign-in of its own.
     The driver has the product start a server of the Model Context Protocol called `chrome-devtools`, for that run alone: the command's relay ([below](#the-relay-before-the-browser)), which starts the program that drives the browser, `chrome-devtools-mcp`, and passes on what the two say, with `--headless`, `--no-usage-statistics`, `--no-performance-crux` and `--redact-network-headers`:
@@ -950,7 +950,7 @@ In the desk, the working directory the runner is started in; written by setup, t
     It is said, and never meant by saying nothing; a session then has only what the product gives it by itself.
   - The `claude` driver takes each.
     The `codex` driver takes `headless` and `window`, said with the conversation ([the `codex` driver](#the-codex-driver)), and nothing of `chrome`, a tool its product has none of.
-    `acp` starts its product with no browser yet, and takes nothing of the name.
+    The `acp` driver takes the same two, named with the session ([the `acp` driver](#the-acp-driver)).
 - Where the agent listens at a messenger is no key of the file ([ADR-0190](../adr/0190-where-an-agent-account-listens-at-a-messenger-is-its-own-to-say-by-a-command-and-is-kept-with-the-account.md), [Wake sources](#wake-sources)): it is the account's own to say, with `console agent listen`, and kept with the account at the console.
   `channels`, which a desk written before 0.6.5 may hold, the ids of the channels the agent listened to (`["C0123ABCD"]`, fifty at most, never a name), still reads, so that such a file is not refused, and says nothing any more ([ADR-0216](../adr/0216-what-is-said-to-an-agent-account-at-a-messenger-wakes-it-and-what-else-is-written-where-it-is-a-member-is-handed-to-it-gathered-at-an-interval.md)):
   no conversation is heard whole, and the runner moves nothing of it to the account's record.
@@ -2007,10 +2007,16 @@ The runner whole, with this driver, was run against a scripted agent only, which
 - **Started** as the command and the words `runner.json` names, in the desk.
   The runner says `initialize` with version 1, what it is with the command's own version (`clientInfo`), and offers no file and no terminal of its own (`fs` and `terminal` both off), so that the agent works with its own tools in the desk, and a request for one is answered as a method that is not offered.
   A product that answers with another version is `failed` with `start`.
-- **The session** is opened with `session/new`, the desk as its directory and no MCP server of the runner's.
+- **The session** is opened with `session/new`, the desk as its directory and, where `browser` is `headless` or `window`, the browser's relay as its one MCP server (ADR-0307), else none.
   A conversation is gone on with where the agent can: `session/resume` where it resumes, `session/load` where it only loads, with what it replays then left unread; an agent that does neither begins a new one, and the transcript says so.
   A conversation the agent cannot go on with, one it has no more or never kept, is said in the transcript with the agent's reason, and a new one begins, as one begins where the conversation kept was another driver's; an agent that says it is not signed in is said as that.
   The id of the session is the conversation's.
+- **The browser** is named with the session, begun or gone on with, in the protocol's shape for a server the agent starts itself, which every agent of the protocol is to take: `chrome-devtools`, the command and its words as the `claude` driver names them, and no variable of the runner's.
+  The session the driver opens to ask what an agent offers is named none.
+  Nothing of the agent's own configuration is read or written, and the protocol has no word for a server that did not start: an agent whose own configuration names a browser's server has two, of which one has the profile, and a session whose server did not start says nothing of it.
+  An account that keeps a browser of its own arrangement names `"none"`.
+  An agent that refuses a session it is named the server with is opened one without it, and the transcript says so, with the agent's reason.
+  Written from the protocol's published schema, version 1 (`mcpServers` of `session/new`, `session/load` and `session/resume`), and seen with no agent: what an agent does with the server, the directory and the variables it starts it with, and whether the relay finds the command's sign-in there, were not seen.
 - **A turn** is `session/prompt`: what arrived together as one prompt, each message a block of text, with its pictures as `image` blocks where the agent takes them (`promptCapabilities.image`).
   The session says whether it does once the agent has said so, and the runner then hands a picture over as a file alone, saying so; for a message sent before that, the driver adds a line saying how many were not shown and where they are in the desk.
   How the turn ended is the answer's `stopReason`: `end_turn` is a turn completed; `cancelled` one that was stopped; `max_tokens` and `max_turn_requests` are said as a `status` and are a turn that ended; `refusal` is the model's, `refused`; an error on the request is said, and is a turn that ended.

@@ -36,6 +36,7 @@ Where a tool of the two fails in a way its sentence does not explain, say so to 
 Under the `codex` driver your browser is handed to Codex with the conversation (ADR-0307), which was written on 2026-12-22 and seen that day on Windows with Codex 0.179.0, signed out, in homes of its own:
 a server that stood in for the relay was started by the product for a conversation begun and for one gone on with, in the desk, over an entry of the same name in the home's configuration, with one that starts a browser under another name left out, and a command that is not there was said on the session's record.
 Not seen: a turn of Codex that calls a tool of the browser, the relay or the browser's program under it, how each of Codex's modes answers such a tool, and any of it on a Mac, on Linux or under a runner.
+Behind the `acp` driver the browser's server is named with the session, written from the protocol's published schema and seen with no agent.
 Where a tool of your browser is refused there, or your session has none, say so to your manager with the lines your session's record has of it.
 
 The service that has a Mac start your runner with nobody logged in, `launchd-daemon` ([ADR-0189](/docs/adr/0189-on-a-mac-a-service-that-is-named-starts-the-runner-with-the-machine-and-an-administrator-loads-it-with-one-line.md)), is held by tests: its unit, the line it leaves to an administrator and what a setup prints.
