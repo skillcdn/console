@@ -57,8 +57,6 @@ The agent reads the console's lines under its session's mark and the comment in 
 The first 2,000 characters of the comment are carried; of a longer one the console's line above it says so (`, cut here after 2000 of its 5321 characters`) and the last names the command for `the comment whole`.
 A comment of files alone has no words, and its wake says that there is one (`A comment on #412 in ops. Read it: ...`).
 The event names no comment, so the worker reads the one its author wrote on that task at that moment, and of several at one moment the one whose first words the event keeps.
-The comment is carried only to an account whose runner last said, with its heartbeat, a version that reads the parts, 0.6.3 or later (`BOARD_PARTS_FROM`):
-a runner of before prints a wake's whole text under its header, as the console's own words, so an account whose runner said an earlier version, said what reads as no version, or was never heard from is sent the line of before, `A comment on #412 in ops. Read it: ...`.
 
 **No sentence of the console's holds a word someone else wrote** ([ADR-0260](../../adr/decisions-and-notifications.md)),
 **and a wake names what it is about by its number or its id alone** ([ADR-0272](../../adr/decisions-and-notifications.md)): a task by its number and its project, a decision by its id, for every account.
@@ -69,7 +67,7 @@ A wake of a task that carries nobody's words is one line of the console's:
 #412 in ops was given to you. Read it: console task 412 --project ops
 ```
 
-What someone else wrote of what happened is carried apart, to an account whose runner reads the parts: ahead of everything the console says, under a line of the console's that says what it is and that it is its writer's words, on one line, bounded, and with no character of it replaced.
+What someone else wrote of what happened is carried apart: ahead of everything the console says, under a line of the console's that says what it is and that it is its writer's words, on one line, bounded, and with no character of it replaced.
 The wake ends on a line of the console's, with the command that reads the thing: what someone else wrote never stands last.
 A decision's wake to whoever is asked names it alone (`A decision waits for you. Read it and answer: console decision 0199...`), since the decision is read to be answered; to whoever raised it, the option it was answered with is carried apart, and so is the window a usage limit stands in, which is the word of the account's runner:
 
@@ -86,7 +84,6 @@ A decision's wake to whoever is asked names it alone (`A decision waits for you.
 ```
 
 Why an account stands as it does, and why a directory was not read, are said inside the console's sentence, and only where they are one of the words the console keeps for them (`AGENT_STATE_REASONS`, `DIRECTORY_FAILURES`): anything else is not said.
-An account whose runner reads no parts is sent one sentence: of a decision answered, with no answer (`The decision you raised is answered. Read it: ...`), and of a usage limit, with the window inside it, 40 characters at the most, a `"` written `'` and a square bracket as a round one.
 A person is told by a notification, which carries no text of the wake's.
 
 **A review is told to whoever judges, and its verdict to whoever worked** ([ADR-0215](../../adr/runs-and-reviews.md)), under the kind `review`.
@@ -151,7 +148,7 @@ When a member offers an account a secret ([ADR-0169](../../adr/agent-secrets.md)
 who offers, by their login or their handle, under which name, that it is the account's to take or to leave and no asking to change how it is set up, what it takes one for (work it was given, whoever offers it,
 and never over a secret it keeps unless a supervisor says so), the commands that take it and leave it (`console secret --accept <id>`, `console secret --decline <id>`) and until when it waits; never the value.
 What an account does with an offer is said there, when one is made, and in no session's first words or desk ([ADR-0174](../../adr/agent-instructions.md)).
-What the offerer said it is for is their words: the console writes the wake in parts, as it writes a comment's, only for an account whose runner last said a version from 0.6.3 on, which hands the agent the console's lines under the session's mark and the offerer's words in a block; any other is told that `console secrets --offered` says it.
+What the offerer said it is for is their words: the console writes the wake in parts, as it writes a comment's, and the runner hands the agent the console's lines under the session's mark and the offerer's words in a block.
 The same pass that sends the schedule's wakes ends an offer whose seven days ran out, and wakes nobody for it.
 
 **A secret a supervisor put in.**
@@ -161,7 +158,7 @@ into a page's field by `fill_secret`, never read by the agent ([ADR-0207](../../
 One a supervisor takes out is told the same way, with the key `secret-removed:<name>`: who, the name, and that the command answers none from now on; it asks nothing of the account.
 What the account sets and removes itself wakes nobody, and neither does a seeding that was refused or a removal of a secret that was not there.
 As with an offer, it is said by its own wake and in no session's first words or desk.
-Every word of the wake is the console's, so it is sent whole to a runner of any version.
+Every word of the wake is the console's, so it has no parts.
 
 **The round of whoever keeps the pack.**
 Where the workspace names an agent account as the keeper of its skills and keeps an hour for the round ([ADR-0178](../../adr/pack.md);

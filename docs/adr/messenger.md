@@ -20,8 +20,8 @@ Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources" 
 A wake source keeps what it brought the agent, ids and moments and never a word, in a file of its own, which outlasts the runner.
 The runner says when the agent's conversation began, at a reset or where the product puts it in fewer words, and a source counts nothing from before that as held: a message is carried once, the first wake of a place carries what leads up to it, and what to judge by is said once for a place.
 What the product took and the agent had not answered when a usage limit stopped it is named and not said again where its driver vouches that the conversation holds it (ADR-0150), and a wake that begins a turn is not held back for a second message.
-A wake of the board's carries a comment as its writer's words, in parts, only to a runner whose version reads them (ADR-0260).
-Why: what is kept in memory is said again after a restart, and after a reset counts as held what the conversation holds no more; a runner that reads no parts prints a comment as the console's own words.
+A wake of the board's carries a comment as its writer's words, in parts (ADR-0260).
+Why: what is kept in memory is said again after a restart, and after a reset counts as held what the conversation holds no more; without the comment, every wake for one costs a reading of the task whole.
 Rejected: a wait for more of one person's messages, which joins none that were seen and delays every answer; letting go of everything kept at a reset, since what woke keeps an event that comes again from waking twice.
 Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "The `slack` wake source"; [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 

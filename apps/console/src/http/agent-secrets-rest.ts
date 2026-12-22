@@ -40,7 +40,6 @@ import {
   leaveSecretOffer,
   listSecretOffers,
   offerSecret,
-  readsWakesInParts,
   type SecretOfferRecord,
   secretOfferWake,
   secretRemovedWake,
@@ -500,11 +499,7 @@ export function registerAgentSecretsRest(
         by: undefined,
         source: "console",
         key: `secret-offer:${offer.id}`,
-        text: secretOfferWake(
-          offer,
-          found.caller.person,
-          await readsWakesInParts(database, found.agent.id),
-        ),
+        text: secretOfferWake(offer, found.caller.person),
         set: undefined,
         now,
       });

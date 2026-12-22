@@ -82,9 +82,9 @@ Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The bo
 
 ## ADR-0260, ADR-0272: A wake names a task by its number and a decision by its id, and carries others' words apart
 
-In a wake of the board's no sentence of the console's holds a word someone else wrote, but for a usage limit's window, quoted, where the account's runner reads no parts; a reason said inside one is a word the console keeps itself.
+In a wake of the board's no sentence of the console's holds a word someone else wrote; a reason said inside one is a word the console keeps itself.
 It names a task by its number and its project and a decision by its id, for every account, and says no title and no question; a briefing names its tasks the same way.
-What someone else wrote of what happened, a comment (ADR-0166), the words of a run's end or of a verdict, the answer a decision was given and the window of a usage limit, is carried apart to an account whose runner reads a wake in parts: ahead of the console's lines, under a line that says what it is and whose words, with no character replaced.
+What someone else wrote of what happened, a comment (ADR-0166), the words of a run's end or of a verdict, the answer a decision was given and the window of a usage limit, is carried apart: ahead of the console's lines, under a line that says what it is and whose words, with no character replaced.
 Why: a title is what a member wrote, and inside the console's sentence it reads on as the console's whatever is done to its characters; in trials an agent read the task a wake named as often without its title as with it.
 Rejected: escaping a title as a string of a data format, a convention between programs where the reader is a model; the title kept in a block, which costs every wake its length for reads it saved in one case of the trials; a decision's question carried to whoever answers, who reads the decision to answer it.
 Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [security.md](../architecture/security.md), "Security model".

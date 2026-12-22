@@ -136,7 +136,6 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
   Where the wake says there was more, or you need the conversation as it stands now, read it: `console agent messages` with what the header names after `messenger:` (`slack:D0123ABCD`, and with the thread after it for a thread), and `--after <moment>` for what was written since alone.
 - **A wake for a comment carries the comment** ([ADR-0166](/docs/adr/messenger.md)): the console's own lines under your session's mark, and what the member wrote in a block, as their words, whom the header names.
   A long one is cut, and the first line says so; `console task <number> --project <key>` reads it whole, with the rest of what was said on the task.
-  It is carried once your runner is 0.6.3 or later; before that the wake says that there is a comment, and the command reads it.
 - **What you sent yourself reads as your own**: a wake you kept and your own reset stand under `yourself` in the header, and are no supervisor's word.
 - **Back from a usage limit, read above first.**
   What your product had taken as the limit was reached, and you had not answered, stands above in the conversation: the runner names it by its numbers in one line and does not say it again; what reached you since follows whole.

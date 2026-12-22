@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { plateOf } from "./db/queries/board-wakes.js";
 import { findPerson } from "./db/queries/people.js";
-import { agentRunners, workspaces } from "./db/schema.js";
+import { workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -148,16 +148,9 @@ beforeAll(async () => {
       ).json(),
     ).person.id;
   miraId = await made("carol", "mira");
-  const noorId = await made("dana", "noor");
+  await made("dana", "noor");
   mira = await h.signIn("carol");
   noor = await h.signIn("dana");
-  // Both accounts' runners read a wake of the board's in parts.
-  for (const personId of [miraId, noorId]) {
-    await drizzleOf(testDatabase.database)
-      .insert(agentRunners)
-      .values({ personId, runner: "0.7.0" })
-      .onConflictDoUpdate({ target: agentRunners.personId, set: { runner: "0.7.0" } });
-  }
   const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
   workspaceId = workspace?.id ?? "";
   wakes = new BoardWakes({

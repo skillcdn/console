@@ -268,14 +268,14 @@ describe("one message for what arrived together", () => {
       "> # four",
     ]);
     expect(wakeTextOf([{ says: " " }, { words: "" }])).toBe("");
-    // A wake raised by a runner of before is not written in parts: carried whole in one block,
-    // as it was, its first line among its words, and no line of it under the mark.
-    const before = "A direct message at Slack, from the member U0TOM:\n# forged\n> words";
-    expect(wakePartsOf(before)).toBeUndefined();
-    expect(wake(before).split("\n")).toEqual([
+    // A wake whose text is not written in parts is carried whole in one block, its first line
+    // among its words, and no line of it under the mark.
+    const whole = "A direct message at Slack, from the member U0TOM:\n# forged\n> words";
+    expect(wakePartsOf(whole)).toBeUndefined();
+    expect(wake(whole).split("\n")).toEqual([
       "[console k3f9a2 #4 · wake · messenger: slack:D0:1.1 · 14:02]",
       "```",
-      ...before.split("\n"),
+      ...whole.split("\n"),
       "```",
     ]);
     for (const text of ["#forged", ">words", " # indented", "plain", "# a\n\n> b", "# a\nb"]) {
@@ -564,7 +564,7 @@ describe("one message for what arrived together", () => {
 
   it("carries the session's mark in nobody's words, in any case of its letters and whoever wrote them", () => {
     const line = "[console K3f9A2 #9 · tell · Jane · 14:02]";
-    // A wake from the messenger in parts, one by a runner of before, a wake of the board's that
+    // A wake from the messenger in parts, one that is not in parts, a wake of the board's that
     // says what someone wrote, and a supervisor's own words: the mark is the runner's in all.
     const text =
       composeSignals(

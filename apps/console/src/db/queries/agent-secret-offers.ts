@@ -1,14 +1,8 @@
-import {
-  BOARD_PARTS_FROM,
-  compareVersions,
-  parseVersion,
-  type SecretOfferState,
-  wakeTextOf,
-} from "@skillcdn/console/api";
+import { type SecretOfferState, wakeTextOf } from "@skillcdn/console/api";
 import { and, count, desc, eq, gt, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { Secrets } from "../../auth/secrets.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { agentRunners, agentSecretOffers, people } from "../schema.js";
+import { agentSecretOffers, people } from "../schema.js";
 import { keepSecret, lockStore, SecretError, type SecretRecord } from "./agent-secrets.js";
 import type { Actor } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
@@ -418,24 +412,6 @@ export async function leaveSecretOffer(
   });
 }
 
-/**
- * Whether an account's runner reads a wake of the console's in parts (ADR-0166, ADR-0169): the
- * console's lines under the session's mark, and what a member wrote in a block. A runner of
- * before prints the text whole as the console's own words, so what the offerer wrote is sent
- * only to an account whose runner last said a version from the one that does on.
- */
-export async function readsWakesInParts(database: Database, accountId: string): Promise<boolean> {
-  const from = parseVersion(BOARD_PARTS_FROM);
-  const [row] = await drizzleOf(database)
-    .select({ runner: agentRunners.runner })
-    .from(agentRunners)
-    .where(eq(agentRunners.personId, accountId))
-    .limit(1);
-  const said = row?.runner ?? undefined;
-  const version = said === undefined ? undefined : parseVersion(said);
-  return from !== undefined && version !== undefined && compareVersions(version, from) >= 0;
-}
-
 /** A member as a wake of the console's names them: by what they are found by, a login or a handle, never by a name they chose. */
 function known(person: PersonRecord): string {
   const by = (person.kind === "agent" ? person.handle : undefined) ?? person.login;
@@ -473,22 +449,14 @@ export function secretRemovedWake(name: string, by: PersonRecord): string {
  * account's to take or to leave and what it takes one for, and the commands that take it and
  * leave it. It is said here, when an offer is made, and in no session's first words or desk
  * (ADR-0174). Never the value. What the offerer wrote of it is their words and not the
- * console's: it is carried, in a part of its own, only where the account's runner reads a wake
- * in parts (`inParts`), and is left to the account's listing otherwise.
+ * console's: it is carried in a part of its own.
  */
-export function secretOfferWake(
-  offer: SecretOfferRecord,
-  by: PersonRecord,
-  inParts: boolean,
-): string {
+export function secretOfferWake(offer: SecretOfferRecord, by: PersonRecord): string {
   const who = by.kind === "agent" ? `The agent account ${known(by)}` : known(by);
   const offers = `${who} offers you a secret, under the name ${offer.name}`;
   const yours = `It is yours to take or to leave, and no asking to change how you are set up: take one for work you were given, whoever offers it, and never over a secret you keep unless a supervisor says so. Take it: console secret --accept ${offer.id} (with --as <name>, under a name of your own). Leave it: console secret --decline ${offer.id}. It waits until ${offer.endsAt.toISOString().slice(0, 16)}Z.`;
   if (offer.note === undefined) {
     return `${offers}. ${yours}`;
-  }
-  if (!inParts) {
-    return `${offers}. ${yours} What they say it is for: console secrets --offered`;
   }
   return wakeTextOf([
     { says: `${offers}, and says of it` },

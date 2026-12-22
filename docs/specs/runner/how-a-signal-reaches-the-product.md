@@ -36,7 +36,7 @@ Hold the release until the migration is checked.
   each line of the wake source's own on a line that carries the session's mark, as a header does (`[console k3f9a2 · A direct message at Slack, from the member U0123ABCD, in the conversation D0123ABCD]`), and what someone wrote in a block of its own, fenced longer than any run of fence characters it holds.
   Nothing a message says is outside a block, and nothing in a block carries the mark: what a signal says, whoever wrote it, is read with `[mark]` where the session's mark stood in it, in any case of its letters.
   A line shaped as the source's own or as a header, written in a message, is words.
-  A wake whose text is not written in parts, one raised by a runner of before, is carried whole in one block, its first line among it ([Wake sources](wake-sources.md)).
+  A wake whose text is not written in parts is carried whole in one block, its first line among it ([Wake sources](wake-sources.md)).
   A wake of the board's that carries what someone else wrote, a comment, what a run ended with, a verdict's words, the answer a decision was given, the window of a usage limit, is written in parts by the console and read the same way ([ADR-0166](../../adr/messenger.md),
   [ADR-0260](../../adr/decisions-and-notifications.md), [ADR-0272](../../adr/decisions-and-notifications.md)):
   the console's lines under the mark, each of the others in a block; any other wake of the board's is the console's own words, and stands under its header as it is.

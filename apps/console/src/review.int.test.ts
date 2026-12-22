@@ -28,7 +28,7 @@ import { plateOf } from "./db/queries/board-wakes.js";
 import { CommentError } from "./db/queries/comments.js";
 import { findPerson } from "./db/queries/people.js";
 import { giveVerdict } from "./db/queries/verdicts.js";
-import { agentRunners, people, projects, workspaces } from "./db/schema.js";
+import { people, projects, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -131,13 +131,6 @@ const toldOf = async (cookie: string, number: number) => {
     .map((one) => [one.kind, one.event.kind])
     .reverse();
 };
-/** What an account's runner last said its version is, written as its heartbeat writes it. */
-const runnerSays = async (personId: string, version: string) => {
-  await drizzleOf(testDatabase.database)
-    .insert(agentRunners)
-    .values({ personId, runner: version })
-    .onConflictDoUpdate({ target: agentRunners.personId, set: { runner: version } });
-};
 
 beforeAll(async () => {
   testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
@@ -166,9 +159,6 @@ beforeAll(async () => {
   noorId = await made("dana", "noor");
   mira = await h.signIn("carol");
   noor = await h.signIn("dana");
-  // Both accounts' runners read a wake of the board's in parts.
-  await runnerSays(miraId, "0.6.3");
-  await runnerSays(noorId, "0.6.3");
   const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
   wakes = new BoardWakes({
     database: testDatabase.database,
@@ -458,8 +448,8 @@ describe("what the board tells of a review (ADR-0215)", () => {
     );
     expect(await passed("mira")).toEqual([]);
 
-    // A run that ended without a word, a task put up by hand, and a runner that reads no parts
-    // are told in a line, with the command that reads the task.
+    // A run that ended without a word and a task put up by hand are told in a line, with the
+    // command that reads the task.
     const silent = await task(mira, {
       title: "Check the backups",
       state: "ready",
@@ -475,18 +465,6 @@ describe("what the board tells of a review (ADR-0215)", () => {
     expect((await passed("mira")).map((one) => one.text)).toEqual([
       `#${byHand.number} in ops is up for review, and its verdict is yours. Read it: console task ${byHand.number} --project ops`,
     ]);
-    await runnerSays(miraId, "0.6.2");
-    const older = await task(mira, {
-      title: "Tidy the queue",
-      state: "ready",
-      workerIds: [noorId],
-    });
-    await settled();
-    await ran(noor, older.id, "finished", "Tidied.");
-    expect((await passed("mira")).map((one) => one.text)).toEqual([
-      `#${older.number} in ops is up for review, and its verdict is yours. Read it: console task ${older.number} --project ops`,
-    ]);
-    await runnerSays(miraId, "0.6.3");
   });
 
   it("tells nobody that a task is up for their verdict where they put it up themselves, or where it is there no more", async () => {

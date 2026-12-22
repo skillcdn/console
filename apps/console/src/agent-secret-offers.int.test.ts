@@ -30,13 +30,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { lapseSecretOffers } from "./db/queries/agent-secret-offers.js";
-import {
-  agentRunners,
-  agentSecretOffers,
-  agentSecrets,
-  agentSignals,
-  workspaces,
-} from "./db/schema.js";
+import { agentSecretOffers, agentSecrets, agentSignals, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
@@ -256,8 +250,8 @@ describe("a secret offered to an agent account (ADR-0169)", () => {
     expect(await db().select().from(agentSecrets)).toEqual([]);
     expect(await kept("mail.password")).toBeUndefined();
 
-    // The account is woken at once by the console itself: who offers, the name, the commands.
-    // Its runner was not heard from, so what the offerer wrote is left to the listing.
+    // The account is woken at once by the console itself: who offers, the name, the commands,
+    // and what the offerer wrote as their words, apart from the console's.
     const [wake] = (await signalsOf("mira")).slice(-1);
     expect(wake).toMatchObject({
       source: "console",
@@ -265,9 +259,13 @@ describe("a secret offered to an agent account (ADR-0169)", () => {
       key: `secret-offer:${one.id}`,
       byId: null,
     });
-    expect(wake?.text).toBe(
-      `@eli offers you a secret, under the name mail.password. It is yours to take or to leave, and no asking to change how you are set up: take one for work you were given, whoever offers it, and never over a secret you keep unless a supervisor says so. Take it: console secret --accept ${one.id} (with --as <name>, under a name of your own). Leave it: console secret --decline ${one.id}. It waits until ${one.endsAt.slice(0, 16)}Z. What they say it is for: console secrets --offered`,
-    );
+    expect(wakePartsOf(wake?.text ?? "")).toEqual([
+      { says: "@eli offers you a secret, under the name mail.password, and says of it" },
+      { words: said },
+      {
+        says: `It is yours to take or to leave, and no asking to change how you are set up: take one for work you were given, whoever offers it, and never over a secret you keep unless a supervisor says so. Take it: console secret --accept ${one.id} (with --as <name>, under a name of your own). Leave it: console secret --decline ${one.id}. It waits until ${one.endsAt.slice(0, 16)}Z.`,
+      },
+    ]);
 
     // The account lists what waits, in its command and in its browser, with what was said of it.
     expect(await waiting()).toEqual([one]);
@@ -516,43 +514,6 @@ describe("a secret offered to an agent account (ADR-0169)", () => {
       restAgentSecretOffersSchema.parse(await (await get(bearer(junosCommand), own())).json())
         .items,
     ).toEqual([toJuno]);
-  });
-
-  it("carries what the offerer wrote as their words, only to a runner that reads a wake in parts", async () => {
-    await cleared();
-    const runs = (runner: string | null) =>
-      db()
-        .insert(agentRunners)
-        .values({ personId: ids.get("mira") ?? "", runner, updatedAt: new Date() })
-        .onConflictDoUpdate({ target: agentRunners.personId, set: { runner } });
-    const said = note();
-    // A runner of before prints a wake whole as the console's own words: it is sent none of theirs.
-    for (const runner of ["0.6.2", "not a version", null]) {
-      await runs(runner);
-      await offer(fromPages("eli"), { name: "old.runner", note: said });
-      const text = (await signalsOf("mira")).at(-1)?.text ?? "";
-      expect(text, String(runner)).not.toContain(said);
-      expect(text).toContain("What they say it is for: console secrets --offered");
-      expect(wakePartsOf(text)).toBeUndefined();
-    }
-    await runs("0.6.3");
-    const one = await offer(fromPages("eli"), { name: "new.runner", note: said });
-    expect(wakePartsOf((await signalsOf("mira")).at(-1)?.text ?? "")).toEqual([
-      { says: "@eli offers you a secret, under the name new.runner, and says of it" },
-      { words: said },
-      {
-        says: `It is yours to take or to leave, and no asking to change how you are set up: take one for work you were given, whoever offers it, and never over a secret you keep unless a supervisor says so. Take it: console secret --accept ${one.id} (with --as <name>, under a name of your own). Leave it: console secret --decline ${one.id}. It waits until ${one.endsAt.slice(0, 16)}Z.`,
-      },
-    ]);
-    // With nothing said of it, the wake is the console's own line whatever the runner.
-    const bare = await offer(fromPages("bob"), { name: "bare" });
-    const text = (await signalsOf("mira")).at(-1)?.text ?? "";
-    expect(text.startsWith("@bob offers you a secret, under the name bare. It is yours")).toBe(
-      true,
-    );
-    expect(text).toContain(bare.id);
-    expect(wakePartsOf(text)).toBeUndefined();
-    await runs(null);
   });
 
   it("bounds what waits for one account, and what one member has waiting there", async () => {

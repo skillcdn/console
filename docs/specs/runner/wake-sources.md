@@ -119,7 +119,7 @@ Every line of words is begun with `>` whatever it holds, a line break of any spe
 Two runs of words with no line between them are parted by a line that says nothing (`#`).
 A source that hands over `{ key, text }` has raised words whole, and every line of the text is written as words.
 The text is held to the 8,000 characters a signal carries: what comes to more is cut at the end of a line, or within a line of words, and its last line says so.
-A text that is not written so, by a runner of before, is read as words whole.
+A text that is not written so is read as words whole.
 
 **Where the account listens is its own to say** ([ADR-0190](../../adr/messenger.md), [ADR-0216](../../adr/messenger.md)),
 with `console agent listen <source>:<conversation>[:<thread>]` ([cli.md](../cli.md#commands-for-agent-accounts)): a thread it follows, let go with `--off`, and a conversation it leaves out of what is gathered for it, said with `--off` and put back without, each named as a wake's key names it after the source's name.

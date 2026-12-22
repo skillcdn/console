@@ -14,16 +14,6 @@ import { MAX_SIGNAL_LENGTH } from "./limits.js";
  */
 export type WakePart = { readonly says: string } | { readonly words: string };
 
-/**
- * The first version whose runner reads a wake of the board's, and one of the console's own
- * (ADR-0169), in parts (ADR-0166): the console's
- * lines under the session's mark, and what a member wrote, a comment say, in a block. A runner
- * of before prints such a text whole under its header, as the console's own words, so the
- * console writes one in parts only for an account whose runner last said this version or a
- * later one.
- */
-export const BOARD_PARTS_FROM = "0.6.3";
-
 /** A word of a header on one line, with nothing in it that ends the header early. */
 export const inHeader = (text: string): string => text.replaceAll(/[[\]\r\n]+/g, " ").trim();
 
@@ -103,8 +93,8 @@ export function wakeTextOf(parts: readonly WakePart[], most = MAX_SIGNAL_LENGTH)
 
 /**
  * The parts of a wake read back from its text, or nothing where the text is not written as
- * `wakeTextOf` writes one: a wake raised by a runner of before, which is then carried whole as
- * someone else's words, as it was.
+ * `wakeTextOf` writes one: the console takes a wake's text from whatever raises one as the
+ * account, and what is not written so is carried whole as someone else's words.
  */
 export function wakePartsOf(text: string): readonly WakePart[] | undefined {
   const parts: WakePart[] = [];

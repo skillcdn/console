@@ -6,4 +6,8 @@ Breaking: the console takes commands from 0.8.0 on, and the command consoles fro
 
 A plugin whose manifest names the consoles it runs on within the 0.7 line (`"console": ">=0.7.0 <0.8.0"`) is refused by a 0.8.0 console until its range is raised: publish the plugin for the 0.8 line before the deployment that installs it moves.
 
+Breaking: what was kept for a command, a runner or a console below 0.8.0 is gone with the floors, since none of them is answered any more. What a console of your own or a plugin changes for it:
+
+- `BOARD_PARTS_FROM` is no export: the console writes every wake of the board's that carries someone's words in parts (`wakeTextOf`), whatever version the account's runner last said.
+
 The REST snapshot is taken again at the floors.
