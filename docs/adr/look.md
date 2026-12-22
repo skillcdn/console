@@ -50,7 +50,7 @@ Every measure is an attribute of an SVG, a share of the box its part's class giv
 The figures under the pointer show in a tooltip of the chart's own, which stands in the markup of every point and is shown and placed by the stylesheet.
 A chart has one scale, draws a series in one of six colours (ADR-0134), and says what it shows to a reader who cannot see it.
 Why: a plugin's frame refuses a `style` written in markup and lets a script alone set one (ADR-0054), so a chart drawn as markup is placed by attributes; a chart placed by measures is as wide as where it is put with no script watching its size, and a plugin's bundle without React draws it from the measures alone.
-Rejected: a charting library, a dependency with a look of its own, sized by scripts and styled on elements; a round chart for a whole in its parts, since angles are read worse than lengths; a tooltip that follows the pointer or opens in the top layer, placed by a script; the browser's own tooltip, which comes late.
+Rejected: a charting library, a dependency with a look of its own, sized by scripts and styled on elements; a round chart for a whole in its parts, since angles are read worse than lengths; a tooltip that follows the pointer or opens in the top layer, placed by a script; the browser's own tooltip, which comes late; a tooltip above the plot, cut off by whatever stands over the chart.
 Spec: [packages/console/README.md](../../packages/console/README.md), "Charts" and "A desk's pages"; [plugins.md](../specs/plugins.md), "The look".
 
 ## ADR-0134, ADR-0138: A series is drawn in six colours held to checks, and a progress bar in two of them
@@ -60,7 +60,8 @@ Their order begins with two that stand well apart, and what is past the sixth we
 A series' colour is for marks: a name stands in the colour of text, and a page says good and bad in words and tones, never by which series a thing is.
 A progress bar is drawn as a share is, what is done and what is at work in two of the six with a gap between, and a bar a plugin draws on its track takes them too.
 Why: lines cross and any part may stand beside any other, charts use the first colours most, and a console re-skinned dark by its tokens must keep the six; a bar beside a chart of the same thing shows one green and one blue.
-Rejected: an orange or a yellow among the six, the point's own colour and, where it stands out on both grounds, a brown; the bar in the tone for success and the accent, or the charts' two moved to those, which undoes a set picked together and checked pair by pair; a colour for each of the board's states on the bar, which reads as noise.
+Rejected: an orange or a yellow among the six, the point's own colour and, where it stands out on both grounds, a brown; the bar in the tone for success and the accent, or the charts' two moved to those, which undoes a set picked together and checked pair by pair; a colour for each of the board's states on the bar, which reads as noise;
+a new set of six, since the checks leave the same families of hue and it would read no better.
 Spec: [packages/console/README.md](../../packages/console/README.md), "Charts"; [plugins.md](../specs/plugins.md), "The look".
 
 ## ADR-0142, ADR-0149: The console has one icon pack, drawn on one grid and used by name
@@ -81,5 +82,5 @@ A test holds a set by a digest of its data and the drawing by a digest of what i
 A deployer's own set is data too, drawn within a bound whatever it holds.
 An agent account's picture is a soft square where a person's is round.
 Why: a picture file is needed where there is no browser, a page's policy takes an image the page made itself, and the same parts must give the same pixels on every machine; a shape tells an agent account from a person at a glance, before a badge is read.
-Rejected: a near-white ground or one with a hue for the first set, which the ramps close to it sink into.
+Rejected: a near-white ground or one with a hue for the first set, which the ramps close to it sink into; a generated face, a cartoon of a few shapes that wants a hand the generator does not have.
 Spec: [rest.md](../specs/rest.md), "`GET /api/v1/agents/<handle>` and `PATCH /api/v1/agents/<handle>`"; [packages/console/README.md](../../packages/console/README.md), "The components and the composition".

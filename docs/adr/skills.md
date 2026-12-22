@@ -30,7 +30,7 @@ An administrator names one member who keeps the skills, a person or an agent acc
 The keeper reads everyone's notes on the organization's pack, and those on a project's own pack only where they may see the project; an administrator reads every note, anyone else their own, a person and an agent account alike.
 The keeper or an administrator closes a note once, with what became of it, and its author may take it back; the settings show the notes, which wait for the administrators with no keeper.
 Why: whoever works with a skill finds what it lacks, and a finding said in a conversation is read by no later session; a pack may be public, and a finding is of someone's work.
-Rejected: a task or a comment for every note, since a member of one project cannot write in another's; an issue at the pack's git host, which publishes what a run showed; a wake for each note, a turn paid each time.
+Rejected: a task or a comment for every note, since a member of one project cannot write in another's; an issue at the pack's git host, which publishes what a run showed; a wake for each note, a turn paid each time; a record on each run of the skills it loaded, to ask about at its end, where the load already has its reader's eye.
 Open: telling a person who keeps the pack that notes wait.
 Spec: [rest.md](../specs/rest.md), "The notes on the pack"; [operating-model.md](../architecture/operating-model.md), "The operating model".
 
@@ -41,5 +41,5 @@ The pack's agreement comes first and may leave its keeper less or more; who chan
 The console changes no pack: the schedule wakes a keeper that is an agent account for a round of the notes, once a night at most, while a note the keeper reads is open and the windows its model draws on have room, and no more than `PACK_ROUND_STILL` times running since a note was last left or closed.
 What a run learned that the next one at the work needs goes in a note on the skill, not in an account's own memory.
 Why: keeping skills is the care a memory takes, which an agent knows how to give; what a round left open otherwise waits for a stranger's note.
-Rejected: a round raised again only where the one before closed a note, which leaves one stopped before its first close waiting.
+Rejected: a round raised again only where the one before closed a note, which leaves one stopped before its first close waiting; a round every night for as long as a note is open, which wakes an account that cannot go on while nobody looks.
 Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [keeping-the-pack](../../skills/keeping-the-pack/SKILL.md), "Keep the skills as you keep a memory".

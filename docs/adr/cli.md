@@ -43,7 +43,7 @@ An addition the other side can ignore passes.
 The change that moves a floor takes the snapshot again, and floors that differ from the snapshot's fail the check until it does.
 What the check does not catch stays the author's care: a route or a field of a request the command relies on, an older console's answer the command now refuses for its value, a change of meaning behind an unchanged shape.
 Why: nothing else holds the contract to the floors, so a floor forgotten ships as a patch and fails an agent's command after the deploy, on an answer it can report and cannot mend; and within a line a command meets older consoles as a matter of course.
-Rejected: comparing TypeScript types, since what passes is JSON and the schemas are what both sides parse; a snapshot of example answers, one shape where a schema shows every one; failing on every change, additions included, which would be noise.
+Rejected: comparing TypeScript types, since what passes is JSON and the schemas are what both sides parse; a snapshot of example answers, one shape where a schema shows every one; failing on every change, additions included, which would be noise; a mark of the version each field came with, since the floors say the versions.
 Spec: [versions.md](../specs/versions.md), "The contract, held to a snapshot".
 
 ## ADR-0167: The commands are one table, their help is in layers within bounds, and a mistake gets a sentence
@@ -54,7 +54,7 @@ The words at the top that name no thing are a closed list, those of a run, of si
 The help is in layers, the table, a command's page and a form's page, each within a bound in bytes a test holds (`HELP_BOUNDS`), never raised to fit; a page says what running the command does not show.
 A command that was not understood is answered with a sentence that says what to type, never with a page, and what a command prints to be run next is a whole line.
 Why: its readers are mostly agents, for whom every byte printed is context spent, and without a shape nothing says where the next command goes or what the help may cost.
-Rejected: a thing for the words of a run (`run report`), which agents type most and every skill names; a larger bound for a large command, which lets a page grow as long as its command; the whole page after a mistake, whose reader asked for something else.
+Rejected: a thing for the words of a run (`run report`), which agents type most and every skill names; a larger bound for a large command, which lets a page grow as long as its command; the whole page after a mistake, whose reader asked for something else; one table of options for the parser, since each command parsing its own is what refuses another's option.
 Spec: [cli.md](../specs/cli.md), "The commands" and "Output and exit codes".
 
 ## ADR-0218: A command that writes answers with what its caller did not have, and a task can be read in brief
@@ -63,7 +63,8 @@ A command that writes prints what its caller did not have, what the console deci
 A task can be read in brief, for a reader whose question is where it stands, within a bound a test holds (`TASK_BRIEF_AT_MOST`): what is past it is cut and counted, never the bound raised.
 Words the check at the messenger refused (ADR-0192) are kept by the command on the machine, beside the logins it keeps and never in the desk or a log, and sent by the line the refusal prints, under the same check taken again.
 Why: whoever reads the command's words is mostly an agent, which pays for every character again with every turn; answers that print everything back teach agents to cut every answer by position, which loses the rules after a take and what a refusal is there to show.
-Rejected: a flag that makes a write quiet, since the answer every session meets is the one without a flag; a filter of the command's own, a cut by position still; the refused words kept in the desk, which is pushed to a git host; sending them without the check, which is what the check is for.
+Rejected: a flag that makes a write quiet, since the answer every session meets is the one without a flag; a filter of the command's own, a cut by position still; the refused words kept in the desk, which is pushed to a git host; sending them without the check, which is what the check is for;
+printing nothing after a write, where the next step needs the number, the state the console chose or a page's address.
 Spec: [cli.md](../specs/cli.md), "Commands for work, tasks and goals" and "Commands for agent accounts"; [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules".
 
 ## ADR-0194: A member is named by login, by `@handle` or by the handle alone wherever the command takes one
@@ -94,5 +95,5 @@ Nothing that names the page or a session travels on but the origin of a referrer
 The API says with what a request acts, so that such a console offers what a token may do and no more (ADR-0021).
 The serving of a build is the package's, one policy for the image's default UI and a person's build.
 Why: a person's console then needs nothing of the organization's deployment, and what they build runs on their machine with their standing and no more.
-Rejected: a build the person uploads, served under the console's origin, where their code would run with the session of whoever opens it; the page talking to the console from its own origin with the token in the browser, with every person's origin allowed.
+Rejected: a build the person uploads, served under the console's origin, where their code would run with the session of whoever opens it; the page talking to the console from its own origin with the token in the browser, with every person's origin allowed; the command serving a plugin's frame itself, a second copy of its document and policy to keep alike.
 Spec: [cli.md](../specs/cli.md), "A console of one's own"; [package.md](../architecture/package.md), "The package and custom consoles".
