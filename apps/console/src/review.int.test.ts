@@ -651,6 +651,15 @@ describe("what the board tells of a review (ADR-0215)", () => {
       reviewerId: miraId,
     });
     expect((await passed("mira")).map((one) => one.key)).toEqual([`ops#${written.number}`]);
+    // Put to work on it and named its reviewer in one change: told the verdict that is asked of
+    // it now, which wakes it, and not that the task was given to it, which waits.
+    const SETTINGS = `${REST_ROUTES.notifications}/settings`;
+    await send(noor, "PUT", SETTINGS, { kinds: { assigned: true } });
+    await change(alice, written.id, { workerIds: [noorId], reviewerId: noorId });
+    expect((await passed("noor")).map((one) => [one.waits, one.text])).toEqual([
+      [false, expect.stringContaining("is up for review, and its verdict is yours")],
+    ]);
+    await send(noor, "PUT", SETTINGS, { reset: true });
   });
 
   it("tells a reviewer named after a run's end once, with the words the run ended with, whenever the board reads it", async () => {

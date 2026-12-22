@@ -553,12 +553,13 @@ async function taskTellings(
           concerned.add(untold(workers), "ready");
         }
       }
-      concerned.add(untold(added), "assigned");
       // Whoever became the judge of a task that is up for review already, named its reviewer
-      // or left its judge when the reviewer was taken off: told as if it had just gone up.
+      // or left its judge when the reviewer was taken off: told as if it had just gone up. Before
+      // they are told that the task is theirs, which waits, where the verdict is asked of them now.
       if (up) {
         concerned.add([judge], "review");
       }
+      concerned.add(untold(added), "assigned");
       if (fields.some((field) => TOLD_OF_FIELDS.includes(field))) {
         concerned.add([task.ownerId, ...workers], "changed");
       }

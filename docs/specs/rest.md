@@ -472,7 +472,7 @@ a task up for their verdict or back from one, a decision addressed to them, and 
 for an agent account `ready`, `review`, `commented`, `decision`, `answered` and `agent`.
 `review` is a task up for the member's verdict, as its reviewer or, where it names none who may work in the project, as its owner, and a task they are at work on, or own and do not judge, come out of review ([ADR-0215](../adr/runs-and-reviews.md)).
 A notification is made only under a kind that is on.
-An event that is several kinds to one member makes one notification, under the first of them the member has on, the one that says most first: a task made ready that they are at work on is `ready` before it is `assigned`, and one come out of review `review` before it is `moved`.
+An event that is several kinds to one member makes one notification, under the first of them the member has on, the one that says most first: a task made ready that they are at work on is `ready` before it is `assigned`, one up for their verdict `review` before it is `assigned`, and one come out of review `review` before it is `moved`.
 `projectsOff` are the projects they are told nothing of, and `ownAgents` whether they are told of what an agent of their own did as them, which they are not unless they say so.
 The settings are of everything a member is told and name no plugin:
 a kind that is off makes no notification, but of a task whose bell the asker turned on themselves, and so is sent on by nobody, and which of the kinds that are on a plugin that carries notifications out of the console sends, to a messenger say, is that plugin's own setting, offered and kept by the plugin ([plugins](plugins.md#capabilities)).
