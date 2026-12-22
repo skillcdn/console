@@ -153,7 +153,7 @@ Written from the protocol as the binary itself writes it out (`codex app-server 
 a thread begun and gone on with, a turn started and its message said back, a message put into a turn, a turn stopped, a turn that failed for the sign-in, what it refuses, and how its process ends.
 That is what the fixtures marked so are written down from, in tests that call nobody.
 A turn of a signed-in product was run through the driver on Windows with 0.171.0-alpha.13.2 (2026-11-24), which is the build listed as tried: a command and its output, a file written in the desk, a message put into a turn while a command ran and read in that turn, a turn stopped for a message, and the allowance as the product says it.
-Its reasoning, a tool of a server, a search and what it asks leave for are read in the shapes of that protocol and were not seen.
+Its reasoning, a search and what it asks leave for are read in the shapes of that protocol and were not seen; a tool of a server was, on a Mac (2026-12-22, the browser below).
 The product calls its app server experimental; it is what its own terminal and its editor extension speak.
 
 - **Started** as `codex app-server`, in the desk.
@@ -179,11 +179,29 @@ The product calls its app server experimental; it is what its own terminal and i
   An account that keeps a browser of its own arrangement names `"none"`, and the driver then says nothing of servers.
   A server that does not start is said by the product by name, with the thread open all the same (`mcpServer/startupStatus/updated`): the driver says it once in the transcript, with what installs the program and the product's own reason, cut as everything shown is.
   The mode decides of the server's tools as of every tool, and the driver gives no leave for them.
-  Read in the product's source at 0.179.0, and not seen run: a tool that is not marked as only reading, the relay's two among them, is answered by the product's reviewer in `approve-for-me`, runs unasked in `danger-full-access`, and is refused in `read-only` and `workspace-write` unless the account's own entry of that name says the server's tools are approved (`default_tools_approval_mode`).
+  Seen on a Mac with 0.179.0 (2026-12-23):
+
+  | Mode | A tool of the browser's server |
+  |---|---|
+  | `read-only`, `workspace-write` | Refused at once (`MCP tool call requires approval, but approval policy is never`), but for the ones marked as only reading, `list_pages`, `wait_for` and `select_page` among the eight. Opening a page, a snapshot and `fill_secret` are not, so the browser is of no use there. |
+  | `approve-for-me` | Each call is looked at by the product's own reviewer. All were approved, `fill_secret` among them. |
+  | `danger-full-access` | Runs unasked. |
+
+  The account's own entry of the server's name with `default_tools_approval_mode = "approve"` opens every tool of it in `read-only` too, and the sandbox goes on refusing what a command writes.
+  That entry, `danger-full-access` and the tools marked as only reading were seen with a model that was played, before the product's own binary; the rest in turns of a signed-in account.
+  In `approve-for-me` a `fill_secret` that the message did not ask for was approved where the desk's `AGENTS.md` said how to sign in; where only a page's words asked for a secret, the product's agent called nothing.
   Seen on Windows with 0.179.0 (2026-12-22), signed out, in homes of its own, by hand and then through the driver with a server that stood in for the relay: it was started for a thread begun, and for one gone on with by another process, in the desk, with the variables named and none other of the runner's;
   over an entry of the same name, whose own variables stayed; an entry that starts a browser under another name was not started, and one that starts none was; a command that is not on the machine was said as that; and the home's configuration was the same file after.
   The keys of the table are in the product's source at 0.139.0 too.
-  Not seen: a turn that calls a tool of the server; the relay itself, or the program, under the product; and any of it on a Mac or on Linux, where the variables the product passes by itself, `HOME` and `PATH` among them, are read from its source.
+  Seen on a Mac with 0.179.0 (2026-12-22), by the driver with no runner around it.
+  Signed in, in a desk that names no browser, which means `headless`: the relay and the browser's program were started, one of each over an entry of the same name in the account's configuration; a page was opened and read from its snapshot;
+  the relay's two tools stood in the list, and `fill_secret` typed a secret into a password's field, its value in nothing of the session's record; and the account's configuration was the same file after.
+  Signed out, with conversations opened and no turn: an entry under another name was off for the thread, and the transcript said so and what takes it out.
+  With `"none"`, signed in and signed out, nothing was named and an entry of the account's own stayed as it was.
+  The product itself writes one line into its configuration, whatever the driver names, `"none"` among it: `trust_level = "trusted"` under `[projects."<desk>"]`, for a desk it opens the first time.
+  Signed in there on 2026-12-23: a conversation gone on with by another process had the browser's tools again, what was signed in at in it, and what was said in it before;
+  and with `window`, where nobody is logged in at the screen, the browser opened with its window, and with none again once the conversation was gone on with under `headless`.
+  Not seen: a window at a screen someone is logged in at, a call the reviewer refuses, a session a runner of 0.8.0 started, and any of it on Linux, where the variables the product passes by itself, `HOME` and `PATH` among them, are read from its source.
 - **A turn** is `turn/start`: what arrived together as one input, each message under its own header, under an id of the driver's, with the model and the effort where the account's settings name them.
   The product says a message back when it reads it, as an item of the turn under that id, which is when the driver says `taken`.
 - **A message is taken in a turn** (`steer: true`).
@@ -231,7 +249,7 @@ The product calls its app server experimental; it is what its own terminal and i
 - **Stopping** closes the product's input, on which it ends by itself (seen, a turn under way or none), then asks it to end, then ends it.
 - **Signing in** is the product's own, in the agent's OS account, as with `claude`.
   Whether a product signed in again while its process runs takes the next turn signed in was not seen: a `restart` begins a process that does.
-  What a runner in no login finds of its sign-in on a Mac ([the service](the-service.md), `launchd-daemon`) was not seen either, and a setup writes nothing for it.
+  An account under this driver works signed in on a Mac that has nobody logged in ([the service](the-service.md), `launchd-daemon`; seen 2026-12-22 with 0.179.0); where the product keeps its sign-in there was not looked at, and a setup writes nothing for it.
   The product renews its sign-in by itself and names no end, so the runner asks it nothing and says nothing ahead ([ADR-0261](../../adr/runner.md)): a sign-in that ended is the reason `sign_in`, as before.
 
 ## The `acp` driver

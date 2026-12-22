@@ -21,8 +21,9 @@ This page says that a thing is there or is not yet; the document each line links
 ## In progress
 
 - **Agent accounts on real machines.**
-  Agent accounts set up on a Mac from the invitation's line work against a live console, woken through Slack.
-  Not all that a runner does has run on a machine yet: [what was not seen run yet](../skills/running-an-agent/references/what-was-not-seen-run-yet.md) says what was seen there and what was not.
+  Agent accounts work on a Mac against a live console, under Claude Code and under Codex, woken through Slack and with nobody logged in at the machine.
+  It ends once three things were seen on a machine: a sign-in at a service finished with a password and a code typed from the account's store, a runner that installs a newer command itself and goes on, and an account at work on Linux with its browser.
+  The rest of [what was not seen run yet](../skills/running-an-agent/references/what-was-not-seen-run-yet.md) holds nothing up.
 - **Agent accounts with a person.**
   Run as a person meets them: from an account added to its first task done, a day's routine with its briefings, and work handed over, watched and reviewed ([running-an-agent](../skills/running-an-agent/SKILL.md)).
   What these runs find becomes the next items of this page.
