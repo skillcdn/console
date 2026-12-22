@@ -18,6 +18,7 @@ import {
   type CustomPage,
   createConsole,
   customPageLabel,
+  DECISION_PART_PACE,
   DEFAULT_COMPONENTS,
   decisionsReadAgain,
   languageToKeep,
@@ -1333,6 +1334,16 @@ describe("a part of a person's decisions read again behind its page (ADR-0304)",
     ids.map((id) => ({ decision: { id: `d${id}` } }) as RestMyDecisions["items"][number]);
   const ids = (read: { readonly items: RestMyDecisions["items"] }) =>
     read.items.map((item) => item.decision.id);
+
+  it("is read with every beat where it waits for someone, and every few minutes where it is the record", () => {
+    // What waits is what the number beside the tab counts: read at the moment the number is.
+    expect(DECISION_PART_PACE.addressed).toBe("often");
+    expect(DECISION_PART_PACE.raised).toBe("often");
+    // The record only grows, and is read as far as the page holds it: it is what a window in
+    // view would ask for most, to show what an answer given in it shows at once.
+    expect(DECISION_PART_PACE.answered).toBe("seldom");
+    expect(DECISION_PART_PACE.answeredRaised).toBe("seldom");
+  });
 
   it("is the answer where the answer is the whole part: what was handed on is gone from it", () => {
     const read = decisionsReadAgain(items(1, 2, 3), { items: items(1, 3), more: false }, 20);

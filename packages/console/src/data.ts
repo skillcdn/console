@@ -135,6 +135,8 @@ export interface ConsoleActions {
   refreshProjects(): Promise<void>;
   /** Reads the agent accounts again, now. */
   refreshAgents(): Promise<void>;
+  /** Reads who is signed in again, now: the number beside My decisions and the mark on the bell with it. */
+  refreshMe(): Promise<void>;
   /** Makes a project, whose owner the person becomes, with an image for its mark when one is given. */
   createProject(input: RestProjectInput, icon?: FileUpload): Promise<RestProject>;
   /** Changes the settings of the project the page is on; for an owner. */
@@ -1164,6 +1166,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       shows: (list) => kept.lists[list].shown(),
       refreshProjects: () => kept.lists.projects.again(),
       refreshAgents: () => kept.lists.agents.again(),
+      refreshMe: () => kept.me.again(),
       async createProject(input, icon) {
         const made = await client.createProject(input);
         const marked = icon === undefined ? made : await client.project(made.key).setIcon(icon);

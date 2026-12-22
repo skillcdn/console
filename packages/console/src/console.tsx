@@ -3682,6 +3682,11 @@ function askEarly(name: string, ask: () => Promise<unknown>): void {
     askedEarly.set(name, { answer, at: Date.now() });
   }
 }
+/** Whether something was asked for early under the name and is still fresh: its page opens with the console. */
+function askedEarlyFor(name: string): boolean {
+  const asked = askedEarly.get(name);
+  return asked !== undefined && Date.now() - asked.at <= EARLY_FRESH_MS;
+}
 /** The answer asked for early under the name, once, while it is fresh; nothing otherwise. */
 function takeEarly<T>(name: string): Promise<T> | undefined {
   const asked = askedEarly.get(name);
@@ -3925,6 +3930,20 @@ const DECISION_PARTS = {
 type DecisionPart = keyof typeof DECISION_PARTS;
 
 /**
+ * How often the beat reads a part again (ADR-0304). What waits for someone is what the number
+ * beside the tab counts, and is read at the moment the number is, with every beat. The record
+ * of what was answered only grows and is read as far as the page holds it, up to hundreds of
+ * rows: every few minutes. Every part is read after a write of the window, so that a decision
+ * answered here is in the record at once.
+ */
+export const DECISION_PART_PACE: Readonly<Record<DecisionPart, "often" | "seldom">> = {
+  addressed: "often",
+  raised: "often",
+  answered: "seldom",
+  answeredRaised: "seldom",
+};
+
+/**
  * A part of a person's decisions once its beginning was read again, `limit` long: the answer
  * where it is the whole part, and else the answer with what the page held past it, each
  * decision once, so that a part a press grew is not cut back by a read behind it.
@@ -3996,6 +4015,7 @@ function useMyDecisions(
         put(next);
         setProblem(undefined);
       },
+      again: DECISION_PART_PACE[part],
     });
     kept.current = one;
     setBusy(true);
@@ -4256,9 +4276,20 @@ function NotificationSettingsPage(props: { readonly data: ConsoleData }) {
  */
 function MyDecisionsPage(props: { readonly data: ConsoleData }) {
   const words = useWords();
-  const { answerReachedDecision, addressDecisionIn, membersOf } = props.data.actions;
+  const { answerReachedDecision, addressDecisionIn, membersOf, refreshMe } = props.data.actions;
   const whose = props.data.me?.person?.id ?? "";
   const { couldNotLoad } = words.myDecisions;
+  // The number beside the tab was read up to a beat ago, and the parts are read as the page
+  // opens: after a decision answered elsewhere the page would list none under a 1 for up to
+  // half a minute. Who is signed in is asked for with the parts, so that the two agree from
+  // the first look (ADR-0304); not where the page opens with the console, which asked for
+  // both at one moment.
+  const [withConsole] = useState(() => askedEarlyFor("decisions:addressed"));
+  useEffect(() => {
+    if (!withConsole) {
+      refreshMe().catch(() => undefined);
+    }
+  }, [withConsole, refreshMe]);
   const addressed = useMyDecisions(props.data.actions, "addressed", couldNotLoad, whose);
   const raised = useMyDecisions(props.data.actions, "raised", couldNotLoad, whose);
   const answered = useMyDecisions(props.data.actions, "answered", couldNotLoad, whose);
