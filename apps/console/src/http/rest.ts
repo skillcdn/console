@@ -3281,7 +3281,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
-  // Putting a task away (ADR-0029): one done or dropped, by whoever may work in the project, and
+  // Putting a task away (ADR-0029): whatever its state, by whoever may work in the project, and
   // back again the same way; every closed task of a goal at once, by an owner. A task put away is
   // out of the listings, the board and the calendar, and open by its id or its number still.
   const archiving = async (c: Context<AppEnv>, archive: boolean): Promise<Response> => {

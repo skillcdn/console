@@ -111,12 +111,13 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     expect(machine?.steps[0]?.body).toContain(
       "names everything that is missing at once: git, the product's command, the agent's browser and the program that drives it. Install each yourself, without asking",
     );
-    // The person signs in themselves, at this console and as nobody else; no password is
-    // written in a chat, and a secret is seeded from the person's own machine.
+    // The person signs in themselves, at this console and as nobody else; a password that lasts
+    // is written in no chat, which leaves a first one that the sign-in changes to go the way its
+    // holder chose (ADR-0198), and a secret is seeded from the person's own machine.
     expect(machine?.steps[1]?.body).toContain(
       '"Sign in there through Google as `mira@acme.example`, check that the page shows this code, and say that it is you."',
     );
-    expect(machine?.steps[1]?.body).toContain("no password is written in a chat");
+    expect(machine?.steps[1]?.body).toContain("a password that lasts is written in no chat");
     expect(machine?.steps[1]?.body).toContain(
       "they put in on the agent's page of the console, https://console.acme.example/agents/mira/settings.",
     );

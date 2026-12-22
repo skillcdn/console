@@ -1604,7 +1604,7 @@ What the source gathers ([ADR-0216](../adr/messenger.md)) is tested against inve
     What was written while no runner listened is not noted: it is brought with the next message there, since a conversation is read from the last message a wake brought.
 - **The agent's status** (`show`, [ADR-0170](../adr/messenger.md)) is the member's own status at the messenger, written with the member's own token: `POST https://slack.com/api/users.profile.set`, the token in the `authorization` header, and as JSON a `profile` of `status_emoji`, `status_text` and `status_expiration`.
   The token needs the user scope `users.profile:write`, which the manifest of the skill `running-an-agent` asks for; an app made before it is installed again to hold it.
-  Written from the messenger's documentation of that method and from what a trial found of how often it may be called, and tested against invented answers: it was not run against a workspace from here.
+  Written from the messenger's documentation of that method and from what a trial found of how often it may be called, and tested against invented answers; what was seen of it at a workspace is in [what was not seen run yet](../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
   - **What it says**: `:thought_balloon:` and `Thinking`; `:hammer_and_wrench:` and `Working · a bit slow to reply`; `:low_battery:` and `Recharging`, going on with `· back at 05:40` where the moment is known.
     In Korean where that is the workspace's language, and in English for any language the package has no words in: the words are in the language packs (`agents.status`).
     `status` in `runner.json` names an emoji or words of the desk's own for each.
@@ -1753,7 +1753,7 @@ An OS account whose name holds more than letters, digits, periods, hyphens and u
 A runner kept so is in no login of its account: it has no screen, so the agent's browser is `headless` and one with a window does not open; and it has no keychain a login unlocks, so a product or a tool that keeps its sign-in there is signed in another way ([the `claude` driver](#the-claude-driver)).
 Where FileVault is on, the disk waits to be unlocked at the machine after a restart, by whoever may, and the runner starts then.
 A test holds the unit, the line and what is refused, and runs the line in a shell with stand-ins for `sudo`, `install`, `shasum`, `sleep` and `launchctl`: its order, what a copy that does not check stops, the tries, and its last words.
-The package never loaded this unit on a Mac: what was seen is accounts that share a Mac kept by launch daemons that name them, made by hand, with Claude Code signed in by its token and a git host's command line keeping its sign-in in a file of its own.
+What was seen of this unit on a Mac, and what was not, is in [what was not seen run yet](../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
 The line as it is now was run on no Mac, and read by no product's check of a command.
 
 `systemd-user`, for Linux, plans a unit of the agent's own OS account, kept by that account's own instance of systemd: the unit `~/.config/systemd/user/skillcdn-console-runner.service`, which starts the runner in the desk and starts it again ten seconds after it ends (`Restart=always`), with the `PATH` setup ran with;

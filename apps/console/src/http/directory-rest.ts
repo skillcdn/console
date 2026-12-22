@@ -1,4 +1,4 @@
-// The routes of how who is in is read (docs/specs/rest.md, "Who is in, as it is read"; ADR-0242,
+// The routes of how who is in is read (docs/specs/rest.md, `GET /api/v1/workspace/directory`; ADR-0242,
 // ADR-0243): an administrator reads how the organization at the git host and the Workspace's
 // directory at Google were last read, reads them again now, connects the Workspace's directory
 // through Google's page and lets it go. Connecting is a navigation of a person's browser, begun
