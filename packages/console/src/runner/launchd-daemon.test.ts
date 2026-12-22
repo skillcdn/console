@@ -34,7 +34,10 @@ const UNIT = "/Library/LaunchDaemons/ai.skillcdn.console.runner.mira.plist";
 /** The file of root's own that the copy is read into, checked in, and given the unit's name from. */
 const STAGED = "/var/root/ai.skillcdn.console.runner.mira.plist.new";
 const LOAD = `sudo launchctl bootstrap system ${UNIT}`;
-const LOADED = "The unit is installed and loaded: the runner starts now, as mira.";
+const PRINTED = "sudo launchctl print system/ai.skillcdn.console.runner.mira";
+const RUNS = "The unit is installed and loaded, and the runner runs, as mira.";
+const notRunning = (log = "/Users/mira/Library/Logs/ai.skillcdn.console.runner.log") =>
+  `The unit is installed and loaded, and the runner of mira does not run. Its log says why (sudo tail -n 20 ${log}), or, where that says nothing of now, what the system has of it (${PRINTED}). Run this line again once the reason is gone: before that it ends the same. Where the unit names a program or a folder that is gone, run the setup again, and the line it says then.`;
 const NOT_LOADED =
   "The unit is installed and not loaded: the runner of mira is down. Run this line again in a minute. Where it ends so again, this says what the system has of it: sudo launchctl print system/ai.skillcdn.console.runner.mira";
 const NOT_INSTALLED = "Nothing was installed: run the setup again, and the line it says then.";
@@ -84,7 +87,7 @@ describe("the launchd-daemon service (ADR-0189)", () => {
     expect(plan.failing).toContain("an administrator");
   });
 
-  it("says the one line an administrator runs: the unit installed as the setup wrote it and no other, the launch agent out, loaded, and whether it is", () => {
+  it("says the one line an administrator runs: the unit installed as the setup wrote it and no other, the launch agent out, loaded, and whether it runs", () => {
     const plan = planOf(INPUT);
     const line = plan.administrator?.line ?? "";
     expect(line).toBe(
@@ -94,13 +97,14 @@ describe("the launchd-daemon service (ADR-0189)", () => {
           `echo "${sumOf(plan.files[0]?.text)}  ${STAGED}" | sudo shasum -a 256 -c - >/dev/null`,
           `sudo chmod 644 ${STAGED}`,
           `sudo mv -f ${STAGED} ${UNIT}`,
-        ].join(" && ")} || { echo "${NOT_INSTALLED}" >&2; false; }; }`,
+        ].join(" && ")} || { echo '${NOT_INSTALLED}' >&2; false; }; }`,
         `{ ${[
           "sudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null",
           "sudo -u mira mv -f /Users/mira/Library/LaunchAgents/ai.skillcdn.console.runner.plist /Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.plist.aside 2>/dev/null",
           "sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null",
-          `{ sleep 3; ${LOAD} 2>/dev/null || { sleep 7; ${LOAD} 2>/dev/null; } || { sleep 15; ${LOAD}; }; } && sudo launchctl print system/ai.skillcdn.console.runner.mira >/dev/null 2>&1 && echo "${LOADED}" || { echo "${NOT_LOADED}" >&2; false; }`,
+          `{ sleep 3; ${LOAD} 2>/dev/null || { sleep 7; ${LOAD} 2>/dev/null; } || { sleep 15; ${LOAD}; }; } && ${PRINTED} >/dev/null 2>&1 || { echo '${NOT_LOADED}' >&2; false; }`,
         ].join("; ")}; }`,
+        `{ sleep 5; ${PRINTED} 2>/dev/null | grep -q "state = running" && echo '${RUNS}' || { echo '${notRunning()}' >&2; false; }; }`,
       ].join(" && "),
     );
     // The copy is the account's to write, and what runs as the account could write another
@@ -150,22 +154,20 @@ describe("the launchd-daemon service (ADR-0189)", () => {
     expect(line).toContain("sudo -u mira mv -f /Users/mira/Library/LaunchAgents/");
     // Each command is one this list names, and each runs as root but the one the account runs.
     const commands = line
-      .replaceAll(/"[^"]*"/g, '""')
+      .replaceAll(/"[^"]*"|'[^']*'/g, '""')
       .split(/&&|\|\||[;|{}]/)
       .map((part) => part.trim())
       .filter((part) => part.length > 0)
       .map((part) => part.replace(/^sudo (?:-u mira )?/, "").split(" ")[0]);
     expect([...new Set(commands)].sort()).toEqual(
-      ["chmod", "echo", "false", "install", "launchctl", "mv", "shasum", "sleep"].sort(),
+      ["chmod", "echo", "false", "grep", "install", "launchctl", "mv", "shasum", "sleep"].sort(),
     );
-    // The unit is tried three times, further apart each time, which is past the twenty seconds
-    // the system gives a process to end; only the last try's own words are let through.
+    // The unit is tried three times, further apart each time, and only the last try's own words
+    // are let through; then the runner has five seconds, half of what passes before the system
+    // starts one again that ended.
     expect(line.split(LOAD)).toHaveLength(4);
-    expect(line.match(/sleep \d+/g)).toEqual(["sleep 3", "sleep 7", "sleep 15"]);
+    expect(line.match(/sleep \d+/g)).toEqual(["sleep 3", "sleep 7", "sleep 15", "sleep 5"]);
     expect(line.split(`${LOAD} 2>/dev/null`)).toHaveLength(3);
-    // Its last words are one of two: loaded, by the system's own answer, or not, with what to do.
-    expect(line.indexOf("launchctl print system/")).toBeGreaterThan(line.lastIndexOf(LOAD));
-    expect(line.endsWith(`echo "${NOT_LOADED}" >&2; false; }; }`)).toBe(true);
   });
 
   it("writes the unit: the runner as the OS account, started with the machine and again when it ends", () => {
@@ -287,13 +289,13 @@ describe.runIf(SHELL)(
     /**
      * Runs the line for an account whose home is a folder of the test's. `takes` is the try at
      * which the system takes the unit, as it refuses one while the process of the unit it took
-     * out is not gone; `held` whether it then holds the service; `copy` what became of the
-     * account's copy since the setup said the line.
+     * out is not gone; `state` what the system says of the service it then holds, `gone` where it
+     * holds none; `copy` what became of the account's copy since the setup said the line.
      */
     function run(
       over: {
         readonly takes?: number;
-        readonly held?: boolean;
+        readonly state?: string;
         readonly home?: string;
         readonly copy?: (path: string) => void;
       } = {},
@@ -319,20 +321,21 @@ describe.runIf(SHELL)(
           .replaceAll("/var/root/", `${root}/root/`)
           .replaceAll("/Library/LaunchDaemons/", `${root}/daemons/`);
         const script = [
-          `LOG='${root}/log'; TRIES=0; TAKES=${over.takes ?? 1}; HELD=${over.held === false ? 0 : 1}`,
+          `LOG='${root}/log'; TRIES=0; TAKES=${over.takes ?? 1}; STATE='${over.state ?? "running"}'`,
           // Root, or the account where the line says so: which, and for what, is kept.
           'sudo() { if [ "$1" = -u ]; then echo "as $2: $3" >> "$LOG"; shift 2; fi; "$@"; }',
           // `install -o root -g wheel -m <mode> <from> <to>`: a copy, in that mode.
           'install() { cp "$7" "$8" && chmod "$6" "$8"; }',
           'shasum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else command shasum "$@"; fi; }',
           'sleep() { echo "sleep $1" >> "$LOG"; }',
-          'launchctl() { echo "launchctl $1 $2" >> "$LOG"; case "$1" in bootstrap) TRIES=$((TRIES + 1)); if [ "$TRIES" -ge "$TAKES" ]; then return 0; fi; echo "Bootstrap failed: 5: Input/output error" >&2; return 5;; print) [ "$TRIES" -ge "$TAKES" ] && [ "$HELD" = 1 ];; *) return 1;; esac; }',
+          'launchctl() { echo "launchctl $1 $2" >> "$LOG"; case "$1" in bootstrap) TRIES=$((TRIES + 1)); if [ "$TRIES" -ge "$TAKES" ]; then return 0; fi; echo "Bootstrap failed: 5: Input/output error" >&2; return 5;; print) [ "$TRIES" -ge "$TAKES" ] && [ "$STATE" != gone ] && echo "  state = $STATE";; *) return 1;; esac; }',
           line,
         ].join("\n");
         const ran = spawnSync("sh", ["-c", script], { encoding: "utf8" });
         const read = (path: string): string | undefined =>
           existsSync(path) ? readFileSync(path, "utf8") : undefined;
         return {
+          home,
           status: ran.status,
           out: ran.stdout,
           err: ran.stderr,
@@ -354,11 +357,13 @@ describe.runIf(SHELL)(
     ];
     const TRY = "launchctl bootstrap system";
     const PRINT = "launchctl print system/ai.skillcdn.console.runner.mira";
+    /** What the line looks at once a try succeeded: whether the service is held, and then whether it runs. */
+    const LOOKED = [PRINT, "sleep 5", PRINT];
 
-    it("installs the unit the setup wrote, puts the launch agent's aside as the account, loads the unit and says so", () => {
+    it("installs the unit the setup wrote, puts the launch agent's aside as the account, loads the unit and says that the runner runs", () => {
       const ran = run();
       expect(ran.err).toBe("");
-      expect(ran.out).toBe(`${LOADED}\n`);
+      expect(ran.out).toBe(`${RUNS}\n`);
       expect(ran.status).toBe(0);
       // The unit is what the setup wrote, to the letter, and nothing is left of root's own file.
       expect(ran.unit).toBe(ran.text);
@@ -366,19 +371,28 @@ describe.runIf(SHELL)(
       // The launch agent's unit is out of the folder a login loads from, and nothing is removed.
       expect(ran.agent).toBeUndefined();
       expect(ran.aside).toBe(AGENT_UNIT);
-      expect(ran.log).toEqual([...OUT, "sleep 3", TRY, PRINT]);
+      expect(ran.log).toEqual([...OUT, "sleep 3", TRY, ...LOOKED]);
     });
 
     it("tries the unit again, further apart, while the system has not let go of the one it took out", () => {
       const second = run({ takes: 2 });
-      expect(second.log).toEqual([...OUT, "sleep 3", TRY, "sleep 7", TRY, PRINT]);
-      expect(second.out).toBe(`${LOADED}\n`);
+      expect(second.log).toEqual([...OUT, "sleep 3", TRY, "sleep 7", TRY, ...LOOKED]);
+      expect(second.out).toBe(`${RUNS}\n`);
       // A try that is tried again says nothing: what it failed with is what the wait is for.
       expect(second.err).toBe("");
       expect(second.status).toBe(0);
       const third = run({ takes: 3 });
-      expect(third.log).toEqual([...OUT, "sleep 3", TRY, "sleep 7", TRY, "sleep 15", TRY, PRINT]);
-      expect(third.out).toBe(`${LOADED}\n`);
+      expect(third.log).toEqual([
+        ...OUT,
+        "sleep 3",
+        TRY,
+        "sleep 7",
+        TRY,
+        "sleep 15",
+        TRY,
+        ...LOOKED,
+      ]);
+      expect(third.out).toBe(`${RUNS}\n`);
       expect(third.err).toBe("");
       expect(third.status).toBe(0);
     });
@@ -393,11 +407,26 @@ describe.runIf(SHELL)(
       // What was installed stays: the machine reads it when it next starts, and the line again.
       expect(never.unit).toBe(never.text);
       // A try that ended well is not believed by itself: the system is asked what it holds.
-      const lost = run({ held: false });
+      const lost = run({ state: "gone" });
       expect(lost.log).toEqual([...OUT, "sleep 3", TRY, PRINT]);
       expect(lost.out).toBe("");
       expect(lost.err).toBe(`${NOT_LOADED}\n`);
       expect(lost.status).toBe(1);
+    });
+
+    it("tells a service that is loaded and does not run from one that is not loaded, and says where the reason is", () => {
+      // What the system says of a service whose program is gone, or ended as it started: it holds
+      // it as any other, and starts it again later.
+      for (const state of ["not running", "spawn scheduled"]) {
+        const ran = run({ state });
+        expect(ran.log).toEqual([...OUT, "sleep 3", TRY, ...LOOKED]);
+        expect(ran.out).toBe("");
+        expect(ran.err).toBe(
+          `${notRunning(`${ran.home}/Library/Logs/ai.skillcdn.console.runner.log`)}\n`,
+        );
+        expect(ran.status, state).toBe(1);
+        expect(ran.unit).toBe(ran.text);
+      }
     });
 
     it("installs nothing from a copy that is not what the setup wrote, and leaves the machine as it was", () => {
@@ -426,11 +455,17 @@ describe.runIf(SHELL)(
     it("runs so in a home whose name a shell would read as more than one word", () => {
       const ran = run({ home: "the home of mira's desk; echo no" });
       expect(ran.err).toBe("");
-      expect(ran.out).toBe(`${LOADED}\n`);
+      expect(ran.out).toBe(`${RUNS}\n`);
       expect(ran.status).toBe(0);
       expect(ran.unit).toBe(ran.text);
       expect(ran.agent).toBeUndefined();
       expect(ran.aside).toBe(AGENT_UNIT);
+      // The end that names the log names it as a shell takes it.
+      const down = run({ home: "the home of mira's desk; echo no", state: "not running" });
+      expect(down.err).toBe(
+        `${notRunning(`'${down.home.replace("'", "'\\''")}/Library/Logs/ai.skillcdn.console.runner.log'`)}\n`,
+      );
+      expect(down.out).toBe("");
     });
   },
 );

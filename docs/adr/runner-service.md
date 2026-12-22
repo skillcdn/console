@@ -15,11 +15,12 @@ Why: a Mac logs one account in by itself, and none while its disk is encrypted, 
 Rejected: carrying the unit in the line, too long for anyone to read; checking the account's file and then installing it, which can change between the two.
 Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [cli.md](../specs/cli.md), "Setting a machine up".
 
-## ADR-0305: An administrator's line is plain commands, and ends by saying whether the service is loaded
+## ADR-0305: An administrator's line is plain commands, and ends by saying whether the runner runs
 
-What a setup leaves to an administrator is one line of commands written out word by word: no script handed to a shell, nothing a shell works out as it goes, nothing removed. It installs a copy only root reads, checked against the sum the line carries; what lies in the account's home the account moves itself; and it ends by the system's own answer, loaded or not.
-Why: an agent account that administers a machine runs the line, and its product's check of a command refuses a script it cannot read, which only a person lifts; a line that ended without a word left a runner down.
-Rejected: a script of root's in the line, which nothing reads before it runs; the command itself run as root, code the account can write; a loop that waits for the unit taken out, a script again; root moving a file in a home, where a link leads it elsewhere.
+What a setup leaves to an administrator is one line of commands written out word by word: no script handed to a shell, nothing a shell works out as it goes, nothing removed.
+It installs a copy only root reads, checked against the sum the line carries; what lies in the account's home the account moves itself; and it ends by the system's own answer: not loaded, loaded and not running, or running.
+Why: an agent account that administers a machine runs the line, and its product's check of a command refuses a script it cannot read, which only a person lifts; a line that ended without a word left a runner down, and a loaded service is not one that runs.
+Rejected: a script of root's in the line, which nothing reads before it runs; the command itself run as root, code the account can write; a loop that waits for the unit taken out, a script again; going by the process the system names, which it does before a program runs; root moving a file in a home, where a link leads it elsewhere.
 Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service".
 
 ## ADR-0292: A runner says what keeps it and whether that ends with a login, and a page says each system's own

@@ -31,7 +31,11 @@ It takes an administrator of the Mac, once, and leaves the runner in no login:
    An administrator of the Mac runs it in a shell of their own, a Terminal at the machine or one reached from another: a person, or an agent account whose OS account administers the Mac.
    Never from a session of the account the runner is for: the line ends the runner that runs, and such a session with it, before the line is through.
    The line is plain commands, every word written out, so that whoever runs it, and what checks a command before an agent's product runs it, reads all that root is to run: nothing of it is a script, and nothing is removed.
-   It ends by saying whether the unit is loaded; where it says that it is not, the runner is down: run the line again in a minute, as it says.
+   Its last words say one of three things.
+   The runner runs: there is nothing more to do.
+   The unit is not loaded: run the line again in a minute.
+   It is loaded and the runner does not run: the same line ends the same until the reason is gone, which is in the runner's log or in what the system has of the service, and the words name both.
+   Where `sudo` asks for a password and the shell has no terminal to type it in, as an agent's has none, the line ends at once with `Nothing was installed`: an account that administers the Mac and has a program that answers `sudo` runs it with both `SUDO_ASKPASS`, that program's path, and `DISPLAY` exported; `SUDO_ASKPASS` alone did not do (seen on 2026-12-22).
    From then on the runner starts with the machine.
    Where FileVault is on, the disk is unlocked at the machine after a restart first, by whoever may; nobody logs in as the agent.
 2. **The product is signed in by a token.**
@@ -57,6 +61,12 @@ It takes an administrator of the Mac, once, and leaves the runner in no login:
 The administrator takes the line from the setup's own output, never from a message: it installs the unit that setup wrote and no other, and one said before a later refresh installs nothing.
 An administrator who is not at the account's terminal runs the refresh in a shell entered as the account (`sudo -iu <OS account>`, then the desk), and takes the line from there.
 The token comes first: once the line is run, nothing else signs the product in.
+
+**A unit written again waits for the line.**
+`console agent setup --refresh` writes the account's own copy and no more: what changed in it, the `PATH`, the desk's place or where Node.js is, reaches the runner once an administrator ran the line the refresh prints.
+Until then the runner goes on with the unit in `/Library/LaunchDaemons` and with what that names.
+A setup before 0.8.0 named Node.js by the folder of its version: keep that folder until the line has said that the runner runs, since the runner does not start without it.
+
 The way back is an administrator's too: `sudo launchctl bootout system/ai.skillcdn.console.runner.<OS account>`, the unit in `/Library/LaunchDaemons` and its copy in `~/.config/skillcdn-console` removed, and then `console agent setup --refresh`, which writes the launch agent for the account's next login.
 
 What of this was seen on a Mac, and what was not: [what was not seen run yet](what-was-not-seen-run-yet.md).
@@ -71,3 +81,8 @@ What of this was seen on a Mac, and what was not: [what was not seen run yet](wh
    Start again only what the work at hand needs.
 4. **A tool that answers as signed out** kept its sign-in where a login unlocks it: item 3 above.
 5. **Say what happened** to whom you report to, from when to when, where work was lost or someone waited for you.
+
+## A browser tool that does not answer
+
+Where it never answers, or says that the browser is already running, a Google Chrome that a session before left behind most likely holds the profile, which one browser uses at a time.
+End those of your own OS account and nobody else's, `pkill -u "$(id -un)" -f chrome-devtools-mcp/chrome-profile`, and use the tool again: what you signed in at stays signed in.

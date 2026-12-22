@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import {
   MAX_TITLE_LENGTH,
   MAX_WORKERS,
 } from "../limits.js";
+import { launchdDaemon } from "../runner/launchd-daemon.js";
 import { linesOf } from "../runner/lines.js";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import {
@@ -11058,16 +11059,23 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
   describe("a service that is named, for a Mac nobody is logged in at (ADR-0189)", () => {
     const COPY = "/Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist";
     const DAEMON = "/Library/LaunchDaemons/ai.skillcdn.console.runner.mira.plist";
-    /** The file of root's own that the copy is read into, checked in, and given the unit's name from. */
-    const STAGED = "/var/root/ai.skillcdn.console.runner.mira.plist.new";
-    const LOAD = `sudo launchctl bootstrap system ${DAEMON}`;
-    /** What a setup says to an administrator, for the unit the account's copy holds: the line, in plain commands (ADR-0305). */
-    const theirs = (unit: string | undefined): string => {
-      const sum = createHash("sha256")
-        .update(unit ?? "", "utf8")
-        .digest("hex");
-      return `An administrator of this machine runs this line once, in a shell of their own and never from a session of @mira's own, which it would end; its last words say whether the runner's service is loaded:\n{ sudo install -o root -g wheel -m 600 ${COPY} ${STAGED} && echo "${sum}  ${STAGED}" | sudo shasum -a 256 -c - >/dev/null && sudo chmod 644 ${STAGED} && sudo mv -f ${STAGED} ${DAEMON} || { echo "Nothing was installed: run the setup again, and the line it says then." >&2; false; }; } && { sudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null; sudo -u mira mv -f ${UNIT} /Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.plist.aside 2>/dev/null; sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null; { sleep 3; ${LOAD} 2>/dev/null || { sleep 7; ${LOAD} 2>/dev/null; } || { sleep 15; ${LOAD}; }; } && sudo launchctl print system/ai.skillcdn.console.runner.mira >/dev/null 2>&1 && echo "The unit is installed and loaded: the runner starts now, as mira." || { echo "The unit is installed and not loaded: the runner of mira is down. Run this line again in a minute. Where it ends so again, this says what the system has of it: sudo launchctl print system/ai.skillcdn.console.runner.mira" >&2; false; }; }\n`;
-    };
+    const PLAN = launchdDaemon.plan({
+      desk: "/Users/mira/desk",
+      home: "/Users/mira",
+      uid: 502,
+      user: "mira",
+      program: [
+        ...["/usr/local/bin/node", "/opt/console/dist/cli/main.js", "runner"],
+        ...["--url", ORIGIN, "--account", "acme-mira"],
+      ],
+      path: "/usr/local/bin:/usr/bin:/bin",
+    });
+    const ASKS = "problem" in PLAN ? undefined : PLAN.administrator;
+    /** What a setup says to an administrator: the service's own line, whole, which its own tests hold (ADR-0305). */
+    const THEIRS = `An administrator of this machine runs this line once, in a shell of their own and never from a session of @mira's own, which it would end; its last words say whether the runner runs:\n${ASKS?.line}\n`;
+    /** What it adds where the machine reads a unit that says something else. */
+    const MEANWHILE =
+      "Until that line is run, the runner goes on with the unit that is there and with what it names: where that is the folder of an older Node.js, keep the folder until then.\n";
     const WITHOUT =
       "Started so, the runner is in no login of mira: it has no screen, so no browser with a window opens, and no keychain a login unlocks, so a sign-in kept there is not found.";
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
@@ -11086,16 +11094,13 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       const out = run.out();
       // The unit is a file of the account's own, run as the account; no launch agent is written
       // beside it, and nothing where only an administrator writes.
-      expect(at.files.get(COPY)).toContain("  <key>UserName</key>\n  <string>mira</string>");
-      expect(at.files.get(COPY)).toContain(
-        "<key>WorkingDirectory</key>\n  <string>/Users/mira/desk</string>",
-      );
+      expect(at.files.get(COPY)).toBe(ASKS?.text);
       expect(at.files.has(UNIT)).toBe(false);
       expect(at.files.has(DAEMON)).toBe(false);
       // Nothing is run: the line is said, and never tried.
       expect(at.runs).toEqual([]);
       expect(out).toContain(
-        `The launchd-daemon service is written (${COPY}) and not loaded yet: that takes an administrator, once. ${theirs(at.files.get(COPY))}From then on the runner starts with the machine, as the OS account mira and with nobody logged in, and is started again when it ends. Its own lines are in /Users/mira/Library/Logs/ai.skillcdn.console.runner.log.\n`,
+        `The launchd-daemon service is written (${COPY}) and not loaded yet: that takes an administrator, once. ${THEIRS}From then on the runner starts with the machine, as the OS account mira and with nobody logged in, and is started again when it ends. Its own lines are in /Users/mira/Library/Logs/ai.skillcdn.console.runner.log.\n`,
       );
       // A new desk names the secret its product is signed in with, where no login unlocks a
       // keychain, and the setup says who makes it and where it is put in.
@@ -11229,7 +11234,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(moving.runs).toEqual([]);
       expect(moving.files.get(UNIT)).toBe(first.files.get(UNIT));
       expect(moved.out()).toContain(
-        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${theirs(moving.files.get(COPY))}${WITHOUT}\n`,
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}${WITHOUT}\n`,
       );
       // The desk was written for a login and is the agent's: the words say what would name the
       // secret there, and nothing is written into it.
@@ -11250,8 +11255,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(await runCli(["agent", "setup", "--refresh"], again.io)).toBe(EXIT.ok);
       expect(waiting.written).toEqual([]);
       expect(again.out()).toContain(
-        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${theirs(moving.files.get(COPY))}`,
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}`,
       );
+      expect(again.out()).not.toContain(MEANWHILE);
       expect(again.out()).not.toContain("The launchd service");
 
       // Once an administrator ran the line, the launch agent's unit is gone and the machine's
@@ -11287,7 +11293,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       const told = harness({ fetch: consoleOf().fetch, env, machine: behind.machine });
       expect(await runCli(["agent", "setup", "--refresh"], told.io)).toBe(EXIT.ok);
       expect(told.out()).toContain(
-        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${theirs(moving.files.get(COPY))}`,
+        `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}${MEANWHILE}`,
       );
       // Nothing where only an administrator writes is ever written by the command.
       expect(behind.written).toEqual([]);

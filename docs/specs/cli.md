@@ -802,7 +802,8 @@ After the guide:
    On a platform without a module, and with `--no-service`, it writes none and says how the runner is started by hand: a line for a shell, the desk and the login quoted in it where they hold anything a shell reads as more than a word.
    `--service <name>` names the service to write, one the command has for the machine's platform: a name that is none of them, or one beside `--no-service`, is a misuse (2) that says the ones there are, before anyone is asked to sign in.
    On macOS it is how `launchd-daemon` is written ([ADR-0189](../adr/runner-service.md), [runner.md](runner/the-service.md)), which starts the runner with the machine, as the OS account and with nobody logged in, and which a setup writes only so.
-   The command writes that service's unit in the account's home, runs nothing, and prints the one line an administrator of the machine runs once, in a shell of their own and never from a session of the account's own, which the line would end: it names the account beside the line, and says that the line's last words tell whether the service is loaded.
+   The command writes that service's unit in the account's home, runs nothing, and prints the one line an administrator of the machine runs once, in a shell of their own and never from a session of the account's own, which the line would end:
+   it names the account beside the line, and says that the line's last words tell whether the runner runs; where the machine reads an older unit, it says too that the runner goes on with that one until then.
    The line is plain commands, for a person or an agent account that administers the machine to run ([runner.md](runner/the-service.md)).
    The command reads the file the system loads the daemon from, and prints the line for as long as that file does not hold what it wrote.
    Then it says what a runner in no login is without, a screen and a keychain a login unlocks, and how the product is signed in all the same:

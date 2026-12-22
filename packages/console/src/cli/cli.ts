@@ -8315,11 +8315,18 @@ async function settleService(
   const where = plan.files.map((file) => file.path).join(", ");
   // What only an administrator writes: in place once the system's file holds what was planned.
   const asks = plan.administrator;
-  const installed = asks === undefined || (await machine.read(asks.unit)) === asks.text;
+  const there = asks === undefined ? undefined : await machine.read(asks.unit);
+  const installed = asks === undefined || there === asks.text;
+  // A unit there that says something else is what the runner goes on with, the program it names
+  // among it: a folder taken away before the line is run takes the runner with it.
+  const meanwhile =
+    there === undefined
+      ? ""
+      : "Until that line is run, the runner goes on with the unit that is there and with what it names: where that is the folder of an older Node.js, keep the folder until then.\n";
   const theirs =
     asks === undefined
       ? ""
-      : `An administrator of this machine runs this line once, in a shell of their own and never from a session of @${account.handle}'s own, which it would end; its last words say whether the runner's service is loaded:\n${asks.line}\n`;
+      : `An administrator of this machine runs this line once, in a shell of their own and never from a session of @${account.handle}'s own, which it would end; its last words say whether the runner runs:\n${asks.line}\n${meanwhile}`;
   const withoutLogin = service.withoutLogin === true;
   const without = withoutLogin
     ? (await withoutLoginWords(machine, desk, url, account.handle))

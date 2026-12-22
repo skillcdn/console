@@ -24,13 +24,26 @@ export const launchdDaemonLabel = (user: string): string => `${LAUNCHD_LABEL}.${
 const word = (text: string): string =>
   /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 
+/** What the line says, as a shell takes it whole: a home in it is read as text, whatever it holds. */
+const say = (text: string): string => `echo ${word(text)}`;
+
 /**
  * How long the line waits before each try to load the unit, in seconds. The system takes a
  * unit out by ending its process, and until that process is gone it refuses the unit that
- * comes in its place (`Bootstrap failed: 5: Input/output error`). It gives a process twenty
- * seconds to end before it ends it, so the last try comes after that.
+ * comes in its place (`Bootstrap failed: 5: Input/output error`). A process that does not end
+ * when it is asked to is ended after the unit's `exit timeout`, which `launchctl print` says:
+ * five seconds on the Mac where it was read (2026-12-22), where such a process was gone by the
+ * second try. The third is for a machine that takes longer.
  */
 const LOAD_WAITS = [3, 7, 15] as const;
+
+/**
+ * How long after the unit is loaded the line looks whether the runner runs, in seconds. Right
+ * after the load the system names a process even where the program is not there or ends at
+ * once. It starts one that ended again ten seconds after its last start, and such a program
+ * reads as running then too: so the look comes between the two.
+ */
+const RUNS_AFTER = 5;
 
 /** Whether a path holds what no line carries: a line break, or another character nobody sees. */
 const unsayable = (path: string): boolean =>
@@ -100,13 +113,16 @@ export const launchdDaemon: Service = {
             ` || { sleep ${wait}; ${load}${index === later.length - 1 ? "" : " 2>/dev/null"}; }`,
         )
         .join("")}; }`,
-      // The line ends by the system's own answer, whether it holds the service.
+      // What the system holds is asked of the system, whatever a try ended with.
       `sudo launchctl print system/${label} >/dev/null 2>&1`,
-      `echo "The unit is installed and loaded: the runner starts now, as ${input.user}."`,
     ].join(" && ");
+    // What the system has of the service, for whoever is to find out why it does not run.
+    const held = `sudo launchctl print system/${label}`;
+    // Said with a failure, on the line's other channel: what runs the line reads its end so.
+    const fails = (text: string): string => `{ ${say(text)} >&2; false; }`;
     const line = [
       // The install first of all, so that a copy that does not check leaves the machine as it was.
-      `{ ${install} || { echo "Nothing was installed: run the setup again, and the line it says then." >&2; false; }; }`,
+      `{ ${install} || ${fails("Nothing was installed: run the setup again, and the line it says then.")}; }`,
       `{ ${[
         // The launch agent of the account's own login, where the account was set up with one:
         // it is taken out and its unit put aside, by the account itself, so that no login
@@ -116,8 +132,14 @@ export const launchdDaemon: Service = {
         `sudo -u ${input.user} mv -f ${word(agent)} ${word(aside)} 2>/dev/null`,
         // A unit is read when it is loaded and never again: the daemon loaded before goes out.
         `sudo launchctl bootout system/${label} 2>/dev/null`,
-        `${loaded} || { echo "The unit is installed and not loaded: the runner of ${input.user} is down. Run this line again in a minute. Where it ends so again, this says what the system has of it: sudo launchctl print system/${label}" >&2; false; }`,
+        `${loaded} || ${fails(`The unit is installed and not loaded: the runner of ${input.user} is down. Run this line again in a minute. Where it ends so again, this says what the system has of it: ${held}`)}`,
       ].join("; ")}; }`,
+      // Loaded is not running: the system holds a service whose program is gone, or ends as it
+      // starts, as it holds any other. Run again, the line would load the same and end the same,
+      // so this end says where the reason is.
+      `{ sleep ${RUNS_AFTER}; ${held} 2>/dev/null | grep -q "state = running" && ${say(`The unit is installed and loaded, and the runner runs, as ${input.user}.`)} || ${fails(
+        `The unit is installed and loaded, and the runner of ${input.user} does not run. Its log says why (sudo tail -n 20 ${word(log)}), or, where that says nothing of now, what the system has of it (${held}). Run this line again once the reason is gone: before that it ends the same. Where the unit names a program or a folder that is gone, run the setup again, and the line it says then.`,
+      )}; }`,
     ].join(" && ");
     return {
       files: [{ path: copy, text, mode: 0o644 }],

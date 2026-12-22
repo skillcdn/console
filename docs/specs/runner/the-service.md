@@ -79,7 +79,7 @@ The unit is the launch agent's with three things more: its label names whose it 
 The runner's lines are where the launch agent's are.
 The plan's one file is that unit in the account's home, `~/.config/skillcdn-console/<label>.plist`, never in the folder a login loads its units from; it has no command;
 and it says apart what an administrator does, as one line for a shell of their own ([ADR-0199](../../adr/runner-service.md)).
-The line is plain commands, joined by `&&`, `||` and `;` and each written out word by word (ADR-0305): no script is handed to a shell, no word is a variable or what another command prints, and nothing is removed.
+The line is plain commands, joined by `&&`, `||`, `|` and `;` and each written out word by word (ADR-0305): no script is handed to a shell, no word is a variable or what another command prints, and nothing is removed.
 So whoever runs it reads all that root is to run, a person or an agent account that administers the Mac, and so does what checks a command before an agent's product runs it, which refuses a script it cannot read.
 First the unit is installed, and never the account's file as it stands, which whatever runs as the account could have written anew since the line was said.
 `sudo install -o root -g wheel -m 600` reads the file once into a file of root's own, `/var/root/<label>.plist.new`, which only root reads and the system loads nothing from; `sudo shasum -a 256 -c` checks that file against the SHA-256 of the unit the setup wrote, which the line carries;
@@ -90,19 +90,26 @@ The account moves it itself (`sudo -u <OS account> mv -f`): root moves nothing i
 Then `sudo launchctl bootout system/<label>`, since a unit is read when it is loaded, and `sudo launchctl bootstrap system` of the unit.
 The three that take something out fail where nothing was there, and say nothing.
 The system takes a unit out by ending its process, and refuses the unit that comes in its place until that process is gone (`Bootstrap failed: 5: Input/output error`).
-So the unit is tried three times, 3, 10 and 25 seconds after the one before was taken out, the last past the twenty seconds the system gives a process to end, and only the last try says why it failed.
-The line ends by the system's own answer.
-Where a try succeeded and `sudo launchctl print system/<label>` finds the service: `The unit is installed and loaded: the runner starts now, as <OS account>.`
-Else, with a status that is not 0: that the unit is installed and not loaded and the runner down, to run the line again in a minute, and the command that says what the system has of it.
+A process that does not end when it is asked to is ended after the unit's `exit timeout`, which `launchctl print` says: 5 seconds on the Mac where it was read (2026-12-22).
+So the unit is tried three times, the waits before a try 3, 7 and 15 seconds, and only the last try says why it failed.
+Then the line says what the system has of the service, one of three things, and only the last with a status of 0:
+
+- **Not loaded,** where no try succeeded or `sudo launchctl print system/<label>` finds no service: `The unit is installed and not loaded: the runner of <OS account> is down.`, to run the line again in a minute, and that command, which says what the system has of it.
+- **Loaded and not running,** where that command does not say `state = running` five seconds after the load: `The unit is installed and loaded, and the runner of <OS account> does not run.`, with the runner's log and that command to find out why, and that the line run again ends the same until the reason is gone.
+  So ends a program that is not there, a log the system cannot open, and a runner that ends as it starts.
+- **Loaded and running:** `The unit is installed and loaded, and the runner runs, as <OS account>.`
+
+The look comes at five seconds because right after a load the system names a process where no program came to run, and because ten seconds after a start it starts one that ended again, which reads as running too.
+A runner that ends later than that is not seen by the line: the account's page says whether it is heard from.
 The line ends the runner that runs, so it is never run from a session of the account the runner is for, which the setup names beside it.
 A setup says the line and runs none of it; it reads the file in `/Library/LaunchDaemons`, which any account may, and says the line for as long as that file does not hold what it wrote.
+Where the file there holds another unit, one that names the folder of an older Node.js say, a refresh has mended the account's copy alone: the setup says beside the line that the runner goes on with the unit there, and with what that names, until the line is run.
 Where that file is there, a setup that names no service goes on with the daemon, a first one and a refresh alike and whatever became of the account's copy, and writes no launch agent beside it.
-An OS account whose name holds more than letters, digits, periods, hyphens and underscores, or whose home holds a line break, is planned nothing, and the plan says why.
+An OS account whose name holds more than letters, digits, periods, hyphens and underscores, begins with a period or a hyphen or is longer than sixty-four, or whose home holds a line break or another character nobody sees, is planned nothing, and the plan says why.
 A runner kept so is in no login of its account: it has no screen, so the agent's browser is `headless` and one with a window does not open; and it has no keychain a login unlocks, so a product or a tool that keeps its sign-in there is signed in another way ([the `claude` driver](the-driver.md#the-claude-driver)).
 Where FileVault is on, the disk waits to be unlocked at the machine after a restart, by whoever may, and the runner starts then.
-A test holds the unit, the line and what is refused, and runs the line in a shell with stand-ins for `sudo`, `install`, `shasum`, `sleep` and `launchctl`: its order, what a copy that does not check stops, the tries, and its last words.
+A test holds the unit, the line and what is refused, and runs the line in a shell with stand-ins for `sudo`, `install`, `shasum`, `sleep` and `launchctl`: its order, what a copy that does not check stops, the tries, and each of its ends.
 What was seen of this unit on a Mac, and what was not, is in [what was not seen run yet](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
-The line as it is now was run on no Mac, and read by no product's check of a command.
 
 `systemd-user`, for Linux, plans a unit of the agent's own OS account, kept by that account's own instance of systemd: the unit `~/.config/systemd/user/skillcdn-console-runner.service`, which starts the runner in the desk and starts it again ten seconds after it ends (`Restart=always`), with the `PATH` setup ran with;
 then `loginctl enable-linger <uid>`, and `systemctl --user daemon-reload`, `enable` and `restart` of the unit, so that a unit written again is the one that runs.
