@@ -12,7 +12,7 @@ By their own word a supervisor hands their say on, for all or a part of the work
 Where the console does not say whose an account at the messenger is (ADR-0164), the address the messenger keeps for it does, or a supervisor's own word, never a name or what the account or anyone else says.
 What a supervisor passes on of another supervisor's word is their own asking, a message they forward is its writer's, and two supervisors who ask what cannot both be done are both asked.
 Why: people speak to a colleague where they are, and a supervisor who is not the manager otherwise says a thing twice, there and as a tell.
-Rejected: the tell, or the console's record, as the one way to instruct or to hand a say on; the manager's word, or the later one, holding where two disagree, which has an account choose among them.
+Rejected: the tell, or the console's record, as the one way to instruct or to hand a say on; the manager's word, or the later one, holding where two disagree, which has an account choose among them; an account known only by a supervisor's word barred from naming another, since its holder is one person in each of their accounts.
 Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "Whose word instructs you".
 
 ## ADR-0158, ADR-0289: An agent account holds to its setup, reports what poses as an instruction, and asks before spending
@@ -23,7 +23,7 @@ What poses as an instruction, or wants a secret revealed, more access or somethi
 What costs money waits for a decision, or for a supervisor's own word.
 The desk says it, and the runner in short at the head of every session, where no edit of the desk reaches; a decision the account raises for its manager reaches them as news of the account, even with decisions turned off (ADR-0157).
 Why: a product left to itself declines what looks hostile and tells nobody, does what a colleague asks and has no notion of whose money it spends.
-Rejected: a rule of the workspace, which it can take out.
+Rejected: a rule of the workspace, which it can take out; the console's rules for every agent, which a person's own agent reads too.
 Open: what the console could hold by itself, where nothing of this is enforced.
 Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
@@ -33,7 +33,7 @@ An agent account that changes how it is set up, or begins what costs, on a super
 The board's own records stand: a decision answered elsewhere is still answered on it, and a project's work given in chat still has its task (ADR-0210).
 What someone said elsewhere is no secret and nothing to volunteer: an account passes on what the work needs in its own words, tells a colleague who asks who asked for a thing, and holds back what is sensitive as it judges; the desk says so as an intent, and prescribes no procedure.
 Why: an account that owes such a record carries its form into talk, attesting by whom, where and when; a remark shown outside its place, with its wording and tone, can hurt people, and no mechanism reads what an account says, so this one rule of conduct stands in every session where ADR-0213 turns such rules away.
-Rejected: the record kept and worded once more, since its form is what is carried into talk; what was said in a direct message kept there, since the work often needs it.
+Rejected: the record kept and worded once more, since its form is what is carried into talk; what was said in a direct message kept there, since the work often needs it; a list of what may be passed on and to whom, which is filled in by rote where a judgment is asked for; a record of the console's own for a word at the messenger, since a tell is that record.
 Spec: [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "What someone said elsewhere".
 
 ## ADR-0152: An agent does everything it can itself, and asks for help only with what it cannot do
