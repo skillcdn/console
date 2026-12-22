@@ -66,13 +66,12 @@ export const SECRET_TOOLS = [
         },
         selector: {
           type: "string",
-          description:
-            "Or the field by a CSS selector, where a snapshot gives it no uid: in the page's own document, or in the frame that frame names",
+          description: "Or the field by a CSS selector, where a snapshot gives it no uid",
         },
         frame: {
           type: "string",
           description:
-            "With selector, for a field in a frame of the page's own host that a snapshot does not open: its iframe, by a CSS selector in the page's own document",
+            "With selector: the iframe the field is in, of the page's own host, by a CSS selector in the page's own document",
         },
         name: { type: "string", description: "The secret's name in your store" },
         code: {
