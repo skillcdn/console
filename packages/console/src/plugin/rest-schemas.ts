@@ -97,11 +97,15 @@ export const restPluginWidgetSchema = z.object({
   key: z.string(),
   name: localized,
   place: z.enum(PLUGIN_WIDGET_PLACES),
-  /** The size of before nearest to the one it starts at, for a reader of before. */
-  size: z.enum(PLUGIN_WIDGET_SIZES),
-  /** The sizes the widget comes in (ADR-0059) and the one it starts at; answered from 0.4.4 and read as optional. */
-  sizes: z.optional(z.array(z.enum(PLUGIN_WIDGET_SIZE_NAMES))),
-  defaultSize: z.optional(z.enum(PLUGIN_WIDGET_SIZE_NAMES)),
+  /**
+   * One of the sizes from before the family (ADR-0054), nearest to the one it starts at. Read by
+   * nothing here: a page of 0.7 left open in a browser while its console moves to 0.8 refuses a
+   * list without it. Once the console no longer moves up from 0.7, it goes.
+   */
+  size: z.optional(z.enum(PLUGIN_WIDGET_SIZES)),
+  /** The sizes the widget comes in (ADR-0059) and the one it starts at. */
+  sizes: z.array(z.enum(PLUGIN_WIDGET_SIZE_NAMES)),
+  defaultSize: z.enum(PLUGIN_WIDGET_SIZE_NAMES),
 });
 export type RestPluginWidget = z.infer<typeof restPluginWidgetSchema>;
 
@@ -116,10 +120,9 @@ export const restPluginSchema = z.object({
   /**
    * The consoles the plugin declares it runs on, a semver range of the console's version, or
    * `null` where the manifest names none; a console outside it fails the plugin with the reason
-   * in `problems`. Answered from 0.4.4 and read as optional, so that a console built on this
-   * package still reads an older console's answer.
+   * in `problems`.
    */
-  console: z.optional(z.nullable(z.string())),
+  console: z.nullable(z.string()),
   state: z.enum(PLUGIN_STATES),
   /** Why the plugin failed, or waits for consent; empty otherwise. */
   problems: z.array(z.string()),
@@ -131,8 +134,8 @@ export const restPluginSchema = z.object({
       key: z.string(),
       name: localized,
       description: localized,
-      /** What the role follows, held with no grant: `reports`, whoever manages someone (ADR-0068); answered from 0.4.5 and read as optional. */
-      follows: z.optional(z.nullable(z.literal("reports"))),
+      /** What the role follows, held with no grant: `reports`, whoever manages someone (ADR-0068). */
+      follows: z.nullable(z.literal("reports")),
     }),
   ),
   /** The role every member holds without a grant, or `null` where the manifest names none. */
@@ -146,8 +149,8 @@ export const restPluginSchema = z.object({
   boardNeeds: z.enum(PLUGIN_BOARD_NEEDS),
   /** What the plugin asks, and what was consented to; `consent` is `null` to a member. */
   capabilities: z.array(z.string()),
-  /** What it can go without (ADR-0060), an administrator's to turn on; a console older than them names none. */
-  optionalCapabilities: z.optional(z.array(z.string())),
+  /** What it can go without (ADR-0060), an administrator's to turn on. */
+  optionalCapabilities: z.array(z.string()),
   consent: z.nullable(z.array(z.string())),
   /** The projects the plugin is on: all, their keys, or `null` to a member. */
   projects: z.nullable(z.union([z.literal("all"), z.array(z.string())])),
@@ -187,28 +190,28 @@ export const restPluginSettingSchema = z.object({
   max: z.nullable(z.number()),
   options: z.nullable(z.array(z.object({ value: z.string(), name: localized }))),
   of: z.nullable(z.string()),
-  /** The group the setting is shown under, or `null` for above every group; answered from 0.4.4 and read as optional. */
-  group: z.optional(z.nullable(z.string())),
+  /** The group the setting is shown under, or `null` for above every group. */
+  group: z.nullable(z.string()),
   /** Whether a value is set; a secret's value is never here. */
   set: z.boolean(),
   value: z.nullable(z.unknown()),
   /** When a secret was set, or `null`. */
   setAt: z.nullable(instant),
-  /** When a secret expires, or `null` (ADR-0070); answered from 0.4.5 and read as optional. */
-  expiresAt: z.optional(z.nullable(instant)),
+  /** When a secret expires, or `null` (ADR-0070). */
+  expiresAt: z.nullable(instant),
   /** `administrator` for a secret an administrator set, the host of the answer it was sealed from otherwise, `null` while unset. */
-  source: z.optional(z.nullable(z.string())),
+  source: z.nullable(z.string()),
   /** The hosts a secret is pinned to, or `null` for any the plugin reaches. */
-  hosts: z.optional(z.nullable(z.array(z.string()))),
+  hosts: z.nullable(z.array(z.string())),
   /** `verify` for a secret that verifies and signs nothing, or `null`. */
-  use: z.optional(z.nullable(z.literal("verify"))),
-  /** For a secret that keeps a value per key (ADR-0111), how many keys it may keep; `null` otherwise. Answered from 0.5.1 and read as optional. */
-  keyed: z.optional(z.nullable(z.object({ max: z.int() }))),
+  use: z.nullable(z.literal("verify")),
+  /** For a secret that keeps a value per key (ADR-0111), how many keys it may keep; `null` otherwise. */
+  keyed: z.nullable(z.object({ max: z.int() })),
   /**
    * For a keyed secret, the keys it keeps a value under, each with when and from where it was set
-   * and when it expires, never the value; `null` otherwise. Answered from 0.5.1 and read as optional.
+   * and when it expires, never the value; `null` otherwise.
    */
-  keys: z.optional(z.nullable(z.array(restPluginSecretKeySchema))),
+  keys: z.nullable(z.array(restPluginSecretKeySchema)),
 });
 export type RestPluginSetting = z.infer<typeof restPluginSettingSchema>;
 
@@ -219,10 +222,10 @@ export const restPluginGrantSchema = z.object({
   person: z.nullable(z.object({ id: uuid, login: z.string(), name: z.nullable(z.string()) })),
   project: z.nullable(z.object({ key: z.string(), name: z.string() })),
   everyone: z.boolean(),
-  /** The plugin the role went to (ADR-0072), by key, or `null`; answered from 0.4.5 and read as optional. */
-  plugin: z.optional(z.nullable(z.string())),
-  /** The team the role went to (ADR-0073), whose members hold it, or `null`; answered from 0.4.5 and read as optional. */
-  team: z.optional(z.nullable(z.object({ key: z.string(), name: z.string() }))),
+  /** The plugin the role went to (ADR-0072), by key, or `null`. */
+  plugin: z.nullable(z.string()),
+  /** The team the role went to (ADR-0073), whose members hold it, or `null`. */
+  team: z.nullable(z.object({ key: z.string(), name: z.string() })),
   createdAt: instant,
 });
 export type RestPluginGrant = z.infer<typeof restPluginGrantSchema>;
@@ -259,21 +262,21 @@ export const restPluginDetailSchema = z.extend(restPluginSchema, {
   /**
    * The board project the manifest proposes, for an administrator who makes it; `null` where it
    * proposes none. `color` and `glyph` are its mark (ADR-0155), each `null` for none, the icon
-   * one of this console's pack; answered from 0.6.1 and read as optional.
+   * one of this console's pack.
    */
   boardDefaults: z.nullable(
     z.object({
       key: z.string(),
       name: localized,
       description: localized,
-      color: z.optional(z.nullable(z.enum(COLOR_NAMES))),
-      glyph: z.optional(z.nullable(z.string())),
+      color: z.nullable(z.enum(COLOR_NAMES)),
+      glyph: z.nullable(z.string()),
     }),
   ),
   settings: z.array(restPluginSettingSchema),
-  /** The groups the settings form is divided into, in the manifest's order; answered from 0.4.4 and read as optional. */
-  settingGroups: z.optional(
-    z.array(z.object({ key: z.string(), name: localized, description: z.nullable(localized) })),
+  /** The groups the settings form is divided into, in the manifest's order. */
+  settingGroups: z.array(
+    z.object({ key: z.string(), name: localized, description: z.nullable(localized) }),
   ),
   /** The grants, to an administrator; `null` to a member. */
   grants: z.nullable(z.array(restPluginGrantSchema)),
@@ -282,14 +285,15 @@ export const restPluginDetailSchema = z.extend(restPluginSchema, {
   /**
    * Whether the plugin reads a time of day (a job at a time, a `time` setting) while the
    * workspace has no time zone, so that its times run on UTC with nobody having said so: the
-   * pages and the command tell an administrator to set one. Answered from 0.4.5 and read as optional.
+   * pages and the command tell an administrator to set one.
    */
-  needsTimeZone: z.optional(z.boolean()),
-  /** The collections the plugin keeps for a while only, each with its days, so that an administrator reads what it forgets; answered from 0.4.5 and read as optional. */
-  keeps: z.optional(z.array(z.object({ collection: z.string(), days: z.int() }))),
+  needsTimeZone: z.boolean(),
+  /** The collections the plugin keeps for a while only, each with its days, so that an administrator reads what it forgets. */
+  keeps: z.array(z.object({ collection: z.string(), days: z.int() })),
   /**
    * What the manifest asks of other plugins (ADR-0072): a role of a plugin, why, and how it
-   * stands: granted, not yet, or the plugin is not enabled. Answered from 0.4.5 and read as optional.
+   * stands: granted, not yet, or the plugin is not enabled. To an administrator alone; left out
+   * for anyone else.
    */
   asks: z.optional(
     z.array(
@@ -301,8 +305,8 @@ export const restPluginDetailSchema = z.extend(restPluginSchema, {
       }),
     ),
   ),
-  /** The jobs the plugin's module declares, each as its scheduler keeps it (ADR-0128); answered from 0.5.1 and read as optional. */
-  jobs: z.optional(z.array(restPluginJobSchema)),
+  /** The jobs the plugin's module declares, each as its scheduler keeps it (ADR-0128). */
+  jobs: z.array(restPluginJobSchema),
 });
 export type RestPluginDetail = z.infer<typeof restPluginDetailSchema>;
 
@@ -433,9 +437,9 @@ export const restPluginInvocationSchema = z.object({
   /**
    * The key of the project the decision in `waiting` waits in, the one it was raised in, where
    * the caller reaches it, else `null`; with nothing waiting, the plugin's board project's, or
-   * `null`. Answered from 0.4.5 and read as optional.
+   * `null`.
    */
-  project: z.optional(z.nullable(z.string())),
+  project: z.nullable(z.string()),
 });
 export type RestPluginInvocation = z.infer<typeof restPluginInvocationSchema>;
 
@@ -499,9 +503,9 @@ export const restPluginEventsSchema = z.object({
   more: z.boolean(),
   /**
    * The number of the plugin's newest event, 0 where it has none: where the stream stands, for
-   * a frame that reads it from now. Answered from 0.5.0 and read as optional.
+   * a frame that reads it from now.
    */
-  newest: z.optional(z.int().check(z.nonnegative())),
+  newest: z.int().check(z.nonnegative()),
 });
 export type RestPluginEvents = z.infer<typeof restPluginEventsSchema>;
 

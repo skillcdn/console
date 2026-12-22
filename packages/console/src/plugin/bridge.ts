@@ -45,8 +45,8 @@ export interface BridgePerson {
 /** The workspace as a page lays itself out for it: what it is called, the languages it writes in, its clock and the day its week begins on. */
 export interface BridgeWorkspace {
   readonly name: string;
-  /** The language for whoever has none of their own (ADR-0081): the workspace's, else `en`; none from a console older than it. */
-  readonly language?: string;
+  /** The language for whoever has none of their own (ADR-0081): the workspace's, else `en`. */
+  readonly language: string;
   /** The languages the console speaks, the workspace's first. */
   readonly languages: readonly string[];
   readonly timeZone: string;
@@ -67,8 +67,7 @@ export interface BridgeInit {
   readonly size?: PluginWidgetSizeName;
   readonly project: { readonly key: string; readonly name: string } | null;
   readonly person: BridgePerson;
-  /** The workspace; none from a console older than this. */
-  readonly workspace?: BridgeWorkspace;
+  readonly workspace: BridgeWorkspace;
   readonly roles: readonly string[];
   /** What follows the page's key in the address. */
   readonly path: string;
@@ -250,7 +249,7 @@ function isWorkspace(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.name === "string" &&
-    (value.language === undefined || isLine(value.language, 35)) &&
+    isLine(value.language, 35) &&
     Array.isArray(value.languages) &&
     value.languages.every((language) => typeof language === "string") &&
     isLine(value.timeZone, 100) &&
@@ -291,7 +290,7 @@ export function isBridgeToFrame(value: unknown): value is BridgeToFrame {
         (value.person.name === null || typeof value.person.name === "string") &&
         typeof value.person.language === "string" &&
         typeof value.person.admin === "boolean" &&
-        (value.workspace === undefined || isWorkspace(value.workspace)) &&
+        isWorkspace(value.workspace) &&
         Array.isArray(value.roles) &&
         value.roles.every((role) => typeof role === "string") &&
         typeof value.path === "string" &&

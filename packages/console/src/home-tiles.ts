@@ -1,6 +1,6 @@
 import { MAX_HOME_ROW, MAX_HOME_TILES } from "./limits.js";
 import type { PluginWidgetSizeName } from "./plugin/bridge.js";
-import { PLUGIN_WIDGET_SIZE_CELLS, widgetSizesOf } from "./plugin/manifest.js";
+import { PLUGIN_WIDGET_SIZE_CELLS } from "./plugin/manifest.js";
 import type {
   RestHome,
   RestHomeTile,
@@ -171,17 +171,16 @@ export function homeTiles(
   const widgets = plugins
     .filter((plugin) => plugin.state === "enabled")
     .flatMap((plugin) =>
-      plugin.widgets.map((widget): HomeWidgetTile => {
-        const { sizes, defaultSize } = widgetSizesOf(widget);
-        return {
+      plugin.widgets.map(
+        (widget): HomeWidgetTile => ({
           kind: "widget",
           id: `widget:${plugin.key}:${widget.key}`,
           plugin,
           widget,
-          sizes,
-          defaultSize,
-        };
-      }),
+          sizes: widget.sizes,
+          defaultSize: widget.defaultSize,
+        }),
+      ),
     );
   return [
     ...widgets.filter((tile) => tile.widget.place === "home:top"),
@@ -208,16 +207,11 @@ interface Place {
   readonly y: number;
 }
 
-/**
- * The sizes a tile may have on a grid of so many columns: those that fit it. A widget always has
- * one (ADR-0062); only a console older than the rule can answer one that has none, and then it
- * keeps what it has, drawn as wide as the grid.
- */
+/** The sizes a tile may have on a grid of so many columns: those that fit it. There always is one (ADR-0062). */
 export function sizesAt(tile: HomeTile, columns: number): readonly HomeTileSize[] {
-  const fitting = (tile.sizes as readonly HomeTileSize[]).filter(
+  return (tile.sizes as readonly HomeTileSize[]).filter(
     (size) => HOME_TILE_CELLS[size].columns <= columns,
   );
-  return fitting.length > 0 ? fitting : tile.sizes;
 }
 
 /** The size a tile starts at on a grid of so many columns: its own where that fits, else the largest that does. */

@@ -12,8 +12,6 @@ import type { RestPluginEvent } from "../plugin/rest-schemas.js";
 export const EVENTS_POLL_MS = 5_000;
 /** How many events one ask reads at most; what is past them comes with the next. */
 const EVENTS_PAGE = 50;
-/** How many events are read to find the newest where the console does not say it (one older than 0.5.0). */
-const NEWEST_PAGE = 200;
 
 /** What a reader asks of the page: whether it is out of view, and a word when it comes back. */
 export interface PageView {
@@ -104,7 +102,8 @@ export class PluginEventsReader {
     try {
       const after = this.#after;
       if (after === undefined) {
-        this.#after = await this.#newest();
+        // Where the stream stands: the number of the newest event, 0 where there is none.
+        this.#after = (await this.#client.pluginEvents({ after: 0, limit: 1 })).newest;
         return;
       }
       const page = await this.#client.pluginEvents({ after, limit: EVENTS_PAGE });
@@ -123,21 +122,6 @@ export class PluginEventsReader {
     } finally {
       this.#asking = false;
     }
-  }
-
-  /** Where the stream stands: the number of the newest event, 0 where there is none. */
-  async #newest(): Promise<number> {
-    const first = await this.#client.pluginEvents({ after: 0, limit: 1 });
-    if (first.newest !== undefined) {
-      return first.newest;
-    }
-    // A console older than 0.5.0 says no newest: the first page of the stream is read for it,
-    // and past the page the stream is read from the page's last event.
-    if (!first.more) {
-      return first.items.at(-1)?.id ?? 0;
-    }
-    const page = await this.#client.pluginEvents({ after: 0, limit: NEWEST_PAGE });
-    return page.items.at(-1)?.id ?? 0;
   }
 }
 

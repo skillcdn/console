@@ -8,6 +8,14 @@ const INIT = {
   page: "mine",
   project: null,
   person: { id: "p", login: "alice", name: null, language: "ko", admin: false },
+  workspace: {
+    name: "Acme",
+    language: "ko",
+    languages: ["ko", "en"],
+    timeZone: "Asia/Seoul",
+    weekStart: "sunday",
+    firstDay: 7,
+  },
   roles: ["employee"],
   path: "",
   language: "ko",
@@ -47,19 +55,11 @@ describe("isBridgeToFrame", () => {
     expect(isBridgeToFrame({ v: 1, t: "size", size: "huge" })).toBe(false);
   });
 
-  it("takes the workspace, the day its week begins on within the week, and goes without it from an older console", () => {
-    const workspace = {
-      name: "Acme",
-      languages: ["en", "ko"],
-      timeZone: "Asia/Seoul",
-      weekStart: "sunday",
-      firstDay: 7,
-    };
-    expect(isBridgeToFrame({ ...INIT, workspace })).toBe(true);
-    expect(isBridgeToFrame(INIT)).toBe(true);
-    // The language for whoever has none (ADR-0081), from a console that says it.
-    expect(isBridgeToFrame({ ...INIT, workspace: { ...workspace, language: "ko" } })).toBe(true);
+  it("takes the workspace whole, the day its week begins on within the week", () => {
+    const { workspace } = INIT;
     for (const wrong of [
+      undefined,
+      { ...workspace, language: undefined },
       { ...workspace, language: 7 },
       { ...workspace, language: "" },
       { ...workspace, name: 7 },

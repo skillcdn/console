@@ -35,6 +35,7 @@ const plugin = (key: string, widgets: RestPlugin["widgets"], state = "enabled"):
     description: { en: "" },
     agentNote: null,
     version: "1.0.0",
+    console: null,
     state,
     problems: [],
     roles: [],
@@ -46,6 +47,7 @@ const plugin = (key: string, widgets: RestPlugin["widgets"], state = "enabled"):
     board: null,
     boardNeeds: "none",
     capabilities: [],
+    optionalCapabilities: [],
     consent: null,
     projects: null,
     requires: {},
@@ -65,7 +67,6 @@ const hr = plugin("hr", [
     key: "balance",
     name: { en: "My leave" },
     place: "home:top",
-    size: "third",
     sizes: ["small", "medium"],
     defaultSize: "small",
   },
@@ -73,15 +74,20 @@ const hr = plugin("hr", [
     key: "today",
     name: { en: "Out today" },
     place: "home:top",
-    size: "half",
     sizes: ["medium", "large", "wide"],
     defaultSize: "medium",
   },
 ]);
 
-/** A plugin of before, which names one size, and places its widget below the projects. */
+/** A plugin that places its widget below the projects. */
 const hello = plugin("hello", [
-  { key: "latest", name: { en: "Latest" }, place: "home:bottom", size: "full" },
+  {
+    key: "latest",
+    name: { en: "Latest" },
+    place: "home:bottom",
+    sizes: ["medium", "wide"],
+    defaultSize: "wide",
+  },
 ]);
 
 const P1 = "project:0199c4d8-0000-7000-8000-000000000001";
@@ -128,7 +134,6 @@ const people = plugin("people", [
     key: "notices",
     name: { en: "Notices" },
     place: "home:top",
-    size: "half",
     sizes: ["small", "medium", "large", "wide"],
     defaultSize: "large",
   },
@@ -136,7 +141,6 @@ const people = plugin("people", [
     key: "leave",
     name: { en: "My leave" },
     place: "home:top",
-    size: "third",
     sizes: ["small", "medium", "large"],
     defaultSize: "medium",
   },
@@ -144,7 +148,6 @@ const people = plugin("people", [
     key: "away",
     name: { en: "Away today" },
     place: "home:top",
-    size: "third",
     sizes: ["small", "medium", "large", "wide"],
     defaultSize: "medium",
   },
@@ -152,7 +155,6 @@ const people = plugin("people", [
     key: "approvals",
     name: { en: "Approvals" },
     place: "home:top",
-    size: "third",
     sizes: ["small", "medium", "large"],
     defaultSize: "medium",
   },
@@ -196,7 +198,6 @@ describe("the front page's grid (ADR-0061)", () => {
     // A project at a glance as well, never at the size a glance has more room than words for (ADR-0105).
     expect(tiles[2]?.sizes).toEqual(["icon", "small", "medium", "large", "wide"]);
     expect(tiles[2]?.defaultSize).toBe("icon");
-    // The one size of before reads as one of the family.
     expect(tiles[3]?.sizes).toEqual(["medium", "wide"]);
     for (const state of ["installed", "disabled", "needs_consent", "failed"]) {
       expect(homeTiles([{ ...hr, state } as RestPlugin], [])).toEqual([]);
@@ -265,7 +266,6 @@ describe("the front page's grid (ADR-0061)", () => {
         key: "latest",
         name: { en: "Latest" },
         place: "home:top",
-        size: "third",
         sizes: ["small", "medium"],
         defaultSize: "small",
       },
@@ -377,7 +377,6 @@ describe("the front page's grid (ADR-0061)", () => {
         key: "mine",
         name: { en: "Mine" },
         place: "home:top",
-        size: "third",
         sizes: ["small", "medium"],
         defaultSize: "small",
       },
@@ -385,7 +384,6 @@ describe("the front page's grid (ADR-0061)", () => {
         key: "month",
         name: { en: "Month" },
         place: "home:bottom",
-        size: "half",
         sizes: ["small", "medium", "large"],
         defaultSize: "large",
       },
@@ -393,7 +391,6 @@ describe("the front page's grid (ADR-0061)", () => {
         key: "next",
         name: { en: "Next" },
         place: "home:bottom",
-        size: "third",
         sizes: ["small", "medium"],
         defaultSize: "small",
       },
@@ -422,7 +419,6 @@ describe("the front page's grid (ADR-0061)", () => {
           key: `w${at}`,
           name: { en: `W${at}` },
           place: random() < 0.6 ? ("home:top" as const) : ("home:bottom" as const),
-          size: "third" as const,
           sizes,
           defaultSize: sizes[Math.floor(random() * sizes.length)] ?? "small",
         };
@@ -594,7 +590,6 @@ describe("the front page's grid (ADR-0061)", () => {
         key: "all",
         name: { en: "All" },
         place: "home:top",
-        size: "full",
         sizes: ["small", "large", "full"],
         defaultSize: "full",
       },
@@ -619,15 +614,6 @@ describe("the front page's grid (ADR-0061)", () => {
     expect(waitToGiveWay({ x: 4, y: 3 }, { x: 3, y: 3 })).toBe(22);
     expect(waitToGiveWay({ x: 6, y: 7 }, { x: 3, y: 3 })).toBe(110);
     expect(waitToGiveWay({ x: 40, y: 0 }, { x: 0, y: 0 })).toBe(130);
-  });
-
-  it("keeps a widget of an older console, with no size that fits, as wide as the grid", () => {
-    const old = plugin("old", [
-      { key: "strip", name: { en: "Strip" }, place: "home:top", size: "full", sizes: ["wide"] },
-    ]);
-    const [strip] = homeTiles([old], []);
-    expect(strip && sizesAt(strip, 4)).toEqual(["wide"]);
-    expect(footprintOf("wide", 4)).toEqual({ w: 4, h: 2 });
   });
 });
 
@@ -768,7 +754,6 @@ describe("the other changes to the page (ADR-0061)", () => {
               key: "deals",
               name: { en: "Deals" },
               place: "home:top",
-              size: "third",
               sizes: ["small"],
               defaultSize: "small",
             },

@@ -27,6 +27,7 @@ const DETAIL: RestPluginDetail = {
   description: { en: "Leave requests and their approval." },
   agentNote: { en: "Requests leave with the command request." },
   version: "1.2.0",
+  console: null,
   state: "enabled",
   problems: [],
   roles: ["employee", "approver"],
@@ -35,11 +36,13 @@ const DETAIL: RestPluginDetail = {
       key: "employee",
       name: { en: "Employee", ko: "직원" },
       description: { en: "Requests leave.", ko: "연차를 신청합니다." },
+      follows: null,
     },
     {
       key: "approver",
       name: { en: "Approver", ko: "승인자" },
       description: { en: "Approves leave.", ko: "연차를 승인합니다." },
+      follows: null,
     },
   ],
   defaultRole: "employee",
@@ -49,6 +52,7 @@ const DETAIL: RestPluginDetail = {
   board: { key: "leave-board", name: "Leave" },
   boardNeeds: "required",
   capabilities: ["board:read", "board:decisions", "outbound:api.example.com"],
+  optionalCapabilities: [],
   consent: ["board:read", "board:decisions", "outbound:api.example.com"],
   projects: "all",
   requires: {},
@@ -58,7 +62,14 @@ const DETAIL: RestPluginDetail = {
     { name: "request", kind: "command", about: "Requests leave.", args: {}, roles: ["employee"] },
   ],
   skills: null,
-  boardDefaults: { key: "leave-board", name: { en: "Leave" }, description: { en: "" } },
+  boardDefaults: {
+    key: "leave-board",
+    name: { en: "Leave" },
+    description: { en: "" },
+    color: null,
+    glyph: null,
+  },
+  settingGroups: [],
   settings: [
     {
       key: "apiToken",
@@ -71,6 +82,13 @@ const DETAIL: RestPluginDetail = {
       max: null,
       options: null,
       of: null,
+      group: null,
+      expiresAt: null,
+      source: null,
+      hosts: null,
+      use: null,
+      keyed: null,
+      keys: null,
       set: true,
       value: null,
       setAt: "2026-11-02T01:00:00.000Z",
@@ -86,6 +104,9 @@ const DETAIL: RestPluginDetail = {
       max: null,
       options: null,
       of: null,
+      group: null,
+      keyed: null,
+      keys: null,
       set: true,
       value: null,
       setAt: "2026-11-02T02:00:00.000Z",
@@ -105,6 +126,13 @@ const DETAIL: RestPluginDetail = {
       max: 60,
       options: null,
       of: null,
+      group: null,
+      expiresAt: null,
+      source: null,
+      hosts: null,
+      use: null,
+      keyed: null,
+      keys: null,
       set: true,
       value: 20,
       setAt: null,
@@ -120,6 +148,13 @@ const DETAIL: RestPluginDetail = {
       max: null,
       options: null,
       of: null,
+      group: null,
+      expiresAt: null,
+      source: null,
+      hosts: null,
+      use: null,
+      keyed: null,
+      keys: null,
       set: true,
       value: BOB,
       setAt: null,
@@ -135,6 +170,13 @@ const DETAIL: RestPluginDetail = {
       max: null,
       options: null,
       of: null,
+      group: null,
+      expiresAt: null,
+      source: null,
+      hosts: null,
+      use: null,
+      keyed: null,
+      keys: null,
       set: true,
       value: WEB,
       setAt: null,
@@ -147,6 +189,8 @@ const DETAIL: RestPluginDetail = {
       person: { id: BOB, login: "bob", name: "Bob" },
       project: null,
       everyone: false,
+      plugin: null,
+      team: null,
       createdAt: "2026-11-02T01:00:00.000Z",
     },
     {
@@ -155,11 +199,15 @@ const DETAIL: RestPluginDetail = {
       person: null,
       project: null,
       everyone: false,
+      team: null,
       plugin: "messenger",
       createdAt: "2026-11-02T01:00:00.000Z",
     },
   ],
   events: "/api/v1/plugins/leave/events",
+  needsTimeZone: false,
+  keeps: [],
+  jobs: [],
   asks: [
     {
       plugin: "messenger",
@@ -269,6 +317,13 @@ describe("a plugin's settings page", () => {
       max: null,
       options: null,
       of: null,
+      group: null,
+      expiresAt: null,
+      source: null,
+      hosts: null,
+      use: null,
+      keyed: null,
+      keys: null,
       set: false,
       value: null,
       setAt: null,
@@ -385,16 +440,17 @@ describe("a plugin's settings page", () => {
 
   it("begins the project to make with the mark the plugin names, to keep or to change (ADR-0155)", () => {
     const disabled = { ...DETAIL, state: "disabled" as const, board: null };
-    const defaults = { key: "leave-board", name: { en: "Leave" }, description: { en: "" } };
-    // A console of before answers nothing of a mark, and would make the project without one:
-    // nothing of it is offered, so that the form shows no mark that will not be.
-    const before = render(disabled);
-    expect(before).toContain('value="leave-board"');
-    expect(before).not.toContain("sc-mark-row");
-    expect(before).not.toContain(">아이콘</label>");
+    const defaults = {
+      key: "leave-board",
+      name: { en: "Leave" },
+      description: { en: "" },
+      glyph: null,
+      color: null,
+    };
     // A plugin that names none: the mark is what a project's is without one, the first letter
     // of its name on a colour from its key, and nothing of a mark is sent.
-    const plain = render({ ...disabled, boardDefaults: { ...defaults, glyph: null, color: null } });
+    const plain = render(disabled);
+    expect(plain).toContain('value="leave-board"');
     expect(plain).toContain('<span class="sc-mark sc-mark-lg sc-category-');
     expect(plain).toContain(">아이콘</label>");
     expect(plain).toContain('<option value="" selected="">키에서 정해진 색</option>');
@@ -418,15 +474,11 @@ describe("a plugin's settings page", () => {
       glyph: "leave",
       color: "green",
     });
-    // An icon this console's pack does not have, a plugin written for a later one say, or an
-    // answer of a console of before, which names no mark: none, and the colour stands.
+    // An icon this console's pack does not have, a plugin written for a later one say: none,
+    // and the colour stands.
     expect(boardMarkOf({ ...defaults, glyph: "turnstile", color: "orange" })).toEqual({
       glyph: null,
       color: "orange",
-    });
-    expect(boardMarkOf({ ...defaults, glyph: null, color: null })).toEqual({
-      glyph: null,
-      color: "",
     });
     expect(boardMarkOf(null)).toEqual({ glyph: null, color: "" });
     // Nothing of it where the project is chosen and not made: a plugin with a project already.
@@ -450,6 +502,7 @@ describe("a plugin's settings page", () => {
             max: null,
             options: null,
             of: null,
+            group: null,
             set: keys.length > 0,
             value: null,
             setAt: null,
@@ -597,9 +650,8 @@ describe("a plugin's settings page", () => {
     expect(html).toMatch(/<code>rotate<\/code><\/span><span[^>]*> [^<]* 실행됨 · 다음 실행 [^<]*</);
     expect(html).toMatch(/<code>sweep<\/code><\/span><span[^>]*> 아직 실행되지 않음</);
     expect(count(html, "실패 중")).toBe(1);
-    // A console of before 0.5.1 names no jobs, and a plugin may declare none: no row then.
+    // A plugin that declares none has no row of them.
     expect(render(DETAIL)).not.toContain("<dt>예약 실행</dt>");
-    expect(render({ ...DETAIL, jobs: [] })).not.toContain("<dt>예약 실행</dt>");
   });
 
   it("marks in the list a plugin that runs with a problem, and leaves a failed one to its state", () => {

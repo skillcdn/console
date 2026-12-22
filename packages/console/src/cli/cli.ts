@@ -3550,7 +3550,7 @@ function capabilitiesNamed(values: Values): string[] {
 /** What a plugin requires, and which of what it can go without it holds, as `capabilities` prints it. */
 function capabilitiesHeld(detail: RestPluginDetail): string {
   const held = detail.consent ?? [];
-  const optional = detail.optionalCapabilities ?? [];
+  const optional = detail.optionalCapabilities;
   const named = (capabilities: readonly string[]) =>
     capabilities.length === 0 ? "none" : capabilities.join(", ");
   return [
@@ -3612,7 +3612,7 @@ async function pluginEnable(
   }
   const [detail, me] = await Promise.all([client.get(), session.client.me()]);
   const asked = detail.capabilities;
-  const optional = detail.optionalCapabilities ?? [];
+  const optional = detail.optionalCapabilities;
   const consent = capabilitiesNamed(values);
   if (asked.length > 0 && !session.json) {
     io.stdout(
@@ -3645,8 +3645,8 @@ async function pluginEnable(
         description: localized(detail.boardDefaults.description, readingLanguage(me)),
         // The mark the plugin names for its project (ADR-0155); an icon of a pack this command
         // does not have is left to the console, which is whose pack it is.
-        ...(detail.boardDefaults.color == null ? {} : { color: detail.boardDefaults.color }),
-        ...(detail.boardDefaults.glyph == null ? {} : { glyph: detail.boardDefaults.glyph }),
+        ...(detail.boardDefaults.color === null ? {} : { color: detail.boardDefaults.color }),
+        ...(detail.boardDefaults.glyph === null ? {} : { glyph: detail.boardDefaults.glyph }),
       },
     };
   } else if (boardFlag !== undefined) {
@@ -3666,7 +3666,7 @@ async function pluginEnable(
   answer(io, session, enabled, () =>
     [
       `Enabled ${enabled.key}${enabled.board === null ? "" : `, with the board project ${enabled.board.key}`}; on ${enabled.projects === "all" || enabled.projects === null ? "every project" : enabled.projects.join(", ") || "no project"}.`,
-      ...(enabled.needsTimeZone === true
+      ...(enabled.needsTimeZone
         ? [
             "The workspace has no time zone: the plugin's times of day run on UTC until an administrator sets one, with console workspace edit --time-zone <zone>.",
           ]

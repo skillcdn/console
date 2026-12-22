@@ -10,6 +10,14 @@ import {
 } from "./web.js";
 
 const ORIGIN = "https://console.example";
+const WORKSPACE = {
+  name: "Acme",
+  language: "ko",
+  languages: ["ko", "en"],
+  timeZone: "Asia/Seoul",
+  weekStart: "monday",
+  firstDay: 1,
+};
 
 /** A window and a document as a frame has them, with the console's page played by the test. */
 function frameOf(consoleOrigin: string | null = ORIGIN, pressed?: boolean) {
@@ -62,6 +70,7 @@ function frameOf(consoleOrigin: string | null = ORIGIN, pressed?: boolean) {
       page: "mine",
       project: null,
       person: { id: "p", login: "alice", name: "Alice", language: "ko", admin: false },
+      workspace: WORKSPACE,
       roles: ["employee"],
       path: "2026",
       language: "ko",
@@ -113,6 +122,7 @@ describe("connect", () => {
         plugin: { key: "leave", version: "1" },
         project: null,
         person: { id: "p", login: "mallory", name: null, language: "en", admin: true },
+        workspace: WORKSPACE,
         roles: [],
         path: "",
         language: "en",

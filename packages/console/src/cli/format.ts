@@ -1986,14 +1986,14 @@ export function formatPluginHelp(detail: RestPluginDetail, name: string | undefi
 /** When a secret was set, from where where it was sealed from an answer, and when it expires: never what it holds. */
 function secretStanding(standing: {
   readonly setAt: string | null;
-  readonly source?: string | null | undefined;
-  readonly expiresAt?: string | null | undefined;
+  readonly source: string | null;
+  readonly expiresAt: string | null;
 }): string {
   return `set${standing.setAt === null ? "" : ` ${moment(standing.setAt)}`}${
-    standing.source === null || standing.source === undefined || standing.source === "administrator"
+    standing.source === null || standing.source === "administrator"
       ? ""
       : ` from ${standing.source}`
-  }${standing.expiresAt === null || standing.expiresAt === undefined ? "" : `, expires ${moment(standing.expiresAt)}`}`;
+  }${standing.expiresAt === null ? "" : `, expires ${moment(standing.expiresAt)}`}`;
 }
 
 /**
@@ -2004,13 +2004,10 @@ export function formatPluginSettingLine(
   setting: RestPluginSetting,
   language: string | null | undefined,
 ): string {
-  const keys = setting.keys ?? null;
-  if (setting.type === "secret" && keys !== null) {
-    const max = setting.keyed?.max;
-    const count = `${keys.length}${max === undefined ? "" : ` of ${max}`} ${keys.length === 1 && max === undefined ? "key" : "keys"}`;
+  if (setting.keyed !== null && setting.keys !== null) {
     return [
-      `  ${setting.key} (secret, per key): ${count}  ${localized(setting.name, language)}`,
-      ...keys.map((kept) => `    ${kept.key}: ${secretStanding(kept)}`),
+      `  ${setting.key} (secret, per key): ${setting.keys.length} of ${setting.keyed.max} keys  ${localized(setting.name, language)}`,
+      ...setting.keys.map((kept) => `    ${kept.key}: ${secretStanding(kept)}`),
     ].join("\n");
   }
   const holds =
@@ -2031,9 +2028,9 @@ export function formatPluginSettingLine(
 /** A grant in a line: its id, the role, whom it is to, since when. */
 export function formatPluginGrantLine(grant: RestPluginGrant): string {
   const whom =
-    grant.plugin !== null && grant.plugin !== undefined
+    grant.plugin !== null
       ? `the plugin ${grant.plugin}`
-      : grant.team !== null && grant.team !== undefined
+      : grant.team !== null
         ? `the team ${grant.team.key}`
         : grant.person !== null
           ? `person ${grant.person.login}`
@@ -2239,7 +2236,7 @@ export function formatPlugin(
   if (detail.problems.length > 0) {
     lines.push(`problems: ${detail.problems.join("; ")}`);
   }
-  if (detail.console !== null && detail.console !== undefined) {
+  if (detail.console !== null) {
     lines.push(`Runs on consoles ${detail.console}.`);
   }
   lines.push(
@@ -2257,8 +2254,8 @@ export function formatPlugin(
       proposed === null
         ? ""
         : [
-            proposed.glyph == null ? undefined : `the icon ${proposed.glyph}`,
-            proposed.color == null ? undefined : `on ${proposed.color}`,
+            proposed.glyph === null ? undefined : `the icon ${proposed.glyph}`,
+            proposed.color === null ? undefined : `on ${proposed.color}`,
           ]
             .filter((word) => word !== undefined)
             .join(" ");
@@ -2288,7 +2285,7 @@ export function formatPlugin(
     );
   }
   // A plugin without jobs has nothing printed of them, not an empty block.
-  if (detail.jobs !== undefined && detail.jobs.length > 0) {
+  if (detail.jobs.length > 0) {
     lines.push(
       "",
       `Jobs (what went wrong in one: console plugin ${detail.key} events --kind plugin.failed):`,

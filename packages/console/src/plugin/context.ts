@@ -315,9 +315,8 @@ export interface PluginWorkspace {
    * administrators. Where it is `shared_projects`, "everyone" is more than any one member sees:
    * a plugin that holds the whole directory reads the people its caller may see with
    * `seenByCaller` (ADR-0168), and says to an administrator whom a notice to everyone reaches.
-   * Left out by a console older than 0.6.3.
    */
-  readonly peopleVisibility?: PeopleVisibility;
+  readonly peopleVisibility: PeopleVisibility;
   /**
    * The console's public origin (`PUBLIC_URL`), for a link to the console in what a plugin
    * writes elsewhere; `null` where the deployment names none.
@@ -341,8 +340,7 @@ export interface DecisionAnswer {
    * The person's own answer, as they typed it elsewhere: one line, within
    * `MAX_OPTION_LABEL_LENGTH`, held as `POST .../decisions/<id>/answer` holds `own`. It becomes
    * one more option of the decision, marked `own` and chosen, and the answered event names it
-   * as `option` with no `optionKey`. From 0.7.0: a console of before reads past it and refuses
-   * the answer as naming no option (`plugin.invalid_args`).
+   * as `option` with no `optionKey`.
    */
   readonly own?: string;
   readonly note?: string;
@@ -391,9 +389,7 @@ export interface PluginMessengerAccount {
  * agent's, an agent account's, or that of the person a plugin acts for, as a member. A hook, a
  * job and a plugin calling as itself have no caller, and the read is refused
  * (`plugin.forbidden`), never answered with everyone. Refused as `plugin.invalid_args` where it
- * is neither `true` nor `false`; a console older than 0.6.3 reads past it and answers everyone
- * with `people:read:all`, so a plugin that relies on it names 0.6.3 as the oldest console it
- * runs on.
+ * is neither `true` nor `false`.
  */
 export interface PeopleReadOptions {
   readonly seenByCaller?: boolean;
@@ -446,7 +442,7 @@ export interface PluginConsole {
    * whose word there instructs it; so a plugin says an account only as surely as it would let
    * that person instruct, and takes it back when the match no longer holds. What a plugin said
    * is its own to list and to take back, and counts while the plugin is enabled and holds the
-   * capability. Left out by a console older than the capability.
+   * capability.
    */
   accounts: {
     /** What this plugin said of a workspace of a messenger, in the order it was said: a page, and `after` to read on from where there is more. */
@@ -483,7 +479,6 @@ export interface PluginConsole {
    * console makes no notification to carry. A member's own call reads their own, a person's,
    * their agent's or an agent account's, and any other caller is `plugin.forbidden`, a hook, a
    * job and a call a plugin makes for someone among them. `projectsOff` names those the plugin is on.
-   * Left out by a console older than 0.6.2.
    */
   notifications: {
     settings(): Promise<RestNotificationSettings>;
@@ -533,7 +528,7 @@ export interface PluginConsole {
      * one of its `files`, as `get` lists them. For a call that may read the decision
      * (`board:read`), and `null` otherwise, as for a file that is not that decision's. A file is
      * within `MAX_FILE_BYTES`, and `get` says each one's `size` and `contentType` before any is
-     * read. From 0.7.0; a console of before has no such call.
+     * read.
      */
     file(decisionId: string, fileId: string): Promise<DecisionFile | null>;
     /**
@@ -541,8 +536,7 @@ export interface PluginConsole {
      * picture and not its bytes: a PNG or a JPEG whatever the picture was, its longer side the
      * size at most. `null` as above, and for a file no preview is drawn of: not a PNG or a JPEG
      * by its bytes, too large to draw, or a console too busy drawing others just now, which a
-     * later call may find otherwise. A size outside the list is `plugin.invalid_args`. From 0.7.1;
-     * a console of before answers the file itself.
+     * later call may find otherwise. A size outside the list is `plugin.invalid_args`.
      */
     file(
       decisionId: string,
@@ -569,8 +563,7 @@ export interface PluginConsole {
    * `task.moved` of a verdict given with words name as `data.commentId`: its words whole, who
    * wrote them and the files put in it by name, where the event holds the first line alone
    * (`excerpt`). `null` for a comment of a project the plugin is not on, and in a person's call
-   * of one they may not see, as an item named by its id is read. Left out by a console older
-   * than 0.7.0, whose events name no comment.
+   * of one they may not see, as an item named by its id is read.
    */
   comments: {
     get(id: string): Promise<RestComment | null>;

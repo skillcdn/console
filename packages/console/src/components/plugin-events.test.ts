@@ -11,7 +11,7 @@ const eventOf = (id: number): RestPluginEvent => ({
 });
 
 /** A console whose stream is `events`, answering as the route does and counting the asks. */
-function consoleWith(events: RestPluginEvent[], options: { readonly newest?: boolean } = {}) {
+function consoleWith(events: RestPluginEvent[]) {
   const asks: { after: number; limit: number }[] = [];
   let answer: (() => void) | undefined;
   const client = {
@@ -32,7 +32,7 @@ function consoleWith(events: RestPluginEvent[], options: { readonly newest?: boo
       return {
         items: after.slice(0, page.limit),
         more: after.length > page.limit,
-        ...(options.newest === false ? {} : { newest: events.at(-1)?.id ?? 0 }),
+        newest: events.at(-1)?.id ?? 0,
       };
     },
   };
@@ -189,32 +189,6 @@ describe("the reader of a plugin's events", () => {
     await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
     expect(asks.at(-1)).toEqual({ after: 1, limit: 50 });
     expect(heard).toEqual([2]);
-  });
-
-  it("finds where the stream stands on a console that does not say it", async () => {
-    const { client, asks, events } = consoleWith([eventOf(1), eventOf(2), eventOf(3)], {
-      newest: false,
-    });
-    const reader = new PluginEventsReader(client, pageView().view);
-    const heard: number[] = [];
-    reader.listen((event) => heard.push(event.id));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(asks).toEqual([
-      { after: 0, limit: 1 },
-      { after: 0, limit: 200 },
-    ]);
-    events.push(eventOf(4));
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    expect(asks.at(-1)).toEqual({ after: 3, limit: 50 });
-    expect(heard).toEqual([4]);
-    // An empty stream is one ask: nothing stands.
-    const empty = consoleWith([], { newest: false });
-    new PluginEventsReader(empty.client, pageView().view).listen(() => undefined);
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    expect(empty.asks).toEqual([
-      { after: 0, limit: 1 },
-      { after: 0, limit: 50 },
-    ]);
   });
 
   it("asks once at a time, however long an answer takes", async () => {

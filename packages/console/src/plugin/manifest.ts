@@ -212,7 +212,7 @@ export function widgetSizesOf(widget: {
   return { sizes: fitsPhone(one) ? [one] : ["medium", one], defaultSize: one };
 }
 
-/** The size of before nearest to one of the family, for a reader of before. */
+/** The size of before nearest to one of the family: what a listing says beside the family's (`restPluginWidgetSchema`). */
 export function legacyWidgetSize(size: PluginWidgetSizeName): PluginWidgetSize {
   return size === "small" ? "third" : size === "medium" || size === "large" ? "half" : "full";
 }

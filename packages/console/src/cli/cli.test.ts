@@ -15620,10 +15620,13 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     description: { en: "Greetings kept as records: who greeted whom." },
     agentNote: { en: "Keeps greetings as records; greet someone with greet." },
     version: "0.1.0",
+    console: null,
     state: "enabled",
     problems: [],
     roles: ["greeter"],
-    declaredRoles: [{ key: "greeter", name: { en: "Greeter" }, description: { en: "Greets." } }],
+    declaredRoles: [
+      { key: "greeter", name: { en: "Greeter" }, description: { en: "Greets." }, follows: null },
+    ],
     defaultRole: "greeter",
     menu: null,
     pages: [],
@@ -15631,6 +15634,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     board: null,
     boardNeeds: "optional",
     capabilities: ["files"],
+    optionalCapabilities: [],
     consent: null,
     projects: null,
     requires: {},
@@ -15668,9 +15672,16 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     max: 40,
     options: null,
     of: null,
+    group: null,
     set: true,
     value: "Hi",
     setAt: null,
+    expiresAt: null,
+    source: null,
+    hosts: null,
+    use: null,
+    keyed: null,
+    keys: null,
   };
   const SECRET = {
     ...SETTING,
@@ -15686,10 +15697,20 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     ...PLUGIN,
     operations: [GREET, LATEST],
     skills: `${AT}/skills`,
-    boardDefaults: { key: "hello-board", name: { en: "Hello board" }, description: { en: "" } },
+    boardDefaults: {
+      key: "hello-board",
+      name: { en: "Hello board" },
+      description: { en: "" },
+      color: null,
+      glyph: null,
+    },
     settings: [SETTING, SECRET],
+    settingGroups: [],
     grants: null,
     events: `${AT}/events`,
+    needsTimeZone: false,
+    keeps: [],
+    jobs: [],
   };
   const RECORD = {
     id: "0199c4d8-0000-7000-8000-000000000090",
@@ -15709,6 +15730,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     text: `Hi, world! (kept as ${RECORD.id})`,
     data: RECORD,
     waiting: null,
+    project: null,
   };
   const GRANT = {
     id: "0199c4d8-0000-7000-8000-0000000000b0",
@@ -15716,6 +15738,8 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     person: { id: BOB.id, login: "bob", name: null },
     project: null,
     everyone: false,
+    plugin: null,
+    team: null,
     createdAt: WHEN,
   };
 
@@ -15954,7 +15978,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
           status: 400,
           body: { error: { code: "plugin.invalid_args", message: "to is required" } },
         },
-        { body: { kind: "query", text: "", data: [{ to: "moon" }], waiting: null } },
+        { body: { ...INVOKED, kind: "query", text: "", data: [{ to: "moon" }] } },
         { body: INVOKED },
       ],
     });
@@ -16020,6 +16044,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
               },
             },
             waiting: null,
+            project: null,
           },
         },
       ],
@@ -16352,7 +16377,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       "The workspace has no time zone: the plugin's times of day run on UTC until an administrator sets one, with console workspace edit --time-zone <zone>.",
     );
     // A plugin that names the mark of its project (ADR-0155): the project is made with it. One
-    // that names none, or a console of before, which answers no mark, sends none, as above.
+    // that names none sends none, as above.
     const marked = fakeConsole({
       [`GET ${AT}`]: {
         body: {

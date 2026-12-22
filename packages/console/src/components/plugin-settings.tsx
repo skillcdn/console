@@ -299,7 +299,7 @@ function Overview(props: {
   } else if (enabled && detail.boardNeeds !== "none") {
     rows.push({ key: "board", name: settings.board, value: settings.nothing });
   }
-  if (detail.keeps !== undefined && detail.keeps.length > 0) {
+  if (detail.keeps.length > 0) {
     rows.push({
       key: "keeps",
       name: settings.keeps,
@@ -323,7 +323,7 @@ function Overview(props: {
   }
   if (enabled && detail.consent !== null) {
     const consent = detail.consent;
-    const optional = detail.optionalCapabilities ?? [];
+    const optional = detail.optionalCapabilities;
     const required = consent.filter((capability) => !optional.includes(capability));
     rows.push({
       key: "capabilities",
@@ -382,8 +382,8 @@ function Overview(props: {
         ),
     });
   }
-  // The jobs as the scheduler keeps them (ADR-0128); a console before 0.5.1 names none.
-  if (detail.jobs !== undefined && detail.jobs.length > 0) {
+  // The jobs as the scheduler keeps them (ADR-0128).
+  if (detail.jobs.length > 0) {
     rows.push({
       key: "jobs",
       name: settings.jobs,
@@ -847,8 +847,8 @@ function SettingsForm(props: {
       onSubmit={submit}
       aria-label={words.plugins.settings.settingsForm}
     >
-      {rows(settings.filter((setting) => setting.group === null || setting.group === undefined))}
-      {(props.detail.settingGroups ?? []).map((group) => {
+      {rows(settings.filter((setting) => setting.group === null))}
+      {props.detail.settingGroups.map((group) => {
         const grouped = settings.filter((setting) => setting.group === group.key);
         if (grouped.length === 0) {
           return null;
@@ -885,8 +885,8 @@ function secretStanding(
   settings: Messages["plugins"]["settings"],
   setting: {
     readonly setAt: string | null;
-    readonly source?: string | null | undefined;
-    readonly expiresAt?: string | null | undefined;
+    readonly source: string | null;
+    readonly expiresAt: string | null;
   },
   language: string,
 ): string {
@@ -894,7 +894,7 @@ function secretStanding(
   const source = setting.source ?? "administrator";
   const set =
     source === "administrator" ? settings.secretSet(when) : settings.secretSealedFrom(source, when);
-  if (setting.expiresAt === null || setting.expiresAt === undefined) {
+  if (setting.expiresAt === null) {
     return set;
   }
   const expires = formatInstant(setting.expiresAt, language);
@@ -947,7 +947,7 @@ function SecretRow(props: {
             ? secretStanding(settings, setting, props.language)
             : settings.secretUnset}
         </p>
-        {setting.hosts !== null && setting.hosts !== undefined && setting.hosts.length > 0 && (
+        {setting.hosts !== null && setting.hosts.length > 0 && (
           <p className="sc-settings-hint">{settings.secretHosts(setting.hosts.join(", "))}</p>
         )}
         {setting.description !== null && (
@@ -998,8 +998,9 @@ function KeyedSecretRow(props: {
   const [value, setValue] = useState("");
   const id = useId();
   const { setting } = props;
+  // Both are the console's word on a keyed secret, and `null` for any other setting.
   const keys = setting.keys ?? [];
-  const max = setting.keyed?.max ?? keys.length;
+  const max = setting.keyed?.max ?? 0;
   const set = () => {
     const sent = { key: key.trim(), value };
     // The key and the value stay until the console took them, as one value does.
@@ -1017,7 +1018,7 @@ function KeyedSecretRow(props: {
         <p className="sc-settings-hint">
           {keys.length === 0 ? settings.secretKeysNone : settings.secretKeys(keys.length, max)}
         </p>
-        {setting.hosts !== null && setting.hosts !== undefined && setting.hosts.length > 0 && (
+        {setting.hosts !== null && setting.hosts.length > 0 && (
           <p className="sc-settings-hint">{settings.secretHosts(setting.hosts.join(", "))}</p>
         )}
         {setting.description !== null && (
@@ -1092,7 +1093,7 @@ function EnableForm(props: {
   const words = useWords();
   const settings = words.plugins.settings;
   const { detail, language } = props;
-  const optional = detail.optionalCapabilities ?? [];
+  const optional = detail.optionalCapabilities;
   // The roles the plugin asks of other plugins (ADR-0072): granted on the way where ticked.
   const asks = (detail.asks ?? []).filter((ask) => ask.state !== "granted");
   const [askedNow, setAskedNow] = useState<ReadonlySet<string>>(() => new Set());
@@ -1119,11 +1120,7 @@ function EnableForm(props: {
   );
   // The mark the plugin names for its project (ADR-0155), to keep or to change before it is made.
   const named = boardMarkOf(detail.boardDefaults);
-  // A console of before answers nothing of a mark, and would make the project without the one
-  // shown: the mark is offered where the console says it, `null` for none.
-  const marked =
-    detail.boardDefaults !== null &&
-    (detail.boardDefaults.glyph !== undefined || detail.boardDefaults.color !== undefined);
+  const marked = detail.boardDefaults !== null;
   const [boardGlyph, setBoardGlyph] = useState<IconName | null>(named.glyph);
   const [boardColor, setBoardColor] = useState<ColorName | "">(named.color);
   const [chosen, setChosen] = useState(detail.board?.key ?? props.projects[0]?.key ?? "");
@@ -1453,10 +1450,10 @@ function holderOf(grant: RestPluginGrant, words: Messages["plugins"]["settings"]
   if (grant.project !== null) {
     return words.grantMembersOf(grant.project.name);
   }
-  if (grant.plugin !== null && grant.plugin !== undefined) {
+  if (grant.plugin !== null) {
     return words.grantPlugin(grant.plugin);
   }
-  if (grant.team !== null && grant.team !== undefined) {
+  if (grant.team !== null) {
     return words.grantTeam(grant.team.name);
   }
   if (grant.person !== null) {
@@ -1503,15 +1500,11 @@ function RoleRow(props: {
     grants.flatMap((grant) => (grant.person === null ? [] : [grant.person.id])),
   );
   const pluginsWith = new Set(
-    grants.flatMap((grant) =>
-      grant.plugin === null || grant.plugin === undefined ? [] : [grant.plugin],
-    ),
+    grants.flatMap((grant) => (grant.plugin === null ? [] : [grant.plugin])),
   );
   const plugins = props.plugins.filter((plugin) => !pluginsWith.has(plugin.key));
   const teamsWith = new Set(
-    grants.flatMap((grant) =>
-      grant.team === null || grant.team === undefined ? [] : [grant.team.key],
-    ),
+    grants.flatMap((grant) => (grant.team === null ? [] : [grant.team.key])),
   );
   const teams = props.teams.filter((team) => !teamsWith.has(team.key));
   const projects = props.projects.filter((project) => !projectsWith.has(project.key));
@@ -1794,7 +1787,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
           </ul>
         </Callout>
       )}
-      {detail.needsTimeZone === true && (
+      {detail.needsTimeZone && (
         <Callout
           tone="warning"
           action={<LinkButton href={settingsHref("workspace")}>{settings.setTimeZone}</LinkButton>}
@@ -1843,7 +1836,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
             {detail.settings
               .filter((setting) => setting.type === "secret")
               .map((setting) =>
-                setting.keyed !== null && setting.keyed !== undefined ? (
+                setting.keyed !== null ? (
                   <KeyedSecretRow
                     key={setting.key}
                     setting={setting}

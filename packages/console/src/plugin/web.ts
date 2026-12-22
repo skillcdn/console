@@ -53,7 +53,6 @@ export interface FrameWindow {
   removeEventListener(type: "message", listener: (event: FrameMessageEvent) => void): void;
   /**
    * The browser's own way to open a window, which it holds to a press in the frame (ADR-0078).
-   * A frame of a console before 0.4.6 has one too, whose sandbox lets it open nothing.
    */
   open?(url: string, target: string, features: string): unknown;
   /** The browser's word on whether a person pressed something in this frame a moment ago, where it has one. */
@@ -138,7 +137,7 @@ export interface PluginFrame {
    * person pressed (ADR-0067, ADR-0078): the browser opens it for a press in the frame and for
    * nothing else, one window a press, so call it from the press itself; without a recent press
    * it is refused, where the browser can say so. Anything else, a path of the console's included,
-   * is refused; `navigate` takes those. Needs a console from 0.4.6, whose frames may open a window.
+   * is refused; `navigate` takes those.
    */
   open(url: string): void;
   /** The console's page downloads a file of this plugin. */

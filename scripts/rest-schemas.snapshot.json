@@ -33847,7 +33847,8 @@
             "required": [
               "key",
               "name",
-              "description"
+              "description",
+              "follows"
             ],
             "additionalProperties": false
           }
@@ -33997,7 +33998,8 @@
               "key",
               "name",
               "place",
-              "size"
+              "sizes",
+              "defaultSize"
             ],
             "additionalProperties": false
           }
@@ -34218,7 +34220,9 @@
               "required": [
                 "key",
                 "name",
-                "description"
+                "description",
+                "color",
+                "glyph"
               ],
               "additionalProperties": false
             },
@@ -34486,9 +34490,16 @@
               "max",
               "options",
               "of",
+              "group",
               "set",
               "value",
-              "setAt"
+              "setAt",
+              "expiresAt",
+              "source",
+              "hosts",
+              "use",
+              "keyed",
+              "keys"
             ],
             "additionalProperties": false
           }
@@ -34649,6 +34660,8 @@
                   "person",
                   "project",
                   "everyone",
+                  "plugin",
+                  "team",
                   "createdAt"
                 ],
                 "additionalProperties": false
@@ -34811,6 +34824,7 @@
         "description",
         "agentNote",
         "version",
+        "console",
         "state",
         "problems",
         "roles",
@@ -34822,6 +34836,7 @@
         "board",
         "boardNeeds",
         "capabilities",
+        "optionalCapabilities",
         "consent",
         "projects",
         "requires",
@@ -34831,8 +34846,12 @@
         "skills",
         "boardDefaults",
         "settings",
+        "settingGroups",
         "grants",
-        "events"
+        "events",
+        "needsTimeZone",
+        "keeps",
+        "jobs"
       ],
       "additionalProperties": false,
       "$defs": {
@@ -35098,7 +35117,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "newest"
       ],
       "additionalProperties": false
     },
@@ -35276,6 +35296,8 @@
         "person",
         "project",
         "everyone",
+        "plugin",
+        "team",
         "createdAt"
       ],
       "additionalProperties": false
@@ -35396,6 +35418,8 @@
               "person",
               "project",
               "everyone",
+              "plugin",
+              "team",
               "createdAt"
             ],
             "additionalProperties": false
@@ -35439,7 +35463,8 @@
         "kind",
         "text",
         "data",
-        "waiting"
+        "waiting",
+        "project"
       ],
       "additionalProperties": false
     },
@@ -36234,7 +36259,8 @@
             "required": [
               "key",
               "name",
-              "description"
+              "description",
+              "follows"
             ],
             "additionalProperties": false
           }
@@ -36384,7 +36410,8 @@
               "key",
               "name",
               "place",
-              "size"
+              "sizes",
+              "defaultSize"
             ],
             "additionalProperties": false
           }
@@ -36499,6 +36526,7 @@
         "description",
         "agentNote",
         "version",
+        "console",
         "state",
         "problems",
         "roles",
@@ -36510,6 +36538,7 @@
         "board",
         "boardNeeds",
         "capabilities",
+        "optionalCapabilities",
         "consent",
         "projects",
         "requires",
@@ -36826,9 +36855,16 @@
         "max",
         "options",
         "of",
+        "group",
         "set",
         "value",
-        "setAt"
+        "setAt",
+        "expiresAt",
+        "source",
+        "hosts",
+        "use",
+        "keyed",
+        "keys"
       ],
       "additionalProperties": false
     },
@@ -36908,7 +36944,8 @@
         "key",
         "name",
         "place",
-        "size"
+        "sizes",
+        "defaultSize"
       ],
       "additionalProperties": false
     },
@@ -37031,7 +37068,8 @@
                   "required": [
                     "key",
                     "name",
-                    "description"
+                    "description",
+                    "follows"
                   ],
                   "additionalProperties": false
                 }
@@ -37181,7 +37219,8 @@
                     "key",
                     "name",
                     "place",
-                    "size"
+                    "sizes",
+                    "defaultSize"
                   ],
                   "additionalProperties": false
                 }
@@ -37296,6 +37335,7 @@
               "description",
               "agentNote",
               "version",
+              "console",
               "state",
               "problems",
               "roles",
@@ -37307,6 +37347,7 @@
               "board",
               "boardNeeds",
               "capabilities",
+              "optionalCapabilities",
               "consent",
               "projects",
               "requires",

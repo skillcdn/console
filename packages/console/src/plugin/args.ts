@@ -236,8 +236,7 @@ export const arg = {
    * the members of a private project that lists them, held by the reporting line, or as an
    * administrator. For anyone else it changes nothing: whoever runs the command by the default
    * role, by a grant to everyone, or where the command names no roles, names whom they may see,
-   * so that no member learns by a refusal whether a login they may not see exists. A console
-   * older than 0.6.4 reads past the option and resolves in the caller's view.
+   * so that no member learns by a refusal whether a login they may not see exists.
    */
   person<O extends boolean = false>(
     options?: CommonOptions<O> & { readonly anyone?: boolean },
