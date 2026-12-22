@@ -2,9 +2,9 @@ import { USAGE_KEPT_MS } from "../agent-usage.js";
 import { MAX_RUNNER_USAGE_WINDOWS, MAX_USAGE_WINDOW_NAME_LENGTH } from "../limits.js";
 import type { UsageWindow } from "./types.js";
 
-// What the runner makes of its product's allowance (ADR-0150, docs/specs/runner.md, "A usage
-// limit"): a subscription allows so much within a window that resets, and a product that has
-// used it up answers nobody until then. The runner tells its agent before, at a share of the
+// What the runner makes of its product's allowance (ADR-0150,
+// docs/specs/runner/a-usage-limit.md): a subscription allows so much within a window that resets,
+// and a product that has used it up answers nobody until then. The runner tells its agent before, at a share of the
 // window it decides, and brings the agent back after, by itself. What a driver says of the
 // allowance is the product's own, read by shape and bounded there; here it is numbers and a
 // few words, and nothing of it is run.
