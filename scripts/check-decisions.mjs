@@ -166,7 +166,7 @@ for (const file of tracked) {
         unknown.push(`${file}:${at + 1}: ADR-${number}`);
     }
     // A test writes documents of its own, with files of its own.
-    if (OLD_FILE.test(line) && !/\.test\.tsx?$/.test(file))
+    if (OLD_FILE.test(line) && !/\.test\.tsx?$|\/testing\//.test(file))
       failures.push(`${file}:${at + 1}: links a file of one decision; link the page of its area`);
     for (const [, number, , page] of line.matchAll(LINK)) {
       const held = home.get(number);

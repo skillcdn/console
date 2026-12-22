@@ -32,7 +32,7 @@ describe("what a failure says to a person", () => {
     const source = fileURLToPath(new URL(".", import.meta.url));
     const without: string[] = [];
     for (const name of readdirSync(source, { recursive: true, encoding: "utf8" })) {
-      if (!/\.tsx?$/.test(name) || /\.test\.tsx?$/.test(name)) {
+      if (!/\.tsx?$/.test(name) || /\.test\.tsx?$|(?:^|[\\/])testing[\\/]/.test(name)) {
         continue;
       }
       const text = readFileSync(`${source}/${name}`, "utf8");

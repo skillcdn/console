@@ -80,6 +80,7 @@
     "src",
     "!src/**/*.test.ts",
     "!src/**/*.test.tsx",
+    "!src/**/testing/**",
     "!src/**/AGENTS.md",
     "template",
     "skills",

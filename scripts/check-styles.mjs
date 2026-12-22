@@ -44,7 +44,7 @@ if (hook) {
     typeof written === "string" &&
     (/packages[\\/]console[\\/]src[\\/].*\.(css|tsx?|json|md)$/.test(written) ||
       written.split("\\").join("/").endsWith(PARTS_PAGE)) &&
-    !/\.test\.tsx?$/.test(written);
+    !/\.test\.tsx?$|[\\/]testing[\\/]/.test(written);
   if (written !== undefined && !ofThePages) {
     process.exit(0);
   }
@@ -384,7 +384,8 @@ function sourceFiles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
-      found.push(...sourceFiles(path));
+      // What helps the tests is no page, as a test is none.
+      if (entry.name !== "testing") found.push(...sourceFiles(path));
     } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
       found.push(path);
     }

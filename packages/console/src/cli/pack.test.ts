@@ -303,14 +303,16 @@ describe("the pack made of the console's answers (ADR-0124)", () => {
 
 describe("the command's library of reads", () => {
   const src = fileURLToPath(new URL("..", import.meta.url));
-  /** Every source file of the package but the tests, by its path from `src`. */
+  /** Every source file of the package but the tests and their helpers, by its path from `src`. */
   const sources = (): readonly { readonly path: string; readonly text: string }[] => {
     const found: { path: string; text: string }[] = [];
     const walk = (directory: string): void => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         const path = join(directory, entry.name);
         if (entry.isDirectory()) {
-          walk(path);
+          if (entry.name !== "testing") {
+            walk(path);
+          }
         } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
           found.push({
             path: relative(src, path).split(sep).join("/"),
