@@ -55,7 +55,7 @@ Spec: [packages/console/README.md](../../packages/console/README.md), "Charts" a
 
 ## ADR-0134, ADR-0138: A series is drawn in six colours held to checks, and a progress bar in two of them
 
-The six colours of a series (ADR-0123) are held to checks and not to taste: any two stand a least distance apart to full colour vision and under protanopia and deuteranopia, and each stands out on the console's light grounds and on a dark one; a test holds the second alone.
+The six colours of a series (ADR-0123) are held to checks and not to taste: any two stand a least distance apart to full colour vision and under protanopia and deuteranopia, and each stands out on the console's light grounds and on a dark one; a test holds both.
 Their order begins with two that stand well apart, and what is past the sixth wears the neutral, never a seventh hue.
 A series' colour is for marks: a name stands in the colour of text, and a page says good and bad in words and tones, never by which series a thing is.
 A progress bar is drawn as a share is, what is done and what is at work in two of the six with a gap between, and a bar a plugin draws on its track takes them too.
