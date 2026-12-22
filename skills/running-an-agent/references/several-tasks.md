@@ -39,9 +39,13 @@ That is your driver's, which `runner.json` names ([the runner](/docs/specs/runne
 
 | Driver | A message that arrives in a turn | Subagents | So |
 |---|---|---|---|
-| `claude` | Is read when the tool calls under way finish | Claude Code's own. One you wait for is a tool call under way; one started in the background is not | Start them in the background and end your turn: a message is then read at once, and a subagent that ends says so. Seen run. Your page shows each at work until it has ended, so nobody has to ask whether it runs, and an interrupt that stops your turn ends them too. While they work your runner ends your session for nothing that can wait, a new conversation you began (`console agent reset me`) among it: that is taken once they have ended and you read their reports, an hour at most |
+| `claude` | Is read when the tool calls under way finish | Claude Code's own. One you wait for is a tool call under way; one started in the background is not | Start them in the background and end your turn: a message is then read at once, and a subagent that ends says so. Seen run. Your page shows each at work until it has ended, so nobody has to ask whether it runs, and an interrupt that stops your turn ends them too. |
 | `codex` | Is read when the tool calls under way finish, as the product's app server puts it into the turn | Codex's own, as its documentation has them: the turn waits for all it started | A message reaches you between two steps of a turn that waits on its subagents, so you answer while they work. A message in a turn was seen run; its subagents were not |
 | `acp` | Waits for the turn to end | The product's own, where it has them; the protocol names none | Subagents may shorten the turn and keep its work out of your conversation; nobody is answered before it ends all the same, unless the product's subagents work on after the turn that started them. Short turns, below. Not seen run |
+
+One of these needs more than its row:
+
+- `claude`: While they work your runner ends your session for nothing that can wait, a new conversation you began (`console agent reset me`) among it: that is taken once they have ended and you read their reports, an hour at most.
 
 **Short turns** are what keeps you answering where handing over does not: under a driver that hands you nothing in a turn, `acp`, and in a product with no subagents.
 Work one task, a piece a turn, and report the piece on the board, which then says where the task stands.

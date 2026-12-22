@@ -14,9 +14,15 @@ The package's README lists every export and every token, and the types under `di
 | `languages` | The packs the pages speak; a language of one's own is `src/i18n/en.ts` copied whole and translated, every key kept. |
 | `components` | The pieces to replace, with the props `ConsoleComponents` names. |
 | `pages` | Tabs of the console's own: each a `CustomPage` with a key, a label by language, a level (the workspace's pages or every project's) and `render`, given the data, the client, the navigation and the words. |
-| `persona` | What an agent account's persona is proposed and drawn from, in place of the package's ([ADR-0084](/docs/adr/agent-accounts.md)): `names`, a handle and its spelling in each language, which "Add an agent account" proposes from, and `avatarSets`, the sets the avatars are drawn from on this console's pages (`AvatarSet`, which is data: grounds and ramps as colours, bodies, surfaces and accents as outlines in a square of a hundred units, each set under a version of its own, never one of the package's; [ADR-0097](/docs/adr/look.md)). Left out, the console's own names and the package's set. |
+| `persona` | What an agent account's persona is proposed and drawn from, in place of the package's ([ADR-0084](/docs/adr/agent-accounts.md)) |
 | `baseUrl` | The API's origin; the page's own when left out. |
 | `client` | A client of one's own, for tests. |
+
+One of these needs more than its row:
+
+- `persona`: `names`, a handle and its spelling in each language, which "Add an agent account" proposes from, and `avatarSets`, the sets the avatars are drawn from on this console's pages (`AvatarSet`, which is data:
+  grounds and ramps as colours, bodies, surfaces and accents as outlines in a square of a hundred units, each set under a version of its own, never one of the package's; [ADR-0097](/docs/adr/look.md)).
+  Left out, the console's own names and the package's set.
 
 ## The look
 

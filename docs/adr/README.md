@@ -60,8 +60,10 @@ A change of behaviour gets an entry all the same when you turned down an alterna
 The entry is then what was chosen and its `Rejected:` line, which saves that attempt.
 
 When in doubt, ask two things.
-Would the entry have to be edited whenever the behaviour is tuned? Then it is behaviour.
-Did you choose against an alternative that someone will propose again? Then it is a decision, however small the behaviour.
+Would the entry have to be edited whenever the behaviour is tuned?
+Then it is behaviour.
+Did you choose against an alternative that someone will propose again?
+Then it is a decision, however small the behaviour.
 
 ## Writing an entry
 

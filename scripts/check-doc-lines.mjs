@@ -30,12 +30,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** The longest a line of prose may be, in characters, with what it is indented by. */
 export const PROSE_BOUND = 400;
 /**
- * The longest a row of a table may be. A row cannot be broken, so its bound is wider than a
- * line's: room for a key and, in each cell, a clause that says what the thing is. A cell that
- * needs a paragraph keeps that clause, and the rest stands under the table, in a list keyed by
- * the row (docs/agreement/docs.md, "Lines and tables").
+ * The longest a row of a table may be. A row cannot be broken, so its bound is what a search
+ * still shows: the search tool of an agent leaves out a matching line of more than 500
+ * characters and says only that there is one, so a longer row is found by nobody. It is room for
+ * a key and, in each cell, a clause that says what the thing is. A cell that needs a paragraph
+ * keeps that clause, and the rest stands under the table, in a list keyed by the row
+ * (docs/agreement/docs.md, "Lines and tables").
  */
-export const TABLE_BOUND = 800;
+export const TABLE_BOUND = 500;
 /** A long sentence is not broken where a piece shorter than this would be left on a line. */
 const MIN_PIECE = 40;
 

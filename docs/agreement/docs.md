@@ -8,7 +8,7 @@ A future session starts with no memory of this one; the repository must be enoug
 
 | When you change... | Update in the same change |
 |---|---|
-| What the console does for people or agents: the board, the REST API, the command line | the page of [`docs/architecture/`](../architecture/) it belongs to, and the lines of the index [`docs/architecture.md`](../architecture.md) when they no longer say it; the spec under `docs/specs/`; the root `README.md` if the overview changes; and the skills under `skills/` that name what changed, read again by hand: `pnpm check:skills` catches a command, a route or a file that is gone, never a meaning that changed |
+| What the console does for people or agents: the board, the REST API, the command line | the page of [`docs/architecture/`](../architecture/) it belongs to, and the lines of the index [`docs/architecture.md`](../architecture.md) when they no longer say it; the spec under `docs/specs/`; the root `README.md` if the overview changes; and the skills under `skills/` that name what changed |
 | What an agent account is told of, what it reads at a start or in every session, how it hands work over, or a step a person takes to answer or to judge | what it costs before and after, in counts (turns, characters read, steps), as numbers with nothing of what a session said, in the commit that changes it ([ADR-0213](../adr/repository.md)) |
 | What the published package does or exports | a changeset in `.changeset/`, which becomes the package's changelog; `packages/console/README.md` when its usage changes; `skills/building-a-console/SKILL.md` where it says how a console is built |
 | A skill or the manifest (`skills/`, `SKILLCDN.md`) | `pnpm check:skills` passes; a word for people in `skillcdn.translations` in every language the manifest has; where a skill is added, renamed or its description's first sentence changes, the README's table of skills, written again by `pnpm exec skillcdn catalog --write README.md`, and its row in `docs/start.md`, the page the manifest names as the first an agent reads; the package carries them as they are ([ADR-0015](../adr/skills.md)) |
@@ -26,6 +26,10 @@ A future session starts with no memory of this one; the repository must be enoug
 | A rule of the whole repository | `AGENTS.md` when every session needs it, else the page of this folder it belongs to, named in the last section of `AGENTS.md` with when it is read |
 | A rule or a gotcha of one workspace | "Rules" or "Gotchas" in that workspace's `AGENTS.md`, or the page beside it that holds them |
 | You learned a durable gotcha the hard way | [`gotchas.md`](gotchas.md), or the workspace's gotchas when it is that workspace's alone |
+
+One of these needs more than its row:
+
+- The skills under `skills/`: they are read again by hand, since `pnpm check:skills` catches a command, a route or a file that is gone, never a meaning that changed.
 
 ## One fact, one place
 
@@ -49,7 +53,7 @@ Anything the team needs must live in the repo, not in chat or an agent's private
 Prose is written one sentence per line.
 A line break inside a paragraph is a space to every reader of Markdown, so the page looks the same; a search then returns the sentence and not its paragraph, an edit quotes one sentence, and a diff shows the sentence that changed.
 
-- `pnpm check` holds a line of prose to 400 characters and a row of a table, which cannot be broken, to 800 (`scripts/check-doc-lines.mjs`).
+- `pnpm check` holds a line of prose to 400 characters and a row of a table, which cannot be broken, to 500 (`scripts/check-doc-lines.mjs`): the search an agent uses leaves a longer matching line out of its answer.
   `pnpm check:lines --write <path>` breaks the paragraphs of what you wrote; write as you like and run it.
 - A table is for what a reader looks up by a key and compares across rows: a name, a default, a type, a clause that says what the thing is.
   A cell that needs a paragraph keeps that clause, and the rest stands right under the table, in a list keyed by the row's key (`` - `NAME`: ... ``), in the table's order.
