@@ -1,7 +1,7 @@
 # Spec: versions
 
 - Status: **Built** ([ADR-0034](../adr/repository.md), [ADR-0038](../adr/cli.md),
-  [ADR-0220](../adr/runner.md) and the records they name).
+  [ADR-0220](../adr/runner.md) and the decisions they name).
 - Where things live: the floors, the headers and the judgement of a version in `packages/console/src/compat.ts`; the snapshot of the REST contract in `scripts/check-rest-compat.mjs` and `scripts/rest-schemas.snapshot.json`;
   how a changelog entry is marked in `.changeset/README.md`; what a runner does for a newer command in `packages/console/src/runner/runner.ts`, and how it installs one in `packages/console/src/cli/install.ts`.
 
@@ -14,6 +14,8 @@ Within a line the command and the console go together, whatever the patch;
 each side names the oldest version of the other it works with, the console's floor on the command (`CLIENT_POLICY.atLeast`) and the command's on the console (`CONSOLE_AT_LEAST`), and a release that changes what passes between them raises the floor of the side it breaks for,
 its changeset beginning `Breaking:` ([ADR-0038](../adr/cli.md)).
 A console refuses the commands of another line.
+Its policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).
+From 1.0 a console takes the commands of its major and a minor within one, either way ([cli.md](cli.md#signing-in)), and a breaking change of the console's own comes with SkillCDN's next major, as those of the main repository's packages do ([ADR-0034](../adr/repository.md)).
 `console whoami` says both versions and the floor.
 
 ## What every answer says
@@ -26,7 +28,9 @@ A runner reads the console's version off the answers it gets anyway, and asks no
 
 `pnpm check` compares the REST schemas as built with a snapshot taken at the floors, and fails on what an older command could not read or send,
 and on a field an answer must carry now that a console at the floor leaves out ([ADR-0043](../adr/cli.md), [ADR-0130](../adr/cli.md)).
-The change that moves a floor takes the snapshot again, with `pnpm snapshot:rest`.
+The change that moves a floor takes the snapshot again, with `pnpm snapshot:rest`: floors in `compat.ts` that differ from those the snapshot was taken at fail the check until it is.
+The snapshot does not catch a route or a field of a request that the command relies on the console having, an answer of an older console that the command's schema refuses for another reason than a field it requires, or a change of meaning behind an unchanged shape: for those `CONSOLE_AT_LEAST` stays the author's care.
+A snapshot taken again with no floor moved hides a break, and shows in review as a change to the generated file beside none to `compat.ts`.
 
 ## The changelog's marks
 
