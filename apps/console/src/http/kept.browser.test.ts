@@ -10,7 +10,10 @@ import {
 // What the pages show is kept current (ADR-0304), seen where it was found wanting: the number
 // beside My decisions and the list on its page, which two reads answer. They agree after the
 // person hands their decision on in the window, after the read that follows fails, while an
-// older read is still on its way, and after the decision is handed on from somewhere else.
+// older read is still on its way, and after the decision is handed on from somewhere else,
+// whether the window was out of view meanwhile or on another page. A read that failed as a
+// page opened is tried again with nothing pressed, and a session that ended somewhere else
+// leaves the page, and what is being written on it, where it is.
 // The network is the browser's own, failed and held by the test as a bad one fails and holds.
 
 let console_: BrowserConsole;
@@ -57,6 +60,59 @@ async function sent(page: Page, method: string, path: string, body?: unknown): P
     },
     { method, path, body },
   );
+}
+
+/**
+ * Takes the window out of view, as a tab in the background is, or brings it back.
+ * Said to the page as a script: this workspace's types know no document.
+ */
+const inView = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate(`(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "${state}",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  })()`);
+
+/** What the page asks the console for from here on, by path. */
+function reads(page: Page): string[] {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith("/api/v1/")) {
+      asked.push(url.pathname);
+    }
+  });
+  return asked;
+}
+
+/**
+ * Fails the first read of each address that `glob` matches, as a network that drops fails it,
+ * and holds every later one until it is let go: the page is seen as it stands in between.
+ * Answers how many it failed, and the way to let the held ones go.
+ */
+async function failingOnce(
+  page: Page,
+  glob: string,
+): Promise<{ readonly failed: () => number; readonly letGo: () => void }> {
+  const met = new Set<string>();
+  let letGo: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(glob, async (route: Route) => {
+    const address = route.request().url();
+    if (!met.has(address)) {
+      met.add(address);
+      await route.abort("failed");
+      return;
+    }
+    await held;
+    // Given up by the page meanwhile, it has nobody to go on for.
+    await route.continue().catch(() => undefined);
+  });
+  return { failed: () => met.size, letGo };
 }
 
 /** The number beside My decisions in the navigation; none shown is none waiting. */
@@ -180,24 +236,8 @@ describe("the number beside My decisions and the list on its page", () => {
 
   it("agree when the person comes back to a window whose decision was handed on elsewhere", async () => {
     const { page, before, decision, bob } = await prepared("elsewhere", "Handed on elsewhere?");
-    // The window goes out of view, as a tab in the background is.
-    // Said to the page as a script: this workspace's types know no document.
-    const seen = (state: "hidden" | "visible") =>
-      page.evaluate(`(() => {
-        Object.defineProperty(document, "visibilityState", {
-          configurable: true,
-          get: () => "${state}",
-        });
-        document.dispatchEvent(new Event("visibilitychange"));
-      })()`);
-    await seen("hidden");
-    const asked: string[] = [];
-    page.on("request", (request) => {
-      const url = new URL(request.url());
-      if (request.method() === "GET" && url.pathname.startsWith("/api/v1/")) {
-        asked.push(url.pathname);
-      }
-    });
+    await inView(page, "hidden");
+    const asked = reads(page);
     await sent(page, "PUT", `/api/v1/projects/elsewhere/decisions/${decision}/deciders`, {
       deciderIds: [bob],
     });
@@ -205,10 +245,123 @@ describe("the number beside My decisions and the list on its page", () => {
     await page.waitForTimeout(1_500);
     expect(asked).toEqual([]);
     expect([await tabCount(page), await listed(page)]).toEqual([before, before]);
-    await seen("visible");
+    await inView(page, "visible");
     await agreeOn(page, before - 1);
     expect(asked).toContain("/api/v1/me");
     expect(asked).toContain("/api/v1/decisions");
+    await page.context().close();
+  });
+
+  it("agree as the page opens from another one, after the decision was handed on elsewhere", async () => {
+    const { page, before, decision, bob } = await prepared("opened", "Handed on, then opened?");
+    await page.locator('a.sc-tab[href="/"]').click();
+    await page.waitForURL((url) => url.pathname === "/");
+    await sent(page, "PUT", `/api/v1/projects/opened/decisions/${decision}/deciders`, {
+      deciderIds: [bob],
+    });
+    // Nothing told the window: the number is the one it read last.
+    expect(await tabCount(page)).toBe(before);
+    const asked = reads(page);
+    await page.locator('a.sc-tab[href="/decisions"]').click();
+    await page.waitForURL((url) => url.pathname === "/decisions");
+    // Who is signed in is asked for as the page opens, and not at the beat, half a minute on.
+    await expect.poll(() => asked.includes("/api/v1/me"), { timeout: 3_000 }).toBe(true);
+    await expect
+      .poll(
+        async () => [
+          await tabCount(page),
+          await waiting(page).locator("article", { hasText: "Handed on, then opened?" }).count(),
+        ],
+        { timeout: 5_000 },
+      )
+      .toEqual([before - 1, 0]);
+    await page.context().close();
+  });
+});
+
+describe("a read that failed as a page opened", () => {
+  it("is tried again with nothing pressed: My decisions lists what waits once the console answers", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "first", name: "first" });
+    await sent(page, "POST", "/api/v1/projects/first/decisions", {
+      question: "Listed after a failure?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
+    // Every part of the page fails at its first read, the waiting ones and the record alike.
+    // The page is opened from another one: opened with the console, its parts are asked for
+    // before the page is there, and asked for once more by the page itself.
+    const network = await failingOnce(page, "**/api/v1/decisions?*");
+    await page.locator('a.sc-tab[href="/decisions"]').click();
+    await page.getByRole("alert").getByText("The console could not be reached.").waitFor();
+    await expect.poll(() => network.failed(), { timeout: 5_000 }).toBe(4);
+    expect(await waiting(page).count()).toBe(0);
+    network.letGo();
+    await waiting(page).locator("article", { hasText: "Listed after a failure?" }).waitFor();
+    // What the page said of the read that failed is said no more.
+    await expect.poll(() => page.getByRole("alert").count(), { timeout: 5_000 }).toBe(0);
+    await agreeOn(page, await listed(page));
+    await page.context().close();
+  });
+
+  it("is tried again with nothing pressed as the console opens: the pages stand once it answers", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    // Once the pages stand: a read still on its way as the window is opened again is given
+    // up with the page that asked, which is no failure of the console's.
+    await page.locator('a.sc-tab[href="/decisions"]').waitFor();
+    const network = await failingOnce(page, "**/api/v1/people");
+    await page.reload();
+    // The read is said, with the way to try it; the console tries by itself meanwhile.
+    const said = page.getByRole("alert");
+    await said.getByText("The console could not be reached", { exact: true }).waitFor();
+    await said.getByRole("button", { name: "Try again" }).waitFor();
+    expect(network.failed()).toBe(1);
+    expect(await page.locator('a.sc-tab[href="/decisions"]').count()).toBe(0);
+    network.letGo();
+    await page.locator('a.sc-tab[href="/decisions"]').waitFor();
+    expect(await page.getByRole("alert").count()).toBe(0);
+    // No page waits on the workspace for good.
+    expect(await page.getByText("Loading the workspace").count()).toBe(0);
+    await page.context().close();
+  });
+});
+
+describe("a window whose session ended somewhere else", () => {
+  it("keeps what the person was writing, says so, and leads them to sign in", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "typed", name: "typed" });
+    const task = (await sent(page, "POST", "/api/v1/projects/typed/tasks", {
+      title: "Talk the plan over",
+    })) as { readonly number: number };
+    const address = `/projects/typed/tasks/${task.number}`;
+    await page.goto(`${console_.origin}${address}`);
+    const comment = page.getByRole("textbox", { name: "Write a comment" });
+    await comment.fill("Half a thought, not sent yet.");
+    // The session ends beside the console's own client, as signing out in another tab ends
+    // it; the window learns of it at its next read of who is signed in, here on its return
+    // to view.
+    await inView(page, "hidden");
+    await sent(page, "POST", "/auth/logout");
+    await inView(page, "visible");
+    const told = page.locator(".sc-signed-out");
+    await told.getByText("You are signed out").waitFor();
+    await told.getByText("Copy what you were writing, then sign in again.").waitFor();
+    // The page is the one it was, with what was typed into it.
+    expect(await comment.inputValue()).toBe("Half a thought, not sent yet.");
+    expect(await page.getByText("Talk the plan over").count()).toBeGreaterThan(0);
+    expect(await page.locator("a.sc-sign-in-button").count()).toBe(0);
+    // Nothing is asked behind it: not at its next return to view either.
+    const asked = reads(page);
+    await inView(page, "hidden");
+    await inView(page, "visible");
+    await page.waitForTimeout(1_000);
+    expect(asked.filter((path) => path === "/api/v1/me")).toEqual([]);
+    expect(await comment.inputValue()).toBe("Half a thought, not sent yet.");
+    // The way on is the sign-in, which leads back to this page.
+    await told.getByRole("button", { name: "Sign in" }).click();
+    const way = page.locator("a.sc-sign-in-button").first();
+    await way.waitFor();
+    expect(await way.getAttribute("href")).toContain(encodeURIComponent(address));
+    expect(await page.locator(".sc-signed-out").count()).toBe(0);
     await page.context().close();
   });
 });
