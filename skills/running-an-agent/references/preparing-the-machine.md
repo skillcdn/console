@@ -20,7 +20,7 @@
    A sign-in ends: the account's runner tells it ahead of the end, the account renews it, and it asks a person only for a step a person must take ([ADR-0261](/docs/adr/runner.md)).
 5. **The line,** said to a session of the product there.
    Then sign in when asked, yourself, in the browser the command opens.
-   Never write a password that lasts in the chat; a first one that is changed at once may go the way you choose ([ADR-0198](/docs/adr/agent-secrets.md)).
+   A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose ([ADR-0198](/docs/adr/agent-secrets.md)).
 
 **The session's part** is the machine's least.
 The line says to install what is missing without asking, Node.js 24 or newer and the command first, and to run `console agent setup --console <origin> --code <code>` ([the command](/docs/specs/cli.md#setting-a-machine-up)), which:

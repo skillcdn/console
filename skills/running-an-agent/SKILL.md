@@ -36,7 +36,7 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
   Who makes an account at a provider is the organization's to say: ask, and never assume.
 - **Secrets:** whoever asks a person for a secret that lasts gives them the address of the account's page, `<console>/agents/<handle>/settings`, whole, with the name to use, and no command to run ([ADR-0184](/docs/adr/agent-secrets.md));
   whoever gives an agent account one they do not supervise, an agent account as much as a person's agent, offers it, `console agent secret <handle> <name> --offer`, and sends it in no message ([ADR-0169](/docs/adr/agent-secrets.md)).
-  A secret that lasts is never in a chat, a file of the desk, a task or a report; a value used once or soon changed, a code or a temporary password, goes the way its person chose, a chat among them ([ADR-0198](/docs/adr/agent-secrets.md)).
+  A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose, a chat among them ([ADR-0198](/docs/adr/agent-secrets.md)).
   A person signs in themselves, in the machine's browser.
   An account's secrets live in its store in the console (`console secret`), which only the account reads.
   On the account's page a person puts one in typed unseen or as the text of a file they choose there, a `.env` say: a supervisor seeds it write-only, of which the console tells the account at once, and any other member who sees the account offers it, which changes nothing the account keeps until the account takes it.

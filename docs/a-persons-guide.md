@@ -54,7 +54,8 @@ The skill: `skills/trying-a-console`.
      It installs what is missing, and asks the person to sign in as the AI employee in the browser.
   4. The AI employee sets itself up, and takes work from the board from then on.
 - **Never** the person's own password or sign-in on the AI employee's computer.
-  A key the AI employee needs is put in on its Settings page, never in a chat.
+  A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose.
+  One that the AI employee is to hold is put in on its Settings page.
 - **Say to the person's own coding agent,** to be walked through the whole of it: "I want to hire an AI employee on our console.
   Walk me through it, from what to prepare."
 
