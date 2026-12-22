@@ -129,7 +129,8 @@ The board is a project's ([ADR-0008](../adr/0008-a-workspace-holds-projects-and-
 
 ### `GET /api/v1/me`
 
-`{ "workspace": { "name", "tokenDaysAtMost", "skills": { "source", "address", "packToken", "keeperId", "roundAt" }, "peopleVisibility", "weekStart", "timeZone", "language" }, "person": ... | null, "agent": "..." | null, "session": { "kind", "name" } | null, "language": "..." | null, "signIn": [{ "key", "label", "admits": { "organization", "domains" } }, ...], "console": { "version", "clientRange" }, "decisions": { "waiting" } | null, "notifications": { "unread" } | null }`:
+`{ "workspace": { "name", "tokenDaysAtMost", "skills": { "source", "address", "packToken", "keeperId", "roundAt" }, "peopleVisibility", "weekStart", "timeZone", "language" },
+"person": ... | null, "agent": "..." | null, "session": { "kind", "name" } | null, "language": "..." | null, "signIn": [{ "key", "label", "admits": { "organization", "domains" } }, ...], "console": { "version", "clientRange" }, "decisions": { "waiting" } | null, "notifications": { "unread" } | null }`:
 what the board is called, the most days a token may be good for here (or `null` where a person chooses), where the organization's skills come from (`source`, the origin of the SkillCDN deployment they are read through, and `address`, the organization's, canonical, which a project without one of its own reads, or `null`;
 and `packToken`, when the SkillCDN token the organization's pack is read with was set, `{ setAt }`, or `null`;
 `keeperId`, the id of the member who keeps the organization's skills, or `null` for nobody, left out for a member who may not see them, as the notes name them, and `roundAt`, the hour of their round as `HH:MM`, or `null` for none, [ADR-0178](../adr/0178-a-note-on-a-skill-waits-for-whoever-keeps-the-pack-who-works-the-notes-in-a-round-at-a-quiet-hour.md), both read as optional,
