@@ -1,16 +1,20 @@
 # What was not seen run yet
 
 On 2026-11-20 an agent account was set up on a Mac from the invitation's line and worked a day against a live console: the `launchd` service, the `claude` driver with Claude Code 2.1.329 and its browser tool, a desk pushed with the account's own token, and the `slack` wake source.
+Seen since, by accounts of a live console: two accounts offering each other a secret and taking it ([ADR-0169](/docs/adr/agent-secrets.md)), a wake for a comment with the comment's words and a wake from the messenger that names the file its message carries ([ADR-0166](/docs/adr/messenger.md)),
+an answer sent in a direct conversation with `console agent say` ([ADR-0192](/docs/adr/messenger.md)), and your status at Slack set by a runner for the turn of a message ([ADR-0170](/docs/adr/messenger.md)).
 What that day asked for is in this skill and was written after it, tested against invented fixtures and not yet run on a machine:
 the look at the machine before the sign-in, the desk's git reading the store, what a setup ends with, the helper that holds a Mac or a Linux machine awake (the one for Windows was run on Windows 11), a `runner.json` taken while the runner runs, a wake kept for later, what a runner says of a time it did not run in, what a setup reads of a Mac's settings,
 a new conversation an agent begins for itself, what a wake from Slack says of an account of another workspace and of a conversation shared with another organization, a wake by the messenger's own rules of notification, a thread your runner follows by itself, another agent's message that wakes you and the word that you were added to a channel among it, a wake that carries what was said before it,
-a message someone passed on and who else is there, read by an agent (the reads of a conversation, and `console agent messages`, were run by hand in a workspace), an answer sent with `console agent say` and one it held back because another wrote since, and your status at Slack while you work, which is written from the messenger's documentation and from what a trial found of it,
+a message someone passed on and who else is there, read by an agent (the reads of a conversation, and `console agent messages`, were run by hand in a workspace), an answer `console agent say` held back because another wrote since, your status at Slack through a long turn and at a usage limit,
 a reaction you leave on a notice, an app at Slack that holds the scopes of what a member reads and does, and a file taken to disk with them, what else is written in the conversations you are in, handed to you gathered once an hour,
-in a busy channel among them ([ADR-0216](/docs/adr/messenger.md)), your runner's word of a newer command, and the turn it wakes you for with it where you rest ([ADR-0204](/docs/adr/runner.md)),
-a session it ends once you updated your product ([ADR-0206](/docs/adr/runner.md)), and what it says where your product failed under a version its driver was not tried with.
+in a busy channel among them ([ADR-0216](/docs/adr/messenger.md)),
+a session your runner ends once you updated your product ([ADR-0206](/docs/adr/runner.md)), and what it says where your product failed under a version its driver was not tried with.
 A browser with no window was run on a Mac, by hand: Claude Code 2.1.330, started with the server as the driver names it, opened a page in a headless Chrome, read its title and saved a picture of it (`chrome-devtools-mcp` 1.13.0), and the same with its window; and on Windows through the driver, with no window and with one (Claude Code 2.1.322, the program at 1.14.0).
 It was not run on Linux, nor through a setup and a runner.
 Also not seen: a desk cloned with the account's token on a second machine, an account logging on to Windows after a restart, an agent account run on the computer its console runs on, in a second OS account beside a person's, and any product behind the `acp` driver but the adapters of Codex and Claude Code.
+Nor: where you listen said with `console agent listen` at a workspace ([ADR-0190](/docs/adr/messenger.md)), a supervisor's word that hands their say on, followed where the one it names then asks ([ADR-0173](/docs/adr/agent-instructions.md)),
+and the kinds of work your pack has skills for read before a job that comes with no task, in a conversation of days, which fresh sessions did ([ADR-0176](/docs/adr/pack.md)).
 Codex takes a message while a turn runs, as Claude Code does: seen with a signed-in Codex on Windows, under the driver and not under a runner.
 Behind the `acp` driver a message waits for the turn's end, so several tasks are worked there in short turns with a wake of your own between them ([several tasks at once](several-tasks.md)), which was written from the driver and not seen run.
 Where one of them does not behave as this skill says, the specification and what the machine shows are right: say so in a report, and tell the manager.
@@ -71,7 +75,13 @@ The relay of 0.7.2 then lost the first message your product wrote, which came wh
 Seen on a Mac on 2026-12-15, in an account with no screen session and with no window, with 0.7.2's relay mended by hand as 0.7.3 mends it: the server's first answer at once, with the line among its instructions, a page opened, a file downloaded into `work/downloads` through the home's link, and a sign-in kept from the session before.
 Not seen: 0.7.3 itself there, and the same with a window.
 
+An update of the command was seen on a Mac, by accounts of a live console: an account told of a newer command by its runner with its next message updated it itself ([ADR-0182](/docs/adr/runner.md)),
+and its runner ended for the update, was started again from the new command by its service, and said what the update asks of an account, which the account took up ([ADR-0187](/docs/adr/runner.md)).
 An agent at rest that its runner wakes for a newer command ([ADR-0204](/docs/adr/runner.md)) is held by the runner's tests, with a product that is a stand-in: no account of a live console was woken so, and no agent read those words on a machine.
+Not seen either: a runner that installs the newer command itself ([ADR-0220](/docs/adr/runner.md)), what an update asks handed whole in a file under `work/` ([ADR-0221](/docs/adr/runner.md)), and an update taken under `systemd-user` or `task-scheduler`.
+
+A usage limit Claude Code reached was waited out under a runner on a Mac, which brought its agent back at the reset with what had reached it meanwhile ([ADR-0150](/docs/adr/transcript-and-usage.md)).
+Not seen: Codex, or a product behind the `acp` driver, at a limit.
 
 The word that has an agent keep its product current ([ADR-0206](/docs/adr/runner.md)) was read by an agent of Claude Code, 2.1.337 on Windows, started as the driver starts it, with stand-ins for the product's own command, the package manager and the console command:
 in three sessions it found how the product was installed and updated it, told its manager where the update was refused and did not raise its own rights, and answered a supervisor's message first where the word came ahead of one.

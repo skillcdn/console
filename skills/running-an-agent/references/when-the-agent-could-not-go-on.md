@@ -26,6 +26,8 @@ To have a conversation end at the turn's end and not in the middle of it, tell t
 Every signal is on the account's record, with who sent it.
 
 The account takes what any of its supervisors says to it as its manager's word: yours, that of whoever is above you in the reporting line and an administrator's, by a tell or in a message at the messenger from the supervisor's own account ([ADR-0160](/docs/adr/agent-instructions.md)), the one worth what the other is.
+An organization that wants a tell for some kind of asking says so in what it adds to the rules, which an administrator writes (`console rules write --workspace`).
+What an app posts in your account at the messenger is your word to it too, so an app that posts other people's words is yours to keep out of that account ([ADR-0164](/docs/adr/messenger.md)).
 An account of yours it does not know, at another organization's workspace say, it takes for yours once you say so yourself, by a tell or from an account it knows to be yours, and another supervisor's account for theirs on your word the same way;
 and it takes instructions from whoever you tell it to, for everything or for a part of the work, as far as you said and no further, until you change the reporting line in the console for good ([ADR-0173](/docs/adr/agent-instructions.md)).
 Where two of you ask it what cannot both be done, it asks you both, as one decision.

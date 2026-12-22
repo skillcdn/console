@@ -4,6 +4,8 @@
 
 1. **An OS account for the agent,** apart from anyone's, on a machine that stays on.
    Whether it holds an administrator's rights is for whoever keeps the machine to say: an agent that is to install and update what it needs usually does.
+   Agent accounts that administer one machine are not kept apart: one reaches another's session and, through it, its secrets.
+   Where they are to be apart, each is a standard account that installs into its own home, and asks the machine's administrator for the rest.
    The computer the console itself runs on will do, a trial's say: the agent has an OS account of its own there all the same, the console's address on it (`http://127.0.0.1:<port>`) is every account's of that computer, and the agent's account stays logged in beside the person's (switch users, never log it out).
 2. **Logged in when the machine starts.**
    The runner is the OS account's own service, which needs no administrator: a launch agent on a Mac and a scheduled task on Windows, which run while the account is logged in, so set the machine to log it in.
