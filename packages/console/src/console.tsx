@@ -4989,6 +4989,7 @@ function WorkspacePage(props: {
           </>
         ) : (
           <section aria-label={agents.views.connected}>
+            <ListsShown data={data} lists={["tokens"]} />
             <p className="sc-lead">{accounts.yoursIntro}</p>
             {fresh !== undefined && (
               <NewToken
