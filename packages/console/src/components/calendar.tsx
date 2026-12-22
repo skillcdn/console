@@ -105,7 +105,7 @@ export interface CalendarProps<T extends RestTaskBrief = RestTaskBrief> {
   readonly goalHref?: ((goal: RestGoal) => string) | undefined;
   /** Where the calendar is on another month. */
   readonly monthHref: (month: string) => string;
-  /** The day the weeks begin on, as the workspace says (ADR-0035); the language's when left out. */
+  /** The day the weeks begin on, as the workspace says (ADR-0035); the device's when left out. */
   readonly weekStart?: WeekStart | undefined;
   /**
    * Whether a task is shown for its review and not as someone's own work (ADR-0253): where it
@@ -945,7 +945,7 @@ export interface WeekProps<T extends RestTaskBrief = RestTaskBrief> {
   readonly weekHref: (day: string) => string;
   /** What stands before a task's title where the tasks are of several projects: the project's mark. */
   readonly markOf?: ((task: T) => ReactNode) | undefined;
-  /** The day the week begins on, as the workspace says (ADR-0035); the language's when left out. */
+  /** The day the week begins on, as the workspace says (ADR-0035); the device's when left out. */
   readonly weekStart?: WeekStart | undefined;
   /** Whether a task is shown for its review and not as the member's own work (ADR-0253): such a task carries the pack's stamp in its dot's place. */
   readonly reviewOf?: ((task: T) => boolean) | undefined;
@@ -1097,7 +1097,7 @@ export function workloadOf(
 export interface WorkloadProps {
   readonly tasks: readonly RestTaskBrief[];
   readonly today?: string | undefined;
-  /** The day the week begins on, as the workspace says (ADR-0035); the language's when left out. */
+  /** The day the week begins on, as the workspace says (ADR-0035); the device's when left out. */
   readonly weekStart?: WeekStart | undefined;
   /** Where the board is, narrowed to one person's tasks, or to those with no worker. */
   readonly personHref?: ((person: RestPerson | undefined) => string) | undefined;

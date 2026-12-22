@@ -307,7 +307,7 @@ export interface PluginWorkspace {
    * UTC for a choice.
    */
   readonly timeZoneSet: boolean;
-  /** The day the week begins on (ADR-0035): `auto` leaves it to the language of whoever reads. */
+  /** The day the week begins on (ADR-0035): `auto` leaves it to the device of whoever reads. */
   readonly weekStart: WeekStart;
   /**
    * Whether the console shows every member to every member (ADR-0035): `everyone`, or

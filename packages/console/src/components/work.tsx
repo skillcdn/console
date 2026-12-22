@@ -38,7 +38,7 @@ export interface WorkListProps {
   readonly decisionHref: (projectKey: string, decisionId: string) => string;
   /** Where the page is with the week of a day at the top. */
   readonly weekHref: (day: string) => string;
-  /** The day the week begins on, as the workspace says (ADR-0035); the language's when left out. */
+  /** The day the week begins on, as the workspace says (ADR-0035); the device's when left out. */
   readonly weekStart?: WeekStart | undefined;
   /** Whether the plate is another member's, shown to whoever oversees them: what is up for a verdict is headed as theirs. */
   readonly theirs?: boolean | undefined;
