@@ -988,7 +988,7 @@ A deployment that could not be reached is `skills.unavailable`, and the request 
 
 `{ "workspace": rules, "project": rules, "plugins": [...] }`: the rules that hold in the project ([ADR-0023](../adr/agent-instructions.md)), for whoever may see it, each half shaped as `GET /api/v1/rules` answers:
 the workspace's, and the project's own, whose `source` is `written`, with its `body` and its `page`, or `none`, with `body` and `page` `null`, when the project adds nothing to the workspace's.
-A project's rules are the page `rules` of its documents, written and put away through the routes below.
+A project's rules are the page `rules` of its documents, written and put away through the routes of [The documents](#the-documents).
 `plugins` names the enabled plugins bound to the project, as their board project or on it, that the asker holds a role in, shaped as `GET /api/v1/rules` names them ([plugins.md](plugins.md), "The command").
 
 ### The documents

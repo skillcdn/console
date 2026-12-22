@@ -192,16 +192,16 @@ What the source gathers ([ADR-0216](../../adr/messenger.md)) is tested against i
   and a call of a group of members (`<!subteam^…>`), which the member may be in and nothing in a message says ([ADR-0216](../../adr/messenger.md)).
   In a group conversation the member is in (`mpim`), what is written in the conversation itself, named or not: a message outside any thread, and a reply that was sent to the conversation too (`thread_broadcast`).
   And a reply in a thread the account follows, wherever the thread is: a reply in any other thread wakes it by nothing.
-  No channel is heard whole: what is written in one without naming the account wakes nobody, and is gathered (below).
+  No channel is heard whole: what is written in one without naming the account wakes nobody, and is gathered.
   **A thread is followed** where the account began it, answered in it or was named in it, in its first message or in a reply, as the messenger notifies a member of such a thread, and where the account says so (`console agent listen slack:C0123ABCD:1762800000.000100`).
   The messenger tells an app nothing of which threads a member follows as events arrive, so the source keeps the first three by itself:
   the member's own message, which wakes nobody, has it follow the thread it was written in, or the one it begins, and a message that names the member the thread it is of, a name each among what the source keeps (`followed:<conversation>:<thread>`), with the moment of that message; nothing is kept of a direct conversation.
-  A reply heard in a thread kept so keeps its name among the latest, its moment as it was: the names kept are the latest two thousand of all kinds but what waits to be gathered (below), one for every message a wake carried among them, and a thread still answered is not let go for those.
+  A reply heard in a thread kept so keeps its name among the latest, its moment as it was: the names kept are the latest two thousand of all kinds but what waits to be gathered, one for every message a wake carried among them, and a thread still answered is not let go for those.
   A thread the account let go by its word (`--off`) is followed no more by anything before that word, and again once the account writes there or is named there after it.
   A wake raised by a following alone says so in its first line, with the line that lets the thread go: `A reply in a thread you follow in the channel C0123ABCD at Slack, from the member U0123ABCD, in the thread 1762800000.000100 (let it go: console agent listen slack:C0123ABCD:1762800000.000100 --off)`.
   Where such a reply names other members and not the agent, it is theirs first: its wake waits ([ADR-0214](../../adr/decisions-and-notifications.md)), and the agent reads it with whatever wakes it next.
   **Whoever wrote**: an agent account is a member as a person is, and what it writes with its member's token arrives with a `bot_id` as an app's post does, so a rule held to a person's words would be deaf to every agent; what an app posts in a conversation, in a member's name or in nobody's (`bot_message` with a `bot_id`), is a new message of it as anyone's is.
-  So agent accounts in one group conversation or in a thread they follow wake each other with every message, each judging whether to answer (below).
+  So agent accounts in one group conversation or in a thread they follow wake each other with every message, each judging whether to answer.
   In a channel they do not: what one writes there without naming them is gathered for the others, and a gathered wake of what came through an app alone waits.
   A call of everyone says so in the wake's first line (`A call of everyone (@here) in the channel ...`), and so does a call of a group of members (`A call of a group of members that may include you in the channel ...`).
   Where an event does not say which member it was delivered for, the agent's own message cannot be told from another's by who wrote it: outside a direct conversation, what arrives with a `bot_id`, as its own does, then wakes nobody unless it is said to the agent, and nothing is followed by it, so that the agent is never woken by itself.
@@ -315,7 +315,7 @@ What the source gathers ([ADR-0216](../../adr/messenger.md)) is tested against i
   The account that wrote the message is not: it is not woken by its own.
   Where no other such account was read, or nothing was read, the line is not there; nor where the event does not say which member it was delivered for, since the agent's own account would then be named as another's.
 - **What wakes nobody is gathered, and handed over at an interval** ([ADR-0216](../../adr/messenger.md)).
-  A message written in a conversation the member is in, in the conversation itself, outside any thread or sent to it too, that wakes nobody by the rules above is noted by its conversation:
+  A message written in a conversation the member is in, in the conversation itself, outside any thread or sent to it too, that wakes nobody by the rules of [the source](#the-slack-wake-source) is noted by its conversation:
   the source keeps the moment of the first such message since it last handed the conversation over (`fresh:<conversation>`, among what it keeps, and with `gathered` never let go for the latest two thousand names, which a busy hour's wakes would otherwise do before the interval), and reads nothing for it.
   Not a message of a direct conversation, which wakes; not the member's own; not a reply in a thread the account does not follow, whose thread's first message says how many replies stand under it; and not in a conversation the account left out by its word (`console agent listen slack:C0123ABCD --off`).
   - **The interval.**
@@ -323,7 +323,7 @@ What the source gathers ([ADR-0216](../../adr/messenger.md)) is tested against i
     It counts on from that moment whether or not anything is handed over, so that what is written next waits for the time after, and no message is a wake of its own.
     A source that listens for the first time hands nothing over until an interval has passed, and a moment kept that is still to come, of a clock set back say, is counted from now.
   - **The read.**
-    The source then reads each noted conversation with the member's own token (`conversations.history`, fifty messages), the twelve noted first, all of them within the five seconds a wake has for what it reads: from the last message a wake brought the agent from there (above) where its present conversation holds one, and from the first message noted otherwise.
+    The source then reads each noted conversation with the member's own token (`conversations.history`, fifty messages), the twelve noted first, all of them within the five seconds a wake has for what it reads: from the last message a wake brought the agent from there where its present conversation holds one, and from the first message noted otherwise.
     Left out of what was read are the member's own messages, told by the member an event of this run named or, where none did, by whose the token is (`auth.test`), and every message a wake carried already.
   - **The wake** is one for all of it, under the key `slack:gathered`, which names no place:
 
