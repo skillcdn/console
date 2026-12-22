@@ -309,7 +309,7 @@ describe("the acp driver", () => {
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
-          session: { notices: {} },
+          session: { notices: {}, compaction: {} },
         },
         // The protocol has a client say a version: none that this one was told is said as none.
         clientInfo: {
@@ -1600,6 +1600,47 @@ describe("the acp driver", () => {
       { type: "event", kind: "error", text: "The index could not be read." },
       { type: "event", kind: "thinking", text: "**Reading the file**" },
       { type: "event", kind: "assistant", text: "Done." },
+      { type: "turn_completed" },
+    ]);
+    await session.stop();
+  });
+
+  it("tells the runner once that the agent put the conversation in fewer words, and says one that did not go through", async () => {
+    const compaction = (compactionId: string, status: string, more: Json = {}) =>
+      update("compaction_update", { compactionId, status, ...more });
+    const agent = agentThat({
+      prompt: (asked, one) => {
+        one.says(
+          compaction("fewer-1", "in_progress"),
+          compaction("fewer-1", "completed"),
+          // What it says of one that is over, its summary say, is of the same one.
+          update("compaction_summary_chunk", {
+            compactionId: "fewer-1",
+            content: text("They keep the word quince."),
+          }),
+          compaction("fewer-1", "completed", { summary: [text("They keep the word quince.")] }),
+          compaction("fewer-2", "in_progress"),
+          compaction("fewer-2", "failed", { error: "Not enough messages to compact." }),
+          { id: asked.id, result: { stopReason: "end_turn" } },
+        );
+      },
+    });
+    const session = driverFor(agent).start(OPTIONS);
+    await session.send(message("/compact"));
+    const seen = await until(session, [], isType("turn_completed"));
+    expect(seen.slice(2)).toEqual([
+      {
+        type: "event",
+        kind: "status",
+        text: "The product compacted the conversation.",
+        data: { compacted: true },
+      },
+      { type: "compacted" },
+      {
+        type: "event",
+        kind: "status",
+        text: "The agent could not compact the conversation: Not enough messages to compact.",
+      },
       { type: "turn_completed" },
     ]);
     await session.stop();

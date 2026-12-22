@@ -1,5 +1,8 @@
 import { MAX_FILE_BYTES } from "../limits.js";
-import { TRANSCRIPT_PICTURE_TYPES } from "../vocabulary.js";
+import {
+  TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS,
+  TRANSCRIPT_PICTURE_TYPES,
+} from "../vocabulary.js";
 import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
@@ -335,11 +338,12 @@ function agentOf(initialized: unknown): { name: string | undefined; version: str
 const hello = (version: string | undefined): Json => ({
   protocolVersion: PROTOCOL_VERSION,
   // What the agent has to tell beside its work, a warning say, is taken as a notice: an agent
-  // that is offered none says it as its own words, in the middle of its answer.
+  // that is offered none says it as its own words, in the middle of its answer. That it put
+  // the conversation in fewer words is taken too: unasked, an agent shows it as a tool call.
   clientCapabilities: {
     fs: { readTextFile: false, writeTextFile: false },
     terminal: false,
-    session: { notices: {} },
+    session: { notices: {}, compaction: {} },
   },
   // The protocol has a client say its version: the command's, or none that it knows.
   clientInfo: {
@@ -505,6 +509,8 @@ function sessionOf(
   let waiting: DriverMessage[] = [];
   let ready = false;
   let results = 0;
+  /** The compaction whose end was said last: an agent may say more of one that is over. */
+  let compacted: string | undefined;
 
   /** What the agent says in pieces, kept until it is whole: a block of the transcript. */
   let piece: { kind: "assistant" | "thinking"; text: string } | undefined;
@@ -668,6 +674,35 @@ function sessionOf(
             text: cut(words, MAX_INPUT_LENGTH),
           });
         }
+        return;
+      }
+      case "compaction_update": {
+        const id = textOf(update.compactionId);
+        if (
+          id === undefined ||
+          id === compacted ||
+          (update.status !== "completed" && update.status !== "failed")
+        ) {
+          return;
+        }
+        compacted = id;
+        flush();
+        sayCalls();
+        if (update.status === "completed") {
+          // Said as a fact as well as in words (ADR-0233), and to the runner too (ADR-0166):
+          // what the agent was handed before is a summary at best.
+          emit(
+            { type: "event", kind: "status", text: COMPACTED_WORDS, data: { compacted: true } },
+            { type: "compacted" },
+          );
+          return;
+        }
+        const why = textOf(update.error)?.trim() ?? "";
+        emit({
+          type: "event",
+          kind: "status",
+          text: `The agent could not compact the conversation${why.length === 0 ? "" : `: ${cut(why, MAX_INPUT_LENGTH)}`}${/[.!?]$/.test(why) ? "" : "."}`,
+        });
         return;
       }
       case "config_option_update":
