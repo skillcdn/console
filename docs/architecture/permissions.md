@@ -7,7 +7,7 @@
 
 - People sign in through an identity provider the organization already uses, GitHub or Google (Workspace), one or both ([ADR-0005](../adr/sign-in.md)): the console keeps a session and never a password of its own.
   The provider's token is used once, server-side, to ask who the person is, and then dropped: nothing of it is kept, since membership is decided here and not at the provider.
-  A provider is an adapter of one port, `IdentityProvider`; a person is known by the provider and its immutable id of the account, and called by their login there (an address, at Google).
+  A provider is an adapter of one port, `IdentityProvider`; a person is known by the provider and its immutable id of the account, and called by their login there (an address, at Google); an account at a second provider is a second member, and nothing links the two.
 - Membership is the console's own record, kept by an administrator ([ADR-0022](../adr/workspace.md)): a person is in or deactivated, and what let them in is written on them.
   The configuration names what vouches, never who:
   the git host's organization (`GITHUB_ORG`, read through a GitHub App at sign-in and by the worker on a schedule, which takes out those who left and back in those who returned), the Google Workspace domain (`GOOGLE_WORKSPACE_DOMAIN`), which Google vouches for at sign-in and, once an administrator connects its directory on the settings, the worker reads on a schedule the same way,
@@ -15,9 +15,8 @@
   the first administrator is the operator's to make, with the image's role `admin` ([ADR-0244](../adr/workspace.md)), a login nobody has signed in with let in by that grant at its first sign-in.
   Everyone else is let in by an administrator on the People page, by login: whoever signs in with that account is the person, and the listing is bound to the account from then on.
   An administrator takes a person out, which refuses them on every request from the next one, their agents with them, and keeps them with everything they did, their agents' tokens included:
-  a token of a person who is out is refused with the reason, and is theirs again when they are back in ([ADR-0044](../adr/sign-in.md)); the organization's own come and go with it.
+  a token of a person who is out is refused with the reason, and is theirs again when they are back in, and a run of theirs is not ended for it: it ends as every run not heard from does ([ADR-0044](../adr/sign-in.md)); the organization's own come and go with it.
   A domain or an organization taken out of the configuration takes its people with it.
-  Reading the Workspace's own directory stays open.
   The directory keeps a work email per person, the address Google vouched for at sign-in or one an administrator wrote, read by an administrator, the person and a plugin consented to read it, and by nobody from the feed ([ADR-0069](../adr/workspace.md)).
 - A token is what an agent, a script or a console of a person's own acts as that person with:
   scoped to that person, revocable, expiring unless the person chose otherwise and the organization allows it (`TOKEN_DAYS_AT_MOST`), stored as a hash, and presented as `Authorization: Bearer` to the REST API and the feed, where it is the credential and needs no origin ([ADR-0004](../adr/sign-in.md)).
@@ -30,7 +29,8 @@
   On its machine its command signs in as the account itself ([ADR-0088](../adr/agent-accounts.md)):
   the connection an agent asks for, in which the command asks to be the account (`console login --self`) and the account says "this is me" in its own browser, yields a session of the command's in place of a token, which lasts while it is used and lapses when left unused, and is held to what a token may ask: it makes no token and approves no connection.
   An invitation code leads a machine to the guide and gives nobody the account.
-  The one rule of the policy that reads a member's kind keeps an agent account from administering the workspace; who supervises it, the administrators and whoever manages it directly or up the reporting line, is one function of the policy, `supervises`, as every such rule is.
+  No rule of the policy reads a member's kind to say what they may do, and an agent account administers where it is made an administrator ([ADR-0180](../adr/agent-accounts.md)).
+  The kind says whom a rule is about: only an agent account is supervised, and who supervises it, the administrators and whoever manages it directly or up the reporting line, never the account itself, is one function of the policy, `supervises`, as every such rule is.
   How far back a supervisor and the account read its transcript is one more, `transcriptReadFrom`, by the role alone: a week, and thirty days for an administrator ([ADR-0230](../adr/transcript-and-usage.md));
   a supervisor reads its record of signals as far back, `signalsReadFrom`, and what waits undelivered whatever its age ([ADR-0245](../adr/transcript-and-usage.md)).
   Whatever reads how one member stands to another reads all three, the direct link, every level of the line and the administrators, and the other way where it says who reports to whom (`writersFor`, [ADR-0164](../adr/messenger.md)):
@@ -40,12 +40,13 @@
 - Roles in a project ([ADR-0008](../adr/workspace.md)): an owner configures it, a member works on it; a workspace administrator is an owner of every project.
   A project open to the workspace has everyone of it as a member, and a listing there makes an owner; a private one has only those listed ([ADR-0035](../adr/workspace.md)).
   Whether a person, or the agent acting for them, may see or change anything in a project is decided on every request from these records, before any work is done, and a project that cannot be confirmed theirs is not found.
-  Configuring, which is roles, projects and their members, is done by a person on the console's own pages or by their agent with their token, within the same roles ([ADR-0021](../adr/sign-in.md)); only the tokens themselves are a person's own doing, signed in.
+  Configuring, which is roles, projects and their members, is done by a person on the console's own pages or by their agent with their token, within the same roles ([ADR-0021](../adr/sign-in.md)).
+  What stays a member's own doing, signed in, is the tokens themselves, the sessions, the approval of a connection and the grant to the Workspace's directory ([ADR-0242](../adr/workspace.md)); and an agent account's secrets and its runner's records are asked for on a session of the account's own, never with a token it made ([ADR-0087](../adr/agent-secrets.md)).
   A project is made by an administrator, who owns it and lists its owner ([ADR-0045](../adr/workspace.md)).
   A person's agents have their person's role in a project.
 - Who may see whom and what is one policy ([ADR-0035](../adr/workspace.md)):
   `apps/console/src/auth/policy.ts` holds every such rule as a condition the queries apply in SQL, so that a listing, a lookup and a reference agree and nothing is filtered after the fact; a route names its guard and asks nothing of its own; what cannot be decided is denied.
-  The settings a rule depends on are the workspace's, kept by an administrator on the Settings page and read on every request: today, who sees whom on the People page, everyone or only the people one shares a project with;
+  The settings a rule depends on are the workspace's, kept by an administrator on the Settings page and read on every request: today, who sees whom on the People page, everyone, or only the people one shares a project with, the administrators and one's own reporting line;
   beside it the workspace keeps the day its calendars begin a week on and its time zone, in which the command prints moments while the pages keep the browser's, the organization's short name, its domain and the services its agents work with, by what each is to them ([ADR-0089](../adr/agent-accounts.md)),
   which name nothing the console already knows from its deployment, and its language, for whoever has none of their own: the pages after the browser's languages, and every plugin call for such a person or for none ([ADR-0081](../adr/pages.md)).
   The rule of where a setting lives: what the operator decides when the deployment is made is in the environment (`deploy/README.md`); what the organization decides as it runs is on the Settings page, in the workspace's row; what a person decides for themselves, their language, is on the person.

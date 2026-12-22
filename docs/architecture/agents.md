@@ -6,11 +6,12 @@
 ## How agents take part
 
 - **An agent account works as a member of its own** ([ADR-0084](../adr/agent-accounts.md) to [ADR-0089](../adr/agent-accounts.md) and the decisions after them, built from the console's 0.5 line on).
-  It is an autonomous colleague: whatever a member may be given it may be given, by the same rules, an administrator's role alone excepted.
+  It is an autonomous colleague: whatever a member may be given it may be given, by the same rules, an administrator's role among it ([ADR-0180](../adr/agent-accounts.md)).
   It is assigned tasks, asked and answers, owns projects and may manage people or agents, under a manager it reports to and does not belong to.
   An administrator makes it; it signs in through the identity provider with an account of its own, and comes onto a machine from one line pasted in its own OS account: an invitation that leads to the guide and gives nobody the account, then `console agent setup`, in which the account says "this is me" to its own command, writes its desk and starts its runner;
   it is made in no project, and its onboarding is the console's first message to it, a wake of the console's own that waits on its record until a runner first connects ([ADR-0181](../adr/agent-accounts.md)), and what the agent cannot do itself is a decision to whoever can do it, on a task it writes for its setup;
   the console names the account it signs in with and says nothing of who makes it at the provider ([ADR-0094](../adr/agent-accounts.md)).
+  How an account presents itself at a service is no setting of the console's: an organization that wants its agents named as such, in a profile or in a channel, says so in its rules ([ADR-0143](../adr/agent-accounts.md)).
   Its supervisors read its transcript live and for a week after, an administrator for thirty days ([ADR-0230](../adr/transcript-and-usage.md)), and as far back where its turns went and what each cost in tokens, read,
   written and held as its context ([ADR-0265](../adr/transcript-and-usage.md)), without their content,
   from the command and as figures on its page ([ADR-0236](../adr/transcript-and-usage.md), [ADR-0233](../adr/transcript-and-usage.md)); they tell it, interrupt it and stop it; every signal names who sent it.
@@ -48,7 +49,7 @@
   Each is one or two requests of the REST API ([specs/rest.md](../specs/rest.md)), the one surface of the console;
   the command costs an agent nothing until it is used, and an agent learns it from its help, a table of the commands by who runs them and a page for a command or one of its forms, each within a bound in bytes,
   with a mistake answered by a sentence that says what to type ([ADR-0167](../adr/cli.md));
-  a command that writes answers with what its caller did not have, never with what was typed, and a task is read in brief where the question is where it stands ([ADR-0218](../adr/cli.md));
+  a command that writes answers with what its caller did not have, never with a body or a comment's words again, and a task is read in brief where the question is where it stands ([ADR-0218](../adr/cli.md));
   what an administrator or an owner does on the pages, the agent does with `console project`, `member`, `category` and `person role` ([ADR-0021](../adr/sign-in.md)).
   The console is not an MCP server.
 - **The project's documents are the agent's to read and write** ([ADR-0009](../adr/documents-and-files.md)): `console docs`, `console doc`, `console doc write`, `console doc attach`, `console doc archive` and `console doc restore`, each one request of the REST API under the project.
@@ -67,7 +68,7 @@
   What a run then showed a skill to lack goes back to whoever keeps the pack ([ADR-0178](../adr/pack.md)): the agent that met it leaves a note, `console skill note`, which a skill's load names in its last line, a job no skill fit among them;
   the console keeps the notes, never the pack, and tells nobody of one; a workspace names one member who keeps its skills, a person or an agent account, with the administrators standing in;
   and a keeper that is an agent account is woken for a round by the schedule, once a night at most, at the hour kept for it, while a note is open and its allowance has room, and three times in a row at the most for notes nobody left or closed since ([ADR-0262](../adr/pack.md)).
-  How a keeper keeps the skills, as a memory is kept, a skill added or taken out among it, and what stays a person's, money, access and the pack's licence always, and the pack's agreement, its manifests' rules and its checks unless the agreement leaves one to its keeper, is the skill `keeping-the-pack`; the console itself changes no pack.
+  How a keeper keeps the skills, as a memory is kept, a skill added or taken out among it, and what stays a person's, money, access and the pack's license always, and the pack's agreement, its manifests' rules and its checks unless the agreement leaves one to its keeper, is the skill `keeping-the-pack`; the console itself changes no pack.
   The console holds a public listing per address for a minute, holds nothing read with a token, and keeps nothing of the skills ([specs/rest.md](../specs/rest.md#get-apiv1projectskeyskills)).
   Where a command names no project, in a desk or in a folder a repository is about to be made in, the organization's pack is read by routes of its own, `/api/v1/workspace/skills`, for every member of the workspace ([ADR-0113](../adr/pack.md)).
   The command's reads of a pack are the skillcdn command's own, printed by `readPack` of `@skillcdn/cli` over a pack made of the console's answers:

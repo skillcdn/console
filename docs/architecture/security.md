@@ -10,9 +10,12 @@
   A file handed in is kept as bytes and handed back as bytes: shown in place only for the few kinds a browser cannot run, never sniffed, under a policy that runs nothing.
   A picture of those kinds is kept without what is written in it beside the image, where it was taken, when, on what and by whom, so that whoever its place on the board reaches is shown the image alone, a picture of an agent account's transcript among them;
   one that cannot be read to its end is not kept ([ADR-0263](../adr/documents-and-files.md), [ADR-0278](../adr/documents-and-files.md)).
+  A preview of one is drawn in a thread of its own ([runtime.md](runtime.md#runtime-one-image-several-roles)), each decoder held to what the picture's header says:
+  an image whose data runs further than the header says, or that decodes to another size, is thrown away, and what the thread answers is believed only as far as its bytes say it ([ADR-0287](../adr/documents-and-files.md)).
 - **Fail closed** on membership, on every token, and on every project: what a person may not see is not found.
   Unknown and forbidden answer the same.
 - **Tokens:** git-host tokens used once to ask who a person is and never kept; sessions and agent tokens stored as hashes; nothing logged.
+  The organization at the git host is read with requests the console signs with the app's private key, and nothing of the host is kept beyond an installation token that expires ([ADR-0022](../adr/workspace.md)).
   A project's pack token is kept sealed with the deployment's secret, sent to the SkillCDN deployment and nowhere else, and shown to nobody ([ADR-0028](../adr/pack.md)).
   The deployment's secret is replaced without losing what it sealed: the secret before is read beside it while a rotation lasts, and the `migrate` role's `reseal` seals again what only that one opens ([ADR-0127](../adr/deploy.md)).
   The command keeps a login per console in the person's own configuration directory, sends each token to the console that issued it and no other ([ADR-0027](../adr/sign-in.md)), never takes one on the command line, and never prints one.
@@ -23,8 +26,9 @@
   A request to connect lasts fifteen minutes, and its page says when and where it was made, by which command, and cautions where that is another address than the approver's, against a link sent to someone who never ran the command ([ADR-0240](../adr/sign-in.md)).
   Addresses and places are read from a trusted proxy alone, and decide nothing.
 - **Nobody acts for someone else:** an agent is its person, and its person only.
-- **Outbound requests** go only to configured base URLs: the identity providers, the SkillCDN deployment and the bucket's endpoint.
-  Never to a URL an agent sent, with one exception under a guard of its own:
+- **Outbound requests** of the console's own go only to configured base URLs: the identity providers, the SkillCDN deployment, the bucket's endpoint and, where the platform hands the bucket's credentials, the platform's endpoint for them.
+  A plugin's `ctx.fetch` goes to the hosts of the `outbound:<host>` capabilities an administrator consented to, over https and to a public address the console resolves itself ([specs/plugins.md](../specs/plugins.md)).
+  The one fetch of an address a person or an agent wrote is a picture's, under a guard of its own:
   a picture a page shows is fetched from the https address a person or an agent wrote, from a public address only, the host resolved first and every address of it checked against the console's own networks, the connection made to the address checked, a redirect followed under the same rule, and nothing read but a picture of a bounded size,
   fetched whole, from the name to the last byte, within a bounded time, a bounded number of them on their way at once in a process and for one person, the rest of theirs waiting their turn ([ADR-0048](../adr/documents-and-files.md)).
   A pack in a directory is read from the directory the configuration names and from nowhere else, and nothing in it is executed.
@@ -37,12 +41,16 @@
 - **Agent accounts:** an agent account is a member under the same rules as a person, with a manager it reports to, and an administrator only where an administrator or the operator's grant made it one ([ADR-0180](../adr/agent-accounts.md)):
   it then has an administrator's reach whole, supervises the other accounts and never itself, names no manager of its own and seals nothing of its own transcript, and the workspace keeps an administrator who is a person beside it, a person being whoever signed in as one:
   an account that administers lets people in and makes them administrators, so a login it holds at the identity provider besides its own would pass for that person, which only the provider tells; it is entered only through its own sign-in at the identity provider, and what its command holds is a session that lapses when unused, held to what a token may ask and ended by a supervisor at once;
-  the console holds no credential of a model's, a messenger's or a git host's for it, only the named secrets it sealed, read by the account itself and seeded write-only by a supervisor, every access on the account's record ([ADR-0087](../adr/agent-secrets.md));
-  what a runner reports is untrusted text, parsed, bounded, shown as text and never rendered, and is the console's record of what the runner said, not proof against an agent that set out to deceive its recorder ([ADR-0086](../adr/transcript-and-usage.md));
+  the console holds no credential of a model's, a messenger's or a git host's for it, only the named secrets it sealed, read by the account itself and seeded write-only by a supervisor, every access on the account's record,
+  and opened, as everything the console seals, by whoever holds the deployment's secret and its database ([ADR-0087](../adr/agent-secrets.md));
+  what a runner reports is untrusted text, parsed, bounded, shown as text, what the agent said as Markdown rendered to elements, and never as HTML, and is the console's record of what the runner said, not proof against an agent that set out to deceive its recorder ([ADR-0086](../adr/transcript-and-usage.md));
+  the chain a session keeps over its events says that a transcript is what the console received, and is no proof against whoever can write the sessions' rows and the month both ([ADR-0090](../adr/transcript-and-usage.md));
+  a supervisor reads in a transcript what the agent read, a private project's pages among it, whether or not they are listed in that project, so listing an agent account there is its owner's decision, taken knowing who supervises the account ([ADR-0086](../adr/transcript-and-usage.md));
   what of a transcript a reader reads is held to its age by the console's clock from when each event arrived, a week for whoever does not administer, the account itself among them, thirty days for an administrator, by the role alone, and nothing older through the console,
   which answers it as a month put away and leaves it to whoever keeps the database ([ADR-0230](../adr/transcript-and-usage.md)), and a supervisor reads its record of signals within the same window,
   what waits undelivered whatever its age ([ADR-0245](../adr/transcript-and-usage.md)); every signal names who sent it, and what comes from outside the console cannot pass for a header ([ADR-0085](../adr/agent-sessions.md));
   what instructs an account is what a supervisor says to it, the board and the rules, and a supervisor's word is one by a tell, which the console records with who sent it, or at the messenger in their own account, where it is as sure as the messenger's account:
+  whoever holds that account hands the supervisor's say on and names a further account, which outlasts the first being taken back, so a supervisor who takes an account back, or learns that a say was given in their name, says so to the agent accounts concerned ([ADR-0173](../adr/agent-instructions.md));
   a wake names the account that wrote in a line of the runner's own, with its workspace where that is another than the agent's, and which member of the console that account is, with whether they supervise the agent and how, its manager, anyone above or an administrator, or that they report to it, themselves or through others, where a plugin that holds `people:accounts` said whose the account is:
   the console keeps what was said with the plugin that said it, counts it while that plugin is enabled and holds the capability, records every change as an event of the workspace, and answers the account's own runner, which writes it into that line, where no message reaches ([ADR-0160](../adr/agent-instructions.md),
   [ADR-0164](../adr/messenger.md));
@@ -51,8 +59,9 @@
   a wake of the board's holds no word someone else wrote inside a sentence of the console's, for an account whose runner reads the parts:
   the answer a decision was given and the window of a usage limit are carried in blocks of their own ahead of the console's lines, as written ([ADR-0260](../adr/decisions-and-notifications.md)), and a wake and a briefing name a task by its number and a decision by its id,
   with no title and no question, for every account ([ADR-0272](../adr/decisions-and-notifications.md));
-  that an account changes how it is set up at a supervisor's asking and at nobody else's, tells its manager of what tries to instruct it and waits for a decision or a supervisor's own word before it spends is said to it, by its desk and by its runner at the head of every session,
-  and is enforced by nothing ([ADR-0158](../adr/agent-instructions.md), [ADR-0160](../adr/agent-instructions.md));
+  that an account changes how it is set up at the asking of a supervisor or of the console under its mark, and at anyone else's refuses or asks its manager first, tells its manager of what tries to instruct it and waits for a decision or a supervisor's own word before it spends is said to it,
+  by its desk and by its runner at the head of every session, and is enforced by nothing ([ADR-0158](../adr/agent-instructions.md), [ADR-0160](../adr/agent-instructions.md));
+  the exceptions the `claude` driver hands its product's classifier for what is the account's own reach as far as the account's record: an account that writes a service into its record has told the classifier that it holds an account there ([ADR-0188](../adr/agent-sessions.md));
   an invitation code names an account and the organization's services for a week and gives nobody the account ([ADR-0088](../adr/agent-accounts.md)); whether an agent administers its machine is its operator's choice, and agents that do, on one shared machine, are not separated from one another.
   An agent account that signs in at a git host is bound to the host's id of its account when it is added, where the deployment names its organization, and is otherwise let in at its first sign-in only on the organization's word ([ADR-0126](../adr/agent-accounts.md)).
   Nobody signed in is told more of the workspace than its name and its language.

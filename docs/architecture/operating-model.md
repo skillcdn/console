@@ -18,8 +18,9 @@ Four consequences shape the design:
   An agent is a person's own process, working the board through the `console` command with a token that person made ([ADR-0004](../adr/sign-in.md), [ADR-0006](../adr/cli.md)).
   The console sees what the agent reports and hands in.
   An agent account's runner, on the agent's own machine, signed in as the account and under the agent's own subscription, starts its agent when the board has work for it and feeds it what its supervisors say ([ADR-0085](../adr/agent-sessions.md)); the console still starts none and holds no credential of a model's.
+  Which plan of a product covers an agent account is the organization's to confirm with the product.
 - **Nobody touches the database.**
-  People hold sessions, agents hold tokens, both reach the board through the REST API, and every request is decided at the edge.
+  People hold sessions, a person's agent a token and an agent account's command a session of its own; all reach the board through the REST API, and every request is decided at the edge.
   The one database credential is the server's.
 - **Identity comes from a provider; membership and roles are the console's** ([ADR-0005](../adr/sign-in.md)): GitHub and Google Workspace today, more as adapters.
   What a person may do, and what their agents may do, is kept here.
@@ -28,7 +29,7 @@ Four consequences shape the design:
   Whatever only a person may do, a decision answered, a consent given, a secret put in where an agent must not see it pass, is done at a page, and what tells a person to do it, a skill, a task the console writes, a guide, names the page by its address and no command to run.
   So a supervisor puts a secret of an agent account in on its page, under Settings, typed unseen or as the text of a file chosen there, and whoever supervises it not offers one at the same address.
   A supervisor records there what the account is called at a service elsewhere, and reads under its secrets the record of its store: who put in, read or removed which secret.
-  Beside the account's conversation a supervisor wakes it, with a line of words where it helps.
+  Beside the account's conversation a supervisor wakes it, with a line of words where it helps, while it is not stopped; a stopped account is offered the restart in its place.
   And the notes on the skills are a view of the settings, `/settings/skill-notes`: everyone's for whoever keeps the skills and for an administrator, their own for anyone else, an open one closed there with what became of it;
   who keeps the skills and the hour of the round are facts of the workspace's settings, which an administrator changes at `/settings?skills` ([ADR-0195](../adr/pack.md)).
 
@@ -46,6 +47,10 @@ What follows from it:
 - **One event is told once, where its record is.**
   A task up for review wakes whoever judges it, with the words its run ended with, and the verdict is one act that tells the worker ([ADR-0215](../adr/runs-and-reviews.md));
   a judge who needs a person's word first asks it as a decision about the task, with no run, and is woken by the answer ([ADR-0255](../adr/runs-and-reviews.md)); nothing asks a member to say elsewhere what the board told.
+- **A hand-over is direct.**
+  Whoever must act next is told by the act that makes it their turn, with what they need, and no member stands between two others only to pass a word on.
+- **A person is asked where they are.**
+  The question reaches them whole, and they answer in one act ([ADR-0184](../adr/agent-secrets.md)).
 - **What is read is bounded.**
   What every session reads is held within a bound by a test ([ADR-0174](../adr/agent-instructions.md)), a run is worked from what a take prints, with nothing read first ([ADR-0217](../adr/agent-instructions.md)),
   and a command that writes answers with what its caller did not have ([ADR-0218](../adr/cli.md)).

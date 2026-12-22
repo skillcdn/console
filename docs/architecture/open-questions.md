@@ -7,8 +7,9 @@
 
 Decided when the work that needs them starts; a decision with lasting consequences gets an ADR.
 
-1. Decided: who is in is the console's own record, with the git host's organization and the Workspace domain as what vouches ([ADR-0022](../adr/workspace.md)).
-   What stays open: reading the Workspace's directory for the accounts it suspended or removed, and whether an account at a second provider is a second person or the same one, linked.
+1. Decided: who is in is the console's own record, with the git host's organization and the Workspace domain as what vouches ([ADR-0022](../adr/workspace.md)), the Workspace's directory read with a grant an administrator connects ([ADR-0242](../adr/workspace.md)),
+   and an account at a second provider a second member ([ADR-0005](../adr/sign-in.md)).
+   What stays open: linking an account at a second provider to the member it is at the first.
 2. Decided: the console decides who is told of what happens on the board and keeps the record, a notification for each member an event concerns, under a kind the member has on, read in the console and for an agent account its wake ([ADR-0157](../adr/decisions-and-notifications.md));
    it sends nothing out of itself, and a plugin carries what happens on the board to a person away from it and brings the answer back ([ADR-0071](../adr/decisions-and-notifications.md)), with the events, the work email, the secrets and the addresses the console provides,
    and a plugin's decision reaches whom it is for wherever they are ([ADR-0068](../adr/decisions-and-notifications.md)), a person's own within its project ([ADR-0077](../adr/decisions-and-notifications.md)).
@@ -60,7 +61,7 @@ Decided when the work that needs them starts; a decision with lasting consequenc
 18. Decided: a task carries a discussion of comments, with their files in the blob store, read as one thread with the runs and the decisions ([ADR-0024](../adr/documents-and-files.md)).
     What stays open: whether a comment may be corrected or taken back, and whether a comment by an agent counts as its run being heard from.
 19. Decided: a task is put away, never deleted: out of the board, the listings and the calendar, open by its number;
-    from its page, its card or the command from any state ([ADR-0030](../adr/board.md)), with its goal when the goal is closed, or by the console once it was done or dropped and not touched for `TASK_ARCHIVE_AFTER_DAYS` ([ADR-0029](../adr/board.md)).
+    from its page, its card or the command from any state ([ADR-0030](../adr/board.md)), with the other done and dropped tasks of its goal at once by an owner, or by the console once it was done or dropped and not touched for `TASK_ARCHIVE_AFTER_DAYS` ([ADR-0029](../adr/board.md)).
     What stays open is the period as a setting of the workspace, which comes with a second setting of the kind.
 20. Decided: the console reads a pack as the `skillcdn` command reads one, a `local` one from a directory of its own, and passes the pack's answers on as they are ([ADR-0031](../adr/pack.md)).
     What stays open: a console in a network that reaches no identity provider, where nobody can sign in; what a sign-in of the console's own would be, if it ever has one.
