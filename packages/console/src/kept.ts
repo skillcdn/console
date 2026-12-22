@@ -23,6 +23,8 @@ export const KEPT_SETTLE_MS = 150;
 export const KEPT_RETRY_MS = 2_000;
 /** How many beats a read may be under way before it is given up as failed, so that one that never ends holds nothing up. */
 export const KEPT_GIVEN_UP_BEATS = 2;
+/** How many reads in a row a write of the window may overtake: the next one ends, so that a run of writes holds no read off for good. */
+export const KEPT_OVERTAKEN_AT_MOST = 2;
 
 export interface KeptOptions<T> {
   /** Reads it; the signal ends a read nobody waits for any more. */
@@ -105,6 +107,8 @@ interface Entry {
   /** The way to call off the try that waits after a failure. */
   retry: (() => void) | undefined;
   failures: number;
+  /** How many reads in a row were given up for a write that overtook them. */
+  overtaken: number;
   /** How many beats passed since a read of it began. */
   beats: number;
   /** When its last read began. */
@@ -178,6 +182,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       return;
     }
     entry.reading = undefined;
+    entry.overtaken = 0;
     const waiters = entry.waiting;
     entry.waiting = [];
     if ("failure" in outcome) {
@@ -314,15 +319,19 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
    * A read under way is followed by another. After a write of this window (`written`) it is
    * given up instead: what it would answer may be of before the write, whose own answer the
    * page may show by then, and the read asked for after the write does not wait for it, however
-   * long it is on its way. Whoever waited for it waits for that one.
+   * long it is on its way. Whoever waited for it waits for that one. Not without end: where
+   * writes come closer together than a read takes, every read would be given up and none land,
+   * so after `KEPT_OVERTAKEN_AT_MOST` given up in a row the read under way is left to end, taken,
+   * and followed by another.
    */
   const mark = (entry: Entry, written: boolean): void => {
     const reading = entry.reading;
-    if (reading !== undefined && !written) {
+    if (reading !== undefined && (!written || entry.overtaken >= KEPT_OVERTAKEN_AT_MOST)) {
       entry.wanted = true;
       return;
     }
     if (reading !== undefined) {
+      entry.overtaken += 1;
       reading.controller.abort();
       entry.reading = undefined;
       entry.next = [...entry.waiting, ...entry.next];
@@ -347,6 +356,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.owed = false;
     entry.settling = false;
     entry.failures = 0;
+    entry.overtaken = 0;
     const waiters = [...entry.waiting, ...entry.next];
     entry.waiting = [];
     entry.next = [];
@@ -369,6 +379,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         next: [],
         retry: undefined,
         failures: 0,
+        overtaken: 0,
         beats: 0,
         readAt: Number.NEGATIVE_INFINITY,
         shown: 0,

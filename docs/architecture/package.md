@@ -52,7 +52,7 @@ What the pages show is then kept current by one keeper under one rule, in place 
 Who is signed in, with the number beside My decisions and the bell's mark, the parts of My decisions and a member's work are read with every beat;
 the workspace's lists every five minutes, with every beat while a page shows one, after a write that may have changed one, and on the window's return where half a minute has passed since they were read; the lists of the project the page is on when its stream says something changed, in place of the beat.
 One read of a piece is under way at a time, so that no answer arrives after a newer one, and one wanted meanwhile begins a moment after it ended, with whatever else came by then, never back to back.
-A read asked for before a write was answered is given up for one asked after it.
+A read asked for before a write was answered is given up for one asked after it, two in a row at most: where writes come closer together than a read takes, the next is left to end, taken, and followed by one more, so that a run of writes holds no read off for good.
 A read that failed is tried again, after two seconds and then further apart, and what a stream says meanwhile does not cut that pause short: a write of the window and a page that asks do.
 A window out of view reads nothing, and reads what it owes when it comes back.
 A page of a console of one's own keeps what it reads by itself the same way (`data.actions.keep`), and says which list of the workspace it shows (`data.actions.shows`).

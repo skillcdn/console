@@ -220,6 +220,52 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(count.taken).toEqual([2]);
   });
 
+  it("lets a read land in a run of writes: after two given up in a row the next ends, and one more follows", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const kept = await held(keeper, count, 1);
+    const write = { path: "/api/v1/plugins/leave/commands/ask" };
+    // Writes come closer together than a read takes, as a plugin's page sends them.
+    keeper.wrote(write);
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(2);
+    // An action waits for what its write changed to be shown.
+    let done = false;
+    const shown = kept.again().then(() => {
+      done = true;
+    });
+    keeper.wrote(write);
+    expect(count.asked.at(-1)?.signal.aborted).toBe(true);
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(3);
+    keeper.wrote(write);
+    expect(count.asked.at(-1)?.signal.aborted).toBe(true);
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(4);
+    // The third write in a row: the read under way is left to end, or none ever would.
+    const fourth = count.asked.at(-1);
+    keeper.wrote(write);
+    keeper.wrote(write);
+    expect(fourth?.signal.aborted).toBe(false);
+    await pass(KEPT_SETTLE_MS * 4);
+    expect(count.begun()).toBe(4);
+    fourth?.answer(2);
+    await shown;
+    expect(done).toBe(true);
+    expect(count.taken).toEqual([1, 2]);
+    // What it answered may be of before the last write: one more read follows, a moment later.
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(5);
+    // And a write gives that one up again, as it does where writes are few.
+    keeper.wrote(write);
+    expect(count.asked.at(-1)?.signal.aborted).toBe(true);
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(6);
+    count.asked.at(-1)?.answer(3);
+    await settled();
+    expect(count.taken).toEqual([1, 2, 3]);
+  });
+
   it("reads everything a write may have changed at one moment, once for writes that come together", async () => {
     const { keeper, pass } = stage();
     const count = source<number>();
