@@ -46,6 +46,7 @@ Draw for 20 and look at 16.
 
 1. Replace `<name>.svg`, or add a file.
    A name already in use stays what it shows: a project's mark and a plugin's page name it.
+   A name is taken out of the pack only as a breaking change, its changeset's entry starting with `Breaking:`, and a project that named it shows its symbol from then on.
 2. For a new one, add its name to the `icons` of its group in `groups.json`, where it should stand among the others.
 3. Run `pnpm icons`.
    It reads this folder, says what it refuses, and writes `../src/icons/glyphs.ts`, which is committed with the files.
