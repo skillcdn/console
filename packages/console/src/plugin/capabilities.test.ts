@@ -38,7 +38,7 @@ describe("the words board:read is consented with", () => {
       expect(opens).not.toContain("call");
     }
     const korean = ko.plugins.capability["board:read"].opens;
-    expect(korean).toContain("보드 프로젝트와 플러그인에 지정한 프로젝트");
+    expect(korean).toContain("보드 프로젝트와 플러그인이 올라가 있는 프로젝트");
     expect(korean).not.toContain("호출");
   });
 });
