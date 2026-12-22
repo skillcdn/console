@@ -1,10 +1,12 @@
 # Architecture: the vocabulary
 
-> A page of the [architecture](../architecture.md), whose index has the overview and names the other areas. It describes the console as it is built, unless it says otherwise, and is kept current in the change that makes it otherwise.
+> A page of the [architecture](../architecture.md), whose index has the overview and names the other areas.
+> It describes the console as it is built, unless it says otherwise, and is kept current in the change that makes it otherwise.
 
 ## Vocabulary
 
-These are the concepts the schema, the API and the UI are named after. The vocabulary in code is `@skillcdn/console/api`; the schema is in [`apps/console/README.md`](../../apps/console/README.md#data-model).
+These are the concepts the schema, the API and the UI are named after.
+The vocabulary in code is `@skillcdn/console/api`; the schema is in [`apps/console/README.md`](../../apps/console/README.md#data-model).
 
 | Concept | What it is |
 |---|---|

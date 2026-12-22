@@ -1,8 +1,11 @@
 # Contributing to the SkillCDN Console
 
-Thanks for your interest. The console is pre-alpha and moving quickly, so please open an issue before starting anything larger than a small fix: the design may already be changing under you.
+Thanks for your interest.
+The console is pre-alpha and moving quickly, so please open an issue before starting anything larger than a small fix: the design may already be changing under you.
 
-The rules for working in this codebase are in [`AGENTS.md`](AGENTS.md), which names the pages that say the rest ([conventions, testing and dependencies](docs/agreement/code.md), [documentation](docs/agreement/docs.md)), and those of a workspace in the `AGENTS.md` of its folder. They apply to people and AI agents alike. This file covers setup, the commands and the contribution process.
+The rules for working in this codebase are in [`AGENTS.md`](AGENTS.md), which names the pages that say the rest ([conventions, testing and dependencies](docs/agreement/code.md), [documentation](docs/agreement/docs.md)), and those of a workspace in the `AGENTS.md` of its folder.
+They apply to people and AI agents alike.
+This file covers setup, the commands and the contribution process.
 
 ## Setup
 
@@ -10,7 +13,8 @@ You need:
 
 - **pnpm 12.4 or newer** (`npm install -g pnpm@latest`). pnpm then pins its own exact version and downloads the pinned Node.js 24 runtime for project scripts; both are verified against the lockfile.
 - **Docker**, for the local PostgreSQL and the bucket the integration tests run against, and for building the image.
-- Node.js 24 as your system Node.js is recommended so editors and ad-hoc commands match. It is not required for pnpm scripts.
+- Node.js 24 as your system Node.js is recommended so editors and ad-hoc commands match.
+  It is not required for pnpm scripts.
 
 ```sh
 pnpm install
@@ -21,7 +25,8 @@ pnpm check                                          # lint, build, typecheck, te
 
 ## Commands
 
-Run everything from the repository root through pnpm. The everyday ones, `pnpm check`, the local PostgreSQL and the tests of one workspace, are in [`AGENTS.md`](AGENTS.md#commands); the rest:
+Run everything from the repository root through pnpm.
+The everyday ones, `pnpm check`, the local PostgreSQL and the tests of one workspace, are in [`AGENTS.md`](AGENTS.md#commands); the rest:
 
 | Task | Command |
 |---|---|
@@ -40,22 +45,34 @@ Run everything from the repository root through pnpm. The everyday ones, `pnpm c
 | The console on this machine with the pages changing as their sources do, for changing how a page looks: the console of `pnpm dev:plugins` behind Vite's development server at one origin, `http://127.0.0.1:11200`, with the work of an invented organization on every page (sign in as `alice`) and the tokens and every part by itself at `/parts`, a plugin's frame reading the stylesheet from its sources too; Claude Code's preview starts it from `.claude/launch.json` | `pnpm dev`; `--port`, `--plugin` and `--keep` as `pnpm dev:plugins` takes them, no `--public-url` |
 | The console on this machine for a person to look at the plugins' pages: the default UI, the example plugin enabled, the fixtures `leave` and `gate` installed for the settings pages to have a plugin to enable, the plugins' hooks and jobs running in the process, the fixture's people signing in from the browser, a database of its own that goes with it; a built plugin of another checkout installed beside them, to enable on the settings page | `pnpm dev:plugins`, then the addresses it prints; `pnpm dev:plugins --plugin <dir>` for the plugin; `--public-url <origin>` to be reached through a tunnel and `--keep` to keep the database between runs, as `apps/console/README.md` says |
 
-Packages compile to `dist/` and consume each other's compiled output. Going through `turbo` builds upstream packages first; calling a package script directly can test against a stale `dist/`.
+Packages compile to `dist/` and consume each other's compiled output.
+Going through `turbo` builds upstream packages first; calling a package script directly can test against a stale `dist/`.
 
 ## Claude Code's own files
 
-`CLAUDE.md` imports `AGENTS.md` and holds nothing else: an import costs every session what the imported file costs, and `pnpm check` measures `CLAUDE.md` with it ([what an agent is handed stays short](docs/agreement/docs.md#what-an-agent-is-handed-stays-short)). What is in `.claude/` is Claude Code's own and holds no rule of its own: `.claude/rules/workspaces.md` is given to it when it opens a file of a workspace, and points at the `AGENTS.md` of that workspace; `.claude/rules/pages.md` when it opens a file of the console's pages, and points at the rules for them, `packages/console/src/styles/AGENTS.md`, and at the catalogue of the parts beside it; the hook in `.claude/settings.json` runs `pnpm check:styles` after a file is written and hands back what it refuses; `.claude/launch.json` is how its preview starts `pnpm dev`.
+`CLAUDE.md` imports `AGENTS.md` and holds nothing else: an import costs every session what the imported file costs, and `pnpm check` measures `CLAUDE.md` with it ([what an agent is handed stays short](docs/agreement/docs.md#what-an-agent-is-handed-stays-short)).
+What is in `.claude/` is Claude Code's own and holds no rule of its own: `.claude/rules/workspaces.md` is given to it when it opens a file of a workspace, and points at the `AGENTS.md` of that workspace;
+`.claude/rules/pages.md` when it opens a file of the console's pages, and points at the rules for them, `packages/console/src/styles/AGENTS.md`, and at the catalogue of the parts beside it; the hook in `.claude/settings.json` runs `pnpm check:styles` after a file is written and hands back what it refuses; `.claude/launch.json` is how its preview starts `pnpm dev`.
 
 ## Process
 
-1. Make one logical change. Add tests. Update the docs the table in [`docs/agreement/docs.md`](docs/agreement/docs.md) lists. A change to the published package (`packages/console`) also adds a changeset: `pnpm changeset`.
+1. Make one logical change.
+   Add tests.
+   Update the docs the table in [`docs/agreement/docs.md`](docs/agreement/docs.md) lists.
+   A change to the published package (`packages/console`) also adds a changeset: `pnpm changeset`.
 2. Commit with [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`.
 3. Run `pnpm check`.
-4. **Maintainers** currently push directly to `main` (`git pull --rebase` first); a pull-request flow will replace this later. **Everyone else:** fork, open a pull request against `main` and fill in the checklist.
-5. A change to the package is released from its changeset: the release workflow turns the pending changesets into one version pull request, and a maintainer merging it publishes ([ADR-0007](docs/adr/0007-the-package-is-published-through-trusted-publishing-and-versioned-on-the-core-line.md)). The bump is `patch` unless the change adopts the next line of SkillCDN, which is a `minor`; an entry that changes what exists starts with `Breaking:` ([ADR-0034](docs/adr/0034-the-package-is-versioned-on-skillcdns-line-one-line-at-a-time-with-a-patch-of-its-own.md)).
+4. **Maintainers** currently push directly to `main` (`git pull --rebase` first); a pull-request flow will replace this later.
+   **Everyone else:** fork, open a pull request against `main` and fill in the checklist.
+5. A change to the package is released from its changeset: the release workflow turns the pending changesets into one version pull request, and a maintainer merging it publishes ([ADR-0007](docs/adr/0007-the-package-is-published-through-trusted-publishing-and-versioned-on-the-core-line.md)).
+   The bump is `patch` unless the change adopts the next line of SkillCDN, which is a `minor`; an entry that changes what exists starts with `Breaking:` ([ADR-0034](docs/adr/0034-the-package-is-versioned-on-skillcdns-line-one-line-at-a-time-with-a-patch-of-its-own.md)).
 
-Found a security problem? Do not open an issue. Follow [`SECURITY.md`](SECURITY.md).
+Found a security problem?
+Do not open an issue.
+Follow [`SECURITY.md`](SECURITY.md).
 
 ## License of contributions
 
-The console is licensed under the [MIT License](LICENSE.md). By contributing you agree that your contribution is licensed under it, like the rest of the repository, and you confirm that you wrote the contribution or otherwise have the right to submit it under these terms. Please do not submit code copied from projects under copyleft or source-available licenses, and do not add dependencies under such licenses: the `@skillcdn/*` packages, under the main repository's license, are the one exception.
+The console is licensed under the [MIT License](LICENSE.md).
+By contributing you agree that your contribution is licensed under it, like the rest of the repository, and you confirm that you wrote the contribution or otherwise have the right to submit it under these terms.
+Please do not submit code copied from projects under copyleft or source-available licenses, and do not add dependencies under such licenses: the `@skillcdn/*` packages, under the main repository's license, are the one exception.

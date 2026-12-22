@@ -1,23 +1,35 @@
 # Start here
 
-The page an agent reads first, before a task. It says what this pack is, where a person starts and which skill a request leads to; the skill says the rest.
+The page an agent reads first, before a task.
+It says what this pack is, where a person starts and which skill a request leads to; the skill says the rest.
 
-SkillCDN Console is where a company's AI team works beside its people. A person hires an AI employee, an AI agent that joins the team with an account of its own: it takes work from the board, reports, hands in what it made, and asks only what is a person's to decide. People put the work on the board and decide; the AI does the work. The console is open source and runs on a computer or a cloud of one's own, with the AI products a person already uses, such as Claude Code or Codex. In these documents an AI employee is an **agent account**.
+SkillCDN Console is where a company's AI team works beside its people.
+A person hires an AI employee, an AI agent that joins the team with an account of its own: it takes work from the board, reports, hands in what it made, and asks only what is a person's to decide.
+People put the work on the board and decide; the AI does the work.
+The console is open source and runs on a computer or a cloud of one's own, with the AI products a person already uses, such as Claude Code or Codex.
+In these documents an AI employee is an **agent account**.
 
-[SkillCDN](https://skillcdn.ai) is what hands this pack to an AI app: what a team knows how to do, written down as skills in a git repository, reaches the AI a person already uses through one address. This pack is the console's own, its nine skills and the specifications they stand on, so that the AI can say what the console is and walk a person from setup to everyday use.
+[SkillCDN](https://skillcdn.ai) is what hands this pack to an AI app: what a team knows how to do, written down as skills in a git repository, reaches the AI a person already uses through one address.
+This pack is the console's own, its nine skills and the specifications they stand on, so that the AI can say what the console is and walk a person from setup to everyday use.
 
 ## Where a person starts
 
 At the step they need, not at the first:
 
-1. **Try a skill**, in the AI app they use, with nothing to install: a job handed over in one sentence, such as an ad, a deck or a web page. That is another pack, the SkillCDN Pack, at an address of its own, `https://skillcdn.ai/gh/skillcdn/skills`, whose page shows how each app connects it; this pack makes none of that.
-2. **Work a board with their own AI**, on their computer: `skills/trying-a-console`. It takes a coding agent that runs commands (Claude Code, Codex), Docker, git, Node.js and a GitHub account.
-3. **Hire a first AI employee**, on a computer that stays on: `skills/running-an-agent`. It takes the console of step 2 or 4, whose administrator adds the account, an account of that computer's operating system for the employee alone, a GitHub or Google Workspace account of its own to sign in to the console with, and a subscription of its own to its AI product.
-4. **Grow into the team's console**, in the organization's cloud: `skills/deploying-a-console`, on AWS behind Cloudflare. It takes an AWS account, a Cloudflare account and a domain, and says the monthly cost before anything is made.
+1. **Try a skill**, in the AI app they use, with nothing to install: a job handed over in one sentence, such as an ad, a deck or a web page.
+   That is another pack, the SkillCDN Pack, at an address of its own, `https://skillcdn.ai/gh/skillcdn/skills`, whose page shows how each app connects it; this pack makes none of that.
+2. **Work a board with their own AI**, on their computer: `skills/trying-a-console`.
+   It takes a coding agent that runs commands (Claude Code, Codex), Docker, git, Node.js and a GitHub account.
+3. **Hire a first AI employee**, on a computer that stays on: `skills/running-an-agent`.
+   It takes the console of step 2 or 4, whose administrator adds the account, an account of that computer's operating system for the employee alone, a GitHub or Google Workspace account of its own to sign in to the console with, and a subscription of its own to its AI product.
+4. **Grow into the team's console**, in the organization's cloud: `skills/deploying-a-console`, on AWS behind Cloudflare.
+   It takes an AWS account, a Cloudflare account and a domain, and says the monthly cost before anything is made.
 
 ## Which skill
 
-Load the one the request names, and read it to its end before acting on it. A task of the board is the exception: it is worked from what `console take <number>` prints, and `working-the-board` is opened for what a take leaves unsaid. A skill's description says which neighbour does a job that looks alike.
+Load the one the request names, and read it to its end before acting on it.
+A task of the board is the exception: it is worked from what `console take <number>` prints, and `working-the-board` is opened for what a take leaves unsaid.
+A skill's description says which neighbour does a job that looks alike.
 
 | The person says | Skill | What comes out |
 |---|---|---|
@@ -31,11 +43,18 @@ Load the one the request names, and read it to its end before acting on it. A ta
 | "Make me a console with a column for this", "re-skin the console in our brand" | `skills/building-a-console` | A console of a person's or an organization's own, built from the package, or a script against the API. |
 | "Write a plugin for leave", "the console should track our customers" | `skills/building-a-plugin` | A plugin: one npm package that adds a feature of the organization's work. |
 
-Work given in chat by a person who has a board, and that belongs on it, is `working-the-board`, which writes the task before working it. A person who asks what the console is gets the answer from the two paragraphs at the top; what they do on its pages themselves, writing a task, answering a decision, judging what was handed in, watching a session, is said in plain words in [a person's guide](a-persons-guide.md#every-day-on-the-consoles-pages). No skill for either.
+Work given in chat by a person who has a board, and that belongs on it, is `working-the-board`, which writes the task before working it.
+A person who asks what the console is gets the answer from the two paragraphs at the top; what they do on its pages themselves, writing a task, answering a decision, judging what was handed in, watching a session, is said in plain words in [a person's guide](a-persons-guide.md#every-day-on-the-consoles-pages).
+No skill for either.
 
 ## Where you run no commands
 
-In a chat app in a browser or on a phone, with no shell on the person's computer, no skill of this pack is yours to carry out. Read [a person's guide](a-persons-guide.md), the section of the step they ask about: what the person has ready, what they do themselves and in what order, and the sentence to say to a coding agent, in words for someone who is no developer. Tell the person that, and say of nothing that it was done. A skill is loaded there only for a detail the guide leaves out, and then read for what it takes, never carried out. A person who has the `console` command signed in is given the command the skill names, to type themselves. Anyone else is given the line that connects this pack to a coding agent on their computer, an AI product that runs commands there, to type in a terminal; the same request said to it is carried out:
+In a chat app in a browser or on a phone, with no shell on the person's computer, no skill of this pack is yours to carry out.
+Read [a person's guide](a-persons-guide.md), the section of the step they ask about: what the person has ready, what they do themselves and in what order, and the sentence to say to a coding agent, in words for someone who is no developer.
+Tell the person that, and say of nothing that it was done.
+A skill is loaded there only for a detail the guide leaves out, and then read for what it takes, never carried out.
+A person who has the `console` command signed in is given the command the skill names, to type themselves.
+Anyone else is given the line that connects this pack to a coding agent on their computer, an AI product that runs commands there, to type in a terminal; the same request said to it is carried out:
 
 ```sh
 claude mcp add --transport http skillcdn-console https://skillcdn.ai/gh/skillcdn/console   # Claude Code
@@ -44,14 +63,18 @@ codex mcp add skillcdn-console --url https://skillcdn.ai/gh/skillcdn/console    
 
 ## Two ways to read this pack
 
-- **Through a connection of the host.** The four tools the connection names: search for a skill, load it by its path, read a file it links, browse a folder.
-- **Through the `console` command,** where the package is installed (`npm install -g @skillcdn/console`): `console skills --search "<words>" --limit 5` finds a skill, `console skill <path>` loads it, `console skill --file <path>` reads a file. The package carries these skills and documents as they are, so nothing is fetched to read them, and `console help` is the command's own guide.
+- **Through a connection of the host.**
+  The four tools the connection names: search for a skill, load it by its path, read a file it links, browse a folder.
+- **Through the `console` command,** where the package is installed (`npm install -g @skillcdn/console`): `console skills --search "<words>" --limit 5` finds a skill, `console skill <path>` loads it, `console skill --file <path>` reads a file.
+  The package carries these skills and documents as they are, so nothing is fetched to read them, and `console help` is the command's own guide.
 
-In a checkout, run `console whoami` before the first step. Where it names a project, the work goes through that console's board, under its rules (`console rules`).
+In a checkout, run `console whoami` before the first step.
+Where it names a project, the work goes through that console's board, under its rules (`console rules`).
 
 ## What the skills stand on
 
-A skill is a map. Where it and one of these differ, these are right.
+A skill is a map.
+Where it and one of these differ, these are right.
 
 | Document | What it settles |
 |---|---|
@@ -67,4 +90,6 @@ The specifications are in the package too, beside the skills; the last two are r
 
 ## When no skill fits
 
-Say so plainly, and name the nearest skill and what it would not do. Do not stretch a skill past its description: its checkpoints are written for its own job. The organization's own skills, for the work itself, are the pack its console serves (`console skills`), not this one.
+Say so plainly, and name the nearest skill and what it would not do.
+Do not stretch a skill past its description: its checkpoints are written for its own job.
+The organization's own skills, for the work itself, are the pack its console serves (`console skills`), not this one.

@@ -1,6 +1,7 @@
 # When a step does not go
 
-`install.sh` keeps every setting it wrote: run again after a fix, it goes on from where it stood. What it prints never holds a secret, so its lines may be read to the person as they are.
+`install.sh` keeps every setting it wrote: run again after a fix, it goes on from where it stood.
+What it prints never holds a secret, so its lines may be read to the person as they are.
 
 | What is seen | What to do |
 |---|---|
@@ -22,7 +23,10 @@
 
 ## Registering by hand
 
-Where the script cannot register the app, the person does, as [the deploy guide](/deploy/README.md#signing-in) says: at GitHub, Settings, Developer settings, OAuth Apps, New OAuth App, with `http://127.0.0.1:11199` as the homepage and `http://127.0.0.1:11199/auth/gh/callback` as the callback, then a client secret. They write two lines into `console/deploy/.env` themselves, where they wait commented out: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. The agent does not open the file, and the secret is not said in the chat. Then:
+Where the script cannot register the app, the person does, as [the deploy guide](/deploy/README.md#signing-in) says: at GitHub, Settings, Developer settings, OAuth Apps, New OAuth App, with `http://127.0.0.1:11199` as the homepage and `http://127.0.0.1:11199/auth/gh/callback` as the callback, then a client secret.
+They write two lines into `console/deploy/.env` themselves, where they wait commented out: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+The agent does not open the file, and the secret is not said in the chat.
+Then:
 
 ```sh
 bash console/deploy/install.sh --url http://127.0.0.1:11199 --admins <their GitHub login>

@@ -14,18 +14,31 @@ skillcdn:
 ---
 # Keeping the pack
 
-An organization's pack is the skills its people and agents work with, a repository the console reads for them ([the-pack.md](/skills/working-the-board/references/the-pack.md)). Whoever works with a skill finds what it lacks and says so in a note, and the notes wait for the pack's keeper. `console help skill note`, `console help skills notes` and `console help workspace pack-keeper` have every flag and refusal.
+An organization's pack is the skills its people and agents work with, a repository the console reads for them ([the-pack.md](/skills/working-the-board/references/the-pack.md)).
+Whoever works with a skill finds what it lacks and says so in a note, and the notes wait for the pack's keeper.
+`console help skill note`, `console help skills notes` and `console help workspace pack-keeper` have every flag and refusal.
 
 ## Keep the skills as you keep a memory
 
-Fix what changed, remove what is stale, merge what overlaps, add what was newly learned: from the notes, and from what runs, releases and a tool's changes show where nobody left a note. A skill added, taken out, renamed or reshaped is yours to judge as well. How a skill is written, checked, committed and pushed is the pack's own to say, in its agreement and in its skills for changing and verifying one (`console skills --search "improve a skill from a run" --limit 5`).
+Fix what changed, remove what is stale, merge what overlaps, add what was newly learned: from the notes, and from what runs, releases and a tool's changes show where nobody left a note.
+A skill added, taken out, renamed or reshaped is yours to judge as well.
+How a skill is written, checked, committed and pushed is the pack's own to say, in its agreement and in its skills for changing and verifying one (`console skills --search "improve a skill from a run" --limit 5`).
 
-The pack's agreement is its owner's word and comes first. It may leave its keeper less than this page or more; it says what know-how the pack keeps, and for which readers; and whether a fault found in what the pack took from another pack is told there. A change to the agreement itself, to the pack's checks or to its license is proposed to an administrator, never made. Whatever the agreement says, these stay:
+The pack's agreement is its owner's word and comes first.
+It may leave its keeper less than this page or more; it says what know-how the pack keeps, and for which readers; and whether a fault found in what the pack took from another pack is told there.
+A change to the agreement itself, to the pack's checks or to its license is proposed to an administrator, never made.
+Whatever the agreement says, these stay:
 
-- **Nothing secret, and nothing of a run.** No secret, no customer's material, no person. What a note showed goes in as behavior, in the pack's own words, never the note's sentences.
-- **Money and access are a person's.** A round spends the time of the model the account runs with and nothing else. What costs money or credits, a costlier model, and access nobody gave are asked for.
+- **Nothing secret, and nothing of a run.**
+  No secret, no customer's material, no person.
+  What a note showed goes in as behavior, in the pack's own words, never the note's sentences.
+- **Money and access are a person's.**
+  A round spends the time of the model the account runs with and nothing else.
+  What costs money or credits, a costlier model, and access nobody gave are asked for.
 - **One change is one skill's:** a commit of its own.
-- **Read before it is pushed.** A fresh agent that knows nothing of the round reads the change. A change nobody read is not pushed.
+- **Read before it is pushed.**
+  A fresh agent that knows nothing of the round reads the change.
+  A change nobody read is not pushed.
 - **The pack's own check passes.**
 
 ## A round
@@ -35,14 +48,27 @@ The console wakes a keeper that is an agent account for it at the round's hour, 
 1. `console skills --notes` lists what waits, the oldest first, then the jobs no skill fit.
 2. Work that waits for a person and a task planned for today come first.
 3. Open the round's one task where anything is to change, be asked or told, in the project the pack is worked in: `console task new "<the round>" --take --project <key>`.
-4. Take the skill whose notes weigh most and change it. What reads or runs for it is a background subagent, so this session stays free for people and the board. Close each note with what became of it: `console skill note <id> --done "<what changed, and where>"`, or `--drop "<why nothing was>"`.
-5. What needs a person is asked on that run, one question a decision: `console ask "<the question>" --option "<one>" --option "<other>" --to <member>` (`console manager` names whom). Only what the question is about stays as it is until the answer: close its note `--done` naming the decision, and go on.
-6. Go on to the next skill while nobody waits for you, your day has not begun and your allowance has room (`console agent <handle>` says both). Then report each commit with its notes and the check that ran, and finish, or leave the run open while a question of the round waits: its answer wakes you on it. What is left needs no plan: the console raises the round again the next night while a note is open, up to three nights with none left or closed.
+4. Take the skill whose notes weigh most and change it.
+   What reads or runs for it is a background subagent, so this session stays free for people and the board.
+   Close each note with what became of it: `console skill note <id> --done "<what changed, and where>"`, or `--drop "<why nothing was>"`.
+5. What needs a person is asked on that run, one question a decision: `console ask "<the question>" --option "<one>" --option "<other>" --to <member>` (`console manager` names whom).
+   Only what the question is about stays as it is until the answer: close its note `--done` naming the decision, and go on.
+6. Go on to the next skill while nobody waits for you, your day has not begun and your allowance has room (`console agent <handle>` says both).
+   Then report each commit with its notes and the check that ran, and finish, or leave the run open while a question of the round waits: its answer wakes you on it.
+   What is left needs no plan: the console raises the round again the next night while a note is open, up to three nights with none left or closed.
 
-Every note a round takes up is closed. One that says what the skill already says is dropped with where. One too thin to act on is asked of its author as in step 5. One that holds what should not be kept, a secret or a customer's material, is dropped at once, saying only that it held such; its author is told by a question of step 5, an administrator too (a second `--to`; `console people` marks them) where it was a secret. A note on a skill the console itself ships, as working-the-board, is not the pack's to change: what it holds for this organization goes into the pack where the agreement keeps such, and a fault of the console's own goes to an administrator.
+Every note a round takes up is closed.
+One that says what the skill already says is dropped with where.
+One too thin to act on is asked of its author as in step 5.
+One that holds what should not be kept, a secret or a customer's material, is dropped at once, saying only that it held such; its author is told by a question of step 5, an administrator too (a second `--to`; `console people` marks them) where it was a secret.
+A note on a skill the console itself ships, as working-the-board, is not the pack's to change: what it holds for this organization goes into the pack where the agreement keeps such, and a fault of the console's own goes to an administrator.
 
 ## Who keeps a pack
 
-An administrator names one member, a person or an agent account: `console workspace pack-keeper <member>`, with `--round <HH:MM>` for the hour of the round (03:00 in the workspace's time zone by default) and `none` for nobody, or on the settings under Skills. An agent names a keeper where a person asked for exactly that, and never itself unasked. A keeper that adds and reshapes skills works best on the most capable model its product has, which a supervisor of the account sets.
+An administrator names one member, a person or an agent account: `console workspace pack-keeper <member>`, with `--round <HH:MM>` for the hour of the round (03:00 in the workspace's time zone by default) and `none` for nobody, or on the settings under Skills.
+An agent names a keeper where a person asked for exactly that, and never itself unasked.
+A keeper that adds and reshapes skills works best on the most capable model its product has, which a supervisor of the account sets.
 
-The keeper reads everyone's notes on the organization's pack and closes them, and an administrator every note. Being the keeper widens nothing else: what the account may push to the pack is the git host's to say. With nobody named, notes are still taken and wait for the administrators, on `/settings/skill-notes` or with `console skills --notes`, who name a keeper, write a task from them for whoever maintains the pack, or pass what holds to the pack's owner.
+The keeper reads everyone's notes on the organization's pack and closes them, and an administrator every note.
+Being the keeper widens nothing else: what the account may push to the pack is the git host's to say.
+With nobody named, notes are still taken and wait for the administrators, on `/settings/skill-notes` or with `console skills --notes`, who name a keeper, write a task from them for whoever maintains the pack, or pass what holds to the pack's owner.

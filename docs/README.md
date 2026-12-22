@@ -1,6 +1,7 @@
 # Documentation
 
-The map of the documents: what each one is for and when it changes. The rules for when to update them are in [`agreement/docs.md`](agreement/docs.md).
+The map of the documents: what each one is for and when it changes.
+The rules for when to update them are in [`agreement/docs.md`](agreement/docs.md).
 
 | Document | Purpose | Lifecycle |
 |---|---|---|
@@ -27,7 +28,11 @@ The map of the documents: what each one is for and when it changes. The rules fo
 
 ## Principles
 
-- **Write for a reader with no context.** The next contributor, a person or an agent, starts from the repository alone.
-- **Facts and decisions, not history or essays.** Git history is the changelog.
-- **One home per fact.** Link instead of repeating.
-- **This repository is public.** Operations details, business reasoning and comparisons with other products do not belong here.
+- **Write for a reader with no context.**
+  The next contributor, a person or an agent, starts from the repository alone.
+- **Facts and decisions, not history or essays.**
+  Git history is the changelog.
+- **One home per fact.**
+  Link instead of repeating.
+- **This repository is public.**
+  Operations details, business reasoning and comparisons with other products do not belong here.

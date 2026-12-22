@@ -30,6 +30,7 @@
     "clean": "turbo run clean",
     "check:text": "node scripts/check-text-safety.mjs",
     "check:agents": "node scripts/check-agent-files.mjs",
+    "check:lines": "node scripts/check-doc-lines.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:version": "node scripts/check-version-line.mjs",
     "check:skills": "skillcdn check && skillcdn catalog --check README.md && node scripts/check-skills.mjs",

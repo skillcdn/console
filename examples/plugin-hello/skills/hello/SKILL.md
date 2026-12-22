@@ -7,7 +7,8 @@ metadata:
 ---
 # Greeting through Hello
 
-The plugin keeps greetings as records of the console. An agent greets as the person whose token it holds; the greeting is that person's own, kept by their id, and shows their name as it is now.
+The plugin keeps greetings as records of the console.
+An agent greets as the person whose token it holds; the greeting is that person's own, kept by their id, and shows their name as it is now.
 
 ## Commands
 
