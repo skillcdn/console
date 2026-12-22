@@ -7901,7 +7901,7 @@ async function withoutLoginWords(
   const parsed = written === undefined ? undefined : parseRunnerConfig(written);
   const config = parsed?.ok === true ? parsed.config : DEFAULT_RUNNER_CONFIG;
   const known = SIGN_IN_WITHOUT_LOGIN[config.driver];
-  const without = `Started so, the runner is in no login of ${machine.user}: it has no screen, so no browser with a window opens, and no keychain a login unlocks, so a sign-in kept there is not found.`;
+  const without = `Started so, the runner is in no login of ${machine.user}: it has no screen, so nobody sees a window its browser opens, and no keychain a login unlocks, so a sign-in kept there is not found.`;
   if (known === undefined) {
     return [
       `${without} Where the agent's product keeps its sign-in there, sign it in as its own documentation says for a machine nobody is logged in at: what the desk's runner.json names under secrets.env is handed to it from the account's store.`,

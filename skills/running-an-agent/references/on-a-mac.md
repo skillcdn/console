@@ -43,7 +43,7 @@ It takes an administrator of the Mac, once, and leaves the runner in no login:
    In a terminal of the agent's OS account, signed in as the agent's subscription, run `claude setup-token`, and put what it prints in as the account's secret `claude.token`, on the account's settings page, `<console>/agents/<handle>/settings`.
    A desk the setup wrote names that secret already; in a desk that was there, the agent adds `"secrets": { "env": { "CLAUDE_CODE_OAUTH_TOKEN": "claude.token" } }` to its `runner.json`.
    Until the secret is kept, the product is not signed in under the service.
-   How Codex, or a product behind `acp`, is signed in there was not seen: its own documentation says.
+   An account whose product is Codex was seen at work so, signed in; how Codex, or a product behind `acp`, is signed in there, its own documentation says.
 3. **Other tools are signed in again, or handed their token.**
    What a tool kept in the login keychain is not found, and the tool answers as one that is signed out.
    Signed in again from the agent's own session, a tool keeps its sign-in in a file of its own that only the account reads, as a git host's command line does (`~/.config/gh/hosts.yml`).
@@ -51,9 +51,9 @@ It takes an administrator of the Mac, once, and leaves the runner in no login:
 4. **The runner finds what the setup's shell found.**
    The unit carries the `PATH` of the shell the setup, or the refresh, was run in, and no login's: a tool that shell did not find, the runner and its sessions do not find either.
    Run the refresh again from a shell that has the account's whole `PATH`; the unit then changed, and the line it prints is the administrator's to run once more.
-5. **A window needs a login.**
-   The agent's browser is `headless` there, and `window` and `chrome` open nothing.
-   For a step that needs a window, a sign-in a service stops without one say, the runner is run in a login for that while:
+5. **A window that someone is to see needs a login.**
+   With `window` the agent's browser opens there with its window and the agent works in it, and nobody can see it or act in it (seen on 2026-12-23).
+   For a step that needs a person at the window, or a sign-in that a service stops there too, the runner is run in a login for that while:
    an administrator takes the service out (`sudo launchctl bootout system/ai.skillcdn.console.runner.<OS account>`), the account logs in at the screen and starts the runner in its desk (`console runner --url <origin> --account <login>`),
    and after the step that runner is ended and the service loaded again (`sudo launchctl bootstrap system /Library/LaunchDaemons/ai.skillcdn.console.runner.<OS account>.plist`).
 

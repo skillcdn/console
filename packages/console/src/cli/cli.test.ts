@@ -11088,7 +11088,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const MEANWHILE =
       "Until that line is run, the runner goes on with the unit that is there and with what it names: where that is the folder of an older Node.js, keep the folder until then.\n";
     const WITHOUT =
-      "Started so, the runner is in no login of mira: it has no screen, so no browser with a window opens, and no keychain a login unlocks, so a sign-in kept there is not found.";
+      "Started so, the runner is in no login of mira: it has no screen, so nobody sees a window its browser opens, and no keychain a login unlocks, so a sign-in kept there is not found.";
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
 
     it("writes the unit in the account's home, runs nothing of an administrator's, says the one line and hands over", async () => {

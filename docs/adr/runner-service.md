@@ -10,7 +10,7 @@ macOS has a second service, `launchd-daemon`, beside `launchd`: a unit of the ma
 A setup writes it only where it is named, and goes on with it wherever the machine reads its unit already.
 The setup runs nothing of an administrator's: it writes the unit as a file in the account's home and says one whole line, which an administrator runs once.
 The line installs the unit the setup wrote, checked against a sum the line carries, and nothing the account's copy came to hold since.
-A runner in no login has no keychain and no window, so its product is signed in from the account's store.
+A runner in no login has no keychain and no screen, so its product is signed in from the account's store and nobody sees a window its browser opens.
 Why: a Mac logs one account in by itself, and none while its disk is encrypted, so a Mac that agent accounts share comes back from a restart with one at work at the most; a setup runs in a session of the agent's product, where nobody types a password; anything that runs as the account can write its copy anew before the line is run.
 Rejected: carrying the unit in the line, too long for anyone to read; checking the account's file and then installing it, which can change between the two.
 Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [cli.md](../specs/cli.md), "Setting a machine up".

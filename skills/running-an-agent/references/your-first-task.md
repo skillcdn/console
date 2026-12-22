@@ -14,7 +14,8 @@ What it rests on:
 - **Where a sign-in is stopped, go on by yourself** ([ADR-0183](/docs/adr/agent-instructions.md)).
   `"headless"` is the browser you stay in.
   Where a service stops a sign-in there, name `"window"` in your `runner.json`, asking nobody, sign in, and name `"headless"` again: what was signed in at with the window stays signed in without it.
-  Where your runner is in no login (`launchd-daemon` on a Mac), no window opens: that step takes an administrator and a login of yours, as [a Mac nobody is logged in at](on-a-mac.md#a-mac-nobody-is-logged-in-at) says, so ask your manager for it and go on with what needs none.
+  Where your runner is in no login (`launchd-daemon` on a Mac), the window opens and you work in it, but nobody can see it or act in it.
+  Where the sign-in stays stopped there, or a step needs a person at the window, that takes an administrator and a login of yours, as [a Mac nobody is logged in at](on-a-mac.md#a-mac-nobody-is-logged-in-at) says: ask your manager for it and go on with what needs none.
   Seen on a Mac on 2026-11-26: Google answered a new sign-in from a browser with no window with an error page after its second step, twice, and took it with the window.
   Ask a person only where the window does not come up, or a step needs a person's hand, a code sent to someone's phone say; a window nobody sees is looked for first in the screen session of your own OS account, since each account logged on to a machine has its own.
   Where the window does not do either, `"chrome"`, with a person at the screen for most of it.

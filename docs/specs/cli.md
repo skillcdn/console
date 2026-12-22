@@ -819,7 +819,7 @@ After the guide:
    On macOS it then says what leaves an agent unheard once nobody is at the machine, each in a line, with what to change and what the change costs.
    First, under `launchd`, a logout ([ADR-0292](../adr/runner-service.md)):
    the runner is kept in the account's login, a logout or a restart of what draws the screen ends every login and the runner with it, macOS logs an account in by itself only when the machine starts, and the machine's own service outlives every login,
-   said with its whole line, `console agent setup --refresh --service launchd-daemon` in the desk and then the line that prints, and with its cost, no window and no keychain a login unlocks; where the screen is another account's, that the account is not logged in at it now.
+   said with its whole line, `console agent setup --refresh --service launchd-daemon` in the desk and then the line that prints, and with its cost, no window on the screen and no keychain a login unlocks; where the screen is another account's, that the account is not logged in at it now.
    Then it reads the settings, as any account may read them and changing none: a sleep when idle and a power failure the machine does not start after (`pmset -g`);
    a restart the OS account is not logged in after, since its service runs while it is logged in, where FileVault is on (`fdesetup status`), which logs no account in by itself and is given up only at the cost of a disk anyone who takes it reads,
    or where the one automatic login macOS has is nobody's or another account's (`autoLoginUser` of the login window's preferences), as on a machine several agents share; and, where the account is not logged in by itself, updates of macOS that install themselves and restart for it.

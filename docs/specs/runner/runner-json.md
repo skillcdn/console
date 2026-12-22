@@ -62,7 +62,8 @@ In the desk, the working directory the runner is started in; written by setup, t
     A desk that names no browser, on a machine set up before the program was looked for, has none until the program is installed.
   - `"window"`: the same browser, program and profile with its window, started without `--headless` (the relay is started with `--window`): for when someone is to see the agent's browser, or to act in it.
     The agent names it in its own `runner.json` and names `"headless"` again after, and the runner takes each change between two turns; what was signed in at with a window stays signed in without one.
-    It opens on the desktop the OS account is logged in at, and where there is none, the program does not start; a runner in no login ([the service](the-service.md), `launchd-daemon`) has none, whoever is logged in.
+    It opens on the desktop the OS account is logged in at.
+    A runner in no login ([the service](the-service.md), `launchd-daemon`) has none, whoever is logged in: Google Chrome started with its window all the same there, and a page was opened and read in it, in a session of such an account (seen on a Mac, 2026-12-23), but nobody can see that window or act in it, and neither the driver nor the relay says so.
     No setup writes it: an agent names it by itself where a sign-in is stopped with no window, asking nobody, and names `"headless"` again after ([ADR-0183](../../adr/agent-instructions.md)),
     which the desk's `AGENTS.md` says in a clause, since it reads otherwise as a change of how the account is set up.
     Seen on a Mac on 2026-11-26: a new sign-in at Google, which a browser with no window was answered with an error page for after its second step, twice, went through with the window, in the same profile, and stayed once the desk named `"headless"` again; and with several OS accounts logged on to one Mac, each account's window came up in its own screen session.
