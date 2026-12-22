@@ -96,4 +96,4 @@ The line says what to look at and what for, and names no tool: how the account r
 The console reads no account elsewhere and keeps nothing of what one was sent.
 Why: an agent account reads what wakes it, and nothing wakes it for a mail or for a notice at a service, so a notice with a day on it lies unread past the day.
 Rejected: a sentence in the desk's `AGENTS.md`, which every session of every account reads for what concerns one moment of a day (ADR-0174); a wake of its own at an hour of its own, one more turn a day; the console reading the accounts and waking the account for what arrived, which would hold the credentials of every account elsewhere (ADR-0087).
-Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
+Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [your-day.md](../../skills/running-an-agent/references/your-day.md), "Your day".

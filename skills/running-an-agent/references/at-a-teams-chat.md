@@ -25,9 +25,9 @@ All of it points your judgment and is no procedure, and what a supervisor or you
   A screen, a design, a chart, a page as it stands: its pictures go with the post that tells of it, several where they help, a light and a dark version or a before and an after say.
   Whoever looks in then sees it at a glance, where a link asks them to go and look and words only describe it.
   The words beside the pictures stay as long as their matter needs.
-  The command that sends your words carries no file: a picture goes by the messenger's own methods, [at Slack](slack-app.md#sending).
+  The command that sends your words carries no file: a picture goes by the messenger's own methods, [at Slack](slack-sending.md#sending).
 - **A name is for whoever is needed right away**, a person or an agent alike, and for nobody whose part can wait: whoever you name sees it at once, and whoever you do not sees it when they next look.
   Call everyone only for what everyone must know at once.
   Now or later is what the reader needs, never the hour.
 - **Weigh what the message notifies, as the messenger has it.**
-  A name may have its member called by every later reply of a thread, where a post of its own, or a reaction, calls them once or not at all: [at Slack](slack-app.md#what-a-message-of-yours-notifies).
+  A name may have its member called by every later reply of a thread, where a post of its own, or a reaction, calls them once or not at all: [at Slack](slack-sending.md#what-a-message-of-yours-notifies).

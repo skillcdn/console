@@ -23,7 +23,7 @@ It configures the console on a supervisor's own word or a task of the board, as 
 The workspace keeps an administrator who is a person: nobody takes the role from the last one, makes them an agent account or takes them out, but the organization that let them in.
 Why: whether an account is trusted with the console is the organization's to say, as of a person; what configures the console never rests on accounts alone, whose sign-ins live on machines, and a person can always take it back on its own pages.
 Rejected: a narrower administration for an account, a second role to keep equal to the first in every rule; an account that administers as its own supervisor, whose word would count as its manager's.
-Spec: [rest.md](../specs/rest.md), "`PATCH /api/v1/people/<id>`" and "`GET /api/v1/agents` and `POST /api/v1/agents`"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
+Spec: [rest.md](../specs/rest.md), "`PATCH /api/v1/people/<id>`" and "`GET /api/v1/agents` and `POST /api/v1/agents`"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "Where you administer the console".
 
 ## ADR-0126: An agent account at a git host is bound to the host's account when it is added
 

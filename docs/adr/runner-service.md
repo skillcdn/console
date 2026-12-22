@@ -31,7 +31,7 @@ A setup says as it ends what a logout would end, and writes nothing unasked that
 The skill `running-an-agent` keeps what holds on every system, and each system has a page of its own among its references.
 Why: a machine nobody sits at restarts and loses its logins with nobody asking, and which runner a logout ends has to be read before it comes; what is true of one system alone, in the skill every agent account reads, is read on the others too.
 Rejected: a mark in each service's unit, exact, but every unit written before would read as changed, an administrator's line to run again; writing the machine's own service (ADR-0189) unasked on a Mac with no screen session, which takes an administrator the setup does not have.
-Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [cli.md](../specs/cli.md), "Setting a machine up"; [SKILL.md](../../skills/running-an-agent/SKILL.md), "The agent: working as an account".
+Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [cli.md](../specs/cli.md), "Setting a machine up"; [what-is-yours-to-keep.md](../../skills/running-an-agent/references/what-is-yours-to-keep.md), "Your machine restarts, and a login ends".
 
 ## ADR-0293, ADR-0298, ADR-0301: A runner measures its machine and its account's share of it, and the page shows the two apart
 

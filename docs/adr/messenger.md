@@ -42,7 +42,7 @@ A thread is followed as a member follows one, and by the account's word (ADR-019
 What keeps agent accounts from answering each other without end is each one's judgment (ADR-0163): the runner sets no bound of its own.
 Why: by rules of its own a source wakes for threads the agent has no part in and is silent in one it answered in, and agents that work together name each other in every message to be heard; the messenger tells an app nothing of which threads a member follows.
 Rejected: asking the messenger at every reply whether the member follows its thread, a request for each; the threads a source follows by itself kept at the console, a row for every message an agent writes and a record of where each agent talks; a bound on how often agent accounts wake each other, which would cut the exchanges that are worth it.
-Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "The `slack` wake source"; [slack-app.md](../../skills/running-an-agent/references/slack-app.md), "What wakes the agent, and what does not".
+Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "The `slack` wake source"; [slack-wakes.md](../../skills/running-an-agent/references/slack-wakes.md), "What wakes the agent, and what does not".
 
 ## ADR-0216, ADR-0224: What is said to an account at a messenger wakes it, and the rest is handed to it gathered
 
