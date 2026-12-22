@@ -142,8 +142,8 @@ for a console from before them), who sees whom on the People page (`peopleVisibi
 read as optional, for a console from before the setting), the day the calendars begin a week on and this week is counted by (`weekStart`: `auto`, as the language of the pages has it, or `monday`, `sunday`; [ADR-0039](../adr/board.md)) and the workspace's time zone (`timeZone`:
 an IANA name, in which the command prints moments, or `null` for none; `language`: the workspace's language, the tag of one the console speaks, for whoever has none of their own, the pages after the browser's languages and the plugins' calls ([ADR-0081](../adr/pages.md)), or `null` for none, English then;
 both optional the same way), who the session cookie or the token says is asking (`id`, `login`, `name` or `null`, `avatar` or `null`, `role`), with what (`agent`: the name of the token when a token asks, as its person called it, so that a console of a person's own knows it holds one and offers nothing a token cannot do; `null` on a session), the language the person reads in (`language`, a tag:
-the one they chose, else the one the pages first saw them in, [ADR-0065](../adr/pages.md); `null` until then), their own arrangement of the front page's widgets (`home`, [ADR-0059](../adr/plugin-frames.md):
-`[{ plugin, widget, size, place? }]` in order, or `null` for the manifests'; answered from 0.4.4 and read as optional), and the identity providers people sign in through (`gh`, `google`, each with the label of its button and, in `admits`, who gets in through it:
+the one they chose, else the one the pages first saw them in, [ADR-0065](../adr/pages.md); `null` until then), their own front page (`home`, [ADR-0061](../adr/pages.md):
+`{ hidden, layouts }` as [`PATCH /api/v1/me`](#patch-apiv1me) takes it, or `null` while they have arranged nothing; answered from 0.4.4 and read as optional), and the identity providers people sign in through (`gh`, `google`, each with the label of its button and, in `admits`, who gets in through it:
 the organization at the git host whose members are in, or `null`, and the Workspace domains whose accounts are, which a sign-in page says under the button; answered from 0.4.1 and read as optional), none where nobody can;
 and the console's own version with the range of command versions it takes (`console`, [ADR-0025](../adr/cli.md)), for a console built on the package to compare itself with;
 and how many decisions wait for the person's answer across the projects they may see (`decisions.waiting`, [ADR-0042](../adr/decisions-and-notifications.md); `null` for nobody;
@@ -328,7 +328,7 @@ the same queries, the same bounds, the same envelope and the same bodies, with t
 For every member of the workspace, signed in or through their agent's token, an agent account as a person, whatever projects they are in, as the workspace's rules are read; whoever is out, deactivated or no longer let in, and whoever is not signed in, read none of it.
 `status` is `none`, with `address: null`, where the console names no address for the organization's skills.
 An outline names `/api/v1/workspace/skills/rows` and `.../code` for a document's tables and code blocks.
-Each read is logged with who read which path of which pack, with no project, never with what was read.
+Each read but the listing is logged with who read which path of which pack, with no project, never with what was read.
 What the command reads in a directory that names no project: a desk, or a folder a repository is about to be made in.
 From 0.5.1.
 
@@ -369,7 +369,7 @@ Every workspace starts with `engineering`, `product`, `design`, `marketing` and 
 Kept by an administrator, signed in or through their agent's token.
 `POST` takes `key`, `name` and optionally `color` (default `gray`), answers `201` with the category and writes a `category.created` event in the workspace's own feed with `key` and `name`; a key taken is `category.key_taken`, and the workspace holds at most `MAX_CATEGORIES` (`category.too_many`).
 `PATCH` takes any of `name` and `color`, answers the category and writes `category.updated` naming the `fields`; what is already so writes nothing; the key does not change.
-`DELETE` answers `204` and writes `category.removed`; a category tasks are sorted into is `category.in_use` until they are moved out of it.
+`DELETE` answers `204` and writes `category.removed`; a category tasks or goals are sorted into is `category.in_use` until they are moved out of it.
 
 ### `GET /api/v1/rules`, `PUT /api/v1/rules`, `POST /api/v1/rules/archive` and `GET /api/v1/rules/versions`
 
@@ -806,7 +806,7 @@ A task works towards a goal through its `goalId`; the goal's events are read fro
 `reportCountOf` in the package); `task=<id>` keeps those on one task, `open=true` those not over (`running` or `waiting`) and `open=false` those over, `mine=true` the asker's own: with a token, the runs begun with that token, which is one agent's; on a session, the runs for the person.
 A run is one agent's work on one task for one person: `taskId` and `taskNumber` (the one people say), `person` (whom the agent acts for), `agent` (what it calls itself), `status` (`running`, that is open, `waiting` for a decision, `finished`, `failed`, `abandoned`), `startedAt`, `endedAt` or `null`, `lastHeardAt` (when the agent was last heard from through the run:
 its start, then its latest report, hand-in or question; the console knows nothing of an agent but what it sends, and claims nothing more, [ADR-0020](../adr/runs-and-reviews.md);
-a run `running` and not heard from for twelve hours, or the hours the deployment sets, is ended by the console as `abandoned`, its `summary` saying so and `run.ended` naming no actor and `reason: "unheard"`, while a run `waiting` for an answer waits on, [ADR-0041](../adr/runs-and-reviews.md)), `summary` (Markdown,
+a run `running` and not heard from for twelve hours, or the hours the deployment sets, which after the answer to a decision it waited for are counted from the answer, is ended by the console as `abandoned`, its `summary` saying so and `run.ended` naming no actor and `reason: "unheard"`, while a run `waiting` for an answer waits on, [ADR-0041](../adr/runs-and-reviews.md)), `summary` (Markdown,
 what the agent said at the end, or `null`), `reports` (each `id`, `body` in Markdown, `createdAt`; oldest first), `artifacts` (each `id`, `kind`, `url` for a link or `null`, `label` or `null`, `file` for a file or `null`, and `createdAt`; a file is its `name`, `size` in bytes, `contentType` and `sha256`), and `waitingFor`, the id of the decision the run waits for, or `null`.
 
 ### `POST /api/v1/projects/<key>/runs`
@@ -1041,7 +1041,7 @@ what stands under "In the contract" is read by every command and console from 0.
 ### In the contract
 
 - **A person** carries `kind` (`person`, or `agent`), `handle` (an agent account's, what the pages and the command call it by, `@mira`; `null` for a person), `title` (every member's, a line that says what they do;
-  `null` for none) and `avatarParts` (what an agent account's avatar is drawn from: `set`, the version of the set of shapes, and an index into it each for `background`, `head`, `ears`, `eyes`, `mouth`, `marks`, `accessory` and `palette`; `null` for a person, whose picture is `avatar`).
+  `null` for none) and `avatarParts` (what an agent account's avatar is drawn from: `set`, the version of the set of shapes, a place in it each for `palette`, `ground`, `form`, `material` and `accent`, and the seed `vein`, [as below](#get-apiv1agentshandle-and-patch-apiv1agentshandle); `null` for a person, whose picture is `avatar`).
   Each is read as optional: a console that answers none has persons only.
 - **`person.updated`**, an event of the workspace's feed: a member's title, or an agent account's name or avatar, changed.
   Its data: `login`, `fields`, and `handle` for an agent account.
@@ -1162,7 +1162,7 @@ A manager is whom a member turns to first, and who is answerable for an agent ac
 
 An agent account keeps named secrets in the console ([ADR-0087](../adr/agent-secrets.md)): values sealed with the deployment's key, each for its account and its name, which the account alone reads back.
 A name is lowercase letters, digits, dots, hyphens and underscores, a letter or a digit first and last, up to `MAX_AGENT_SECRET_NAME_LENGTH` (`git.token`, `mail.password`); a value up to `MAX_AGENT_SECRET_BYTES` of UTF-8 (`secret.too_large`); an account keeps up to `MAX_AGENT_SECRETS` (`secret.too_many`).
-A secret in a listing is `{ "name", "setAt", "seeded", "expiresOn", "host" }`: when it was set, whether a supervisor set it, the day its value ends on, where one was said, and the host it belongs to ([ADR-0208](../adr/agent-browser.md)), `null` until it has one and left out by a console of before 0.6.6.
+A secret in a listing is `{ "name", "setAt", "seeded", "expiresOn", "host" }`: when it was set, whether a supervisor set it, the day its value ends on, where one was said, and the host it belongs to ([ADR-0208](../adr/agent-browser.md)), `null` until it has one.
 A host is spelled as a browser says a page's, a name or an address in lowercase with the port where the address names one (`github.com`, `localhost:8080`, `[::1]:3000`), up to `MAX_SECRET_HOST_LENGTH`.
 Nothing here is an event of the board's feed, and no value is ever in a log.
 
@@ -1285,7 +1285,7 @@ It changes nothing.
 A runner asks it for its wake sources, and `console agent messages` for the lines it prints.
 
 **Where an account listens at a messenger** ([ADR-0190](../adr/messenger.md), [ADR-0216](../adr/messenger.md)).
-`POST /api/v1/agents/me/listens`, for an agent account on a session of its own, its command's or a browser's, and never a token it made (`agent.own_command`; `agent.not_found` for anyone else, a supervisor among them: the record is the account's own to say): `{ "listens": [{ "source", "place", "off"? }, ...], "moved"? }`, one to fifty of them, all taken or none.
+`POST /api/v1/agents/me/listens`, for an agent account on a session of its own, its command's or a browser's, and never a token it made (`agent.own_command`; `agent.not_found` for anyone else, a supervisor among them: the record is the account's own to say): `{ "listens": [{ "source", "place", "off"? }, ...] }`, one to fifty of them, all taken or none.
 `source` is a wake source by its name, as `runner.json` names one (`slack`); `place` is `<conversation>` or `<conversation>:<thread>`, each part a letter or a digit first, then letters, digits, `.`, `_` and `-`, 64 at most (`request.invalid` otherwise), which the console keeps as a name and reads nothing in but whether it is a thread's.
 A conversation said with `off` is kept, as one left out of what the account's runner hands it gathered; said without, it is kept no more, and nothing is kept of one that was not: no conversation is heard whole.
 An account leaves 50 out: one more is `agent.too_many_listens` (`409`), with nothing of the request kept.
