@@ -82,7 +82,7 @@ Every argument is bounded and checked by the console, as the REST API's schemas 
 A member, a person or an agent account, is named the same way wherever a command takes one, `<member>` in the rows: by login, by `@handle`, which is an agent account's, or by the handle alone.
 The command asks `GET /api/v1/people?login=` with the login, and with `@<handle>` where the word has the `@` or no login is spelled so, and the console answers whom the asker may find ([ADR-0035](../adr/workspace.md)):
 a bare word is a login first, as it always was, so a word that is one member's login and another's handle names the login's, and the `@` names the account.
-An agent command (`agent <handle>` and its forms `secrets`, `secret`, `tell`, `interrupt`, `stop`, `restart`, `reset`, `wake`, `set`, `signals` and `invite`) takes its account by handle, with the `@` or without, as it always did, else by the login the account signs in with: it reads `GET /api/v1/agents`, the accounts the asker may read, before the row's own request, and nothing for `me`.
+An agent command (`agent <handle>` and its forms `secrets`, `secret`, `tell`, `interrupt`, `stop`, `restart`, `reset`, `wake`, `set`, `signals`, `turns` and `invite`) takes its account by handle, with the `@` or without, as it always did, else by the login the account signs in with: it reads `GET /api/v1/agents`, the accounts the asker may read, before the row's own request, and nothing for `me`.
 A word that names nobody is answered in one sentence that says the forms, exit 2 where a member is named and `agent.not_found` with exit 1 in an agent command, and on a line under it up to five names near the word, a common start or a letter away, among those the asker's own listing shows, so that a member they may not see is a name nobody has.
 Where two rows carry one login, an agent command refuses and the handle says which, and any other command takes the first the console answers, a member who is in before one who is out.
 What stays a login: one let in (`person add`, `person remove`), the one an account is made with (`agent new --login`), the account a sign-in is kept under on this machine (`--account`), and a person a plugin's command names, which the console resolves by login or `me` ([ADR-0185](../adr/plugin-permissions.md)).
@@ -444,7 +444,8 @@ Some commands need more than their row:
   after the last part, and after a skill printed whole, of the project's or the organization's pack and never of a plugin's, comes one line of the console's own, which the read keeps room for:
   the command that leaves a note on the skill, its folder in it and `--project`, `--url` and `--account` as they were given (ADR-0178, below), and nothing with `--json`; a cursor of a pack that has moved since is refused in the pack's own words.
   Where a skill does not list every file of its folder, or resolve every file it links to, it names the folder by the command that lists it, `console skills <folder>`, `.` for the root's, with `--project`, `--url` and `--account` as they were given (SkillCDN 0.6.3).
-  Each word of a line printed to run is spelled as the `skillcdn` command spells one (`shellLine` of `@skillcdn/cli`, ADR-0179), so that bash, zsh and PowerShell all take it whole and expand nothing in it: as it is where none reads anything of it, else in single quotes, and in double quotes where it holds a single quote, straight or curly, and nothing any of them reads inside them;
+  Each word of a line printed to run is spelled as the `skillcdn` command spells one (`shellLine` of `@skillcdn/cli/line`, [ADR-0179](../adr/pack.md), [ADR-0186](../adr/cli.md)), so that bash, zsh and PowerShell all take it whole and expand nothing in it:
+  as it is where none reads anything of it, else in single quotes, and in double quotes where it holds a single quote, straight or curly, and nothing any of them reads inside them;
   a word that holds a single quote with `$`, a backtick, a backslash or `!`, one with a double quote, which Windows PowerShell does not hand on as spelled, or with a character that does not show, has no spelling they all take, and no line is printed for it:
   the part says to run the command that was run again with `--cursor <cursor>`, and why, and an outline says the read with the file's path quoted for one's shell.
   Laid out as `load_skill` lays it out for a model: the rules of the repository from its root to the nearest manifest, the instructions, the included files, then its supporting files and what it refers to, a reference whose link names a section with what reads that section (SkillCDN 0.5), rendered by the main repository's own renderers with the reads named as the console's commands;
@@ -470,11 +471,12 @@ Some commands need more than their row:
   A part that adds nothing is not printed: the first line says in a clause that the project, the organization or both add nothing.
   What is added stands first because it is short and is what differs between projects; where the parts differ the earlier holds, as the line says.
   `--json` carries the rules as the console answered them, and `mark`.
-- `plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--run <id>]`: `--json`, `--url`, `--account`, `--project`, `--file` and `--run` are the command's own wherever they stand; every other word is the plugin's, and the console parses them against the definition.
 - `plugins`: A plugin's words, its name, its settings and what it asks, are printed in the person's language, else the workspace's, else English ([ADR-0081](../adr/pages.md)), by `plugin <key>` and its forms too.
+- `plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--run <id>]`: `--json`, `--url`, `--account`, `--project`, `--file` and `--run` are the command's own wherever they stand; every other word is the plugin's, and the console parses them against the definition.
 - `plugin <key> enable --consent <capability>,... [--board new|<key>] [--projects all|<key>,...] [--set <key>=<value>]...`, `plugin <key> disable`, `plugin <key> capabilities [--consent <capability>,...|none]`, `plugin <key> settings [--set <key>=<value>]...`, `plugin <key> secret <name> [--key <key>] [--remove]` (`--key` for a keyed secret,
   one key at a time), `plugin <key> grant <role> --person <member>|--project <key>|--plugin <key>|--team <key>|--everyone`, `plugin <key> revoke <grant id>`: `PUT` or `DELETE .../secrets/<name>` with the value typed unseen at the terminal, or read from standard input when piped or redirected from a file, never an argument.
-  `enable` prints what each capability the plugin asks opens and refuses unless `--consent` names every one again, makes the board project the manifest proposes with `--board new`, with the mark it names for it, or chooses one by key, puts the plugin on every project or on the keys named, and sets the settings read as their types, an empty value clearing one;
+  `enable` prints what each capability the plugin asks opens, those it requires apart from those it can go without, and refuses unless `--consent` names again every one it requires, the optional ones it is to hold beside them ([ADR-0060](../adr/plugins.md)),
+  makes the board project the manifest proposes with `--board new`, with the mark it names for it, or chooses one by key, puts the plugin on every project or on the keys named, and sets the settings read as their types, an empty value clearing one;
   what changed, as it is now; a secret is sealed and shown never.
 
 ### Commands for working a task
@@ -500,7 +502,7 @@ Some commands need more than their row:
 Some commands need more than their row:
 
 - `take <number|id> [--agent <name>] [--rules <mark>] [--over]`: the job's skill first ([ADR-0176](../adr/pack.md)):
-  `console skill <path>` for the one the task names, else `console skills --kinds`, which says whether the pack has skills for a job of this kind and how one is found, each with `--project`, `--url` and `--account` as the take was given them, named in words where they have no spelling every shell takes or the library that spells them does not load;
+  `console skill <path>` for the one the task names, else `console skills --kinds`, which says whether the pack has skills for a job of this kind and how one is found, each with `--project`, `--url` and `--account` as the take was given them, named in words where they have no spelling every shell takes;
   said at every take, the take itself reading nothing of the pack and running no search.
   After it the report, the hand-in, the question, the comment and the finish, each with its command: a run is worked from these closing lines, which are held to seven hundred characters where the take names no place ([ADR-0217](../adr/agent-instructions.md)).
   The finish is said as what it is for, `At the end the task describes: console finish …`, with a sentence after it that work a person shapes as it goes ends on their word, not when a request is done ([ADR-0246](../adr/runs-and-reviews.md)).
@@ -567,9 +569,9 @@ An agent writes down what it learned where the next agent will read it, and refe
 ## Configuring, as the person
 
 What an administrator or an owner does on the pages, their agent does with `people`, `person`, `project`, `members`, `member`, `category` and `rules write` ([ADR-0021](../adr/sign-in.md)): the console decides on every request with the same roles, so a member's agent is refused what a member is (`auth.forbidden`), and the event names the agent beside the person.
-`console help` lists them under "Configuring, as the person", each with its limits and its refusals by code:
-`project.key_taken`, `project.invalid_address`, `project.invalid_icon`, `member.invalid_person`, `member.exists`, `member.not_found`, `category.key_taken`, `category.in_use`, `category.too_many`, `person.last_admin`, `person.of_organization`, `listing.exists`, `listing.not_found`, `listing.unknown_host`.
-A person is named by login, as `--worker` names one; `console people` lists the logins.
+The page of each (`console help <command>`) says its limits and its refusals by code:
+`project.key_taken`, `project.invalid_address`, `project.invalid_icon`, `member.invalid_person`, `member.exists`, `member.not_found`, `category.key_taken`, `category.in_use`, `category.too_many`, `person.last_admin`, `person.of_organization`, `listing.exists`, `listing.unknown_host`.
+A member is named as wherever a command takes one, by login, by `@handle` or by the handle alone ([The commands](#the-commands)); `console people` lists the logins and the handles.
 The tokens themselves have no command but `logout`, which gives the command's own up: they are made and removed on the Agents page, signed in, so that a token which leaks cannot outlive its removal.
 
 ## The run a command means
@@ -599,10 +601,13 @@ The answer may be one of the person's own rather than one of the options: it is 
 ## A console of one's own
 
 `console serve [<dir>] [--port <n>] [--records <dir>]` serves a console a person built from the package, for themselves ([ADR-0014](../adr/cli.md)):
-the build in `<dir>` (its `index.html` and files) at `http://127.0.0.1:11197/`, or the port given (`0` for one the system picks), and everything under `/api/` carried to the console the command is signed in to, with its token as `Authorization: Bearer`, so that the pages never hold the token and the organization's console allows no other origin.
+the build in `<dir>` (its `index.html` and files) at `http://127.0.0.1:11197/`, or the port given (`0` for one the system picks),
+and everything under `/api/` carried to the console the command is signed in to, with its token, or its session where it is signed in as the account itself ([below](#signed-in-as-the-account-itself)), as `Authorization: Bearer`, so that the pages never hold the token and the organization's console allows no other origin.
 The command listens on the loopback only and answers no request whose host is not it; a request to the API that the browser says comes from another site's page (`Sec-Fetch-Site`) is refused, as is one from a browser that does not say and names another origin.
+A `GET` of a file of a plugin's frame, the console's stylesheet and faces for frames among them, is carried whatever page asks, and with no token: the console answers those to anyone ([plugins.md](plugins.md#the-frame)).
 What is the browser's does not travel: cookies, the page's `Origin`, the browser's own metadata, and the referrer but for its origin when that is a page on this machine (a loopback, on any port), which travels as `Referer: <origin>/` so that the console knows which page may embed a plugin's frame ([ADR-0083](../adr/cli.md));
 what comes back travels decoded, without a cookie.
+The browser's `user-agent` travels as it is, so what the pages ask names no command and is held to no version, by the console or by the command ([ADR-0025](../adr/cli.md)).
 The feed's stream passes through as it streams, and a file handed in as a form.
 Without a directory only the API is served, for a development server to send its `/api/` requests to with the loopback's host, so that a console is built with its reloading against the real board.
 The command checks the token against the console first (`GET /api/v1/me`), says where it serves and as whom, and runs until stopped.
@@ -612,7 +617,7 @@ Each file is read when it is asked for; `GET` alone; nothing outside the directo
 What is answered how, and what is refused by which code, is [records.md](records.md#serving).
 A directory that is not there yet is no error, since a desk has its `records/` once it keeps something ([ADR-0122](../adr/desks.md)): every path under `/records/` answers `404` until it is there, the line the command prints says that nothing is kept there yet, and what comes to be kept is served from then on, with no restart.
 What is there and is no directory is refused before anything listens, and without `--records` every path under `/records/` answers `404`, `records.not_served`, never the build's page.
-The pages learn from the same answer that they hold a token (`agent`) and offer nothing a token cannot do.
+The pages learn from the same answer that they hold a token (`agent`), or a command's session (`session`), and offer nothing a token cannot do.
 How a console is built from the package is in the [package's README](../../packages/console/README.md#a-console-of-your-own).
 
 ## A desk of one's own
@@ -683,16 +688,18 @@ All of these end with `2`, and ask the console nothing.
 
 ## What an agent is told
 
-The command's help has two layers.
-`console help` is the map, read once at the start: what the board is, that the agent acts as the person whose token it holds and that everything it sends is shown to people as text, which project the commands work in and how it is named;
-then every command in a line, by section (signing in, the board, working, the documents, configuring), each with what it does in a sentence, a many-formed command (`task`, `goal`, `project`) listing its forms without their flags; then what holds everywhere, the exit codes and the refusals any command may meet.
-`console help <command>` is the reference, read when the command is about to be used: the command in full, every form and flag, what each does, the limits the console holds it to (how long a report, a summary, a question or an option may be; how many options, reports and links) and the refusals it may meet, by code, so that an agent learns them before it runs into them.
+The command's help is in layers ([The commands](#the-commands)).
+`console help` is the map: what the board is and that the agent acts as the person whose token it holds, where a command's page and what holds everywhere are read, and that a task is worked by taking it;
+then the commands, a row a line with a few words on them, in groups by who runs them: working a task, the board, skills, documents and plugins, people and agent accounts, signing in and setting up, a machine's own.
+`console help <command>` is the reference, read when the command is about to be used: its forms and flags, a form of a many-formed command (`task`, `goal`, `project`) on a page of its own,
+the limits the console holds it to (how long a report, a summary, a question or an option may be; how many options, reports and links) and the refusals it may meet, by code, so that an agent learns them before it runs into them.
+`console help everywhere` says what holds for every command: the options, the exit codes, the refusals any command may meet and which console a command talks to.
 The help says what the command does; how the work goes and what the organization asks are the skill's and the rules', and are not repeated in it.
 The skill `working-the-board` ([skills/working-the-board/SKILL.md](../../skills/working-the-board/SKILL.md), [ADR-0015](../adr/pack.md)) says how the work goes: reading, taking, reporting at the milestones, asking and waiting, handing in, writing down, finishing.
 It is opened for what a take does not make plain and read before no task: a run is worked from what a take prints, and work given with no task is written and taken in one command, `console task new "<title>" --take`, as `whoami` and the map say ([ADR-0217](../adr/agent-instructions.md)).
 The rules of the board say what the organization and the project ask of agents ([ADR-0023](../adr/agent-instructions.md)):
 which tasks to take, which skills to load first, what to report, when to ask; `take` prints them with the task, so that they are read once, there, and `console rules` reads them any time, as when a task is still to be chosen.
-The plugins of the console, if it has any, are two commands in a section of their own, `console plugins` and `console plugin <key>`; the rules a task prints end with the plugins bound to the project, a line each, and `console plugin <key>` is then read before its first command, with the plugin's own skills ([plugins.md](plugins.md), "The command").
+The plugins of the console, if it has any, are two commands, `console plugins` and `console plugin <key>`; the rules a task prints end with the plugins bound to the project, a line each, and `console plugin <key>` is then read before its first command, with the plugin's own skills ([plugins.md](plugins.md), "The command").
 
 What a pack has skills for is the pack's to say, and the command says it in a few lines ([ADR-0176](../adr/pack.md)).
 `console skills --kinds` prints what `skillcdn skills --kinds` prints of the same answer (SkillCDN 0.6.4, [ADR-0179](../adr/pack.md)), in the words of the console's commands:
@@ -707,7 +714,7 @@ The rules say that a job of a kind the pack has skills for begins with its skill
 What a run showed a skill to lack is said to whoever keeps the pack, by the agent that met it ([ADR-0178](../adr/pack.md)).
 The moment is the load: the last part of a skill ends with the command that leaves a note on it, so that the one sentence is read by whoever is about to use the skill and by nobody else, and the skill `working-the-board` says it again where a run finishes.
 A job of a kind that comes again and that no skill fit is a note with no path (`--none`), in place of the line a run's report once carried.
-Nothing of it is in a session's first words, a desk or the rules, and a take prints nothing more.
+The rules say that a job no skill fit, and that will come again, is noted; the command that leaves a note is in none of a session's first words, a desk or the rules, and a take prints nothing more.
 A keeper that is an agent account learns of the notes from one wake of the schedule ([runner.md](runner.md#the-boards-wakes)), whose words name `console skills --notes`; that list ends with the skill `keeping-the-pack`, which is read then, when a round begins.
 
 ## Running an agent on a task
@@ -729,7 +736,8 @@ A board used only to tick off what was done elsewhere is a list of things to do;
 `console login --self` signs the command in as the account ([ADR-0084](../adr/agent-accounts.md)), which is how an agent account's own command signs in, and a person's where they work at it themselves.
 The connection is the one every login makes ([ADR-0011](../adr/sign-in.md)), asking to be the account (`as: "self"`): the command prints the address and the code, the account opens the page in a browser signed in as itself, and says "this is me".
 What the command is then handed and keeps is a session of its own in place of a token: kept for as long as it is used, ended when left unused for the deployment's `SESSION_TTL_DAYS`, so that an agent at work has nothing to renew and one that stopped lapses by itself.
-It is presented as a token is and does what a token may; what is done with it is done by the account, and names no agent beside it.
+It is presented as a token is and is held to what a token may ask; it is taken, too, where a token the account made is refused: for what is the account's own, its secret store among it, and by the runner's routes, whose one credential it is ([rest.md](rest.md#agent-accounts)).
+What is done with it is done by the account, and names no agent beside it.
 `console logins` and `console whoami` say that the command is signed in as the account itself; `console logout` gives the session up; the account sees it among its sessions, and ends it there, as its supervisors do on the agent's own page.
 
 ## Agent accounts
@@ -746,7 +754,7 @@ and `console agent tell`, `interrupt`, `stop`, `restart`, `reset`, `set` and `wa
 by a signal, or, where its environment names the process that keeps it running (`CONSOLE_RUNNER_KEEPER`, that process's number, which the service on Windows says, [runner.md](runner.md#the-service)), when that process is gone.
 It asks `GET /api/v1/me` who it is, refuses anyone but an agent account on its command's session, and tells its runner which account that is, by which a reset the account sent itself is known;
 reads `runner.json` in the desk, of which it uses nothing when the file does not read, and runs with the defaults where there is none; then says a line when it is there, when a session begins and ends, and when the console is away, with ids, numbers and codes and never what a signal or an event says.
-It is no command of an agent's, so it is not on the map `console help` prints; `console help runner` says it in full.
+It is no command of an agent's: `console help` lists it among a machine's own, and `console help runner` says it in full.
 Its one form, `console runner browser [--window]`, is the relay before the agent's browser ([runner.md](runner.md#the-relay-before-the-browser), [ADR-0207](../adr/agent-browser.md)):
 the agent's product starts it, and nobody at a terminal; it speaks the protocol of the browser's program on its standard input and output and prints nothing of its own there.
 An agent account is named by its handle wherever the command takes a login: `--worker @mira`, `--to @mira`, `member add @mira`.
@@ -779,6 +787,7 @@ After the guide:
    A desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is.
    Else, where the workspace's git host says where a desk is cloned from (`https://github.com/<account>/desk.git` for `github`) and the account keeps the secret `git.token`, which is an account that pushed a desk before, the desk is cloned:
    `git clone` is run with the token in its environment, answered by a credential helper named in the environment too, for the remote's own origin and no other host, so that the token is on no command line and in no file; a clone that fails stops the setup, and `--new-desk` begins a new desk instead.
+   For `gitlab` the address is `https://<host>/<account>/desk.git`, or, for the account the host has for a machine (`form` is `service`), which has no place of its own there, a project of the organization's group, `https://<host>/<group>/<handle>-desk.git`.
    Otherwise the template is written ([runner.md](runner.md#the-desk)), over no file that is there, its `runner.json` naming the driver of the product found and the browser looked for and found, `"browser": "headless"` or, where `--browser chrome` said so, `"browser": "chrome"`, and `"browser": "none"` where `--no-browser` said that;
    `"browser": "none"` too where the product is started with no browser of the kind asked for, since a desk that said nothing would mean the one with no window;
    and for a product the setup looks for no browser of, behind `acp`, no `browser` at all.
@@ -787,7 +796,6 @@ After the guide:
    A desk that was there is given none, and is made no repository.
    Where its configuration holds, for that origin, a helper a setup wrote before, the same to the letter but for how the command is started, the console's address and the login, that line is written again as the command is started now, in its place and once, and the setup says so.
    Every other value of the key stays as it is and in its order: a helper of the account's own making, one that reads the same secret otherwise among them, and the machine's.
-   For `gitlab` the address is `https://<host>/<account>/desk.git`, or, for the account the host has for a machine (`form` is `service`), which has no place of its own there, a project of the organization's group, `https://<host>/<group>/<handle>-desk.git`.
 4. **It writes the service that keeps the runner running**, by the module of the platform, `launchd` on macOS, `systemd-user` on Linux and `task-scheduler` on Windows ([runner.md](runner.md#the-service)): the runner started as this command was, `runner --url <origin> --account <login>`, in the desk.
    It loads it and looks for half a minute whether the runner is heard from, then says the machine, the operating system and the OS account as the runner said them, or where the runner's own lines are.
    Where a step of the module may fail and did, lingering on Linux that a system keeps for an administrator, it says what is left to do and goes on.
