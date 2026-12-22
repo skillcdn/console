@@ -257,7 +257,7 @@ Secrets are never committed; `.env.example` holds example values only.
 
 The reference console, as [`skillcdn/skills`](https://github.com/skillcdn/skills) is the reference pack and [`skillcdn/console-plugins`](https://github.com/skillcdn/console-plugins) the reference plugin repository: an example that follows the standard and is meant for real use, built on the published packages and the REST API like any other consumer would build theirs.
 It is packaged and published so that anyone can start from it, and it is not a second standard:
-nothing about SkillCDN is defined here, a repository in the format and a reader of it owe the console nothing, and nothing in [`skillcdn/skillcdn`](https://github.com/skillcdn/skillcdn) depends on this repository ([its ADR-0047](https://github.com/skillcdn/skillcdn/blob/main/docs/adr/0047-the-console-is-a-separate-repository-built-on-the-published-packages.md)).
+nothing about SkillCDN is defined here, a repository in the format and a reader of it owe the console nothing, and nothing in [`skillcdn/skillcdn`](https://github.com/skillcdn/skillcdn) depends on this repository ([its ADR-0047](https://github.com/skillcdn/skillcdn/blob/main/docs/adr/repository.md)).
 It is not the web UI of `skillcdn.ai` or of a self-hosted SkillCDN either: that UI lives with the server.
 
 The console consumes [`@skillcdn/core`](https://www.npmjs.com/package/@skillcdn/core) and the other published packages from npm, and the REST API of a SkillCDN deployment, like any other consumer.
@@ -268,7 +268,7 @@ The SkillCDN name and marks are trademarks of KDX Labs, under the main repositor
 ## License
 
 The console is licensed under the [MIT License](LICENSE.md) ([ADR-0003](docs/adr/0003-the-console-is-licensed-under-mit.md)): use it, change it, ship it, as a whole or in parts.
-The `@skillcdn/*` packages it is built on are the main repository's and keep its license, FSL-1.1-ALv2, which allows every use but offering SkillCDN itself as a competing service.
+The `@skillcdn/*` packages it is built on are the main repository's and under its license, the Apache License 2.0.
 "SkillCDN" and its logos are trademarks of KDX Labs Corp. and are not licensed with the code; the main repository's [TRADEMARKS.md](https://github.com/skillcdn/skillcdn/blob/main/TRADEMARKS.md) says what is allowed.
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

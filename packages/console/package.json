@@ -108,8 +108,8 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@skillcdn/cli": "^0.7.1",
-    "@skillcdn/core": "^0.7.1",
+    "@skillcdn/cli": "^0.8.0",
+    "@skillcdn/core": "^0.8.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "zod": "catalog:"

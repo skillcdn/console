@@ -1,8 +1,8 @@
 // Every production dependency ships in the image or the web build, so its license must allow
 // that: permissive only, no copyleft and nothing source-available (docs/agreement/code.md). The
-// exceptions are the main repository's own packages: @skillcdn/*, which come under its license,
-// FSL-1.1-ALv2, and are what the console is built on (ADR-0003), and @skillcdn/brand, the marks
-// of SkillCDN as files, which are trademarks under its trademark policy and not open source at
+// main repository's packages the console is built on, @skillcdn/*, are permissive like the rest
+// (the Apache License 2.0, from 0.8.0 on). The one exception is @skillcdn/brand, the marks of
+// SkillCDN as files, which are trademarks under its trademark policy and not open source at
 // all; the default console shows them from that package and never from a copy (ADR-0013).
 // Part of `pnpm check`. Reads what pnpm knows about the installed packages; no network.
 import { execFileSync } from "node:child_process";
@@ -26,10 +26,6 @@ const ALLOWED = new Set([
   "CC-BY-4.0",
   "Zlib",
 ]);
-
-/** The packages allowed under the main repository's license, by the prefix of their name. */
-const SKILLCDN_PACKAGES = "@skillcdn/";
-const SKILLCDN_LICENSE = "FSL-1.1-ALv2";
 
 /**
  * The one package allowed by name: the brand's files, whose manifest points at the trademark
@@ -80,9 +76,8 @@ let count = 0;
 for (const [license, packages] of Object.entries(byLicense)) {
   for (const found of packages) {
     count += 1;
-    const own = found.name.startsWith(SKILLCDN_PACKAGES) && license.trim() === SKILLCDN_LICENSE;
     const brand = found.name === BRAND_PACKAGE && manifestLicense(found) === BRAND_LICENSE;
-    if (!own && !brand && !allowed(license)) {
+    if (!brand && !allowed(license)) {
       offenders.push(`${found.name}@${found.versions.join(", ")}: ${license}`);
     }
   }

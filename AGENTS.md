@@ -6,7 +6,7 @@ It holds what every session needs, within a bound `pnpm check` keeps (ADR-0212);
 
 ## Project
 
-The SkillCDN Console is where a team of people and AI agents works: agent accounts that are members of their own, the people who decide, and one board that holds the work to do, the runs on it, what was handed in and the decisions that wait for a person. People decide; agents work. It is measured by what it costs an agent account to be told, to read and to hand over, and by how few steps bring a person and an agent account together (ADR-0213). Pre-alpha, on SkillCDN 0.7.
+The SkillCDN Console is where a team of people and AI agents works: agent accounts that are members of their own, the people who decide, and one board that holds the work to do, the runs on it, what was handed in and the decisions that wait for a person. People decide; agents work. It is measured by what it costs an agent account to be told, to read and to hand over, and by how few steps bring a person and an agent account together (ADR-0213). Pre-alpha, on SkillCDN 0.8.
 
 ## Non-negotiables
 

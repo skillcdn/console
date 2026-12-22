@@ -44,7 +44,7 @@
     "@biomejs/biome": "^2.6.11",
     "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.2.0",
-    "@skillcdn/cli": "^0.7.1",
+    "@skillcdn/cli": "^0.8.0",
     "turbo": "^2.11.14",
     "typescript": "catalog:"
   }
