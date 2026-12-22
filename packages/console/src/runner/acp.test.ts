@@ -1966,7 +1966,7 @@ describe("the acp driver", () => {
       }),
     );
     expect((await known.probe()).version).toBe("2.6.0");
-    expect(known.product).toEqual({ name: "Codex", tried: ["2.6.0"] });
+    expect(known.product).toEqual({ name: "Codex", tried: ["2.6.0", "2.16.1"] });
     expect(agent.ended).toBe(true);
     expect(agent.of("session/close")).toEqual([]);
     // An agent that closes a session is asked to close the one that was opened to ask.

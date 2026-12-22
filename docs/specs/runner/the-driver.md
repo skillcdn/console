@@ -255,11 +255,24 @@ The product calls its app server experimental; it is what its own terminal and i
 ## The `acp` driver
 
 Any product that speaks the Agent Client Protocol, version 1: the command `runner.json` names as `product`, started once for a session and spoken to over its standard input and output, a JSON-RPC message a line, with the runner as the protocol's client.
-Written from the protocol's documentation and held by fixtures in its shapes, in tests that call nobody; read since against the types the protocol publishes and against the source of one agent that speaks it, an adapter that puts Codex behind the protocol, which is where the points below say what an agent does beside the protocol.
-Run since (2026-11-12) against that adapter, its 2.6.0 over Codex 0.167 on Windows 11 with a signed-in account and a lower model, by the driver alone with no runner around it: what it is and offers asked, eight models and six levels; turns with a shell command and with a change to a file, each with its result; a message read now, which stopped the turn and was the next; an interrupt;
-the model and the level set in a running session; a conversation gone on with in a new process, and one that was not there begun anew with the agent's reason; a model it does not offer left to the product's own; a picture handed over and read; and leave asked where the product's mode keeps writing back, allowed once, and refused where the desk says so, on which that agent ends its turn.
-Run the same day against the adapter that puts Claude Code behind the protocol, its 0.106.0 over Claude Code 2.1.322 with a lower model: turns with a command and with an edit, a message read now, an interrupt, the level set, a conversation gone on with, a picture, and its manual mode named, in which it asked leave to write, was refused and went on with its turn.
-The runner whole, with this driver, was run against a scripted agent only, which is where a model chosen in a running session was seen to stay the old one on the agent's page, and the calls of a second turn, numbered as the first's, to be missing from the transcript; both are corrected.
+Written from the protocol's documentation and the types it publishes, and held by fixtures in its shapes, in tests that call nobody; what an agent does beside the protocol is said in the points below.
+Run on Windows 11 by the driver alone, with no runner around it, on 2026-11-12 and on 2026-12-22, against three agents that speak the protocol:
+
+| Agent | Versions | Its model |
+|---|---|---|
+| The adapter that puts Claude Code behind the protocol (`claude-agent-acp`) | 0.106.0 over Claude Code 2.1.322, then 0.118.1 over 2.1.333 | A lower model of a signed-in account, both times |
+| The adapter that puts Codex behind it (`codex-acp`) | 2.6.0 over Codex 0.167, then 2.16.1 over 0.178.0 | A lower model of a signed-in account, then a scripted one on the machine, with no account |
+| OpenCode, which speaks the protocol itself | 1.19.6, on 2026-12-22 | A scripted one on the machine, with no account |
+
+- Seen with each: what it is and offers asked, a turn with a shell command and its result, and a tool of the browser.
+- With the two adapters, on the first day: a change to a file; a message read now, which stopped the turn and was the next; an interrupt; the level of effort set in a running session; a conversation gone on with in a new process; a picture handed over and read; and leave asked for, given and refused.
+  With the one for Codex also the model set in a running session, a conversation that was not there begun anew with the agent's reason, and a model it does not offer left to the product's own.
+- With the one for Claude Code again on the second day, and besides: a conversation that was not there, a session stopped in a turn, the product ended from outside in a turn, which is `crashed`, and `/compact`.
+  No picture was handed over that day.
+- With the one for Codex on the second day, by the scripted model: `/compact`, a usage limit, a key the model's service refused, and no sign-in at all, which is `sign_in`.
+- A product that is not on the machine is said as not found, `failed` with `start`.
+- Not seen: 2.16.1 of the adapter for Codex with an account and a model of its own; any of the three on a Mac or on Linux; and the runner whole with one of them.
+  The runner whole, with this driver, was run against a scripted agent only, which is where a model chosen in a running session was seen to stay the old one on the agent's page, and the calls of a second turn, numbered as the first's, to be missing from the transcript; both are corrected.
 
 - **Started** as the command and the words `runner.json` names, in the desk.
   The runner says `initialize` with version 1, what it is with the command's own version (`clientInfo`), and offers no file and no terminal of its own (`fs` and `terminal` both off), so that the agent works with its own tools in the desk, and a request for one is answered as a method that is not offered.
@@ -273,7 +286,15 @@ The runner whole, with this driver, was run against a scripted agent only, which
   Nothing of the agent's own configuration is read or written, and the protocol has no word for a server that did not start: an agent whose own configuration names a browser's server has two, of which one has the profile, and a session whose server did not start says nothing of it.
   An account that keeps a browser of its own arrangement names `"none"`.
   An agent that refuses a session it is named the server with is opened one without it, and the transcript says so, with the agent's reason.
-  Written from the protocol's published schema, version 1 (`mcpServers` of `session/new`, `session/load` and `session/resume`), and seen with no agent: what an agent does with the server, the directory and the variables it starts it with, and whether the relay finds the command's sign-in there, were not seen.
+  Seen with the three agents at `headless` (2026-12-22, `chrome-devtools-mcp` 1.17.0): each started the relay in the desk and offered its model the browser's tools with the relay's own, `fill_secret` among them, and a local page was opened and a script read its title;
+  under Claude Code also in a conversation gone on with, and at `none` with no such tool; under Codex also a picture of the page, handed in.
+  A product ended from outside with the browser open left no process behind.
+  Where the program was missing, the relay ended with 1 and the session said nothing of it, as above.
+  Codex may ask its model for the first time before the server is up: the tools were missing from that request of a session, and there in a later one of the same turn.
+  The adapter for Claude Code and OpenCode start the server with the variables they have themselves; Codex starts it with a few of the system's and none of the runner's.
+  So the relay finds the command's sign-in there in the account's home alone: one kept under another `XDG_CONFIG_HOME`, or given in `CONSOLE_URL` and `CONSOLE_TOKEN`, is not found, and `fill_secret` and `keep_secret` have no store to ask.
+  The protocol names a server's variables with their values only, and a token is not written into a session; the `codex` driver names them without.
+  Not seen: `window`, a call of `fill_secret` or `keep_secret`, and an agent that refuses a session with the server.
 - **A turn** is `session/prompt`: what arrived together as one prompt, each message a block of text, with its pictures as `image` blocks where the agent takes them (`promptCapabilities.image`).
   The session says whether it does once the agent has said so, and the runner then hands a picture over as a file alone, saying so; for a message sent before that, the driver adds a line saying how many were not shown and where they are in the desk.
   How the turn ended is the answer's `stopReason`: `end_turn` is a turn completed; `cancelled` one that was stopped; `max_tokens` and `max_turn_requests` are said as a `status` and are a turn that ended; `refusal` is the model's, `refused`; an error on the request is said, and is a turn that ended.
@@ -312,8 +333,9 @@ The runner whole, with this driver, was run against a scripted agent only, which
   The mode the other two drivers name, in which the product works without asking and a review of its own holds back what looks unsafe, is the agent's to have under whatever name it gives it; the protocol has no word for it.
   So `permissions` may also name one of the agent's own modes: the session is set to it, and what the agent still asks is refused, since the mode is what it may do with nobody there.
   Where `permissions` names none, an agent the driver was run against is set to the mode it has for a run nobody attends, and what it still asks is refused: `agent`, its automatic review, for the adapter that puts Codex behind the protocol, which in that mode asked nothing in the runs seen, a file written beside the desk included, and in `read-only` asked leave to write;
-  `auto` for the adapter that puts Claude Code behind it, which starts in it where the model has one, and in its manual mode, `default`, asked leave to write.
-  Any other agent runs in its own mode and is allowed each call once, as above: the driver cannot tell an agent that asks only for what its review held back from one that asks for everything, so whoever prepares its desk names its mode.
+  `auto` for the adapter that puts Claude Code behind it, which starts in it where the model has one, or in the one its account's settings name, and in its manual mode, `default`, asked leave to write.
+  The adapter for Codex at 2.16.1 asked nothing in `read-only` either: a review of its own answered in the runner's place.
+  Any other agent, OpenCode among them, runs in its own mode and is allowed each call once, as above: the driver cannot tell an agent that asks only for what its review held back from one that asks for everything, so whoever prepares its desk names its mode.
   A mode named that the agent does not offer is a mistake in the desk's file: the transcript says so with the modes the agent offers, the agent runs in its own, and what it asks is refused.
   When an agent gains such a mode, naming it in `runner.json` is all its desk needs; the driver's list of what each agent calls it (`UNATTENDED_MODES` in `acp.ts`, beside the versions tried) is where it becomes the default, once it was run.
 - **The model and the effort** are the session's choices of the categories `model` and `thought_level` (`configOptions`): what the agent offers is what the account's settings choose from, each set with `session/set_config_option` when the session opens and when a `set` arrives, in a running session (`set: true`).
@@ -323,8 +345,9 @@ The runner whole, with this driver, was run against a scripted agent only, which
   A product that is not there to start, or that opens no session in two minutes, is `failed` with `start`.
   The protocol's own code for a request it takes only when signed in (`-32000`), and an error that says so, is `failed` with `sign_in`; what an error says is its message with what it carries beside it (`data`), since an agent may say no more than that something failed and put why there.
   A process that ends by itself is `crashed`, or `start` where it never answered.
-  An error on a turn's request that says the usage limit is reached, read by pattern and not seen with an agent, is `failed` with `usage_limit` and no moment, and the session stays open for the runner to try again; the protocol has no word for an allowance, so the agent is told nothing before the limit.
-  What the driver cannot tell is a turn the agent ended as completed while saying, in its own words, that it failed, as the adapter read does with an error of its model, a usage limit among them: that is a turn completed, with the agent's words in the transcript.
+  An error on a turn's request that says the usage limit is reached, read by pattern and seen with the adapter for Codex (2.16.1) as a scripted model answered it, is `failed` with `usage_limit` and no moment, and the session stays open for the runner to try again; the protocol has no word for an allowance, so the agent is told nothing before the limit.
+  What the driver cannot tell is a turn the agent ended as completed while saying, in its own words, that it failed, as the adapter for Codex did in 2.6.0, by its source, with an error of its model: that is a turn completed, with the agent's words in the transcript.
+  In 2.16.1 a usage limit and a refused key are errors on the request.
 - **Stopping** closes the product's input, then asks it to end, then ends it.
 - **Signing in** is the product's own, in the agent's OS account, as with `claude`: the protocol's `authenticate` is not spoken, since it asks a person.
   Nothing is known of when it ends, and nothing is said ahead ([ADR-0261](../../adr/runner.md)).

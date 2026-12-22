@@ -30,8 +30,8 @@ import { saysUsageLimit } from "./usage.js";
 // the agent no file and no terminal of its own, so the agent works with its own tools in the
 // desk; it answers what the agent asks leave for, since nobody is at a terminal to ask; and it
 // reads what the agent does as whole blocks, where the protocol sends a message in pieces.
-// Written from the protocol's documentation, version 1, and read against the types the protocol
-// publishes and the source of one agent that speaks it, and run against that agent since.
+// Written from the protocol's documentation, version 1, and the types the protocol publishes,
+// and run against three agents that speak it (`TRIED`).
 
 /** The protocol's version this driver speaks. */
 const PROTOCOL_VERSION = 1;
@@ -100,13 +100,15 @@ const UNATTENDED_MODES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The agents the driver was run against, each by what it calls itself, with the versions it said
- * of itself: the adapters that put Codex and Claude Code behind the protocol, each run on
- * Windows with a real account.
+ * The agents the driver was run against on Windows, each by what it calls itself, with the
+ * versions it said of itself: the adapters that put Codex and Claude Code behind the protocol,
+ * and one product that speaks it itself. Each ran with a real account, but 2.16.1 of the one
+ * for Codex and OpenCode, which ran with a scripted model in the place of theirs.
  */
 const TRIED: Readonly<Record<string, readonly string[]>> = {
-  Codex: ["2.6.0"],
-  "Claude Agent": ["0.106.0"],
+  Codex: ["2.6.0", "2.16.1"],
+  "Claude Agent": ["0.106.0", "0.118.1"],
+  OpenCode: ["1.19.6"],
 };
 const UNATTENDED_MODE = "allow";
 const LEAST_MODE = "deny";
@@ -140,8 +142,8 @@ const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? v
  * every agent of the protocol takes, and none otherwise. Named with the session, for that
  * session alone: nothing of the agent's own configuration is read or written, so one that
  * names a browser's server there has two, and the driver sees neither that nor a server that
- * did not start, the protocol having no word for either. Written from the protocol's
- * published schema, version 1, and seen with no agent.
+ * did not start, the protocol having no word for either. An agent starts it with the variables
+ * it chooses, which may be none of the runner's: Codex behind the protocol does.
  */
 export function acpServers(
   options: Pick<StartOptions, "browser">,
@@ -949,7 +951,7 @@ function sessionOf(
           // a message is said taken here as it is handed over, and nothing says that an agent
           // keeps a prompt it refused, so the driver vouches for no conversation that holds it
           // (`can.holdsTaken` is left out). Read by pattern, of the agent's own error alone:
-          // not seen with an agent yet.
+          // seen of Codex behind the protocol.
           if (saysUsageLimit(words)) {
             waiting = [];
             emit({ type: "cannot_go_on", state: "failed", reason: "usage_limit" });
