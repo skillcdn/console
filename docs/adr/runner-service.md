@@ -12,7 +12,7 @@ The setup runs nothing of an administrator's: it writes the unit as a file in th
 The line installs the unit the setup wrote, checked against a sum the line carries, and nothing the account's copy came to hold since.
 A runner in no login has no keychain and no screen, so its product is signed in from the account's store and nobody sees a window its browser opens.
 Why: a Mac logs one account in by itself, and none while its disk is encrypted, so a Mac that agent accounts share comes back from a restart with one at work at the most; a setup runs in a session of the agent's product, where nobody types a password; anything that runs as the account can write its copy anew before the line is run.
-Rejected: carrying the unit in the line, too long for anyone to read; checking the account's file and then installing it, which can change between the two.
+Rejected: carrying the unit in the line, too long for anyone to read; checking the account's file and then installing it, which can change between the two; the daemon as what a setup writes on a Mac by itself, which takes an administrator and leaves the runner without a window.
 Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [cli.md](../specs/cli.md), "Setting a machine up".
 
 ## ADR-0305: An administrator's line is plain commands, and ends by saying whether the runner runs
@@ -30,17 +30,17 @@ The runner asks as it starts and says the answer with its heartbeat; the console
 A setup says as it ends what a logout would end, and writes nothing unasked that takes an administrator.
 The skill `running-an-agent` keeps what holds on every system, and each system has a page of its own among its references.
 Why: a machine nobody sits at restarts and loses its logins with nobody asking, and which runner a logout ends has to be read before it comes; what is true of one system alone, in the skill every agent account reads, is read on the others too.
-Rejected: a mark in each service's unit, exact, but every unit written before would read as changed, an administrator's line to run again; writing the machine's own service (ADR-0189) unasked on a Mac with no screen session, which takes an administrator the setup does not have.
+Rejected: a mark in each service's unit, exact, but every unit written before would read as changed, an administrator's line to run again; writing the machine's own service (ADR-0189) unasked on a Mac with no screen session, which takes an administrator the setup does not have; an alarm of its own for a runner a login kept that goes unheard, since the console tells of any runner unheard already.
 Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [cli.md](../specs/cli.md), "Setting a machine up"; [what-is-yours-to-keep.md](../../skills/running-an-agent/references/what-is-yours-to-keep.md), "Your machine restarts, and a login ends".
 
 ## ADR-0293, ADR-0298, ADR-0301: A runner measures its machine and its account's share of it, and the page shows the two apart
 
-A runner looks at its machine at an interval, waited for by no turn: what its OS account holds there, the work of the machine's cores, its memory, and the account's processes that have run long outside the runner's own tree.
+A runner looks at its machine at an interval, waited for by no turn: what its OS account holds, the work of the machine's cores, its memory, and the account's processes that have run long outside the runner's own tree.
 A process is said by its program's name alone, never its arguments.
 The console keeps the last look alone, and answers the account's share to whoever reads the runner's record and the machine's part to an administrator of the workspace alone.
-The account's page says the two apart, as what is in use: to whoever reads the machine's part in meters against what the machine has, which warn from `MACHINE_USE_NEAR` and say full from `MACHINE_USE_FULL`, and else in words.
+The account's page says the two apart, as what is in use: to whoever reads the machine's part in meters, which warn from `MACHINE_USE_NEAR` and say full from `MACHINE_USE_FULL`, and else in words.
 The runner tells its agent once of a process that runs long, and ends nothing.
 Why: agent accounts share machines, which fill with what an agent started and no longer uses, outside the session its runner ends, and nothing else says whose share a machine's use is; a command line can carry secrets, and a machine holds other accounts' work too.
-Rejected: the processor's work as a percent of one core, which passes a hundred and reads as a fault.
+Rejected: the processor's work as a percent of one core, which passes a hundred and reads as a fault; the account's share read on Windows, where one account's processes are listed too slowly for this interval; a chart over time, since the console keeps the last look alone.
 Open: whether the console raises an alarm of its own when a machine nears its limits, at what figures and whom it wakes.
 Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life"; [runner/the-heartbeat.md](../specs/runner/the-heartbeat.md), "The heartbeat"; [cli.md](../specs/cli.md), "Commands for agent accounts".

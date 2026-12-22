@@ -13,7 +13,7 @@ An account has one main session at a time and no idle timeout, in one conversati
 A signal is a record numbered per account that names its sender, for it and its supervisors, never the board's feed; it wakes or waits (ADR-0214), and reaches the session as a message under a header whose mark only that session knows, grouped and never capped.
 A change of an agent's state is an event of the workspace's feed, a briefing is a wake the worker raises at an hour the account keeps, and the product answers a prompt from its own permission mode.
 Why: what keeps an agent going must bind the console to no product, system or messenger, and ask nothing of a manager while it works.
-Rejected: the console starting agents, which needs a model credential it must not hold; several sessions, since products run their own subagents.
+Rejected: the console starting agents, which needs a model credential it must not hold; several sessions, since products run their own subagents; quiet hours or a guard against agents waking each other, since grouping keeps each readable and drops nothing.
 Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life".
 
 ## ADR-0098, ADR-0131: A message is on the record where the product took it, and a signal is delivered then
@@ -54,18 +54,19 @@ It says why, which the record keeps and the new conversation reads first.
 The runner, told which account it is, holds the account's reset until no turn is under way (ADR-0162 adds the sub-agents in the background) and never cuts one, while a supervisor's ends the session at once.
 It changes nothing of how the agent stands: it is refused while a supervisor's stop stands, a stop lets it go, and an agent that could not go on waits as it would without it.
 Why: the board, the desk and the product's memory hold what must outlast a conversation, and the agent knows when they hold what the next needs; a supervisor's reset ends the session whatever the agent is at, and the configuration begins anew by the clock, never by the work.
-Rejected: a kind of signal of its own, which an older command refuses whole (ADR-0043), to say what the sender already says; a reset taken in the middle of the turn that asks for it, which loses what the agent was about to write down; a supervisor's reset made to wait for the turn, no way out of a turn that hangs.
+Rejected: a kind of signal of its own, which an older command refuses whole (ADR-0043), to say what the sender already says; a reset taken in the middle of the turn that asks for it, which loses what the agent was about to write down; a supervisor's reset made to wait for the turn, no way out of a turn that hangs;
+a choice for a supervisor between a reset now and one at the turn's end, since for the second they tell the agent to begin anew.
 Spec: [runner/an-accounts-own-reset.md](../specs/runner/an-accounts-own-reset.md), "An account's own reset"; [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life".
 
 ## ADR-0162: What waits for the turn waits for the sub-agents at work in the background too
 
-What ends a session once no turn is under way, a model or an effort the product takes only when it starts, the account's own reset, an update of the command and a `runner.json` that changed, waits as well for the sub-agents at work in the session's background and for the turn the product starts itself to hand in a sub-agent's report.
+What ends a session once no turn is under way, a model or an effort the product takes only when it starts, the account's own reset, an update of the command and a `runner.json` that changed, waits as well for the sub-agents at work in its background and for the turn the product starts itself to hand in one's report.
 The driver says how many are at work, from the product's own list; under one that says nothing a session ends once its turn is over.
 The wait is bounded by `SUBAGENTS_MS`, and the record says that the runner waits and that it waited in vain.
 A supervisor's `stop`, `restart` and `reset` and the runner's own stop end the session at once, and a day's briefing that would begin a new conversation is handed to the open session.
 Why: an account hands its tasks to sub-agents and ends its turn, and they live in the product's process, so each such ending cuts their work short.
-Rejected: a session that counts as at a turn while sub-agents work, in which an interrupt stops a turn that is not there; no bound, by which a sub-agent the product ended without a word holds an update while the session lasts;
-a count from the record's facts, by which an ending after an interrupt waits for sub-agents already stopped; a supervisor's signals made to wait, the way out of work that hangs.
+Rejected: a session that counts as at a turn while sub-agents work, in which an interrupt stops a turn that is not there; no bound, by which a sub-agent the product ended without a word holds an update while the session lasts; a count from the record's facts, by which an ending after an interrupt waits for sub-agents already stopped;
+a supervisor's signals made to wait, the way out of work that hangs; background commands waited for too, by which a server left running holds each ending to the bound.
 Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
 
 ## ADR-0321: A runner brings back an agent that was cut at work, by a mark it wrote before the turn

@@ -12,7 +12,7 @@ It lies in a schema of its own, without foreign keys: a row a session, which sta
 The runner takes the account's secrets (ADR-0087) out of an event before it leaves the machine, and an administrator's seal, on the record, is the one way anything leaves it, and all the blob store ever removes.
 Its supervisors and the account read it, outside the board's feed; it records what the runner reported, and is no proof against an agent that deceives its recorder.
 Why: nobody sits at an agent account's screen, so its supervisors and a later audit read there what it did and was told; what becomes of audit data that grows without end is its operator's to decide.
-Rejected: a retention period, which deletes audit data on a schedule nobody chose; reading the product's own log files, a format and a path of the product's.
+Rejected: a retention period, which deletes audit data on a schedule nobody chose; reading the product's own log files, a format and a path of the product's; the events on the board's own channel, which would wake every reader of every feed for each batch; a way to edit or delete an event, which an audit trail cannot allow.
 Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript"; [rest.md](../specs/rest.md), "The sessions and the transcript"; [deploy/README.md](../../deploy/README.md), "The transcript of a month that is past".
 
 ## ADR-0090, ADR-0103: A session's row keeps the head of a chain over its events, which `verify` holds a month to
@@ -21,7 +21,8 @@ Every event has a digest of what its row holds, in a numbered form, and the sess
 The row keeps the numbers of its events that were sealed, written in the transaction that seals, which takes the event's bytes out of the store or seals nothing.
 The image's role `verify`, run by hand and changing nothing, holds a month to both: every unsealed event to its digest, the digests in order to the head, a sealed event to the session's record of it, and a session that is over to no event past its last.
 Why: a month that is away is a file among files, and nothing else says, when it is back, that it is the month that left; an event's own mark that it was sealed lies in that month too, and may have been written meanwhile.
-Rejected: the chain kept in the events alone, which a month rewritten whole still satisfies; a function of the database for the check, which writes what is hashed twice; a signature by a key, which says no more than the head to whoever holds the database; a count of the sealed events, which one restored and another emptied in its place satisfy.
+Rejected: the chain kept in the events alone, which a month rewritten whole still satisfies; a function of the database for the check, which writes what is hashed twice; a signature by a key, which says no more than the head to whoever holds the database; a count of the sealed events, which one restored and another emptied in its place satisfy;
+removing the bytes after the seal, with a note of what is still to remove, a table more for what a transaction does.
 Spec: [deploy/README.md](../../deploy/README.md), "The transcript of a month that is past"; [rest.md](../specs/rest.md), "The sessions and the transcript".
 
 ## ADR-0252: A runner sends its transcript beside its loop, and lets go a picture the console does not take
@@ -58,8 +59,9 @@ Spec: [rest.md](../specs/rest.md), "The runner: `PUT /api/v1/agents/me/runner` a
 What an agent said is shown as Markdown rendered to elements, by the component that renders what is written on the board: raw HTML stays text, nothing is run, and a picture named there is a link, not fetched; what a product printed stays text.
 A sub-agent's events are read under the call that started it, and how it stands is read off the record alone: nothing is stored for it and no route answers it.
 The record carries what that takes as facts a driver says where its product does: that a call starts a sub-agent, that its answer says only that one was started in the background, and a line of the sub-agent's own when it ended; one in the background is at work until that line, whatever turn ended.
-Why: an agent writes Markdown for a reader, and a tool's output is not written in it; shown where they arrive, the steps of sub-agents at work side by side are one line in the order of arrival, and a call answered at once reads as done while its sub-agent works on.
-Rejected: fetching a picture the agent named through the console, which asks an address nobody chose the moment it is shown; a count of sub-agents in the heartbeat, since the record says it as it happens; following the file the product keeps of a sub-agent, which is no contract; a rule that an agent waits for its sub-agents, whose session then answers nobody.
+Why: an agent writes Markdown for a reader, which a tool's output is not; shown where they arrive, the steps of sub-agents side by side are one line in the order of arrival, and a call answered at once reads as done while its sub-agent works on.
+Rejected: fetching a picture the agent named through the console, which asks an address nobody chose the moment it is shown; a count of sub-agents in the heartbeat, as the record says it as it happens; following the file the product keeps of a sub-agent, which is no contract; a rule that an agent waits for its sub-agents, whose session then answers nobody;
+an event for each word of a sub-agent's progress, which says again what its own events say.
 Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
 
 ## ADR-0233, ADR-0236, ADR-0237: An account's turns are read off its transcript, without their content, by whoever reads it
@@ -68,7 +70,8 @@ The console reads an agent account's turns off its transcript from kinds, facts 
 A word of the runner's own that began a turn is named first among what the turn was handed, as a source of its own, so that it is told from a turn the product began by itself.
 One route answers it to whoever reads the transcript, as far back as they read it (ADR-0230); the command and the Turns view of the account's page read that route and sum what they read, so that a person and an agent who supervise one account speak of the same figures.
 Why: the console is measured by what it costs an agent account to be told and to read (ADR-0213), which is argued from counts; the transcript holds what a turn was, in order, for every runner that ever ran.
-Rejected: a new conversation begun by the runner past a size, a bound that cuts wherever the work stands; the counts sent in the heartbeat, a second channel for a part of the transcript; sums answered by the console for a stretch, a second read of what the page reads to list its turns; a field of a turn for the runner, a second way to say what it was handed.
+Rejected: a new conversation begun by the runner past a size, a bound that cuts wherever the work stands; the counts sent in the heartbeat, a second channel for a part of the transcript; sums answered by the console for a stretch, a second read of what the page reads to list its turns; a field of a turn for the runner, a second way to say what it was handed;
+the turns under the list of sessions, since a conversation runs through several sessions and a stretch through several conversations.
 Spec: [rest.md](../specs/rest.md), "The sessions and the transcript"; [cli.md](../specs/cli.md), "Commands for agent accounts".
 
 ## ADR-0265, ADR-0270: A turn's cost is its product's own counts of tokens, and a conversation's size its last context
@@ -78,7 +81,8 @@ The runner writes them as facts of the event that ends the turn, as its driver s
 The bytes of a conversation are not counted, and a turn no product counted has no size.
 How large a conversation is is the context of the last turn counted in it, and the console says whether that turn is of the conversation as it stands by the turn's place in the transcript, never by a moment.
 Why: a product is held to its model's window and its allowance in tokens, and reads more and other than the text a transcript keeps; what a turn read misleads without its cached share; a turn's moment is of the runner's clock, and a session's beginning of the console's.
-Rejected: keeping the bytes for the turns no product counted, a second measure that cannot be set beside the first; tokens estimated from bytes, a number made up beside numbers counted; comparing the moment the console received a turn with the conversation's beginning, since a runner sends what it holds when it can.
+Rejected: keeping the bytes for the turns no product counted, a second measure that cannot be set beside the first; tokens estimated from bytes, a number made up beside numbers counted; comparing the moment the console received a turn with the conversation's beginning, since a runner sends what it holds when it can;
+a turn's cost in money, since a price is no fact of the console's, which holds no business model.
 Spec: [rest.md](../specs/rest.md), "The sessions and the transcript"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
 
 ## ADR-0150, ADR-0232: A runner waits out its product's usage limit, said with its window, and tells its agent before it
@@ -88,7 +92,7 @@ The runner ends that state by itself, without a supervisor: past that moment, or
 Before the limit the runner tells the agent at the marks of `USAGE_MARKS` how much of a window is used, as the product's own stream says it, and adds no rule.
 The console reads the window a limit stands in from the windows kept with the account (ADR-0156), by one rule of the package (`usageLimitWindow`), and says it wherever the limit is said; the runner sends nothing for it.
 Why: waiting is all that cures a limit, and an agent not told ahead stops in the middle of its work having told nobody; a manager plans by whether the account is back in hours or in days.
-Rejected: a wake the account keeps for the reset (ADR-0145), whose words cannot say what arrived meanwhile; stopping the agent at a share of a window, a supervisor's or the agent's own to decide; a field of the runner's for the window, which the windows kept already say.
+Rejected: a wake the account keeps for the reset (ADR-0145), whose words cannot say what arrived meanwhile; stopping the agent at a share of a window, a supervisor's or the agent's own to decide; a field of the runner's for the window, which the windows kept already say; a state of its own beside `failed`, which an older command's reader refuses, for a word on a badge.
 Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life"; [rest.md](../specs/rest.md), "In the contract".
 
 ## ADR-0156: An agent account shows what its product's allowance has used and when it resets, to whoever sees it
