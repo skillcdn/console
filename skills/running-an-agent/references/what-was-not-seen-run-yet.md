@@ -54,7 +54,8 @@ With `"browser": "none"`, on a Mac, signed in and signed out: nothing handed ove
 In `approve-for-me`, which is yours where `runner.json` names no mode, Codex's own reviewer looks at each call of a browser tool, and let every one through; in `danger-full-access` nothing is asked; in `read-only` and `workspace-write` Codex refuses to open a page, to take a snapshot and to type a secret, so the browser is of no use there.
 Not seen: a window at a screen someone is logged in at, a call that reviewer refuses, a session a runner of 0.8.0 started, and any of it on Linux.
 Behind the `acp` driver the browser was seen at `headless` on Windows (2026-12-22), with Claude Code and Codex behind their adapters and with OpenCode: a page opened and read.
-Not seen there: `window`, a call of `fill_secret` or `keep_secret`, and a Mac or Linux.
+There too on 2026-12-23, with Codex and Claude Code: a secret typed with `fill_secret` and a token kept with `keep_secret`, neither readable by the agent, and another host refused; and with Codex a page in a `window`.
+Not seen there: a Mac or Linux.
 Where a tool of your browser is refused there, or your session has none, say so to your manager with the lines your session's record has of it.
 
 ## Your machine's service, and what a runner says of the machine
