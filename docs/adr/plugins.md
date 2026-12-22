@@ -11,9 +11,9 @@ How these pages are kept is in [README.md](README.md).
 A plugin is one npm package whose manifest, `console-plugin.json`, is data read without running anything, and whose `key` names it everywhere.
 Installing is building the image: a deployment lists its plugins in a `package.json` of its own and installs them from its lockfile, with no install scripts, into the directory `PLUGINS_DIR` names, which the console reads at boot.
 An installed plugin does nothing until an administrator enables it; disabling keeps its data, and so does a package that is gone, until an administrator purges it.
-The plugin API has a major of its own, `pluginApi`, and this repository ships the contract, the authoring command and an example, and no plugin, and its published image carries none.
+The plugin API has a major of its own, `pluginApi`, and this repository ships the contract, the authoring command and an example, and no plugin, nor does its published image.
 Why: a package comes with a registry, versions and a lockfile with integrity hashes, and a console that installs code into itself at runtime gives up the image its operator built and reviewed.
-Rejected: installing from the pages or a registry at runtime, since a running console writes no code into itself; plugins in a custom console's build, whose web code would run with the person's whole authority.
+Rejected: installing from the pages or a registry at runtime, as a running console writes no code into itself; plugins in a custom console's build, whose web code runs with the person's whole authority; building such features into the console, which every console then carries; the manifest inside `package.json`, where a file of its own is read by the authoring command and a store alike.
 Open: a store, an index an administrator reads, whose install is a task for the deployment's agent.
 Spec: [plugins.md](../specs/plugins.md), "The package", "The manifest" and "Lifecycle"; [deploy/README.md](../../deploy/README.md), "Plugins in the image".
 
@@ -25,6 +25,7 @@ An optional capability is off until an administrator turns it on, when enabling 
 `storage:sql`, a database schema of the plugin's own (ADR-0051), is never optional, and a new version waits for consent only where it requires more than its install was consented to.
 The plugin is told what it holds, so that it offers what it can do.
 Why: a list in which every capability must be ticked reads as a choice and chooses nothing, and a plugin with one part that reaches an outside service has to ask that host of everyone or leave the part out for everyone; permissions fail closed, so what is optional is off until someone chooses it.
+Rejected: `storage:sql` as an optional one, since its schema, role and migrations come with enabling and the plugin's data lives there.
 Spec: [plugins.md](../specs/plugins.md), "The manifest" and "Capabilities"; [cli.md](../specs/cli.md), "Commands for skills, rules and plugins".
 
 ## ADR-0050: Plugin code holds nothing of the console and reaches it only through calls the parent decides
@@ -34,7 +35,7 @@ Everything a plugin does to the console is a call on `ctx`, a message the parent
 Roles are the other layer: a plugin declares them, an administrator grants them, and the parent holds each command, query and page to the roles it names before plugin code runs.
 Every call is bounded, and every command and change on the board is recorded with the plugin's key beside the person.
 Why: code loaded into the console's process is the console, reading every secret and stopping every request with one loop, and trust in the install path alone leaves an administrator's consent unenforced.
-Rejected: capability objects inside the console's process, which nothing in Node enforces; a container for each plugin, a network boundary of its own in every deployment.
+Rejected: capability objects inside the console's process, which nothing in Node enforces; a container for each plugin, a network boundary in every deployment; a host reading its own plugin's directory alone, since the dependencies of all are installed together.
 Open: a host container without egress, to complete the hardening.
 Spec: [plugins.md](../specs/plugins.md), "Capabilities", "Roles and grants" and "Security model".
 
@@ -43,9 +44,9 @@ Spec: [plugins.md](../specs/plugins.md), "Capabilities", "Roles and grants" and 
 The `api`, `worker` and `migrate` roles spawn one host process for each plugin, and a message is the plugin's whose host it came from.
 Parent and host speak in frames of V8's serialization over descriptors of the host's own, not Node's channel: a frame over its bound, or a value that is no host's message, ends that host alone, and each value is measured before use.
 A frame's bound follows the longest answer the console hands a plugin whole and the bytes a call carries, counted as bytes and held to the package's bounds by a test; neither side writes a longer one: what no frame holds is refused with a code, and the host stays up.
-The parent runs `CONTEXT_CALLS_AT_ONCE` of a plugin's calls on `ctx` at once, the rest waiting in order, and the plugins of a process hold at most half its database pool; neither bound has a setting of its own.
+The parent runs `CONTEXT_CALLS_AT_ONCE` of a plugin's calls on `ctx` at once, the rest waiting in order, and the plugins of a process hold at most half its database pool.
 Why: a thread writes to its process's open descriptors, so plugins in one host can speak as one another, and Node reads its own channel in the parent before any check; calls without a bound hold the pool the console's own requests use.
-Rejected: one host that tells its plugins apart; checking what Node's channel delivers; bytes passed in parts or by a handle, which far longer answers need; refusing a call at the bound, which fails code that starts its calls together.
+Rejected: one host that tells its plugins apart; checking what Node's channel delivers; bytes passed in parts or by a handle, which far longer answers need; refusing a call at the bound, which fails code that starts its calls together; a setting for either bound, since what an operator raises the pool has to bear, and the half follows the pool already.
 Spec: [plugins.md](../specs/plugins.md), "The host" and "Limits and refusals".
 
 ## ADR-0051: A plugin keeps its data in records the console holds, or in a schema of its own by consent
@@ -60,11 +61,12 @@ Spec: [plugins.md](../specs/plugins.md), "Records" and "SQL".
 ## ADR-0133, ADR-0148: A plugin's database role uses its own schema alone, and every process arrives at its password
 
 A plugin's role may use no schema of the console's nor another plugin's, and its own schema is its alone.
-Provisioning a plugin with `storage:sql` takes from `PUBLIC` what it holds on the console's schemas, which the console's own migrations never do; where the console's user may not, the capability is refused with the statement the database's owner runs once.
+Provisioning a plugin with `storage:sql` takes from `PUBLIC` what it holds on the console's schemas; where the console's user may not, the capability is refused with the statement the database's owner runs once.
 The role's password is derived by each process from the one in the console's database address, kept nowhere, and provisioning brings the schema and the role to one state whoever ran it last.
 The console's user holds what the role holds and may not become it, so that a purge ends the role's sessions and drops all it owns.
 Why: a role that may use a schema can name a table in it, which takes a lock before any right is asked, and a right held through `PUBLIC` is not revoked from one member; a deployment is several processes over one database, and a password each draws shuts the others out.
-Rejected: revoking in the console's migrations, which takes `public` from every other role of a database with no plugin; moving the console's tables out of `public`, for what a revoke does; a password derived from `AUTH_SECRET`, which not every role of the image is given; a password sealed in a row, a credential at rest.
+Rejected: revoking in the console's migrations, which takes `public` from every other role of a database with no plugin; moving the console's tables out of `public`, for what a revoke does; a password derived from `AUTH_SECRET`, which not every role of the image is given; a password sealed in a row, a credential at rest;
+a lock around provisioning, as any plugin's role may take an advisory one and the console's user may lack the right to a table's.
 Spec: [plugins.md](../specs/plugins.md), "SQL"; [deploy/README.md](../../deploy/README.md), "Plugins in the image".
 
 ## ADR-0053: Agents reach a plugin through one command whose definitions the console holds
@@ -78,9 +80,10 @@ Spec: [plugins.md](../specs/plugins.md), "The command" and "REST"; [cli.md](../s
 
 ## ADR-0128: A plugin's jobs are seen, and one that keeps failing is a problem of its plugin
 
-Each job a plugin declares is answered as the scheduler keeps it, with how its last run went, when it runs next and since when it has failed run after run, on the plugin's route, its command and its settings page.
+Each job a plugin declares is answered as the scheduler keeps it, with how its last run went, when it runs next and since when it has failed run after run, on the plugin's route, command and settings page.
 A job that failed twice running is a problem of its plugin until its next run goes well, shown to whoever lists the plugins; the plugin stays enabled and its state unchanged.
 A plugin's events are read from the command, each reader what is theirs: an administrator every event, anyone else those of a project they may see, their own doing, and what the console says of the plugin with nobody in it.
-Why: a failed job leaves a log line and an event that reach nobody, so a plugin reads as enabled and without a problem while its jobs fail for days; a command's event names who ran it and with what, which no project opens to another reader.
-Rejected: a problem at the first failure, since a job that reaches another service fails now and then, and a problem that comes and goes is read by nobody; a state of its own, since a state decides what runs and nothing here stops running; holding a plugin whose records are behind its code as failed, which takes down the commands and pages that read them.
+Why: a failed job leaves a log line and an event that reach nobody, so a plugin reads as enabled and well while its jobs fail for days; a command's event names who ran it and with what, which no project opens to another reader.
+Rejected: a problem at the first failure, since a job that reaches another service fails now and then, and one that comes and goes is read by nobody; a state of its own, as a state decides what runs and nothing here stops running; holding a plugin whose records are behind its code as failed, which takes down the commands and pages that read them;
+a longer count or some hours as the bound, as a second failure running is no passing one whatever the job's period; the start of the failures read from the events, one an hour at most and none for a run that went well.
 Spec: [plugins.md](../specs/plugins.md), "Events, hooks and jobs", "REST" and "The command".

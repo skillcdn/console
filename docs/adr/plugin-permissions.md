@@ -7,11 +7,11 @@ How these pages are kept is in [README.md](README.md).
 
 ## ADR-0072, ADR-0076: A plugin is a principal that holds granted roles and acts for a person within what both may do
 
-A plugin is a principal: an administrator grants it a role of another plugin, and from a job, hook or webhook it calls that plugin as itself, with the roles granted to it there and never an administrator's standing or a grant to everyone.
-With a capability of its own it acts for a person or an agent account (ADR-0180) who did something elsewhere: the call holds what the plugin was granted and what the person may do as a member, both, never the person's administration nor the view of whoever enabled the plugin, and is recorded as the person's act through the plugin.
+A plugin is a principal: from a job, hook or webhook it calls another plugin as itself, with the roles an administrator granted it there, never an administrator's standing or a grant to everyone.
+With a capability of its own it acts for a person or an agent account (ADR-0180) who did something elsewhere: the call holds what the plugin was granted and what the person may do as a member, both, never their administration nor the view of whoever enabled the plugin, and is recorded as the person's act through the plugin.
 A decision is answered for a person only where it is addressed to them (in a project they are in, where a person raised it, ADR-0077), or is a plugin's and addressed to someone they manage (ADR-0068); a plugin answers none of itself and calls no api of its own.
 Why: a plugin that carries the board elsewhere acts for whoever pressed a button there, and neither a wrong match of people nor a bug may reach past the plugin or the person; a capability to call a plugin must not make the caller its administrator.
-Rejected: acting with the person's administration, by which a wrong match answers any decision in an administrator's name; answering for any member of the decision's project, who sees on the board what they answer.
+Rejected: acting with the person's administration, by which a wrong match answers any decision in an administrator's name; answering for any member of the decision's project, who sees on the board what they answer; a plugin calling its own api, by which one that acts for people makes every call of its own for anyone.
 Spec: [plugins.md](../specs/plugins.md), "Roles and grants", "Between plugins" and "Security model".
 
 ## ADR-0052, ADR-0155: A plugin's board is a project made or chosen at enabling, and what it puts there carries its name
@@ -22,7 +22,8 @@ The console records each as the plugin's: a plugin changes its own items alone, 
 It raises a decision and waits, and decides nothing of itself (ADR-0072).
 Which projects a plugin is on is an administrator's to say, never a project owner's.
 Why: what a plugin asks of a person must stand where people already look, without a second kind of decision; plugins that serve one team read each other's work without undoing it; a project's owner may be outside the organization.
-Rejected: decisions and tasks of the workspace, a second kind with policy, pages and a command of its own; one project for every plugin, a mixed board nobody owns; approval records of a plugin's own, a person's decisions in two places; a manifest's mark held to what one console has, which refuses a plugin whole for a picture.
+Rejected: decisions and tasks of the workspace, a second kind with policy, pages and command; one project for every plugin, a mixed board nobody owns; approval records of a plugin's own, a person's decisions in two places; a manifest's mark held to what one console has, which refuses a plugin whole for a picture;
+an image as the project's mark, a file the plugin brought shown on the console's pages outside its frame (ADR-0054).
 Spec: [plugins.md](../specs/plugins.md), "The board" and "The manifest".
 
 ## ADR-0080: A plugin reaches the projects it is placed on, and its users are requesters in its board project
@@ -31,7 +32,7 @@ Who may do what through a plugin is one model of three principals, a person, the
 A plugin's own permission is what an administrator consented to: its capabilities, the roles granted to it, and its projects; it reaches its board project and the projects it is placed on, as itself and for anyone, and a person's call takes it nowhere else.
 Whoever may use a plugin is a requester in its board project: through the plugin they raise a decision there whether they may see the project or not, they read it back as its raiser at its own address (ADR-0068), and nothing else of the project opens to them; no task and no document is raised so.
 Why: a reach that follows the caller puts a plugin where nobody placed it; a requester is not a member, and listing every applicant in a private board project has each read and answer their colleagues' requests.
-Rejected: opening the board project to the workspace, where everyone reads and answers every request; a view-only role in a project, a kind of membership for one use; the plugin raising for a person as itself, which leaves the requester nothing to read.
+Rejected: opening the board project to the workspace, where everyone reads and answers every request; a view-only role in a project, a kind of membership for one use; the plugin raising for a person as itself, which leaves the requester nothing to read; a task or a document raised so, of which nothing would reach the requester.
 Open: an identity of the plugin's own on the board; what its jobs and hooks do there is recorded as done by the administrator who enabled it.
 Spec: [plugins.md](../specs/plugins.md), "The board" and "Security model".
 
@@ -41,7 +42,8 @@ An event names what it is about by its id, the comment written or given with a v
 A plugin reads that one comment whole, and one file put on a decision (ADR-0055), its bytes or its preview (ADR-0287), as it reads any item named by its id: of a project it reaches, in a person's call one the person may read, and as nothing otherwise, so that what is out of reach is not learned of.
 Both are read under `board:read`, with no capability of their own.
 Why: the feed's line and a file's name are too little for a plugin that carries the board to where people are, where the words or the picture are the question; a capability stands for a kind of thing consented to apart, and a task's discussion is the task's, a decision's file part of what was asked.
-Rejected: the comment's body whole in the event, a line of a feed that is kept and replayed, so the discussion written twice; a listing of a task's comments, a whole discussion read for one line told; a capability for either, a line of consent that opens nothing the first did not; a URL for the file, a credential for the plugin to hold or an address open to anyone.
+Rejected: the comment's body whole in the event, a feed's line kept and replayed, so the discussion written twice; a listing of a task's comments, a whole discussion read for one line told; a capability for either, a line of consent that opens nothing the first did not; a URL for the file, a credential for the plugin to hold or an address open to anyone;
+a longer excerpt, since any length is too short for some comment and the feed's line is what the pages show.
 Open: whether a plugin reads the bytes of the files of a comment, of a run or of a page.
 Spec: [plugins.md](../specs/plugins.md), "The context", "Capabilities" and "Events, hooks and jobs".
 

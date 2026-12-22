@@ -17,12 +17,13 @@ Spec: [plugins.md](../specs/plugins.md), "The frame", "The bridge", "Tabs, sub-t
 
 ## ADR-0064, ADR-0066: A frame holds no WebRTC unless its plugin holds the capability, and one file says how
 
-A frame holds no WebRTC: the console serves every script of a bundle beginning with a line that takes it out of wherever the script runs, and the frame's policy lets in no script but its own version of the bundle, so no realm runs a line of a plugin's before that one.
+A frame holds no WebRTC: the console serves every script of a bundle beginning with a line that takes it out wherever the script runs, and the frame's policy lets in no script but its own version of the bundle, so no realm runs a line of a plugin's before that one.
 `outbound:webrtc` lifts it for one plugin's pages: a capability of the outbound family that is no host, opens none and is opened by none, required or optional as any is (ADR-0060).
 How a frame is held is apart from what a capability says, in `frame-holds.ts` alone.
-Where the capability is optional, and so may be withdrawn while the version stays, the plugin's scripts are kept in no cache.
-Why: `connect-src` does not govern WebRTC and no browser honours a directive for it, so a frame could reach a server of its choosing from the person's browser with what it was shown; it goes to any address a page names, which consent to one host cannot say; and how a frame is held will change, which no consent should.
-Rejected: a nonce, a secret the browser's report of a violation gives away; a second policy or `strict-dynamic`, under which WebKit lets `import()` reach any host; any `outbound:<host>` lifting it, consent to one host turned into consent to every address; a family such as `frame:webrtc`, which names where it is enforced.
+Where it is optional, and so may be withdrawn while the version stays, the plugin's scripts are kept in no cache.
+Why: `connect-src` does not govern WebRTC and no browser honours a directive for it, so a frame could reach any server from the person's browser with what it was shown; it goes to any address a page names, which consent to one host cannot say; and how a frame is held will change, which no consent should.
+Rejected: a nonce, a secret the browser's violation report gives away; a second policy or `strict-dynamic`, under which WebKit lets `import()` reach any host; any `outbound:<host>` lifting it, consent to one host turned into consent to every address; a family such as `frame:webrtc`, which names where it is enforced;
+a second address of the scripts so that they cache, which moves the state into the frame's document, its policy and the route.
 Spec: [plugins.md](../specs/plugins.md), "Security model", "Capabilities" and "The frame".
 
 ## ADR-0067, ADR-0078: A frame opens its links itself, in a new tab, and the browser holds it to a press in it
