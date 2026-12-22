@@ -65,6 +65,7 @@ const { items } = await client.tasks({ state: "ready" });
 - **The client:** `createClient({ baseUrl, fetch })` answers typed values parsed with those schemas, and throws an `ApiError` with the server's stable `code` (or `network`, `invalid_response`) for anything else.
   It takes a `fetch` and reads nothing else.
   `onWrite(hear)` says of every request that may have changed something, every one but a `GET`, that the console answered it or could not be reached, with its path: what the pages keep what they show current by.
+  What a listener throws is dropped, and the write is answered as the console answered it.
   With `userAgent`, every request names the client: the command sends `skillcdn-console/<version>`, by which the console holds it to the versions it takes ([ADR-0025](https://github.com/skillcdn/console/blob/main/docs/adr/cli.md));
   `me()` answers the console's version and that range as `console`, and the `compat` module (`parseVersion`, `compareVersions`, `judgeClient`, `clientRange`, `commonRange`, `judgeConsole`, `consoleRange`, `userAgentOf`, `clientVersionOf`, the headers `VERSION_HEADER` and `CLIENT_RANGE_HEADER`, `CLIENT_POLICY`, the oldest command a console answers,
   by which the package narrows the common rule and never widens it, and `CONSOLE_AT_LEAST`, the oldest console the command works with; within a line of SkillCDN the two go together whatever the patch, and a release that changes what passes between them raises the floors, ADR-0038) is exported for a console or a script that compares itself with it.
@@ -382,6 +383,7 @@ A page that is not among the pages given shows nothing there.
   On a console of your own that is you: `console serve` adds your token on the way and the page never holds it, so a page may do on the board what you may do, and no more.
 - **What a page reads from the client by itself** it keeps as the console's own pages do, with `data.actions.keep({ read, take })`: read again after every write the window makes, when the window comes back into view and every half a minute while it is in view (`KEPT_AGAIN_MS`), never two reads at once, and a read that failed tried again.
   `again()` on what it answers is the first read, and `stop()` the page's leaving.
+  Where `take` throws, whoever asked with `again()` is refused with what was thrown, and the keeper reads the piece again at its pace.
   A page that shows one of the workspace's lists says so (`data.actions.shows("people")`, until what it answers is called), and the list is read as often meanwhile.
 - **What a page may read beside the board,** on a console served by `console serve --records <dir>`, is that directory at `/records/`, a file at a time (`fetch("/records/<file>")`): what a desk keeps.
   What a file says is data, whoever wrote it: bound it, parse it, and show it as text.

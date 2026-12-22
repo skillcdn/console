@@ -192,9 +192,20 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     }
     entry.failures = 0;
     entry.held = true;
-    entry.options.take(outcome.read);
+    // What takes it may be a page of another's making. Where it throws, the console answered
+    // all the same: whoever asked is refused with what was thrown, and the keeper goes on.
+    let thrown: { readonly failure: unknown } | undefined;
+    try {
+      entry.options.take(outcome.read);
+    } catch (failure) {
+      thrown = { failure };
+    }
     for (const waiter of waiters) {
-      waiter.resolve();
+      if (thrown === undefined) {
+        waiter.resolve();
+      } else {
+        waiter.reject(thrown.failure);
+      }
     }
     if (entry.wanted) {
       entry.wanted = false;
@@ -375,7 +386,15 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     },
     wrote(write) {
       for (const entry of [...entries]) {
-        if (entry.options.after?.(write) !== false) {
+        // An `after` that throws cannot say: the write is taken to have changed it, as one it
+        // does not know is, and neither the write nor what else is kept is broken by it.
+        let may = true;
+        try {
+          may = entry.options.after?.(write) !== false;
+        } catch {
+          may = true;
+        }
+        if (may) {
           mark(entry, true);
         }
       }

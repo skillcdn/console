@@ -1230,7 +1230,12 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     }
     const path = url.slice(base.length).split("?")[0] ?? "";
     for (const hear of [...hearers]) {
-      hear({ path });
+      try {
+        hear({ path });
+      } catch {
+        // What a listener throws is the listener's: the console answered the write, and a
+        // write refused to the page for it would be sent a second time.
+      }
     }
   };
 

@@ -470,6 +470,57 @@ describe("what the pages keep current (ADR-0304)", () => {
     expect(count.begun()).toBe(2);
   });
 
+  it("goes on where what takes an answer throws: whoever asked is refused with it, and the beat reads again", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const thrown = new Error("a page of another's making");
+    let throwing = true;
+    const taken: number[] = [];
+    const kept = keeper.keep<number>({
+      read: count.options.read,
+      take: (answer) => {
+        if (throwing) {
+          throw thrown;
+        }
+        taken.push(answer);
+      },
+    });
+    const read = kept.again();
+    count.asked[0]?.answer(1);
+    // Whoever asked is answered, with what was thrown, and nothing is left unanswered.
+    await expect(read).rejects.toBe(thrown);
+    // The answer came, so nothing is tried again sooner: the beat reads it as it reads the rest.
+    await pass(KEPT_AGAIN_MS - 1);
+    expect(count.begun()).toBe(1);
+    await pass(1);
+    expect(count.begun()).toBe(2);
+    throwing = false;
+    count.asked[0]?.answer(2);
+    await settled();
+    expect(taken).toEqual([2]);
+  });
+
+  it("takes a write to have changed what an `after` that throws cannot say", async () => {
+    const { keeper, pass } = stage();
+    const count = source<number>();
+    const other = source<number>();
+    const kept = keeper.keep({
+      ...count.options,
+      after: () => {
+        throw new Error("a page of another's making");
+      },
+    });
+    const first = kept.again();
+    count.asked[0]?.answer(1);
+    await first;
+    await held(keeper, other, 1);
+    // Neither the write nor what else is kept is broken by it.
+    expect(() => keeper.wrote({ path: "/api/v1/people/p1" })).not.toThrow();
+    await pass(KEPT_SETTLE_MS);
+    expect(count.begun()).toBe(2);
+    expect(other.begun()).toBe(2);
+  });
+
   it("gives up a read that does not end, so that it holds nothing up for good", async () => {
     const { keeper, pass } = stage();
     const count = source<number>();

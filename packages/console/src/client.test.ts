@@ -776,4 +776,20 @@ describe("what a client says of its writes (ADR-0304)", () => {
     await client.revokeToken("t1");
     expect(heard).toHaveLength(3);
   });
+
+  it("answers a write as the console did where whoever hears of it throws, and tells the others", async () => {
+    const { send, calls } = fakeFetch({
+      "POST https://console.test/api/v1/projects/web/archive": { body: PROJECT },
+    });
+    const client = createClient({ baseUrl: "https://console.test", fetch: send });
+    const heard: string[] = [];
+    client.onWrite?.(() => {
+      throw new Error("a listener of another's making");
+    });
+    client.onWrite?.((write) => heard.push(write.path));
+    // The console took it: refused to the page, it would be sent a second time.
+    await expect(client.project("web").archive()).resolves.toMatchObject({ key: PROJECT.key });
+    expect(calls).toHaveLength(1);
+    expect(heard).toEqual(["/api/v1/projects/web/archive"]);
+  });
 });
