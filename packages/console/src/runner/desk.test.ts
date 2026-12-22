@@ -384,7 +384,7 @@ describe("the desk's template", () => {
       "- **The subagent takes the task.**\n  Its brief names the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch, and does not restate the task.\n  It takes the task as you, once, and names its run on every command after (`--run <id>`).\n  Its take shows it the task, the board's rules and the commands of a run, so a plain run needs no skill read before it:",
     );
     expect(page).toContain(
-      "A task you hand over you do not take yourself: a second take ends the first run",
+      "A task you hand over you do not take yourself: a second take begins no run and goes on with the first",
     );
     expect(page).toContain(
       "- **You take, report and finish yourself, and the subagent does a part of the work.**\n  It is handed the work's words, what to make, where and done when, and the files to read; it runs no command of the console, so it needs neither the rules nor a skill of the board.",

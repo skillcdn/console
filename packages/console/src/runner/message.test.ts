@@ -920,7 +920,7 @@ describe("how an account writes at a team's chat, as its runner says it (ADR-024
       "utf8",
     );
     expect(page.startsWith("# At a team's chat\n")).toBe(true);
-    expect(page).toContain("\n- **Work that has a look is shown.** ");
+    expect(page).toContain("\n- **Work that has a look is shown.**\n");
   });
 });
 
