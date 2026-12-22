@@ -24,12 +24,13 @@ Why: nothing puts the decisions and the runs away, so reading them whole on ever
 Rejected: the runs and the record read brief, without bodies and reports, which is still every one of them on every event; the record kept whole up to a bound, where a project past the bound loses its oldest without a word.
 Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/decisions?open=&task=&limit=&offset=`" and "`GET /api/v1/projects/<key>/events?after=&limit=&task=&run=&decision=&document=&goal=`".
 
-## ADR-0304: What the pages show is kept current by one keeper, told of every write by the client
+## ADR-0304: What the pages show is kept current by one keeper, told of every write and every name
 
-Every piece a page shows is kept by one keeper: read again after every write the window's client made, when the window comes back into view and on a slow beat while it is in view, one read of a piece at a time, a failed one tried again.
+Every piece a page shows is kept by one keeper: read again after every write the window's client made, when the console names it as changed (ADR-0316), when the window comes back into view, and on a beat while it is in view, slow for what is named and quicker for the rest and wherever no names arrive.
+One read of a piece is under way at a time and a failed one is tried again; what others did is read at a pace, and what the window itself did at once.
 No action names what is read after it, and a window out of view reads nothing.
 Why: a count and the list under it disagreed because each re-read was written by hand beside an action, never tried again and never ordered; a rule that hangs on the client cannot be forgotten by a new page or action.
-Rejected: a re-read named in each action, which is what failed; a query-cache library, a browser dependency for what a small module does; a stream of the whole workspace, a change of the REST contract for what a slow read gives; reading on window focus, which fires at every click out of a plugin's frame.
+Rejected: a re-read named in each action, which is what failed; a query-cache library, a browser dependency for what a small module does; a timer of a page's own beside the keeper, which asks on and on for what has not changed and is one more rule to keep; reading on window focus, which fires at every click out of a plugin's frame.
 Spec: [package.md](../architecture/package.md), "The package and custom consoles".
 
 ## ADR-0316: A window holds one stream of names, and reads what is named by its own request

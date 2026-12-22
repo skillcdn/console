@@ -88,6 +88,7 @@ import {
   type RestWorkspacePackConnect,
   type RestWorkspacePatch,
 } from "./api.js";
+import { followChanges } from "./changes-stream.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { followFeed, whileFeedSettles } from "./feed-stream.js";
 import { createKeeper, type Keeper, type Kept, type KeptOptions } from "./kept.js";
@@ -633,9 +634,9 @@ export interface WorkspaceTaken {
 }
 
 export interface WorkspaceKept {
-  /** Who is signed in, with what waits for them: read with every beat and after every write. */
+  /** Who is signed in, with what waits for them: read when it is told of and after every write. */
   readonly me: Kept;
-  /** The workspace's lists: read every few minutes, with every beat while a page shows one, and after a write that may have changed them. */
+  /** The workspace's lists: read when they are told of and after a write that may have changed them, and where nothing tells of them every few minutes, with every beat while a page shows one. */
   readonly lists: Readonly<Record<KeptList, Kept>>;
   /** Reads the lists again, now: all but the person's tokens, which are asked for by themselves. */
   again(): Promise<void>;
@@ -688,6 +689,7 @@ export function keepWorkspace(
         stand();
       },
       again: "seldom",
+      on: [name],
       after: changesWorkspaceLists,
     });
   const lists: Record<KeptList, Kept> = {
@@ -746,6 +748,8 @@ export function keepWorkspace(
     stood = false;
   };
   const me = keeper.keep({
+    again: "told",
+    on: ["me"],
     read: (signal) => client.me(signal),
     take: (answer) => {
       if (answer.person !== null && person !== undefined && person !== answer.person.id) {
@@ -973,6 +977,20 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       kept.rest();
     };
   }, [client, generation, kept]);
+
+  // What changed, by name, for as long as somebody is signed in and the window is looked at: the
+  // one stream the window holds (ADR-0316), whose say the keeper reads after.
+  const listener = ended === undefined ? me?.person?.id : undefined;
+  useEffect(() => {
+    if (listener === undefined) {
+      return;
+    }
+    return followChanges({
+      url: (away) => client.changesUrl(away),
+      onNames: (names, all) => keeper.told(names, all),
+      onLive: (hears, untold) => keeper.live(hears, untold),
+    });
+  }, [client, keeper, listener]);
 
   // The project the page is on: its lists, its feed as it stands, the newest page, and its stream from
   // where the feed ends. Another project, or none, starts over.

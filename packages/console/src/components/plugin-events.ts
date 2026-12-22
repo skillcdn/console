@@ -1,4 +1,5 @@
 import type { ConsoleClient, PluginClient } from "../client.js";
+import { documentView, type PageView } from "../page-view.js";
 import type { RestPluginEvent } from "../plugin/rest-schemas.js";
 
 // A plugin's own events (docs/specs/plugins.md, "The bridge"), as the frames of the plugin hear
@@ -12,29 +13,6 @@ import type { RestPluginEvent } from "../plugin/rest-schemas.js";
 export const EVENTS_POLL_MS = 5_000;
 /** How many events one ask reads at most; what is past them comes with the next. */
 const EVENTS_PAGE = 50;
-
-/** What a reader asks of the page: whether it is out of view, and a word when it comes back. */
-export interface PageView {
-  readonly hidden: () => boolean;
-  readonly onVisible: (listener: () => void) => () => void;
-}
-
-/** The document the console's page is: out of view while its tab is in the background. */
-export const documentView: PageView = {
-  hidden: () => typeof document !== "undefined" && document.visibilityState === "hidden",
-  onVisible: (listener) => {
-    if (typeof document === "undefined") {
-      return () => undefined;
-    }
-    const onChange = () => {
-      if (document.visibilityState === "visible") {
-        listener();
-      }
-    };
-    document.addEventListener("visibilitychange", onChange);
-    return () => document.removeEventListener("visibilitychange", onChange);
-  },
-};
 
 export type HearPluginEvent = (event: RestPluginEvent) => void;
 

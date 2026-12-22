@@ -1,84 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./client.js";
-import type { PageView } from "./components/plugin-events.js";
 import {
   createKeeper,
   KEPT_AGAIN_MS,
   KEPT_GIVEN_UP_BEATS,
+  KEPT_GREETED_MS,
+  KEPT_PACE_MS,
   KEPT_RETRY_MS,
   KEPT_SELDOM_BEATS,
   KEPT_SETTLE_MS,
+  KEPT_STALE_READ_MS,
   type Keeper,
   type KeptOptions,
 } from "./kept.js";
-
-/** Lets what was answered be taken: the promises of this turn, and those they began. */
-const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+import { createStage, settled } from "./testing/stage.js";
 
 /** A clock a test moves, a view it hides and shows, and the keeper on both. */
-function stage(): {
-  readonly keeper: Keeper;
-  /** Lets time pass, running what waited for it in its order. */
-  readonly pass: (ms: number) => Promise<void>;
-  readonly hide: () => void;
-  readonly show: () => Promise<void>;
-} {
-  let now = 0;
-  let hidden = false;
-  const waiting: { readonly at: number; readonly run: () => void }[] = [];
-  const back = new Set<() => void>();
-  const view: PageView = {
-    hidden: () => hidden,
-    onVisible: (listener) => {
-      back.add(listener);
-      return () => back.delete(listener);
-    },
-  };
-  const keeper = createKeeper({
-    view,
-    now: () => now,
-    later: (run, ms) => {
-      const one = { at: now + ms, run };
-      waiting.push(one);
-      return () => {
-        const at = waiting.indexOf(one);
-        if (at >= 0) {
-          waiting.splice(at, 1);
-        }
-      };
-    },
-  });
-  return {
-    keeper,
-    async pass(ms) {
-      const until = now + ms;
-      for (;;) {
-        const next = waiting
-          .filter((one) => one.at <= until)
-          .sort((a, b) => a.at - b.at)
-          .at(0);
-        if (next === undefined) {
-          break;
-        }
-        waiting.splice(waiting.indexOf(next), 1);
-        now = next.at;
-        next.run();
-        await settled();
-      }
-      now = until;
-      await settled();
-    },
-    hide() {
-      hidden = true;
-    },
-    async show() {
-      hidden = false;
-      for (const listener of [...back]) {
-        listener();
-      }
-      await settled();
-    },
-  };
+function stage() {
+  const { view, now, later, ...moves } = createStage();
+  return { keeper: createKeeper({ view, now, later }), ...moves };
 }
 
 /** Something to keep whose reads a test answers one by one, in whatever order it likes. */
@@ -535,6 +475,7 @@ describe("what the pages keep current (ADR-0304)", () => {
     const first = kept.again();
     board.asked[0]?.answer("one task");
     await first;
+    await pass(KEPT_PACE_MS);
     kept.changed();
     await pass(KEPT_SETTLE_MS);
     // The person was taken out of the project.
@@ -675,17 +616,18 @@ describe("what the pages keep current (ADR-0304)", () => {
     board.asked[0]?.answer("two tasks");
     await settled();
     expect(board.taken).toEqual(["one task", "two tasks"]);
-    // Never back to back: the one more begins a moment later, with whatever else came by then.
+    // Never back to back: the one more begins as long after as its pace says, with whatever
+    // else came by then.
     expect(board.begun()).toBe(2);
     kept.changed();
-    await pass(KEPT_SETTLE_MS - 1);
+    await pass(KEPT_PACE_MS - 1);
     expect(board.begun()).toBe(2);
     await pass(1);
     expect(board.begun()).toBe(3);
     board.asked[0]?.answer("three tasks");
     await settled();
     expect(board.taken).toEqual(["one task", "two tasks", "three tasks"]);
-    await pass(KEPT_SETTLE_MS * 4);
+    await pass(KEPT_PACE_MS * 4);
     expect(board.begun()).toBe(3);
   });
 
@@ -696,6 +638,7 @@ describe("what the pages keep current (ADR-0304)", () => {
     const first = kept.again();
     board.asked[0]?.answer("one task");
     await first;
+    await pass(KEPT_PACE_MS);
     kept.changed();
     await pass(KEPT_SETTLE_MS);
     expect(board.begun()).toBe(2);
@@ -868,5 +811,234 @@ describe("what the pages keep current (ADR-0304)", () => {
     stuck?.answer(7);
     await settled();
     expect(count.taken).toEqual([1, 0]);
+  });
+});
+
+/** A piece whose every read is answered at once, and how often it was read. */
+function quick(options: Partial<KeptOptions<number>> = {}) {
+  let read = 0;
+  return {
+    options: {
+      read: async () => {
+        read += 1;
+        return read;
+      },
+      take: () => undefined,
+      ...options,
+    } satisfies KeptOptions<number>,
+    read: () => read,
+  };
+}
+
+describe("what is told of by name (ADR-0316)", () => {
+  it("is read at once at the first word, and no more often than its pace however much is said", async () => {
+    const { keeper, pass } = stage();
+    const board = quick({ again: "told", on: ["project:web"] });
+    const plate = quick({ again: "told", on: ["project:"], pace: KEPT_AGAIN_MS });
+    await keeper.keep(board.options).again();
+    await keeper.keep(plate.options).again();
+    keeper.live(true);
+    await pass(60_000);
+    expect([board.read(), plate.read()]).toEqual([1, 1]);
+    keeper.told(["project:web"]);
+    await pass(KEPT_SETTLE_MS);
+    expect([board.read(), plate.read()]).toEqual([2, 2]);
+    // A busy minute: ten words a second.
+    for (let word = 0; word < 600; word += 1) {
+      keeper.told(["project:web"]);
+      await pass(100);
+    }
+    expect(board.read()).toBeLessThanOrEqual(2 + 60_000 / KEPT_PACE_MS);
+    expect(board.read()).toBeGreaterThanOrEqual(60_000 / KEPT_PACE_MS);
+    expect(plate.read()).toBeLessThanOrEqual(2 + 60_000 / KEPT_AGAIN_MS);
+    // The last word is not lost to the pace: a word soon after a read is one more, later.
+    await pass(KEPT_PACE_MS * 2);
+    const before = board.read();
+    keeper.told(["project:web"]);
+    await pass(KEPT_SETTLE_MS * 2);
+    keeper.told(["project:web"]);
+    await pass(KEPT_SETTLE_MS);
+    expect(board.read()).toBe(before + 1);
+    await pass(KEPT_PACE_MS * 3);
+    expect(board.read()).toBe(before + 2);
+  });
+
+  it("is read at once after a write of the window, whatever its pace", async () => {
+    const { keeper, pass } = stage();
+    const board = quick({ again: "told", on: ["project:web"] });
+    await keeper.keep(board.options).again();
+    keeper.live(true);
+    keeper.told(["project:web"]);
+    await pass(KEPT_SETTLE_MS);
+    // Read a moment ago: what others did waits, what this window did does not.
+    expect(board.read()).toBe(1);
+    keeper.wrote({ path: "/api/v1/projects/web/tasks/7" });
+    await pass(KEPT_SETTLE_MS);
+    expect(board.read()).toBe(2);
+    // And the read that waited for its pace is no second one.
+    await pass(KEPT_PACE_MS * 2);
+    expect(board.read()).toBe(2);
+  });
+
+  it.each<[readonly string[], string, boolean]>([
+    [["me"], "me", true],
+    [["me"], "tokens", false],
+    [["project:web"], "project:web", true],
+    [["project:web"], "project:web2", false],
+    // A list across the projects, and a word that says of every account at once.
+    [["project:"], "project:web", true],
+    [["agent:mira"], "agent:", true],
+    [["agent:mira", "agents"], "agents", true],
+    [["project:"], "projects", false],
+  ])("kept on %j hears %s: %s", async (on, name, hears) => {
+    const { keeper, pass } = stage();
+    const piece = quick({ again: "told", on });
+    await keeper.keep(piece.options).again();
+    keeper.live(true);
+    await pass(KEPT_PACE_MS);
+    keeper.told([name]);
+    await pass(KEPT_SETTLE_MS);
+    expect(piece.read()).toBe(hears ? 2 : 1);
+    // And anything may have changed where so much did that it was not named.
+    await pass(KEPT_PACE_MS);
+    keeper.told([], true);
+    await pass(KEPT_SETTLE_MS);
+    expect(piece.read()).toBe(hears ? 3 : 2);
+  });
+
+  it.each<[KeptOptions<number>["again"], readonly string[] | undefined, boolean, string, number]>([
+    // How often in five minutes: `live` hears the names, `people` is a name it is not told.
+    ["told", ["me"], false, "live", 1],
+    ["told", ["me"], false, "away", 10],
+    ["told", ["people"], false, "live", 10],
+    ["seldom", ["projects"], false, "live", 1],
+    ["seldom", ["projects"], false, "away", 1],
+    ["seldom", ["projects"], true, "live", 1],
+    ["seldom", ["projects"], true, "away", 10],
+    ["seldom", ["people"], true, "live", 10],
+    // What nobody tells of is read as it always was, whether or not the window hears names.
+    ["often", ["agent:mira"], false, "live", 10],
+    [undefined, undefined, false, "live", 10],
+    ["seldom", undefined, true, "live", 10],
+    ["asked", undefined, false, "live", 0],
+  ])(
+    "read %s, on %j, shown %s, the stream %s: %i times in five minutes",
+    async (again, on, shown, stream, times) => {
+      const { keeper, pass } = stage();
+      const piece = quick({ again, on });
+      const kept = keeper.keep(piece.options);
+      await kept.again();
+      keeper.live(stream === "live", ["people"]);
+      if (shown) {
+        kept.shown();
+        await pass(0);
+      }
+      const before = piece.read();
+      await pass(KEPT_AGAIN_MS * KEPT_SELDOM_BEATS);
+      expect(piece.read() - before).toBe(times);
+    },
+  );
+
+  it("is read when the window comes back where it was named, and left as it is where it was not", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const named = quick({ again: "told", on: ["project:web"] });
+    const unnamed = quick({ again: "told", on: ["me"] });
+    const nobodys = quick();
+    for (const piece of [named, unnamed, nobodys]) {
+      await keeper.keep(piece.options).again();
+    }
+    keeper.live(true);
+    hide();
+    await pass(KEPT_PACE_MS);
+    // The stream is let go of a while after the window went out of view: until then it is owed.
+    keeper.told(["project:web"]);
+    await pass(KEPT_AGAIN_MS);
+    expect([named.read(), unnamed.read(), nobodys.read()]).toEqual([1, 1, 1]);
+    keeper.live(false);
+    await pass(KEPT_AGAIN_MS * 20);
+    await show();
+    expect([named.read(), unnamed.read(), nobodys.read()]).toEqual([2, 1, 2]);
+    // The stream is back in time, and names what changed while there was none.
+    await pass(KEPT_GREETED_MS / 2);
+    keeper.live(true);
+    keeper.told([]);
+    await pass(KEPT_GREETED_MS);
+    expect([named.read(), unnamed.read()]).toEqual([2, 1]);
+  });
+
+  it("is read when the window comes back where the stream does not", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const piece = quick({ again: "told", on: ["me"] });
+    const list = quick({ again: "seldom", on: ["projects"] });
+    await keeper.keep(piece.options).again();
+    await keeper.keep(list.options).again();
+    keeper.live(true);
+    hide();
+    await pass(KEPT_AGAIN_MS);
+    keeper.live(false);
+    await show();
+    expect([piece.read(), list.read()]).toEqual([1, 1]);
+    await pass(KEPT_GREETED_MS);
+    expect([piece.read(), list.read()]).toEqual([2, 2]);
+    // Lost while the person looked, it is waited for no more.
+    keeper.live(true);
+    keeper.live(false);
+    hide();
+    await pass(KEPT_AGAIN_MS);
+    await show();
+    expect([piece.read(), list.read()]).toEqual([3, 3]);
+    await pass(KEPT_GREETED_MS);
+    expect([piece.read(), list.read()]).toEqual([3, 3]);
+  });
+
+  it("is not read twice as the page that shows it opens", async () => {
+    const { keeper, pass } = stage();
+    const list = source<number>();
+    const kept = keeper.keep({ ...list.options, again: "seldom", on: ["projects"] });
+    const first = kept.again();
+    // The page stands and says what it shows while the console's first read is on its way.
+    const leave = kept.shown();
+    list.asked[0]?.answer(1);
+    await first;
+    await pass(KEPT_PACE_MS);
+    expect(list.begun()).toBe(1);
+    leave();
+    // Another page shows it a minute later: told of what changes, it is as it was read.
+    keeper.live(true);
+    kept.shown();
+    await settled();
+    expect(list.begun()).toBe(1);
+  });
+});
+
+describe("a read of before the machine slept", () => {
+  it("is given up when the window comes back, for whoever waits for it too", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const count = source<number>();
+    const kept = await held(keeper, count, 1);
+    const read = kept.again();
+    const dead = count.asked[0];
+    hide();
+    await pass(KEPT_STALE_READ_MS);
+    await show();
+    expect(dead?.signal.aborted).toBe(true);
+    expect(count.begun()).toBe(3);
+    count.asked[1]?.answer(2);
+    await read;
+    // What the dead one answers in the end is of before.
+    dead?.answer(1);
+    await settled();
+    expect(count.taken).toEqual([1, 2]);
+  });
+
+  it("is waited for where it is young", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const count = source<number>();
+    const kept = await held(keeper, count, 1);
+    void kept.again();
+    hide();
+    await pass(KEPT_STALE_READ_MS - 1);
+    await show();
+    expect(count.asked[0]?.signal.aborted).toBe(false);
   });
 });

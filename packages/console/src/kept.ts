@@ -1,25 +1,49 @@
 import type { ClientWrite } from "./client.js";
-import { documentView, type PageView } from "./components/plugin-events.js";
+import { documentView, type PageView } from "./page-view.js";
 
 // What the pages show and keep current (ADR-0304). A piece of what a page shows, who is signed
 // in with what waits for them, a list of the workspace, a page's own list, is kept by one keeper
 // under one rule, in place of a rule of its own written beside each: it is read again after
-// every write its window made, when it is told that it changed, when the window comes back into
-// view, and with a beat while it is in view. One read of it is under way at a time, so that no
-// answer arrives after a newer one, and one wanted meanwhile begins a moment after it ended,
-// never back to back; a read asked for before a write was answered is given up for one asked
-// after it, a bounded many in a row; and a read that failed is tried again, the first read of a
-// piece as any later one, after a pause that grows and that a stream's say does not cut short,
-// but for one the console refused for good, which is asked for seldom. A window out of view
-// reads nothing but what it is asked for. Pure: it is given the way to wait and the page's
-// view, so that the hook around it is a few lines and a test needs no page.
+// every write its window made, when it is told that it changed, at a pace, when the window comes
+// back into view, and with a beat while it is in view. A piece that says by which names it is
+// told of (ADR-0316) is not asked for with the beat while the window hears them: only now and
+// then, in case one was lost, and with every beat again where the stream of names is away. One
+// read of it is under way at a time, so that no answer arrives after a newer one, and one wanted
+// meanwhile begins a moment after it ended, never back to back; a read asked for before a write
+// was answered is given up for one asked after it, a bounded many in a row; and a read that
+// failed is tried again, the first read of a piece as any later one, after a pause that grows and
+// that a stream's say does not cut short, but for one the console refused for good, which is
+// asked for seldom. A window out of view reads nothing but what it is asked for. Pure: it is
+// given the way to wait and the page's view, so that the hook around it is a few lines and a
+// test needs no page.
 
-/** How often what is kept is read again while its window is in view: the keeper's beat. */
+// The three paces of what a window in view reads, here and nowhere else. Each was measured with
+// thirty windows on a busy board (ADR-0316).
+
+/**
+ * How soon after a read of it the next begins for what others changed. The first word is read
+ * at once; on a board where something happens every second, a list read every three seconds is
+ * read by a person as current, and costs a third of one read at each word.
+ */
+export const KEPT_PACE_MS = 3_000;
+/**
+ * The keeper's beat: how often what nobody tells the window of is read, and everything it shows
+ * while it hears nothing, the stream of names away or held back by a proxy. Half a minute is as
+ * long as a count beside a tab may be wrong before a person takes it for right.
+ */
 export const KEPT_AGAIN_MS = 30_000;
-/** How many beats pass between two reads of what is read seldom: five minutes. */
+/**
+ * How many beats pass between two reads of what is told: five minutes, in case a name was lost
+ * on its way. What the pages show does not hang on it, so it is as seldom as costs nothing.
+ */
 export const KEPT_SELDOM_BEATS = 10;
-/** How long after a write what it may have changed is read again: writes that come together are read after once. */
+
+/** How long after a write or a first word what it may have changed is read again: what comes together is read after once. */
 export const KEPT_SETTLE_MS = 150;
+/** How long a window that comes back into view waits for the stream of names to say what changed, before it reads what it shows as it does without one. */
+export const KEPT_GREETED_MS = 2_000;
+/** How old a read under way is given up as when the window comes back into view: a machine that slept, or a page put to sleep, answers no such read any more. */
+export const KEPT_STALE_READ_MS = 10_000;
 /** How long after a read that failed the next is tried, doubling from the first to the beat. */
 export const KEPT_RETRY_MS = 2_000;
 /** How many beats a read may be under way before it is given up as failed, so that one that never ends holds nothing up. */
@@ -37,12 +61,23 @@ export interface KeptOptions<T> {
   /** Takes an answer: never one older than what it took before, never one of before a write. */
   readonly take: (answer: T) => void;
   /**
-   * How often the beat reads it again: `often`, with every beat, where left out; `seldom`, every
-   * few minutes, for what changes seldom and is not small; `asked`, never, for what something
-   * else says when to read, a project's stream. A window that comes back into view reads what
-   * is read often, and what is read seldom where a beat has passed since its last read.
+   * How often the beat reads it again: `often`, with every beat, where left out; `told`, for
+   * what `on` names, every few minutes while the window hears those names and with every beat
+   * while it does not; `seldom`, every few minutes, for what changes seldom and is not small,
+   * and with every beat where a page shows it and nothing tells of it; `asked`, never, for what
+   * something else says when to read. A window that comes back into view reads what is read
+   * often, what was named meanwhile, and what is read seldom and named by nothing where a beat
+   * has passed since its last read.
    */
-  readonly again?: "often" | "seldom" | "asked" | undefined;
+  readonly again?: "often" | "told" | "seldom" | "asked" | undefined;
+  /**
+   * The names that say it changed, of those the console tells a window (`CHANGE_NAMES`,
+   * ADR-0316): `me`, `projects`, `project:web`. One that ends in its colon is any of its kind:
+   * `project:` for a list across the projects.
+   */
+  readonly on?: readonly string[] | undefined;
+  /** How soon after a read the next begins for what it is told of, in milliseconds: `KEPT_PACE_MS` where left out. After a write of the window it is read at once, whatever is said here. */
+  readonly pace?: number | undefined;
   /** Whether a write may have changed it: every write, where left out. */
   readonly after?: ((write: ClientWrite) => boolean) | undefined;
 }
@@ -56,12 +91,12 @@ export interface Kept {
    */
   again(): Promise<void>;
   /**
-   * Told that it changed, by a stream say: read again a moment later, in view; a read under way
-   * is taken and followed by another a moment after it, and one that failed is tried when its
-   * pause is over, no sooner.
+   * Told that it changed, by something else than a name: read again in view, at once or as soon
+   * after its last read as its pace says; a read under way is taken and followed by another, and
+   * one that failed is tried when its pause is over, no sooner.
    */
   changed(): void;
-  /** A page shows it: read now and with every beat, until what is answered is called. */
+  /** A page shows it: until what is answered is called, it is read with every beat where nothing tells of it, and now, unless it is being read. */
   shown(): () => void;
   /** Lets it be: the read under way is given up, and nothing reads it until it is asked for again. */
   rest(): void;
@@ -74,6 +109,10 @@ export interface Keeper {
   keep<T>(options: KeptOptions<T>): Kept;
   /** Told of a write the window made, once the console answered it or could not be reached. */
   wrote(write: ClientWrite): void;
+  /** Told which names changed (ADR-0316), or, with `all`, that anything may have: what is kept under one of them is read again, at its pace. */
+  told(names: readonly string[], all?: boolean): void;
+  /** Whether the window hears the names of what changes, and which of them it is never told. */
+  live(hears: boolean, untold?: readonly string[]): void;
   /**
    * Lets everything be, the pages' own pieces among it: whoever the pages were shown to is
    * signed in no more. Nothing is read until it is asked for again.
@@ -106,8 +145,8 @@ interface Entry {
   /** Whether it was asked for and not let be since: what the beat, a write and a return keep current, answered yet or not. */
   kept: boolean;
   reading: Reading | undefined;
-  /** Whether it is read once more when the read under way ends. */
-  wanted: boolean;
+  /** Whether it is read once more when the read under way ends: for a write or whoever asked, at once, and for a name at its pace. */
+  wanted: "asked" | "told" | undefined;
   /** Whether a read is owed: after a write, a failure, or something asked out of view. */
   owed: boolean;
   /** Whether it is read when what came together has settled. */
@@ -117,6 +156,8 @@ interface Entry {
   next: Waiter[];
   /** The way to call off the try that waits after a failure. */
   retry: (() => void) | undefined;
+  /** The way to call off the read that waits for its pace. */
+  paced: (() => void) | undefined;
   failures: number;
   /** Whether the console refused its last read for good: not the asker's to see, or not there. */
   refused: boolean;
@@ -130,6 +171,12 @@ interface Entry {
   shown: number;
   stopped: boolean;
 }
+
+/** Whether two names are of one thing, where one that ends in its colon is any of its kind. */
+const sameName = (one: string, other: string): boolean =>
+  one === other ||
+  (one.endsWith(":") && other.startsWith(one)) ||
+  (other.endsWith(":") && one.startsWith(other));
 
 /** Whether a read failed for good: the console said that nobody is signed in, that it is not the asker's to see, or that it is not there. */
 const refusedForGood = (failure: unknown): boolean => {
@@ -153,15 +200,37 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
   let beat: (() => void) | undefined;
   let settle: (() => void) | undefined;
   let unwatch: (() => void) | undefined;
+  /** The names the window is not told while it hears the others; none at all while it hears nothing. */
+  let untold: readonly string[] | undefined;
+  /** Whether the stream of names is there, or was let go of because nobody looked: a window that comes back waits for its word. */
+  let expected = false;
+  /** The way to call off that wait. */
+  let greeted: (() => void) | undefined;
 
-  const paceOf = (entry: Entry): "often" | "seldom" | "asked" => {
-    const pace = entry.options.again ?? "often";
+  /** Whether the window would be told if it changed. */
+  const isTold = (entry: Entry): boolean => {
+    const names = entry.options.on;
+    return (
+      names !== undefined &&
+      untold !== undefined &&
+      !names.some((name) => untold?.some((one) => sameName(name, one)) === true)
+    );
+  };
+
+  const often = (entry: Entry): "often" | "seldom" | "asked" => {
+    const again = entry.options.again ?? "often";
     if (entry.refused) {
       // What the console refused for good is asked for as what changes seldom is, shown or
       // not: it may be the asker's again, and half a minute later it is not.
-      return pace === "asked" ? "asked" : "seldom";
+      return again === "asked" ? "asked" : "seldom";
     }
-    return entry.shown > 0 ? "often" : pace;
+    if (again === "often") {
+      return "often";
+    }
+    if (isTold(entry)) {
+      return again === "asked" ? "asked" : "seldom";
+    }
+    return again === "told" || entry.shown > 0 ? "often" : again;
   };
 
   /** Begins a read, unless one is under way, which is then followed by another. */
@@ -170,7 +239,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       return;
     }
     if (entry.reading !== undefined) {
-      entry.wanted = true;
+      entry.wanted = "asked";
       return;
     }
     if (!asked && view.hidden()) {
@@ -180,6 +249,8 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     }
     entry.retry?.();
     entry.retry = undefined;
+    entry.paced?.();
+    entry.paced = undefined;
     entry.owed = false;
     entry.settling = false;
     entry.beats = 0;
@@ -218,16 +289,14 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         waiter.reject(outcome.failure);
       }
       const wanted = entry.wanted;
-      entry.wanted = false;
+      entry.wanted = undefined;
       entry.refused = refusedForGood(outcome.failure);
       if (entry.refused) {
         // The console answered, and would answer the same a moment later: no try again. It is
         // read when something may have changed it, a write, a say of its stream, and at the
         // pace of what changes seldom.
         entry.failures = 0;
-        if (wanted) {
-          owe(entry);
-        }
+        follows(entry, wanted);
       } else {
         // What is shown stays, and is not left so for good: tried again, a little later each
         // time, a first read as any other. A read wanted meanwhile waits as long: a console
@@ -260,12 +329,36 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         waiter.reject(thrown.failure);
       }
     }
-    if (entry.wanted) {
-      // Read once more, a moment later and not back to back: with whatever else comes by then.
-      entry.wanted = false;
-      owe(entry);
-    }
+    const wanted = entry.wanted;
+    entry.wanted = undefined;
+    follows(entry, wanted);
     follow();
+  };
+
+  /** Reads it once more where that was wanted while it was read: a moment later and not back to back, with whatever else comes by then. */
+  const follows = (entry: Entry, wanted: Entry["wanted"]): void => {
+    if (wanted === "asked") {
+      owe(entry);
+    } else if (wanted === "told") {
+      pace(entry);
+    }
+  };
+
+  /** Reads it as soon as its pace lets what others did be read: at once where its last read is that long ago. */
+  const pace = (entry: Entry): void => {
+    if (entry.settling || entry.paced !== undefined) {
+      return;
+    }
+    const wait = entry.readAt + (entry.options.pace ?? KEPT_PACE_MS) - now();
+    if (wait <= KEPT_SETTLE_MS || view.hidden()) {
+      // Out of view it is owed, and read when the window comes back.
+      owe(entry);
+      return;
+    }
+    entry.paced = later(() => {
+      entry.paced = undefined;
+      start(entry, false);
+    }, wait);
   };
 
   /** Reads it a moment later, once for everything that came together. */
@@ -304,11 +397,11 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         continue;
       }
       entry.beats += 1;
-      const pace = paceOf(entry);
+      const again = often(entry);
       if (
         entry.owed ||
-        pace === "often" ||
-        (pace === "seldom" && entry.beats >= KEPT_SELDOM_BEATS)
+        again === "often" ||
+        (again === "seldom" && entry.beats >= KEPT_SELDOM_BEATS)
       ) {
         start(entry, false);
       }
@@ -326,32 +419,71 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       unwatch = undefined;
       settle?.();
       settle = undefined;
+      greeted?.();
+      greeted = undefined;
       return;
     }
     beat ??= later(tick, KEPT_AGAIN_MS);
-    unwatch ??= view.onVisible(() => {
-      // Back in view: what the beat keeps is read again, at one moment, with what is owed,
-      // and the beat counts from here. What is read seldom is read where a beat has passed
-      // since its last read: a window gone back and forth to does not ask for all of it
-      // each time.
-      for (const entry of [...entries]) {
-        const pace = paceOf(entry);
-        if (
-          entry.kept &&
-          (entry.owed ||
-            pace === "often" ||
-            (pace === "seldom" && now() - entry.readAt >= KEPT_AGAIN_MS))
-        ) {
-          start(entry, false);
-        }
-      }
-      beat?.();
-      beat = later(tick, KEPT_AGAIN_MS);
-    });
+    unwatch ??= view.onVisible(back);
   };
 
   /**
-   * What may have changed is read again a moment later, once for everything that came together.
+   * Back in view: what the beat keeps is read again, at one moment, with what is owed, and the
+   * beat counts from here. What is read seldom is read where a beat has passed since its last
+   * read: a window gone back and forth to does not ask for all of it each time. What is told by
+   * name waits a moment for the stream, which was let go of out of view, to say what changed
+   * meanwhile, so that a window looked at again reads what is another and not all it shows; not
+   * where the stream was away before nobody looked.
+   */
+  const back = (): void => {
+    for (const entry of [...entries]) {
+      const reading = entry.reading;
+      if (reading !== undefined && now() - entry.readAt >= KEPT_STALE_READ_MS) {
+        giveUp(entry, reading);
+        start(entry, entry.next.length > 0);
+      } else if (entry.kept) {
+        const waits = expected && entry.options.on !== undefined;
+        if (entry.owed || (!waits && stale(entry, 0))) {
+          start(entry, false);
+        }
+      }
+    }
+    beat?.();
+    beat = later(tick, KEPT_AGAIN_MS);
+    greeted?.();
+    greeted = expected ? later(ungreeted, KEPT_GREETED_MS) : undefined;
+  };
+
+  /** What waited for the stream is read where it did not come: what it told of in time is read already, and the rest is as it was. */
+  const ungreeted = (): void => {
+    greeted = undefined;
+    for (const entry of [...entries]) {
+      const waited = entry.kept && entry.reading === undefined && entry.options.on !== undefined;
+      if (waited && !isTold(entry) && stale(entry, KEPT_GREETED_MS)) {
+        start(entry, false);
+      }
+    }
+  };
+
+  /** Whether a window that came back into view so long ago reads it for the time it was away alone: not what it read since. */
+  const stale = (entry: Entry, back: number): boolean => {
+    const again = often(entry);
+    const since = now() - entry.readAt;
+    return again === "often" ? since >= back : again === "seldom" && since >= KEPT_AGAIN_MS;
+  };
+
+  /** Gives a read under way up: whoever waited for it waits for the next. */
+  const giveUp = (entry: Entry, reading: Reading): void => {
+    reading.controller.abort();
+    entry.reading = undefined;
+    entry.next = [...entry.waiting, ...entry.next];
+    entry.waiting = [];
+    entry.wanted = undefined;
+  };
+
+  /**
+   * What may have changed is read again a moment later, once for everything that came together,
+   * and what others changed no sooner after its last read than its pace.
    * A read under way is followed by another. After a write of this window (`written`) it is
    * given up instead: what it would answer may be of before the write, whose own answer the
    * page may show by then, and the read asked for after the write does not wait for it, however
@@ -363,16 +495,12 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
   const mark = (entry: Entry, written: boolean): void => {
     const reading = entry.reading;
     if (reading !== undefined && (!written || entry.overtaken >= KEPT_OVERTAKEN_AT_MOST)) {
-      entry.wanted = true;
+      entry.wanted = written ? "asked" : (entry.wanted ?? "told");
       return;
     }
     if (reading !== undefined) {
       entry.overtaken += 1;
-      reading.controller.abort();
-      entry.reading = undefined;
-      entry.next = [...entry.waiting, ...entry.next];
-      entry.waiting = [];
-      entry.wanted = false;
+      giveUp(entry, reading);
     } else if (!entry.kept) {
       // Never asked for, or let be: nothing reads it.
       return;
@@ -380,7 +508,11 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       // It failed and waits for its next try, which a say from a stream does not hasten.
       return;
     }
-    owe(entry);
+    if (written) {
+      owe(entry);
+    } else {
+      pace(entry);
+    }
   };
 
   const rest = (entry: Entry): void => {
@@ -388,8 +520,10 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.reading = undefined;
     entry.retry?.();
     entry.retry = undefined;
+    entry.paced?.();
+    entry.paced = undefined;
     entry.kept = false;
-    entry.wanted = false;
+    entry.wanted = undefined;
     entry.owed = false;
     entry.settling = false;
     entry.failures = 0;
@@ -410,12 +544,13 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         options: kept as KeptOptions<unknown>,
         kept: false,
         reading: undefined,
-        wanted: false,
+        wanted: undefined,
         owed: false,
         settling: false,
         waiting: [],
         next: [],
         retry: undefined,
+        paced: undefined,
         failures: 0,
         refused: false,
         overtaken: 0,
@@ -440,7 +575,8 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         changed: () => mark(entry, false),
         shown() {
           entry.shown += 1;
-          if (entry.shown === 1 && entry.kept) {
+          // Being read, or told of whenever it changes, it is as current as a read would make it.
+          if (entry.shown === 1 && entry.kept && entry.reading === undefined && !isTold(entry)) {
             start(entry, false);
           }
           let over = false;
@@ -463,6 +599,18 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       for (const entry of [...entries]) {
         rest(entry);
       }
+    },
+    told(names, all) {
+      for (const entry of [...entries]) {
+        const on = entry.options.on;
+        if (on?.some((one) => all === true || names.some((name) => sameName(one, name)))) {
+          mark(entry, false);
+        }
+      }
+    },
+    live(hears, never = []) {
+      expected = hears || (expected && view.hidden());
+      untold = hears ? never : undefined;
     },
     wrote(write) {
       for (const entry of [...entries]) {

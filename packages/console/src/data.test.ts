@@ -7,16 +7,17 @@ import {
   type RestMe,
   type RestMyDecisions,
 } from "./api.js";
-import type { PageView } from "./components/plugin-events.js";
 import { changesWorkspaceLists, keepWorkspace, type WorkspaceKept, withCategory } from "./data.js";
 import {
   createKeeper,
   KEPT_AGAIN_MS,
+  KEPT_PACE_MS,
   KEPT_RETRY_MS,
   KEPT_SELDOM_BEATS,
   KEPT_SETTLE_MS,
   type Keeper,
 } from "./kept.js";
+import { createStage, settled } from "./testing/stage.js";
 
 const category = (key: string, name: string): RestCategory => ({
   key,
@@ -113,9 +114,6 @@ const DECISION = {
   createdAt: AT,
   updatedAt: AT,
 };
-
-/** Lets what was answered be taken: the promises of this turn, and those they began. */
-const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
  * A console of the test's own, as the client meets it: it answers what is so at the moment it
@@ -291,31 +289,8 @@ function fakeConsole() {
 
 /** A window on that console: a keeper on a clock and a view the test moves, told of the client's writes. */
 function windowOn(client: ConsoleClient) {
-  let now = 0;
-  let hidden = false;
-  const waiting: { readonly at: number; readonly run: () => void }[] = [];
-  const back = new Set<() => void>();
-  const view: PageView = {
-    hidden: () => hidden,
-    onVisible: (listener) => {
-      back.add(listener);
-      return () => back.delete(listener);
-    },
-  };
-  const keeper: Keeper = createKeeper({
-    view,
-    now: () => now,
-    later: (run, ms) => {
-      const one = { at: now + ms, run };
-      waiting.push(one);
-      return () => {
-        const at = waiting.indexOf(one);
-        if (at >= 0) {
-          waiting.splice(at, 1);
-        }
-      };
-    },
-  });
+  const { view, now, later, ...moves } = createStage();
+  const keeper: Keeper = createKeeper({ view, now, later });
   client.onWrite?.((write) => keeper.wrote(write));
   /** What the pages show: each answer where the hook would put it. */
   const shown: {
@@ -409,34 +384,7 @@ function windowOn(client: ConsoleClient) {
     },
     /** Those reads, each for a test to look at. */
     opening,
-    async pass(ms: number) {
-      const until = now + ms;
-      for (;;) {
-        const next = waiting
-          .filter((one) => one.at <= until)
-          .sort((a, b) => a.at - b.at)
-          .at(0);
-        if (next === undefined) {
-          break;
-        }
-        waiting.splice(waiting.indexOf(next), 1);
-        now = next.at;
-        next.run();
-        await settled();
-      }
-      now = until;
-      await settled();
-    },
-    hide() {
-      hidden = true;
-    },
-    async show() {
-      hidden = false;
-      for (const listener of [...back]) {
-        listener();
-      }
-      await settled();
-    },
+    ...moves,
   };
 }
 
@@ -608,6 +556,30 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     await page.pass(KEPT_AGAIN_MS);
     expect(page.shown.people).toEqual(["ana"]);
     leave();
+  });
+
+  it("are each read when they are named, with nothing else asked for, and no clock while names arrive (ADR-0316)", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    page.keeper.live(true);
+    await page.pass(KEPT_PACE_MS);
+    const before = console_.asked.length;
+    /** What was asked for since, but for the page's own list, which nobody names and the beat reads. */
+    const since = () =>
+      console_.asked.slice(before).filter((one) => one !== "GET /api/v1/decisions");
+    console_.so.people = [ANA, BEN];
+    console_.so.waiting = [];
+    page.keeper.told(["people"]);
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.shown.people).toEqual(["ana", "ben"]);
+    expect(since()).toEqual(["GET /api/v1/people"]);
+    // A decision answered elsewhere is the person's own, and nobody's list.
+    page.keeper.told(["me"]);
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.tab()).toBe(0);
+    await page.pass(KEPT_AGAIN_MS * (KEPT_SELDOM_BEATS - 2));
+    expect(since()).toEqual(["GET /api/v1/people", "GET /api/v1/me"]);
   });
 
   it("are read again after a write that may have changed one, and not after a board's own", async () => {

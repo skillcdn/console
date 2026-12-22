@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../client.js";
+import type { PageView } from "../page-view.js";
 import type { RestPluginEvent, RestPluginEvents } from "../plugin/rest-schemas.js";
-import { EVENTS_POLL_MS, type PageView, PluginEventsReader } from "./plugin-events.js";
+import { EVENTS_POLL_MS, PluginEventsReader } from "./plugin-events.js";
 
 const eventOf = (id: number): RestPluginEvent => ({
   id,
@@ -64,6 +65,7 @@ function pageView(hiddenAtFirst = false) {
         listeners.delete(listener);
       };
     },
+    onHidden: () => () => undefined,
   };
   return {
     view,
