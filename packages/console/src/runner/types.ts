@@ -800,8 +800,9 @@ export interface ServicePlan {
    * What is left to an administrator of the machine, where the service takes one (ADR-0189):
    * the unit as the system reads it, which the account reads and only an administrator writes;
    * the text it holds once that is done, which one of `files` holds too; and the one whole
-   * line, for a shell of the administrator's own, that puts it there and loads it. Whoever sets
-   * the machine up runs none of it and says the line, until the unit holds that text.
+   * line, for a shell of the administrator's own, that puts it there and loads it, in plain
+   * commands whose every word is written out (ADR-0305). Whoever sets the machine up runs none
+   * of it and says the line, until the unit holds that text.
    */
   readonly administrator?:
     | { readonly unit: string; readonly text: string; readonly line: string }

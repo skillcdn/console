@@ -28,10 +28,12 @@ It is the service for a Mac that several agents share, one whose disk FileVault 
 It takes an administrator of the Mac, once, and leaves the runner in no login:
 
 1. **The setup writes the unit in the account's home and prints one line,** whole, with `sudo` in it.
-   An administrator runs it in a shell of their own, a Terminal at the machine or one reached from another: never the agent, and never from a session of the agent's, since the line ends the runner that runs.
+   An administrator of the Mac runs it in a shell of their own, a Terminal at the machine or one reached from another: a person, or an agent account whose OS account administers the Mac.
+   Never from a session of the account the runner is for: the line ends the runner that runs, and such a session with it, before the line is through.
+   The line is plain commands, every word written out, so that whoever runs it, and what checks a command before an agent's product runs it, reads all that root is to run: nothing of it is a script, and nothing is removed.
+   It ends by saying whether the unit is loaded; where it says that it is not, the runner is down: run the line again in a minute, as it says.
    From then on the runner starts with the machine.
    Where FileVault is on, the disk is unlocked at the machine after a restart first, by whoever may; nobody logs in as the agent.
-   Where the line ends with `Bootstrap failed: 5: Input/output error`, the system had not let go of the unit it took out a moment before: run the line again.
 2. **The product is signed in by a token.**
    A runner in no login has no keychain that a login unlocks, and that is where Claude Code keeps a subscription's sign-in on a Mac.
    In a terminal of the agent's OS account, signed in as the agent's subscription, run `claude setup-token`, and put what it prints in as the account's secret `claude.token`, on the account's settings page, `<console>/agents/<handle>/settings`.
@@ -53,6 +55,7 @@ It takes an administrator of the Mac, once, and leaves the runner in no login:
 
 **An account set up with the launch agent of its login moves** by its own command, in its desk: `console agent setup --refresh --service launchd-daemon` writes the unit and prints the line, which takes the launch agent out as it loads the daemon.
 The administrator takes the line from the setup's own output, never from a message: it installs the unit that setup wrote and no other, and one said before a later refresh installs nothing.
+An administrator who is not at the account's terminal runs the refresh in a shell entered as the account (`sudo -iu <OS account>`, then the desk), and takes the line from there.
 The token comes first: once the line is run, nothing else signs the product in.
 The way back is an administrator's too: `sudo launchctl bootout system/ai.skillcdn.console.runner.<OS account>`, the unit in `/Library/LaunchDaemons` and its copy in `~/.config/skillcdn-console` removed, and then `console agent setup --refresh`, which writes the launch agent for the account's next login.
 
