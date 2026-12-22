@@ -44,7 +44,7 @@ A workspace's rules are the `AGENTS.md` of its folder, and those for how a page 
 A rule has one home: a text that moves leaves a link that says when to read it, and no summary.
 `docs/architecture.md` is an index held to the same size; what a desk is set up with keeps the bound of ADR-0174 instead.
 Why: a file read whole into every session costs every session what only some need, and the longer it is, the less of it is followed; the agent products apply the nearest `AGENTS.md`, and an import costs what its file costs.
-Rejected: a `CLAUDE.md` beside every `AGENTS.md`, two files to keep equal where a rule under `.claude/rules/` points; a summary of each moved page in the root, two homes for a rule.
+Rejected: a `CLAUDE.md` beside every `AGENTS.md`, two files to keep equal where a rule under `.claude/rules/` points; a summary of each moved page in the root, two homes for a rule; a check that only warns, as such a file grows a sentence at a time, each of them right.
 Spec: [docs.md](../agreement/docs.md), "What an agent is handed stays short"; [AGENTS.md](../../AGENTS.md), "Read when the work calls for it".
 
 ## ADR-0303: A decision is an entry on its area's page, kept current, and behaviour is said in one place
@@ -72,7 +72,8 @@ Its major and minor are those of the one version of the main repository's packag
 The lines are adopted in order, one `minor` each, and every other release is a `patch`; a change to a public surface, or its removal, is said first in its changelog entry, as `Breaking:`.
 `pnpm check` holds the line.
 Why: whoever installs the package sees by the number which SkillCDN it goes with, where a console on one line may not read a deployment of another; changesets bump one minor and the lines come one at a time, so the tooling writes the number; a publish is proved by the short-lived identity of its job.
-Rejected: a version of the console's own, whose number says nothing of the deployment it goes with; versions derived from commit messages, which say what changed in the repository and not what a package's users need to know; a token stored as a repository secret, which is long-lived.
+Rejected: a version of the console's own, which says nothing of the deployment it goes with; versions derived from commit messages, which say what changed in the repository and not what a package's users need to know; a token stored as a repository secret, long-lived; a `minor` for a breaking change of the console's own, which then no longer names the line;
+the packages it is built on pinned exactly, so that each patch of SkillCDN needs a change here.
 Spec: [versions.md](../specs/versions.md), "The line and the floors" and "The changelog's marks"; [sharing-main.md](../agreement/sharing-main.md), "Releases".
 
 ## ADR-0294: The package leads to the documentation of its own version, in its own files first

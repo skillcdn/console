@@ -17,10 +17,11 @@ Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several rol
 ## ADR-0125: A feed is read no further than its settled end, which its writers hold a lock for
 
 Each of the two feeds, the console's events and the plugins', has its order: a table of the console's own that never holds a row, in a schema no other role may use.
-One function writes each feed and locks its table shared inside the transaction, before the event is numbered; a reader asks to hold the table alone and never waits for it, through a function that gives the lock up within its one statement, and where it is given, the highest number committed before is the feed's settled end.
+One function writes each feed and locks its table shared inside the transaction, before the event is numbered; a reader asks to hold the table alone and never waits for it, through a function that gives the lock up within its one statement; where it is given, the highest number committed before is the feed's settled end.
 No read by number goes beyond that end, and one that stops short of a committed event says so (`behind`); a process that knows no end yet reads nothing, and refuses a request for the feed.
-Why: an event is numbered when it is inserted and seen when its transaction commits, so a reader that keeps the higher number as its place never reads a lower one committed later, a wake or a hook lost for good; any role of the database may take an advisory lock, and one that may use a schema may lock a table in it.
-Rejected: an advisory lock or a table in `public`, which a plugin's role can take; a reader that waits for the lock, behind which every writer queues; waiting at a gap in the numbers, which every failed write leaves.
+Why: an event is numbered when it is inserted and seen when its transaction commits, so a reader that keeps the higher number as its place never reads a lower one committed later, a wake or a hook lost for good; any role of the database may take an advisory lock, and lock a table in a schema it may use.
+Rejected: an advisory lock or a table in `public`, which a plugin's role can take; a reader that waits for the lock, behind which every writer queues; waiting at a gap in the numbers, which every failed write leaves; reading only events some seconds old, which still passes over a transaction open for longer;
+a place kept by transaction number, which takes a column on both tables and another shape for every cursor.
 Open: the console's other advisory locks stay any role's to take.
 Spec: [rest.md](../specs/rest.md), "Following a project by number"; [apps/console/README.md](../../apps/console/README.md), "Data model".
 
@@ -30,7 +31,8 @@ An index on a table the board writes all the time is built beside the running co
 A build that fails is said in the log and does not fail the run; the next run builds what is missing or was left not valid.
 A run of the migrations that finds their lock held tries again and never waits for it in a statement.
 Why: a migration runs in one transaction, and an index built there holds the table shared for the length of the build, so every write of the board waits; a statement that waits for the lock holds a snapshot a concurrent build waits for, which ends the build as a deadlock.
-Rejected: building it in the `api` or the `worker` as they start, where several processes would build at once and a build outlasts a process that is shut down; a migration marked to run outside the transaction, which the migrator does not know; failing `migrate` where a build fails, which stops a deployment for a faster read.
+Rejected: building it in the `api` or the `worker` as they start, where several processes would build at once and a build outlasts a process that is shut down; a migration marked to run outside the transaction, which the migrator does not know; failing `migrate` where a build fails, which stops a deployment for a faster read;
+`if not exists` in place of looking first, which takes another relation of the index's name for the index and says nothing.
 Spec: [deploy/README.md](../../deploy/README.md), "Process contract" and "Rollout contract"; [apps/console/README.md](../../apps/console/README.md), "Working on the schema".
 
 ## ADR-0277, ADR-0280: The console's sessions run without JIT compilation, asked for as they begin
@@ -39,8 +41,8 @@ Every session of the console's pools, its own and a plugin's role's alike, asks 
 The settings of a session are said in `DATABASE_URL`, whose `options` parameter is sent in place of the console's, and never in `PGOPTIONS`.
 A pooler before the database has to let the parameter through or ignore it.
 Why: a query is compiled by its estimated cost, and one that asks of each row whether its reader may still see it is estimated by its rows, so a member with a long record pays for compiling at every page; the console's queries are pages, bounded counts and lookups by key, none the long scan that compiling pays back.
-Rejected: a higher threshold of cost for the console's sessions, which some member's rows pass at any value; turning it off for the database in a migration, which needs the database's ownership and changes every role that connects;
-a `SET` after each connection, a round trip each time, which a pooler that shares sessions carries over to another client; reading `PGOPTIONS` as well, two places for the settings of a session.
+Rejected: a higher threshold of cost for the console's sessions, which some member's rows pass at any value; turning it off for the database in a migration, which needs the database's ownership and changes every role that connects; a `SET` after each connection, a round trip each time, which a pooler that shares sessions carries over to another client;
+reading `PGOPTIONS` as well, two places for the settings of a session; a variable of the environment for it, where the address already carries a session's settings; making these queries alone cheaper to estimate, where one written later meets the same.
 Spec: [deploy/README.md](../../deploy/README.md), "Environment contract".
 
 ## ADR-0016: The bucket is reached through the S3 API with the console's own signing, and the rows stay readable
@@ -80,7 +82,8 @@ The reference deployment is a skill, `skills/deploying-a-console`: an agent on t
 The shape is one for every size: the image as container tasks with no load balancer, reached only through a tunnel whose connector runs beside the `api` container, a managed PostgreSQL, a bucket, and the secrets in the platform's store.
 The code stays tied to no cloud (ADR-0002).
 Why: a person who is no developer has to get from an empty cloud account to a console their organization signs in to, cheap for one person and still right for a hundred.
-Rejected: a load balancer, which the tunnel makes unnecessary; functions, since the roles are long-lived; a virtual machine with compose, nobody's to patch and back up; Cloudflare Access in front of the console, a second sign-in that `console login` cannot pass; the deployment's definitions in this repository, which is public.
+Rejected: a load balancer, which the tunnel makes unnecessary; functions, since the roles are long-lived; a virtual machine with compose, nobody's to patch and back up; Cloudflare Access in front of the console, a second sign-in that `console login` cannot pass; the deployment's definitions in this repository, which is public;
+a serverless database by default, which the console's listening connection and its sweeps keep from pausing; AWS App Runner, which takes no new customers and is in maintenance.
 Spec: [deploy/README.md](../../deploy/README.md), "The reference deployment"; [SKILL.md](../../skills/deploying-a-console/SKILL.md), "Deploying a console for an organization".
 
 ## ADR-0092: The image of a release is published, and the smallest install is made from a bundle
@@ -101,7 +104,7 @@ The install script writes the image it pulled into the settings by its digest, s
 Who built the image is checked where that is asked for (`--verify`).
 An offline installation is held to the bundle's digests, or is not made.
 Why: a tag means what its registry says at that moment, so an installation restarted later could run another image with nobody having chosen it; a build's own provenance is signed by nobody, and a bundle checked only where its file of digests is there is not checked.
-Rejected: the check by default, since most hosts have neither tool it needs; attesting in the job that builds, the identity to sign with beside the build; a key of the project's own, a secret to store and rotate.
+Rejected: the check by default, since most hosts have neither tool it needs; attesting in the job that builds, the identity to sign with beside the build; a key of the project's own, a secret to store and rotate; a later run attesting the image under a release's name, which signs whatever the name means by then; a digest for the containers CI starts, of which nothing is shipped.
 Spec: [deploy/README.md](../../deploy/README.md), "Verifying a release", "Installing with the script" and "An installation without internet".
 
 ## ADR-0171: The smallest install registers its GitHub App from a manifest, with one press
@@ -112,5 +115,6 @@ The manifest asks for the least; what GitHub hands back is untrusted, and never 
 The install script turns signing in on and makes the first administrator with the image's role `admin` (ADR-0244).
 A skill, `trying-a-console`, takes a trial on one machine to a first task worked to its end.
 Why: nobody can sign in to a console just installed until a person fills a form at the provider and carries two secrets into a file.
-Rejected: a first administrator let in without a provider on the loopback, where a request through a proxy on the machine arrives too; one GitHub App of the project's for every installation, which every console would depend on; the registration served by the console before a provider is set, where whoever reaches it first names its provider.
+Rejected: a first administrator let in without a provider on the loopback, where a request through a proxy on the machine arrives too; one GitHub App of the project's for every installation, which every console would depend on; the registration served by the console before a provider is set, where whoever reaches it first names its provider;
+a command of `console` for it, which is the board's client, while a console's host need not have Node.js.
 Spec: [deploy/README.md](../../deploy/README.md), "Installing with the script"; [SKILL.md](../../skills/trying-a-console/SKILL.md), "Trying the console on one computer".

@@ -55,7 +55,7 @@ The token, or a session where the command asks to be the account itself (ADR-008
 A request lasts `REQUEST_TTL_MS`; the console holds a bounded number, and fewer from one address, whose oldest not yet approved makes way.
 A token made by hand stays for scripts; an administrator sees and removes anyone's tokens, and `TOKEN_DAYS_AT_MOST`, where set, has every token end.
 Why: a token copied by hand is a secret on a screen, in a clipboard and sometimes in a chat; someone sent the link of a request they never made sees that it came from elsewhere; one address must not fill a route open to anyone.
-Rejected: the token made at approval and kept until claimed, a secret at rest; the person typing the code, where comparing it is enough; refusing a request from another address, ordinary for a command on a remote server.
+Rejected: the token made at approval and kept until claimed, a secret at rest; the person typing the code, where comparing it is enough; refusing a request from another address, ordinary for a command on a remote server; a long-lived code, which widens the window in which one shown to the wrong person is approved.
 Spec: [rest.md](../specs/rest.md), "Connecting an agent"; [cli.md](../specs/cli.md), "Signing in".
 
 ## ADR-0129: A login that no terminal shows says its code and ends, and the next call waits
@@ -65,17 +65,19 @@ At a terminal the command waits where it stands.
 The connection that waits, its secret with it, is kept beside the logins in the credentials file (ADR-0027), under the mode a token is kept under, for as long as its code lasts and never printed.
 Nothing new is asked of the console.
 Why: an agent runs the command through a host that shows a command's output when the command ends, so a call that waits hands its person the code only when the host cuts it off; what rests on the machine is good for nothing until a person approves the code they were shown, and lies where the token it becomes will lie.
-Rejected: telling agents to run the command in the background, since how a host runs a command is not the console's to say; printing the code to standard error or flushing sooner, which a host shows no earlier; a second command for the wait, where the same command twice is one thing to remember; a file of its own for the connection, one more file to give the mode of a secret.
+Rejected: telling agents to run the command in the background, since how a host runs a command is not the console's to say; printing the code to standard error or flushing sooner, which a host shows no earlier; a second command for the wait, where the same command twice is one thing to remember; a file of its own for the connection, one more file to give the mode of a secret;
+waiting less than the host's limit in the one call and printing then, by which the person still waits as long.
 Spec: [cli.md](../specs/cli.md), "Signing in".
 
 ## ADR-0027, ADR-0112: The command keeps a login per console, and a token goes only to the console that issued it
 
 The command keeps its logins in one file of the person's configuration directory, one per console and account, readable by the person alone.
-The console a command talks to is resolved first, and the token is the one kept for that console alone: a console nobody is signed in to here gets no request, the environment's address and token are a pair or nothing, a token travels over https or to this machine, and a redirect is never followed.
+The console a command talks to is resolved first, and the token is the one kept for it alone: a console nobody is signed in to here gets no request, the environment's address and token are a pair or nothing, a token travels over https or to this machine, and a redirect is never followed.
 A checkout's `.skillcdn-console.json` binds its directory to a project and, every time, to the console that has it, and to an account only where one was asked for; it holds no secret.
 `console whoami` asks the console for that project and fails where the member is not shown it.
 Why: a token is one console's credential, and an address and a token read apart send it wherever a flag points; a binding is read on other machines than the one that wrote it, where the default login is another console's, and a check that repeats the key it read holds nothing.
-Rejected: a token in the directory's file, which is committed, shared and backed up; the system's keychain, absent in containers and jobs; logins keyed by address alone, two accounts at one console being two people's standing; a `whoami` that warns and exits with success, which an agent reading the exit code passes.
+Rejected: a token in the directory's file, committed, shared and backed up; the system's keychain, absent in containers and jobs; logins keyed by address alone, two accounts at one console being two people's standing; a `whoami` that warns and exits with success, which an agent reading the exit code passes;
+the account written because a machine holds several logins, one person's in a file every clone reads.
 Spec: [cli.md](../specs/cli.md), "Signing in" and "The project".
 
 ## ADR-0241, ADR-0290: A session says where it signed in and was seen, and on what, and none of it decides
