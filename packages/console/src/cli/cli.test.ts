@@ -11013,18 +11013,16 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
   describe("a service that is named, for a Mac nobody is logged in at (ADR-0189)", () => {
     const COPY = "/Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.mira.plist";
     const DAEMON = "/Library/LaunchDaemons/ai.skillcdn.console.runner.mira.plist";
-    /** What the line has a shell of root's run: the copy read once, checked, and only then installed. */
-    const SCRIPT =
-      'f=$(mktemp /tmp/skillcdn-console.XXXXXXXX) && cat "$1" > "$f" && echo "$2  $f" | shasum -a 256 -c - >/dev/null && install -o root -g wheel -m 644 "$f" "$3"; s=$?; rm -f "$f"; [ "$s" = 0 ] || echo "Nothing was installed: run the setup again, and the line it says then." >&2; exit "$s"';
-    /** What a setup says to an administrator, for the unit the account's copy holds. */
-    const theirs = (unit: string | undefined): string =>
-      `An administrator of this machine runs this line once, in a shell of their own and never from the agent's own session, which it would end:\nsudo sh -c '${SCRIPT}' sh ${COPY} ${createHash(
-        "sha256",
-      )
+    /** The file of root's own that the copy is read into, checked in, and given the unit's name from. */
+    const STAGED = "/var/root/ai.skillcdn.console.runner.mira.plist.new";
+    const LOAD = `sudo launchctl bootstrap system ${DAEMON}`;
+    /** What a setup says to an administrator, for the unit the account's copy holds: the line, in plain commands (ADR-0305). */
+    const theirs = (unit: string | undefined): string => {
+      const sum = createHash("sha256")
         .update(unit ?? "", "utf8")
-        .digest(
-          "hex",
-        )} ${DAEMON} && { sudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null; sudo rm -f ${UNIT}; sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null; sudo launchctl bootstrap system ${DAEMON}; }\n`;
+        .digest("hex");
+      return `An administrator of this machine runs this line once, in a shell of their own and never from a session of @mira's own, which it would end; its last words say whether the runner's service is loaded:\n{ sudo install -o root -g wheel -m 600 ${COPY} ${STAGED} && echo "${sum}  ${STAGED}" | sudo shasum -a 256 -c - >/dev/null && sudo chmod 644 ${STAGED} && sudo mv -f ${STAGED} ${DAEMON} || { echo "Nothing was installed: run the setup again, and the line it says then." >&2; false; }; } && { sudo launchctl bootout gui/502/ai.skillcdn.console.runner 2>/dev/null; sudo -u mira mv -f ${UNIT} /Users/mira/.config/skillcdn-console/ai.skillcdn.console.runner.plist.aside 2>/dev/null; sudo launchctl bootout system/ai.skillcdn.console.runner.mira 2>/dev/null; { sleep 3; ${LOAD} 2>/dev/null || { sleep 7; ${LOAD} 2>/dev/null; } || { sleep 15; ${LOAD}; }; } && sudo launchctl print system/ai.skillcdn.console.runner.mira >/dev/null 2>&1 && echo "The unit is installed and loaded: the runner starts now, as mira." || { echo "The unit is installed and not loaded: the runner of mira is down. Run this line again in a minute. Where it ends so again, this says what the system has of it: sudo launchctl print system/ai.skillcdn.console.runner.mira" >&2; false; }; }\n`;
+    };
     const WITHOUT =
       "Started so, the runner is in no login of mira: it has no screen, so no browser with a window opens, and no keychain a login unlocks, so a sign-in kept there is not found.";
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };

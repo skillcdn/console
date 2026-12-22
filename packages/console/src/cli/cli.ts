@@ -8319,7 +8319,7 @@ async function settleService(
   const theirs =
     asks === undefined
       ? ""
-      : `An administrator of this machine runs this line once, in a shell of their own and never from the agent's own session, which it would end:\n${asks.line}\n`;
+      : `An administrator of this machine runs this line once, in a shell of their own and never from a session of @${account.handle}'s own, which it would end; its last words say whether the runner's service is loaded:\n${asks.line}\n`;
   const withoutLogin = service.withoutLogin === true;
   const without = withoutLogin
     ? (await withoutLoginWords(machine, desk, url, account.handle))
