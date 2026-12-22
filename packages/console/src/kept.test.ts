@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ApiError } from "./client.js";
 import type { PageView } from "./components/plugin-events.js";
 import {
   createKeeper,
@@ -364,6 +365,63 @@ describe("what the pages keep current (ADR-0304)", () => {
     await again;
     await pass(KEPT_AGAIN_MS);
     expect(count.begun()).toBe(3);
+  });
+
+  it("does not ask again with every beat for what the console refused for good", async () => {
+    const { keeper, pass } = stage();
+    const plate = source<string>();
+    await held(keeper, plate, "a week");
+    await pass(KEPT_AGAIN_MS);
+    expect(plate.begun()).toBe(2);
+    // The plate is no longer the asker's to see: asked a moment later, the answer is the same.
+    plate.asked[0]?.fail(new ApiError(403, "auth.forbidden", "Not the asker's."));
+    await settled();
+    await pass(KEPT_AGAIN_MS * (KEPT_SELDOM_BEATS - 1));
+    expect(plate.begun()).toBe(2);
+    // Every few minutes all the same: it may be theirs again.
+    await pass(KEPT_AGAIN_MS);
+    expect(plate.begun()).toBe(3);
+    plate.asked[0]?.fail(new ApiError(404, "not_found", "Not there."));
+    await settled();
+    await pass(KEPT_AGAIN_MS);
+    expect(plate.begun()).toBe(3);
+    // A write of the window may have changed it: read after it, once.
+    keeper.wrote({ path: "/api/v1/people/p1" });
+    await pass(KEPT_SETTLE_MS);
+    expect(plate.begun()).toBe(4);
+    // Answered again, it is read with every beat as before.
+    plate.asked[0]?.answer("another week");
+    await settled();
+    expect(plate.taken).toEqual(["a week", "another week"]);
+    await pass(KEPT_AGAIN_MS);
+    expect(plate.begun()).toBe(5);
+    // A refusal that passes, a console that is overloaded, is tried again as before.
+    plate.asked[0]?.fail(new ApiError(503, "internal", "Overloaded."));
+    await settled();
+    await pass(KEPT_RETRY_MS);
+    expect(plate.begun()).toBe(6);
+  });
+
+  it("leaves what a stream keeps and the console refused for good until the stream or a write says", async () => {
+    const { keeper, pass, hide, show } = stage();
+    const board = source<string>();
+    const kept = keeper.keep({ ...board.options, again: "asked" });
+    const first = kept.again();
+    board.asked[0]?.answer("one task");
+    await first;
+    kept.changed();
+    await pass(KEPT_SETTLE_MS);
+    // The person was taken out of the project.
+    board.asked[0]?.fail(new ApiError(404, "project.not_found", "Not there."));
+    await settled();
+    await pass(KEPT_AGAIN_MS * KEPT_SELDOM_BEATS * 2);
+    hide();
+    await pass(KEPT_AGAIN_MS);
+    await show();
+    expect(board.begun()).toBe(2);
+    kept.changed();
+    await pass(KEPT_SETTLE_MS);
+    expect(board.begun()).toBe(3);
   });
 
   it("reads nothing out of view, and everything at one moment when the window comes back", async () => {

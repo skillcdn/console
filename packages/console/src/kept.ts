@@ -27,7 +27,11 @@ export const KEPT_GIVEN_UP_BEATS = 2;
 export const KEPT_OVERTAKEN_AT_MOST = 2;
 
 export interface KeptOptions<T> {
-  /** Reads it; the signal ends a read nobody waits for any more. */
+  /**
+   * Reads it; the signal ends a read nobody waits for any more. A failure that carries the
+   * `status` 403 or 404, as the client's `ApiError` does, is the console's refusal for good:
+   * not the asker's to see, or not there.
+   */
   readonly read: (signal: AbortSignal) => Promise<T>;
   /** Takes an answer: never one older than what it took before, never one of before a write. */
   readonly take: (answer: T) => void;
@@ -107,6 +111,8 @@ interface Entry {
   /** The way to call off the try that waits after a failure. */
   retry: (() => void) | undefined;
   failures: number;
+  /** Whether the console refused its last read for good: not the asker's to see, or not there. */
+  refused: boolean;
   /** How many reads in a row were given up for a write that overtook them. */
   overtaken: number;
   /** How many beats passed since a read of it began. */
@@ -117,6 +123,14 @@ interface Entry {
   shown: number;
   stopped: boolean;
 }
+
+/** Whether a read failed for good: the console said that it is not the asker's to see, or not there. */
+const refusedForGood = (failure: unknown): boolean => {
+  if (typeof failure !== "object" || failure === null || !("status" in failure)) {
+    return false;
+  }
+  return failure.status === 403 || failure.status === 404;
+};
 
 const soon = (run: () => void, ms: number): (() => void) => {
   const timer = setTimeout(run, ms);
@@ -133,8 +147,15 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
   let settle: (() => void) | undefined;
   let unwatch: (() => void) | undefined;
 
-  const paceOf = (entry: Entry): "often" | "seldom" | "asked" =>
-    entry.shown > 0 ? "often" : (entry.options.again ?? "often");
+  const paceOf = (entry: Entry): "often" | "seldom" | "asked" => {
+    const pace = entry.options.again ?? "often";
+    if (entry.refused) {
+      // What the console refused for good is asked for as what changes seldom is, shown or
+      // not: it may be the asker's again, and half a minute later it is not.
+      return pace === "asked" ? "asked" : "seldom";
+    }
+    return entry.shown > 0 ? "often" : pace;
+  };
 
   /** Begins a read, unless one is under way, which is then followed by another. */
   const start = (entry: Entry, asked: boolean): void => {
@@ -191,7 +212,16 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       }
       const wanted = entry.wanted;
       entry.wanted = false;
-      if (wanted || entry.held) {
+      entry.refused = refusedForGood(outcome.failure);
+      if (entry.refused) {
+        // The console answered, and would answer the same a moment later: no try again. It is
+        // read when something may have changed it, a write, a say of its stream, and at the
+        // pace of what changes seldom.
+        entry.failures = 0;
+        if (wanted) {
+          owe(entry);
+        }
+      } else if (wanted || entry.held) {
         // What is shown stays, and is not left so for good: tried again, a little later each
         // time. A read wanted meanwhile waits as long: a console that fails is not asked back
         // to back, however much a stream says.
@@ -206,6 +236,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       return;
     }
     entry.failures = 0;
+    entry.refused = false;
     entry.held = true;
     // What takes it may be a page of another's making. Where it throws, the console answered
     // all the same: whoever asked is refused with what was thrown, and the keeper goes on.
@@ -356,6 +387,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.owed = false;
     entry.settling = false;
     entry.failures = 0;
+    entry.refused = false;
     entry.overtaken = 0;
     const waiters = [...entry.waiting, ...entry.next];
     entry.waiting = [];
@@ -379,6 +411,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         next: [],
         retry: undefined,
         failures: 0,
+        refused: false,
         overtaken: 0,
         beats: 0,
         readAt: Number.NEGATIVE_INFINITY,
