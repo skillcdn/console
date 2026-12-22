@@ -15,7 +15,7 @@ import {
   WRAP_BRIEFING,
 } from "./briefings.js";
 
-// The briefings of an agent account (ADR-0085, point 11): the hours they are due at, and what
+// The briefings of an agent account (ADR-0085): the hours they are due at, and what
 // they say. No database: the pass that sends them is tested against one.
 
 const task = (

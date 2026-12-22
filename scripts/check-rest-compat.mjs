@@ -1,5 +1,5 @@
-// The REST contract between the command and the console, held to a snapshot (ADR-0038, point
-// 4; ADR-0043; ADR-0130). Every `rest*Schema` of the package, as the console answers it (`output`) or
+// The REST contract between the command and the console, held to a snapshot (ADR-0043,
+// ADR-0130). Every `rest*Schema` of the package, as the console answers it (`output`) or
 // takes it (`input`), is written as JSON Schema into scripts/rest-schemas.snapshot.json with
 // the floors it was taken at. Part of `pnpm check`, after the build: the schemas as built are
 // compared with the snapshot, and a change that breaks what passes between the two sides fails

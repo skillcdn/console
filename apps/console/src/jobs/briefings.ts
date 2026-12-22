@@ -1,4 +1,4 @@
-// The briefings of an agent account (ADR-0085, point 11): wakes from the schedule, which the
+// The briefings of an agent account (ADR-0085): wakes from the schedule, which the
 // worker raises at the hours the account keeps, in the workspace's time zone. A `day` briefing
 // at the day's start, a `week` briefing in its place on the week's first day, and a `wrap` at
 // the day's end where the account has one. What is here is the words and the hours; the pass
@@ -218,7 +218,7 @@ export function briefingsDue(input: {
 }
 
 /**
- * The night a moment belongs to for the round of whoever keeps the pack (ADR-0178, point 6), as
+ * The night a moment belongs to for the round of whoever keeps the pack (ADR-0262), as
  * the day it began on; nothing where the moment is outside the round's hours. The round's hours
  * run from its own hour to the start of the keeper's day: within one day where the hour is
  * before the day's start, and past midnight where it is after, the small hours then belonging

@@ -49,7 +49,6 @@ Read it when a tool fails here as nothing in the code explains, and add what you
   With four worktrees there the pack passes the indexer's limit of files, `docs/start.md` is served no more, and `pnpm check` of the main checkout fails with `start_missing` while each worktree's own check passes.
   Run the main checkout's check in a worktree as well, or once the others are removed.
 - SkillCDN's indexer reads the links of a document no further than two thousand of a kind (to Markdown files, to pictures, to other files), and those of a file of a skill no further than two hundred files of a kind; past either, `pnpm check` fails with one index issue (`reference_limit`, named near the end of what `pnpm exec skillcdn check` prints, with the bound that was passed and the mend).
-  Before SkillCDN 0.7.1 a document stopped at two hundred files too: the index of the ADRs passed that at its two hundred and first row and is kept in pages of a hundred since ([docs/adr/README.md](../adr/README.md)), which is still how it is read a page at a time.
 - `error-words.test.ts` reads every quoted dotted word in `apps/console/src` as an error's code, which must have its words in the language packs: a file's name or a secret's written so (`"index.ts"`, `"git.token"`) fails it.
   Keep such a word out of a quoted literal, or in `src/testing/preview-*.ts`, which the test leaves out.
 - A row the database dates (`defaultNow()`) carries the day the test runs on, and whatever the injected clock dates carries the day the test says.
@@ -58,12 +57,12 @@ Read it when a tool fails here as nothing in the code explains, and add what you
   The same two clocks meet in the product: a database on another machine, or in a container, runs a part of a second ahead of the console or behind it, so a row whose date the console compares with an event's or a project's is dated by the console's clock when it is written, as a member's is, and never left to the database's default.
 - `git stash` is one list for every worktree of a repository: a fork working beside others popped another's entry.
   Where several worktrees are at work, keep what is not ready in a commit on the worktree's own branch or in a patch file, never in the stash.
-- A test that leaves a transaction open after it wrote an event holds the feed's order in its database ([ADR-0125](../adr/0125-a-feed-is-read-no-further-than-its-settled-end-which-its-writers-hold-a-lock-for.md)): the wake job, the dispatcher and every read of the feed by number go no further until it ends, and a test that fails before it commits leaves the rest of the file reading nothing new.
+- A test that leaves a transaction open after it wrote an event holds the feed's order in its database ([ADR-0125](../adr/deploy.md)): the wake job, the dispatcher and every read of the feed by number go no further until it ends, and a test that fails before it commits leaves the rest of the file reading nothing new.
   Let it commit in a `finally`.
   `pg_locks` lists the advisory locks of every database on the server, other test files' among them: narrow it to `current_database()`.
 - The pages' policy lets an image come from the console or from a `data:` address alone.
   A preview of a file a person chose is read into a `data:` address with a `FileReader`; an address made with `URL.createObjectURL` is refused without a word, and under `pnpm dev` nothing shows it, since the pages are served there with no policy: a browser test does.
-- A heading of a spec that an accepted ADR links to by its fragment cannot change: `pnpm check:skills` reports the ADR (`fragment_not_found`), and an accepted ADR is never edited.
+- A heading of a spec that a decision's `Spec:` line names is renamed in that line too: `pnpm check:decisions` names the entry and the section it no longer finds.
   Say what is new under the heading.
 - A database's container without an init process restarts itself under load: Docker ends a health check that passed its timeout, the `pg_isready` it leaves behind is reparented to PostgreSQL as process 1, and its "no response" reads there as a crashed child, so every backend is ended and the server recovers for minutes (`untracked child process ... exited with exit code 2` in its log).
   Both compose files give it `init: true`; a container made before that is recreated with `docker compose -f deploy/compose.dev.yaml up -d`.

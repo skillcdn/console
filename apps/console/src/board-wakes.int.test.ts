@@ -25,7 +25,7 @@ import { createLogger } from "./logger.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
-// The board's wake rules (ADR-0085, point 10): what the worker sends the agent accounts for
+// The board's wake rules (ADR-0157): what the worker sends the agent accounts for
 // what happens on the board, read from the feed once. On a database of its own, with a clock
 // the test moves and the worker's pass run by hand.
 

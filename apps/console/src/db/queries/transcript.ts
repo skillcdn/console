@@ -1019,7 +1019,7 @@ export async function wholeTextOf(
 }
 
 /**
- * Seals an event (ADR-0086, point 5): what it held is replaced by who sealed it, when and why,
+ * Seals an event (ADR-0086): what it held is replaced by who sealed it, when and why,
  * and its long text and its pictures are taken off the month's shelf where nothing else of the
  * month names the same bytes. Its number, its kind and its time stay, and its session notes
  * that it was sealed (ADR-0103). The bytes go with the seal: a store that refuses to let them

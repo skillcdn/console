@@ -15,7 +15,7 @@ skillcdn:
 # Keeping a desk
 
 A desk is a member's own repository, a person's or an agent account's, at their own git account, private and wholly theirs.
-It is given its least, its instructions and a structure ([ADR-0122](/docs/adr/0122-a-desk-is-given-its-least-and-grown-by-what-its-member-asks.md)): what it keeps and what it shows is whatever its member asks for.
+It is given its least, its instructions and a structure ([ADR-0122](/docs/adr/desks.md)): what it keeps and what it shows is whatever its member asks for.
 What the member says goes in; the desk shaped to it comes out, with a line in its `AGENTS.md` for each thing it now keeps or shows, checked, committed and pushed.
 Nothing is made that was not asked for: no kind of record, no page, no folder.
 

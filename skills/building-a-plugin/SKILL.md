@@ -16,9 +16,9 @@ skillcdn:
 
 What goes in: a feature of the organization's work that the console should carry, in the person's words, and who uses it.
 What comes out: a repository holding one npm package, the plugin: its manifest, its server module, its web bundle where people look at it, its skills, its tests and its build, checked as a console would check it;
-and the install, handed to the deployment as a task, since a plugin reaches a console by being built into its image and turned on by an administrator ([ADR-0049](/docs/adr/0049-a-plugin-is-an-npm-package-installed-into-the-image-and-enabled-by-an-administrator.md)).
+and the install, handed to the deployment as a task, since a plugin reaches a console by being built into its image and turned on by an administrator ([ADR-0049](/docs/adr/plugins.md)).
 The console holds the people, the projects, the board, the records and the frames; the plugin holds the feature's logic and nothing of the console's.
-It runs in a host the console keeps apart from everything else and reaches the console only through what its manifest declared and an administrator consented to ([ADR-0050](/docs/adr/0050-plugin-code-runs-in-a-host-process-of-its-own-and-reaches-the-console-only-through-the-capabilities-it-declared.md)); so the first work is deciding what the feature asks for, and asking for the least.
+It runs in a host the console keeps apart from everything else and reaches the console only through what its manifest declared and an administrator consented to ([ADR-0050](/docs/adr/plugins.md)); so the first work is deciding what the feature asks for, and asking for the least.
 
 The contract is the [specification of plugins](/docs/specs/plugins.md): every field of the manifest, every member of `ctx`, every capability with what it opens, every bound and every refusal.
 This skill repeats none of them; where it and the specification differ, the specification is right.
@@ -51,8 +51,8 @@ This skill repeats none of them; where it and the specification differ, the spec
    It is the smallest complete plugin, and `examples/plugin-hello` of the console's repository is the same plugin built.
 3. The package's README, "A plugin": the shape of `definePlugin` and its definers, `connect()` of the web bundle, `createTestContext` of the tests and the two commands, in a page.
 4. [deploy/README.md, "Plugins in the image"](/deploy/README.md#plugins-in-the-image): how a deployment installs the plugin, and what `storage:sql`, an `outbound` host or files ask of it, which the hand-over of phase 5 names.
-5. The decisions, for why: [ADR-0051](/docs/adr/0051-a-plugin-keeps-its-data-in-records-the-console-holds-or-in-a-schema-of-its-own-by-consent.md) (records or a schema), [ADR-0052](/docs/adr/0052-a-plugins-board-is-a-project-made-or-chosen-when-it-is-enabled-and-what-it-puts-there-carries-its-name.md) (the board project),
-   [ADR-0053](/docs/adr/0053-agents-reach-a-plugin-through-one-command-whose-definitions-the-console-holds.md) (one command for agents), [ADR-0054](/docs/adr/0054-a-plugins-pages-run-in-a-sandboxed-frame-and-speak-only-to-their-plugin.md) (the frames).
+5. The decisions, for why: [ADR-0051](/docs/adr/plugins.md) (records or a schema), [ADR-0052](/docs/adr/plugin-permissions.md) (the board project),
+   [ADR-0053](/docs/adr/plugins.md) (one command for agents), [ADR-0054](/docs/adr/plugin-frames.md) (the frames).
 
 ## Inputs
 
@@ -96,12 +96,12 @@ The questions to ask of each row, in this order:
 
 Some of these need more than their row:
 
-- A person must approve, choose or confirm: they find it among their decisions and answer it there, and whoever manages them up the reporting line may answer it too ([ADR-0068](/docs/adr/0068-a-decision-reaches-whom-it-is-addressed-to-wherever-it-is-and-a-plugins-reaches-the-managers-above-them.md));
-  raised in the board project for whoever called the command, in the project or not, who reads it back as its raiser and nothing else of the project, so that a requester needs no place in the project ([ADR-0080](/docs/adr/0080-a-plugin-reaches-the-projects-it-is-placed-on-and-whoever-may-use-it-is-a-requester-in-its-board-project.md));
+- A person must approve, choose or confirm: they find it among their decisions and answer it there, and whoever manages them up the reporting line may answer it too ([ADR-0068](/docs/adr/decisions-and-notifications.md));
+  raised in the board project for whoever called the command, in the project or not, who reads it back as its raiser and nothing else of the project, so that a requester needs no place in the project ([ADR-0080](/docs/adr/plugin-permissions.md));
   a page sends a person to it with `frame.navigate("/decisions/<id>")`, which opens for them though the project does not;
   `about` the record it is for, its question, body and labels written once, in the language of whoever is to answer:
   `ctx.console.people.get(id)` says it as `language`, and where that is `null`, a person who has not opened the console yet, the plugin writes in `ctx.console.workspace().language`, the workspace's language,
-  `en` where an administrator set none as `languageSet` says ([ADR-0065](/docs/adr/0065-a-plugin-writes-one-text-and-a-persons-language-is-kept-from-the-first-time-the-pages-see-them.md), [ADR-0081](/docs/adr/0081-a-workspace-has-a-language-for-whoever-has-none-of-their-own.md));
+  `en` where an administrator set none as `languageSet` says ([ADR-0065](/docs/adr/pages.md), [ADR-0081](/docs/adr/pages.md));
   the command answers `waiting`, the agent waits as the console's own `ask` is waited for, and the plugin hears the answer in a hook on `console:decision.answered` and goes on.
   The plugin never answers one, and never computes what a person must choose.
 - The console must tell the plugin something happened: Delivery is at least once: a handler reads the record first and does nothing twice, and the event's `id` (one across both streams) with its `attempt` is what it keeps to tell a delivery repeated; a service that says to come back later is told to the console as `retryAfterMs` on the refusal, and the next try waits that long.
@@ -121,16 +121,16 @@ Some of these need more than their row:
   A decision's context shows a picture where it names one of its `files`: `ctx.console.decisions.file(decisionId, fileId)` (from 0.7.0) answers that file with its `bytes`, for a plugin that carries the decision elsewhere with its pictures; `get` says each file's size and type first, and the bytes go nowhere without `outbound:<host>`.
 - The plugin must call out: what an answer gives back that is secret, the tokens of an exchange, sealed by the console into `secret` settings with `seal` before the plugin reads the answer, with their expiry,
   the answer's `sealed` saying what became of each (a token endpoint is asked for JSON, since the body of an answer that is no JSON is withheld), and sealed again by a job that reads `ctx.secrets.status(name)`;
-  what the same answer hands out that the plugin has no use for, a verification token beside the secret it seals, named in `withhold` and taken out by the console before the plugin reads the answer, kept nowhere, the answer's `withheld` saying what became of each ([ADR-0264](/docs/adr/0264-a-plugin-names-values-of-an-answer-the-console-withholds-and-keeps-nowhere.md)),
-  in a plugin whose manifest's `console` starts at `>=0.7.0`, since an older console reads past it, which `console-plugin check` refuses otherwise ([ADR-0273](/docs/adr/0273-a-plugin-that-names-withhold-runs-on-no-console-that-reads-past-it-and-the-check-refuses-a-range-that-admits-one.md));
+  what the same answer hands out that the plugin has no use for, a verification token beside the secret it seals, named in `withhold` and taken out by the console before the plugin reads the answer, kept nowhere, the answer's `withheld` saying what became of each ([ADR-0264](/docs/adr/plugins.md)),
+  in a plugin whose manifest's `console` starts at `>=0.7.0`, since an older console reads past it, which `console-plugin check` refuses otherwise ([ADR-0273](/docs/adr/plugins.md));
   a token per installation of a service, one for each workspace an app is installed in, a `secret` setting declared `keyed: { max }`, sealed under the key the same answer names (`seal: { <setting>: { path, key: "$.team.id" } }`), put in by its key (`secret: { name, key, as }`), listed with `ctx.secrets.keys(name)`,
-  forgotten with `forget(name, key)` when the installation is gone, and an upgrade's `move(name, key)` keeping the one value of before under a key ([ADR-0111](/docs/adr/0111-a-secret-setting-may-keep-one-value-per-key.md));
+  forgotten with `forget(name, key)` when the installation is gone, and an upgrade's `move(name, key)` keeping the one value of before under a key ([ADR-0111](/docs/adr/plugins.md));
   a callback the service is to call is `ctx.endpoints.url(name)`, the full address of one of the plugin's endpoints, and a link back to the console starts from `ctx.console.workspace().url`.
-- It acts for a person who did something elsewhere, or reads another plugin as itself: A role of another plugin, asked in the manifest's `grants` with why, is held as itself from a job or a hook, with `ctx.plugin.grants` saying what was granted ([ADR-0072](/docs/adr/0072-a-plugin-is-a-principal-it-holds-roles-granted-to-it-calls-as-itself-and-acts-for-a-person-within-what-both-may-do.md)).
+- It acts for a person who did something elsewhere, or reads another plugin as itself: A role of another plugin, asked in the manifest's `grants` with why, is held as itself from a job or a hook, with `ctx.plugin.grants` saying what was granted ([ADR-0072](/docs/adr/plugin-permissions.md)).
 - People look at it, or fill a form (a calendar starts its week on `frame.context.workspace.firstDay`, the day the workspace's setting says, and reads `timeZone` beside it; faces come from `frame.people.picture(id)`, since a frame loads no image from elsewhere): A **page** (level `workspace` or `project`) or a **widget** on the front page,
   which declares the `sizes` it comes in, at least one of them no wider than four cells, which is all a phone has (`small` 2×2, `medium` 4×2, `large` 4×4, `wide` 8×2, `full` 8×4, square cells of the page's grid),
-  is first seen at its `defaultSize`, which the console never enlarges ([ADR-0147](/docs/adr/0147-the-page-nobody-arranged-stands-as-arranging-shows-it-and-no-size-is-chosen-for-a-person.md)),
-  and lays itself out for the one it has (`frame.context.size`, `frame.onSize`), since the person arranges the page ([ADR-0061](/docs/adr/0061-the-front-page-is-one-grid-of-tiles-a-person-arranges-by-hand.md)):
+  is first seen at its `defaultSize`, which the console never enlarges ([ADR-0147](/docs/adr/pages.md)),
+  and lays itself out for the one it has (`frame.context.size`, `frame.onSize`), since the person arranges the page ([ADR-0061](/docs/adr/pages.md)):
   it shows records and calls commands and queries through the bridge; the logic stays in the server module, so that the command line and the pages do the same thing.
 
 Then the data.
@@ -144,10 +144,10 @@ A capability no row needs is dropped; `people:read:all`, `people:read:email` (th
 by which an agent account takes a supervisor's word there), `projects:read:all`, `storage:sql` and every `outbound:<host>` are asked for only where the design shows the row that needs them.
 A plugin that holds `people:read:all`, for a hook or a job, reads everyone in a person's call too, which is more than that person sees on a console that keeps its people apart:
 whatever a page or a command shows its caller of the people, a calendar of who is away, a list, a picker, is read with `seenByCaller: true` (`ctx.console.people.list({ seenByCaller: true })`, and the same option on `get`, `granted` and the teams;
-a console from 0.6.3 on), the people the console's own page shows that member ([ADR-0168](/docs/adr/0168-a-plugin-that-holds-the-whole-directory-reads-the-people-its-caller-may-see-where-it-asks.md)), and the whole directory is kept for what the plugin itself decides, as whom a request goes to.
+a console from 0.6.3 on), the people the console's own page shows that member ([ADR-0168](/docs/adr/plugin-permissions.md)), and the whole directory is kept for what the plugin itself decides, as whom a request goes to.
 A command by which a role of the plugin names people of the whole directory, an enrolment say, takes them as `arg.person({ anyone: true })`:
 the console resolves the login among everyone for a caller who holds one of the command's roles by a grant that names whom it is for, by the reporting line or as an administrator, and in the caller's view for whoever runs it as every member does, the default role and a grant to everyone among them;
-so such a command names its roles, and a plain `arg.person()` stays one the caller may see (a console from 0.6.4 on, [ADR-0185](/docs/adr/0185-a-person-a-plugins-command-names-may-be-anyone-of-the-workspace-for-a-role-that-opens-the-directory.md)).
+so such a command names its roles, and a plain `arg.person()` stays one the caller may see (a console from 0.6.4 on, [ADR-0185](/docs/adr/plugin-permissions.md)).
 Where "everyone" is the plugin's own to reach, a notice say, `ctx.console.workspace().peopleVisibility` says whether that is more than any one member sees, to tell the administrator.
 Write the design: the table, the collections with their fields, the roles, the settings, the board (`needs`, the defaults), the menu group, the pages and the widgets, and the capabilities with their sentences; stop for the checkpoint.
 
@@ -230,12 +230,12 @@ The deployment's agent installs it as a release of the deployment; the administr
 - The fewest capabilities: each one in the manifest has a row of the design that needs it, and the sentence an administrator reads for it is true of the code.
   `check` warns of one no definition uses; it is dropped.
 - A secret is a `secret` setting the administrator sets or the console seals from an answer (`seal`), put into a request by the console within the `hosts` the setting names, or verified by it (`use: "verify"` for one that verifies alone); the plugin never reads its value, logs it, keeps it in a record, or puts it in the repository, the tests or the chat.
-  Every form of a secret a request carried, base64 included, is taken out of the answer the plugin reads ([ADR-0079](/docs/adr/0079-a-secret-is-taken-out-of-an-answer-in-the-encodings-a-service-sends-it-back-in.md)), so a value a service sends back by design, a client id inside a token it issues, say, is no secret: it is a plain setting.
+  Every form of a secret a request carried, base64 included, is taken out of the answer the plugin reads ([ADR-0079](/docs/adr/plugins.md)), so a value a service sends back by design, a client id inside a token it issues, say, is no secret: it is a plain setting.
 - A plugin acting for a person acts within what that person may do as a member and what the plugin was granted, both, and never answers a decision itself; it never calls its own api (`plugins:<its key>` is refused); a callee reads `ctx.caller.kind === "plugin"` and refuses where its rules need a person at the keyboard.
 - Everything a person wrote is shown as text, in the pages and in a command's answer; the frame renders no HTML from a record, and its classes are prefixed `pl-<key>-`.
 - The server module imports nothing the host refuses, reaches no network but `ctx.fetch`, no file but its own, and keeps no state between calls but in records; a hook does nothing twice.
 - A page reaches the console through the bridge alone: a frame has no network and no WebRTC, and the console serves each script of the bundle with a line before it, so that a source map is a line out.
-  A page that needs WebRTC asks for `outbound:webrtc`, optional where the plugin can go without it, whose reach an administrator reads before consenting: any address, from each person's browser, and no camera or microphone with it ([ADR-0066](/docs/adr/0066-webrtc-is-a-way-out-a-plugin-asks-for-and-how-a-frame-is-held-stays-in-one-place.md)).
+  A page that needs WebRTC asks for `outbound:webrtc`, optional where the plugin can go without it, whose reach an administrator reads before consenting: any address, from each person's browser, and no camera or microphone with it ([ADR-0066](/docs/adr/plugin-frames.md)).
 - Nothing is published, tagged for an install or installed without the person's word; the install is the deployment's release, planned and started by its people, never by this skill.
 - The specification wins: a field, a bound or a refusal is as [docs/specs/plugins.md](/docs/specs/plugins.md) says; the plugin is rebuilt against the console it runs on, since before 1.0 the plugin API moves with the console's line.
 

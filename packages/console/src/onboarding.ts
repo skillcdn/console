@@ -3,7 +3,7 @@ import { agentHref } from "./router.js";
 import type { RestWorkspace } from "./schemas.js";
 import { BROWSER_OF_AN_AGENT, guideServicesOf } from "./setup-guide.js";
 
-// The onboarding of an agent account (ADR-0181, in place of ADR-0088's points 4 to 6): the
+// The onboarding of an agent account (ADR-0181): the
 // console's first message to it, left on the account's record when the account is made and
 // delivered when a runner first connects, which is its first wake. It is no task of a board: an
 // account is made in no project, and is put in one later as any member is. The agent does what

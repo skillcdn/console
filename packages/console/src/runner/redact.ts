@@ -1,4 +1,4 @@
-// A secret is taken out of an event before it leaves the machine (ADR-0086, point 5): every
+// A secret is taken out of an event before it leaves the machine (ADR-0086): every
 // value of the account's store, as it is and in the encodings a value is commonly carried in,
 // whether the runner handed it to the session or the agent read it itself. The forms are those
 // the console takes out of a plugin's answers (ADR-0079): spelled as JSON, a URL's part or a

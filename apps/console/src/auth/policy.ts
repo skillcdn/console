@@ -177,7 +177,7 @@ export function namesManagerOf(asker: PersonRecord, memberId: string): boolean {
 
 /**
  * Whether `asker` seals an event of the transcript of the agent account `agentId` (ADR-0086,
- * point 5; ADR-0180): an administrator, of another's. A transcript is what an account's
+ * ADR-0180): an administrator, of another's. A transcript is what an account's
  * supervisors read of what it did, and a seal is the one way anything leaves it: an account
  * that administers seals nothing of its own, as it supervises nothing of its own.
  */

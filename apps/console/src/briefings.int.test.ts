@@ -24,7 +24,7 @@ import { BoardWakes } from "./jobs/board-wakes.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
-// The briefings of an agent account and the hours it keeps (ADR-0085, point 11), and the wake
+// The briefings of an agent account and the hours it keeps (ADR-0085), and the wake
 // before a secret's day (ADR-0087): what the worker's pass sends on the schedule. On a database
 // of its own, in a workspace nine hours ahead of the clock everyone shares, with a clock the
 // test moves and the pass run by hand.

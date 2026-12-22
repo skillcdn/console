@@ -92,7 +92,7 @@ export function dayIn(zone: string | null | undefined, now: Date): string {
 class AlreadyTold extends Error {}
 
 /**
- * Whom the board tells (ADR-0157, and ADR-0085, point 10): the worker reads the feed from where
+ * Whom the board tells (ADR-0157): the worker reads the feed from where
  * it read it to, and makes each member the notification an event means to them, which for an
  * agent account is a wake too, a signal on the account's record made with its notification or
  * not at all. One pass at a time, in whatever process: the place in the feed is the pass's
@@ -369,7 +369,7 @@ export class BoardWakes {
   }
 
   /**
-   * The briefings (ADR-0085, point 11): to each account whose runner was heard from, at the
+   * The briefings (ADR-0085): to each account whose runner was heard from, at the
    * hours it keeps, once a day each. The day is noted before the next account is looked at, so
    * that a pass that ends halfway sends nobody the same briefing twice. A day's and a week's
    * name the accounts the account holds elsewhere, for it to look at what they were sent
@@ -450,7 +450,7 @@ export class BoardWakes {
   }
 
   /**
-   * The round of whoever keeps the pack (ADR-0178, point 6; ADR-0262): one wake a night at
+   * The round of whoever keeps the pack (ADR-0262): one wake a night at
    * most, to a keeper that is an agent account, within the hours kept for it, while a note is
    * open and its allowance is not near a limit, and no more than `PACK_ROUND_STILL` in a row
    * since a note was last left or closed. The notes counted are those the keeper reads, by the

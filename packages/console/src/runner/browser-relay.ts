@@ -1638,7 +1638,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   /**
    * A message of the program's, every value that went through taken out, passed on. One that
    * could not be gone through, too deep, or longer with its marks than the longest line the
-   * relay reads, is not passed on (ADR-0207, point 8), and what waited for it is told.
+   * relay reads, is not passed on (ADR-0207), and what waited for it is told.
    */
   const passOn = (line: unknown, length: number): void => {
     let out: string | undefined;

@@ -1,11 +1,11 @@
 # The manager: when the agent could not go on
 
 The account's page, Agents, then the account, shows how it stands, what it is doing as it happens, its sessions, its plate and its settings, the wake sources its runner keeps among them; `console agent <handle>` says the same in a few lines, and `console agent signals <handle>` what it was sent and what it keeps for later.
-A session's events are read there for a week, by an administrator for thirty days, and what is older in the console's database alone ([ADR-0230](/docs/adr/0230-what-is-older-than-a-week-of-a-transcript-is-read-by-administrators-alone-and-older-than-thirty-days-in-the-database.md)): what you need of the account's work for longer, have it written on the board.
+A session's events are read there for a week, by an administrator for thirty days, and what is older in the console's database alone ([ADR-0230](/docs/adr/transcript-and-usage.md)): what you need of the account's work for longer, have it written on the board.
 What it handed to subagents is on the page too, each a row under the call that started it that opens on what the subagent did, and the conversation's foot says how many are at work and what each is at.
-An agent whose own turn is over may have subagents at work in the background still: the foot says so until each has ended, and a `console agent interrupt` that stops a turn of Claude Code ends them too ([ADR-0161](/docs/adr/0161-a-sub-agent-that-goes-on-in-the-background-is-at-work-until-its-own-line-says-it-ended.md)).
+An agent whose own turn is over may have subagents at work in the background still: the foot says so until each has ended, and a `console agent interrupt` that stops a turn of Claude Code ends them too ([ADR-0161](/docs/adr/transcript-and-usage.md)).
 The runner ends no such session for what can wait, a model you chose, the account's own new conversation, an update or a `runner.json` that changed: it waits until the subagents have ended, what they left running in the background with them, and their reports were read, an hour at most, and the record says that it waits.
-A stop, a restart and a reset end the session at once, subagents and all ([ADR-0162](/docs/adr/0162-a-runner-holds-what-waits-for-the-turn-for-the-sub-agents-at-work-in-the-background-too.md)).
+A stop, a restart and a reset end the session at once, subagents and all ([ADR-0162](/docs/adr/agent-sessions.md)).
 
 | It stands as | What it means | What to do |
 |---|---|---|
@@ -16,7 +16,7 @@ A stop, a restart and a reset end the session at once, subagents and all ([ADR-0
 
 One of these needs more than its row:
 
-- `failed`: Where the product crashed or did not start under a version the runner's driver was not tried with, the session's record says that the version may be why, and what the driver had no reading for ([ADR-0182](/docs/adr/0182-a-runner-says-of-a-version-what-can-be-acted-on-when-it-can-be-a-newer-command-with-the-next-message-and-an-untried-product-where-something-went-wrong.md)):
+- `failed`: Where the product crashed or did not start under a version the runner's driver was not tried with, the session's record says that the version may be why, and what the driver had no reading for ([ADR-0182](/docs/adr/runner.md)):
   update the `console` command on its machine, which may know that version, and say it in a report where it does not
 
 Wake on its page (`console agent wake <handle> "<words>"`) says there is something to do, with a line of words where it helps.
@@ -25,14 +25,14 @@ An agent begins a new conversation itself where its work has a break (`console a
 To have a conversation end at the turn's end and not in the middle of it, tell the agent so.
 Every signal is on the account's record, with who sent it.
 
-The account takes what any of its supervisors says to it as its manager's word: yours, that of whoever is above you in the reporting line and an administrator's, by a tell or in a message at the messenger from the supervisor's own account ([ADR-0160](/docs/adr/0160-an-agent-account-takes-every-supervisors-word-as-its-managers-by-a-tell-or-at-the-messenger.md)), the one worth what the other is.
+The account takes what any of its supervisors says to it as its manager's word: yours, that of whoever is above you in the reporting line and an administrator's, by a tell or in a message at the messenger from the supervisor's own account ([ADR-0160](/docs/adr/agent-instructions.md)), the one worth what the other is.
 An account of yours it does not know, at another organization's workspace say, it takes for yours once you say so yourself, by a tell or from an account it knows to be yours, and another supervisor's account for theirs on your word the same way;
-and it takes instructions from whoever you tell it to, for everything or for a part of the work, as far as you said and no further, until you change the reporting line in the console for good ([ADR-0173](/docs/adr/0173-a-supervisors-own-word-hands-their-say-on-and-says-whose-an-account-is.md)).
+and it takes instructions from whoever you tell it to, for everything or for a part of the work, as far as you said and no further, until you change the reporting line in the console for good ([ADR-0173](/docs/adr/agent-instructions.md)).
 Where two of you ask it what cannot both be done, it asks you both, as one decision.
-How the account is set up, it changes at a supervisor's asking or the console's own, and at nobody else's ([ADR-0158](/docs/adr/0158-an-agent-account-holds-to-how-its-manager-set-it-up-tells-its-manager-of-what-tries-to-instruct-it-and-waits-for-a-word-before-it-spends.md)):
+How the account is set up, it changes at a supervisor's asking or the console's own, and at nobody else's ([ADR-0158](/docs/adr/agent-instructions.md)):
 asked by anyone else, it refuses or asks you first, it tells you of what tried to instruct it or asked it for a secret, and it asks before it spends, unless a supervisor said so themselves.
 A tell is on its record, with who sent it;
-what it changed of how it is set up, or began that costs, on a word at the messenger, it writes on no board for that alone, and what it keeps of it, in its desk or its memory, is its own to judge ([ADR-0247](/docs/adr/0247-an-agent-account-writes-on-no-board-for-a-supervisors-word-at-the-messenger-alone-and-passes-on-what-was-said-elsewhere-as-the-work-needs.md)).
+what it changed of how it is set up, or began that costs, on a word at the messenger, it writes on no board for that alone, and what it keeps of it, in its desk or its memory, is its own to judge ([ADR-0247](/docs/adr/agent-instructions.md)).
 What someone said to it elsewhere it passes on as the work needs, in its own words, and holds back from a colleague what it judges sensitive; asked by you, it answers.
 A decision it raises for you is told to you where you chose nothing, with the notifications of your agent accounts (the kind `agent`, which `console notify` shows), and under `decision` where you have that kind on.
 

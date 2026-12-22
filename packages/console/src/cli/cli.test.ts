@@ -17039,7 +17039,7 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
       `Run ${RUN.id} failed; task #7 is in_review now, and waits for bob's verdict.\n`,
     );
     // The run was the judge's own: nobody is asked. Whether a member passes work they did is
-    // the project's rules' to say (ADR-0213, point 10), and where they say nothing a reviewer
+    // the project's rules' to say (ADR-0227), and where they say nothing a reviewer
     // is named, one they name or else the manager, by the line that is whole.
     const own = await ended(["finish"], UP);
     expect(own).toBe(

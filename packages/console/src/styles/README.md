@@ -1,6 +1,6 @@
 # The styles
 
-The catalogue of the parts the console's pages are built from, each with its classes, the component that renders it and what it is for, and what the pages still draw themselves ([ADR-0106](../../../../docs/adr/0106-a-look-is-a-part-with-a-file-and-a-row-and-a-page-places-its-parts.md)).
+The catalogue of the parts the console's pages are built from, each with its classes, the component that renders it and what it is for, and what the pages still draw themselves ([ADR-0106](../../../../docs/adr/look.md)).
 
 ## Rules
 
@@ -26,9 +26,9 @@ A part is a file under `parts/` and a row here, with the classes that are its ow
 | `chip` | `sc-chip*`, `sc-chips*` | `Chip` | A thing named among others in a row: a person, a team, an item, with the way to take it out. A row a person adds to and takes from is `sc-chips`. |
 | `avatar` | `sc-avatar*` | `Avatar` | A person's or an agent's picture, `xs` to `xl`. |
 | `person` | `sc-person*`, `sc-people*` | `PersonChip` | A person: by name in a line (`sc-person`), as a row of a list (`sc-person-row`), as a card with their facts (`sc-person-card`, `sc-person-facts`), cards in a grid (`sc-people`). |
-| `workers` | `sc-workers*`, `sc-worker*` | `Workers`, `TaskPeople`, `JudgeMark` | The people at work on one thing, as pictures side by side with a count of the rest. `sc-workers-judge` is who judges a task, apart from its workers: the pack's stamp before their picture; `sc-workers-and-judge` holds the two in one piece, which stays together where its row wraps ([ADR-0253](../../../../docs/adr/0253-who-judges-a-task-is-shown-wherever-its-people-are-and-a-members-tasks-are-those-they-work-on-or-review.md)). |
+| `workers` | `sc-workers*`, `sc-worker*` | `Workers`, `TaskPeople`, `JudgeMark` | The people at work on one thing, as pictures side by side with a count of the rest. `sc-workers-judge` is who judges a task, apart from its workers: the pack's stamp before their picture; `sc-workers-and-judge` holds the two in one piece, which stays together where its row wraps ([ADR-0253](../../../../docs/adr/runs-and-reviews.md)). |
 | `mark` | `sc-mark*` | `ProjectMark` | A project's mark: its image, or its symbol or an icon of the pack on its colour; `sm`, `md`, `lg`. |
-| `icon` | `sc-icon*` | `Icon`, `IconPicker` | A glyph of the icon pack by its name ([ADR-0142](../../../../docs/adr/0142-the-console-has-one-icon-pack-drawn-on-one-grid-and-used-by-name.md)), in the colour of the text it stands in, one part of it tinted in the accent (`sc-icon-tint`, [ADR-0149](../../../../docs/adr/0149-the-icon-pack-tints-one-part-of-a-glyph-in-the-accent.md)), deeper where chosen and grey where it cannot be used: `xs` a caret beside a word, its lines alone; `sm` in a line of text, `sc-icon-plain` where it stands among words and takes no tint; `md` by itself; `lg` in an empty state or on a card. |
+| `icon` | `sc-icon*` | `Icon`, `IconPicker` | A glyph of the icon pack by its name ([ADR-0142](../../../../docs/adr/look.md)), in the colour of the text it stands in, one part of it tinted in the accent (`sc-icon-tint`, [ADR-0149](../../../../docs/adr/look.md)), deeper where chosen and grey where it cannot be used: `xs` a caret beside a word, its lines alone; `sm` in a line of text, `sc-icon-plain` where it stands among words and takes no tint; `md` by itself; `lg` in an empty state or on a card. |
 | `eyebrow` | `sc-eyebrow*` | | The small capitals over a group. The one label of that kind. |
 | `progress` | `sc-progress*` | `ProgressBar`, `Meter` | How much of something is done and at work, as a bar with its count (`ProgressBar`); and how much is used of something that runs out, a meter: its name with a quiet note, the share as a figure and a round bar of it, the accent while there is room, `sc-progress-near` near the end and `sc-progress-full` at it (`Meter`). |
 | `count` | `sc-column-count`, `sc-nav-count`, `sc-nav-dot` | | A number beside a title or a tab; and a dot where something is new and how many says nothing more, at the corner of the bell and at the end of a notification's row. |
@@ -68,10 +68,10 @@ Some parts need more than their row:
   An icon stands beside words or is given a label; it never replaces the words of a button a person has to understand.
 - `text`: quiet (`sc-muted`), the sentence under a title (`sc-lead`), a line that says more about what it stands by (`sc-note`) and the same a size down, a line smaller than the page's in its own colour (`sc-small`), the fine print of a row (`sc-fine`) and fainter still (`sc-fine-faint`: a key beside a name, how many more a list holds),
   the name of the thing a row is about (`sc-name`), the title of a group inside a pane (`sc-subtitle`, a settings group's title among them), a moment, a key or a number in the mono face, the agent a person acted through, and what only a screen reader is told.
-- `calendar`: A mark's fill says whose turn a task is ([ADR-0276](../../../../docs/adr/0276-a-calendar-says-by-a-marks-fill-whose-turn-a-task-up-for-review-is.md)): `sc-calendar-in-review` draws a task up for review open, its dot a ring and its bar outlined, and the stamp of one shown for its review (`sc-calendar-review`) inked, its body filled.
-  Such a task is its stamp in its dot's place at every width, in the dot's colour; a project's mark standing for a dot is drawn as the dot is; the legend draws each mark as the days do ([ADR-0282](../../../../docs/adr/0282-a-stamp-stands-in-its-dots-place-at-every-width-is-inked-whole-and-reads-alike-on-anyones-calendar-and-a-projects-mark-is-drawn-as-a-dot-is.md)).
-  A day's fill is `--sc-calendar-day-fill`, which an open bar reads to fill the gap it crosses as its day is; on a phone a late project's picture is drawn in the danger colour ([ADR-0286](../../../../docs/adr/0286-a-late-projects-picture-takes-the-danger-colour-on-a-phone-and-an-open-bar-is-filled-as-its-day-is-across-the-gap.md)).
-- `chart`: A point's share of the plot (`sc-chart-point`) is washed under the pointer and shows the point's tooltip (`sc-chart-tip`): its name and a row a series, keyed as the legend keys it, on the surface a menu opens on, placed inside the plot by the stylesheet ([ADR-0250](../../../../docs/adr/0250-a-charts-values-are-shown-in-a-tooltip-of-the-consoles-own-which-the-stylesheet-places.md)).
+- `calendar`: A mark's fill says whose turn a task is ([ADR-0276](../../../../docs/adr/board.md)): `sc-calendar-in-review` draws a task up for review open, its dot a ring and its bar outlined, and the stamp of one shown for its review (`sc-calendar-review`) inked, its body filled.
+  Such a task is its stamp in its dot's place at every width, in the dot's colour; a project's mark standing for a dot is drawn as the dot is; the legend draws each mark as the days do ([ADR-0282](../../../../docs/adr/board.md)).
+  A day's fill is `--sc-calendar-day-fill`, which an open bar reads to fill the gap it crosses as its day is; on a phone a late project's picture is drawn in the danger colour ([ADR-0286](../../../../docs/adr/board.md)).
+- `chart`: A point's share of the plot (`sc-chart-point`) is washed under the pointer and shows the point's tooltip (`sc-chart-tip`): its name and a row a series, keyed as the legend keys it, on the surface a menu opens on, placed inside the plot by the stylesheet ([ADR-0250](../../../../docs/adr/look.md)).
   Its figures stand under it as a table, for a reader who cannot see it.
 
 Some classes are named after the first page that had them (`sc-task-row` is any row, `sc-column-count` any count).
@@ -79,7 +79,7 @@ Their names stay until a change renames them everywhere at once.
 
 A plugin's pages are built from these same parts: what this table lists is what a plugin may name, and a page's class under `pages/` is not.
 
-The charts (`series` to `figures`, [ADR-0123](../../../../docs/adr/0123-charts-are-parts-placed-by-measures-and-drawn-by-the-stylesheet.md)) are parts like the others, with one thing of their own: a bar's length, a column's height and a line's points are measures, and a measure is an attribute of an SVG, a share of the box the part's class gives it (`width="62%"`), never a style.
+The charts (`series` to `figures`, [ADR-0123](../../../../docs/adr/look.md)) are parts like the others, with one thing of their own: a bar's length, a column's height and a line's points are measures, and a measure is an attribute of an SVG, a share of the box the part's class gives it (`width="62%"`), never a style.
 The components compute them with `src/charts.ts`, which is `@skillcdn/console/charts` to a plugin's bundle and depends on nothing; the colours, the widths of the strokes and the radii stay in the parts' files.
 
 ## What the pages still draw

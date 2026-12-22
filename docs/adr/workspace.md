@@ -1,0 +1,110 @@
+# Decisions: the workspace
+
+Who is in a workspace and who administers it, how the organization and the Workspace's directory are read for that, projects with who makes and archives them, who may see whom, the work email and teams.
+How a member signs in, and what becomes of the token of someone who is out, is in [sign-in.md](sign-in.md); an agent account as a member, its manager and its supervisors are in [agent-accounts.md](agent-accounts.md).
+What a plugin reads of the people and whom a role of one goes to is in [plugin-permissions.md](plugin-permissions.md); the image's role `admin` beside the others is in [deploy.md](deploy.md).
+How these pages are kept is in [README.md](README.md).
+
+## ADR-0022: Who is in is the console's own record, and an administrator keeps it
+
+A member's row says whether they are in and what let them in at their last sign-in: the organization at the git host, the Workspace domain, or an administrator's listing of their login.
+The configuration names what vouches, never who, and what it no longer names takes its people out.
+Nobody is deleted: a member taken out is kept with everything they did and refused on every request, their tokens too (ADR-0044).
+An administrator lets a login in, by a listing or an agent account made for it (ADR-0084), bound to the provider's account at its first sign-in at the latest (ADR-0126), and takes a member out; of those the organization let in the organization alone says, read through a GitHub App at sign-in and on a schedule, by the account's id.
+A Workspace domain is read as ADR-0242 says, and ADR-0244 says who administers.
+Why: a list in the configuration needs a redeployment to change, an organization at a git host knows who is in it, and what is on the board names the people who made it.
+Rejected: reading the organization with the person's own token, since the console keeps nothing of it; roles taken from the organization's, where an owner is no administrator here.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/people?login=`", "`PATCH /api/v1/people/<id>`" and "`POST /api/v1/listings` and `DELETE /api/v1/listings/<id>`"; [deploy/README.md](../../deploy/README.md), "Signing in".
+
+## ADR-0244: Who administers is the database's record, and the operator makes the first with the role `admin`
+
+The administrator's role is on the member's row, kept on the People page by an administrator, and written at a sign-in only where a grant waits for that login.
+The first administrator is made by whoever operates the image, with its role `admin`, run as `migrate` is: it grants and takes back the role by login, a person's or an agent account's, never from the last person who administers (ADR-0180), and is how an installation whose administrators all left gets one back.
+A grant to a login nobody has signed in with waits as a listing that carries the role, and the first sign-in with it uses it up.
+`ADMINS`, a setting given up, is read once, so that an installation that named administrators keeps them.
+While no active person administers, the `api` role says so at every start and goes on.
+Why: a list in the configuration overrides the pages at every sign-in, and a login named there and given up at the provider makes whoever registers it next an administrator; the first has to be made outside the pages, since nobody can sign in to make them.
+Rejected: a one-time link or code printed or logged at start, a credential in a log; the first person to sign in made an administrator, since whoever reaches the console first would take it.
+Spec: [deploy/README.md](../../deploy/README.md), "The first administrator"; [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".
+
+## ADR-0242: The Workspace's directory at Google is read with a grant an administrator connects
+
+An administrator connects the directory from the workspace's settings: with the console's own OAuth client an administrator of the Workspace grants the reading of the domain's users at Google, and the answer comes back to the address registered for signing in.
+Connecting and letting go are a session's on the console's own pages, never a token's.
+The grant is checked before it is kept, sealed, and taken back at Google when it is let go.
+The worker reads it as it reads the organization (ADR-0022): whoever is no longer listed as in is taken out, and a reading lets back in only whom a reading took out.
+A reading that fails, or lists nobody, changes nothing.
+Why: an account suspended or deleted in the Workspace otherwise keeps its sessions and its tokens until an administrator takes it out by hand; the console has an OAuth client at Google already, so an installation that runs connects from its settings.
+Rejected: a service account with domain-wide delegation, a key file to keep and a setup outside the console; a setting for the scope or a second client, a redeployment for every installation that runs; letting back in anyone listed again, which would undo an administrator's word.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/workspace/directory`, `POST .../directory/read` and `DELETE .../directory`"; [deploy/README.md](../../deploy/README.md), "Signing in".
+
+## ADR-0243: A reading of who is in that fails for hours is told to the administrators
+
+How the readings of each directory stand is kept in the database, a row for each provider, the organization's as the Workspace's.
+After `TELL_FAILING_AFTER_MS` of failures the board records an event by nobody and notifies the active administrators, once for the streak, under a kind of its own, which a person has on and an agent account off until they choose otherwise.
+A grant taken back is told at once, and a domain named with no directory connected is told once; a directory that was told of and is read again is told too, as news that asks nothing.
+The workspace's settings show an administrator how each directory stands and what to do.
+Why: a reading that fails changes nothing, so that a host that is away never empties the console, but a key revoked or an installation removed then leaves the console vouching for people at sign-in alone, and whoever left stays in for as long as nobody is told.
+Rejected: telling at every failed reading, since a host away for an hour would fill the bell; telling those who do not administer, who can do nothing about it; a decision on the board, since it asks for a fix and not a choice.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/workspace/directory`, `POST .../directory/read` and `DELETE .../directory`" and "`GET` and `PUT /api/v1/notifications/settings`"; [deploy/README.md](../../deploy/README.md), "Signing in".
+
+## ADR-0008: A workspace holds projects, and what a member may see and change is decided per project
+
+A project is the unit of work and of permission: every task, run and decision belongs to one, it is called by a key that never changes, and the REST API nests the board under it.
+Sign-in, membership, roles and tokens stay the workspace's; in a project a member is an owner, who configures it, or a member, who works in it, and an administrator owns every project.
+A project is open to the workspace, everyone of which is its member, or private to those listed.
+Whether a member, or the agent acting for them, may see or change anything in a project is decided on every request from these records, and a project that cannot be confirmed theirs is not found; a plugin's decision alone reaches past its project (ADR-0068).
+A project names its own skills address, or reads the organization's.
+Why: an organization runs several efforts at once, each with its own people, and a person's agent must be held to the same line as the person.
+Rejected: the project as a parameter of flat paths, where a route decides access from the item it finds, after finding it; roles at the workspace only, since a private project would need a second workspace; a read-only role, since a member who should not change a project is not in it.
+Open: whether a second workspace is ever needed.
+Spec: [rest.md](../specs/rest.md), "A project"; [permissions.md](../architecture/permissions.md), "Sign-in and permissions".
+
+## ADR-0045: A project is made by an administrator
+
+An administrator makes a project, on the console's own pages or through their agent with their token, and becomes its owner.
+They list another as its owner and may take themselves off it, and the administrators own it by office all the same.
+A member is refused whatever the key, so that a key refused as taken is seen only by an administrator, who sees every project.
+Why: on a console shared with outside participants, a member who may not see a private project learns that it exists when its key, often a name that says whose it is, is refused as taken; and which projects a workspace has is an administrator's to shape, as its categories and its people are.
+Rejected: keys chosen by the server, since a key is what paths and the command say, and people choose it; a project made by anyone and seen by its owner alone until an administrator admits it, two states where one will do.
+Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects`"; [cli.md](../specs/cli.md), "Commands for teams, projects and members".
+
+## ADR-0193: A project is archived, never deleted: read as before, and written in by nobody
+
+Archiving is a moment kept on the project and no state among others: everything of the project stays, and a restored project is as it was left.
+An administrator archives and restores, a person or an agent account, and an owner does not.
+An archived project is out of everything read across projects, and nobody is told or woken of what happens in it; its record is read as before, by its key, by whoever could read it, and its key stays taken.
+Nothing is written in it by anyone: a write is refused at a project's routes and again where the board is told of a change, so that one that comes another way is refused too, while what the console does of its own accord goes on.
+Why: a workspace otherwise keeps every project it ever had in front of everyone and in what an agent account is briefed of, and the board is the record of what was decided and done.
+Rejected: deleting, since a key freed would let old links open another project's work; an owner archiving, who could take a project out of everyone's sight; leaving it writable, since an agent bound to it would work on where nobody looks; archiving by itself after a quiet time, since a quiet project is not an unused one.
+Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/archive` and `POST /api/v1/projects/<key>/restore`"; [cli.md](../specs/cli.md), "Commands for teams, projects and members".
+
+## ADR-0035: Who may see whom is decided by one policy, and the workspace keeps its settings
+
+One module of the server holds every rule about who may see whom and what, membership in a project among them.
+A query takes its condition from the policy and applies it in SQL, so that a listing, a lookup and a reference agree; a route names its guard and asks nothing of its own; a new rule is a function there with its row in the table test.
+The settings a rule depends on, and others everyone shares, such as the day a week begins on, are the workspace's, kept by an administrator and read on every request: the organization's choices, not the operator's.
+One of them is who sees whom: a member sees everyone, or those they share a project with, the administrators, their own manager and whoever is below them in the reporting line (ADR-0084).
+An owner of a project finds any active member by their exact login or handle, to list them.
+Why: rules spread over queries and routes are forgotten in one route and bypassed through another, and a console shared with outside participants shows a member the people they work with and no one else.
+Rejected: the setting in the environment, since the organization's choice would need a redeployment; a lookup by partial login, which reads the whole list a letter at a time.
+Spec: [permissions.md](../architecture/permissions.md), "Sign-in and permissions"; [rest.md](../specs/rest.md), "`GET /api/v1/people?login=`" and "`PATCH /api/v1/workspace`".
+
+## ADR-0069: The directory keeps a work email, read by an administrator, the member and a plugin allowed to
+
+The directory keeps one work email for a member, unique in the workspace, or none until it is known.
+It is the address Google verified at sign-in, written again at each, and otherwise an administrator's word; a member who does not administer writes none, their own included.
+An administrator, the member themselves and a plugin with the capability for it, which an administrator consents to, read it; everywhere else a member is named without it, and the feed says that an address changed, never what it is.
+Why: a plugin that carries the console's messages to a messenger must know which account there is whose, and only an address somebody vouched for is good for matching; a login is an address at Google and a handle at a git host; and an address is personal, which a feed everyone reads must not carry.
+Rejected: a member writing their own address, which nothing vouches for; reading a git host's addresses at sign-in, several to an account, none clearly the work one, under a scope the sign-in does not ask for.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/people?login=`" and "`PATCH /api/v1/people/<id>`"; [plugins.md](../specs/plugins.md), "Capabilities".
+
+## ADR-0073, ADR-0074: A team is a name and its members, called by a key that never changes
+
+A team is a key, a name and its members, and nothing else: a member is in any number of teams, and there is no head and no team above a team.
+It is a unit to call people by, read under the visibility the people are read under, and a unit to grant a plugin's role to, a grant that follows the membership.
+It is no member of a project and no owner of work, and an administrator keeps it as they keep the directory: a plugin changes none.
+The key has the shape of a project's key, is given when the team is made and is what everything calls the team by, while a rename changes the name alone; no team and no project of a workspace share a key, each checked against the other under the workspace's row.
+Why: plugins cannot share code, so a grouping several of them need has to be the console's; an organization chart says twice what the reporting line says once, and a team that owns work is a third kind of principal where the board has two; a name changes, an id says nothing to its reader, and what calls a team or a project by its key must never have to guess which is meant.
+Open: listing a team in a project, so that its members come and go with it, a task given to a team as a whole, and a plugin that lets someone else keep the teams.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/teams`"; [plugins.md](../specs/plugins.md), "Roles and grants".

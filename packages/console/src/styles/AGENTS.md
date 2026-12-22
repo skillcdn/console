@@ -1,6 +1,6 @@
 # Working on how a page looks
 
-How the console's pages get their look, and the rules for whoever changes one, a person or an agent. `pnpm check:styles` holds every rule on this page and refuses a change that breaks one; [ADR-0106](../../../../docs/adr/0106-a-look-is-a-part-with-a-file-and-a-row-and-a-page-places-its-parts.md) says why.
+How the console's pages get their look, and the rules for whoever changes one, a person or an agent. `pnpm check:styles` holds every rule on this page and refuses a change that breaks one; [ADR-0106](../../../../docs/adr/look.md) says why.
 
 Read the root [`AGENTS.md`](../../../../AGENTS.md) and the package's [`AGENTS.md`](../../AGENTS.md) first. The catalogue of the parts is [`README.md`](README.md), beside this file.
 

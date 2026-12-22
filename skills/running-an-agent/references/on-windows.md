@@ -11,7 +11,7 @@ It needs no administrator.
 The task starts a few lines of the system's shell in no window, which start the runner in your desk and start it again ten seconds after it ends.
 
 - **It runs while the account is logged on,** and logging off ends it until the next logon: Windows refuses a task that runs with nobody logged on to an account that registers it for itself.
-  `console agent me` says so in a line, `kept by: task-scheduler, in a login of <account>` ([ADR-0292](/docs/adr/0292-a-runner-says-what-keeps-it-and-whether-that-ends-with-a-login-and-the-skill-says-a-systems-own-on-a-page-of-its-own.md)).
+  `console agent me` says so in a line, `kept by: task-scheduler, in a login of <account>` ([ADR-0292](/docs/adr/runner-service.md)).
   No service of the command's outlives a logon on Windows.
 - **A restart of the machine,** an update's own among them, brings the runner back once the account is logged on again: that Windows logs the account on when it starts is for whoever keeps the machine to set, and when the machine restarts is theirs to say.
 - **The runner finds what the setup's shell found.**

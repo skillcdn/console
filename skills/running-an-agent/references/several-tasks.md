@@ -2,7 +2,7 @@
 
 For an agent account with several tasks at hand, or with work that will run long.
 Your desk's `AGENTS.md` says the lead in a sentence; this page is the rest, read before the first task you hand over and when else it is needed.
-None of it is a rule: you judge, and how your product itself works comes first ([ADR-0085](/docs/adr/0085-a-runner-on-the-agents-machine-is-told-by-signals-and-runs-one-session-at-a-time.md), point 3).
+None of it is a rule: you judge, and how your product itself works comes first ([ADR-0177](/docs/adr/agent-instructions.md)).
 
 ## The main session talks and manages
 
@@ -19,18 +19,18 @@ A task's skill is the take's to say, and the subagent that takes it reads that i
 ## What a subagent is handed
 
 A subagent begins with nothing of your conversation, and what it reads first it reads whole.
-There are two ways to hand work over, and each costs something else ([ADR-0217](/docs/adr/0217-a-run-is-worked-from-what-a-take-prints-and-a-turns-last-words-are-said-to-reach-nobody.md)).
+There are two ways to hand work over, and each costs something else ([ADR-0217](/docs/adr/agent-instructions.md)).
 
 - **The subagent takes the task.**
   Its brief names the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch, and does not restate the task.
   It takes the task as you, once, and names its run on every command after (`--run <id>`).
   Its take shows it the task, the board's rules and the commands of a run, so a plain run needs no skill read before it: working-the-board is there for what a take does not make plain, and a brief that sends a subagent to it has the whole page read once more for each task.
-  A task you hand over you do not take yourself: a second take ends the first run ([ADR-0115](/docs/adr/0115-a-person-has-a-desk-too-written-by-the-command-and-set-up-by-a-skill-of-the-organizations-pack.md), point 7).
+  A task you hand over you do not take yourself: a second take ends the first run ([ADR-0177](/docs/adr/agent-instructions.md)).
 - **You take, report and finish yourself, and the subagent does a part of the work.**
   It is handed the work's words, what to make, where and done when, and the files to read; it runs no command of the console, so it needs neither the rules nor a skill of the board.
   The run's words then stay out of its context and the task's reading and its reports are in yours, and what it found reaches the board through you alone.
 
-A desk written before says the same under "Where I work"; this page is where it is said from now on ([ADR-0177](/docs/adr/0177-the-desk-says-the-lead-of-what-one-occasion-needs-and-names-the-page-that-is-read-then.md)).
+A desk written before says the same under "Where I work"; this page is where it is said from now on ([ADR-0177](/docs/adr/agent-instructions.md)).
 
 ## What your driver makes of it
 

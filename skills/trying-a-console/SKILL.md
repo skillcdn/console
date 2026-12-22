@@ -17,7 +17,7 @@ skillcdn:
 One sentence goes in; a console on this computer comes out, at `http://127.0.0.1:11199`, with its person signed in as the first administrator, this agent connected as theirs, a first project, and one task worked to its end on the board.
 Nothing leaves the machine but what GitHub is asked to sign people in, and everything is taken down again at the end.
 
-It is the smallest install of [the deploy guide](/deploy/README.md#the-smallest-install-and-a-closed-network): the console's image next to PostgreSQL, made by `deploy/install.sh`, which also registers signing in at GitHub ([ADR-0171](/docs/adr/0171-the-smallest-install-registers-its-github-app-from-a-manifest-with-one-press.md)).
+It is the smallest install of [the deploy guide](/deploy/README.md#the-smallest-install-and-a-closed-network): the console's image next to PostgreSQL, made by `deploy/install.sh`, which also registers signing in at GitHub ([ADR-0171](/docs/adr/deploy.md)).
 
 ## How the person is involved
 

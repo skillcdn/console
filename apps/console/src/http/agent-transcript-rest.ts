@@ -826,7 +826,7 @@ export function registerAgentTranscriptRest(
     return pictureResponse(c, file.contentType as KeptPictureType, bytes);
   });
 
-  // An administrator seals an event (ADR-0086, point 5): what it held is replaced by who
+  // An administrator seals an event (ADR-0086): what it held is replaced by who
   // sealed it, when and why. The one way anything leaves a transcript.
   app.post(`${THEIRS}/:id/events/:n/seal`, tooLarge(MAX_BODY_BYTES), async (c) => {
     if (!access.presentsToken(c) && !access.fromOwnPages(c)) {

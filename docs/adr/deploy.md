@@ -1,0 +1,116 @@
+# Decisions: deploy
+
+The one image and its roles, the database with its feeds, its sessions and its indexes, the bucket, rotating the deployment's secret, the reference deployment, and how a release reaches a host: its image, the smallest install, a bundle, and the check of who built it.
+How the package is published and versioned is in [repository.md](repository.md), how the first administrator is made in [workspace.md](workspace.md), and what a plugin's role may do in the database in [plugins.md](plugins.md).
+How these pages are kept is in [README.md](README.md).
+
+## ADR-0002: One image and one database, code tied to no cloud, and the main repository's toolchain
+
+`apps/console` is the one deployable, built into one container image whose command selects the role; `migrate` is a role of its own, run before a version rolls out, and `api` can carry the worker's work for an install of one container.
+PostgreSQL is the only stateful dependency: whatever else must persist is a file behind the blob-store port, whose first implementation keeps the bytes in rows, so that the smallest install has one dependency.
+The code is tied to no cloud: configuration comes from the environment, and what is one cloud's own stands only in the configuration and behind a port that also has a self-hostable implementation; a deployment's own definitions stay outside the repository.
+The toolchain, the conventions and the default stack are the main repository's, revisited only for a need it does not have.
+Why: the console runs on a developer's machine and on a cloud alike, so one artifact is built and scanned; its builders, mostly agents across many sessions, already know the main repository's conventions.
+Rejected: separate `api` and `worker` apps, two artifacts; a serverless shape, which ties the code to one cloud's model; a stack chosen afresh, a second set of conventions for the same people and agents.
+Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles", "Deployment" and "Stack".
+
+## ADR-0125: A feed is read no further than its settled end, which its writers hold a lock for
+
+Each of the two feeds, the console's events and the plugins', has its order: a table of the console's own that never holds a row, in a schema no other role may use.
+One function writes each feed and locks its table shared inside the transaction, before the event is numbered; a reader asks to hold the table alone and never waits for it, through a function that gives the lock up within its one statement, and where it is given, the highest number committed before is the feed's settled end.
+No read by number goes beyond that end, and a process that knows no settled end yet reads nothing, and refuses a request for the feed.
+Why: an event is numbered when it is inserted and seen when its transaction commits, so a reader that keeps the higher number as its place never reads a lower one committed later, a wake or a hook lost for good; any role of the database may take an advisory lock, and one that may use a schema may lock a table in it.
+Rejected: an advisory lock or a table in `public`, which a plugin's role can take; a reader that waits for the lock, behind which every writer queues; waiting at a gap in the numbers, which every failed write leaves.
+Open: the console's other advisory locks stay any role's to take.
+Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/events/stream?after=`"; [apps/console/README.md](../../apps/console/README.md), "Data model".
+
+## ADR-0285: An index on a table the board writes is built by `migrate`, concurrently, after the migrations
+
+An index on a table the board writes all the time is built beside the running console and not by a migration: it is listed with its statements in `BUILT_INDEXES`, outside the schema and its migrations, and `migrate` builds it concurrently after the migrations, in no transaction, still holding the migrations' lock.
+A build that fails is said in the log and does not fail the run; the next run builds what is missing or was left not valid.
+A run of the migrations that finds their lock held tries again and never waits for it in a statement.
+Why: a migration runs in one transaction, and an index built there holds the table shared for the length of the build, so every write of the board waits; a statement that waits for the lock holds a snapshot a concurrent build waits for, which ends the build as a deadlock.
+Rejected: building it in the `api` or the `worker` as they start, where several processes would build at once and a build outlasts a process that is shut down; a migration marked to run outside the transaction, which the migrator does not know; failing `migrate` where a build fails, which stops a deployment for a faster read.
+Spec: [deploy/README.md](../../deploy/README.md), "Process contract" and "Rollout contract"; [apps/console/README.md](../../apps/console/README.md), "Working on the schema".
+
+## ADR-0277, ADR-0280: The console's sessions run without JIT compilation, asked for as they begin
+
+Every session of the console's pools, its own and a plugin's role's alike, asks the database for no JIT compilation as it begins, by a startup parameter (`SESSION_OPTIONS`); the connections of `migrate` and of the listener for notifications do not ask.
+The settings of a session are said in `DATABASE_URL`, whose `options` parameter is sent in place of the console's, and never in `PGOPTIONS`.
+A pooler before the database has to let the parameter through or ignore it.
+Why: a query is compiled by its estimated cost, and one that asks of each row whether its reader may still see it is estimated by its rows, so a member with a long record pays for compiling at every page; the console's queries are pages, bounded counts and lookups by key, none the long scan that compiling pays back.
+Rejected: a higher threshold of cost for the console's sessions, which some member's rows pass at any value; turning it off for the database in a migration, which needs the database's ownership and changes every role that connects;
+a `SET` after each connection, a round trip each time, which a pooler that shares sessions carries over to another client; reading `PGOPTIONS` as well, two places for the settings of a session.
+Spec: [deploy/README.md](../../deploy/README.md), "Environment contract".
+
+## ADR-0016: The bucket is reached through the S3 API with the console's own signing, and the rows stay readable
+
+The second implementation of the blob-store port speaks the S3 API as a protocol: plain HTTPS requests that the console signs itself, with no SDK and nothing that names a cloud.
+A file is one object under the hash of its bytes: the hash travels with the request, and what is read back is checked against the hash it was asked by.
+With a bucket configured, files go to the bucket, and a hash the bucket has nothing under is read from the rows of PostgreSQL, which are not written again.
+A bucket that is wrong stops the start as a configuration error; one that is away does not, and a file is then refused as unavailable.
+Why: every cloud and every self-hosted store offers the S3 API and checks a request the same way, while a cloud's SDK brings that cloud's way of finding credentials and a large dependency for four kinds of request; an installation that moves to a bucket loses nothing and copies nothing.
+Rejected: a cloud's SDK; copying the rows into the bucket when one is configured, a copy nobody asked for where the rows read fine.
+Open: a sweep of files nothing refers to, in the rows as in the bucket.
+Spec: [deploy/README.md](../../deploy/README.md), "The bucket"; [runtime.md](../architecture/runtime.md), "Data and storage".
+
+## ADR-0018: The bucket's credentials come through a port: keys, or what the platform hands the container
+
+The store asks a `CredentialsSource` for the credentials of every request and keeps none.
+One implementation is the pair of keys from configuration; the other reads the credentials the platform hands the container at an endpoint of its own, speaking that endpoint's protocol itself, with no SDK.
+Which one is said by a setting (`S3_CREDENTIALS`): a console on keys never reads the platform's variables, and one on the platform's credentials refuses keys beside them.
+The reference deployment runs on the platform's credentials, so no user and no key exist for its files (ADR-0017).
+Why: the pair of keys is the one long-lived credential of a deployment whose other secrets sit in the platform's secret store, and an operator whose rule is no long-lived keys cannot run on it; the keys every store with the S3 API takes are the port's self-hostable implementation (ADR-0002).
+Rejected: the SDK's chain of credential providers, the SDK of ADR-0016 for one provider; a virtual machine's metadata service, since the console runs as containers; detecting the platform from its variables, since a console on keys must not change where its credentials come from because the platform set one.
+Spec: [deploy/README.md](../../deploy/README.md), "Environment contract" and "The bucket".
+
+## ADR-0127: The deployment's secret is rotated with the one before read beside it, and a step that seals again
+
+Everything the console seals is keyed from the deployment's secret, through one sealer and opener (`createSecrets`).
+A second setting names the secret the deployment had before: opening tries the current secret and then that one, and sealing uses the current one alone.
+A step of the `migrate` role with a word of its own, run by hand after the rollout and never with the migrations, seals again under the current secret what only the one before opens; its answer says when the secret before can go, and a value neither opens is left and counted.
+That step covers every row that keeps a sealed value.
+Why: a console started with another secret opens nothing sealed before, so a secret that leaked cannot be replaced without every sealed value being entered again; a rollout runs `migrate` while replicas of the configuration before still serve, which do not have the new secret to open with.
+Rejected: sealing again as a value is read, since a value nobody reads stays under the secret before and nothing says when it can go; a list of secrets of any length, where a rotation needs one; a version of the key in each sealed value, since opening already says which secret a value is under.
+Spec: [deploy/README.md](../../deploy/README.md), "Rotating the secret".
+
+## ADR-0017: The reference deployment is the image on AWS behind Cloudflare, written as a skill
+
+The reference deployment is a skill, `skills/deploying-a-console`: an agent on the person's machine goes from a cloud account and a domain to a console that is signed in to, shows the cost of each size before anything is made, and leaves a deployment repository of the organization's that builds the image and redeploys on every push, `migrate` first.
+The shape is one for every size: the image as container tasks with no load balancer, reached only through a tunnel whose connector runs beside the `api` container, a managed PostgreSQL, a bucket, and the secrets in the platform's store.
+The code is not tied to its clouds (ADR-0002), and an organization's own deployment stays outside the repository.
+Why: a person who is no developer has to get from an empty cloud account to a console their organization signs in to, cheap for one person, still right for a hundred, and priced first.
+Rejected: a load balancer, which the tunnel makes unnecessary; functions, since the roles are long-lived; a virtual machine with compose, nobody's to patch and back up; Cloudflare Access in front of the console, a second sign-in that `console login` cannot pass; the deployment's definitions in this repository, which is public.
+Spec: [deploy/README.md](../../deploy/README.md), "The reference deployment"; [SKILL.md](../../skills/deploying-a-console/SKILL.md), "Deploying a console for an organization".
+
+## ADR-0092: The image of a release is published, and the smallest install is made from a bundle
+
+The release workflow publishes the image of each release beside the package: built from the same commit, at the package's version, pushed to the container registry of the repository's own host with the token of its job and no stored secret.
+The published image is the console as the repository has it; one with plugins or an organization's own pages is built by that organization, which trusts the code it builds in (ADR-0049).
+The smallest install is the image beside PostgreSQL on one host, with its packs in a directory (ADR-0031); the script that makes it takes no secret as an argument, which a shell's history would keep, and prints none.
+An installation without internet is made from a bundle: one directory with the images, the files an installation runs, the command as a cache npm installs from and the digest of every file, and nothing of an installation's own.
+Why: building the image puts a toolchain before trying the console; a closed network needs what arrives checked, and the command's tarball alone installs nowhere without a registry.
+Rejected: an image for every commit of `main`, one deployment's cadence; an installer piped into a shell from a URL, since the script must travel with the files it runs.
+Spec: [deploy/README.md](../../deploy/README.md), "Building a release", "Installing with the script" and "An installation without internet".
+
+## ADR-0249: What is built from and run is named by its digest, and the image of a release is attested
+
+Every image a file of the repository builds from or runs, but for the containers CI starts for its own tests, is named by its version and its digest: the digest is what is fetched, and the version is for the reader and for Dependabot, which moves both.
+The release workflow attests the image it built, in a job of its own after the build: it signs with the short-lived identity of that job, and attests only the digest the build job of the same run pushed.
+The install script writes the image it pulled into the settings by its digest, so that a restart runs that image whatever the tag means later.
+Who built the image is checked where that is asked for (`--verify`).
+An offline installation is held to the bundle's digests, or is not made.
+Why: a tag means what its registry says at that moment, so an installation restarted later could run another image with nobody having chosen it; a build's own provenance is signed by nobody, and a bundle checked only where its file of digests is there is not checked.
+Rejected: the check by default, since most hosts have neither tool it needs; attesting in the job that builds, the identity to sign with beside the build; a key of the project's own, a secret to store and rotate.
+Spec: [deploy/README.md](../../deploy/README.md), "Verifying a release", "Installing with the script" and "An installation without internet".
+
+## ADR-0171: The smallest install registers its GitHub App from a manifest, with one press
+
+A script of the skill `deploying-a-console` registers the GitHub App people sign in through: its page on the loopback posts a manifest to GitHub, a person signed in there confirms with one press, and the script exchanges the code GitHub sends back.
+A skill's folder is carried by the pack, the package and the image, so one file serves the install script, which runs it in a container of the image, and the deploying skill.
+The manifest asks for the least; what GitHub hands back is untrusted, and never printed, an argument or a chat message.
+The install script turns signing in on and makes the first administrator with the image's role `admin` (ADR-0244).
+A skill, `trying-a-console`, takes a trial on one machine to a first task worked to its end.
+Why: nobody can sign in to a console just installed until a person fills a form at the provider and carries two secrets into a file.
+Rejected: a first administrator let in without a provider on the loopback, where a request through a proxy on the machine arrives too; one GitHub App of the project's for every installation, which every console would depend on; the registration served by the console before a provider is set, where whoever reaches it first names its provider.
+Spec: [deploy/README.md](../../deploy/README.md), "Installing with the script"; [SKILL.md](../../skills/trying-a-console/SKILL.md), "Trying the console on one computer".

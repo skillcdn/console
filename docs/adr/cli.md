@@ -1,0 +1,98 @@
+# Decisions: the command and the REST API
+
+The `console` command and the REST API behind it: why the console is no MCP server, how the command and the console go together by version, what holds the contract between them, the shape of the commands and of what they print, and a console of one's own served by the command.
+How the command signs in, the logins it keeps and what a token may do are in [sign-in.md](sign-in.md); how the package is versioned and released in [repository.md](repository.md).
+The command's reads of a pack are in [pack.md](pack.md), a plugin's own command in [plugins.md](plugins.md), a runner's update of its command in [runner.md](runner.md), and a desk's pages in [desks.md](desks.md).
+How these pages are kept is in [README.md](README.md).
+
+## ADR-0006: Agents work the board through the REST API and the `console` command, not an MCP server
+
+The REST API is the one surface of the console: everything an agent does on the board is a route of it, and the pages, the command and a custom console are all its clients.
+The package ships the `console` command as the agent's side: a thin client of the API with no logic of its own, learned from its help and the skills, which costs an agent nothing until it is used.
+The console is not an MCP server, and waiting for a person's answer is a read the server holds for a bounded while.
+A client without a shell would be served by the command over standard input and output, never by a second edge of the server.
+Why: a tool's schema sits in an agent's context on every turn, so a tool surface costs more with every feature; a second edge describes every operation twice and drifts; and a server's tools cannot hand in a file from the agent's machine, be called from its hooks, or be what a person installs once where their agent runs.
+Rejected: keeping both surfaces, two descriptions of every operation and a context cost that grows with the console; generating MCP tools from the command's table, an abstraction with no second use.
+Spec: [agents.md](../architecture/agents.md), "How agents take part"; [cli.md](../specs/cli.md), "Waiting for a decision".
+
+## ADR-0025: The command names its version on every request, and the console holds it to the range it takes
+
+The command names its version on every request of its own, in the product token of its `user-agent`, and every answer of the API says the console's version, the package's, and the range of commands it takes.
+A command outside the range is refused and told the line that updates it where it is installed; a request that names no command is held to nothing.
+The rule, the floors and the parsing are one module of the package, `compat`, which the console and the command read alike, and a policy may narrow the rule, never widen it; ADR-0038 says the rule.
+The API stays at `/api/v1`: the package's version says what goes together, not a number in the path, which waits for a major.
+Why: nothing else tells a command that it no longer goes with its console, which then meets a route that is not there or an answer it cannot parse; the product token is where HTTP has a client's name and version, and no request is added.
+Rejected: a floor the console declares with no common rule, which drifts from the contract; the command asking the registry for the latest version, a request more and a version the console may not take; a version per route, since nothing says which routes a command of a version uses; a policy that widens the rule, which would then mean nothing.
+Spec: [rest.md](../specs/rest.md), "Conventions"; [versions.md](../specs/versions.md), "What every answer says".
+
+## ADR-0038: Within a line the command and the console go together, and a release that breaks raises a floor
+
+Before 1.0 the common rule is the line: a command and a console of one major and minor, SkillCDN's line (ADR-0034), go together whatever the patch; from 1.0, the console's major and a minor within one, either way.
+Each side names the oldest version of the other it works with (`CLIENT_POLICY`, `CONSOLE_AT_LEAST`) and judges the other on every request: the console refuses a command below its floor or of another line (ADR-0025), and the command a console below its own, before acting on what it answered.
+A release that changes what passes between them raises the floor of the side it breaks for in the same change, under a changeset that begins `Breaking:`; any other release within the line leaves both floors alone.
+`pnpm check` holds each floor to the line.
+Why: most releases change the pages, the server or the skills and nothing the command reads or sends, so holding the command to the console's patch makes every agent's machine update at every deployment, though only the release that breaks needs it.
+Rejected: a number of patches of grace, wrong on exactly the release that breaks; features negotiated per request, too much for a contract one command reads; a command that reads a missing field as nothing, which hides the break; a breaking change as a minor, since the minor is SkillCDN's line.
+Spec: [versions.md](../specs/versions.md), "The line and the floors".
+
+## ADR-0043, ADR-0130: The REST contract is held to a snapshot taken at the floors
+
+The contract between the command and the console is every REST schema of the package, written as JSON Schema into a tracked, generated snapshot with the floors it was taken at (ADR-0038).
+`pnpm check` compares the schemas as built with it and fails on what breaks either way: what a command at the floor could no longer read or send, and a field an answer must now carry that a console at the floor does not send.
+An addition the other side can ignore passes.
+The change that moves a floor takes the snapshot again, and floors that differ from the snapshot's fail the check until it does.
+What the check does not catch stays the author's care: a route or a field of a request the command relies on, an older console's answer the command now refuses for its value, a change of meaning behind an unchanged shape.
+Why: nothing else holds the contract to the floors, so a floor forgotten ships as a patch and fails an agent's command after the deploy, on an answer it can report and cannot mend; and within a line a command meets older consoles as a matter of course.
+Rejected: comparing TypeScript types, since what passes is JSON and the schemas are what both sides parse; a snapshot of example answers, one shape where a schema shows every one; failing on every change, additions included, which would be noise.
+Spec: [versions.md](../specs/versions.md), "The contract, held to a snapshot".
+
+## ADR-0167: The commands are one table, their help is in layers within bounds, and a mistake gets a sentence
+
+The commands are one table, grouped by who runs them, which is the list `console help` prints; a test holds every command to one row of it and to a page.
+A word in the plural lists, the same word in the singular reads one, and a word after it is a form: what does something to a thing, or makes one, is added as a form of that thing.
+The words at the top that name no thing are a closed list, those of a run, of signing in, of what one is told and of a machine, and a new one is a decision of its own.
+The help is in layers, the table, a command's page and a form's page, each within a bound in bytes a test holds (`HELP_BOUNDS`), never raised to fit; a page says what running the command does not show.
+A command that was not understood is answered with a sentence that says what to type, never with a page, and what a command prints to be run next is a whole line.
+Why: its readers are mostly agents, for whom every byte printed is context spent, and without a shape nothing says where the next command goes or what the help may cost.
+Rejected: a thing for the words of a run (`run report`), which agents type most and every skill names; a larger bound for a large command, which lets a page grow as long as its command; the whole page after a mistake, whose reader asked for something else.
+Spec: [cli.md](../specs/cli.md), "The commands" and "Output and exit codes".
+
+## ADR-0218: A command that writes answers with what its caller did not have, and a task can be read in brief
+
+A command that writes prints what its caller did not have, what the console decided and where the thing written stands now, and never a body or a comment's words again; `--json` stays the console's own answer, whole.
+A task can be read in brief, for a reader whose question is where it stands, within a bound a test holds (`TASK_BRIEF_AT_MOST`): what is past it is cut and counted, never the bound raised.
+Words the check at the messenger refused (ADR-0192) are kept by the command on the machine, beside the logins it keeps and never in the desk or a log, and sent by the line the refusal prints, under the same check taken again.
+Why: whoever reads the command's words is mostly an agent, which pays for every character again with every turn; answers that print everything back teach agents to cut every answer by position, which loses the rules after a take and what a refusal is there to show.
+Rejected: a flag that makes a write quiet, since the answer every session meets is the one without a flag; a filter of the command's own, a cut by position still; the refused words kept in the desk, which is pushed to a git host; sending them without the check, which is what the check is for.
+Spec: [cli.md](../specs/cli.md), "Commands for work, tasks and goals" and "Commands for agent accounts"; [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules".
+
+## ADR-0194: A member is named by login, by `@handle` or by the handle alone wherever the command takes one
+
+Wherever a command names a member or an agent account it takes one set of forms: a login, `@handle`, or the handle alone.
+A sign-in's account, a person not signed in yet and one a plugin's command names (ADR-0185) go by login alone.
+A bare word is read as its place always read one, a login first where a member is named and a handle first in an agent command, and the other way only where that names nobody; the `@` is a handle and never a login.
+The command resolves the word with reads the console already answers, under the policy of who may see whom (ADR-0035).
+It never guesses: a name is exact, and a word that names nobody is answered with the forms and the names near it from the asker's own listing.
+Why: the pages call an agent account by its handle and a person by their login, and whoever types what they read there is otherwise refused in one place or the other; a line that worked must not change whom it names, and a refusal must not say who is in to someone who may not see them.
+Rejected: a handle first everywhere, or a login first in an agent command, which passes a line that worked to another member; refusing a bare word that is one member's login and another's handle, since that login's member could then be named by nothing; the console resolving a login in the routes by handle, which an older console does not answer.
+Spec: [cli.md](../specs/cli.md), "The commands".
+
+## ADR-0186: A line printed to run is spelled by the `skillcdn` command's rule, from its entry point for a line
+
+A line the command prints to be run is spelled by the `skillcdn` command's own rule (ADR-0179), taken from that package's entry point for the line, which one module of the command imports (`cli/line.ts`).
+The library that reads a pack is loaded by the commands that read one and by nothing else: no command loads it to spell a word, and a test that reads the sources holds both.
+Where a word has no spelling every shell takes, no line is printed and the `skillcdn` command's sentence stands in its place; a sentence stays the console's only where the line is not of a pack's read.
+Why: a take that names its project otherwise loads the whole library, the reads of a pack and what they depend on, to spell one word, and an agent account in its desk names it at every take; and two wordings of one thing is how two commands come to differ.
+Rejected: keeping the console's own sentences beside the exported ones; importing the entry point wherever a line is made, since one module keeps the rule in one place and the test reads one import.
+Spec: [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules"; [cli.md](../specs/cli.md), "Commands for skills, rules and plugins".
+
+## ADR-0014, ADR-0083: A person's own console is served from their machine by the command, with the token it keeps
+
+A person's own console is a build served on the loopback by `console serve`, which carries everything under `/api/` to the organization's console with the token the command keeps: the page and the API share one origin, the token never reaches the page, and the organization's console allows no other origin.
+The command answers the loopback alone and refuses a request another site's page made, but for a plugin frame's public files, carried for any page with no token.
+Nothing that names the page or a session travels on but the origin of a referrer on this machine, which tells the console which page may embed the frame (ADR-0054).
+The API says with what a request acts, so that such a console offers what a token may do and no more (ADR-0021).
+The serving of a build is the package's, one policy for the image's default UI and a person's build.
+Why: a person's console then needs nothing of the organization's deployment, and what they build runs on their machine with their standing and no more.
+Rejected: a build the person uploads, served under the console's origin, where their code would run with the session of whoever opens it; the page talking to the console from its own origin with the token in the browser, with every person's origin allowed.
+Spec: [cli.md](../specs/cli.md), "A console of one's own"; [package.md](../architecture/package.md), "The package and custom consoles".

@@ -1,6 +1,6 @@
 # The icon pack
 
-The glyphs the console's pages, a plugin's pages and a prototype draw by name ([ADR-0142](../../../docs/adr/0142-the-console-has-one-icon-pack-drawn-on-one-grid-and-used-by-name.md)).
+The glyphs the console's pages, a plugin's pages and a prototype draw by name ([ADR-0142](../../../docs/adr/look.md)).
 This folder is the source: **one SVG file a glyph**, and `groups.json`, which says the group each stands under.
 Whoever draws the pack works here and nowhere else; the code reads what is here.
 
@@ -20,7 +20,7 @@ A dot is a circle of radius 0.75, which the stroke fills, or a stroke of no leng
 
 ## The tinted part
 
-The pack is a duotone ([ADR-0149](../../../docs/adr/0149-the-icon-pack-tints-one-part-of-a-glyph-in-the-accent.md)): under its lines a glyph may have one part filled in the accent, the one area that tells what the thing is.
+The pack is a duotone ([ADR-0149](../../../docs/adr/look.md)): under its lines a glyph may have one part filled in the accent, the one area that tells what the thing is.
 
 - **One part.**
   A calendar's head, a folder's front, a lock's body, a lens, a bell, a speech bubble.

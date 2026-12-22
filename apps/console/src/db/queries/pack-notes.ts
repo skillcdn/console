@@ -344,7 +344,7 @@ export async function readPackKeeper(
   return row === undefined ? undefined : { keeper: toPerson(row.keeper), visible: row.visible };
 }
 
-/** The keeper as the worker reads it for a round (ADR-0178, point 6). */
+/** The keeper as the worker reads it for a round (ADR-0262). */
 export interface PackRoundKeeper {
   /** The keeper: an agent account that is in and whose runner was heard from. */
   readonly keeper: PersonRecord;

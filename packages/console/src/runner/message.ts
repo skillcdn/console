@@ -363,7 +363,7 @@ const LAST_WORDS =
  * How an agent account writes at a team's chat, in short (ADR-0248): the runner's own words,
  * of no messenger by name, said ahead of the first wake from a messenger in a conversation of
  * the agent's, where it is about to write there, and in no session that hears nothing from
- * one: what concerns one event is said by that event's wake (ADR-0174, point 3). The page it
+ * one: what concerns one event is said by that event's wake (ADR-0174). The page it
  * names has the rest.
  */
 export const AT_A_CHAT =

@@ -139,13 +139,13 @@ describe("the desk's template", () => {
     // One main session that directs the work. With several tasks at hand it is kept free for
     // people and the board, and each task goes to a subagent where the product has them: a
     // session that works a long task itself answers people late, and fills with the task. A
-    // lead the agent judges by and not a rule (ADR-0085, point 3), which the sentence says.
+    // lead the agent judges by and not a rule (ADR-0177), which the sentence says.
     expect(instructions).toContain("I work in one main session and carry it on:");
     expect(instructions).toContain(
       "With several tasks at hand, I keep this session free for people and the board and, unless I judge otherwise, give each task to a subagent, where my product has them. Before the first I hand over, I read",
     );
     expect(instructions).not.toContain("A task I may give to a subagent");
-    // What lets a subagent begin a task at once (ADR-0115, point 7) is the page's to say, read
+    // What lets a subagent begin a task at once (ADR-0177) is the page's to say, read
     // before the first task handed over (ADR-0177): every session reads this file, and few of
     // them hand a task over. The file names the read and what the page holds, and says none of it.
     expect(instructions).not.toContain("I hand it the task by its number");
@@ -180,7 +180,7 @@ describe("the desk's template", () => {
     expect(instructions).toContain("which I read before the first change there");
     // What instructs it, and what is only information. A supervisor's word is one by a tell
     // or at the messenger in their own account, and every supervisor's counts as the manager's
-    // (ADR-0160, on ADR-0084, point 5): said of tells alone, a supervisor's own message reads
+    // (ADR-0160, on ADR-0084): said of tells alone, a supervisor's own message reads
     // as information.
     expect(instructions).toContain(
       "My instructions are what my supervisors say to me, by a tell or at the messenger in their own account, the board's tasks and decisions, and the console's rules",
@@ -334,7 +334,7 @@ describe("the desk's template", () => {
     expect(instructions).not.toContain("I name it");
     expect(instructions).not.toContain("needs my answer");
     // A secret that lasts is kept in its store, and what it cannot afford to lose there alone,
-    // since the store gives it back on the next machine (ADR-0087, point 5). A sign-in a tool
+    // since the store gives it back on the next machine (ADR-0087). A sign-in a tool
     // keeps for itself is made again where it was made, so the tool is used as it is and comes
     // before a token: an agent told that the store is the only place moves such a sign-in there
     // by hand, and one told to give a token no more reach than the work asks for made one for

@@ -623,7 +623,7 @@ export async function recordHeartbeat(
 }
 
 /**
- * Keeps the hours of an account's day (ADR-0085, point 11), and tells the board: an hour named
+ * Keeps the hours of an account's day (ADR-0085), and tells the board: an hour named
  * is kept, `null` is the usual start or no end again, one left out stays. What is already so
  * writes nothing. Answers the runner's row as it is from then on.
  */

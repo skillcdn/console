@@ -15,15 +15,15 @@
    Every sign-in after that is the agent's own to do.
 4. **The product, signed in with the agent's own subscription,** in that OS account: Claude Code, Codex, or another that speaks the Agent Client Protocol.
    Codex is run as its app server, and takes a build of 0.139.0 or later: keep it current.
-   A sign-in ends: the account's runner tells it ahead of the end, the account renews it, and it asks a person only for a step a person must take ([ADR-0261](/docs/adr/0261-a-runner-knows-when-its-products-sign-in-ends-and-says-so-ahead-the-account-renews-it-and-whom-it-reports-to-is-told-when-the-end-is-close.md)).
+   A sign-in ends: the account's runner tells it ahead of the end, the account renews it, and it asks a person only for a step a person must take ([ADR-0261](/docs/adr/runner.md)).
 5. **The line,** said to a session of the product there.
    Then sign in when asked, yourself, in the browser the command opens.
-   Never write a password that lasts in the chat; a first one that is changed at once may go the way you choose ([ADR-0198](/docs/adr/0198-the-desk-names-the-way-a-secret-changes-hands-a-passing-value-goes-the-way-its-person-chose-and-a-token-is-one-for-a-service.md)).
+   Never write a password that lasts in the chat; a first one that is changed at once may go the way you choose ([ADR-0198](/docs/adr/agent-secrets.md)).
 
 **The session's part** is the machine's least.
 The line says to install what is missing without asking, Node.js 24 or newer and the command first, and to run `console agent setup --console <origin> --code <code>` ([the command](/docs/specs/cli.md#setting-a-machine-up)), which:
 
-1. **Looks at the machine first** and says everything that is missing at once, with what installs it: git (on a Mac the Command Line Tools, without which `git` only opens a window), the product's command, and for Claude Code the agent's browser ([ADR-0151](/docs/adr/0151-an-agents-browser-is-a-chrome-with-no-window-unless-its-desk-names-the-products-own.md)):
+1. **Looks at the machine first** and says everything that is missing at once, with what installs it: git (on a Mac the Command Line Tools, without which `git` only opens a window), the product's command, and for Claude Code the agent's browser ([ADR-0151](/docs/adr/agent-browser.md)):
    Google Chrome, and `chrome-devtools-mcp`, the program that drives it with no window (`npm install -g chrome-devtools-mcp@latest`, on Node.js 22.12 or later: under an older one npm installs a version too old to use).
    Install each, without asking, and run the line again.
    Such a browser needs no screen, no extension and no sign-in of its own.
@@ -40,7 +40,7 @@ The line says to install what is missing without asking, Node.js 24 or newer and
 4. **Writes the service, starts the runner,** waits for the agent's first session, and says where to watch it.
    The runner holds the machine awake while it runs, with no setting changed, and its own lines say whether that holds; a lid that is closed or a sleep someone asks for still ends it.
    On a Mac it ends with what would still leave the agent unheard with nobody there, each with what to change and its cost:
-   a logout first, where the launch agent of the account's login keeps the runner, with the whole line that moves it to the machine's own service ([ADR-0292](/docs/adr/0292-a-runner-says-what-keeps-it-and-whether-that-ends-with-a-login-and-the-skill-says-a-systems-own-on-a-page-of-its-own.md)), then the Mac's settings.
+   a logout first, where the launch agent of the account's login keeps the runner, with the whole line that moves it to the machine's own service ([ADR-0292](/docs/adr/runner-service.md)), then the Mac's settings.
    Read them to the person who keeps the machine, since they take an administrator and the choice is theirs.
    Its last line names the page of this skill for the machine's system.
 

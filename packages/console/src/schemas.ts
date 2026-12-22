@@ -1151,7 +1151,7 @@ export type RestWritersInput = z.infer<typeof restWritersInputSchema>;
  * whether they supervise the account; `null` itself for an account that is no member's as far as
  * the console is told.
  *
- * `supervisor` is the whole of ADR-0084, point 5: an administrator, or anyone above the asker
+ * `supervisor` is the whole of ADR-0084: an administrator, or anyone above the asker
  * in the reporting line, its manager and every level above. `administrator` and `line` say
  * which, and the other way too: `line` is where the member stands in the asker's line,
  * `manager` whom it reports to, `above` anyone further up, `report` whoever reports to it,
@@ -2128,7 +2128,7 @@ const elsewhereService = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
 /** What the agent is called at a service: a line, and no secret. */
 const elsewhereName = line(MAX_ELSEWHERE_NAME_LENGTH);
 /**
- * The hours an agent account keeps (ADR-0085, point 11), in the workspace's time zone: when its
+ * The hours an agent account keeps (ADR-0085), in the workspace's time zone: when its
  * day starts, which is when its day's briefing is sent, and when it ends, with a wrap then, or
  * `null` for a day with no end.
  */

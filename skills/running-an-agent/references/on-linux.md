@@ -13,7 +13,7 @@ It needs no administrator.
   Your account's systemd is there while the account has a session, and always once lingering is on for it, which also starts it with the machine.
   The setup asks for lingering itself (`loginctl enable-linger`), and says so where the system refused: an administrator then runs `sudo loginctl enable-linger <account>` once.
 - **Without lingering** the runner ends when the account's last session does, a shell reached from another machine among them, and does not start with the machine.
-  `console agent me` says so in a line, `kept by: systemd-user, in a login of <account>`, with that command; with lingering on it says nothing of what keeps the runner ([ADR-0292](/docs/adr/0292-a-runner-says-what-keeps-it-and-whether-that-ends-with-a-login-and-the-skill-says-a-systems-own-on-a-page-of-its-own.md)).
+  `console agent me` says so in a line, `kept by: systemd-user, in a login of <account>`, with that command; with lingering on it says nothing of what keeps the runner ([ADR-0292](/docs/adr/runner-service.md)).
   The runner looks when it starts: after lingering was turned on, the line is gone once the runner started again.
 - **A restart of the machine,** an update's own among them, brings the runner back by itself where lingering is on, with nobody logged in.
   When the machine restarts is for whoever keeps it to say.

@@ -196,7 +196,7 @@ describe("who asks a person about a task with no run (ADR-0255)", () => {
     expect(raised[0]?.actor?.id).toBe(miraId);
     expect(raised[0]?.data).toMatchObject({ number: up.number });
     expect(raised[0]?.data.agent).toBeUndefined();
-    // Whoever may give its verdict may ask (ADR-0215, point 4): a member who neither owns nor
+    // Whoever may give its verdict may ask (ADR-0215): a member who neither owns nor
     // judges it, its owner, and whoever worked on it, whose run is over.
     for (const cookie of [eli, alice, noor]) {
       const other = await asked(cookie, { question: "And the title?", taskId: up.id });

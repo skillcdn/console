@@ -1,6 +1,6 @@
 # The agent: setting yourself up
 
-Your first wake is the console's first message to you, under the header `console: onboarding` ([ADR-0181](/docs/adr/0181-an-agent-account-is-made-in-no-project-and-its-onboarding-is-the-consoles-first-message-to-it.md)): it lists what setting yourself up takes, in the words of your workspace's services.
+Your first wake is the console's first message to you, under the header `console: onboarding` ([ADR-0181](/docs/adr/agent-accounts.md)): it lists what setting yourself up takes, in the words of your workspace's services.
 It is no task of a board, and you take none to begin; `console agent signals me --json` reads it whole again.
 An account made by a console before 0.6.4 has a task instead, "Set up @<handle>", and works it as any task ([working-the-board](/skills/working-the-board/SKILL.md)).
 What it rests on:
@@ -11,7 +11,7 @@ What it rests on:
   Which you use is yours to choose: the runner starts you with the one you name once your turn is over.
   Under `codex`, a server of your own Codex configuration that starts a browser is off for the session, or started as the runner's where it is named `chrome-devtools`: take it out (`codex mcp remove <name>`), or name `"none"` to keep your own.
   Behind the `acp` driver nothing of your agent's own configuration is seen: one that names a browser's server there has two, so take yours out, or name `"none"`; and nothing says there that the server did not start.
-- **Where a sign-in is stopped, go on by yourself** ([ADR-0183](/docs/adr/0183-an-agent-account-acts-without-a-word-where-a-word-would-only-cost-a-reaction-for-a-notice-and-a-window-for-a-sign-in.md)).
+- **Where a sign-in is stopped, go on by yourself** ([ADR-0183](/docs/adr/agent-instructions.md)).
   `"headless"` is the browser you stay in.
   Where a service stops a sign-in there, name `"window"` in your `runner.json`, asking nobody, sign in, and name `"headless"` again: what was signed in at with the window stays signed in without it.
   Where your runner is in no login (`launchd-daemon` on a Mac), no window opens: that step takes an administrator and a login of yours, as [a Mac nobody is logged in at](on-a-mac.md#a-mac-nobody-is-logged-in-at) says, so ask your manager for it and go on with what needs none.
@@ -24,18 +24,18 @@ What it rests on:
   `console secret <name> --set` reads it from a pipe, or with `--file <path>` from a file.
   One you make, a password say, is generated in the shell and piped in.
   One a page shows, a token say, is kept by the browser you run in:
-  - **In `headless` and `window`** your browser has a tool for it, `keep_secret` ([ADR-0207](/docs/adr/0207-a-secret-goes-between-an-agent-accounts-store-and-a-page-through-a-relay-before-its-browser-and-is-in-nothing-the-agent-reads.md)):
+  - **In `headless` and `window`** your browser has a tool for it, `keep_secret` ([ADR-0207](/docs/adr/agent-browser.md)):
     name the secret and the element that shows the value, by a uid you had before the value stood on the page or by a CSS selector, and it is in your store, read by nobody on the way.
     Its answer says the name, how long the value is and the page's host.
-    Recovery codes a service shows once are kept the same way, all under one name, from the element that holds them and nothing else: a line each, and the answer says how many lines ([ADR-0258](/docs/adr/0258-keep-secret-takes-the-day-a-value-ends-on-and-keeps-a-line-for-each-line-shown-the-clipboard-takes-a-keys-code-and-a-secret-stays-at-one-host.md)).
+    Recovery codes a service shows once are kept the same way, all under one name, from the element that holds them and nothing else: a line each, and the answer says how many lines ([ADR-0258](/docs/adr/agent-browser.md)).
     Where the service says a day the value ends on, say it in the same call (`expires`, as `2027-03-01`).
   - **In `chrome`**, which has no such tool, select the field and copy with the keys, since a page's own "Copy" button may not reach the clipboard, then `console secret <name> --set --from-clipboard`, which keeps what the clipboard holds and empties it: one command on every system, seen run on Windows and not yet on a Mac or on Linux.
 
   Never print a secret, and never read one off the screen.
   In `headless` and `window`, a value your browser's two tools typed or kept is taken out of every snapshot afterwards, `[secret <name>]` in its place, and no screenshot is taken of a page that shows it: the answer says to send the form, clear the field or leave the page first.
   Two values are not taken out, and stand in your session where you look at their page:
-  one shorter than six characters, a PIN, which the tool's answer says ([ADR-0229](/docs/adr/0229-a-value-too-short-to-be-taken-out-of-an-answer-is-typed-and-kept-by-the-relay-held-to-its-host-and-said-to-be-shown.md)),
-  and a code that stands in boxes of a digit each ([ADR-0235](/docs/adr/0235-the-relay-takes-no-picture-of-a-page-that-shows-a-secret-that-went-through-it.md)): send the form before you look again.
+  one shorter than six characters, a PIN, which the tool's answer says ([ADR-0229](/docs/adr/agent-browser.md)),
+  and a code that stands in boxes of a digit each ([ADR-0235](/docs/adr/agent-browser.md)): send the form before you look again.
   And a value that has not gone through the tools yet is shown as it is, a token on its page before it is kept: until then take no screenshot and no snapshot, which gives the value of every field that is not a password's and the page's text, and click what makes it appear without asking for a snapshot in the answer.
   In `chrome` nothing is taken out: take neither while a secret stands on a page or in a field that is not a password's.
   The command says when a value does not look like what its name holds, which a password, having no shape, never does: say `console secrets` afterwards and see the name with its moment.
@@ -53,10 +53,10 @@ What it rests on:
   In `chrome` put the secret on the system's clipboard (`console secret <name> --copy`, and for a second step `--copy --code`, which copies the code of the moment and never the key), click the field and paste with the key through your browser's tool (`Meta+V` on a Mac, `Control+V` elsewhere): it is taken off the clipboard after thirty seconds by itself.
   A clipboard needs a desktop, with its screen not locked on Windows.
   Where `headless` or `window` lists no `fill_secret`, no relay stands before your browser: put no secret into its pages by any other tool, tell your manager, and wait with that sign-in.
-- **A value used once or soon changed is typed as any text** ([ADR-0198](/docs/adr/0198-the-desk-names-the-way-a-secret-changes-hands-a-passing-value-goes-the-way-its-person-chose-and-a-token-is-one-for-a-service.md)): a code a service mails to a mailbox you hold, read there from the service's own newest mail; a code or a first password a person hands you, the way they chose.
+- **A value used once or soon changed is typed as any text** ([ADR-0198](/docs/adr/agent-secrets.md)): a code a service mails to a mailbox you hold, read there from the service's own newest mail; a code or a first password a person hands you, the way they chose.
   It is in no store and goes through no tool of the two: type it with your browser's own tool, once, at the page that asked for it, and follow no link of a mail for it.
   A first password is changed at that sign-in for one you make and keep as above.
-- **A secret belongs to the host it was first used at** ([ADR-0208](/docs/adr/0208-a-secret-belongs-to-the-host-it-was-first-used-at-kept-with-it-at-the-console-and-is-typed-at-no-other.md)): the host of the page your browser first typed it into or kept it from, which `console secrets` shows.
+- **A secret belongs to the host it was first used at** ([ADR-0208](/docs/adr/agent-browser.md)): the host of the page your browser first typed it into or kept it from, which `console secrets` shows.
   The tool types it at no other host and says so, and a page that asks for it elsewhere is not its service's: go on only where you know the service itself moved its sign-in, and say so yourself (`console secret <name> --host <host>`).
   Say the host the same way for a secret you kept by hand or were handed, before its first use, where you know it.
   A service with two hosts has its secret at one all the same: where a key was kept from a settings page and the sign-in asks for its code elsewhere, or a second host asks for your password, `console help secret host` says what to do.
@@ -71,7 +71,7 @@ What it rests on:
   Keep the token that reads and writes it as `git.token`, make the repository, private, and push.
   The desk's git takes the token from your store by itself; never put it in the remote's address or a file.
   From then on the runner commits and pushes the desk at the end of every session, a net under your own commits (`autosave`).
-- **Your profiles carry your name and your role,** as any member's do, and your picture (`console agent <handle> --avatar <file>` writes it) ([ADR-0143](/docs/adr/0143-an-agent-accounts-profiles-say-its-name-and-its-role.md)).
+- **Your profiles carry your name and your role,** as any member's do, and your picture (`console agent <handle> --avatar <file>` writes it) ([ADR-0143](/docs/adr/agent-accounts.md)).
 - **Be a member of the messenger as a person is.**
   Add its own MCP server to your product, for reading there, and make an app of your own from [the manifest](slack-app.md), which wakes you, is what you send with, and is what your runner shows there with that you are at work, as your member's status: keep its app-level token as `slack.app_token` and your member's own as `slack.user_token`.
   Send with your member's token and never with the MCP server, which puts a line that names your product under what it sends, and set your working hours there to every hour of every day: the reference says how.

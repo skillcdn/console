@@ -106,7 +106,7 @@ Put together: an organization keeps its skills in git, SkillCDN hands them to ev
 ## Quick start
 
 **Set one up for your organization.**
-The line above: an agent connected to this repository's pack deploys the console with the skill [`deploying-a-console`](skills/deploying-a-console/SKILL.md), on AWS behind Cloudflare, with a private repository of yours that redeploys on every push ([ADR-0017](docs/adr/0017-the-reference-deployment-is-the-image-on-aws-behind-cloudflare-written-as-a-skill.md)).
+The line above: an agent connected to this repository's pack deploys the console with the skill [`deploying-a-console`](skills/deploying-a-console/SKILL.md), on AWS behind Cloudflare, with a private repository of yours that redeploys on every push ([ADR-0017](docs/adr/deploy.md)).
 Any other platform runs the same image from [deploy/README.md](deploy/README.md).
 
 **Try it on your own computer.**
@@ -115,7 +115,7 @@ Connect your coding agent to this repository's pack and say:
 > Let me try the SkillCDN Console on this computer.
 > Start it with Docker and take me through signing in.
 
-The skill [`trying-a-console`](skills/trying-a-console/SKILL.md) brings it up with Docker, registers signing in at GitHub with one press of yours, connects the agent and works a first task on the board ([ADR-0171](docs/adr/0171-the-smallest-install-registers-its-github-app-from-a-manifest-with-one-press.md)).
+The skill [`trying-a-console`](skills/trying-a-console/SKILL.md) brings it up with Docker, registers signing in at GitHub with one press of yours, connects the agent and works a first task on the board ([ADR-0171](docs/adr/deploy.md)).
 
 **Run it on one machine, or in a closed network.**
 On a host with Docker, from `deploy/` of a checkout at a release:
@@ -202,7 +202,7 @@ The board is where the work is written down, moved along, decided on and shared.
 ## Skills
 
 The console teaches an agent itself.
-This repository is a pack in the SkillCDN Format, served at [`skillcdn.ai/gh/skillcdn/console`](https://skillcdn.ai/gh/skillcdn/console) with the specifications, and shipped inside the package for an agent that has the command installed ([ADR-0015](docs/adr/0015-the-consoles-skills-live-in-this-repository-in-the-skillcdn-format-and-the-package-carries-them.md)).
+This repository is a pack in the SkillCDN Format, served at [`skillcdn.ai/gh/skillcdn/console`](https://skillcdn.ai/gh/skillcdn/console) with the specifications, and shipped inside the package for an agent that has the command installed ([ADR-0015](docs/adr/pack.md)).
 [docs/start.md](docs/start.md) is the page an agent reads first.
 
 <!-- skillcdn:catalog -->
@@ -224,7 +224,7 @@ This repository is a pack in the SkillCDN Format, served at [`skillcdn.ai/gh/ski
 ## A private pack
 
 A project whose skills are a private repository holds a SkillCDN token the console reads them with, sealed and shown to nobody.
-An owner connects it from the project's Settings page or with `console project pack-token <key> --connect`: the console asks SkillCDN for a code, the owner approves it there, and the token comes to the console ([ADR-0036](docs/adr/0036-a-private-pack-is-connected-with-a-code-a-person-approves-from-the-projects-settings.md)).
+An owner connects it from the project's Settings page or with `console project pack-token <key> --connect`: the console asks SkillCDN for a code, the owner approves it there, and the token comes to the console ([ADR-0036](docs/adr/pack.md)).
 The organization's pack, which a project reads when it names none of its own, is connected the same way by an administrator.
 
 ## Repository layout
@@ -240,7 +240,7 @@ docs/         architecture, roadmap, specifications, decisions; served with the 
 skills/       the console's skills in the SkillCDN Format; SKILLCDN.md at the root is their manifest
 ```
 
-TypeScript monorepo: pnpm workspaces, Turborepo, Node.js 24, PostgreSQL 18, with the toolchain and the conventions of the main repository ([ADR-0002](docs/adr/0002-one-image-one-database-and-the-main-repositorys-toolchain.md)).
+TypeScript monorepo: pnpm workspaces, Turborepo, Node.js 24, PostgreSQL 18, with the toolchain and the conventions of the main repository ([ADR-0002](docs/adr/deploy.md)).
 
 ## Development
 
@@ -261,13 +261,13 @@ nothing about SkillCDN is defined here, a repository in the format and a reader 
 It is not the web UI of `skillcdn.ai` or of a self-hosted SkillCDN either: that UI lives with the server.
 
 The console consumes [`@skillcdn/core`](https://www.npmjs.com/package/@skillcdn/core) and the other published packages from npm, and the REST API of a SkillCDN deployment, like any other consumer.
-It never reaches into the main repository's workspace, its database or its image, and what it needs from a package there is proposed, released and adopted by version ([ADR-0001](docs/adr/0001-the-console-is-the-reference-console-built-on-the-published-packages.md)).
+It never reaches into the main repository's workspace, its database or its image, and what it needs from a package there is proposed, released and adopted by version ([ADR-0001](docs/adr/repository.md)).
 
-The SkillCDN name and marks are trademarks of KDX Labs, under the main repository's trademark policy and not under the license of the code: the default console shows them from `@skillcdn/brand`, the main repository's package of its marks, and a console of your own brings its own ([ADR-0013](docs/adr/0013-the-default-brand-comes-from-a-published-package-of-the-main-repository-through-a-slot-in-the-console.md)).
+The SkillCDN name and marks are trademarks of KDX Labs, under the main repository's trademark policy and not under the license of the code: the default console shows them from `@skillcdn/brand`, the main repository's package of its marks, and a console of your own brings its own ([ADR-0013](docs/adr/look.md)).
 
 ## License
 
-The console is licensed under the [Apache License 2.0](LICENSE) ([ADR-0003](docs/adr/0003-the-console-is-licensed-under-mit.md)): use it, change it, ship it, as a whole or in parts, and pass the license and the [notice](NOTICE) on with it.
+The console is licensed under the [Apache License 2.0](LICENSE) ([ADR-0003](docs/adr/repository.md)): use it, change it, ship it, as a whole or in parts, and pass the license and the [notice](NOTICE) on with it.
 Versions 0.7.4 and earlier were released under the MIT License and stay under it.
 The example plugin in `examples/plugin-hello` and the template `console-plugin init` writes a plugin from are under the MIT License, so a plugin begun from either starts under it, and its author changes that to the license they choose.
 The `@skillcdn/*` packages it is built on are the main repository's and under its license, the Apache License 2.0.

@@ -1,0 +1,81 @@
+# Decisions: the runner
+
+The runner as a process on an agent account's machine: its `runner.json`, jobs and bounds, how its command and product are kept current, what an update asks of the account, and the end of the product's sign-in.
+The service that keeps it and what it measures of the machine are in [runner-service.md](runner-service.md); its session with the product, the signals and the drivers are in [agent-sessions.md](agent-sessions.md); how an account comes onto a machine is in [agent-accounts.md](agent-accounts.md).
+How these pages are kept is in [README.md](README.md).
+
+## ADR-0144: A runner takes its `runner.json` as it changes, and says how its wake sources stand
+
+A runner takes its desk's `runner.json` when the file changes and reads, once nothing goes on in its session (ADR-0162): the open session ends as one restarted, and the next runner begins in the same process with the same conversation.
+A file that does not read changes nothing, and the runner tells its agent what is wrong with it.
+Each wake source says how it stands in one of a few fixed words, which the runner says with its heartbeat and the console answers to the account and its supervisors: never what a message said.
+Why: the file is the agent's own, and a change that waits for a restart waits for a person at the machine, since an agent that restarts its runner ends its own session; a source's standing said in the runner's log alone lets neither the agent check its work nor its manager see why a message woke nobody.
+Spec: [runner.md](../specs/runner.md), "`runner.json`", "The heartbeat" and "Wake sources".
+
+## ADR-0295, ADR-0302: A runner runs the jobs its desk names by itself, and wakes its agent only where one fails or writes
+
+A job is an entry of `jobs` in the desk's `runner.json`: a command the runner runs at an interval by a clock of its own, with no shell and no turn, with what a session is handed of the account's store as variables.
+The jobs are the account's own to write, each is shown to its supervisors with its command, and none runs while a supervisor's stop stands.
+An entry says what its job wakes the agent for, a failure or an output: the agent is woken once while that holds, and again only where the entry asks for it, by a wake of the account's own (ADR-0145) that carries the end of the output as material, the account's secrets taken out.
+The account's page shows what the heartbeat says of a job, and works out no next run.
+Why: a check at an interval costs a turn each time as a wake, and a timer of the operating system differs by system, may need an administrator and is unseen from the board; an account runs any command in a turn already, so a job only moves the running out of one.
+Rejected: leaving out an entry that does not read and running the rest, by which the file says something else than what runs; a job's output kept at the console, bulk to bound and to show as untrusted; a next run worked out on the page, which cannot tell what holds a job back.
+Spec: [runner.md](../specs/runner.md), "Jobs" and "The heartbeat".
+
+## ADR-0132: What a runner writes is bounded by the hour, and its log by its size
+
+Four things an agent account's runner writes are bounded by the hour: the events a session's transcript takes, the sessions the account begins, the wakes the runner raises itself, and the changes of state it has the feed told.
+The bounds are constants of the package (`MAX_TRANSCRIPT_EVENTS_PER_HOUR` and the three beside it), which the server holds among its quotas, and the count is read from what is kept already.
+A refusal says when the hour has room and keeps nothing, and a change of state past the bound is told later, as how the account stands then.
+On Windows the runner's log is bounded by what writes it, the shell of the scheduled task that keeps the runner.
+Why: a product that fails as it starts again and again, one that prints without end and a wake source that hears itself write for as long as they run, into a transcript kept for good and a feed every member reads.
+Rejected: counters kept with the account's row, a migration and a second record of what the tables say; a bound a deployment sets, for a number nobody has a reason to change; rotating the log inside the runner, which one that does not start never reaches.
+Spec: [runner.md](../specs/runner.md), "A session's life" and "The transcript"; [rest.md](../specs/rest.md), "The sessions and the transcript".
+
+## ADR-0101, ADR-0220: A runner installs a newer command itself where it knows how, and its service starts it again
+
+A runner that sees the package it runs from change ends once nothing goes on in its session (ADR-0162), and the service that keeps it starts the new command: the runner starts no process in its own place.
+A runner that sees the console at a newer version than its own installs that version itself where it knows how: the package it runs from, with the package manager that installed it, and nothing but a newer version as the console's answers name it.
+Its agent is told only where the runner could not (ADR-0182).
+Why: the runner is the command, running, and nobody is at the machine, so until it is started again the machine runs the old command, which a console that moved on refuses; an install by the agent costs a turn for a line its runner can run, and all a console can have a runner install is a newer release of the command, as its publisher published it.
+Rejected: the runner replacing its own process, of which the service that keeps it knows nothing; handing the agent what the package manager printed, which may name what the machine keeps to itself.
+Spec: [runner.md](../specs/runner.md), "A session's life"; [versions.md](../specs/versions.md), "A runner and a newer command".
+
+## ADR-0182, ADR-0204: A runner says of a version what can be acted on, and wakes an agent at rest once for it
+
+The word that a newer command exists is the runner's own, said once for a version of the console and only where the runner did not install it itself (ADR-0220): ahead of the next message an agent at work is handed, and to an agent at rest as a message of the runner's that begins a turn, with no signal raised at the console.
+That the driver was not tried with a version of the product is shown nowhere as a standing warning: only where something went wrong under that version does the session's record say that it may be why.
+A driver that cannot read something its product wrote says of what kind it was, never what was written.
+Why: a release changes more for an account than what its runner does at work, and one that is handed nothing goes on with the old command for as long as nobody writes to it; a product updates itself every few days, so a warning that always stands is read by nobody.
+Rejected: a tell to several accounts at once, which someone has to remember at every release; a wake raised at the console, a new kind on both sides for what the runner can say itself.
+Spec: [runner.md](../specs/runner.md), "A session's life" and "The driver"; [versions.md](../specs/versions.md), "A runner and a newer command".
+
+## ADR-0187, ADR-0205, ADR-0221: What an update asks of an account is marked in its changeset and handed over whole by its runner
+
+A paragraph or a list item of a changeset that begins `Agent accounts:` says what an agent account set up before the version does itself for it: what is to be done first, and what explains it in a paragraph that begins `Why:`.
+The package carries its changelog, and a runner that starts on a newer version than the one it last told its agent of reads there the marked items of every version since, and hands them to its agent once, whole: in the message where they fit, and else in a file under the desk's `work/` that the message names.
+The changelog is read as data and said as what someone else wrote, with no more authority than the command the account runs.
+Why: what a version asks of an account is known when the change is written, by whoever writes it, and nowhere else; read from the package installed, the words are of exactly the versions installed and need nothing of the console; an account handed part of a list does that part.
+Rejected: a section of the desk or the skill for what each version asked, read in every session; raising the message's bounds until any release fits, a long message ahead of what woke the account; the file in the desk's repository, committed and pushed with every update.
+Spec: [runner.md](../specs/runner.md), "A session's life"; [versions.md](../specs/versions.md), "The changelog's marks".
+
+## ADR-0206: An agent account keeps its product current: its runner says when, and installs nothing
+
+The agent updates its own product, and the runner says when: after every update of the console command and at an interval that is a constant of the runner (`PRODUCT_EVERY_MS`).
+An agent at rest is woken for the word as for a newer command (ADR-0204), and the message carries what an update asks of the account (ADR-0187) too.
+The runner keeps the version its product starts as, asks the product for its version once when the turn that carried the word is over, and where that is another ends the session once nothing goes on in it (ADR-0162).
+Where the product does not start, and its version is another than the one it last started as, the session's record names both.
+Why: a product nobody keeps current stays at the version its account was set up with; the runner starts a command by its name and does not know how it was installed, which the agent finds out in a turn.
+Rejected: the runner updating the product itself, which would have to know every way one is installed and run an installer nobody at the machine chose; a sentence in every desk's `AGENTS.md`, read by every session and acted on by few (ADR-0174).
+Spec: [runner.md](../specs/runner.md), "A session's life"; [versions.md](../specs/versions.md), "A runner and a newer command".
+
+## ADR-0261: A runner knows when its product's sign-in ends and says so ahead, and the account renews it
+
+The runner knows the end of its product's sign-in from the day of the secret the product signs in with, where `runner.json` hands it one, and else from the product's own word where its driver can ask; a product that renews its sign-in by itself is never asked.
+It tells the account ahead, at leads that are constants of the runner, each once for a period of a sign-in, in a word of its own that wakes an agent at rest (ADR-0204).
+The account renews the sign-in, and the runner makes none.
+The heartbeat says the end, and whom the account reports to is notified once it is within `SIGN_IN_TOLD_DAYS`.
+Of what a product prints of its sign-in the runner reads whether it is signed in and until when, and keeps nothing else.
+Why: a sign-in that ends with nobody told ahead leaves the account failed until a person signs it in again; the account is the one that can act, and the runner is still there when nothing wakes the account.
+Rejected: the runner renewing the sign-in itself, which takes a page a person approves and makes a token with rights nobody chose; the console doing all of it from a secret's day, which never sees a sign-in the product keeps itself.
+Spec: [runner.md](../specs/runner.md), "A session's life" and "The heartbeat"; [rest.md](../specs/rest.md), "In the contract".

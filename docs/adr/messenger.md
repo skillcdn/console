@@ -1,0 +1,95 @@
+# Decisions: an agent account at a messenger
+
+What wakes an agent account at a messenger and what a wake carries, whose account wrote, where the account listens, how it answers and writes at a team's chat, and the status it shows.
+Whose word an account takes there, and a reaction in place of a message, are in [agent-instructions.md](agent-instructions.md); a signal that wakes or waits and what a wake of the board's carries are in [decisions-and-notifications.md](decisions-and-notifications.md).
+How a signal reaches the product is in [agent-sessions.md](agent-sessions.md), the runner's own files and bounds in [runner.md](runner.md), and a plugin's capabilities in [plugins.md](plugins.md).
+How these pages are kept is in [README.md](README.md).
+
+## ADR-0163: A wake from a messenger is carried in parts, and each account it wakes judges whether to answer
+
+A wake source hands the runner a wake in parts: lines of its own, and what someone else wrote.
+The runner writes them as the one text a signal carries, each line marked as either, and the agent reads the source's lines under a mark only its session was told, and someone's words in blocks, a message they passed on apart from their own.
+The source reads the conversation with the member's own token as it raises the wake, within one bounded wait, and carries what was said there before as information, whoever wrote it (ADR-0166).
+Where one message wakes several agent accounts, each judges whether the conversation needs its answer, by what the wake says: nothing lists who answers.
+Why: an agent takes a word for a supervisor's by the source's line (ADR-0160), and a line told from a message's words by its place alone has only to be read carelessly once; accounts woken together see nothing of what another is about to say.
+Rejected: a field of the signal for the parts, a change to the REST contract for what the runner alone writes and reads; the conversation read when the wake is handed over, which leaves the console's record without what the agent read; a list of who answers, which leaves out the case nobody listed and is read in every wake.
+Spec: [runner.md](../specs/runner.md), "Wake sources", "How a signal reaches the product" and "The `slack` wake source".
+
+## ADR-0166: A wake carries what the agent's conversation does not hold, and says it once
+
+A wake source keeps what it brought the agent, ids and moments and never a word, in a file of its own, which outlasts the runner.
+The runner says when the agent's conversation began, at a reset or where the product puts it in fewer words, and a source counts nothing from before that as held: a message is carried once, the first wake of a place carries what leads up to it, and what to judge by is said once for a place.
+What the product took and the agent had not answered when a usage limit stopped it is named and not said again where its driver vouches that the conversation holds it (ADR-0150), and a wake that begins a turn is not held back for a second message.
+A wake of the board's carries a comment as its writer's words, in parts, only to a runner whose version reads them (ADR-0260).
+Why: what is kept in memory is said again after a restart, and after a reset counts as held what the conversation holds no more; a runner that reads no parts prints a comment as the console's own words.
+Rejected: a wait for more of one person's messages, which joins none that were seen and delays every answer; letting go of everything kept at a reset, since what woke keeps an event that comes again from waking twice.
+Spec: [runner.md](../specs/runner.md), "The `slack` wake source", "A session's life" and "The board's wakes".
+
+## ADR-0164: A plugin says which account at a messenger is a member's, and a wake says by it who wrote
+
+A plugin says which account at a messenger is which member's, under a capability of its own that no other implies and an administrator consents to by name.
+What it said counts only while it is enabled and holds the capability, no plugin says over another, and every change is an event under the plugin's name.
+An agent account asks the console who wrote, on its own session, and is answered whether a supervisor of its own did, read over the whole reporting line and the administrators; the wake source writes that into a line of its own, and where the console says nothing, the address the messenger has for the account or a supervisor's word says whose it is (ADR-0173).
+Why: an agent account takes a supervisor's own word at the messenger as an instruction (ADR-0160), so whoever says whose an account is can have it believe a supervisor wrote; a plugin matches member and account by what no holder sets.
+Rejected: the console matching them itself, which holds no credential of a messenger's; members saying their own account, each claim to be proved at the messenger; the capability folded into one that reads people, so that reading addresses would instruct agents.
+Spec: [plugins.md](../specs/plugins.md), "Capabilities" and "Security model"; [rest.md](../specs/rest.md), "The runner: `PUT /api/v1/agents/me/runner` and the signals"; [runner.md](../specs/runner.md), "The `slack` wake source".
+
+## ADR-0191: What wakes an account at a messenger is what the messenger notifies a member of, whoever wrote
+
+An agent account is woken by what the messenger notifies a member of: what is said to it, what is written in a group conversation it is in, and a reply in a thread it follows, which waits where it names others alone (ADR-0214).
+The rules hold whoever wrote, a person, an agent account or an app, but for the account itself.
+A thread is followed as a member follows one, and by the account's word (ADR-0190); what the wake source follows by itself is that runner's own state.
+What keeps agent accounts from answering each other without end is each one's judgment (ADR-0163): the runner sets no bound of its own.
+Why: by rules of its own a source wakes for threads the agent has no part in and is silent in one it answered in, and agents that work together name each other in every message to be heard; the messenger tells an app nothing of which threads a member follows.
+Rejected: asking the messenger at every reply whether the member follows its thread, a request for each; the threads a source follows by itself kept at the console, a row for every message an agent writes and a record of where each agent talks; a bound on how often agent accounts wake each other, which would cut the exchanges that are worth it.
+Spec: [runner.md](../specs/runner.md), "The `slack` wake source"; [slack-app.md](../../skills/running-an-agent/references/slack-app.md), "What wakes the agent, and what does not".
+
+## ADR-0216, ADR-0224: What is said to an account at a messenger wakes it, and the rest is handed to it gathered
+
+No channel is heard whole: no word of the account's and no key of a desk makes every message of a channel a wake, and of the wakes a runner raises the console's own bound is the one there is (ADR-0132).
+What else is written where the account is a member, outside threads, is noted by its conversation and handed over at an interval in one wake, the interval the desk's to name within bounds.
+That wake begins a turn where a person wrote any of it and waits where all of it came through an app (ADR-0214), and what stops the gathering is said to the account once.
+Why: a turn reads the account's whole conversation again, whatever the message says (ADR-0213), and most of what is written in a channel asks nothing of it; an account that hears only what names it learns nothing of what its team settled there.
+Rejected: a channel heard whole within a share of the hour, still a turn for a message that asked nothing; an interval counted from each message, a wake of its own for every quiet channel's message; gathering the replies of threads not followed, which crowd out the channel; a digest written by a model, a second reader of other people's words.
+Open: whether the interval is the account's own to set, as what it leaves out is.
+Spec: [runner.md](../specs/runner.md), "Wake sources", "The `slack` wake source" and "`runner.json`".
+
+## ADR-0190, ADR-0209: Where an agent account listens at a messenger is its own to say, and is kept with the account
+
+Where an account listens, the threads it follows or lets go and the conversations it leaves out of what is gathered for it (ADR-0216), is its own to say, asking nobody, as its browser and its jobs are (ADR-0183, ADR-0295), where how it is otherwise set up is a supervisor's to ask (ADR-0158).
+It says so with a command, whatever the messenger, and it is no key of `runner.json`.
+The console keeps it with the account, a row a place: said by the account alone, signed in as itself, and read by the account and its supervisors, on the account's page too, which changes nothing.
+The runner learns of a change by a count in the answer to its heartbeat.
+Why: where it listens costs nobody and touches neither safety nor supervision; a key of the desk's file holds one messenger's ids beside keys that are a supervisor's, is seen by whoever reads the desk alone, and stays behind on its machine.
+Rejected: widening the desk's rule so that the account edits the key; a supervisor saying it for the account, a second writer of a record that is the account's own; a form on the page, where a place typed by hand passes no wake source's check and an agent account works through its command.
+Spec: [cli.md](../specs/cli.md), "Commands for agent accounts"; [rest.md](../specs/rest.md), "The runner: `PUT /api/v1/agents/me/runner` and the signals"; [runner.md](../specs/runner.md), "Wake sources".
+
+## ADR-0192, ADR-0200: An answer at a messenger is sent by a command that checks at the moment of sending
+
+An agent account sends its words at a messenger with a command of its own, through the wake source and as the member itself.
+Told the last message the agent read there, the source reads the place as it sends: where anyone but the member wrote there since, nothing is sent, what was written is shown, and the agent judges again; what crossed between the check and the sending is said after.
+A wake names the command with the place an answer goes to, in a direct conversation too, where nothing is checked (ADR-0248).
+Only the messenger's own refusal is a sending that did not happen: one it gave no answer to is said as not known, and nothing is sent again unasked.
+The console makes no lock, since it does not carry the messages, and an agent that sends by a script of its own sends unchecked.
+Why: a rule to read before sending holds for as long as every session remembers it, and the agent's whole turn stands between the read and the sending; a step that cannot be left out is one the sending itself takes.
+Rejected: sending again where no answer came, since the messenger has no word by which a second request is known as the first; reading the place after an unanswered sending to say which it was, a read that may fail for the same reason.
+Spec: [cli.md](../specs/cli.md), "Commands for agent accounts"; [runner.md](../specs/runner.md), "Wake sources" and "The `slack` wake source".
+
+## ADR-0248: At a team's chat an agent account writes for whoever looks in, and names only whoever is needed now
+
+What an account shares of its work follows the work's progress and never the clock: a piece of work, or a step of it worth telling, is a post of its own with the talk on it in its thread, a reaction stands where it says enough, a message is as long as its matter needs, and a name is for whoever is needed right away.
+It is an intent that points the account's judgment, after a supervisor's word and the organization's rules, and nothing enforces it.
+The runner says the short of it in one line of its own that names no messenger, once in a conversation, ahead of the first wake from a messenger and within `AT_A_CHAT_AT_MOST`; a page of the skill `running-an-agent` says the rest.
+Why: whoever looks into a channel now and then is to see the course of the work at a glance, and a name calls its member at once and may go on calling; what concerns one event is said by that event's wake (ADR-0174), with no desk edited.
+Rejected: a lead in the desk's file or the session's first words, read by every session whether or not it writes at a chat; a number of lines, which cuts short what needs its length; a post at a set time or a list of events to post on, since an account keeps no hours and how often a team is told is its own.
+Spec: [runner.md](../specs/runner.md), "A session's life"; [at-a-teams-chat.md](../../skills/running-an-agent/references/at-a-teams-chat.md), "At a team's chat".
+
+## ADR-0170: A runner says how its agent stands to whoever waits for it, and a wake source shows it
+
+The runner decides how its agent stands, thinking, at work, stopped by its product's usage limit or nothing to show, for each wake source it keeps, and a source shows it where its messenger has a place for it: at Slack as the member's own status, written with the member's own token.
+Every status ends by itself, the source takes back only what it set and reads no profile to find out, and showing it costs no wake and no turn: a refusal is said once and nothing waits for it.
+The desk's `runner.json` names other words, or no status at all.
+Why: whoever writes to an agent account sees nothing until its answer, and takes a long turn or a usage limit for an agent that is away; the runner knows each of these moments without a turn.
+Rejected: the agent setting its own status, a turn each time and a status left standing after a turn that ended in a failure or a limit; a message that says it is at work, one more for everyone to read that says nothing of when it is over;
+reading the profile to give back what stood there, a scope and a read more for a status its member may have changed meanwhile; a status with no end, which a runner that is killed leaves for days; the account's page alone, where whoever waits at the messenger does not look.
+Spec: [runner.md](../specs/runner.md), "Wake sources", "The `slack` wake source" and "`runner.json`".

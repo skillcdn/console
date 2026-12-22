@@ -2,7 +2,7 @@
 
 A project's pack is the organization's skills and documents: a repository in the SkillCDN Format, served by SkillCDN at the project's skills address, or at the organization's when the project names none.
 The console reads it for the agent,
-a private pack with the pack token the project or the workspace holds ([ADR-0028](/docs/adr/0028-the-console-reads-a-projects-pack-through-the-deployments-rest-api-with-a-pack-token-for-a-private-one.md)) and a pack on the console's own machine from its directory ([ADR-0031](/docs/adr/0031-the-console-reads-a-pack-as-the-skillcdn-command-does-and-a-local-one-from-a-directory.md)),
+a private pack with the pack token the project or the workspace holds ([ADR-0028](/docs/adr/pack.md)) and a pack on the console's own machine from its directory ([ADR-0031](/docs/adr/pack.md)),
 so that an agent needs nothing but the console's token and reads what it would read over MCP.
 A task or the rules name a skill to load; this page says how it is found and read.
 Whether a job is one for a skill is said by the pack's kinds of work; a skill is then found by words and loaded: the rows below stand in that order, and the listing of the whole pack, which is long, is for looking around.
@@ -34,8 +34,8 @@ Some of these need more than their row:
   The command is printed so that bash, zsh and PowerShell all run it as it is; for a path no one spelling keeps whole in them all, the line says to run the command you ran again with `--cursor <cursor>`, quoted for your shell.
   `<path>` is the `SKILL.md`'s path as `console skills` lists it, or the skill's folder, or the URI the pack names it by (`skill://<host>/<owner>/<name>/<path>`).
 
-Each read is the `skillcdn` command's own, printed by the reads that command prints with, page for page and word for word, with the reads named as these commands ([ADR-0124](/docs/adr/0124-the-commands-reads-of-a-pack-are-the-skillcdn-commands-own.md)),
-and asked for by what that command takes after its own word for the read ([ADR-0179](/docs/adr/0179-a-read-of-a-pack-is-asked-for-by-the-skillcdn-commands-own-arguments-its-search-and-its-kinds-are-that-commands-and-its-library-is-loaded-where-a-pack-is-read.md)):
+Each read is the `skillcdn` command's own, printed by the reads that command prints with, page for page and word for word, with the reads named as these commands ([ADR-0124](/docs/adr/pack.md)),
+and asked for by what that command takes after its own word for the read ([ADR-0179](/docs/adr/pack.md)):
 a skill whole where a host shows it whole and in parts where it is longer, a folder and a file a page at a time, the tables and the code blocks whole as data.
 `--json` on any of them answers with what the pack answered, in the shapes of the main repository's REST API.
 
@@ -61,7 +61,7 @@ What is read of a private pack is the project's: it stays in the work, and is no
 What the run showed the skill to lack.
 Whoever works with a skill is the one who meets what is wrong with it: a step that had to be guessed or made up, a sentence the tool or the person contradicted, something the result needed that the skill never asks for, a result a person corrected, a way that did better than the skill's.
 Once the work is done, say so in a note, a few sentences of what happened, as behavior and without the run's own material, no customer, product, person or secret: `console skill note <path> "<what the run showed>"`, the path the skill's folder or the page it concerns, or the name of a skill the console itself ships (`working-the-board`), which is in no pack.
-The console keeps the note, never the pack, and tells nobody at once: whoever keeps the organization's skills works the notes in a round of their own ([ADR-0178](/docs/adr/0178-a-note-on-a-skill-waits-for-whoever-keeps-the-pack-who-works-the-notes-in-a-round-at-a-quiet-hour.md)).
+The console keeps the note, never the pack, and tells nobody at once: whoever keeps the organization's skills works the notes in a round of their own ([ADR-0178](/docs/adr/pack.md)).
 A run that went as the skill says leaves none, and the skill is never mended in passing by whoever used it: the note is the whole of it.
 
 Where no skill fits: the search's first sentence says `No close match`, or that no skill among its results matches closely, or what it found does not do the job by its description.

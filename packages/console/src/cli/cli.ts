@@ -5634,8 +5634,8 @@ function verdictWaited(task: RestTask, run: RestRun, values: Values): string {
   if (judge.id !== run.person.id) {
     return `, and waits for ${calledOf(judge)}'s verdict.`;
   }
-  // Whether a member passes work they did is a team's own, said in its rules (ADR-0213, point
-  // 10): the console asks nobody, and says where the answer is and what is done without one.
+  // Whether a member passes work they did is a team's own, said in its rules (ADR-0227):
+  // the console asks nobody, and says where the answer is and what is done without one.
   const name = lineToRun(`console task edit ${task.number} --reviewer <member>`, values);
   return `. Nobody is asked for its verdict, since you judge it and did the work. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: ${name}`;
 }
@@ -8402,7 +8402,7 @@ async function settleService(
 }
 
 /**
- * Signs the command in as the account a setup is for (ADR-0088, point 5), unless it is already:
+ * Signs the command in as the account a setup is for (ADR-0088), unless it is already:
  * a connection that asks to be the account itself, opened in the machine's browser and approved
  * there by the account. A sign-in that turns out to be anybody else's is given up at once:
  * nobody answers for the account but the account.

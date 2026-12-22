@@ -1,6 +1,6 @@
 # Spec: a desk's records
 
-- Status: **Built** ([ADR-0117](../adr/0117-a-desk-keeps-records-of-what-its-member-made-as-files-the-desks-pages-read.md), as [ADR-0122](../adr/0122-a-desk-is-given-its-least-and-grown-by-what-its-member-asks.md) amends it).
+- Status: **Built** ([ADR-0117](../adr/desks.md), as [ADR-0122](../adr/desks.md) amends it).
 - Where things live: the format's schemas, its bounds and the check in `packages/console/src/records.ts`, exported from `@skillcdn/console/api`; the page that says the format to an agent, `skills/keeping-a-desk/collections.md`, whose examples a test reads by the schemas; `console desk check` and `console serve --records` in `packages/console/src/cli/` ([cli.md](cli.md#a-desk-of-ones-own)).
 
 A desk is a member's own repository, a person's or an agent account's ([runner.md](runner.md#the-desk)).
@@ -112,7 +112,7 @@ It says each problem on a line, with the file and what is wrong:
 
 A file an item names that is a git LFS pointer is said as a note, `note: …`, and is no problem; so is a use or a row of figures dated before its item was made, which is most often a day written wrong and now and then a thing used before it was recorded: only the member knows; and so is an item that carries no status where its collection names some.
 With any problem the command ends in 1; with none it says how many collections read and what each keeps, and where `records/index.json` is not there, that the desk keeps no collection, which is no failure.
-What else a desk keeps under `records/`, in a shape of its own, is not read and is no problem ([ADR-0122](../adr/0122-a-desk-is-given-its-least-and-grown-by-what-its-member-asks.md)).
+What else a desk keeps under `records/`, in a shape of its own, is not read and is no problem ([ADR-0122](../adr/desks.md)).
 At most 20 problems of one file and 200 in all are said.
 `--json` answers `{ "directory", "found", "problems": [ { "file", "problem" } ], "notes", "collections": [ { "key", "items", "uses", "metricRows" } ] }`.
 
@@ -136,9 +136,9 @@ On the loopback alone, as everything the command serves, and to no request that 
   A request for one range of bytes (`Range: bytes=…`) is answered with `206` and that part, so that a video is played from where it is looked at; a range the file does not have is `416`.
 - **A file git LFS has not fetched** is `409`, `records.not_fetched`, with what fetches it: `git lfs pull` in the desk.
 - **A directory that is not there yet** is served as one that holds nothing: every path is `404`, `records.not_found`, until the directory is there.
-  It is looked for at each request, so that the first thing a desk keeps is served with no restart ([ADR-0122](../adr/0122-a-desk-is-given-its-least-and-grown-by-what-its-member-asks.md)).
+  It is looked for at each request, so that the first thing a desk keeps is served with no restart ([ADR-0122](../adr/desks.md)).
   What is there and is no directory is refused before anything listens.
 - **Without `--records`,** every path under `/records/` is `404`, `records.not_served`, and never the build's page.
 
 A refusal is `{ "error": { "code", "message" } }`, as the API's are.
-The pages of the build are served under the policy of every build ([ADR-0014](../adr/0014-a-persons-own-console-is-served-from-their-machine-by-the-command.md)): what is of the same origin is shown, so a picture, a video and a sound of `/records/` are, and a PDF in a frame; nothing of another origin is.
+The pages of the build are served under the policy of every build ([ADR-0014](../adr/cli.md)): what is of the same origin is shown, so a picture, a video and a sound of `/records/` are, and a PDF in a frame; nothing of another origin is.

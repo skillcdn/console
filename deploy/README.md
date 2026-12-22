@@ -1,9 +1,9 @@
 # deploy/
 
 Everything needed to build the image, to run it on one machine, and to hand it to whatever else runs it.
-The image of each release is published beside the repository, and a script installs it on one host, from a bundle where there is no internet ([ADR-0092](../docs/adr/0092-the-image-of-a-release-is-published-and-the-smallest-install-is-made-from-a-bundle.md)).
-What is built from and run is named by its digest, and the image of a release is attested as built by the release workflow ([ADR-0249](../docs/adr/0249-what-is-built-from-and-run-is-named-by-its-digest-and-the-image-of-a-release-is-attested-and-checked-where-asked.md)).
-A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and rollout live outside this repository ([ADR-0002](../docs/adr/0002-one-image-one-database-and-the-main-repositorys-toolchain.md), [AGENTS.md](../AGENTS.md) rule 8).
+The image of each release is published beside the repository, and a script installs it on one host, from a bundle where there is no internet ([ADR-0092](../docs/adr/deploy.md)).
+What is built from and run is named by its digest, and the image of a release is attested as built by the release workflow ([ADR-0249](../docs/adr/deploy.md)).
+A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and rollout live outside this repository ([ADR-0002](../docs/adr/deploy.md), [AGENTS.md](../AGENTS.md) rule 8).
 
 | File | Purpose |
 |---|---|
@@ -13,7 +13,7 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 | [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)). |
 | [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from: the images, these files, the command for the agents' machines, and the digest of every file ([An installation without internet](#an-installation-without-internet)). With `--verify`, only of an image the release workflow built. |
 | [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised: exit codes, `migrate`, readiness, the page, the license and the console's own pack in the image, non-root user, clean shutdown, and then a bundle made of that image and the smallest install brought up from it with nothing fetched, and refused where the bundle's digests are missing, a file differs or a verified image is asked for. It needs no secrets. |
-| [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/0007-the-package-is-published-through-trusted-publishing-and-versioned-on-the-core-line.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/0034-the-package-is-versioned-on-skillcdns-line-one-line-at-a-time-with-a-patch-of-its-own.md)). |
+| [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
 
 One file needs more than its row:
 
@@ -23,7 +23,7 @@ One file needs more than its row:
 
 One multi-stage image, non-root, production dependencies only, no secrets and no configuration baked in.
 It carries the server, the migrations and the default UI (`WEB_ROOT=/app/web`;
-set it to an empty value to run without a UI), and the console's own skills as a pack served from the machine, at `/app/packs/skillcdn/console` under `SKILLS_DIR=/app/packs` ([ADR-0031](../docs/adr/0031-the-console-reads-a-pack-as-the-skillcdn-command-does-and-a-local-one-from-a-directory.md)), with an organization's packs mounted beside it;
+set it to an empty value to run without a UI), and the console's own skills as a pack served from the machine, at `/app/packs/skillcdn/console` under `SKILLS_DIR=/app/packs` ([ADR-0031](../docs/adr/pack.md)), with an organization's packs mounted beside it;
 the pack is the manifest, the skills and the documents, with the files of the repository their pages link to, each at its own path, so that it reads in a deployed console as it reads at a deployment, with no link that leads nowhere (`pnpm check:skills` holds the image's copies to the links).
 It writes nothing to its own filesystem at runtime, so a platform may mount the root filesystem read-only.
 The image of each release is published as `ghcr.io/skillcdn/console:<version>`, the package's version, and `latest`, for `linux/amd64` and `linux/arm64` ([Building a release](#building-a-release)), with an attestation of who built it ([Verifying a release](#verifying-a-release)): the console as this repository has it, with the default pages and no plugin.
@@ -54,41 +54,41 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `ACCESS_LOG` | `api` | no | no | Default `true`: one log line per request, probes excluded, with the client address and the user agent and never the query string. Keep the log only as long as your privacy policy says, or turn it off. |
 | `TRUSTED_PROXIES` | `api` | no | no | Addresses or CIDR networks whose forwarding headers are believed. Default: none. |
 | `CLIENT_IP_HEADER`, `REQUEST_ID_HEADER` | `api` | no | no | Defaults `x-forwarded-for` (or what `PROXY_HEADERS` names) and `x-request-id`. Read only from trusted proxies. |
-| `CLIENT_COUNTRY_HEADER`, `CLIENT_REGION_HEADER`, `CLIENT_CITY_HEADER` | `api` | no | no | The headers in which a trusted proxy or CDN names the client's country (ISO 3166-1 alpha-2), region and city ([ADR-0241](../docs/adr/0241-a-session-says-where-it-signed-in-and-was-seen-and-on-what-and-a-trusted-proxy-names-the-place.md)). A person sees the place with the address beside each of their sessions and beside a request to connect ([ADR-0240](../docs/adr/0240-a-request-to-connect-lasts-fifteen-minutes-and-says-where-it-came-from.md)); it decides nothing. Default: none, and the address is shown alone. Read only from trusted proxies; a region or a city is cut to 80 characters. |
+| `CLIENT_COUNTRY_HEADER`, `CLIENT_REGION_HEADER`, `CLIENT_CITY_HEADER` | `api` | no | no | The headers in which a trusted proxy or CDN names the client's country (ISO 3166-1 alpha-2), region and city ([ADR-0241](../docs/adr/sign-in.md)). A person sees the place with the address beside each of their sessions and beside a request to connect ([ADR-0240](../docs/adr/sign-in.md)); it decides nothing. Default: none, and the address is shown alone. Read only from trusted proxies; a region or a city is cut to 80 characters. |
 | `PROXY_HEADERS` | `api` | no | no | The proxy in front, whose headers are named at once: `cloudflare` (`cf-connecting-ip`, `cf-ipcountry`, `cf-region`, `cf-ipcity`) or `cloudfront` (`cloudfront-viewer-address`, `cloudfront-viewer-country`, `cloudfront-viewer-country-region-name`, `cloudfront-viewer-city`). A header named in the settings above wins over the set. Default: none. Still read only from `TRUSTED_PROXIES` ([Behind a reverse proxy](#behind-a-reverse-proxy)). |
 | `DATABASE_URL` | all | yes | **yes** | PostgreSQL connection string. |
-| `DATABASE_POOL_MAX` | `api` | no | no | Default `10` connections per process. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/0239-a-plugin-runs-four-calls-on-ctx-at-once-and-the-plugins-of-a-process-hold-half-its-pool.md)). |
+| `DATABASE_POOL_MAX` | `api` | no | no | Default `10` connections per process. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/plugins.md)). |
 | `DATABASE_CA` | all | no | no | The authority the database's certificate is checked against, as PEM, one certificate or a bundle, where the platform's authority is its own: the chain and the host name are verified, as `sslmode=verify-full` does. For a platform that hands a container no files; also as `DATABASE_CA_FILE`. With it, `DATABASE_URL` carries no `ssl` parameters of its own. |
 | `WORKSPACE_NAME` | `api`, `worker` | no | no | What the board is called, on its pages and wherever the console names itself. Conventionally the organization or the person it is for, then Console, as `SkillCDN Console` is named: `Acme Console`, `Jin Console`. Up to 100 characters, one line. Default `Console`. The workspace row is made at boot by whichever role comes first and renamed from here. |
 | `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin host, else in a host the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. |
-| `TASK_ARCHIVE_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after a task was done or dropped, and last touched, the console puts it away ([ADR-0029](../docs/adr/0029-a-task-done-or-dropped-is-put-away-out-of-the-board-and-open-by-its-number.md)): out of the board and the lists, open by its number. `0` never puts a task away. |
-| `RUN_ENDED_AFTER_HOURS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `12`. How many hours a run goes unheard, and not waiting for an answer, before the console ends it as abandoned ([ADR-0041](../docs/adr/0041-a-run-not-heard-from-for-twelve-hours-is-ended-by-the-console.md)), so that an agent closed with its terminal leaves no run open for ever. `0` never ends a run. |
-| `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after the last session of a month of the transcript ended, and the month itself, the console puts the month away ([ADR-0230](../docs/adr/0230-what-is-older-than-a-week-of-a-transcript-is-read-by-administrators-alone-and-older-than-thirty-days-in-the-database.md); [The transcript of a month that is past](#the-transcript-of-a-month-that-is-past)): its partitions detached and kept in the database. `0` never puts a month away; otherwise `30` or more, since an administrator reads thirty days of a transcript through the console. |
+| `TASK_ARCHIVE_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after a task was done or dropped, and last touched, the console puts it away ([ADR-0029](../docs/adr/board.md)): out of the board and the lists, open by its number. `0` never puts a task away. |
+| `RUN_ENDED_AFTER_HOURS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `12`. How many hours a run goes unheard, and not waiting for an answer, before the console ends it as abandoned ([ADR-0041](../docs/adr/runs-and-reviews.md)), so that an agent closed with its terminal leaves no run open for ever. `0` never ends a run. |
+| `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after the last session of a month of the transcript ended, and the month itself, the console puts the month away ([ADR-0230](../docs/adr/transcript-and-usage.md); [The transcript of a month that is past](#the-transcript-of-a-month-that-is-past)): its partitions detached and kept in the database. `0` never puts a month away; otherwise `30` or more, since an administrator reads thirty days of a transcript through the console. |
 | `PROJECT_FILE_BYTES_AT_MOST` | `api` | no | no | The most bytes the files of one project may hold together, handed in by runs, put in comments and on decisions and attached to pages, each counted by its size: one more is refused (`project.too_many_bytes`) before any byte is kept, and nothing is deleted on its own. Unset: no bound. For [a shared console](#a-shared-console). |
 | `PUBLIC_URL` | `api`, `worker` | no | no | The origin people use, such as `https://console.example.com`, without a path. Required for signing in: it is where a provider sends people back, what the session cookie is bound to, and what requests that change something must come from. See [Signing in](#signing-in). |
 | `GITHUB_CLIENT_ID` | `api`, `worker` | no | no | The client id of the GitHub OAuth app (or GitHub App) people sign in through. With `GITHUB_CLIENT_SECRET`: both or neither. |
 | `GITHUB_CLIENT_SECRET` | `api`, `worker` | no | **yes** | Its client secret. |
-| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG` | `api`, `worker` | no | the key: **yes** | The organization at GitHub whose members are all in, read through a GitHub App installed on it with the organization permission Members, read-only ([ADR-0022](../docs/adr/0022-who-is-in-is-the-consoles-own-record-and-an-administrator-keeps-it.md)): the app's id (or its client id), its private key as PEM (also as `GITHUB_APP_PRIVATE_KEY_FILE`), and the organization's login. All three or none, with the GitHub client. Asked at sign-in, and read whole by the worker every ten minutes: those who left are out, those who returned are in. |
-| `AUTH_SECRET` | `api`, `worker` | no | **yes** | The deployment's own secret, which everything the console seals is keyed from: a sign-in in flight, the pack tokens of the workspace and of its projects, a plugin's secret settings, and every value of an agent account's secret store ([ADR-0087](../docs/adr/0087-an-agent-account-keeps-its-secrets-in-a-store-of-its-own-that-only-it-reads.md)). At least 32 characters, the same on every replica and from one release to the next: a console started with another secret, and not told the one before, opens nothing that was sealed before, and each of those values is then entered again by whoever holds it. |
-| `AUTH_SECRET_PREVIOUS` | wherever `AUTH_SECRET` is set | no | **yes** | The secret the deployment had before, while a rotation lasts ([ADR-0127](../docs/adr/0127-the-deployments-secret-is-rotated-with-the-one-before-read-beside-it-and-a-step-that-seals-again.md)): what it sealed is still opened, and nothing is sealed with it. The bounds of `AUTH_SECRET`; a configuration error without `AUTH_SECRET` or equal to it. Set, the `api` says so at every start; it is taken out once `migrate reseal` answers `left: 0`, and checked first where the step says that it opened no value ([Rotating the secret](#rotating-the-secret)). |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG` | `api`, `worker` | no | the key: **yes** | The organization at GitHub whose members are all in, read through a GitHub App installed on it with the organization permission Members, read-only ([ADR-0022](../docs/adr/workspace.md)): the app's id (or its client id), its private key as PEM (also as `GITHUB_APP_PRIVATE_KEY_FILE`), and the organization's login. All three or none, with the GitHub client. Asked at sign-in, and read whole by the worker every ten minutes: those who left are out, those who returned are in. |
+| `AUTH_SECRET` | `api`, `worker` | no | **yes** | The deployment's own secret, which everything the console seals is keyed from: a sign-in in flight, the pack tokens of the workspace and of its projects, a plugin's secret settings, and every value of an agent account's secret store ([ADR-0087](../docs/adr/agent-secrets.md)). At least 32 characters, the same on every replica and from one release to the next: a console started with another secret, and not told the one before, opens nothing that was sealed before, and each of those values is then entered again by whoever holds it. |
+| `AUTH_SECRET_PREVIOUS` | wherever `AUTH_SECRET` is set | no | **yes** | The secret the deployment had before, while a rotation lasts ([ADR-0127](../docs/adr/deploy.md)): what it sealed is still opened, and nothing is sealed with it. The bounds of `AUTH_SECRET`; a configuration error without `AUTH_SECRET` or equal to it. Set, the `api` says so at every start; it is taken out once `migrate reseal` answers `left: 0`, and checked first where the step says that it opened no value ([Rotating the secret](#rotating-the-secret)). |
 | `GITHUB_WEB_URL`, `GITHUB_API_URL` | `api` | no | no | Defaults `https://github.com` and `https://api.github.com`. GitHub Enterprise Server: `https://<host>` and `https://<host>/api/v3`. |
 | `GOOGLE_CLIENT_ID` | `api`, `worker` | no | no | The client id of the OAuth client registered at Google for signing in. With `GOOGLE_CLIENT_SECRET`: both or neither. |
 | `GOOGLE_CLIENT_SECRET` | `api`, `worker` | no | **yes** | Its client secret. |
 | `GOOGLE_WORKSPACE_DOMAIN` | `api`, `worker` | no | no | A Google Workspace domain whose accounts are all in, as Google vouches for them at sign-in; also the domain offered at the account picker. Needs the Google client. Once an administrator connects the Workspace's directory on the Settings page, whoever is suspended, archived or deleted there is out within ten minutes ([Signing in](#signing-in)). Taken out, its people are out on the next request. |
-| `ADMINS` | `api` | no | no | Given up ([ADR-0244](../docs/adr/0244-administrators-are-the-databases-and-the-first-is-made-by-the-operator-with-the-images-role-admin.md)): who administers is the database's, kept on the People page, and the first is made with the role `admin` ([The first administrator](#the-first-administrator)). Read once still, so that an installation that named them keeps them: the logins it names that nobody has signed in with are let in and made administrators at their first sign-in, and the `api` role logs a warning that the setting is read no more, each time it starts while it is set. Take the line out once they have signed in. |
+| `ADMINS` | `api` | no | no | Given up ([ADR-0244](../docs/adr/workspace.md)): who administers is the database's, kept on the People page, and the first is made with the role `admin` ([The first administrator](#the-first-administrator)). Read once still, so that an installation that named them keeps them: the logins it names that nobody has signed in with are let in and made administrators at their first sign-in, and the `api` role logs a warning that the setting is read no more, each time it starts while it is set. Take the line out once they have signed in. |
 | `SESSION_TTL_DAYS` | `api` | no | no | How long a browser stays signed in without being used, and a command signed in as the account itself (`console login --self`, an agent account's own command): kept while used, ended when left unused this long. Default `30`. |
-| `SESSION_HISTORY_DAYS` | `api`, `worker` | no | no | How many days a session that ended is kept as a past sign-in, which its member reads on their sessions page with how it ended ([ADR-0256](../docs/adr/0256-a-session-that-ended-is-kept-as-a-past-sign-in-for-a-bounded-time-without-its-secret-and-a-session-says-how-it-signed-in.md)): what the session kept, the addresses, the places and what the browser said it is, without the hash of its token, which is removed at the end. Default `90`, from `0` to `3650`; `0` keeps none, and a session is removed the moment it ends. Set it alike on every role: the `api` ends sessions and lists the past ones, and the sweep of the `worker` (the `api` with `WORKER_IN_PROCESS`) marks the sessions left unused and removes the past sign-ins older than this. |
+| `SESSION_HISTORY_DAYS` | `api`, `worker` | no | no | How many days a session that ended is kept as a past sign-in, which its member reads on their sessions page with how it ended ([ADR-0256](../docs/adr/sign-in.md)): what the session kept, the addresses, the places and what the browser said it is, without the hash of its token, which is removed at the end. Default `90`, from `0` to `3650`; `0` keeps none, and a session is removed the moment it ends. Set it alike on every role: the `api` ends sessions and lists the past ones, and the sweep of the `worker` (the `api` with `WORKER_IN_PROCESS`) marks the sessions left unused and removes the past sign-ins older than this. |
 | `TOKEN_DAYS_AT_MOST` | `api` | no | no | The most days a token for an agent may be good for, when the organization requires an expiry: a token that would not expire, or would outlast it, is refused wherever one is made, and the pages offer only what is allowed. Unset: a person chooses, up to a year or never. |
 | `WEB_ROOT` | `api` | no | no | Directory of a build of the UI: the default one, or [the organization's own](#a-custom-console-in-the-image). The image sets `/app/web`; set it to an empty value to run without a UI. A directory without an `index.html` is a configuration error. |
 | `SKILLCDN_URL` | `api` | no | no | The origin of the SkillCDN deployment the organization's skills are read through. Default `https://skillcdn.ai`. |
 | `SKILLS_ADDRESS` | `api` | no | no | The address of the organization's skills, as the standard spells one: at that deployment (`/gh/<owner>/<repo>`, with `@<ref>` and a path when needed), or a pack read from `SKILLS_DIR` (`/local/<owner>/<name>`); what a project shows when it names no address of its own on its Settings page. Unset: such a project's Skills page says there is no address yet. |
-| `SKILLS_DIR` | `api` | no | no | The directory the packs of `local` addresses are read from, laid out as `<owner>/<name>`, each a directory in the SkillCDN Format, read with the reading rules a deployment applies and asked of no deployment ([ADR-0031](../docs/adr/0031-the-console-reads-a-pack-as-the-skillcdn-command-does-and-a-local-one-from-a-directory.md)). The image sets `/app/packs`, where the console's own skills are at `skillcdn/console`; an organization mounts its packs beside it. |
-| `PLUGINS_DIR` | `api`, `worker`, `migrate` | no | no | The directory the image installed the plugins into ([Plugins in the image](#plugins-in-the-image); [ADR-0049](../docs/adr/0049-a-plugin-is-an-npm-package-installed-into-the-image-and-enabled-by-an-administrator.md), [docs/specs/plugins.md](../docs/specs/plugins.md)): a `package.json` naming each as a dependency, each under `node_modules/<name>`, as `npm ci --omit=dev --ignore-scripts` lays them out. |
+| `SKILLS_DIR` | `api` | no | no | The directory the packs of `local` addresses are read from, laid out as `<owner>/<name>`, each a directory in the SkillCDN Format, read with the reading rules a deployment applies and asked of no deployment ([ADR-0031](../docs/adr/pack.md)). The image sets `/app/packs`, where the console's own skills are at `skillcdn/console`; an organization mounts its packs beside it. |
+| `PLUGINS_DIR` | `api`, `worker`, `migrate` | no | no | The directory the image installed the plugins into ([Plugins in the image](#plugins-in-the-image); [ADR-0049](../docs/adr/plugins.md), [docs/specs/plugins.md](../docs/specs/plugins.md)): a `package.json` naming each as a dependency, each under `node_modules/<name>`, as `npm ci --omit=dev --ignore-scripts` lays them out. |
 | `PLUGIN_MEMORY_MB_AT_MOST` | `api`, `worker`, `migrate` | no | no | Default `256`. The memory the thread of one plugin may hold, in megabytes; a thread that grows past it is ended alone and started afresh. |
 | `PLUGIN_FILE_BYTES_AT_MOST` | `api` | no | no | The most bytes the files of one plugin may hold together. Unset: no bound. |
 | `S3_ENDPOINT` | `api` | no | no | The origin of the store with the S3 API that files go to, such as `https://s3.us-east-1.amazonaws.com`. With `S3_BUCKET`: both or neither. Unset: the bytes of files are kept in PostgreSQL. See [The bucket](#the-bucket). |
 | `S3_BUCKET` | `api` | no | no | The bucket, which must exist: the console makes none, and refuses to start when it is not there. |
-| `S3_CREDENTIALS` | `api` | no | no | How requests to the bucket are signed. `keys`, the default: the pair below. `platform`: the credentials the platform hands the container at an endpoint of its own and renews, as a task's role on ECS or a pod's identity on EKS, named by the platform's own variables (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, or `AWS_CONTAINER_CREDENTIALS_FULL_URI` with `AWS_CONTAINER_AUTHORIZATION_TOKEN` or its `_FILE`), which the console reads only then ([ADR-0018](../docs/adr/0018-the-bucket-may-be-reached-with-the-credentials-the-platform-hands-the-container.md)). With `platform`, the keys are not set. |
+| `S3_CREDENTIALS` | `api` | no | no | How requests to the bucket are signed. `keys`, the default: the pair below. `platform`: the credentials the platform hands the container at an endpoint of its own and renews, as a task's role on ECS or a pod's identity on EKS, named by the platform's own variables (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, or `AWS_CONTAINER_CREDENTIALS_FULL_URI` with `AWS_CONTAINER_AUTHORIZATION_TOKEN` or its `_FILE`), which the console reads only then ([ADR-0018](../docs/adr/deploy.md)). With `platform`, the keys are not set. |
 | `S3_ACCESS_KEY_ID` | `api` | no | no | The access key id of the pair the console signs with. With `S3_SECRET_ACCESS_KEY`: both, required with `S3_CREDENTIALS=keys`. |
 | `S3_SECRET_ACCESS_KEY` | `api` | no | **yes** | Its secret. |
 | `S3_REGION` | `api` | no | no | The region the signature names. Default `us-east-1`, which a store without regions accepts. |
@@ -98,15 +98,15 @@ A variable that is set to an empty value counts as unset; a value that does not 
 
 Some variables need more than their row:
 
-- `DATABASE_URL`: The console's sessions ask for no JIT compilation as they begin, by the startup parameter `options` ([ADR-0277](../docs/adr/0277-the-consoles-sessions-run-without-jit-compilation.md)).
+- `DATABASE_URL`: The console's sessions ask for no JIT compilation as they begin, by the startup parameter `options` ([ADR-0277](../docs/adr/deploy.md)).
   The settings of a session go in the address: an `options` parameter of it is sent in place of the console's, and the environment's `PGOPTIONS` is not read.
   A pooler between the console and the database lets `options` through as it lets `statement_timeout` through, or ignores it (PgBouncer's `ignore_startup_parameters`), the sessions then running with JIT as the database has it;
-  one that refuses it refuses every connection of the console ([ADR-0280](../docs/adr/0280-a-pooler-before-the-database-lets-the-consoles-options-through-and-pgoptions-is-read-no-more.md)).
+  one that refuses it refuses every connection of the console ([ADR-0280](../docs/adr/deploy.md)).
 - `AUTH_SECRET`: Keep a copy where the deployment's other secrets are kept, and replace it as [Rotating the secret](#rotating-the-secret) says, never by changing it alone.
   Sessions and tokens are kept as hashes and do not depend on it: a new secret signs nobody out.
   Signing in exists only when this, `PUBLIC_URL` and at least one provider's client id and secret are set; setting some of them is a configuration error.
-- `SKILLS_ADDRESS`: The console asks as nobody unless a SkillCDN token reads the pack: the project's own ([ADR-0028](../docs/adr/0028-the-console-reads-a-projects-pack-through-the-deployments-rest-api-with-a-pack-token-for-a-private-one.md)), or, for a project that names no address, the workspace's, which an administrator sets on the Settings page or with `console workspace pack-token`;
-  either is connected with a code approved at the deployment ([ADR-0036](../docs/adr/0036-a-private-pack-is-connected-with-a-code-a-person-approves-from-the-projects-settings.md); SkillCDN 0.3.1 or later) or pasted, and needs `AUTH_SECRET` to be kept sealed; without one a private repository shows only where the deployment serves it to anyone.
+- `SKILLS_ADDRESS`: The console asks as nobody unless a SkillCDN token reads the pack: the project's own ([ADR-0028](../docs/adr/pack.md)), or, for a project that names no address, the workspace's, which an administrator sets on the Settings page or with `console workspace pack-token`;
+  either is connected with a code approved at the deployment ([ADR-0036](../docs/adr/pack.md); SkillCDN 0.3.1 or later) or pasted, and needs `AUTH_SECRET` to be kept sealed; without one a private repository shows only where the deployment serves it to anyone.
 - `SKILLS_DIR`: A directory that is not there is a configuration error; a pack that is not there is not found, and the deployment is not asked for it.
   Unset, or set to an empty value over the image's: a `local` address is asked of the deployment (`SKILLCDN_URL`) as every other address is, which serves one where it serves the packs of a directory of its own, and is not found elsewhere.
 - `PLUGINS_DIR`: The roles read it at boot and spawn a plugin host for each plugin under Node's permission model with no environment but what Node needs.
@@ -119,7 +119,7 @@ Every secret `NAME` may also be supplied as `NAME_FILE`, so container secret mou
 
 ## A custom console in the image
 
-The default UI is a build of the package's composition with the default configuration, and the `api` role serves whatever build `WEB_ROOT` names: its files, and its page for every path that is not a file or the API's, under the same policy ([ADR-0014](../docs/adr/0014-a-persons-own-console-is-served-from-their-machine-by-the-command.md)).
+The default UI is a build of the package's composition with the default configuration, and the `api` role serves whatever build `WEB_ROOT` names: its files, and its page for every path that is not a file or the API's, under the same policy ([ADR-0014](../docs/adr/cli.md)).
 An organization's own console, built from `@skillcdn/console` in a repository of its own ([the package's README](../packages/console/README.md#the-components-and-the-composition)), replaces the default UI by taking its place:
 
 ```dockerfile
@@ -137,7 +137,7 @@ A person's own console is not the deployment's concern: a member serves one from
 
 ## Plugins in the image
 
-A plugin is one npm package that adds a feature of the organization's work to the console, enabled by an administrator once it is installed ([ADR-0049](../docs/adr/0049-a-plugin-is-an-npm-package-installed-into-the-image-and-enabled-by-an-administrator.md), [docs/specs/plugins.md](../docs/specs/plugins.md)).
+A plugin is one npm package that adds a feature of the organization's work to the console, enabled by an administrator once it is installed ([ADR-0049](../docs/adr/plugins.md), [docs/specs/plugins.md](../docs/specs/plugins.md)).
 Installing is building the image: the deployment lists its plugins in a `package.json` of its own, installs them from that list's lockfile with no install scripts into one directory, and `PLUGINS_DIR` names the directory.
 The console's own image carries none; a deployment's image adds them the way it adds its own console:
 
@@ -167,7 +167,7 @@ ENV PLUGINS_DIR=/app/plugins
   Adding, updating or removing a plugin changes the list and the lockfile, builds a new image and rolls it out under the deployment's own review, minimum release age and lockfile hashes: the first line of the plugins' security model ([docs/specs/plugins.md](../docs/specs/plugins.md), "Security model").
   Nothing installs, downloads or updates a plugin at runtime, and the image's filesystem stays read-only; a directory mounted at `PLUGINS_DIR` is read the same way, for a machine that builds no image of its own ([the smallest install](#the-smallest-install-and-a-closed-network)).
 - **What runs it.**
-  The `api`, `worker` and `migrate` roles each read the directory at boot and spawn a plugin host for each plugin under Node's permission model ([ADR-0238](../docs/adr/0238-each-plugin-runs-in-a-host-process-of-its-own-and-the-console-reads-what-it-says-in-frames-under-a-bound.md)),
+  The `api`, `worker` and `migrate` roles each read the directory at boot and spawn a plugin host for each plugin under Node's permission model ([ADR-0238](../docs/adr/plugins.md)),
   each of which may read the plugins' directory and the console's own code and nothing else, with an environment of nothing but what Node needs; with `WORKER_IN_PROCESS`, the `api` role's host runs the hooks and the jobs too.
   The `migrate` role applies the plugins' SQL migrations and upgrades before the new `api` starts, as the [rollout contract](#rollout-contract) has it.
   An upgrade reaches through `ctx` what a job reaches, so the role is given the environment the `api` is given, the bucket's variables above all (`S3_*`): an upgrade that reads a file of the plugin's records finds it only in the store the `api` wrote it to.
@@ -178,9 +178,9 @@ ENV PLUGINS_DIR=/app/plugins
   A plugin that keeps a schema of its own gets one, and a login role, made by the console when an administrator enables it: the user of `DATABASE_URL` must hold `CREATEROLE` (`ALTER ROLE console CREATEROLE;` by the database's owner;
   the master user of a managed database holds it already) and own the database, as it does in the compose files, the smallest install and a managed database its master user made.
   Every role of the image reaches the database as that one user with one password, in an address that carries both before the host (`postgres://user:password@host/database`) and neither among its parameters, which the driver would take over them:
-  a plugin's role is given a password each process derives from it, so that the `api`, the `worker` and `migrate` sign in as the role without taking it from one another ([ADR-0148](../docs/adr/0148-a-plugins-role-has-one-password-every-process-arrives-at-and-the-consoles-user-holds-what-the-role-holds.md)).
+  a plugin's role is given a password each process derives from it, so that the `api`, the `worker` and `migrate` sign in as the role without taking it from one another ([ADR-0148](../docs/adr/plugins.md)).
   Without `CREATEROLE`, or with an address that carries no password or names a user or a password as a parameter, `GET /api/v1/plugins` says the capability is unavailable in this deployment, such a plugin cannot be enabled, and every other plugin runs.
-  The plugin's role may use its own schema and no schema of the console's (`public`, `drizzle`, `transcript`, `feed_order`) nor another plugin's ([ADR-0133](../docs/adr/0133-the-consoles-schemas-are-closed-to-every-role-when-a-plugin-first-gets-a-schema-of-its-own.md)).
+  The plugin's role may use its own schema and no schema of the console's (`public`, `drizzle`, `transcript`, `feed_order`) nor another plugin's ([ADR-0133](../docs/adr/plugins.md)).
   A new database lets every role use `public` through `PUBLIC`, so when the first such plugin is provisioned the console takes from `PUBLIC` what it holds on those schemas, and says so in its log (`PUBLIC may no longer use these schemas`).
   From then on **every other role of the database uses the console's schemas only by a grant of its own**: a role made to read the console's tables is granted the schema by name, `GRANT USAGE ON SCHEMA public TO <role>;`, by the database's owner.
   Where the console's user does not own the schema `public`, it may not take that from `PUBLIC`:
@@ -240,7 +240,7 @@ It writes `deploy/.env` with a database password of its own making, readable by 
 `--packs <dir>` names the directory of the organization's packs, and `--image <ref>` another image, an organization's own with its plugins say.
 It takes no secret as an argument and prints none.
 
-The image it pulls is written into the settings by its digest, the one the pull named, `CONSOLE_IMAGE=ghcr.io/skillcdn/console:<version>@sha256:...`, and `compose.yaml` names the database's image by its digest ([ADR-0249](../docs/adr/0249-what-is-built-from-and-run-is-named-by-its-digest-and-the-image-of-a-release-is-attested-and-checked-where-asked.md)):
+The image it pulls is written into the settings by its digest, the one the pull named, `CONSOLE_IMAGE=ghcr.io/skillcdn/console:<version>@sha256:...`, and `compose.yaml` names the database's image by its digest ([ADR-0249](../docs/adr/deploy.md)):
 a restart or a `docker compose up` runs those two images, whatever their tags mean later, until the script is run again.
 A run takes the image it is told with `--image`; else the image of the release its files are of, where the settings name none or one of `ghcr.io/skillcdn/console`; else the installation's own image as the settings name it, which it does not pull.
 An image built on the host, and one no registry gives at that moment while the host has it, keeps its name.
@@ -249,7 +249,7 @@ An image built on the host, and one no registry gives at that moment while the h
 Nobody signs in yet at that point, and the script says so: the console is not registered at an identity provider ([Signing in](#signing-in)).
 There are two ways on.
 
-**The script registers the console at GitHub, with one press** ([ADR-0171](../docs/adr/0171-the-smallest-install-registers-its-github-app-from-a-manifest-with-one-press.md)).
+**The script registers the console at GitHub, with one press** ([ADR-0171](../docs/adr/deploy.md)).
 `deploy/install.sh --github-app` serves one page on the host, `http://127.0.0.1:11196/`, which sends a browser to GitHub with the settings of a GitHub App; a person signed in there presses "Create GitHub App" once; GitHub sends the browser back with a code, which the script exchanges for the app's client id and secret.
 It writes them into `deploy/.env` with `PUBLIC_URL` (`--url`, else `http://127.0.0.1:<port>`, which is what a trial on one machine is) and `AUTH_SECRET`, brings the console up with signing in on, and makes the first administrator with the role `admin` ([The first administrator](#the-first-administrator)): whoever registered the app, unless `--admins <logins>` names others.
 Nothing GitHub hands back is printed, typed or passed as an argument.
@@ -300,10 +300,10 @@ npm install -g --offline --cache <the bundle>/command @skillcdn/console@<version
 which installs the command with the console's skills, on whatever system the machine runs, asking no registry.
 The package's tarball alone does not install there: npm asks a registry for what it depends on.
 
-What else a closed network needs: it reaches no git host and no SkillCDN deployment either, and no picture from elsewhere, which the console fetches for the pages ([ADR-0048](../docs/adr/0048-a-picture-from-elsewhere-is-read-through-the-console-from-a-public-address-and-kept-a-while.md)), so a page that names one shows its words instead.
+What else a closed network needs: it reaches no git host and no SkillCDN deployment either, and no picture from elsewhere, which the console fetches for the pages ([ADR-0048](../docs/adr/documents-and-files.md)), so a page that names one shows its words instead.
 The packs, each a directory in the SkillCDN Format, are synchronized by any means into the directory `--packs` named, `packs/` beside the compose file unless said, which serves `<name>` under it as `/local/org/<name>` (`PACKS_OWNER` in the settings file names the organization in place of `org`);
 a project names its pack on its Settings page, or `SKILLS_ADDRESS` names the organization's, and the console's own skills are at `/local/skillcdn/console` from the image.
-An agent reads every pack through the console, `console skills` and `console skill`, with the words a deployment would give it ([ADR-0031](../docs/adr/0031-the-console-reads-a-pack-as-the-skillcdn-command-does-and-a-local-one-from-a-directory.md)); nothing of a pack leaves the machine.
+An agent reads every pack through the console, `console skills` and `console skill`, with the words a deployment would give it ([ADR-0031](../docs/adr/pack.md)); nothing of a pack leaves the machine.
 Where the network holds a SkillCDN deployment of its own that serves the packs of a directory ([its deploy guide](https://github.com/skillcdn/skillcdn/blob/main/deploy/README.md)), the console is given the same directory and reads the packs as above, asking nobody;
 or it reads them through that deployment, for the search by meaning a deployment may have and where the deployment lets nobody read its directory without a token:
 `SKILLCDN_URL` names the deployment, `SKILLS_DIR` is set to an empty value so that a `local` address is asked there, and the token the deployment's operator made for the pack is set as the project's SkillCDN token, or the workspace's (`console project pack-token <key> --stdin`; no code connects it, since nobody signs in at such a deployment).
@@ -312,8 +312,8 @@ Signing in needs an identity provider the network reaches: GitHub Enterprise Ser
 
 ## The reference deployment
 
-An organization deploys the console with an agent, through [`skills/deploying-a-console`](../skills/deploying-a-console/SKILL.md) ([ADR-0017](../docs/adr/0017-the-reference-deployment-is-the-image-on-aws-behind-cloudflare-written-as-a-skill.md)):
-the image as tasks on AWS (ECS with Fargate) next to a managed PostgreSQL (RDS) and a bucket (S3), which the tasks reach with their role's own credentials and no key ([ADR-0018](../docs/adr/0018-the-bucket-may-be-reached-with-the-credentials-the-platform-hands-the-container.md)), the secrets in a parameter store,
+An organization deploys the console with an agent, through [`skills/deploying-a-console`](../skills/deploying-a-console/SKILL.md) ([ADR-0017](../docs/adr/deploy.md)):
+the image as tasks on AWS (ECS with Fargate) next to a managed PostgreSQL (RDS) and a bucket (S3), which the tasks reach with their role's own credentials and no key ([ADR-0018](../docs/adr/deploy.md)), the secrets in a parameter store,
 reached only through Cloudflare, whose tunnel's connector runs beside the `api` container so that nothing listens on the internet; built and rolled out by a private deployment repository of the organization's own on every push, with `migrate` as a one-off task before the services roll.
 The skill asks the organization's size and shows the monthly cost before anything is made, sized from one person to a hundred; the shape held on an organization's own accounts (2026-10).
 It is the reference, not the only way: every other platform deploys from this contract, and the definitions of an organization's own deployment stay in its own repository.
@@ -323,23 +323,23 @@ It is the reference, not the only way: every other platform deploys from this co
 People sign in through an identity provider the organization already uses: GitHub, Google (Workspace), or both.
 For GitHub, register a GitHub App (the organization's settings, Developer settings, GitHub Apps): its homepage is `PUBLIC_URL`, its callback URL `PUBLIC_URL/auth/gh/callback`, no webhook, and, for the organization to say who is in, the organization permission Members, read-only, with the app installed on the organization;
 the app's client id and a client secret sign people in, and its id with a private key read the organization (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`; in an env file the key is one line in double quotes, its line breaks written as `\n`).
-Such an app is registered with one press where a script does it from a manifest ([ADR-0171](../docs/adr/0171-the-smallest-install-registers-its-github-app-from-a-manifest-with-one-press.md)):
+Such an app is registered with one press where a script does it from a manifest ([ADR-0171](../docs/adr/deploy.md)):
 `install.sh --github-app` on the smallest install ([above](#installing-with-the-script)), and the same script from the skill [`deploying-a-console`](../skills/deploying-a-console/references/access.md) elsewhere.
 An OAuth app signs people in as well, without an organization to vouch for them.
-Naming the organization also lets the console confirm the account an agent account signs in with ([ADR-0126](../docs/adr/0126-an-agent-account-at-a-git-host-is-bound-to-the-hosts-account-when-it-is-added.md)); a deployment that signs people in at GitHub and names none lets an agent account in by its login alone until its first sign-in.
+Naming the organization also lets the console confirm the account an agent account signs in with ([ADR-0126](../docs/adr/agent-accounts.md)); a deployment that signs people in at GitHub and names none lets an agent account in by its login alone until its first sign-in.
 No scopes are needed: the console asks only who the person is.
 For Google, register an OAuth client of the web application type in a Google Cloud project, with `PUBLIC_URL/auth/google/callback` as an authorized redirect URI; the console asks for identity only (`openid email profile`).
 Either way the console asks the provider who the person is, once, and keeps nothing of the credential.
 Then set the provider's client id and secret, `AUTH_SECRET` (32 random characters or more) and `PUBLIC_URL`, and make the first administrator ([below](#the-first-administrator)).
 
-Who else is in is the console's own record, kept by an administrator ([ADR-0022](../docs/adr/0022-who-is-in-is-the-consoles-own-record-and-an-administrator-keeps-it.md)): on the People page, or with `console person`, an administrator lets a login in, and whoever signs in with that account is a person from then on;
+Who else is in is the console's own record, kept by an administrator ([ADR-0022](../docs/adr/workspace.md)): on the People page, or with `console person`, an administrator lets a login in, and whoever signs in with that account is a person from then on;
 `GOOGLE_WORKSPACE_DOMAIN` lets everyone of a Workspace in, as Google vouches for them at sign-in; `GITHUB_ORG` lets everyone of the organization in, as GitHub says at sign-in and every ten minutes after, so that those who left are out and those who returned are in, and an administrator changes neither (to keep one who left, an administrator lists their login).
 An administrator takes a person out on the same page: they are refused on every request from the next one, their agents' tokens with them, and kept with everything they did; and takes them back in.
 A domain or an organization taken out of the configuration takes its people with it on the next request.
 The worker reads the organization; a single-container install with `WORKER_IN_PROCESS` reads it from the `api` role.
 A `worker` of its own is given the whole of signing in, as the `api` is: without it, the console starts the worker with no sign-in, and it reads neither the organization nor the Workspace's directory.
 
-A Workspace domain is read the same way once its directory is connected ([ADR-0242](../docs/adr/0242-the-workspaces-directory-at-google-is-read-with-a-grant-an-administrator-connects.md)).
+A Workspace domain is read the same way once its directory is connected ([ADR-0242](../docs/adr/workspace.md)).
 Until then, the console only knows who Google vouches for at sign-in, so someone suspended or deleted in the Workspace keeps their sessions.
 The console tells its administrators so once, in the bell.
 
@@ -357,7 +357,7 @@ The console keeps the grant sealed with `AUTH_SECRET`, and `migrate reseal` seal
 The worker reads the domain's users every ten minutes, given the same signing-in settings as the `api` role, as for `GITHUB_ORG` (a single-container install with `WORKER_IN_PROCESS` reads it from the `api` role): whoever is suspended, archived or deleted is taken out, and taken back in when they are back, unless an administrator took them out.
 Where an attempt fails, the Settings page says why and what to do: the API turned off (with a link to turn it on), the permission unticked, an account that may not read users or is of another Workspace.
 
-When the organization or the directory cannot be read for three hours in a row, the administrators are told once, and the Settings page shows when each was last read ([ADR-0243](../docs/adr/0243-a-reading-of-who-is-in-that-fails-for-hours-is-told-to-the-administrators.md)).
+When the organization or the directory cannot be read for three hours in a row, the administrators are told once, and the Settings page shows when each was last read ([ADR-0243](../docs/adr/workspace.md)).
 **Disconnect** on the same page takes the grant back at Google.
 
 What the browser holds is a session cookie that scripts cannot read, bound to the host over TLS (`__Host-`); the database holds its hash.
@@ -365,7 +365,7 @@ At an origin without TLS, which is for this machine alone (`http://127.0.0.1:<po
 A request that changes something must come from the console's own pages: the browser names its origin, and the console compares it with `PUBLIC_URL`.
 
 An agent, a script or a console of a person's own holds a token instead, made by that person on the console's Agents page and presented as `Authorization: Bearer`: it is that person for the board's purposes, needs no origin, expires after at most a year or never, as the person chooses within what `TOKEN_DAYS_AT_MOST` allows, and is removed on the same page, by the person or by an administrator.
-An agent gets its token without anyone copying one: its command shows a short code and an address, and the person approves on the console's own pages ([ADR-0011](../docs/adr/0011-an-agent-connects-with-a-short-code-a-person-approves-and-the-token-is-never-shown.md)).
+An agent gets its token without anyone copying one: its command shows a short code and an address, and the person approves on the console's own pages ([ADR-0011](../docs/adr/sign-in.md)).
 The database holds its hash; a token cannot make tokens; a person holds a bounded number of them.
 Nothing here needs configuring.
 
@@ -374,7 +374,7 @@ A read of a decision that waits for its answer (`GET /api/v1/decisions/<id>?wait
 
 ## The first administrator
 
-Who administers the workspace is the database's record, kept on the People page by an administrator ([ADR-0244](../docs/adr/0244-administrators-are-the-databases-and-the-first-is-made-by-the-operator-with-the-images-role-admin.md)).
+Who administers the workspace is the database's record, kept on the People page by an administrator ([ADR-0244](../docs/adr/workspace.md)).
 The first is made by whoever operates the image, with its role `admin`, run once where the database is reachable, as `migrate` is, with the same environment as `api`:
 
 ```sh
@@ -396,7 +396,7 @@ While no active person administers the workspace, the `api` role says so at ever
 
 ## Rotating the secret
 
-`AUTH_SECRET` is replaced in three steps, and nothing the console sealed is lost ([ADR-0127](../docs/adr/0127-the-deployments-secret-is-rotated-with-the-one-before-read-beside-it-and-a-step-that-seals-again.md)).
+`AUTH_SECRET` is replaced in three steps, and nothing the console sealed is lost ([ADR-0127](../docs/adr/deploy.md)).
 Nobody is signed out, and no token an agent holds changes.
 
 1. **Roll out the new secret beside the old one.**
@@ -437,14 +437,14 @@ What to know beside the steps:
 
 ## The bucket
 
-The files runs hand in and people attach to documents go to a bucket with the S3 API when one is configured, and to rows of PostgreSQL otherwise ([ADR-0016](../docs/adr/0016-the-bucket-is-reached-through-the-s3-api-with-the-consoles-own-signing-and-reads-what-the-rows-kept-before-it.md)).
+The files runs hand in and people attach to documents go to a bucket with the S3 API when one is configured, and to rows of PostgreSQL otherwise ([ADR-0016](../docs/adr/deploy.md)).
 Any store that speaks the API serves: a cloud's object storage, or a self-hosted one.
 Make the bucket, private, with no versioning, lifecycle rules or public access needed; make a pair of keys that may read and write objects in it and nothing else, or, on a platform that hands the container credentials of its own, give the container a role that may;
 a deployment with agent accounts lets them delete objects under `<S3_KEY_PREFIX>transcript/` as well, and nowhere else, since sealing an event takes its long text and its pictures out of the store, and a store that refuses leaves the event unsealed, answered `503 file.store_unavailable`;
 and set `S3_ENDPOINT` (the store's origin), `S3_BUCKET`, and either `S3_ACCESS_KEY_ID` with `S3_SECRET_ACCESS_KEY` or `S3_CREDENTIALS=platform`.
 `S3_REGION` where the store has regions and the bucket is not in `us-east-1`; `S3_KEY_PREFIX` when the bucket is shared with something else; `S3_PATH_STYLE=false` where the store wants the bucket in the host name.
 The console signs every request itself, with no SDK: with keys, they come from the environment as the database's password does and are rotated the same way;
-with `S3_CREDENTIALS=platform`, it reads the credentials the platform hands the container at the endpoint the platform names, asks again before they expire, and holds nothing long-lived ([ADR-0018](../docs/adr/0018-the-bucket-may-be-reached-with-the-credentials-the-platform-hands-the-container.md)).
+with `S3_CREDENTIALS=platform`, it reads the credentials the platform hands the container at the endpoint the platform names, asks again before they expire, and holds nothing long-lived ([ADR-0018](../docs/adr/deploy.md)).
 No credentials file of a platform is read.
 
 Every file is one object under the SHA-256 of its bytes, below the prefix: the console keeps nothing it did not receive whole, and reads back nothing that is not the bytes of its hash.
@@ -456,10 +456,10 @@ Locally, `deploy/compose.dev.yaml` runs a store with the S3 API on `127.0.0.1:70
 
 ## The transcript of a month that is past
 
-An agent account's sessions leave a transcript that the console keeps for good and never deletes ([ADR-0086](../docs/adr/0086-a-session-leaves-a-transcript-that-is-kept-for-good.md)).
+An agent account's sessions leave a transcript that the console keeps for good and never deletes ([ADR-0086](../docs/adr/transcript-and-usage.md)).
 It grows with the work, and what becomes of the old part is yours: the console lays it out so that a month is moved alone, with the database's and the bucket's own tools, and keeps working while a month is away.
 
-Through the console an event is read for thirty days after it arrived, and no longer ([ADR-0230](../docs/adr/0230-what-is-older-than-a-week-of-a-transcript-is-read-by-administrators-alone-and-older-than-thirty-days-in-the-database.md)):
+Through the console an event is read for thirty days after it arrived, and no longer ([ADR-0230](../docs/adr/transcript-and-usage.md)):
 for a week by the account's supervisors and the account itself, then by the workspace's administrators alone, then by nobody; what is older is read in the database, by whoever keeps it.
 This holds of a month that is attached as of one brought back.
 
@@ -474,7 +474,7 @@ Everything of a session is under the month it began in, by UTC, in the schema `t
 
 **The console puts a month away itself.**
 Every hour the `worker` (the `api` with `WORKER_IN_PROCESS`) looks for a month that ended `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` ago (default `30`), whose sessions all ended as long ago, or, left open,
-were last heard from as long ago ([ADR-0231](../docs/adr/0231-an-open-session-holds-its-own-month-alone-and-only-while-it-is-heard-from.md)), and detaches its partitions, the events first, each `concurrently`, so that no read or write of the console waits behind it; it logs `months of the transcript were put away` with the months.
+were last heard from as long ago ([ADR-0231](../docs/adr/transcript-and-usage.md)), and detaches its partitions, the events first, each `concurrently`, so that no read or write of the console waits behind it; it logs `months of the transcript were put away` with the months.
 A detach of PostgreSQL's that was cut short is finished by the next pass.
 The detached tables stay in the database, every row of them, under the names above: read them there, dump them, move them to other storage, as your procedure says.
 Nothing is deleted, and the objects under the month's prefix in a bucket stay where they are, for the bucket's own tools to move, a lifecycle rule to a colder class say.
@@ -507,7 +507,7 @@ alter table transcript.blobs attach partition transcript.blobs_2026_11 for value
 
 A month brought back is read through the console by the rules above, so not at all once it is past thirty days, and the worker puts it away again at its next pass: to keep one attached while you work on it, `verify` say, set `TRANSCRIPT_PUT_AWAY_AFTER_DAYS=0` on the worker meanwhile.
 
-A month that is back is checked against what never left: every session's row keeps the head of a chain over its events ([ADR-0090](../docs/adr/0090-a-sessions-events-are-held-by-a-chain-whose-head-stays-with-the-session.md)), and the image's `verify` role reads the month against it.
+A month that is back is checked against what never left: every session's row keeps the head of a chain over its events ([ADR-0090](../docs/adr/transcript-and-usage.md)), and the image's `verify` role reads the month against it.
 
 ```sh
 docker run --rm --env-file .env skillcdn-console verify 2026-11    # or no month, for every month that is there
@@ -516,7 +516,7 @@ docker run --rm --env-file .env skillcdn-console verify 2026-11    # or no month
 It writes a line, `transcript session does not hold`, for every session with an event changed, taken out, put in, emptied and marked as sealed, or without its digest, or with an event past the last of a session that is over, naming the session, the event and why;
 then `transcript verified`, with the months, the sessions, the events, how many of them were sealed, and how many sessions do not hold (`broken`) or have no chain (`unchained`, begun before the chain was kept).
 It ends with 1 where a session does not hold or a month asked for is away, with 0 otherwise, and changes nothing; it needs `DATABASE_URL` and nothing else.
-A session's row keeps which of its events were sealed ([ADR-0103](../docs/adr/0103-a-session-says-which-of-its-events-were-sealed-and-the-check-holds-a-month-to-it.md)), which is what a sealed event is held to.
+A session's row keeps which of its events were sealed ([ADR-0103](../docs/adr/transcript-and-usage.md)), which is what a sealed event is held to.
 The bytes of the long texts and the pictures are held by their names, which are their hashes: the bucket's own tools check an object against its name.
 A month that was put away before a release that changed the transcript's tables is brought to their shape before it is attached, the columns that release added among it.
 
@@ -539,7 +539,7 @@ With `x-forwarded-for`, the chain is walked from the nearest proxy and the first
 A proxy on the same host, such as a tunnel's connector beside the container, is the loopback, which has two addresses: `TRUSTED_PROXIES=127.0.0.1,::1`, so that the header is believed whichever the proxy connects over.
 
 Where the client is, as the proxy or CDN names it, is read the same way, from a trusted proxy alone, and only shown:
-beside a person's sessions and beside a request to connect ([ADR-0240](../docs/adr/0240-a-request-to-connect-lasts-fifteen-minutes-and-says-where-it-came-from.md), [ADR-0241](../docs/adr/0241-a-session-says-where-it-signed-in-and-was-seen-and-on-what-and-a-trusted-proxy-names-the-place.md)).
+beside a person's sessions and beside a request to connect ([ADR-0240](../docs/adr/sign-in.md), [ADR-0241](../docs/adr/sign-in.md)).
 Make sure the proxy overwrites each header rather than passing on what the client sent, or a client is wherever it says.
 Two proxies are known by name:
 
@@ -563,11 +563,11 @@ A console that outside builders, customers or several teams work on beside the o
 None is on by default: a console of one organization needs none of them.
 
 - **Who sees whom.**
-  On the Settings page, who sees whom set to the people one shares a project with (`peopleVisibility: shared_projects`): a member sees the people of their projects and the administrators, and nobody else ([ADR-0035](../docs/adr/0035-who-may-see-whom-is-decided-by-one-policy-and-the-workspace-keeps-its-settings.md)).
-  A project of outsiders, or of a customer, is private, so that its members, its tasks and its pages are theirs alone; a project is made by an administrator, so a member learns of no project that is not theirs ([ADR-0045](../docs/adr/0045-a-project-is-made-by-an-administrator.md)).
+  On the Settings page, who sees whom set to the people one shares a project with (`peopleVisibility: shared_projects`): a member sees the people of their projects and the administrators, and nobody else ([ADR-0035](../docs/adr/workspace.md)).
+  A project of outsiders, or of a customer, is private, so that its members, its tasks and its pages are theirs alone; a project is made by an administrator, so a member learns of no project that is not theirs ([ADR-0045](../docs/adr/workspace.md)).
 - **The client address.**
   `TRUSTED_PROXIES` names the proxy or the tunnel in front, and `CLIENT_IP_HEADER` where it writes the client's address ([Behind a reverse proxy](#behind-a-reverse-proxy)).
-  The bound on connection requests per address ([ADR-0047](../docs/adr/0047-a-connection-request-is-bounded-per-address-and-the-oldest-not-yet-approved-makes-way.md)), the access log, the list of a person's sessions and the page of a request to connect read the address from them;
+  The bound on connection requests per address ([ADR-0047](../docs/adr/sign-in.md)), the access log, the list of a person's sessions and the page of a request to connect read the address from them;
   without them every request is the proxy's own, one address's bound is everyone's, and every request to connect looks as if it came from the browser's own address.
   `PROXY_HEADERS` names a known proxy's headers at once, the place of an address among them.
 - **What a project may hold.**
@@ -575,7 +575,7 @@ None is on by default: a console of one organization needs none of them.
   A file over it is refused before any byte is kept, and nothing is deleted on its own.
 - **The files in a bucket**, not in PostgreSQL ([The bucket](#the-bucket)): on a shared console they are many, and the database is not where they belong.
 - **Tokens that end.**
-  `TOKEN_DAYS_AT_MOST`, say `90`, so that a token left on a machine ends on its own; a person who is out is refused with the reason whatever tokens they hold ([ADR-0044](../docs/adr/0044-a-token-of-a-person-who-is-out-is-kept-and-refused-with-the-reason-until-they-are-back-in.md)).
+  `TOKEN_DAYS_AT_MOST`, say `90`, so that a token left on a machine ends on its own; a person who is out is refused with the reason whatever tokens they hold ([ADR-0044](../docs/adr/sign-in.md)).
   `SESSION_TTL_DAYS` shorter than its default where the machines are shared.
   A command signed in as the account itself (`console login --self`, what an agent account's machine holds) is a session and not a token: `TOKEN_DAYS_AT_MOST` does not bound it, and it lasts while it is used, ending when left unused for `SESSION_TTL_DAYS`, or when the member or a supervisor ends it; a request refused because the member is out is no use of it.
 - **Runs and tasks that end.**
@@ -583,11 +583,11 @@ None is on by default: a console of one organization needs none of them.
 - **Requests per client** are limited at the reverse proxy or the load balancer ([What a platform must provide](#what-a-platform-must-provide)): the image limits none, by design, since the proxy sees every client and the console only its own process.
 - **The access log** (`ACCESS_LOG`) holds the addresses of people outside the organization: keep it only as long as the privacy policy says, or turn it off where the proxy keeps one.
 - **Where people sign in from.**
-  A session keeps the address and the place it signed in from and was last seen at, and what the browser said it is, its user agent and the three hints a browser sends unasked ([ADR-0290](../docs/adr/0290-a-session-keeps-the-hints-its-browser-sent-unasked-and-is-read-by-skillcdns-reading-of-a-browser.md)),
-  for as long as it lives and for `SESSION_HISTORY_DAYS` after it ended (default `90`), as a past sign-in without the hash of its token ([ADR-0256](../docs/adr/0256-a-session-that-ended-is-kept-as-a-past-sign-in-for-a-bounded-time-without-its-secret-and-a-session-says-how-it-signed-in.md)), and shows them to its person alone; `SESSION_HISTORY_DAYS=0` keeps nothing of a session once it ended.
-  A request to connect keeps the same of where it came from for its fifteen minutes and shows them to the person asked to approve it ([ADR-0240](../docs/adr/0240-a-request-to-connect-lasts-fifteen-minutes-and-says-where-it-came-from.md), [ADR-0241](../docs/adr/0241-a-session-says-where-it-signed-in-and-was-seen-and-on-what-and-a-trusted-proxy-names-the-place.md)).
+  A session keeps the address and the place it signed in from and was last seen at, and what the browser said it is, its user agent and the three hints a browser sends unasked ([ADR-0290](../docs/adr/sign-in.md)),
+  for as long as it lives and for `SESSION_HISTORY_DAYS` after it ended (default `90`), as a past sign-in without the hash of its token ([ADR-0256](../docs/adr/sign-in.md)), and shows them to its person alone; `SESSION_HISTORY_DAYS=0` keeps nothing of a session once it ended.
+  A request to connect keeps the same of where it came from for its fifteen minutes and shows them to the person asked to approve it ([ADR-0240](../docs/adr/sign-in.md), [ADR-0241](../docs/adr/sign-in.md)).
   Say so in the privacy policy.
-- **Pictures from elsewhere** are fetched by the console ([ADR-0048](../docs/adr/0048-a-picture-from-elsewhere-is-read-through-the-console-from-a-public-address-and-kept-a-while.md)), so that a page shows no reader's address to an origin outside; nothing to set, but outbound HTTPS to public addresses must be open where the pictures are wanted, and closed, a page shows the picture's words instead.
+- **Pictures from elsewhere** are fetched by the console ([ADR-0048](../docs/adr/documents-and-files.md)), so that a page shows no reader's address to an origin outside; nothing to set, but outbound HTTPS to public addresses must be open where the pictures are wanted, and closed, a page shows the picture's words instead.
 
 ## Process contract
 
@@ -597,14 +597,14 @@ None is on by default: a console of one organization needs none of them.
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off.
 - The lines the roles log at start are stable, so that a deployment's check may look for them:
   `migrate` logs `migrations applied`, then `indexes built`, which names the indexes it built beside the running console (`built`, none once they are there) and counts those it could not (`failed`), as an error where there is one, with what the database said of each (`left`),
-  the run going through and the next one building them ([ADR-0285](../docs/adr/0285-an-index-on-a-table-the-board-writes-is-built-concurrently-by-migrate-after-the-migrations-and-a-tasks-events-are-read-newest-first-by-one.md)), and with plugins in the image ends with `plugin upgrades applied`, which says how many steps ran (`steps`) and how many plugins are left behind their code (`failed`,
+  the run going through and the next one building them ([ADR-0285](../docs/adr/deploy.md)), and with plugins in the image ends with `plugin upgrades applied`, which says how many steps ran (`steps`) and how many plugins are left behind their code (`failed`,
   their keys in `behind`), as an error where there is one; `migrate reseal` logs `sealed again`, and after it `the previous secret opened no value` where that secret opened none and some values open with neither ([Rotating the secret](#rotating-the-secret));
   `api` logs `serving the UI` (with a UI), `files go to the bucket` (with a bucket) and `api listening`, whose `signIn` lists the providers set.
 
 ## Verifying a release
 
 The image of every release after 0.6.7 carries an attestation:
-a statement that the release workflow of this repository built the image of that digest, signed through Sigstore with the short-lived identity GitHub Actions gives the job that attests, and with no key of anybody's ([ADR-0249](../docs/adr/0249-what-is-built-from-and-run-is-named-by-its-digest-and-the-image-of-a-release-is-attested-and-checked-where-asked.md)).
+a statement that the release workflow of this repository built the image of that digest, signed through Sigstore with the short-lived identity GitHub Actions gives the job that attests, and with no key of anybody's ([ADR-0249](../docs/adr/deploy.md)).
 It is kept with the repository and beside the image in the registry, and anyone can check it:
 
 ```sh
@@ -630,12 +630,12 @@ The images of the releases up to 0.6.7 were published without an attestation and
 An organization's image with its plugins or its pages is built from the image of a release ([Plugins in the image](#plugins-in-the-image)): check that one first, and name it in the build by the digest that was checked, `ghcr.io/skillcdn/console:<version>@sha256:...`.
 The check is of the console's image alone; the database's image is another project's, and `compose.yaml` names it by its digest.
 
-The package carries a provenance attestation of the same kind, made by the registry's trusted publishing ([ADR-0007](../docs/adr/0007-the-package-is-published-through-trusted-publishing-and-versioned-on-the-core-line.md)): the page of a version on the registry shows the commit and the run it was built from, and `npm audit signatures` checks it for what a project installed.
+The package carries a provenance attestation of the same kind, made by the registry's trusted publishing ([ADR-0007](../docs/adr/repository.md)): the page of a version on the registry shows the commit and the run it was built from, and `npm audit signatures` checks it for what a project installed.
 
 ## Building a release
 
 CI builds the image on every change and exercises it, and publishes nothing.
-The release workflow does, once the package of a release is published ([ADR-0092](../docs/adr/0092-the-image-of-a-release-is-published-and-the-smallest-install-is-made-from-a-bundle.md)):
+The release workflow does, once the package of a release is published ([ADR-0092](../docs/adr/deploy.md)):
 it builds the image from the same commit and pushes it to this repository's own container registry as `ghcr.io/skillcdn/console:<version>` and `latest`, for `linux/amd64` and `linux/arm64`, with the build's provenance and a list of what it contains, signed in with the token of its own job, so that no secret is stored for it.
 A version the registry has is never built again.
 The image is built by the run that published the package and by no later one: where its job fails, run that run's failed jobs again (`gh run rerun <run id> --failed`), since a later push to `main` finds the version on the registry of packages and builds nothing.
@@ -691,7 +691,7 @@ Set once in GitHub and on the registry; none of it can be expressed in files her
   Without the `publish` action it answers `403 OIDC permission denied for this action`, since only staged publishes are allowed by default.
   Either way the Publish job fails within a second and nothing is published, so the run can be repeated once the publisher is right.
   A registration is pending until the workflow publishes through it once, and expires after two days unused: a package that saw no release in that time needs it registered again before its next one.
-- A new package's first version is published by a maintainer by hand, before its publisher can be registered; `@skillcdn/console` is past that since 0.1.0 ([ADR-0007](../docs/adr/0007-the-package-is-published-through-trusted-publishing-and-versioned-on-the-core-line.md)):
+- A new package's first version is published by a maintainer by hand, before its publisher can be registered; `@skillcdn/console` is past that since 0.1.0 ([ADR-0007](../docs/adr/repository.md)):
   from a clean checkout of the commit on `main` that the version pull request made, `pnpm install --frozen-lockfile`, `pnpm turbo run build --filter=@skillcdn/console`, then `pnpm --filter @skillcdn/console publish --access public` with the registry's one-time password.
   The Publish job of that commit fails, as expected, with `404`; register the publisher right after, and make the next release within two days so that the registration is used.
 - The image's package at the repository's host, `console` under Packages, is public, and the repository may write it: the first run of the release workflow's image job makes the package, private as every new one is, so a maintainer sets its visibility to public once, and under its settings, Manage Actions access, gives this repository the role Write.

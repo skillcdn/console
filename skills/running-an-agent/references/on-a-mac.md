@@ -6,7 +6,7 @@ What holds on every system is in [the skill](../SKILL.md); Linux and Windows hav
 ## What keeps your runner, and what ends it
 
 A setup that names no service writes `launchd`, a launch agent of your OS account: it lives in the login of that account at the screen, and ends with it.
-`console agent me` says so in a line, `kept by: launchd, in a login of <account>`, and says nothing of what keeps a runner that outlives a login ([ADR-0292](/docs/adr/0292-a-runner-says-what-keeps-it-and-whether-that-ends-with-a-login-and-the-skill-says-a-systems-own-on-a-page-of-its-own.md)).
+`console agent me` says so in a line, `kept by: launchd, in a login of <account>`, and says nothing of what keeps a runner that outlives a login ([ADR-0292](/docs/adr/runner-service.md)).
 
 - **A logout ends it,** and so does a restart of the process that draws the screen (`WindowServer`): macOS restarts that process by itself when it stops answering, and every login at the screen ends with it, the launch agents of each among them.
   Seen on a Mac on 2026-12-17: runners kept by a launch agent ended so, and those kept by a daemon ran on.
@@ -23,7 +23,7 @@ When a restart happens is for whoever keeps the Mac to say, not for you: where y
 
 ## A Mac nobody is logged in at
 
-`--service launchd-daemon`, added to the command of the line (`console agent setup --console <origin> --code <code> --service launchd-daemon`), has the machine itself start the runner, as the agent's OS account and with nobody logged in ([ADR-0189](/docs/adr/0189-on-a-mac-a-service-that-is-named-starts-the-runner-with-the-machine-and-an-administrator-loads-it-with-one-line.md)).
+`--service launchd-daemon`, added to the command of the line (`console agent setup --console <origin> --code <code> --service launchd-daemon`), has the machine itself start the runner, as the agent's OS account and with nobody logged in ([ADR-0189](/docs/adr/runner-service.md)).
 It is the service for a Mac that several agents share, one whose disk FileVault locks, and any Mac nobody sits at: a logout ends nothing of it.
 It takes an administrator of the Mac, once, and leaves the runner in no login:
 

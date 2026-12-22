@@ -183,8 +183,8 @@ type Ready<T> = Extract<T, { readonly status: "ready" }>;
 
 /**
  * Every skill and document the address serves, as a search without words answers them, made
- * from what the pack says of itself in the one answer the console already has (ADR-0118, point
- * 5): the console's API takes no search without words, and a listing asked page by page through
+ * from what the pack says of itself in the one answer the console already has
+ * (ADR-0118): the console's API takes no search without words, and a listing asked page by page through
  * a console that may be far would be several requests for the answer one gives. A folder's
  * README is marked as its overview by the rule @skillcdn/core exports. With `limit`, as many of
  * them from where `cursor` says, and the cursor of the next where more follow: the pages the

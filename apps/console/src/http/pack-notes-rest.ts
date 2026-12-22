@@ -176,7 +176,7 @@ export function registerPackNotesRest(
     return new Set([...inUse, ...archived].map((view) => view.id));
   };
 
-  // A note left (ADR-0178, point 1): by any member, themselves or through their agent. On the
+  // A note left (ADR-0178): by any member, themselves or through their agent. On the
   // pack of the project the command names, which is the organization's where the project names
   // none, and on the organization's where it names no project.
   app.post(REST_ROUTES.packNotes, tooLarge, async (c) => {

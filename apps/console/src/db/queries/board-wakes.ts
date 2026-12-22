@@ -48,7 +48,7 @@ import { type PersonRecord, personColumns, toPerson } from "./people.js";
 import { excerptOf } from "./runs.js";
 import { judgeOfTask, listReviewsFor, listTasksOf } from "./tasks.js";
 
-// Whom the board tells of what happens on it (ADR-0157, and ADR-0085, point 10, for the wakes):
+// Whom the board tells of what happens on it (ADR-0157):
 // what an event of the feed means to the members it concerns, a person and an agent account by
 // the same rules. Read by the worker from a cursor over the feed, as the plugins' hooks are.
 // Each becomes a notification, which the member reads in the console, and for an agent account
@@ -1209,7 +1209,7 @@ export interface BriefedAccount {
 }
 
 /**
- * The agent accounts a briefing is for (ADR-0085, point 11): those that are in, and whose runner
+ * The agent accounts a briefing is for (ADR-0085): those that are in, and whose runner
  * was ever heard from. An account no machine was set up for is briefed of nothing.
  */
 export async function accountsToBrief(

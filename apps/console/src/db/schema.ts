@@ -599,7 +599,7 @@ export const agentRunners = pgTable(
     model: text(),
     effort: text(),
     /**
-     * The hours the account keeps (ADR-0085, point 11), `HH:MM` in the workspace's time zone:
+     * The hours the account keeps (ADR-0085), `HH:MM` in the workspace's time zone:
      * when its day starts, the usual hour where null, and when it ends, with no end where null.
      */
     dayStart: text(),
@@ -711,7 +711,7 @@ export const agentInvitations = pgTable(
 );
 
 /**
- * Where the board's wake rules have read the feed to (ADR-0085, point 10): the number of the
+ * Where the board's wake rules have read the feed to (ADR-0157): the number of the
  * last event whose wakes were sent, a row for the workspace, which is also what one pass locks
  * against another.
  */
@@ -774,7 +774,7 @@ export const agentListens = pgTable(
 );
 
 /**
- * A picture a supervisor sent with a tell (ADR-0086, point 4): of that signal, kept with the
+ * A picture a supervisor sent with a tell (ADR-0095): of that signal, kept with the
  * account's record, its bytes among the board's files under their hash.
  */
 export const agentSignalFiles = pgTable(

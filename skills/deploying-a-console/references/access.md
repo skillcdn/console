@@ -114,10 +114,10 @@ Without `gh`, the person creates an empty private repository in the browser (New
 
 ### The GitHub App, for signing in with GitHub, and for the organization to say who is in
 
-One app does both ([ADR-0022](/docs/adr/0022-who-is-in-is-the-consoles-own-record-and-an-administrator-keeps-it.md)): its client signs people in, and, installed on the organization, it lets the console read who is a member, at sign-in and every ten minutes after.
+One app does both ([ADR-0022](/docs/adr/workspace.md)): its client signs people in, and, installed on the organization, it lets the console read who is a member, at sign-in and every ten minutes after.
 It is made once the console's address is known, by the script first and by hand where that does not go.
 
-**With one press, by the script** ([github-app.mjs](../scripts/github-app.mjs), [ADR-0171](/docs/adr/0171-the-smallest-install-registers-its-github-app-from-a-manifest-with-one-press.md)), on the machine whose browser the person is signed in to GitHub with:
+**With one press, by the script** ([github-app.mjs](../scripts/github-app.mjs), [ADR-0171](/docs/adr/deploy.md)), on the machine whose browser the person is signed in to GitHub with:
 
 ```sh
 node scratch/github-app.mjs --url https://<hostname> --org <the organization's login> --secrets "$SECRETS" --wait 100
@@ -134,7 +134,7 @@ node scratch/github-app.mjs --url https://<hostname> --org <the organization's l
   Everyone of the organization is in from then on; the plan's `GITHUB_ORG` is the organization's login.
 - Without an organization, leave `--org` out: the app signs people in, the key is not kept, and an administrator lets each person in on the People page.
 - Where GitHub refuses the settings, its page says why: go on by hand, below; and so where the person's browser is on another device than this machine, since the page is this machine's own.
-  The script was run against a stand-in for GitHub and not yet against GitHub itself ([ADR-0171](/docs/adr/0171-the-smallest-install-registers-its-github-app-from-a-manifest-with-one-press.md)): say in the record which way the app was made.
+  The script was run against a stand-in for GitHub and not yet against GitHub itself ([ADR-0171](/docs/adr/deploy.md)): say in the record which way the app was made.
 
 **By hand**, the person, signed in to GitHub as an owner of the organization (checked 2026-10): Your organizations, Settings next to the organization, Developer settings, GitHub Apps, New GitHub App.
 
@@ -167,7 +167,7 @@ Copy the **Client ID** into the chat; the client secret is shown once: save it t
 The Workspace domain, when everyone of it is a member, is the plan's `GOOGLE_WORKSPACE_DOMAIN`.
 Changes take from minutes to hours to be effective at Google.
 
-With a Workspace domain, the console also reads the Workspace's directory, so that whoever is suspended or deleted there is out ([ADR-0242](../../../docs/adr/0242-the-workspaces-directory-at-google-is-read-with-a-grant-an-administrator-connects.md)).
+With a Workspace domain, the console also reads the Workspace's directory, so that whoever is suspended or deleted there is out ([ADR-0242](../../../docs/adr/workspace.md)).
 In the same project:
 
 - APIs & Services, Library: turn on the **Admin SDK API**.
