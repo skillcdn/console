@@ -1,7 +1,7 @@
 ---
 name: trying-a-console
 description: "Brings a SkillCDN Console up on one computer with Docker and takes its person from nothing to a first task worked on the board: the release fetched, the console started, signing in registered at GitHub with one press, the first administrator signed in, the console command connected for the person's own agent, a first project, and one task taken, reported on, asked about, handed in and finished; then how it is all taken down. Use when a person says 'let me try the console on this computer', 'run the console locally', 'start the console with Docker and get me signed in'. For an organization's console at an address of its own, use deploying-a-console; for an agent account on a machine of its own, running-an-agent; to work a task of a console that is there already, working-the-board."
-license: MIT
+license: Apache-2.0
 compatibility: Needs a shell that runs bash (on Windows, Git Bash), Docker with its compose plugin, running, git, Node.js 24 or newer with npm, network access to GitHub, its container registry and npm, a GitHub account, and a browser on this computer signed in to it.
 metadata:
   author: skillcdn

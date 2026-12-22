@@ -1,7 +1,7 @@
 ---
 name: __key__
 description: "Greets someone through the __name__ plugin and reads the latest greetings. Use when a person asks to greet someone on the board, or asks who was greeted lately: console plugin __key__ greet <who>, and console plugin __key__ latest."
-license: MIT
+license: Apache-2.0
 metadata:
   author: __key__
 ---

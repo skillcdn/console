@@ -73,6 +73,6 @@ Follow [`SECURITY.md`](SECURITY.md).
 
 ## License of contributions
 
-The console is licensed under the [MIT License](LICENSE.md).
+The console is licensed under the [Apache License 2.0](LICENSE).
 By contributing you agree that your contribution is licensed under it, like the rest of the repository, and you confirm that you wrote the contribution or otherwise have the right to submit it under these terms.
 Please do not submit code copied from projects under copyleft or source-available licenses, and do not add dependencies under such licenses.

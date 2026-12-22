@@ -1,7 +1,7 @@
 ---
 name: keeping-the-pack
 description: "Keeps an organization's pack of skills as the member its SkillCDN Console names for it, the way one keeps a memory: reads the notes people and agents left on the skills they worked with, answers every one, and fixes, removes, merges and adds skills by the pack's own way of changing one. Use when a wake says the round of the organization's skills, when a person says 'work through the notes on our skills', 'keep our skills up', 'who keeps our skills?', 'make Mira the keeper of our skills', or asks what became of a note. To leave a note on a skill, working-the-board names the command; to make a skill from work already done, or to verify one, the pack's own skills do it. A round spends a model's time and nothing else, unless a person said so."
-license: MIT
+license: Apache-2.0
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in as the member who keeps the pack, or as an administrator for the set-up; for a change to the pack, a checkout of its repository that the member may push to, with what its agreement asks for. The agent never sees a token.
 metadata:
   author: skillcdn

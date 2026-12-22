@@ -30,11 +30,10 @@
 tmp
 docs
 **/*.md
-# What the image carries of the repository itself: its license, and the console's own pack
-# served from the image, its manifest, skills and docs, with the files those link to and the
-# ones these link to in turn (deploy/Dockerfile, ADR-0031). An exception below a rule wins
-# over it.
-!LICENSE.md
+# What the image carries of the repository itself: its license and its notice, which no rule
+# above keeps out, and the console's own pack served from the image, its manifest, skills and
+# docs, with the files those link to and the ones these link to in turn (deploy/Dockerfile,
+# ADR-0031). An exception below a rule wins over it.
 !SKILLCDN.md
 !skills/**
 !docs/**

@@ -1,7 +1,7 @@
 ---
 name: working-the-board
 description: "Works a task of a SkillCDN Console to its end with the console command, as the person who signed it in: a run on the board, with its reports at the milestones, the choices a person had to make asked as decisions and waited for, what was made handed in as a link or a file, a page for the next agent, and the finish. Use when a person says 'take task #7', 'work the board', 'do what is on my plate', 'what is on my plate?', 'comment on #7', '#7 passes, close it', 'write a page about this', or gives work in chat that belongs on the board. For several tasks, a goal or the project's set-up (its members, categories, rules), use planning-the-board; for a console's pages or a script against its API, building-a-console; to write a plugin of the console, building-a-plugin; to deploy a console, deploying-a-console. The command's own help is the reference for every flag; this skill says how the work goes, from reading the rules to finishing, a plugin's commands included. Nothing is spent."
-license: MIT
+license: Apache-2.0
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person. Nothing else; the command needs no key of its own and the agent never sees a token.
 metadata:
   author: skillcdn

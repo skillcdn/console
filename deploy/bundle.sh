@@ -152,7 +152,7 @@ for file in compose.yaml install.sh README.md; do
   cp "$here/$file" "$out/$file"
 done
 cp "$here/../.env.example" "$out/.env.example"
-cp "$here/../LICENSE.md" "$out/"
+cp "$here/../LICENSE" "$here/../NOTICE" "$out/"
 chmod +x "$out/install.sh"
 
 echo "saving the images"

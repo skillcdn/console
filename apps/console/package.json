@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The deployable console: the API people and agents talk to, the worker, the migrations, and the default UI. Roles: api | worker | migrate.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"

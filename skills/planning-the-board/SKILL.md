@@ -1,7 +1,7 @@
 ---
 name: planning-the-board
 description: "Puts work on the board of a SkillCDN Console and sets the board up, as a person asks, with the console command: tasks written from what they say or plan, each with its days, category, goal, parent and workers; goals on the roadmap; a project made or changed, with its mark, its members and its rules; the workspace's categories, people and settings; a private pack connected; a plugin's board project when an administrator enables one. Use when a person says 'put this on the board', 'write these as tasks', 'plan next week', 'set up a project for this', 'add Kim to the project', 'write the rules', 'make a category for design'. To work a task that is on the board, use working-the-board, which also writes a single piece of work given in chat before working it; to write a plugin, building-a-plugin. Everything is done as the person may: a task by anyone in the project, the rest by an owner or an administrator; what they may not, the console refuses, and the step goes back to them. Nothing is spent."
-license: MIT
+license: Apache-2.0
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in by a person who works in the project, owns it, or administers the workspace, as the step needs. Nothing else; the agent never sees a token.
 metadata:
   author: skillcdn

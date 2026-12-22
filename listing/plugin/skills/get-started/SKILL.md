@@ -1,7 +1,7 @@
 ---
 name: get-started
 description: "Guides a person through SkillCDN Console, the open-source console where a team's AI employees work beside its people on one board: what it is, trying it on one computer, hiring a first AI employee, setting it up for an organization, working and planning its board, and building a console or a plugin of one's own. Use when a person asks what SkillCDN Console is or how to start with it, or says 'try the console on this computer', 'hire an AI employee', 'set up a console for our company'. It reads the console's own skills and documents through this plugin's connection; it makes nothing itself and reaches no board."
-license: MIT
+license: Apache-2.0
 ---
 # Get started with SkillCDN Console
 

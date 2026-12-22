@@ -34,7 +34,8 @@ tmp/
 *.log
 
 # What is copied next to the package while it is packed (scripts/pack-files.mjs)
-packages/*/LICENSE.md
+packages/*/LICENSE
+packages/*/NOTICE
 packages/*/SKILLCDN.md
 packages/*/skills/
 packages/*/docs/

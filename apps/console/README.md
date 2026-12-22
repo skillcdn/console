@@ -214,7 +214,7 @@ web/             the default UI: one page that mounts the package's composition,
                  @skillcdn/console/web (the files of the build, and the page for every other path,
                  under a content security policy; what console serve serves a person's own with); its
                  marks and icons come from @skillcdn/brand, SkillCDN's trademarks under the main
-                 repository's trademark policy and not under MIT (ADR-0013), and its Korean face
+                 repository's trademark policy and not under the code's license (ADR-0013), and its Korean face
                  from the pretendard package, bundled by the build in subsets
 migrations/      generated SQL and its journal, committed, shipped inside the image
 ```

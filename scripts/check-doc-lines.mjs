@@ -59,7 +59,6 @@ export function leftOut(file) {
   if (LINE_COUNTED.has(name) || file.startsWith(".claude/") || LINE_COUNTED_PATHS.has(file)) {
     return "held to a number of lines by scripts/check-agent-files.mjs";
   }
-  if (name === "LICENSE.md") return "a license text";
   if (`/${file}`.includes("/fixtures/")) return "a fixture, whose bytes are part of a test";
   if (file.startsWith(".github/")) {
     return "a template of the git host, which shows a line break in a description as one";

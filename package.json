@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The SkillCDN Console: where a team of people and AI agents works, on one board.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.4.2",
   "engines": {

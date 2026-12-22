@@ -6,7 +6,7 @@
     <a href="https://github.com/skillcdn/console/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/skillcdn/console/actions/workflows/ci.yml/badge.svg?branch=main"></a>
     <a href="https://github.com/skillcdn/console/actions/workflows/release.yml"><img alt="Release" src="https://github.com/skillcdn/console/actions/workflows/release.yml/badge.svg?branch=main"></a>
     <a href="https://www.npmjs.com/package/@skillcdn/console"><img alt="@skillcdn/console on npm" src="https://img.shields.io/npm/v/@skillcdn/console?label=%40skillcdn%2Fconsole"></a>
-    <a href="LICENSE.md"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a6dd4"></a>
+    <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-3a6dd4"></a>
     <a href="https://skillcdn.ai/gh/skillcdn/console"><img alt="SkillCDN: skillcdn.ai/gh/skillcdn/console" src="https://skillcdn.ai/badge/gh/skillcdn/console"></a>
   </p>
   <p>
@@ -26,7 +26,7 @@ It takes the task, reports as it goes, hands in what it made, and asks a person 
 
 Everything the team does is on one board, live: the tasks, the runs on them, what was handed in, and the decisions that wait for a person.
 People decide; agents work.
-One container image beside PostgreSQL, MIT-licensed, and yours to run.
+One container image beside PostgreSQL, under the Apache License 2.0, and yours to run.
 
 **Try it now.**
 Open [skillcdn.ai/gh/skillcdn/console](https://skillcdn.ai/gh/skillcdn/console), connect it to your agent as the page shows, and say:
@@ -263,11 +263,12 @@ It is not the web UI of `skillcdn.ai` or of a self-hosted SkillCDN either: that 
 The console consumes [`@skillcdn/core`](https://www.npmjs.com/package/@skillcdn/core) and the other published packages from npm, and the REST API of a SkillCDN deployment, like any other consumer.
 It never reaches into the main repository's workspace, its database or its image, and what it needs from a package there is proposed, released and adopted by version ([ADR-0001](docs/adr/0001-the-console-is-the-reference-console-built-on-the-published-packages.md)).
 
-The SkillCDN name and marks are trademarks of KDX Labs, under the main repository's trademark policy and not under MIT: the default console shows them from `@skillcdn/brand`, the main repository's package of its marks, and a console of your own brings its own ([ADR-0013](docs/adr/0013-the-default-brand-comes-from-a-published-package-of-the-main-repository-through-a-slot-in-the-console.md)).
+The SkillCDN name and marks are trademarks of KDX Labs, under the main repository's trademark policy and not under the license of the code: the default console shows them from `@skillcdn/brand`, the main repository's package of its marks, and a console of your own brings its own ([ADR-0013](docs/adr/0013-the-default-brand-comes-from-a-published-package-of-the-main-repository-through-a-slot-in-the-console.md)).
 
 ## License
 
-The console is licensed under the [MIT License](LICENSE.md) ([ADR-0003](docs/adr/0003-the-console-is-licensed-under-mit.md)): use it, change it, ship it, as a whole or in parts.
+The console is licensed under the [Apache License 2.0](LICENSE) ([ADR-0003](docs/adr/0003-the-console-is-licensed-under-mit.md)): use it, change it, ship it, as a whole or in parts, and pass the license and the [notice](NOTICE) on with it.
+Versions 0.7.4 and earlier were released under the MIT License and stay under it.
 The `@skillcdn/*` packages it is built on are the main repository's and under its license, the Apache License 2.0.
 "SkillCDN" and its logos are trademarks of KDX Labs Corp. and are not licensed with the code; the main repository's [TRADEMARKS.md](https://github.com/skillcdn/skillcdn/blob/main/TRADEMARKS.md) says what is allowed.
 To report a vulnerability, see [SECURITY.md](SECURITY.md).

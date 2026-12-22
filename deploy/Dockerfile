@@ -36,7 +36,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm --filter=@skillcdn/
 FROM base AS runtime
 LABEL org.opencontainers.image.title="SkillCDN Console" \
       org.opencontainers.image.source="https://github.com/skillcdn/console" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="Apache-2.0"
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
@@ -50,7 +50,7 @@ COPY --from=build --chown=node:node /repo/docs ./packs/skillcdn/console/docs
 # The files of the repository those link to, and the ones these link to in turn, each at its
 # own path, so that no link of the pack leads nowhere in a deployed console; `pnpm check:skills`
 # holds the list to the links.
-COPY --from=build --chown=node:node /repo/AGENTS.md /repo/README.md /repo/CONTRIBUTING.md /repo/SECURITY.md /repo/LICENSE.md /repo/.env.example ./packs/skillcdn/console/
+COPY --from=build --chown=node:node /repo/AGENTS.md /repo/README.md /repo/CONTRIBUTING.md /repo/SECURITY.md /repo/LICENSE /repo/NOTICE /repo/.env.example ./packs/skillcdn/console/
 COPY --from=build --chown=node:node /repo/.github/dependabot.yml ./packs/skillcdn/console/.github/
 COPY --from=build --chown=node:node /repo/.github/workflows/ci.yml /repo/.github/workflows/release.yml ./packs/skillcdn/console/.github/workflows/
 COPY --from=build --chown=node:node /repo/apps/console/README.md /repo/apps/console/AGENTS.md ./packs/skillcdn/console/apps/console/
@@ -61,7 +61,7 @@ COPY --from=build --chown=node:node /repo/packages/console/README.md /repo/packa
 COPY --from=build --chown=node:node /repo/packages/console/src/styles/README.md /repo/packages/console/src/styles/AGENTS.md ./packs/skillcdn/console/packages/console/src/styles/
 COPY --from=build --chown=node:node /repo/packages/console/icons/README.md ./packs/skillcdn/console/packages/console/icons/
 # What the image is distributed under travels with it.
-COPY --from=build --chown=node:node /repo/LICENSE.md ./
+COPY --from=build --chown=node:node /repo/LICENSE /repo/NOTICE ./
 ENV WEB_ROOT=/app/web \
     SKILLS_DIR=/app/packs
 USER node

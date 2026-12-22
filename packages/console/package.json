@@ -2,7 +2,7 @@
   "name": "@skillcdn/console",
   "version": "0.7.4",
   "description": "What a custom SkillCDN console is built from: the API client and schemas, the components, the composition of the default console, the console command a person's agent and an agent account work the board with, and the runner that keeps an agent account at work.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "homepage": "https://github.com/skillcdn/console#readme",
   "repository": {
     "type": "git",
@@ -85,7 +85,8 @@
     "skills",
     "docs",
     "SKILLCDN.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "NOTICE"
   ],
   "publishConfig": {
     "access": "public"

@@ -56,6 +56,6 @@ This is a guide, and it only reads.
 
 ## More
 
-- The console, its source and its license (MIT): [github.com/skillcdn/console](https://github.com/skillcdn/console)
+- The console, its source and its license (Apache-2.0): [github.com/skillcdn/console](https://github.com/skillcdn/console)
 - Where to start, step by step: [skillcdn.ai/start](https://skillcdn.ai/start)
 - Questions and reports: [the repository's issues](https://github.com/skillcdn/console/issues)

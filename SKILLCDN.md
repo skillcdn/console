@@ -1,7 +1,7 @@
 ---
 name: SkillCDN Console
 description: "The console for your AI team: AI employees take tasks on one board, report and ask; you decide. Connect it and your AI guides you from setup to everyday use."
-license: MIT
+license: Apache-2.0
 language: en
 translations:
   ko:

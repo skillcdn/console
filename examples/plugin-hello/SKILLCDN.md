@@ -1,7 +1,7 @@
 ---
 name: Hello
 description: "The skills of Hello, a plugin of the SkillCDN Console: how an agent greets through it and reads the greetings."
-license: MIT
+license: Apache-2.0
 language: en
 metadata:
   author: hello
