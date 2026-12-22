@@ -1382,6 +1382,29 @@ describe("the acp driver", () => {
           update("tool_call", { toolCallId: "read-1", title: "Read notes.md", kind: "read" }),
           update("tool_call_update", { toolCallId: "read-1", rawOutput: { lines: 3 } }),
           update("tool_call_update", { toolCallId: "read-1", status: "completed" }),
+          // What a tool of a server answered, handed on as it came and not as the call's
+          // content: its words and its picture, and why one did not answer.
+          update("tool_call", { toolCallId: "page-1", title: "take_screenshot", kind: "other" }),
+          update("tool_call_update", {
+            toolCallId: "page-1",
+            status: "completed",
+            rawOutput: {
+              result: {
+                content: [
+                  text("Took a screenshot."),
+                  { type: "image", mimeType: "image/png", data: "AQID" },
+                ],
+                structuredContent: null,
+              },
+              error: null,
+            },
+          }),
+          update("tool_call", { toolCallId: "page-2", title: "take_snapshot", kind: "other" }),
+          update("tool_call_update", {
+            toolCallId: "page-2",
+            status: "failed",
+            rawOutput: { result: null, error: { message: "the page is gone" } },
+          }),
           { id: asked.id, result: { stopReason: "end_turn" } },
         );
       },
@@ -1435,6 +1458,34 @@ describe("the acp driver", () => {
         kind: "tool_result",
         text: '{"lines":3}',
         data: { id: "read-1", error: false },
+        pictures: [],
+      },
+      {
+        type: "event",
+        kind: "tool_call",
+        text: "take_screenshot",
+        data: { tool: "other", id: "page-1" },
+      },
+      {
+        type: "event",
+        kind: "tool_result",
+        text: "Took a screenshot.",
+        data: { id: "page-1", error: false },
+        pictures: [
+          { name: "tool-5-1.png", contentType: "image/png", bytes: Buffer.from([1, 2, 3]) },
+        ],
+      },
+      {
+        type: "event",
+        kind: "tool_call",
+        text: "take_snapshot",
+        data: { tool: "other", id: "page-2" },
+      },
+      {
+        type: "event",
+        kind: "tool_result",
+        text: "the page is gone",
+        data: { id: "page-2", error: true },
         pictures: [],
       },
       { type: "turn_completed" },

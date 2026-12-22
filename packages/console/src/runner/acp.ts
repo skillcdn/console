@@ -323,6 +323,24 @@ function contentOf(
   return { text: texts.filter((text) => text.length > 0).join("\n"), pictures };
 }
 
+/**
+ * What a tool of a server answered, as the blocks a call holds, where an agent hands the answer
+ * on as the call's output and not as its content: under `result`, as the adapter that puts Codex
+ * behind the protocol does, or as it came. The blocks of the two protocols are the same; why a
+ * tool did not answer is its words.
+ */
+function answeredOf(raw: unknown): readonly Json[] {
+  if (!isObject(raw)) {
+    return [];
+  }
+  const answer = isObject(raw.result) ? raw.result : raw;
+  const why = isObject(raw.error) ? textOf(raw.error.message) : undefined;
+  return [
+    ...listOf(answer.content).filter(isObject),
+    ...(why === undefined ? [] : [{ type: "text", text: why }]),
+  ].map((content) => ({ type: "content", content }));
+}
+
 /** What the agent says it is: its name as people read it, and its version. */
 function agentOf(initialized: unknown): { name: string | undefined; version: string | undefined } {
   const info =
@@ -604,7 +622,12 @@ function sessionOf(
       call.done = true;
       flush();
       results += 1;
-      const result = contentOf(call.content, `tool-${results}`);
+      const name = `tool-${results}`;
+      const own = contentOf(call.content, name);
+      const result =
+        own.text.length > 0 || own.pictures.length > 0
+          ? own
+          : contentOf(answeredOf(call.raw), name);
       const output =
         result.text.length > 0
           ? result.text
@@ -615,7 +638,9 @@ function sessionOf(
                 // Kept to its bound: what was printed went on, and its end here may begin a secret.
                 call.printed.length >= MAX_PRINTED_LENGTH + PRINTED_BEYOND,
               )
-            : inputOf(call.raw, cut);
+            : result.pictures.length > 0
+              ? ""
+              : inputOf(call.raw, cut);
       // Nothing more is read of a call that ended.
       call.content = undefined;
       call.raw = undefined;

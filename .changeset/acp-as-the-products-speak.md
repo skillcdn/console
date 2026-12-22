@@ -9,3 +9,5 @@ A tool call is on the session's record with all it was called with. The adapter 
 The agent's version is said to the console where the agent says its choices again as the session opens, as the adapter for Codex does when its mode is set: such a session ran with no version on the agent's page.
 
 An agent that puts its conversation in fewer words says so to the runner. The record says it as it does for Claude Code, where it showed a tool call before, and what the agent was handed from a conversation at the messenger is handed to it again where it is needed, since it holds a summary of it at best.
+
+What a tool of a server answered under Codex is on the record as its words, with its pictures handed in: a screenshot of the browser stood there as four thousand characters of data.

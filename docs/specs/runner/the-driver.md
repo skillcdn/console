@@ -297,6 +297,7 @@ The runner whole, with this driver, was run against a scripted agent only, which
   a call opened under an id whose call is done is another call, so that an agent that numbers its calls anew at every turn has each of them on the record; the update that completes it or fails it a `tool_result`, with what the call held last: an update names what changed and leaves the rest as it was, so what was said when the call began is its result where its end says the status alone.
   The result is the text of its content, a file by its path with what became of it (written, changed, removed), and its pictures handed in;
   where the content holds no text, what the call's command printed, which an agent may send beside the protocol while the command runs (`_meta.terminal_output`, whole, or `_meta.terminal_output_delta`, a piece at a time, shown to 200,000 characters and kept a little beyond, so that it is cut once the secrets are out of it); and its output as data where there is neither.
+  Output that is the answer of a server's tool, which an agent may hand on as it came (`rawOutput` with the answer's `content`, under `result` or not) and not as the call's content, is read as that content, its words and its pictures, or as why the tool did not answer.
   The protocol names no sub-agent, so no event says one made it.
   A `plan` is a `status`.
   A choice the agent changed is kept, and said to the runner where it is the model or the effort.
