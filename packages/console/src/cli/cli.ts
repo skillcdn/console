@@ -253,7 +253,7 @@ import {
   setMomentZone,
 } from "./format.js";
 import {
-  COMMAND_ALIASES,
+  formsEndingIn,
   formTyped,
   held,
   helpFor,
@@ -9909,8 +9909,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   work,
   notifications,
   notify,
-  follow: following(true),
-  mute: following(false),
   tasks,
   task,
   goals,
@@ -9951,21 +9949,28 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   run,
   docs,
   doc,
-  // The words of before (COMMAND_ALIASES, ADR-0167): they run as they did, and no list names them.
-  write,
-  attach,
-  archive,
-  restore,
 };
 
-/** The words the dispatch takes: what a test holds to the pages of help and to the words of before. */
+/** The words the dispatch takes: what a test holds to the pages of help. */
 export const COMMAND_WORDS: readonly string[] = Object.keys(COMMANDS);
 
-/** What a word that is no command is answered with: the nearest there are, and where all are listed. */
-function notCommand(word: string, near: readonly string[] = nearestCommands(word)): CliExit {
-  return misuse(
-    `Not a command: ${word}.${near.length === 0 ? "" : ` Nearest: ${near.join(", ")}.`} console help lists the commands.`,
-  );
+/**
+ * What a word that is no command is answered with (ADR-0167): the forms it is the last word
+ * of, `doc write` for `write`, so that a form typed without its command is typed again whole;
+ * else the nearest commands there are; and where all are listed.
+ */
+function notCommand(
+  word: string,
+  forms: readonly string[] = formsEndingIn(word),
+  near: readonly string[] = nearestCommands(word),
+): CliExit {
+  const meant =
+    forms.length > 0
+      ? ` It is a form: ${forms.join(", ")}.`
+      : near.length > 0
+        ? ` Nearest: ${near.join(", ")}.`
+        : "";
+  return misuse(`Not a command: ${word}.${meant} console help lists the commands.`);
 }
 
 /**
@@ -9985,7 +9990,7 @@ function help(io: CliIo, words: readonly string[]): number {
     return EXIT.ok;
   }
   if ("notCommand" in found) {
-    throw notCommand(found.notCommand, found.near);
+    throw notCommand(found.notCommand, found.forms, found.near);
   }
   throw misuse(
     `Not a form of console ${found.command}: ${found.notForm}. Its forms with a page: ${found.forms.join(", ")}. console help ${found.command} says each in a line.`,
@@ -10000,9 +10005,8 @@ function helpPointer(name: string, rest: readonly string[], said: string): strin
   if (said.includes("console help")) {
     return "";
   }
-  const [command, aliased] = held(COMMAND_ALIASES, name) ?? [name, undefined];
-  const form = aliased ?? formTyped(command, rest);
-  return `Its forms and flags: console help ${command}${form === undefined ? "" : ` ${form}`}\n`;
+  const form = formTyped(name, rest);
+  return `Its forms and flags: console help ${name}${form === undefined ? "" : ` ${form}`}\n`;
 }
 
 /**
@@ -10308,14 +10312,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     }
     if (rest.includes("--help") || rest.includes("-h")) {
       // The page of the form that was being typed, where it has one.
-      const [command, aliased] = held(COMMAND_ALIASES, name) ?? [name, undefined];
-      const form =
-        aliased ??
-        formTyped(
-          command,
-          rest.filter((word) => word !== "--help" && word !== "-h"),
-        );
-      return help(io, form === undefined ? [command] : [command, form]);
+      const form = formTyped(
+        name,
+        rest.filter((word) => word !== "--help" && word !== "-h"),
+      );
+      return help(io, form === undefined ? [name] : [name, form]);
     }
     const command = held(COMMANDS, name);
     if (command === undefined) {

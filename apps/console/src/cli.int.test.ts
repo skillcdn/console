@@ -439,7 +439,15 @@ describe("the command line", () => {
     expect(again.out).toBe(
       "Wrote guides/onboarding (Onboarding), version 2\npage: https://console.test/projects/web/docs/guides/onboarding\n",
     );
-    const stale = await console_(["write", "guides/onboarding", "--body", "older", "--base", "1"]);
+    const stale = await console_([
+      "doc",
+      "write",
+      "guides/onboarding",
+      "--body",
+      "older",
+      "--base",
+      "1",
+    ]);
     expect(stale.code).toBe(EXIT.failed);
     expect(stale.err).toContain("document.conflict");
     expect(stale.err).toContain("Read it again");
@@ -475,17 +483,30 @@ describe("the command line", () => {
       "Archived guides/onboarding",
     );
     expect((await console_(["docs", "guides"])).out).toBe("No pages here.\n");
-    const archived = await console_(["write", "guides/onboarding", "--body", "while archived"]);
+    const archived = await console_([
+      "doc",
+      "write",
+      "guides/onboarding",
+      "--body",
+      "while archived",
+    ]);
     expect(archived.code).toBe(EXIT.failed);
     expect(archived.err).toContain("console doc restore");
-    expect((await console_(["restore", "guides/onboarding"])).out).toBe(
+    // The form's word with no command before it is no command, and brings nothing back.
+    const bare = await console_(["restore", "guides/onboarding"]);
+    expect(bare.code).toBe(EXIT.usage);
+    expect(bare.err).toBe(
+      "Not a command: restore. It is a form: doc restore, project restore, task restore. console help lists the commands.\n",
+    );
+    expect((await console_(["docs", "guides"])).out).toBe("No pages here.\n");
+    expect((await console_(["doc", "restore", "guides/onboarding"])).out).toBe(
       "Restored guides/onboarding (Onboarding).\n",
     );
     const missing = await console_(["doc", "nowhere"]);
     expect(missing.code).toBe(EXIT.failed);
     expect(missing.err).toContain("document.not_found");
     expect(missing.err).toContain("console doc write");
-    const untitled = await console_(["write", "nowhere", "--body", "x"]);
+    const untitled = await console_(["doc", "write", "nowhere", "--body", "x"]);
     expect(untitled.code).toBe(EXIT.usage);
     expect(untitled.err).toContain("Say its title");
   });

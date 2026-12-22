@@ -33,7 +33,7 @@ import { type Clipboard, ClipboardError } from "./clipboard.js";
 import { type CredentialStore, type Credentials, CredentialsError } from "./credentials.js";
 import type { DirectorySettings, DirectoryStore } from "./directory.js";
 import { TASK_BRIEF_AT_MOST } from "./format.js";
-import { COMMAND_ALIASES, COMMAND_HELP, HELP_BOUNDS } from "./help.js";
+import { COMMAND_HELP, HELP_BOUNDS } from "./help.js";
 import type { Install } from "./install.js";
 import { lineWithout, readOnWithoutLine } from "./line.js";
 import type { NoticeStore, VersionNotice } from "./notices.js";
@@ -615,9 +615,27 @@ describe("the console command", () => {
     expect(await said("agent")).toBe(
       "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...\nIts forms and flags: console help agent\n",
     );
-    // A word of before names the page of what took its place.
-    expect(await said("archive")).toBe(
-      "Say which page: console doc archive <path>\nIts forms and flags: console help doc archive\n",
+    // A form's word with no command before it is no command: the answer names the forms that
+    // end in it, each as it is typed, and that is all it takes to type the line again.
+    const forms: Readonly<Record<string, string>> = {
+      write: "doc write, rules write",
+      attach: "doc attach",
+      archive: "doc archive, project archive, task archive",
+      restore: "doc restore, project restore, task restore",
+      follow: "task follow",
+      mute: "task mute",
+    };
+    for (const [word, named] of Object.entries(forms)) {
+      const answer = `Not a command: ${word}. It is a form: ${named}. console help lists the commands.\n`;
+      expect(await said(word, "guides/onboarding")).toBe(answer);
+      expect(await said(word)).toBe(answer);
+      // Asked of the help, or with --help, the word is answered the same.
+      expect(await said("help", word)).toBe(answer);
+      expect(await said(word, "--help")).toBe(answer);
+    }
+    // The forms are said in place of the nearest commands: the word was typed whole.
+    expect(await said("wake", "me")).toBe(
+      "Not a command: wake. It is a form: agent wake. console help lists the commands.\n",
     );
     // Nothing of this asks the console anything.
     expect(calls).toEqual([]);
@@ -635,10 +653,8 @@ describe("the console command", () => {
     expect(refused.err()).toBe("task.not_found: The task was not found.\n");
   });
 
-  it("runs every command that has a page and every word of before, and no other word (ADR-0167)", () => {
-    expect([...COMMAND_WORDS].sort()).toEqual(
-      [...Object.keys(COMMAND_HELP), ...Object.keys(COMMAND_ALIASES)].sort(),
-    );
+  it("runs every command that has a page, and no other word (ADR-0167)", () => {
+    expect([...COMMAND_WORDS].sort()).toEqual(Object.keys(COMMAND_HELP).sort());
   });
 
   it("answers by the form that was typed, wherever its word or its flag stands (ADR-0167)", async () => {
@@ -4032,7 +4048,7 @@ describe("the console command", () => {
     expect(h.out()).toContain("Restored guides/onboarding (Onboarding).");
   });
 
-  it("takes the words of before as the forms that took their place, and a page called by a form's word as a page (ADR-0167)", async () => {
+  it("takes a page called by a form's word as a page, and a form's word with no command before it as none (ADR-0167)", async () => {
     const page = {
       id: "0199c4d8-0000-7000-8000-000000000061",
       path: "write",
@@ -4060,27 +4076,35 @@ describe("the console command", () => {
       expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.ok);
       return h.out();
     };
-    // A word of before runs as it did, and says nothing of itself.
-    expect(await ran("write", "write", "--title", "How we write", "--body", "Plainly.")).toContain(
-      "Wrote write (How we write), version 1",
-    );
-    expect(await ran("archive", "write")).toContain("Archived write (How we write)");
-    expect(await ran("restore", "write")).toBe("Restored write (How we write).\n");
+    // A form's word where a command stands is no command, whatever follows it: nothing is
+    // written, put away or brought back, and the console is asked nothing.
+    for (const args of [
+      ["write", "write", "--title", "How we write", "--body", "Plainly."],
+      ["archive", "write"],
+      ["restore", "write"],
+    ]) {
+      const h = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.usage);
+      expect(h.out()).toBe("");
+      expect(h.err()).toMatch(
+        new RegExp(`^Not a command: ${args[0]}\\. It is a form: doc ${args[0]}[,.]`),
+      );
+    }
+    expect(calls).toEqual([]);
     // A form's word alone, or before a flag, is a page's path: the page called write is read.
     expect(await ran("doc", "write")).toContain("write: How we write\n");
     expect(JSON.parse(await ran("doc", "write", "--json"))).toMatchObject({ path: "write" });
     // With a path after it the word is the form, of the page named.
     expect(await ran("doc", "archive", "write")).toContain("Archived write (How we write)");
+    expect(await ran("doc", "restore", "write")).toBe("Restored write (How we write).\n");
     expect(calls.map((call) => call.key)).toEqual([
-      `PUT ${IN}/docs/write`,
+      `GET ${IN}/docs/write`,
+      `GET ${IN}/docs/write`,
       `POST ${IN}/docs/write/archive`,
       `POST ${IN}/docs/write/restore`,
-      `GET ${IN}/docs/write`,
-      `GET ${IN}/docs/write`,
-      `POST ${IN}/docs/write/archive`,
     ]);
-    // A form's flags stand before its path as well as after it, as they do with the word of
-    // before: the word is the form wherever more follows it than a read of one page takes.
+    // A form's flags stand before its path as well as after it: the word is the form wherever
+    // more follows it than a read of one page takes.
     const before = calls.length;
     expect(
       await ran("doc", "write", "--title", "How we write", "write", "--body", "Plainly."),
@@ -14842,20 +14866,20 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       "Notifications of #7 Fix the parser are off, as your settings have it. Turn them on: console task follow 7\n",
     );
     const muted = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["mute", "7"], muted.io)).toBe(EXIT.ok);
+    expect(await runCli(["task", "mute", "7"], muted.io)).toBe(EXIT.ok);
     expect(muted.out()).toBe(
       "Notifications of #7 Fix the parser are off: you are told of nothing of it. Turn them on: console task follow 7\n",
     );
     const again = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["follow", "7"], again.io)).toBe(EXIT.ok);
+    expect(await runCli(["task", "follow", "7"], again.io)).toBe(EXIT.ok);
     expect(again.out()).toBe(
       "Notifications of #7 Fix the parser are on, as your settings have it: you are told of it by the kinds you have on (console notify). Turn them off: console task mute 7\n",
     );
     // By its id, in the project the flag names; --json is the console's own answer.
     const elsewhere = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["follow", TASK.id, "--project", "ops", "--json"], elsewhere.io)).toBe(
-      EXIT.ok,
-    );
+    expect(
+      await runCli(["task", "follow", TASK.id, "--project", "ops", "--json"], elsewhere.io),
+    ).toBe(EXIT.ok);
     expect(calls.at(-1)?.key).toBe(`PUT /api/v1/projects/ops/tasks/${TASK.id}/follow`);
     expect(JSON.parse(elsewhere.out())).toEqual({ on: true, usual: false, all: true });
   });
@@ -14868,28 +14892,36 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       },
     });
     for (const word of ["follow", "mute"]) {
-      // Under the task, and by the word of before alike.
-      for (const args of [["task", word], ["task", word, "7", "8"], [word], [word, "7", "8"]]) {
+      for (const args of [
+        ["task", word],
+        ["task", word, "7", "8"],
+      ]) {
         const h = harness({ fetch, env: SIGNED_IN });
         expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.usage);
         expect(h.err()).toBe(
           `Say which task: console task ${word} <number|id>\nIts forms and flags: console help task ${word}\n`,
         );
       }
+      // The word with no task before it is no command, and the answer names the form.
+      const bare = harness({ fetch, env: SIGNED_IN });
+      expect(await runCli([word, "7"], bare.io)).toBe(EXIT.usage);
+      expect(bare.err()).toBe(
+        `Not a command: ${word}. It is a form: task ${word}. console help lists the commands.\n`,
+      );
       // Turning one back is the other word: there is no flag for it.
       const flagged = harness({ fetch, env: SIGNED_IN });
       expect(await runCli(["task", word, "7", "--off"], flagged.io)).toBe(EXIT.usage);
     }
     expect(calls).toHaveLength(0);
     const missing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["mute", "99"], missing.io)).toBe(EXIT.failed);
+    expect(await runCli(["task", "mute", "99"], missing.io)).toBe(EXIT.failed);
     expect(missing.err()).toContain("task.not_found: The task was not found.");
     // In a directory that names no project, the command says so, and asks nothing.
     const nowhere = harness({
       fetch,
       env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
     });
-    expect(await runCli(["follow", "7"], nowhere.io)).toBe(EXIT.failed);
+    expect(await runCli(["task", "follow", "7"], nowhere.io)).toBe(EXIT.failed);
     expect(nowhere.err()).toContain("Say which project: --project <key>");
   });
 
@@ -15321,14 +15353,17 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(notify.out()).not.toContain("--via");
     expect(notify.out()).toContain("is chosen at that plugin");
     for (const word of ["follow", "mute"]) {
-      // One page for the two, opened by either word, and by the word of before.
+      // One page for the two, opened by either word after its command, and by neither alone.
       const one = harness({ fetch });
       expect(await runCli(["help", "task", word], one.io)).toBe(EXIT.ok);
       expect(one.out()).toContain(`console task ${word} <number|id>
 `);
-      const old = harness({ fetch });
-      expect(await runCli(["help", word], old.io)).toBe(EXIT.ok);
-      expect(old.out()).toBe(one.out());
+      const bare = harness({ fetch });
+      expect(await runCli(["help", word], bare.io)).toBe(EXIT.usage);
+      expect(bare.out()).toBe("");
+      expect(bare.err()).toBe(
+        `Not a command: ${word}. It is a form: task ${word}. console help lists the commands.\n`,
+      );
       expect(one.out()).not.toContain("--off");
     }
   });

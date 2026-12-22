@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { RESERVED_HANDLES } from "../schemas.js";
 import {
-  COMMAND_ALIASES,
   COMMAND_GROUPS,
   COMMAND_HELP,
+  formsEndingIn,
   HELP_BOUNDS,
   helpFor,
   nearestCommands,
@@ -43,11 +43,6 @@ describe("the help of the command (ADR-0167)", () => {
     expect(overview).toContain("console help <command> [<form>]");
     expect(overview).toContain("console help everywhere");
     expect(overview).toContain(`${SKILLS}working-the-board\\SKILL.md`);
-    // A word of before is in no list.
-    for (const word of Object.keys(COMMAND_ALIASES)) {
-      expect(listed).not.toContain(word);
-      expect(COMMAND_HELP[word], word).toBeUndefined();
-    }
   });
 
   it("keeps every page within its bound, a command's and a form's", () => {
@@ -137,21 +132,53 @@ describe("the help of the command (ADR-0167)", () => {
     }
   });
 
-  it("reads a word of before as what took its place", () => {
-    const old = helpFor(["write"]);
-    const now = helpFor(["doc", "write"]);
-    expect(old).toEqual(now);
-    expect("page" in now && now.page.startsWith("console doc write <path>")).toBe(true);
-    expect(helpFor(["mute"])).toEqual(helpFor(["task", "mute"]));
-    for (const [word, [command, form]] of Object.entries(COMMAND_ALIASES)) {
-      expect(COMMAND_HELP[command]?.forms?.[form], word).toBeDefined();
+  it("answers a form's word that stands where a command does with the forms it is the last word of", () => {
+    // A form is typed after its command: its word alone is no command and has no page, and
+    // the answer names every form that ends in it, by their command's name.
+    const forms: Readonly<Record<string, readonly string[]>> = {
+      write: ["doc write", "rules write"],
+      attach: ["doc attach"],
+      archive: ["doc archive", "project archive", "task archive"],
+      restore: ["doc restore", "project restore", "task restore"],
+      follow: ["task follow"],
+      mute: ["task mute"],
+      // Words that share a line of a usage are each a form, and so is a form with no page of its own.
+      stop: ["agent stop"],
+      role: ["member role", "person role"],
+    };
+    const listed = COMMAND_GROUPS.flatMap((group) => group.rows.flatMap((row) => row.commands));
+    for (const [word, named] of Object.entries(forms)) {
+      expect(listed, word).not.toContain(word);
+      expect(COMMAND_HELP[word], word).toBeUndefined();
+      expect(helpFor([word]), word).toMatchObject({ notCommand: word, forms: named });
+    }
+    // The rule is of every form, and of no list of words: each form with a page is named by
+    // its word where a line of its usage has the word directly after the command's name.
+    for (const [name, help] of Object.entries(COMMAND_HELP)) {
+      for (const [form, page] of Object.entries(help.forms ?? {})) {
+        const typedAfter = page.usage
+          .split("  |  ")
+          .some((line) => new RegExp(`^${name} (?:[a-z-]+\\|)*${form}(?:[| ]|$)`).test(line));
+        expect(formsEndingIn(form).includes(`${name} ${form}`), `${name} ${form}`).toBe(typedAfter);
+      }
+    }
+    // A form typed as a flag, or after a plugin's key, ends in no word typed at the top.
+    expect(formsEndingIn("search")).toEqual([]);
+    expect(formsEndingIn("records")).toEqual([]);
+    // What is no word of a form is of none: a flag, a placeholder, what an object answers to.
+    for (const word of ["--file", "<path>", "", "constructor", "zzzzzz"]) {
+      expect(formsEndingIn(word), word).toEqual([]);
     }
   });
 
   it("answers a word that is no command, or no form, with what is near and what there is", () => {
-    expect(helpFor(["taks"])).toEqual({ notCommand: "taks", near: ["take", "tasks", "task"] });
+    expect(helpFor(["taks"])).toEqual({
+      notCommand: "taks",
+      forms: [],
+      near: ["take", "tasks", "task"],
+    });
     expect(helpFor(["decisons"])).toMatchObject({ near: ["decisions", "decision"] });
-    expect(helpFor(["zzzzzz"])).toEqual({ notCommand: "zzzzzz", near: [] });
+    expect(helpFor(["zzzzzz"])).toEqual({ notCommand: "zzzzzz", forms: [], near: [] });
     expect(nearestCommands("")).toEqual([]);
     expect(nearestCommands("hand")).toEqual(["hand-in"]);
     expect(helpFor(["task", "delete"])).toEqual({

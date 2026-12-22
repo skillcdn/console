@@ -1498,20 +1498,6 @@ export function ownSkillPath(skillsDir: string, skill = "working-the-board"): st
 }
 
 /**
- * The words of before that still run (ADR-0167), each with the command and the form that took
- * its place: a command of the documents or of a task that stood at the top without its noun.
- * They are in no list of the help, and go with 0.7.
- */
-export const COMMAND_ALIASES: Readonly<Record<string, readonly [string, string]>> = {
-  write: ["doc", "write"],
-  attach: ["doc", "attach"],
-  archive: ["doc", "archive"],
-  restore: ["doc", "restore"],
-  follow: ["task", "follow"],
-  mute: ["task", "mute"],
-};
-
-/**
  * The commands in one table (ADR-0167): a group is who runs its commands, and a row is one line
  * of the overview, the commands it stands for and a few words on them. A command is added as a
  * row here, its page above and its case of the dispatch: `help.test.ts` holds the table to the
@@ -1720,25 +1706,29 @@ function formLines(name: string, forms: Readonly<Record<string, PageHelp>>): str
 /** What `console help <words>` answers: a page, or why there is none, with what to say instead. */
 export type HelpAnswer =
   | { readonly page: string }
-  | { readonly notCommand: string; readonly near: readonly string[] }
+  | {
+      readonly notCommand: string;
+      /** The forms the word is the last word of, `doc write` for `write`. */
+      readonly forms: readonly string[];
+      readonly near: readonly string[];
+    }
   | { readonly notForm: string; readonly command: string; readonly forms: readonly string[] };
 
 /**
- * The page the words name: a command's, or with a second word the page of that form of it; a
- * word of before is read as what took its place. A second word that names no form of a command
- * with forms is said so, with the forms there are; of a command with none, it is left unread.
+ * The page the words name: a command's, or with a second word the page of that form of it. A
+ * first word that is no command is said so, with the forms it is the last word of and the
+ * commands near it. A second word that names no form of a command with forms is said so, with
+ * the forms there are; of a command with none, it is left unread.
  */
 export function helpFor(words: readonly string[], skillsDir?: string): HelpAnswer {
-  const [first = "", ...rest] = words;
-  const topic = held(TOPICS, first);
+  const [name = "", form] = words;
+  const topic = held(TOPICS, name);
   if (topic !== undefined) {
     return { page: topic };
   }
-  const alias = held(COMMAND_ALIASES, first);
-  const [name, form] = alias === undefined ? [first, rest[0]] : alias;
   const help = held(COMMAND_HELP, name);
   if (help === undefined) {
-    return { notCommand: first, near: nearestCommands(first) };
+    return { notCommand: name, forms: formsEndingIn(name), near: nearestCommands(name) };
   }
   if (form === undefined || help.forms === undefined) {
     return {
@@ -1790,6 +1780,30 @@ export function formTyped(name: string, rest: readonly string[]): string | undef
   return rest
     .map((given) => /^--([a-z][a-z-]*)(?:=|$)/.exec(given)?.[1])
     .find((given): given is string => given !== undefined && flagged(given));
+}
+
+/**
+ * The forms a word is the last word of, each as it is typed after `console`, by their command's
+ * name: `doc write` and `rules write` for `write`. A form is read off the usages, a command's
+ * and its forms' alike: the word that stands directly after the command's name, alone or among
+ * those that share its line (`interrupt|stop|restart`). A form typed as a flag, or after a
+ * key, ends in no word typed at the top, and is none of them.
+ */
+export function formsEndingIn(word: string): string[] {
+  if (!/^[a-z][a-z-]*$/.test(word)) {
+    return [];
+  }
+  return Object.entries(COMMAND_HELP)
+    .filter(([name, help]) =>
+      [help, ...Object.values(help.forms ?? {})].some((page) =>
+        page.usage.split("  |  ").some((line) => {
+          const [command, second = ""] = line.split(" ");
+          return command === name && second.split("|").includes(word);
+        }),
+      ),
+    )
+    .map(([name]) => `${name} ${word}`)
+    .sort((one, other) => one.localeCompare(other));
 }
 
 /** How many single-letter edits turn one word into another, up to `most`; more is `most + 1`. */
