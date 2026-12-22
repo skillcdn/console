@@ -16,7 +16,7 @@
 |---|---|
 | plugin | One npm package that adds a feature to a console: commands and queries for agents, pages and widgets for people, records, jobs, hooks and skills; identified by its `key` |
 | manifest | `console-plugin.json` at the package root: what the plugin is and asks, as data read without running anything |
-| host | The console's child process that runs plugin code, one per `api` and `worker` role, with a thread per plugin |
+| host | The console's child process that runs a plugin's code in a thread, one for each plugin in the `api` role and in the `worker` role |
 | capability | Something a plugin asks of the console in its manifest, required or optional, and an administrator consents to when enabling it; the only way plugin code reaches the console |
 | role | A name a plugin gives to what a person may do with it, granted by an administrator |
 | board project | The project a plugin's decisions, tasks and documents go to, made or chosen when it is enabled |
@@ -226,7 +226,7 @@ The parent decides each call by the capabilities consented to and, for a person'
 | `ctx.plugins.get(key)` | `{ version, api: { [name]: (input) => Promise<unknown> }, for(personId) }` of another plugin, never of itself (`plugin.forbidden`): a person's call passed through as the person; the console's own call as this plugin, with the roles granted to it there; `for(personId)` the same api for a person who did something elsewhere, with the roles both hold, in their language ([ADR-0072](../adr/plugin-permissions.md)) | `plugins:<key>`; `people:act` for `for` |
 | `ctx.endpoints.url(name)` | the full address of an endpoint the plugin defines, under the console's public origin (`<PUBLIC_URL>/api/v1/plugins/<key>/x/<name>`), to register a callback or a webhook with a service elsewhere; `plugin.not_found` for a name it does not define, `plugin.unavailable` where the console has no public address | nothing |
 | `ctx.log` | `info`, `warn` and `error` lines, written to the console's log with the plugin's key and the caller; up to 100 lines a minute | nothing |
-| `ctx.now()`, `ctx.language`, `ctx.signal` | the time; the caller's language, `en` for `console` and for a person the pages have not seen; the `AbortSignal` that fires at the bound | nothing |
+| `ctx.now()`, `ctx.language`, `ctx.signal` | the time; the language the call runs in ([ADR-0081](../adr/pages.md)), that of whoever it is for, else the workspace's, else the first the console speaks, the last two for a `console` caller; the `AbortSignal` that fires at the bound | nothing |
 
 Some members need more than their row:
 
@@ -242,6 +242,8 @@ Some members need more than their row:
   From 0.6.3: a console of before reads past the option and answers everyone, so a plugin that relies on it names 0.6.3 as the oldest console it runs on.
 - `ctx.console.accounts`: `messenger` is its name as a wake source is named (`slack`), `workspace` and `account` the messenger's ids for them, each letters, digits, `.`, `_` and `-`, `MAX_MESSENGER_ID_LENGTH` at most (`plugin.invalid_args`).
   One member for an account and one account of a member in a workspace: what this plugin said before of either gives way, what another plugin said of either stands while that plugin is in the image, enabled, and holds the capability (`plugin.conflict`); the person is active (`plugin.not_found`); a workspace keeps `MAX_MESSENGER_ACCOUNTS` (`plugin.too_many`).
+  `granted(role)` answers, among the people the call reads, the active ones the role was granted to, by name, through a team or a project or with everyone, every active one for `defaultRole`, and for a role that follows the reporting line whoever manages someone besides ([ADR-0063](../adr/plugin-frames.md)).
+  An administrator's holding of every role is no grant, and a role the plugin does not declare is `plugin.invalid_args`.
   `list` answers `{ items, after }`, what this plugin said, each `{ id, personId, messenger, workspace, account, since }`, a page at a time; `remove` whether there was one.
   Whoever calls, a person's command or a job, the capability is what opens it, and the event of a change a person's call made names the person.
   Purged, the plugin has said nothing.
@@ -276,7 +278,8 @@ Some members need more than their row:
   `forget(name, key)`, the value under a key removed where what it stood for is gone, answering whether there was one; `move(name, key)`, the value kept from before the setting was keyed put under a key as it was sealed, for an upgrade, answering whether there was one, a new key past `max` refused (`plugin.too_many`) and the value left where it was;
   `sign(name, payload, algorithm)` and `verify(name, payload, signature, algorithm)` with `hmac-sha256`; a secret declared `use: "verify"` signs nothing and goes into no request, and a keyed one is used in requests alone; never the value.
 
-What `ctx` never has, whatever the manifest asks: the environment, a connection of the console's to the database, a session or a token, a secret's value, another plugin's records or secrets, a way to answer a decision, to change a person, a role, a membership or a setting of the workspace, or to make a request a person could not make themselves.
+What `ctx` never has, whatever the manifest asks:
+the environment, a connection of the console's to the database, a session or a token, a secret's value, another plugin's records or secrets, a way to answer a decision as itself, to change a person beyond which account at a messenger is theirs (`people:accounts`), a role, a membership or a setting of the workspace, or to make a request a person could not make themselves.
 
 A read of the console in a person's call is the person's: `people.list` is the people they may see, `projects.list` the projects they may see, a task they may not see is not found.
 In a call a plugin makes for a person, it is the person's as a member's, whatever they administer: acting for a person never carries their administration, nor the view of the administrator who enabled the plugin ([ADR-0072](../adr/plugin-permissions.md)).
@@ -296,7 +299,7 @@ The last column is the reach of a plugin that turns out malicious and holds the 
 |---|---|---|
 | (none) | its own records, versions, links and events; its settings; its log | its own data, spoiled; the versions restore it |
 | `files` | files on its records, within `PLUGIN_FILE_BYTES_AT_MOST` | storage filled to the bound |
-| `people:read` | the people the caller may see, as the person, and among them who was granted a role of the plugin (`ctx.console.people.granted(role)`, an administrator listed only where granted it) and, for a frame, their pictures | the names, logins and pictures its role holders may see anyway |
+| `people:read` | the people the caller may see, as the person, and among them who was granted a role of the plugin (`ctx.console.people.granted(role)`) and, for a frame, their pictures | the names, logins and pictures its role holders may see anyway |
 | `people:read:all` | everyone, for `console` callers too, and in a person's call unless the read asks for the caller's own view (`seenByCaller`); and the workspace's people events (`person.joined`, `person.deactivated`, `person.reactivated`, `person.role_changed`, `person.manager_changed`, `person.email_changed`, `person.updated`, `person.listed`, `person.unlisted`, and the teams' `team.created`, `team.renamed`, `team.removed`, `team.member_added`, `team.member_removed`, and the agent accounts' `agent.state_changed`) to its hooks, with their content | the directory, and when people come and go |
 | `people:read:email` | the work email of the people it may read (`email` on `ctx.console.people.list` and `get`, `null` until known; left out without it): the address a person signs in with at Google, else what an administrator wrote, by which the plugin matches them to an account elsewhere; `person.email_changed` says that one changed, never what it is | the addresses of the people its role holders may see |
 | `people:accounts` | saying which account at a messenger is which member's (`ctx.console.accounts`, [ADR-0164](../adr/messenger.md)): an agent account's wake from that messenger says by it who wrote, and whether a supervisor of the account did, whose own word there the account takes as an instruction ([ADR-0160](../adr/agent-instructions.md)) | anyone's account at a messenger said to be a supervisor's, and so that person's word there taken as an instruction by the agent accounts the supervisor supervises; each change on the workspace's feed, under the plugin's name |
@@ -399,7 +402,7 @@ it is a keyed hash of the role's name (HMAC-SHA-256 under a label of its own), k
 arrives at the same one by itself, and a process that provisions takes the role from no other ([ADR-0148](../adr/plugins.md)).
 The statement that gives the role its password carries what the server keeps of one, its salt and its two keys (SCRAM-SHA-256), and never the password, so a server that logs its statements (`log_statement` of `ddl` or more) writes down nothing a login can be made with.
 Where the database refuses to make the role or to change it, provisioning is refused (`plugin.unavailable`) in words that name the role and give the database's code and words, and never the statement: enabling is refused so, and a plugin enabled before is held failed with those words as its problem.
-The plugin's `migrations/*.sql`, in the order of their names, are applied as the plugin's role by the `migrate` role under the console's migration lock, those applied recorded in `plugin_<key>._migrations`.
+The plugin's `migrations/*.sql`, in the order of their names, are applied as the plugin's role under the console's migration lock, by the `migrate` role, when an administrator enables the plugin and at every start of a process that finds it enabled, those applied recorded in `plugin_<key>._migrations`.
 `ctx.sql.query` and `transaction` run on a pool of the plugin's role in the parent, and a result is bounded to 10,000 rows and 4 MiB.
 
 Between the processes of a deployment the role is one.
@@ -490,7 +493,7 @@ Without `CREATEROLE`, or with an address that carries no password or names a use
 - Whoever may use the plugin is a requester in its board project ([ADR-0080](../adr/plugin-permissions.md)):
   a person's call, or a call a plugin makes for a person, raises a decision there with `ask` whether the person may see the project or not, and the decision reaches them as its raiser, at its own address and among the decisions they raised;
   nothing else of the project opens to them, and `tasks.create` and `documents.write` there are refused as for any project the person may not see (`plugin.not_found`).
-- Where a record is linked to a project the plugin is placed on and the caller may work there, `ask` and `tasks.create` may name that project instead of the board project.
+- `ask`, `tasks.create` and `documents.write` may name, in place of the board project, a project the plugin is placed on that the caller may see: which project a matter belongs to is the plugin's to say.
 - While a plugin's board project is archived ([ADR-0193](../adr/workspace.md)), what the plugin makes or changes there is refused with `project.archived`, as anyone's is:
   the call on `ctx.console` throws a `PluginRefusal` whose `code` is that one, the console's own, which the plugin reads to say it in its own words, or lets through ("Limits and refusals").
   What the console records of the plugin itself in that project, the `plugin.*` kinds, is kept as before, so the plugin is configured, upgraded by a new image, said to fail and disabled all the same.
@@ -689,7 +692,7 @@ The skill `working-the-board` says: when the rules name a plugin, read `console 
 
 ```html
 <!doctype html>
-<html lang="<language>" data-console="<origin>" data-plugin="<key>" data-page="<key>">
+<html lang="en" data-console="<origin>" data-plugin="<key>" data-page="<key>">
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="<origin>/api/v1/plugin-runtime/fonts.css">
@@ -704,6 +707,7 @@ with the headers `content-security-policy: default-src 'none'; script-src <origi
 font-src <origin>/api/v1/plugins/<key>/web/ <origin>/api/v1/plugin-runtime/; connect-src 'none'; frame-ancestors <origin>; base-uri 'none'; form-action 'none'; sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox`,
 `referrer-policy: no-referrer`, `x-content-type-options: nosniff` and `cache-control: no-store`.
 `<origin>` is the origin of the page that embeds the frame, read from the request's `referer`: `PUBLIC_URL`'s, or the loopback a person's own console is served on by `console serve` ([ADR-0014](../adr/cli.md)); any other, or none, is not found.
+  <meta name="viewport" content="width=device-width, initial-scale=1">
 A plugin that is not enabled, or a page or a widget it does not declare, is answered 404 with a blank document under `default-src 'none'; script-src 'sha256-<its one script>'; frame-ancestors <origin>; base-uri 'none'; form-action 'none'; sandbox allow-scripts`, whose one script tells the page `unavailable`, so that a frame never shows an answer meant for a program.
 The console's page embeds the frame as `<iframe sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" referrerpolicy="origin" src=...>`, a page's with `scrolling="no"` as well (below).
 The document's origin is opaque: no cookie travels, the API is out of reach, and its scripts are the bundle's alone.
@@ -812,11 +816,12 @@ Tokens added to the console's set for plugins: `--sc-color-info` and `--sc-color
 A plugin's pages write a moment as the console's do, the day and the time of day, the year only where it is another than this one's, the hour as the language writes one ([ADR-0135](../adr/pages.md)); a plugin formats its own, and the console does not do it for a frame.
 A bar a plugin draws on the progress track (`sc-progress-bar`) takes the series' colours, as the console's own does ([ADR-0138](../adr/look.md)).
 Figures are drawn with the console's charts, parts like the others (the rows `series` to `figures` of the package's catalogue, `src/styles/README.md`; [ADR-0123](../adr/look.md)):
-the frame's `console.css` carries their classes, every measure of a chart is an attribute of an SVG, since the frame's policy lets no style be set on an element, and `@skillcdn/console/charts` computes the measures for a plain bundle, where a bundle of React takes the components from `@skillcdn/console`.
+the frame's `console.css` carries their classes, every measure of a chart is an attribute of an SVG, since the frame's policy, a `style-src` with no `'unsafe-inline'`, refuses a `style` attribute written in markup and leaves alone what a script sets through `element.style`,
+as the SDK sets the tokens, and `@skillcdn/console/charts` computes the measures for a plain bundle, where a bundle of React takes the components from `@skillcdn/console`.
 A plugin's own classes begin with `pl-<key>-`; `console-plugin check` warns of others, and holds the `sc-*` classes a bundle uses to the parts of the catalogue: a class of one of the console's own pages lays that page out, is that page's alone and changes with it, and is refused in a plugin's.
 A page pads itself by `--sc-space-4` on every side, for the shadows of what is in it, which the frame would cut; the frame of a page stands that far outside the page's column, so that the page's first words line up with the tabs above it.
 A widget pads nothing: the box the console draws around it does.
-The frame's `lang` is the person's language, and the console shows the manifest's names in it; the words inside the frame are the plugin's, from `init.language`.
+The frame's `lang` is the person's language, which the SDK sets at `init` on a document served as `en`, and the console shows the manifest's names in it; the words inside the frame are the plugin's, from `init.language`.
 
 ### The settings pages
 
@@ -825,7 +830,8 @@ why it cannot run, where it cannot, and its problems where it runs with one, a j
 a row each for its board project, the projects it is on, the capabilities it holds, those it can go without each with a box to turn it on or off, its jobs, each with how its last run went, since when it has failed and when it runs next, its commands and queries, and what agents read of it; where it is not enabled, the form that enables it, in three parts:
 the capabilities, each by the name the pages give it in the person's language with one sentence of what it opens (the packs' `plugins.capability`; the catalogue above is what they say), in two lists: those it requires, on and not the administrator's to turn off, one a new version asks marked as new, and those it can go without, off until turned on, those consented to before on already;
 the board project, to make (the form filled from `board.defaults`, with the mark as it will be beside the icon and the colour, to keep or change) or to choose; the projects, all or some; the settings form from the manifest, and each secret with when it was set, never its value, a keyed one with each of its keys, how its value stands and the way to remove it, and a key and a value to set one;
-the roles the plugin declares, each with what it is for and who holds it, every member for `defaultRole`, each grant (a person, a project's members, everyone) a chip with the way to revoke it, and one choice to grant the role to someone not holding it yet; the plugin's events; export and purge, the latter offered once the plugin is disabled and asking for the key to be typed.
+the roles the plugin declares, each with what it is for and who holds it, every member for `defaultRole`, each grant (a person, a project's members, a team, another plugin, everyone) a chip with the way to revoke it, and one choice to grant the role to someone not holding it yet;
+the plugin's events; export and purge, the latter offered once the plugin is disabled and asking for the key to be typed.
 Administrators only; no plugin code runs on these pages.
 
 ## Security model
@@ -842,8 +848,8 @@ Whatever its manifest asks and whatever was consented to, a plugin cannot:
 | reach the database | no connection in the host; `ctx.sql` on the plugin's own role, which may use its own schema and no other of the console's or the plugins' (["SQL"](#sql)) |
 | read a file outside its own directory, or write any file | the permission model |
 | start a process, load an addon, open a socket | the permission model, the module hook, the removed globals |
-| answer a decision, or act as a person it is not | no such call; every call is the caller's or the console's |
-| change a person, a role, a membership, a project's settings or the workspace's | no such call |
+| answer a decision as itself, or act for a person without `people:act` | no such call; every call is the caller's or the console's, or with the capability the person's, within what they may do as a member |
+| change a person beyond which account at a messenger is theirs (`people:accounts`), a role, a membership, a project's settings or the workspace's | no such call |
 | read another plugin's records or secrets, or write outside its collections, its schema and its folder | the parent's checks on every call |
 | make a request a person could not make | the person's own policy on every read |
 | hold the console: run past its time, grow past its memory, send more than fits | the bounds; the thread ended alone |
