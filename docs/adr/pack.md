@@ -103,8 +103,8 @@ Spec: [rest.md](../specs/rest.md), "The notes on the pack"; [operating-model.md]
 
 ## ADR-0262: A keeper keeps the skills as a memory is kept, within floors, and is woken while a note is open
 
-A keeper is told to keep the skills as a memory is kept, adding, removing and reshaping skills among it, and floors no agreement lifts: nothing secret or of a run in a pack, money and access a person's, one skill a change, each read by a fresh agent before it is pushed, the pack's own check passing.
-The pack's agreement comes first and may leave its keeper less or more; who changes the agreement, a manifest's rules and the pack's checks is the agreement's to say, a person's where it is silent, and the license is never the keeper's to change.
+A keeper is told to keep the skills as a memory is kept, adding, removing and reshaping skills among it, and floors no agreement lifts: nothing secret or of a run in a pack, money, access and the pack's license a person's, one skill a change, each read by a fresh agent before it is pushed, the pack's own check passing.
+The pack's agreement comes first and may leave its keeper less or more; who changes the agreement, a manifest's rules and the pack's checks is the agreement's to say, a person's where it is silent.
 The console changes no pack: the schedule wakes a keeper that is an agent account for a round of the notes, once a night at most, while a note the keeper reads is open and the windows its model draws on have room, and no more than `PACK_ROUND_STILL` times running since a note was last left or closed.
 What a run learned that the next one at the work needs goes in a note on the skill, not in an account's own memory.
 Why: keeping skills is the care a memory takes, which an agent knows how to give; what a round left open otherwise waits for a stranger's note.

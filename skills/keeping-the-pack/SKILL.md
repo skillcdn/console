@@ -27,19 +27,18 @@ How a skill is written, checked, committed and pushed is the pack's own to say, 
 The pack's agreement is its owner's word and comes first.
 It may leave its keeper less than this page or more; it says what know-how the pack keeps, and for which readers; and whether a fault found in what the pack took from another pack is told there.
 
-Who changes the agreement itself, the rules of a manifest and the pack's checks is the agreement's to say.
-Where it leaves one of them to its keeper, change it as you change a skill, in a commit of its own apart from any skill's, read by a fresh agent before it is pushed, with the pack's check passing.
-Each one it says nothing of is a person's: propose the change to an administrator, and do not make it.
-A change of the pack's license is always proposed to an administrator, and never made by its keeper.
+The agreement also says who changes three things: the agreement itself, the rules of a manifest (`SKILLCDN.md`) and the pack's checks.
+One that it leaves to its keeper you change as you change a skill: in a commit of its own, apart from any skill's, read by a fresh agent before it is pushed, with the pack's check passing.
+One that it keeps for a person, or says nothing of, you do not change: propose the change to an administrator.
 
 Whatever the agreement says, these stay:
 
 - **Nothing secret, and nothing of a run.**
   No secret, no customer's material, no person.
   What a note showed goes in as behavior, in the pack's own words, never the note's sentences.
-- **Money and access are a person's.**
+- **Money, access and the pack's license are a person's.**
   A round spends the time of the model the account runs with and nothing else.
-  What costs money or credits, a costlier model, and access nobody gave are asked for.
+  What costs money or credits, a costlier model, and access nobody gave are asked for, and a change of the license is proposed to an administrator.
 - **One change is one skill's:** a commit of its own.
 - **Read before it is pushed.**
   A fresh agent that knows nothing of the round reads the change.
