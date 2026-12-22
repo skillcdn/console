@@ -478,8 +478,12 @@ export const RELAY_WORDS = {
     `${several ? "More than one element" : "No element"} of ${framed ? "the frame's document" : "the page's own document"} matches selector: nothing was typed. Name the one field by a CSS selector that matches it alone, as #<id> or input[name="<name>"]; evaluate_script reads which fields are there.${framed ? "" : " A field in a frame the snapshot does not open is named with frame too, the selector of its iframe."}`,
   notField:
     "What selector names is no field a secret is typed into, an input that takes text or a textarea, neither disabled nor read-only: nothing was typed. Name the field itself.",
+  /** A field the page does not show, before anything is read for it, or one that took no focus. */
   notFocused:
-    "The field did not take the focus: nothing was typed. It may not show yet, or something stands over it: see what the page shows, bring the field up, and fill again.",
+    "The field does not show, or did not take the focus: nothing was typed. A sign-in may keep its next field hidden until the step before it is done, the account's name sent say. See what the page shows, go on until it shows the field with nothing over it, and fill again. Where it shows the field and this comes again, tell your manager, with the page's address.",
+  /** A field that says it takes fewer characters than the value has: a part of it would stand there, which no answer has taken out. */
+  tooShort: (name: string, most: number): string =>
+    `Nothing was typed: the field takes ${most} character${most === 1 ? "" : "s"} at the most, fewer than the secret ${name} has, and would hold a part of it. See that this is the field the page asks for this secret in, and that ${name} is the secret it asks for. Where both are so, the service does not take this secret: tell your manager.`,
   linesBySelector:
     "A secret of several lines is not typed by keys, to which the end of a line is the key that sends a form, and a field named by a selector is typed into by keys alone: nothing was typed. Name the field by its uid, where a snapshot gives it one.",
   /** A value typed in two parts whose second did not go in; `emptied` where the field was emptied of the first. */
@@ -623,8 +627,27 @@ function mayBeAround(origin: string, host: string): boolean {
  * for that one question; nothing where what came back holds no such list.
  */
 function aboveOf(text: string, proof: string): string | undefined {
-  return new RegExp(`${proof}:([^"'\\\\\\n]{0,${MAX_AROUND_LENGTH}}):${proof}`).exec(text)?.[1];
+  return new RegExp(`${proof}:([^"'\\\\\\n]{0,${MAX_AROUND_LENGTH}}?):${proof}`).exec(text)?.[1];
 }
+
+/**
+ * The end of a script of the relay's that says where a field stands, which a value is to be
+ * typed into: the browser's list of the origins of the pages around it, as the location `at`
+ * has it, between a word made for that one question; and, where the script has the field, as
+ * `el`, whether the page shows it and how many characters it takes at the most, -1 for no
+ * bound. A field with no height, or inside what the page marks `aria-hidden`, is one that a
+ * sign-in keeps for its next step: it takes the focus and the keys all the same. The bound is
+ * the field's `maxlength`, past which a browser drops what is typed without a word, and which
+ * a field of a number does not keep.
+ */
+const standing = (at: string, proof: string, field: boolean): string =>
+  [
+    `const above = ${at}.ancestorOrigins; if (typeof above !== "object" || above === null) { return ""; }`,
+    `const around = ${JSON.stringify(`${proof}:`)} + Array.from(above).join(" ") + ${JSON.stringify(`:${proof}`)};`,
+    field
+      ? `const shows = el.getBoundingClientRect().height > 0 && el.closest('[aria-hidden="true"]') === null; const most = typeof el.maxLength === "number" && el.type !== "number" ? el.maxLength : -1; return around + (shows ? ":shown:" : ":hidden:") + most + ${JSON.stringify(`:${proof}`)};`
+      : "return around;",
+  ].join(" ");
 
 /** The nearest of the pages around a frame of `host` that may not be around it while a secret is typed. */
 function strangerAmong(above: string, host: string): string | undefined {
@@ -994,6 +1017,27 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       .slice(0, MAX_SAID_LENGTH);
 
   /**
+   * Holds what a script said of where a field stands (`standing`) to the rule of what is typed
+   * into: every page around it one that may be there (ADR-0226), and the field shown. Answers
+   * how many characters the field takes, nothing where it says no bound or none was asked.
+   */
+  const stands = (answered: Answered, proof: string, host: string): number | undefined => {
+    const above = answered.failed ? undefined : aboveOf(answered.text, proof);
+    if (above === undefined) {
+      throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
+    }
+    const around = strangerAmong(above, host);
+    if (around !== undefined) {
+      throw new RelayRefusal(RELAY_WORDS.framed(host, around));
+    }
+    const said = new RegExp(`:${proof}:(shown|hidden):(-1|\\d{1,10}):${proof}`).exec(answered.text);
+    if (said?.[1] === "hidden") {
+      throw new RelayRefusal(RELAY_WORDS.notFocused);
+    }
+    return said === null || said[2] === "-1" ? undefined : Number(said[2]);
+  };
+
+  /**
    * The host of the page an element is in, a frame's own where it is in a frame. What a page
    * says of itself is a page's word, and one made to be taken for another would say the other's
    * host: so the page is first asked what it is, which names a host to ask about, and then
@@ -1009,8 +1053,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
    * element is in, as the browser's own list of their origins says it, which no page around it
    * changes: the program types by keys, which go wherever the focus is, and a page around a
    * frame can take the focus in the middle of what is typed. The list is handed back with the
-   * word, once the page proved to be the host by https, whose own scripts are its service's.
-   * Reading a value types nothing, and a page around a frame cannot read into it: `keep_secret`
+   * word, once the page proved to be the host by https, whose own scripts are its service's,
+   * and with it what the page says of the field itself, which is all that is answered beside
+   * the host. Reading a value types nothing, and a page around a frame cannot read into it: `keep_secret`
    * asks neither.
    */
   const hostOf = async (
@@ -1018,7 +1063,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     page: number | undefined,
     what: string,
     typing: boolean,
-  ): Promise<string> => {
+  ): Promise<{ readonly host: string; readonly most?: number | undefined }> => {
     const element = uid === undefined ? "" : "el";
     const edge = options.nonce();
     const told = await script(
@@ -1044,28 +1089,19 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       if (proved.failed || !proved.text.includes(proof)) {
         throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
       }
-      return host;
+      return { host };
     }
     const plain = options.nonce();
     const sealed = JSON.stringify(isLoopbackHost(host) ? "http:" : "https:");
     const proved = await script(
-      `(${element}) => { "use strict"; if (location.host !== ${JSON.stringify(host)}) { return ""; } if (location.protocol !== "https:" && location.protocol !== ${sealed}) { return ${JSON.stringify(plain)}; } const above = location.ancestorOrigins; if (typeof above !== "object" || above === null) { return ""; } return ${JSON.stringify(`${proof}:`)} + Array.from(above).join(" ") + ${JSON.stringify(`:${proof}`)}; }`,
+      `(${element}) => { "use strict"; if (location.host !== ${JSON.stringify(host)}) { return ""; } if (location.protocol !== "https:" && location.protocol !== ${sealed}) { return ${JSON.stringify(plain)}; } ${standing("location", proof, uid !== undefined)} }`,
       uid,
       page,
     );
-    const above = proved.failed ? undefined : aboveOf(proved.text, proof);
-    if (above === undefined) {
-      throw new RelayRefusal(
-        !proved.failed && proved.text.includes(plain)
-          ? RELAY_WORDS.plain(host)
-          : RELAY_WORDS.notAnswered(host),
-      );
+    if (!proved.failed && proved.text.includes(plain)) {
+      throw new RelayRefusal(RELAY_WORDS.plain(host));
     }
-    const around = strangerAmong(above, host);
-    if (around !== undefined) {
-      throw new RelayRefusal(RELAY_WORDS.framed(host, around));
-    }
-    return host;
+    return { host, most: stands(proved, proof, host) };
   };
 
   /**
@@ -1113,29 +1149,22 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
    * Finds a field named by selectors before anything is read from the store for it, in the
    * page that proved to be `host`, and holds the pages around the field to the rule of a field
    * with a uid (ADR-0226, ADR-0306): the browser's list of their origins, as the field's own
-   * frame has it, comes back with a word made for this one question and is read as that of a
-   * frame a uid names is.
+   * frame has it, and what the page says of the field come back with a word made for this one
+   * question and are read as those of a field with a uid are, whose answer this one's is.
    */
-  const locate = async (sought: Sought, page: number | undefined, host: string): Promise<void> => {
+  const locate = async (
+    sought: Sought,
+    page: number | undefined,
+    host: string,
+  ): Promise<number | undefined> => {
     const proof = options.nonce();
-    const { answered, why } = await seek(
-      sought,
-      page,
-      host,
-      () =>
-        `const above = (frame === null ? location : doc.defaultView.location).ancestorOrigins; if (typeof above !== "object" || above === null) { return ""; } return ${JSON.stringify(`${proof}:`)} + Array.from(above).join(" ") + ${JSON.stringify(`:${proof}`)};`,
+    const { answered, why } = await seek(sought, page, host, () =>
+      standing("(frame === null ? location : doc.defaultView.location)", proof, true),
     );
     if (why !== undefined) {
       throw unsought(why, sought, host);
     }
-    const above = answered.failed ? undefined : aboveOf(answered.text, proof);
-    if (above === undefined) {
-      throw new RelayRefusal(RELAY_WORDS.notAnswered(host));
-    }
-    const around = strangerAmong(above, host);
-    if (around !== undefined) {
-      throw new RelayRefusal(RELAY_WORDS.framed(host, around));
-    }
+    return stands(answered, proof, host);
   };
 
   /**
@@ -1383,15 +1412,13 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     }
     // A field named by selectors is at the host of the page whose document they begin in,
     // which is asked as the frame of a field with a uid is (ADR-0306).
-    const here = await hostOf(
+    const { host: here, most: takes } = await hostOf(
       field,
       page,
       field === undefined ? "the page" : `the field ${field}`,
       true,
     );
-    if (sought !== undefined) {
-      await locate(sought, page, here);
-    }
+    const most = sought === undefined ? takes : await locate(sought, page, here);
     const secret = await store.read(name);
     if (secret.host !== null && secret.host !== here) {
       throw new RelayRefusal(RELAY_WORDS.elsewhere(name, secret.host, here));
@@ -1426,6 +1453,14 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     // has no other way in.
     if (sought !== undefined && /[\r\n]/.test(typed)) {
       throw new RelayRefusal(RELAY_WORDS.linesBySelector);
+    }
+    // A field that takes fewer characters keeps the beginning, and the page shows it: too short
+    // a part to be told from a page's own words is taken out of no answer, so none is typed. A
+    // code, and a number typed into a box of one digit, go on through the boxes a page has for
+    // them. The end of a line counts as one character in a field, however the store writes it.
+    const boxed = code === true || (most === 1 && /^\d+$/.test(typed));
+    if (most !== undefined && !boxed && typed.replaceAll("\r\n", "\n").length > most) {
+      throw new RelayRefusal(RELAY_WORDS.tooShort(name, most));
     }
     const first = secret.host === null;
     if (first) {
@@ -1471,7 +1506,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     const expiresOn = typeof expires === "string" ? expires : undefined;
     const element = byUid ? String(uid) : undefined;
     const page = await pageOf(pageId, "keep_secret");
-    const here = await hostOf(
+    const { host: here } = await hostOf(
       element,
       page,
       byUid ? `the element ${String(uid)}` : "the page",

@@ -115,6 +115,10 @@ interface Element {
   readonly kind?: string;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
+  /** How a page keeps a field for its next step: with no height, or inside what it marks `aria-hidden`. */
+  hidden?: "flat" | "marked" | undefined;
+  /** Its `maxlength`: a browser drops what is typed past it. */
+  readonly most?: number;
 }
 
 /** A value with what each way of writing it trips on, made of parts so that it reads as no credential. */
@@ -285,6 +289,16 @@ function stage(
     protocol: page.protocol ?? "https:",
     ...(page.above === null ? {} : { ancestorOrigins: page.above ?? around.map(originOf) }),
   });
+  /** What a script reads of whether an element shows and how much it takes, as the browser says it. */
+  const shape = (element: Element | undefined): Json => ({
+    maxLength: element?.most ?? -1,
+    getBoundingClientRect: () => ({ width: 320, height: element?.hidden === "flat" ? 0 : 40 }),
+    closest: (selector: string) =>
+      selector === '[aria-hidden="true"]' && element?.hidden === "marked" ? {} : null,
+  });
+  /** How much of what is typed a browser keeps in an element: a field of a number keeps no bound. */
+  const boundOf = (element: Element): number | undefined =>
+    element.kind === "number" ? undefined : element.most;
   /** What a selector finds is the same object each time it is found: a script compares them. */
   const found = new Map<string, Json>();
   const framed = new WeakMap<Page, Json>();
@@ -295,6 +309,7 @@ function stage(
     }
     const of = (): Element | undefined => elements.get(uid);
     const field: Json = {
+      ...shape(of()),
       get tagName() {
         return of()?.tag ?? (of()?.value === undefined ? "DIV" : "INPUT");
       },
@@ -450,6 +465,7 @@ function stage(
     if (el !== undefined) {
       // The root an element is in says which of its elements holds the focus.
       el.getRootNode = () => ({ activeElement: focused === uid ? el : null });
+      Object.assign(el, shape(element), { type: element?.kind ?? "text" });
     }
     // The script is the relay's own; it is run as a browser runs it, in a world that holds
     // the page's address, its document and nothing of this process.
@@ -593,7 +609,7 @@ function stage(
         // is typed by keys into the field, emptied first, and a longer one is set by a script,
         // which tells the page of no key. Either way the field holds the focus afterwards.
         const value = String(args.value);
-        element.value = value;
+        element.value = value.length < 100 ? value.slice(0, boundOf(element)) : value;
         element.how = value.length < 100 ? "keys" : "script";
         focused = element.blurs ? undefined : String(args.uid);
         say(text("Successfully filled out the element"));
@@ -623,7 +639,7 @@ function stage(
           other.value += typed.slice(after);
         }
       } else {
-        element.value += typed;
+        element.value = (element.value + typed).slice(0, boundOf(element));
       }
       const said =
         typed.length < given.length
@@ -1374,7 +1390,7 @@ describe("the relay before an agent's browser", () => {
     const proofs = made.sent
       .map(
         (line) =>
-          /!== \\"accounts\.example\.com\\"\) \{ return \\"\\"; \}.*return \\"(w\d{6}x):\\" \+ Array\.from/.exec(
+          /!== \\"accounts\.example\.com\\"\) \{ return \\"\\"; \}.*const around = \\"(w\d{6}x):\\" \+ Array\.from/.exec(
             line,
           )?.[1],
       )
@@ -2073,6 +2089,85 @@ describe("the relay before an agent's browser", () => {
     await moved.end();
     expect(leaked(moved, LONG)).toEqual([]);
     expect(leaked(moved, LONG.slice(20))).toEqual([]);
+  });
+
+  it("types into no field the page keeps for its next step or that takes fewer characters than the secret has, named by its uid or by selectors", async () => {
+    const host = "accounts.example.com";
+    /** A page with one field that a snapshot gives a uid, and the same in a frame it does not open. */
+    const tried = async (
+      field: Partial<Element>,
+      value: string,
+      args: Json = {},
+    ): Promise<{ how: string; text: string; isError: boolean; made: Stage; held: string }[]> => {
+      const answers = [];
+      for (const named of [{ uid: "1_1" }, inWidget]) {
+        const top: Page = { host };
+        const made = stage({ top });
+        widgetIn(made, top, { password: false, ...field });
+        made.elements.set("1_1", { page: top, value: "", ...field });
+        made.store.set("site.secret", { value, host: null });
+        const uid = "uid" in named ? "1_1" : "w_1";
+        const { text, isError } = await made.call("fill_secret", {
+          ...named,
+          name: "site.secret",
+          ...args,
+        });
+        const held = made.elements.get(uid)?.value ?? "";
+        answers.push({ how: Object.keys(named).join(" "), text, isError, made, held });
+        await made.end();
+      }
+      return answers;
+    };
+
+    // A password's field that shows only once the account's name was sent takes the focus and
+    // the keys all the same: it is told from one that shows before the store is read.
+    for (const hidden of ["flat", "marked"] as const) {
+      for (const { how, text, isError, made, held } of await tried({ hidden }, PLAIN)) {
+        expect({ text, isError }, `${how} ${hidden}`).toEqual({
+          text: RELAY_WORDS.notFocused,
+          isError: true,
+        });
+        expect(held).toBe("");
+        expect(made.storeCalls).toEqual([]);
+      }
+    }
+    expect(RELAY_WORDS.notFocused).toContain("go on until it shows the field");
+
+    // A field that would keep the beginning alone: a part of five characters is too short to be
+    // taken out of what the browser answers next, so nothing goes in and no host is said.
+    for (const [value, most] of [
+      [PLAIN, 5],
+      [PLAIN, PLAIN.length - 1],
+      [PLAIN, 1],
+      [LONG, 60],
+    ] as const) {
+      for (const { how, text, isError, made, held } of await tried({ most }, value)) {
+        expect({ text, isError }, `${how} ${most}`).toEqual({
+          text: RELAY_WORDS.tooShort("site.secret", most),
+          isError: true,
+        });
+        expect(held).toBe("");
+        expect(made.storeCalls).toEqual(["read site.secret"]);
+        expect(handed(made, value)).toBe(false);
+      }
+    }
+
+    // One that takes as many is typed into, and so is one of a number, which keeps no bound; a
+    // code goes into the first of a page's boxes whatever that box takes, and a number into a
+    // box of one digit.
+    const pin = ["4", "7", "1", "9"].join("");
+    const key = `${"GEZDGNBVGY3TQOJQ"}${"GEZDGNBVGY3TQOJQ"}`;
+    for (const [field, value, args, length] of [
+      [{ most: PLAIN.length }, PLAIN, {}, PLAIN.length],
+      [{ kind: "number", most: 2 }, pin, {}, pin.length],
+      [{ most: 3 }, key, { code: true }, 3],
+      [{ most: 1 }, pin, {}, 1],
+    ] as const) {
+      for (const { how, text, isError, held } of await tried(field, value, args)) {
+        expect(isError, `${how} ${JSON.stringify(field)}: ${text}`).toBe(false);
+        expect(held).toHaveLength(length);
+      }
+    }
   });
 
   it("looks for the field again after the keys, and says where the page went on between its last question and them (ADR-0306)", async () => {

@@ -99,6 +99,15 @@ The second compares the browser's own word for the address with that host and ha
 For `fill_secret` the second asks too how the page came, and hands a page by plain http off this machine another word, which only refuses; and once the page proved to be the host by https, whose own scripts are its service's, it hands back the list of the pages around its frame with the word.
 `keep_secret` asks once more in the script that reads the value, before it reads anything: the value comes back between words made for that reading, and a page that came in the proven one's place meanwhile is handed back other words alone, none it could answer a value of its own with.
 
+**`fill_secret` types into no field that the page does not show, and into none that takes fewer characters than the secret has,** whichever way the field is named.
+The script that asks for the pages around the field asks it two things more, as the page has them.
+Whether it shows: a field with no height, or inside an element marked `aria-hidden="true"`, is one a sign-in keeps for its next step, and it takes the focus and the keys all the same.
+It is refused before the store is read, in the words of a field that took no focus, which say to go on until the page shows it.
+And how many characters it takes, its `maxlength`, past which a browser drops what is typed without a word: the secret's beginning would stand in the field, where a snapshot shows it, and a part of under six characters is taken out of no answer.
+So a secret that is longer is refused before it is typed and before a host is said for it, naming how many characters the field takes.
+A one-time code is typed whatever the field takes, and a secret of digits alone into a field of one character, since a page may take either in boxes of a digit each; an `input` of the type `number` has no such bound.
+A value that a page's own script cuts short is not seen so.
+
 **A field that a snapshot gives no uid is named to `fill_secret` by CSS selectors, and held to the rule of a field with a uid** (ADR-0306).
 A sign-in may have its fields in a frame of the page's own host that the program's snapshot does not open: a script of the page reaches them, and no uid names them.
 `selector` names the field and `frame` its iframe, in the place of `uid`: `frame` is looked for in the page's own document and `selector` in the frame's, and `selector` alone in the page's own document.
@@ -125,7 +134,7 @@ A program with no `type_text` is asked nothing, and answered with the line that 
 
 A refusal of a field named so says what to do next: for a selector that finds no element or several, to name the one by a selector that matches it alone, which `evaluate_script` reads off the page;
 for a frame the page's scripts do not read, to name the field by its uid, which a snapshot gives in a frame of another site, and where none does, to ask the manager to do that step themselves;
-for what is no field, to name the field itself; for a field that took no focus, to see what the page shows, bring the field up and fill again.
+for what is no field, to name the field itself; for a field that does not show or took no focus, to go on until the page shows it with nothing over it and fill again.
 And where the program finds no element for a uid, or takes no text for one, the refusal says how a field in a frame the snapshot does not open is named.
 
 A secret kept before its console kept hosts has none, and its first use says one, as for any secret with no host yet.

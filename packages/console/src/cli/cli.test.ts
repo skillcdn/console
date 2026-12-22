@@ -9084,8 +9084,13 @@ describe("the runner on the command line (ADR-0085)", () => {
               URL,
               TextEncoder,
             });
-            const answered =
-              typeof made === "function" ? JSON.stringify(made({ textContent: shows })) : "null";
+            // The element as a page has it: with a height, and within nothing that is hidden.
+            const element = {
+              textContent: shows,
+              getBoundingClientRect: () => ({ height: 20 }),
+              closest: () => null,
+            };
+            const answered = typeof made === "function" ? JSON.stringify(made(element)) : "null";
             say(words(`Script ran on page and returned:\n\`\`\`json\n${answered}\n\`\`\``));
           } else if (tool === "fill") {
             field = String(given.value);
@@ -9116,13 +9121,19 @@ describe("the runner on the command line (ADR-0085)", () => {
   ) => {
     const product = feed();
     let closed = false;
+    // Each word the relay makes for one question is another than the one before.
+    let drawn = 0;
+    const random = () => {
+      drawn = (drawn + 1) % 1000;
+      return drawn / 1000;
+    };
     for (const message of asked) {
       product.push(JSON.stringify(message));
     }
     product.close();
     const run = harness({
       env: SIGNED_IN,
-      runner: host({ spawn: program.spawn, platform: "linux" }),
+      runner: host({ spawn: program.spawn, platform: "linux", random }),
       lines: () => ({
         lines: product.lines,
         close: () => {
