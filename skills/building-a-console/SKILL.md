@@ -101,7 +101,7 @@ With the look in place, serve it as phase 4 says, show the pages, and stop for t
 ### Phase 3: Compose pages of one's own
 
 Produces the **pages**.
-For a page the default console lacks: `useConsoleData(client, projectKey)` answers the workspace and the project the page is on, kept current by the project's stream, with the actions; the components take their data as props and nothing from the network;
+For a page the default console lacks: `useConsoleData(client, projectKey)` answers the workspace and the project the page is on, kept current, with the actions; the components take their data as props and nothing from the network;
 `matchRoute`, `PATHS`, `projectHref`, `taskHref`, `decisionHref` and `docHref` name the addresses; `Shell` is the header with the tabs and the person's menu, with what it is given as `notifications` before the menu, the bell a person's notifications open under (`NotificationsMenu`).
 A page as a tab is `pages` in the configuration, its `render` composing the components over what it is given (the README's "Pages of your own" says what that is), with figures drawn by the charts (the README's "Charts" says which is for what) and icons taken from the console's pack by name (`Icon`;
 the README's "Icons"); a composition of one's own is `src/console.tsx` with pages added or taken away (configuring.md "A page of one's own").

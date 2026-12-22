@@ -64,6 +64,7 @@ const { items } = await client.tasks({ state: "ready" });
   The server validates with the input schemas and is tested against the others.
 - **The client:** `createClient({ baseUrl, fetch })` answers typed values parsed with those schemas, and throws an `ApiError` with the server's stable `code` (or `network`, `invalid_response`) for anything else.
   It takes a `fetch` and reads nothing else.
+  `onWrite(hear)` says of every request that may have changed something, every one but a `GET`, that the console answered it or could not be reached, with its path: what the pages keep what they show current by.
   With `userAgent`, every request names the client: the command sends `skillcdn-console/<version>`, by which the console holds it to the versions it takes ([ADR-0025](https://github.com/skillcdn/console/blob/main/docs/adr/0025-the-command-names-its-version-on-every-request-and-the-console-holds-it-to-the-range-it-takes.md));
   `me()` answers the console's version and that range as `console`, and the `compat` module (`parseVersion`, `compareVersions`, `judgeClient`, `clientRange`, `commonRange`, `judgeConsole`, `consoleRange`, `userAgentOf`, `clientVersionOf`, the headers `VERSION_HEADER` and `CLIENT_RANGE_HEADER`, `CLIENT_POLICY`, the oldest command a console answers,
   by which the package narrows the common rule and never widens it, and `CONSOLE_AT_LEAST`, the oldest console the command works with; within a line of SkillCDN the two go together whatever the patch, and a release that changes what passes between them raises the floors, ADR-0038) is exported for a console or a script that compares itself with it.
@@ -277,7 +278,8 @@ createConsole({
   The pages route in the browser and every form has an address (ADR-0010):
   the projects at `/`, the person's own work at `/work`, the workspace's settings at `/settings` (its rules, its categories at `/categories`, where its skills come from), what the person is told of at `/settings/notifications` (`PATHS.notificationSettings`), a project's pages under `/projects/<key>` (its roadmap, calendar and settings among them), a task by its number,
   a goal and a decision by their ids, a document by its path, and the query for how a page is shown, the board's filters, the calendar's month, the week of the person's work and the settings' forms among it (`matchRoute(pathname, search)`, `PATHS`, `projectHref`, `boardHref`, `taskHref`, `goalHref`, `calendarHref`, `workHref`, `personWorkHref`, `decisionHref`, `docHref`, `settingsHref`,
-  `projectSettingsHref`, `newTaskHref`, `newGoalHref`, `newDecisionHref`, and `movedFrom` for the addresses of before); every link to one of them is followed in place, with one history entry per step; the workspace is loaded once and the project the page is on whole, kept current by the project's stream (`useConsoleData(client, projectKey)`, for a composition of your own).
+  `projectSettingsHref`, `newTaskHref`, `newGoalHref`, `newDecisionHref`, and `movedFrom` for the addresses of before); every link to one of them is followed in place, with one history entry per step;
+  the workspace and the project the page is on are loaded and kept current (`useConsoleData(client, projectKey)`, for a composition of your own): read again after every write the window makes through the client, when the window comes back into view and while it is in view, the project's lists when its stream says so.
 - **Pages of your own:** `config.pages` adds tabs beside the console's, each a `CustomPage`.
   "Pages of your own" below says what a page is given, may read and is built from, "Charts" what figures are drawn with, and "A desk's pages" what a desk's pages begin as and what is ready for them.
 - **The languages:** every word the pages show is in a pack (`Messages`, keyed as `en` is), English and Korean ship (`ENGLISH`, `KOREAN`, `DEFAULT_LANGUAGES`), and a component takes its words from the language above it (`useWords`, `useLanguage`, `LanguageContext`), English where there is none.
@@ -372,6 +374,9 @@ A page that is not among the pages given shows nothing there.
   the `navigation`, the `search` of its address (the query, `?view=...`, by which a page of several views says which is shown, as every page's address does), the `words` of the language the pages speak, and that `language`'s tag.
   A page acts as whoever the console acts as.
   On a console of your own that is you: `console serve` adds your token on the way and the page never holds it, so a page may do on the board what you may do, and no more.
+- **What a page reads from the client by itself** it keeps as the console's own pages do, with `data.actions.keep({ read, take })`: read again after every write the window makes, when the window comes back into view and every half a minute while it is in view (`KEPT_AGAIN_MS`), never two reads at once, and a read that failed tried again.
+  `again()` on what it answers is the first read, and `stop()` the page's leaving.
+  A page that shows one of the workspace's lists says so (`data.actions.shows("people")`, until what it answers is called), and the list is read as often meanwhile.
 - **What a page may read beside the board,** on a console served by `console serve --records <dir>`, is that directory at `/records/`, a file at a time (`fetch("/records/<file>")`): what a desk keeps.
   What a file says is data, whoever wrote it: bound it, parse it, and show it as text.
 - **What a page is built from** is the console's parts.

@@ -44,7 +44,7 @@ A component takes its data as props and nothing from the network; what people an
 
 ## A page of one's own
 
-`useConsoleData(client, projectKey)` answers the workspace and the project the page is on, kept current by the project's stream, with the actions; `matchRoute`, `PATHS`, `projectHref`, `taskHref`, `decisionHref` and `docHref` name the addresses;
+`useConsoleData(client, projectKey)` answers the workspace and the project the page is on, kept current, with the actions, `keep({ read, take })` among them for what a page reads by itself, kept the same way; `matchRoute`, `PATHS`, `projectHref`, `taskHref`, `decisionHref` and `docHref` name the addresses;
 `Shell` is the header with the tabs and the person's menu, with what it is given as `notifications` before the menu, the bell a person's notifications open under (`NotificationsMenu`).
 A page as a tab is `pages` in the configuration, its `render` composing the components over what it is given; a composition of one's own is `src/console.tsx` of the package copied, with pages added or taken away.
 A picture from elsewhere in what people wrote is shown through the console: the composition asks the client for its address (`pictureUrl`), and the pages load nothing from elsewhere themselves ([ADR-0048](/docs/adr/0048-a-picture-from-elsewhere-is-read-through-the-console-from-a-public-address-and-kept-a-while.md)).
