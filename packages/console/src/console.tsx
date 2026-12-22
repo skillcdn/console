@@ -1141,16 +1141,13 @@ function TaskPage(props: {
       ),
     [],
   );
-  // What the reader is told of this task (ADR-0157): read with it, and neither asked for nor
-  // offered where the console keeps none, an older one, so that what such a console does not
-  // have is never said to have failed.
+  // What the reader is told of this task (ADR-0157): read with it.
   const { taskFollow, followTask } = data.actions;
   const [follow, setFollow] = useState<RestTaskFollow | undefined>(undefined);
   const followed = task?.id;
-  const tells = keepsNotifications(data);
   useEffect(() => {
     setFollow(undefined);
-    if (followed === undefined || !tells) {
+    if (followed === undefined) {
       return;
     }
     const controller = new AbortController();
@@ -1167,7 +1164,7 @@ function TaskPage(props: {
         }
       });
     return () => controller.abort();
-  }, [followed, tells, taskFollow, settle]);
+  }, [followed, taskFollow, settle]);
   // The task this one is part of: among the board's, or asked for by itself when it was put away.
   const parentId = task?.parentId ?? null;
   const parentOnBoard =
@@ -2680,8 +2677,6 @@ function ProjectSettingsPage(props: {
  */
 function SettingsViews(props: {
   readonly on: "workspace" | "notifications" | "sessions" | "categories" | "skill-notes";
-  /** Whether the console keeps what a member is told of (ADR-0157), and so has that view. */
-  readonly told: boolean;
 }) {
   const words = useWords();
   const settings = words.settings;
@@ -2695,15 +2690,13 @@ function SettingsViews(props: {
       >
         {views.workspace}
       </a>
-      {props.told && (
-        <a
-          className={cx("sc-tab", props.on === "notifications" && "sc-tab-current")}
-          href={PATHS.notificationSettings}
-          aria-current={props.on === "notifications" ? "page" : undefined}
-        >
-          {views.notifications}
-        </a>
-      )}
+      <a
+        className={cx("sc-tab", props.on === "notifications" && "sc-tab-current")}
+        href={PATHS.notificationSettings}
+        aria-current={props.on === "notifications" ? "page" : undefined}
+      >
+        {views.notifications}
+      </a>
       <a
         className={cx("sc-tab", props.on === "sessions" && "sc-tab-current")}
         href={PATHS.sessions}
@@ -2801,7 +2794,7 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.settings.title}</h1>
       </div>
-      {!holdsToken(data) && <SettingsViews on="skill-notes" told={keepsNotifications(data)} />}
+      {!holdsToken(data) && <SettingsViews on="skill-notes" />}
       {shownProblem !== undefined && <Callout tone="danger">{shownProblem}</Callout>}
       {found === undefined ? (
         shownProblem === undefined && (
@@ -2908,7 +2901,7 @@ function SessionsPage(props: {
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.settings.title}</h1>
       </div>
-      <SettingsViews on="sessions" told={keepsNotifications(data)} />
+      <SettingsViews on="sessions" />
       {(error ?? failure) !== undefined && <Callout tone="danger">{error ?? failure}</Callout>}
       {sessions === undefined ? (
         failure === undefined && (
@@ -3278,7 +3271,7 @@ function WorkspaceSettingsPage(props: {
   return (
     <>
       {head}
-      {!holdsToken(data) && <SettingsViews on="workspace" told={keepsNotifications(data)} />}
+      {!holdsToken(data) && <SettingsViews on="workspace" />}
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
       {workspace !== undefined && (
         <section className="sc-panel" aria-label={words.settings.workspace.aria}>
@@ -3627,7 +3620,7 @@ function PersonAgentsPage(props: {
         <components.TokenList
           tokens={tokens}
           busy={busy}
-          consoleVersion={data.me?.console?.version}
+          consoleVersion={data.me?.console.version}
           onRevoke={(token) =>
             void act(async () => {
               await data.actions.revokePersonToken(id, token.id);
@@ -4089,10 +4082,6 @@ function useMyDecisions(
   };
 }
 
-/** Whether the console keeps what a member is told of (ADR-0157): an older one answers none of it. */
-const keepsNotifications = (data: ConsoleData): boolean =>
-  data.me?.notifications !== undefined && data.me.notifications !== null;
-
 /**
  * The bell in the page's head (ADR-0157): the person's notifications open under it, the
  * newest first. Opening the list reads all of it at one moment, so that the mark on the bell
@@ -4240,7 +4229,7 @@ function NotificationSettingsPage(props: { readonly data: ConsoleData }) {
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.settings.title}</h1>
       </div>
-      {!holdsToken(data) && <SettingsViews on="notifications" told />}
+      {!holdsToken(data) && <SettingsViews on="notifications" />}
       {shownProblem !== undefined && <Callout tone="danger">{shownProblem}</Callout>}
       {settings === undefined ? (
         shownProblem === undefined && (
@@ -4667,7 +4656,7 @@ function WorkspacePage(props: {
           <h1 className="sc-page-title">{words.settings.title}</h1>
         </div>
         <ListsShown data={data} lists={["categories"]} />
-        {!holdsToken(data) && <SettingsViews on="categories" told={keepsNotifications(data)} />}
+        {!holdsToken(data) && <SettingsViews on="categories" />}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         <components.CategoryList
           categories={data.categories}
@@ -4896,7 +4885,7 @@ function WorkspacePage(props: {
         providers={data.me?.signIn}
         me={data.me?.person?.id}
         administrator={data.me?.person?.role === "admin"}
-        consoleVersion={data.me?.console?.version}
+        consoleVersion={data.me?.console.version}
         work={(agent) => (
           <AgentWork agent={agent} data={data} components={components} week={route.week} />
         )}
@@ -5051,7 +5040,7 @@ function WorkspacePage(props: {
             <components.TokenList
               tokens={data.tokens}
               busy={busy}
-              consoleVersion={data.me?.console?.version}
+              consoleVersion={data.me?.console.version}
               onRevoke={(token) => void act(() => data.actions.revokeToken(token.id))}
               empty={<EmptyState title={agents.empty.title} body={agents.empty.body} />}
             />
@@ -5440,10 +5429,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
           person={data.me.person}
           live={projectKey === undefined ? undefined : data.live}
           notifications={
-            // Where the console keeps what a member is told of (ADR-0157): an older one answers none.
-            keepsNotifications(data) ? (
-              <NotificationsBell data={data} onNavigate={(href) => navigation.go(href)} />
-            ) : undefined
+            <NotificationsBell data={data} onNavigate={(href) => navigation.go(href)} />
           }
           wide={
             route.name === "board" ||

@@ -18,6 +18,12 @@ const person = (login: string, id: string): RestPerson => ({
   status: "active",
   source: "listed",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 });
 const owner = person("olive", "01");
 const worker = person("wade", "02");

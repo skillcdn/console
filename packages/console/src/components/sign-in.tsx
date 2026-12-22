@@ -40,7 +40,7 @@ export function SignIn(props: SignInProps) {
     }
     setTaken(provider);
   };
-  const admitsOf = (admits: NonNullable<RestProvider["admits"]>): string => {
+  const admitsOf = (admits: RestProvider["admits"]): string => {
     if (admits.organization !== null) {
       return words.admits.organization(admits.organization);
     }
@@ -99,9 +99,7 @@ export function SignIn(props: SignInProps) {
                     </span>
                   )}
                 </a>
-                {provider.admits !== undefined && (
-                  <p className="sc-sign-in-admits sc-fine">{admitsOf(provider.admits)}</p>
-                )}
+                <p className="sc-sign-in-admits sc-fine">{admitsOf(provider.admits)}</p>
               </div>
             );
           })}

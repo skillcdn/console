@@ -96,6 +96,12 @@ const alice = {
   status: "active",
   source: "organization",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 };
 
 const AGENT = "Claude Code on the laptop";
@@ -469,6 +475,12 @@ describe("a member's line", () => {
     status: "active",
     source: "listed",
     deactivatedAt: null,
+    managerId: null,
+    language: null,
+    kind: "person",
+    handle: null,
+    title: null,
+    avatarParts: null,
   } as const;
 
   it("says a person as it always did, and what they do where a title says", () => {
@@ -516,6 +528,10 @@ describe("how an agent account stands, in a line", () => {
       status: "active",
       source: "listed",
       deactivatedAt: null,
+      managerId: null,
+      language: null,
+      title: null,
+      avatarParts: null,
       kind: "agent",
       handle: "mira",
     },

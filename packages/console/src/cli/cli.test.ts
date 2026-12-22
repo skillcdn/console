@@ -54,6 +54,12 @@ const PERSON = {
   status: "active",
   source: "listed",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 };
 const TASK = {
   id: "0199c4d8-0000-7000-8000-000000000010",
@@ -155,10 +161,15 @@ const ME = {
     name: "Acme",
     tokenDaysAtMost: null,
     skills: { source: "https://skillcdn.test", address: "/gh/acme/skills" },
+    language: null,
   },
   person: PERSON,
   agent: "Claude Code on laptop",
+  session: null,
   language: null,
+  home: null,
+  decisions: { waiting: 0 },
+  notifications: { unread: 0 },
   signIn: [],
   console: { version: "0.1.18", clientRange: ">=0.1.18 <0.2.0" },
 };
@@ -12238,21 +12249,6 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     expect(await runCli(["tasks"], odd.io)).toBe(EXIT.incompatible);
     expect(odd.err()).toContain("npm install -g @skillcdn/console@latest");
     expect(odd.err()).not.toContain("npm install -g @skillcdn/console@0.1.18;");
-  });
-
-  it("still reads a console older than the rule, and says that it does not say its version", async () => {
-    const { console: _, ...older } = ME;
-    const h = harness({
-      fetch: fakeConsole({ "GET /api/v1/me": { body: older }, [`GET ${IN}`]: { body: PROJECT } })
-        .fetch,
-      env: SIGNED_IN,
-      version: "0.1.18",
-    });
-    expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
-    expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is 0.1.18; the console does not say its version, so it is older than 0.1.18.\n`,
-    );
-    expect(h.err()).toBe("");
   });
 });
 

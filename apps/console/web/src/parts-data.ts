@@ -37,6 +37,11 @@ function member(
     status: "active",
     source: "organization",
     deactivatedAt: null,
+    managerId: null,
+    language: null,
+    handle: null,
+    title: null,
+    avatarParts: null,
     kind: "person",
     ...more,
   };

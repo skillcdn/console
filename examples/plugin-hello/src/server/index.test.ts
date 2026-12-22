@@ -19,6 +19,12 @@ function people(names: Map<string, string>): Partial<PluginConsole["people"]> {
             status: "active",
             source: "organization",
             deactivatedAt: null,
+            managerId: null,
+            language: null,
+            kind: "person",
+            handle: null,
+            title: null,
+            avatarParts: null,
           };
     },
   };

@@ -35,8 +35,7 @@ export function restWorkspace(
 /**
  * The workspace as a member who may not see whoever keeps the skills is told of it: the rest of
  * it whole, and the keeper not named, by id either (ADR-0178), as the notes name them to such a
- * member. `keeperId` is left out, as a console that answers none of it leaves it out, and the
- * command then says nothing of who keeps them.
+ * member. `keeperId` is left out, and the command then says nothing of who keeps them.
  */
 export function restWorkspaceWithoutKeeper(workspace: RestWorkspace): RestWorkspace {
   const { keeperId: _unseen, ...skills } = workspace.skills;
@@ -50,14 +49,13 @@ export function restWorkspaceWithoutKeeper(workspace: RestWorkspace): RestWorksp
  * say what its accounts are named and where they are kept; not how long a token may last, where
  * its skills are read, with what or who keeps them, who sees whom, the day its weeks begin or its time zone,
  * which are its members' to read and say how the organization is set up. The two keys every
- * answer has, `tokenDaysAtMost` and `skills`, are there and say nothing, so that a console
- * built on any version of the package still reads the answer; the rest are read as optional.
+ * answer has, `tokenDaysAtMost` and `skills`, are there and say nothing; the rest are left out.
  */
 export function restWorkspaceForNobody(workspace: RestWorkspace): RestWorkspace {
   return {
     name: workspace.name,
     tokenDaysAtMost: null,
     skills: { source: "", address: null },
-    ...(workspace.language === undefined ? {} : { language: workspace.language }),
+    language: workspace.language,
   };
 }

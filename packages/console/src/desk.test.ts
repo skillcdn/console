@@ -28,6 +28,12 @@ const alice: RestPerson = {
   status: "active",
   source: "listed",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 };
 
 const web: DeskProject = { key: "web", name: "The web app", color: null, symbol: null, icon: null };

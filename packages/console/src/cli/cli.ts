@@ -1323,12 +1323,11 @@ type Command = (args: readonly string[], io: CliIo) => Promise<number>;
 function whoOf(person: {
   readonly login: string;
   readonly role: string;
-  readonly kind?: string | undefined;
-  readonly handle?: string | null | undefined;
+  readonly handle: string | null;
 }): string {
-  return person.kind === "agent" && typeof person.handle === "string" && person.handle.length > 0
-    ? `@${person.handle} (${person.login}, ${person.role})`
-    : `${person.login} (${person.role})`;
+  return person.handle === null
+    ? `${person.login} (${person.role})`
+    : `@${person.handle} (${person.login}, ${person.role})`;
 }
 
 /**
@@ -1831,7 +1830,7 @@ const whoami: Command = async (args, io) => {
         ? `; project ${named.key}, named by ${sourceWords(named.source)}, which this console does not have or does not show you`
         : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (console project restore ${named.key})` : ""}`;
   const command = parseVersion(io.version);
-  const server = parseVersion(me.console?.version);
+  const server = parseVersion(me.console.version);
   const verdict =
     command === undefined || server === undefined
       ? undefined
@@ -1840,17 +1839,12 @@ const whoami: Command = async (args, io) => {
   const atLeast = io.consoleAtLeast ?? CONSOLE_AT_LEAST;
   const floor =
     command === undefined ? atLeast : versionText(consoleRange(command, atLeast).atLeast);
-  // A console from before the rule says nothing of itself; the command says so instead.
-  const consoleWords =
-    me.console === undefined
-      ? "the console does not say its version, so it is older than 0.1.18"
-      : `the console is ${me.console.version} and takes ${me.console.clientRange}; this command works with a console from ${floor} on`;
+  const consoleWords = `the console is ${me.console.version} and takes ${me.console.clientRange}; this command works with a console from ${floor} on`;
   answer(
     io,
     session,
     {
       ...me,
-      console: me.console ?? null,
       project: key ?? null,
       projectName: projectName ?? null,
       projectArchived,
@@ -1876,10 +1870,10 @@ const whoami: Command = async (args, io) => {
           : `${WORKED_BY_TAKING} The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: ${ownSkillPath(io.skillsDir)}`,
         `This command is ${io.version ?? "of a version it does not know"}${io.install === undefined ? "" : `, ${describeInstall(io.install)}`}; ${consoleWords}.`,
         ...(verdict === "behind"
-          ? [`A newer command exists. Update it: ${updateWords(io, me.console?.version)}`]
+          ? [`A newer command exists. Update it: ${updateWords(io, me.console.version)}`]
           : verdict === "ahead"
             ? [
-                `This command is newer than the console: it works, and what the console has not got yet is refused as not found; nothing to do until then. To match the console then: ${updateWords(io, me.console?.version)}`,
+                `This command is newer than the console: it works, and what the console has not got yet is refused as not found; nothing to do until then. To match the console then: ${updateWords(io, me.console.version)}`,
               ]
             : []),
       ].join("\n"),
@@ -6326,7 +6320,7 @@ const people: Command = async (args, io) => {
       ...found.items.map((person) =>
         formatPersonLine(
           person,
-          person.managerId === null || person.managerId === undefined
+          person.managerId === null
             ? undefined
             : (loginOf.get(person.managerId) ?? person.managerId),
         ),

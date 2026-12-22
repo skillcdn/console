@@ -114,7 +114,7 @@ export function supervisedBy(
     return false;
   }
   const byId = new Map(people.map((one) => [one.id, one]));
-  let next = person.managerId ?? null;
+  let next = person.managerId;
   // The line never loops, and a page's copy of it is not trusted to: the climb is bounded.
   for (let steps = 0; next !== null && steps < people.length + 1; steps += 1) {
     if (next === above.id) {
@@ -205,9 +205,7 @@ export function PeopleList(props: PeopleListProps) {
   const teamList = props.teams ?? [];
   /** The person's manager, where they have one that can be named here. */
   const managerOf = (person: RestPerson): RestPerson | undefined =>
-    person.managerId === null || person.managerId === undefined
-      ? undefined
-      : byId.get(person.managerId);
+    person.managerId === null ? undefined : byId.get(person.managerId);
   /** What let the person in, by its name: the organization, the domain of their login, or an administrator. */
   const noteOf = (person: RestPerson): string => {
     if (person.source === "organization") {

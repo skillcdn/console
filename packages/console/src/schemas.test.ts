@@ -64,6 +64,12 @@ const PERSON = {
   status: "active" as const,
   source: "listed" as const,
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person" as const,
+  handle: null,
+  title: null,
+  avatarParts: null,
 };
 
 describe("task input", () => {
@@ -271,9 +277,8 @@ describe("decision input", () => {
 });
 
 describe("what the server answers", () => {
-  it("reads how many decisions wait for the person, and an older console's answer without it", () => {
+  it("reads how many decisions wait for the person", () => {
     const field = restMeSchema.shape.decisions;
-    expect(field.safeParse(undefined).success).toBe(true);
     expect(field.safeParse(null).success).toBe(true);
     expect(field.parse({ waiting: 3 })).toEqual({ waiting: 3 });
     expect(field.safeParse({ waiting: -1 }).success).toBe(false);

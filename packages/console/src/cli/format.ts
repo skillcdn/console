@@ -865,7 +865,7 @@ export function formatWorkspace(
         : workspace.weekStart
     }`,
     `time zone: ${zone ?? "none"}  (${zone === null ? "moments are printed as the API gives them, in UTC" : "moments are printed in it, as ISO 8601 with its offset"})`,
-    `language: ${workspace.language ?? "none"}  (${workspace.language == null ? "whoever has not chosen a language reads English, and the plugins write to them in it" : "whoever has not chosen a language reads it, and the plugins write to them in it"})`,
+    `language: ${workspace.language ?? "none"}  (${workspace.language === null ? "whoever has not chosen a language reads English, and the plugins write to them in it" : "whoever has not chosen a language reads it, and the plugins write to them in it"})`,
     `skills: ${workspace.skills.address ?? "no address of the organization's"}  at ${workspace.skills.source}`,
     ...keeperLine(workspace, keeper),
     `SkillCDN token: ${token === null ? "none" : `set ${moment(token.setAt)}`}  (${token === null ? "the organization's pack is read with none" : "the organization's pack is read with it by a project with no address and no token of its own"})`,
@@ -995,7 +995,7 @@ export function formatMore(more: boolean, limit: number, offset: number): string
  * person; a person by their login.
  */
 export const calledOf = (person: Pick<RestPerson, "login" | "handle">): string =>
-  typeof person.handle === "string" ? `@${person.handle}` : person.login;
+  person.handle === null ? person.login : `@${person.handle}`;
 
 /** The members at work on a task as a line calls them, in the order they came to it. */
 const logins = (people: readonly RestPerson[]): string => people.map(calledOf).join(", ");
@@ -1761,7 +1761,7 @@ export function formatDecision(
 }
 
 /** Who wrote a version, and through which agent. */
-const writer = (by: { readonly login: string }, agent: string | null): string =>
+const writer = (by: Pick<RestPerson, "login" | "handle">, agent: string | null): string =>
   agent === null ? calledOf(by) : `${agent} for ${calledOf(by)}`;
 
 /** One document in a list: its path, its title, its version, who wrote it last and when. */
@@ -2046,7 +2046,7 @@ export function formatPluginGrantLine(grant: RestPluginGrant): string {
       : grant.team !== null && grant.team !== undefined
         ? `the team ${grant.team.key}`
         : grant.person !== null
-          ? `person ${calledOf(grant.person)}`
+          ? `person ${grant.person.login}`
           : grant.project !== null
             ? `the members of ${grant.project.key}`
             : "everyone";

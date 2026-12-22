@@ -62,6 +62,12 @@ const ANA = {
   status: "active",
   source: "listed",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 };
 const BEN = { ...ANA, id: "0199c4d8-0000-7000-8000-000000000002", login: "ben", role: "member" };
 const WEB = {
@@ -139,13 +145,16 @@ function fakeConsole() {
             name: "Acme",
             tokenDaysAtMost: null,
             skills: { source: "https://skillcdn.example", address: null },
+            language: null,
           },
           language: null,
+          session: null,
+          home: null,
           person: so.signedIn ? so.who : null,
           agent: so.signedIn ? so.agent : null,
           decisions: so.signedIn ? { waiting: waiting.length } : null,
           notifications: so.signedIn ? { unread: so.unread } : null,
-          signIn: [{ key: "gh", label: "GitHub" }],
+          signIn: [],
           console: { version: "0.8.0", clientRange: ">=0.8.0 <0.9.0" },
         };
       case "GET /api/v1/projects":

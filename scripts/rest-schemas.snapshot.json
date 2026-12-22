@@ -444,7 +444,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -672,7 +678,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -891,7 +903,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     },
@@ -1968,7 +1986,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -2155,7 +2179,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -3131,7 +3161,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -3374,7 +3410,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -3717,7 +3759,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -4015,7 +4063,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -5655,7 +5709,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -5842,7 +5902,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -7635,7 +7701,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -7909,7 +7981,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -8425,7 +8503,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -8610,7 +8694,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -8797,7 +8887,13 @@
               "role",
               "status",
               "source",
-              "deactivatedAt"
+              "deactivatedAt",
+              "managerId",
+              "language",
+              "kind",
+              "handle",
+              "title",
+              "avatarParts"
             ],
             "additionalProperties": false
           }
@@ -9028,7 +9124,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -9246,7 +9348,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -9770,7 +9878,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -9955,7 +10069,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -10142,7 +10262,13 @@
               "role",
               "status",
               "source",
-              "deactivatedAt"
+              "deactivatedAt",
+              "managerId",
+              "language",
+              "kind",
+              "handle",
+              "title",
+              "avatarParts"
             ],
             "additionalProperties": false
           }
@@ -10373,7 +10499,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -10591,7 +10723,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -10941,7 +11079,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -11126,7 +11270,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -11313,7 +11463,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 }
@@ -11544,7 +11700,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -11762,7 +11924,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -12099,7 +12267,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -12371,7 +12545,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -12593,7 +12773,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -12892,7 +13078,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -13140,7 +13332,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -13408,7 +13606,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -14306,7 +14510,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -15243,7 +15453,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -16299,7 +16515,13 @@
               "role",
               "status",
               "source",
-              "deactivatedAt"
+              "deactivatedAt",
+              "managerId",
+              "language",
+              "kind",
+              "handle",
+              "title",
+              "avatarParts"
             ],
             "additionalProperties": false
           }
@@ -16704,7 +16926,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -17055,7 +17283,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -17726,7 +17960,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -17918,7 +18158,13 @@
               "role",
               "status",
               "source",
-              "deactivatedAt"
+              "deactivatedAt",
+              "managerId",
+              "language",
+              "kind",
+              "handle",
+              "title",
+              "avatarParts"
             ],
             "additionalProperties": false
           }
@@ -18311,7 +18557,8 @@
           "required": [
             "name",
             "tokenDaysAtMost",
-            "skills"
+            "skills",
+            "language"
           ],
           "additionalProperties": false
         },
@@ -18498,7 +18745,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -18790,7 +19043,8 @@
             },
             "required": [
               "key",
-              "label"
+              "label",
+              "admits"
             ],
             "additionalProperties": false
           }
@@ -18858,8 +19112,13 @@
         "workspace",
         "person",
         "agent",
+        "session",
         "language",
-        "signIn"
+        "home",
+        "signIn",
+        "console",
+        "decisions",
+        "notifications"
       ],
       "additionalProperties": false
     },
@@ -19263,7 +19522,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -19480,7 +19745,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -19851,7 +20122,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -20036,7 +20313,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -20223,7 +20506,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -20454,7 +20743,13 @@
                               "role",
                               "status",
                               "source",
-                              "deactivatedAt"
+                              "deactivatedAt",
+                              "managerId",
+                              "language",
+                              "kind",
+                              "handle",
+                              "title",
+                              "avatarParts"
                             ],
                             "additionalProperties": false
                           },
@@ -20672,7 +20967,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -21078,7 +21379,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -22283,7 +22590,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -23850,7 +24163,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -24065,7 +24384,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -24296,7 +24621,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -24528,7 +24859,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -24743,7 +25080,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -25008,7 +25351,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -25223,7 +25572,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -25468,7 +25823,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -25968,7 +26329,13 @@
               "role",
               "status",
               "source",
-              "deactivatedAt"
+              "deactivatedAt",
+              "managerId",
+              "language",
+              "kind",
+              "handle",
+              "title",
+              "avatarParts"
             ],
             "additionalProperties": false
           }
@@ -26295,7 +26662,13 @@
         "role",
         "status",
         "source",
-        "deactivatedAt"
+        "deactivatedAt",
+        "managerId",
+        "language",
+        "kind",
+        "handle",
+        "title",
+        "avatarParts"
       ],
       "additionalProperties": false
     },
@@ -26608,7 +26981,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -26807,7 +27186,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -26995,7 +27380,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -27517,7 +27908,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -27716,7 +28113,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -27904,7 +28307,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -28426,7 +28835,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -28625,7 +29040,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -28813,7 +29234,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -29335,7 +29762,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -29534,7 +29967,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -29722,7 +30161,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -30257,7 +30702,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -30456,7 +30907,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -30644,7 +31101,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -31170,7 +31633,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -31369,7 +31838,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -31557,7 +32032,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -32083,7 +32564,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -32282,7 +32769,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -32470,7 +32963,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -36731,7 +37230,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -36987,7 +37492,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -37531,7 +38042,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     },
@@ -37800,7 +38317,13 @@
                             "role",
                             "status",
                             "source",
-                            "deactivatedAt"
+                            "deactivatedAt",
+                            "managerId",
+                            "language",
+                            "kind",
+                            "handle",
+                            "title",
+                            "avatarParts"
                           ],
                           "additionalProperties": false
                         },
@@ -38151,7 +38674,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     },
@@ -38420,7 +38949,13 @@
                             "role",
                             "status",
                             "source",
-                            "deactivatedAt"
+                            "deactivatedAt",
+                            "managerId",
+                            "language",
+                            "kind",
+                            "handle",
+                            "title",
+                            "avatarParts"
                           ],
                           "additionalProperties": false
                         },
@@ -39018,7 +39553,8 @@
       },
       "required": [
         "key",
-        "label"
+        "label",
+        "admits"
       ],
       "additionalProperties": false
     },
@@ -39354,7 +39890,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -39539,7 +40081,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -39726,7 +40274,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               }
@@ -39957,7 +40511,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     },
@@ -40175,7 +40735,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -40618,7 +41184,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -40887,7 +41459,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     },
@@ -41218,7 +41796,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -41620,7 +42204,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -42068,7 +42658,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -43256,7 +43852,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -44444,7 +45046,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -44777,7 +45385,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -48280,7 +48894,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -48479,7 +49099,13 @@
               "role",
               "status",
               "source",
-              "deactivatedAt"
+              "deactivatedAt",
+              "managerId",
+              "language",
+              "kind",
+              "handle",
+              "title",
+              "avatarParts"
             ],
             "additionalProperties": false
           }
@@ -48667,7 +49293,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -49099,7 +49731,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -49298,7 +49936,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 }
@@ -49486,7 +50130,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -50619,7 +51269,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -50818,7 +51474,13 @@
               "role",
               "status",
               "source",
-              "deactivatedAt"
+              "deactivatedAt",
+              "managerId",
+              "language",
+              "kind",
+              "handle",
+              "title",
+              "avatarParts"
             ],
             "additionalProperties": false
           }
@@ -51006,7 +51668,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -51442,7 +52110,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -51641,7 +52315,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 }
@@ -51829,7 +52509,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -52866,7 +53552,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     },
@@ -53190,7 +53882,13 @@
                               "role",
                               "status",
                               "source",
-                              "deactivatedAt"
+                              "deactivatedAt",
+                              "managerId",
+                              "language",
+                              "kind",
+                              "handle",
+                              "title",
+                              "avatarParts"
                             ],
                             "additionalProperties": false
                           },
@@ -53597,7 +54295,13 @@
                 "role",
                 "status",
                 "source",
-                "deactivatedAt"
+                "deactivatedAt",
+                "managerId",
+                "language",
+                "kind",
+                "handle",
+                "title",
+                "avatarParts"
               ],
               "additionalProperties": false
             },
@@ -53796,7 +54500,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               }
@@ -53984,7 +54694,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -54390,7 +55106,13 @@
                     "role",
                     "status",
                     "source",
-                    "deactivatedAt"
+                    "deactivatedAt",
+                    "managerId",
+                    "language",
+                    "kind",
+                    "handle",
+                    "title",
+                    "avatarParts"
                   ],
                   "additionalProperties": false
                 },
@@ -54669,7 +55391,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -54891,7 +55619,13 @@
             "role",
             "status",
             "source",
-            "deactivatedAt"
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -55114,7 +55848,13 @@
                   "role",
                   "status",
                   "source",
-                  "deactivatedAt"
+                  "deactivatedAt",
+                  "managerId",
+                  "language",
+                  "kind",
+                  "handle",
+                  "title",
+                  "avatarParts"
                 ],
                 "additionalProperties": false
               },
@@ -55455,7 +56195,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -55654,7 +56400,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -55842,7 +56594,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -56364,7 +57122,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -56563,7 +57327,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -56751,7 +57521,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -57273,7 +58049,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -57472,7 +58254,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -57660,7 +58448,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -58182,7 +58976,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -58381,7 +59181,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -58569,7 +59375,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -59116,7 +59928,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -59301,7 +60119,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -59488,7 +60312,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -59719,7 +60549,13 @@
                               "role",
                               "status",
                               "source",
-                              "deactivatedAt"
+                              "deactivatedAt",
+                              "managerId",
+                              "language",
+                              "kind",
+                              "handle",
+                              "title",
+                              "avatarParts"
                             ],
                             "additionalProperties": false
                           },
@@ -59937,7 +60773,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -60362,7 +61204,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -60561,7 +61409,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -60749,7 +61603,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -61275,7 +62135,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -61474,7 +62340,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -61662,7 +62534,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -62188,7 +63066,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -62387,7 +63271,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -62575,7 +63465,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -63126,7 +64022,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -63311,7 +64213,13 @@
                       "role",
                       "status",
                       "source",
-                      "deactivatedAt"
+                      "deactivatedAt",
+                      "managerId",
+                      "language",
+                      "kind",
+                      "handle",
+                      "title",
+                      "avatarParts"
                     ],
                     "additionalProperties": false
                   },
@@ -63498,7 +64406,13 @@
                         "role",
                         "status",
                         "source",
-                        "deactivatedAt"
+                        "deactivatedAt",
+                        "managerId",
+                        "language",
+                        "kind",
+                        "handle",
+                        "title",
+                        "avatarParts"
                       ],
                       "additionalProperties": false
                     }
@@ -63729,7 +64643,13 @@
                               "role",
                               "status",
                               "source",
-                              "deactivatedAt"
+                              "deactivatedAt",
+                              "managerId",
+                              "language",
+                              "kind",
+                              "handle",
+                              "title",
+                              "avatarParts"
                             ],
                             "additionalProperties": false
                           },
@@ -63947,7 +64867,13 @@
                           "role",
                           "status",
                           "source",
-                          "deactivatedAt"
+                          "deactivatedAt",
+                          "managerId",
+                          "language",
+                          "kind",
+                          "handle",
+                          "title",
+                          "avatarParts"
                         ],
                         "additionalProperties": false
                       },
@@ -64287,7 +65213,8 @@
               "required": [
                 "name",
                 "tokenDaysAtMost",
-                "skills"
+                "skills",
+                "language"
               ],
               "additionalProperties": false
             }
@@ -64635,7 +65562,8 @@
       "required": [
         "name",
         "tokenDaysAtMost",
-        "skills"
+        "skills",
+        "language"
       ],
       "additionalProperties": false
     },

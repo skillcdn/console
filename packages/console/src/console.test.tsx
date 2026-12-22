@@ -818,6 +818,12 @@ describe("the pages of an archived project (ADR-0193)", () => {
     status: "active",
     source: "listed",
     deactivatedAt: null,
+    managerId: null,
+    language: null,
+    kind: "person",
+    handle: null,
+    title: null,
+    avatarParts: null,
   };
   const project = (overrides: Partial<RestProject> = {}): RestProject => ({
     id: "0199c4d8-0000-7000-8000-000000000050",
@@ -1256,6 +1262,12 @@ describe("who may be named to judge a task, as the page offers it (ADR-0215, ADR
     status: "active",
     source: "listed",
     deactivatedAt: null,
+    managerId: null,
+    language: null,
+    kind: "person",
+    handle: null,
+    title: null,
+    avatarParts: null,
     ...overrides,
   });
   const member = (one: RestPerson) => ({

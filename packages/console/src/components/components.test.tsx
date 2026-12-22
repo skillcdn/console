@@ -189,6 +189,12 @@ const alice: RestPerson = {
   status: "active",
   source: "listed",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 };
 const bob: RestPerson = {
   id: "0199c4d8-0000-7000-8000-000000000002",
@@ -199,6 +205,12 @@ const bob: RestPerson = {
   status: "active",
   source: "listed",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 };
 
 const task = (overrides: Partial<RestTask> = {}): RestTask => ({
@@ -1825,18 +1837,16 @@ describe("the shell and signing in", () => {
     expect(html).toContain("For accounts at example.com.");
     expect(html).not.toContain("aria-busy");
     expect(html).toContain("not a member");
-    // An older console says nothing of who gets in; a way with neither names the listings.
+    // A way with neither names the listings.
     const plain = renderToStaticMarkup(
       <SignIn
         title="Acme"
         providers={[
-          { key: "gh", label: "GitHub" },
           { key: "google", label: "Google", admits: { organization: null, domains: [] } },
         ]}
         returnTo="/"
       />,
     );
-    expect(plain.match(/sc-sign-in-admits/g)).toHaveLength(1);
     expect(plain).toContain("For the people an administrator added.");
     const marked = renderToStaticMarkup(
       <SignIn
@@ -2573,10 +2583,10 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(suggestLogin("mira", google)).toBe("mira@acme.example");
     expect(suggestLogin("mira", gh)).toBe("acme-mira");
     // Nothing where the deployment names neither: the administrator writes the login.
-    expect(suggestLogin("mira", { key: "gh", label: "GitHub" })).toBe("");
-    expect(suggestLogin("mira", { ...google, admits: { organization: null, domains: [] } })).toBe(
-      "",
-    );
+    for (const provider of [gh, google]) {
+      const nobody = { ...provider, admits: { organization: null, domains: [] } };
+      expect(suggestLogin("mira", nobody)).toBe("");
+    }
     expect(suggestLogin("", google)).toBe("");
     expect(suggestLogin("mira", undefined)).toBe("");
   });
@@ -2617,7 +2627,7 @@ describe("the agent accounts (ADR-0084)", () => {
         onRoll={() => undefined}
         providers={[
           { key: "google", label: "Google", admits: { organization: null, domains: [] } },
-          { key: "gh", label: "GitHub" },
+          { key: "gh", label: "GitHub", admits: { organization: null, domains: [] } },
         ]}
         people={[alice, bob]}
         me={alice}
@@ -2740,7 +2750,7 @@ describe("the agent accounts (ADR-0084)", () => {
 
   it("signs an account in through the service the workspace names for it, whichever provider comes first (ADR-0089)", () => {
     const providers = [
-      { key: "gh" as const, label: "GitHub" },
+      { key: "gh" as const, label: "GitHub", admits: { organization: null, domains: [] } },
       { key: "google" as const, label: "Google", admits: { organization: null, domains: [] } },
     ];
     const render = (services: object) =>
@@ -2752,6 +2762,7 @@ describe("the agent accounts (ADR-0084)", () => {
             name: "Acme",
             tokenDaysAtMost: null,
             skills: { source: "https://skillcdn.test", address: null },
+            language: null,
             handle: "acme",
             domain: "acme.example",
             services,
@@ -2780,7 +2791,7 @@ describe("the agent accounts (ADR-0084)", () => {
           proposals={[]}
           proposalsFailed={props.failed}
           onRoll={() => undefined}
-          providers={[{ key: "gh", label: "GitHub" }]}
+          providers={[]}
           people={[alice]}
           me={alice}
           onSubmit={() => undefined}
@@ -6601,8 +6612,8 @@ describe("people", () => {
     const both = renderToStaticMarkup(
       <ListingForm
         providers={[
-          { key: "gh", label: "GitHub" },
-          { key: "google", label: "Google" },
+          { key: "gh", label: "GitHub", admits: { organization: null, domains: [] } },
+          { key: "google", label: "Google", admits: { organization: null, domains: [] } },
         ]}
         onSubmit={() => undefined}
       />,
@@ -6611,7 +6622,10 @@ describe("people", () => {
     expect(both).toContain("<select");
     expect(both).toContain("disabled");
     const one = renderToStaticMarkup(
-      <ListingForm providers={[{ key: "gh", label: "GitHub" }]} onSubmit={() => undefined} />,
+      <ListingForm
+        providers={[{ key: "gh", label: "GitHub", admits: { organization: null, domains: [] } }]}
+        onSubmit={() => undefined}
+      />,
     );
     expect(one).not.toContain("<select");
   });
@@ -9686,6 +9700,7 @@ describe("the workspace's settings", () => {
     peopleVisibility: "everyone",
     weekStart: "auto",
     timeZone: null,
+    language: null,
   } as const;
   const at = new Date("2026-01-15T00:00:00Z");
 

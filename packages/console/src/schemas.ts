@@ -248,46 +248,41 @@ export const restPersonSchema = z.object({
   /**
    * The id of the person they report to, the reporting line of the directory an administrator
    * keeps, or `null` for nobody; what a plugin reads as the default approver, the default
-   * assignee, in place of a line of its own. Answered from 0.4.4 and read as optional, so that
-   * a console built on this package still reads an older console's people.
+   * assignee, in place of a line of its own.
    */
-  managerId: z.optional(z.nullable(uuid)),
-  /** The teams the person is in (ADR-0073), by their keys (ADR-0074): on the people listing and to a plugin, from 0.4.5, and read as optional. */
+  managerId: z.nullable(uuid),
+  /** The teams the person is in (ADR-0073), by their keys (ADR-0074): on the people listing and to a plugin, and left out everywhere else. */
   teams: z.optional(z.array(z.string())),
   /**
    * The language the person reads in (ADR-0065), a tag: the one they chose, else the one the pages
    * first saw them in; `null` until they have opened the pages. What a plugin or an agent writes
-   * for them in. Answered from 0.4.4 and read as optional, as `managerId` is.
+   * for them in.
    */
-  language: z.optional(z.nullable(languageTag)),
+  language: z.nullable(languageTag),
   /**
    * The person's work email, lowercase: the address they sign in with at Google, else what an
    * administrator wrote; `null` until known. Answered to an administrator and to the person
    * themselves alone, and left out everywhere else, so that a task's owner or a comment's author
-   * carries none. Answered from 0.4.5 and read as optional.
+   * carries none.
    */
   email: z.optional(z.nullable(z.string())),
-  /**
-   * What the member is (ADR-0084): a person, or an agent account, a member of its own under the
-   * same rules. Answered from 0.5.0 and read as optional: a person, where a console says nothing.
-   */
-  kind: z.optional(z.enum(PERSON_KINDS)),
+  /** What the member is (ADR-0084): a person, or an agent account, a member of its own under the same rules. */
+  kind: z.enum(PERSON_KINDS),
   /**
    * An agent account's handle, what the pages and the command call it by (`mira`, addressed as
-   * `@mira`); it never changes. `null` for a person. Answered from 0.5.0 and read as optional.
+   * `@mira`); it never changes. `null` for a person.
    */
-  handle: z.optional(z.nullable(z.string())),
+  handle: z.nullable(z.string()),
   /**
    * What the member does, in a line (`Release engineer`): every member's, a person's as an agent
-   * account's, kept by an administrator; `null` for none. It is not `role`. Answered from 0.5.0
-   * and read as optional.
+   * account's, kept by an administrator; `null` for none. It is not `role`.
    */
-  title: z.optional(z.nullable(z.string())),
+  title: z.nullable(z.string()),
   /**
    * What an agent account's avatar is drawn from, where the picture of a person is `avatar`,
-   * the provider's; `null` for a person. Answered from 0.5.0 and read as optional.
+   * the provider's; `null` for a person.
    */
-  avatarParts: z.optional(z.nullable(restAvatarPartsSchema)),
+  avatarParts: z.nullable(restAvatarPartsSchema),
   /**
    * `true` for an agent account nobody has signed in with yet: made by an administrator, so that
    * work can be assigned to it, and "invited" on the pages until its first sign-in. Not a status
@@ -390,15 +385,12 @@ export const restProviderSchema = z.object({
   /**
    * Who this way in lets in, for the line under the button: the organization at the git host
    * whose members are in, the Workspace domains whose accounts are, or neither, where only the
-   * logins an administrator listed get in. Answered from 0.4.1; read as optional, so that a
-   * console built on this package reads an older console's answer.
+   * logins an administrator listed get in.
    */
-  admits: z.optional(
-    z.object({
-      organization: z.nullable(z.string()),
-      domains: z.array(z.string()),
-    }),
-  ),
+  admits: z.object({
+    organization: z.nullable(z.string()),
+    domains: z.array(z.string()),
+  }),
 });
 export type RestProvider = z.infer<typeof restProviderSchema>;
 
@@ -612,12 +604,16 @@ export type RestWorkspaceServices = z.infer<typeof restWorkspaceServicesSchema>;
 /** A service as an administrator names one: a kind and a few parameters, each a short line. */
 const serviceInput = z.record(z.string(), line(MAX_SERVICE_VALUE_LENGTH));
 
+/**
+ * The workspace: its name and its language to anyone, and the rest to who is signed in. What is
+ * optional here is what nobody signed in is not told (`restMeSchema`).
+ */
 export const restWorkspaceSchema = z.object({
   name: z.string(),
   /**
    * The organization's short name (`acme`) and its mail and web domain (ADR-0089), from which
    * with an agent account's handle a name at a service is put together; `null` each for none.
-   * And the services its agents work with. Answered from 0.5.0 and read as optional.
+   * And the services its agents work with.
    */
   handle: z.optional(z.nullable(z.string())),
   domain: z.optional(z.nullable(z.string())),
@@ -634,39 +630,34 @@ export const restWorkspaceSchema = z.object({
     /**
      * The SkillCDN token the organization's pack is read with, by a project that names no
      * address and holds no token of its own (ADR-0036): when it was set, never the token; `null`
-     * for none. Optional, so that a console older than it still answers.
+     * for none.
      */
     packToken: z.optional(z.nullable(z.object({ setAt: instant }))),
     /**
      * Who keeps the organization's skills (ADR-0178), the member the notes on them wait for, by
      * their id; `null` for nobody, when they wait for the administrators. And the hour of the
      * keeper's round, in the workspace's time zone, at which the console wakes a keeper that is
-     * an agent account while a note is open (ADR-0262); `null` for no round. Answered from
-     * the release that carries the notes and read as optional.
+     * an agent account while a note is open (ADR-0262); `null` for no round. `keeperId` is left
+     * out to a member who may not see the keeper too.
      */
     keeperId: z.optional(z.nullable(uuid)),
     roundAt: z.optional(z.nullable(clockTime)),
   }),
-  /**
-   * Who sees whom on the People page (ADR-0035): everyone, or the people one shares a project
-   * with. Read as optional, so that a console older than this setting still answers; `everyone`
-   * then, which is what it does.
-   */
+  /** Who sees whom on the People page (ADR-0035): everyone, or the people one shares a project with. */
   peopleVisibility: z.optional(z.enum(PEOPLE_VISIBILITIES)),
-  /** The day the calendars begin a week on: the language's, Monday or Sunday. Optional as above; `auto` then. */
+  /** The day the calendars begin a week on: the language's, Monday or Sunday. */
   weekStart: z.optional(z.enum(WEEK_STARTS)),
   /**
    * The workspace's time zone, an IANA name, in which the command prints moments; `null` for
-   * none, when they stay as the API gives them, in UTC. Optional as above; none then.
+   * none, when they stay as the API gives them, in UTC.
    */
   timeZone: z.optional(z.nullable(timeZoneName)),
   /**
    * The workspace's language (ADR-0081), one the console speaks: the pages speak it to whoever
    * has no language of their own and a browser that asks for none the console speaks, and a
-   * plugin writes to whoever has none in it; `null` for none set, English then. Optional as
-   * above; none then.
+   * plugin writes to whoever has none in it; `null` for none set, English then.
    */
-  language: z.optional(z.nullable(languageTag)),
+  language: z.nullable(languageTag),
 });
 export type RestWorkspace = z.infer<typeof restWorkspaceSchema>;
 
@@ -756,7 +747,7 @@ export type RestMemberDirectories = z.infer<typeof restMemberDirectoriesSchema>;
  * language they chose (or `null`), and the identity providers people sign in through, none
  * where nobody can. Nobody signed in is told the workspace's name and its language alone: the
  * most days of a token is `null` then, the skills' source is empty and their address `null`,
- * and everything read as optional is left out.
+ * and everything optional of the workspace is left out.
  */
 export const restMeSchema = z.object({
   workspace: restWorkspaceSchema,
@@ -770,38 +761,29 @@ export const restMeSchema = z.object({
    * The session asking, when a session asks (ADR-0084): a browser's, or the command's, signed in
    * as the account itself, with what it called itself. A console served through the command is
    * told a command's session by it, as it is told a token by `agent`, and offers nothing either
-   * cannot do. `null` on a token, and for nobody. Answered from 0.5.0 and read as optional.
+   * cannot do. `null` on a token, and for nobody.
    */
-  session: z.optional(
-    z.nullable(z.object({ kind: z.enum(SESSION_KINDS), name: z.nullable(z.string()) })),
-  ),
+  session: z.nullable(z.object({ kind: z.enum(SESSION_KINDS), name: z.nullable(z.string()) })),
   /** The language the person reads in (ADR-0065): the one they chose, else the one the pages first saw them in; `null` until then. */
   language: z.nullable(languageTag),
-  /**
-   * The person's own front page (ADR-0061), or `null` while they have arranged nothing; answered
-   * from 0.4.4 and read as optional.
-   */
-  home: z.optional(z.nullable(restHomeSchema)),
+  /** The person's own front page (ADR-0061), or `null` while they have arranged nothing. */
+  home: z.nullable(restHomeSchema),
   signIn: z.array(restProviderSchema),
   /**
    * The console's version and the range of command versions it takes, as npm spells one
    * (ADR-0025): what a console of a person's own compares the package it was built on with.
-   * Every console answers it from 0.1.18; read as optional, so that a command or a console
-   * built on this package still reads an older console's answer, and says it is older.
    */
-  console: z.optional(z.object({ version: z.string(), clientRange: z.string() })),
+  console: z.object({ version: z.string(), clientRange: z.string() }),
   /**
    * How many decisions wait for the person's answer across the projects they may see
-   * (ADR-0042), for the pages to say beside My decisions; `null` for nobody. Answered from
-   * 0.4.3 and read as optional, so that a console built on this package still reads an older
-   * console's answer.
+   * (ADR-0042), for the pages to say beside My decisions; `null` for nobody.
    */
-  decisions: z.optional(z.nullable(z.object({ waiting: count }))),
+  decisions: z.nullable(z.object({ waiting: count })),
   /**
    * How many notifications the person has not read (ADR-0157), for the pages to say beside
-   * Notifications; `null` for nobody. Answered from 0.6.1 and read as optional.
+   * Notifications; `null` for nobody.
    */
-  notifications: z.optional(z.nullable(z.object({ unread: count }))),
+  notifications: z.nullable(z.object({ unread: count })),
 });
 export type RestMe = z.infer<typeof restMeSchema>;
 

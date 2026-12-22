@@ -10,5 +10,8 @@ Breaking: what was kept for a command, a runner or a console below 0.8.0 is gone
 
 - `BOARD_PARTS_FROM` is no export: the console writes every wake of the board's that carries someone's words in parts (`wakeTextOf`), whatever version the account's runner last said.
 - `movedFrom` is no export and `matchRoute` answers no route named `moved`: the addresses of the 0.1 line (`/p/<key>`, `/tokens`) lead nowhere. `/projects` shows the projects where it is.
+- What a schema read as optional for the sake of a console that did not answer it yet is required, with its type. Something you build by hand to one of these types, a fixture of a test most of all, now says it, `null` where there is none:
+  - a person (`RestPerson`): `managerId`, `language`, `kind`, `handle`, `title`, `avatarParts`; what is left out by design stays optional (`teams`, `email`, `invited`);
+  - `GET /api/v1/me` (`RestMe`): `session`, `home`, `console`, `decisions`, `notifications`, the workspace's `language`, and a way in's `admits`.
 
 The REST snapshot is taken again at the floors.

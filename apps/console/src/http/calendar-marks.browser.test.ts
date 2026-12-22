@@ -43,6 +43,12 @@ const person = (n: number, login: string): RestPerson => ({
   status: "active",
   source: "listed",
   deactivatedAt: null,
+  managerId: null,
+  language: null,
+  kind: "person",
+  handle: null,
+  title: null,
+  avatarParts: null,
 });
 const me = person(1, "ana");
 const other = person(2, "bo");

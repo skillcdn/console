@@ -315,10 +315,10 @@ export function suggestLogin(handle: string, provider: RestProvider | undefined)
     return "";
   }
   if (provider.key === "google") {
-    const domain = provider.admits?.domains[0];
+    const domain = provider.admits.domains[0];
     return domain === undefined ? "" : `${handle}@${domain}`;
   }
-  const organization = provider.admits?.organization ?? null;
+  const { organization } = provider.admits;
   return organization === null ? "" : `${organization.toLowerCase()}-${handle}`.slice(0, 39);
 }
 
