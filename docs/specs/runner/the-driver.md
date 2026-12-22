@@ -282,7 +282,7 @@ Run on Windows 11 by the driver alone, with no runner around it, on 2026-11-12 a
   A conversation is gone on with where the agent can: `session/resume` where it resumes, `session/load` where it only loads, with what it replays then left unread; an agent that does neither begins a new one, and the transcript says so.
   A conversation the agent cannot go on with, one it has no more or never kept, is said in the transcript with the agent's reason, and a new one begins, as one begins where the conversation kept was another driver's; an agent that says it is not signed in is said as that.
   The id of the session is the conversation's.
-- **The browser** is named with the session, begun or gone on with, in the protocol's shape for a server the agent starts itself, which every agent of the protocol is to take: `chrome-devtools`, the command and its words as the `claude` driver names them, and no variable of the runner's.
+- **The browser** is named with the session, begun or gone on with, in the protocol's shape for a server the agent starts itself, which every agent of the protocol is to take: `chrome-devtools`, the command and its words as the `claude` driver names them, and of the runner's variables `XDG_CONFIG_HOME` alone, where it is set: a path, by which the relay finds the command's sign-in.
   The session the driver opens to ask what an agent offers is named none.
   Nothing of the agent's own configuration is read or written, and the protocol has no word for a server that did not start: an agent whose own configuration names a browser's server has two, of which one has the profile, and a session whose server did not start says nothing of it.
   An account that keeps a browser of its own arrangement names `"none"`.
@@ -292,9 +292,8 @@ Run on Windows 11 by the driver alone, with no runner around it, on 2026-11-12 a
   A product ended from outside with the browser open left no process behind.
   Where the program was missing, the relay ended with 1 and the session said nothing of it, as above.
   Codex may ask its model for the first time before the server is up: the tools were missing from that request of a session, and there in a later one of the same turn.
-  The adapter for Claude Code and OpenCode start the server with the variables they have themselves; Codex starts it with a few of the system's and none of the runner's.
-  So the relay finds the command's sign-in there in the account's home alone: one kept under another `XDG_CONFIG_HOME`, or given in `CONSOLE_URL` and `CONSOLE_TOKEN`, is not found, and `fill_secret` and `keep_secret` have no store to ask.
-  The protocol names a server's variables with their values only, and a token is not written into a session; the `codex` driver names them without.
+  The adapter for Claude Code and OpenCode start the server with the variables they have themselves; Codex starts it with a few of the system's and none of the runner's but the one it is named, which it was seen to pass on.
+  So a sign-in given in `CONSOLE_URL` and `CONSOLE_TOKEN` is not found by the relay there, and `fill_secret` and `keep_secret` have no store to ask: the protocol names a server's variables with their values only, and a token is not written into a session; the `codex` driver names them without.
   Not seen: `window`, a call of `fill_secret` or `keep_secret`, and an agent that refuses a session with the server.
 - **A turn** is `session/prompt`: what arrived together as one prompt, each message a block of text, with its pictures as `image` blocks where the agent takes them (`promptCapabilities.image`).
   The session says whether it does once the agent has said so, and the runner then hands a picture over as a file alone, saying so; for a message sent before that, the driver adds a line saying how many were not shown and where they are in the desk.

@@ -1142,6 +1142,25 @@ describe("the acp driver", () => {
     ]);
     await loaded.stop();
 
+    // Where the command's sign-in is kept elsewhere than in the account's home, the relay is
+    // told the place, a path and nothing else: an agent may start it with none of the runner's
+    // variables. A place left empty is none.
+    for (const [configHome, env] of [
+      ["/srv/mira/config", [{ name: "XDG_CONFIG_HOME", value: "/srv/mira/config" }]],
+      ["", []],
+    ] as const) {
+      const placed = agentThat();
+      const elsewhere = driverFor(placed, undefined, undefined, { ...machine, configHome }).start({
+        ...OPTIONS,
+        browser: "headless",
+      });
+      await until(elsewhere, [], isType("running"));
+      expect(placed.of("session/new").map((one) => one.params)).toEqual([
+        { cwd: "/home/mira/desk", mcpServers: [{ ...relay(), env }] },
+      ]);
+      await elsewhere.stop();
+    }
+
     // A desk that names the product's own browser, or none, or a word that is no browser, is
     // named no server; and a runner that does not know how its command was started names the
     // program itself, with its environment in the protocol's pairs.
@@ -1155,7 +1174,10 @@ describe("the acp driver", () => {
       await none.stop();
     }
     const plain = agentThat();
-    const bare = driverFor(plain, undefined, undefined, { platform: "linux" }).start({
+    const bare = driverFor(plain, undefined, undefined, {
+      platform: "linux",
+      configHome: "/srv/mira/config",
+    }).start({
       ...OPTIONS,
       browser: "headless",
     });

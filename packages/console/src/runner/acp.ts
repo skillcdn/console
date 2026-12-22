@@ -131,12 +131,15 @@ const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? v
  * session alone: nothing of the agent's own configuration is read or written, so one that
  * names a browser's server there has two, and the driver sees neither that nor a server that
  * did not start, the protocol having no word for either. An agent starts it with the variables
- * it chooses, which may be none of the runner's: Codex behind the protocol does.
+ * it chooses, which may be none of the runner's: Codex behind the protocol does. So the relay is
+ * told where the command's sign-in is kept, a path; the protocol names a variable with its value
+ * only, so a token or an address that stands in one is never named.
  */
 export function acpServers(
   options: Pick<StartOptions, "browser">,
-  host: Pick<DriverHost, "platform" | "self" | "home">,
+  host: Pick<DriverHost, "platform" | "self" | "home" | "configHome">,
 ): Json[] {
+  const place = host.self === undefined ? undefined : host.configHome;
   const server = drivesBrowser(options.browser)
     ? headlessServers(host.platform, options.browser === "window", host.self, host.home).mcpServers[
         HEADLESS_TOOL.server
@@ -149,7 +152,10 @@ export function acpServers(
           name: HEADLESS_TOOL.server,
           command: server.command,
           args: [...server.args],
-          env: Object.entries(server.env).map(([name, value]) => ({ name, value })),
+          env: Object.entries({
+            ...server.env,
+            ...(place === undefined || place.length === 0 ? {} : { XDG_CONFIG_HOME: place }),
+          }).map(([name, value]) => ({ name, value })),
         },
       ];
 }

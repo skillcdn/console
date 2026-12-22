@@ -62,6 +62,12 @@ export interface DriverHost {
    * link that sends downloads to the account's own. Left out, the program is started as before.
    */
   readonly home?: string | undefined;
+  /**
+   * Where the command keeps its sign-in when that is not in the account's home, as the runner's
+   * `XDG_CONFIG_HOME` says: a path, for a driver whose product may start the relay with none of
+   * the runner's variables and is told one with its value only.
+   */
+  readonly configHome?: string | undefined;
   /** The ids a driver writes its messages under, where a test wants to know them; random otherwise. */
   readonly uuid?: (() => string) | undefined;
   /** The durations a driver waits, for a test to shorten. */

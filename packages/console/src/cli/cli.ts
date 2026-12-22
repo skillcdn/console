@@ -6173,6 +6173,7 @@ const runner: Command = async (args, io) => {
         platform: host.platform,
         self: host.self,
         home: host.home,
+        configHome: io.env.XDG_CONFIG_HOME,
       }),
       config: read.config,
       account: person.id,
