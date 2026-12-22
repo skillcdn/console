@@ -391,6 +391,24 @@ describe("the acp driver", () => {
     expect(await until(session, [], isType("ended"))).toEqual([{ type: "ended", how: "exited" }]);
   });
 
+  it("says what runs once the session is open, with the agent's version, where the agent says its choices as one is set", async () => {
+    // As the adapter that puts Codex behind the protocol does when its mode is set (2.16.1).
+    const agent = agentThat({
+      other: (sent, one) => {
+        if (sent.method === "session/set_config_option") {
+          one.says(update("config_option_update", { configOptions: CONFIG }));
+        }
+        return false;
+      },
+    });
+    const session = driverFor(agent).start({ ...OPTIONS, model: "lathe-large" });
+    expect(await until(session, [], isType("running"))).toEqual([
+      { type: "conversation", id: "sess-1" },
+      { type: "running", model: "lathe-large", effort: "low", version: "2.3.1" },
+    ]);
+    await session.stop();
+  });
+
   it("reads a turn as whole blocks: what the agent says and thinks in pieces, a tool call and what came back, a plan", async () => {
     const png = Buffer.from("a picture").toString("base64");
     const agent = agentThat({

@@ -483,8 +483,13 @@ function sessionOf(
    * Says what the session runs with, where that is not what was said last: when it opens, when
    * a choice is taken in it, and when the agent changes one itself. The runner tells the
    * console from it, so a choice that is taken and not said stays the old one on every page.
+   * Nothing before the session is open: an agent may say its choices while the driver sets
+   * them, and what runs is said then with the version, which is said once.
    */
   const runs = (): void => {
+    if (!ready) {
+      return;
+    }
     const now = { model: model?.current ?? null, effort: effort?.current ?? null };
     if (ran !== undefined && ran.model === now.model && ran.effort === now.effort) {
       return;
@@ -1052,8 +1057,8 @@ function sessionOf(
     await stand(standingOf(opened), agent.name);
     product = agent.version ?? null;
     emit({ type: "conversation", id: session, ...(anew ? { anew: true } : {}) });
-    runs();
     ready = true;
+    runs();
     if (waiting.length > 0) {
       const next = waiting;
       waiting = [];
