@@ -38,7 +38,6 @@ import {
   atWorkOf,
   ChatPane,
   isOwnReset,
-  keepsListens,
   lacksStarter,
   ownResetWaiting,
   runnerMeasured,
@@ -957,8 +956,6 @@ function AgentSettings(props: {
   readonly viaToken: boolean;
   /** What the provider the account signs in through is called. */
   readonly provider: string;
-  /** Whether the console answers where an account listens: one of before is not asked. */
-  readonly listens: boolean;
   readonly onChanged: () => void;
 }) {
   const words = useWords();
@@ -1141,7 +1138,7 @@ function AgentSettings(props: {
             </ul>
           )}
         </section>
-        {props.listens && <AgentListens client={client} handle={handle} />}
+        <AgentListens client={client} handle={handle} />
       </div>
       <div className="sc-agent-settings-column">
         <section className="sc-panel" aria-label={page.settings.runner.title}>
@@ -1177,9 +1174,7 @@ function AgentSettings(props: {
         )}
         <section className="sc-panel" aria-label={page.settings.machine.title}>
           <h2 className="sc-section-title">
-            {agent.state === null || agent.state === undefined
-              ? page.start.title
-              : page.settings.machine.title}
+            {agent.state === null ? page.start.title : page.settings.machine.title}
           </h2>
           <AgentStart
             client={client}
@@ -1242,8 +1237,6 @@ export interface AgentPageProps {
   readonly me?: string | undefined;
   /** Whether that member administers the workspace: they read an account's turns 30 days back (ADR-0230). */
   readonly administrator?: boolean | undefined;
-  /** The console's version, as it says it: where an account listens is asked of one that answers it. */
-  readonly consoleVersion?: string | undefined;
 }
 
 /**
@@ -1288,7 +1281,6 @@ export function AgentPage(props: AgentPageProps) {
   const labels: Readonly<Record<AgentTab, string>> = words.tabs;
   const provider = providerOf(person.login, props.providers ?? []);
   const view = agentViewOf(tab, agent.supervised);
-  const listens = keepsListens(props.consoleVersion);
   // What its product last said of its allowance (ADR-0156), a window whose reset has passed left out.
   const usage = usageStanding(agent.usage, Date.now());
   return (
@@ -1358,7 +1350,7 @@ export function AgentPage(props: AgentPageProps) {
         <div className="sc-agent-closed">
           <EmptyState title={words.notSupervised.title} body={words.notSupervised.body} />
           {/* Where it listens is the account's own to read too, signed in as itself (ADR-0209). */}
-          {tab === "settings" && props.me === person.id && !props.viaToken && listens && (
+          {tab === "settings" && props.me === person.id && !props.viaToken && (
             <AgentListens client={client} handle={handle} />
           )}
           {/* The address a supervisor seeds a secret at is the one an agent hands to whoever
@@ -1397,7 +1389,6 @@ export function AgentPage(props: AgentPageProps) {
           handle={handle}
           viaToken={props.viaToken}
           provider={provider}
-          listens={listens}
           onChanged={found.again}
         />
       )}

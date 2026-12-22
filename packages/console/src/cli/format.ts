@@ -338,7 +338,7 @@ export function formatAgent(
   /** How its conversation stands (ADR-0233, ADR-0265), where the asker reads its transcript. */
   conversation?: RestAgentConversation | undefined,
 ): string {
-  const runner = agent.runner ?? null;
+  const { runner } = agent;
   return [
     formatAgentLine(agent),
     `state: ${formatAgentState(agent)}`,
@@ -560,13 +560,12 @@ export function formatOwnWakeLine(wake: RestOwnWake): string {
  * it came with the state or the console keeps no moment for it.
  */
 export function formatAgentState(agent: RestAgent): string {
-  const state = agent.state ?? null;
+  const { state } = agent;
   if (state === null) {
     return "no runner has been heard from yet";
   }
   const said = reasonMoment(state);
-  const until =
-    state.until === undefined || state.until === null ? "" : `, until ${moment(state.until)}`;
+  const until = state.until === null ? "" : `, until ${moment(state.until)}`;
   // Which window a usage limit stands in, where its product said (ADR-0232): a few hours, or the week.
   const window =
     state.reason === "usage_limit" ? usageLimitWindow(agent.usage, state.until) : undefined;

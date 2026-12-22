@@ -444,6 +444,10 @@ describe("createClient", () => {
       createdAt: "2026-10-10T10:00:00.000Z",
       expiresAt: connection.expiresAt,
       approved: false,
+      as: "agent",
+      from: { address: null, country: null, region: null, city: null },
+      command: null,
+      sameAddress: null,
     };
     const tokenId = "0199c4d8-0000-7000-8000-000000000030";
     const { send, calls } = fakeFetch({

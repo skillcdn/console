@@ -151,18 +151,14 @@ export interface UsageKept {
  * heartbeat names takes the place of the one kept under that name, and one it does not name
  * stands while its reset is still to come. One whose reset has passed, or that never named a
  * reset and is named no more, is let go: nothing says it is still so. A runner that just
- * started says an empty list, which lets go what named no reset and keeps the rest; a heartbeat
- * that says nothing of usage, a runner of before, changes nothing. A name is kept once, as it
- * was first said in the heartbeat.
+ * started says an empty list, which lets go what named no reset and keeps the rest. A name is
+ * kept once, as it was first said in the heartbeat.
  */
 export function usageAfter(
   kept: readonly UsageKept[] | null,
-  said: readonly UsageKept[] | undefined,
+  said: readonly UsageKept[],
   now: Date,
 ): UsageKept[] | null {
-  if (said === undefined) {
-    return kept === null ? null : [...kept];
-  }
   const named = new Set<string>();
   const once = said.filter((window) => {
     if (named.has(window.name)) {
@@ -409,8 +405,7 @@ async function toldOf(
  * When the reason was said is kept apart from when the state began, since a reason changes
  * under a state that stays: a turn completes, a new conversation begins, and the agent runs on.
  * With a change of state it is that moment. Under a state that stays it is what the runner says
- * (`reasonAt`), never before the state began nor after now; a runner of before says none, and
- * its reason is dated when it is first another than the one kept.
+ * (`reasonAt`), never before the state began nor after now.
  */
 const DAY_MS = 86_400_000;
 
@@ -472,33 +467,28 @@ export async function recordHeartbeat(
         (until?.getTime() ?? null) !== (before.stateUntil?.getTime() ?? null));
     const tell = changed || limitMoved;
     // When the reason was said, under a state that stays: the runner's own word for it, held
-    // between the moment the state began and now, since its clock is another machine's; none
-    // while a supervisor's stop stands, whose reason is the console's. Where the runner says
-    // none, a reason that is another than the one kept is dated now, and one that is the same
-    // keeps its moment.
-    const saidAt =
-      stopped || heartbeat.reasonAt === undefined
-        ? undefined
-        : new Date(
-            Math.min(
-              now.getTime(),
-              Math.max(before.stateAt?.getTime() ?? 0, Date.parse(heartbeat.reasonAt)),
-            ),
-          );
-    const reasonAt = saidAt ?? (before.reason === reason ? undefined : now);
+    // between the moment the state began and now, since its clock is another machine's. While a
+    // supervisor's stop stands the reason is the console's: dated now where it is another than
+    // the one kept, an agent that stood stopped by itself, and keeping its moment where not.
+    const reasonAt = stopped
+      ? before.reason === reason
+        ? before.reasonAt
+        : now
+      : new Date(
+          Math.min(
+            now.getTime(),
+            Math.max(before.stateAt?.getTime() ?? 0, Date.parse(heartbeat.reasonAt)),
+          ),
+        );
     // What was chosen is kept among what the product offers, as a `set` holds it: a runner that
     // says another product since, a desk whose driver changed, offers other models, and a model
     // it does not offer would be refused at every turn. Such a choice is the product's own again;
     // a runner that offers nothing to choose from takes nothing away.
     const gone = (chosen: string | null, offered: readonly string[]): boolean =>
       chosen !== null && offered.length > 0 && !offered.includes(chosen);
-    // The product's sign-in (ADR-0261): what the runner says now, and what stood where a runner
-    // of before says nothing of it. Whom the account reports to is told once its end is close.
-    const signIn = heartbeat.signIn === undefined ? before.signIn : heartbeat.signIn;
-    const ending =
-      heartbeat.signIn !== undefined &&
-      heartbeat.signIn !== null &&
-      signInToTell(heartbeat.signIn.endsAt, before.signInTold, now);
+    // The product's sign-in (ADR-0261). Whom the account reports to is told once its end is close.
+    const { signIn } = heartbeat;
+    const ending = signIn !== null && signInToTell(signIn.endsAt, before.signInTold, now);
     const [row] = await tx
       .update(agentRunners)
       .set({
@@ -509,7 +499,7 @@ export async function recordHeartbeat(
         delivered: Math.min(before.nextSignal - 1, Math.max(before.delivered, heartbeat.delivered)),
         sessionId: heartbeat.session,
         // What keeps the runner is kept with where it runs (ADR-0292): the word of this
-        // heartbeat, and none where it says none, since what a runner of before found is no
+        // heartbeat, and none where it says none, since what the one before it found is no
         // longer known of the one that runs now.
         machine:
           heartbeat.kept === undefined
@@ -519,10 +509,9 @@ export async function recordHeartbeat(
         product: heartbeat.product,
         offers: heartbeat.offers,
         running: heartbeat.running,
-        // A runner of before says none: what stood is not kept for it, since it is no longer known.
-        sources: heartbeat.sources ?? null,
-        // So with the jobs it runs by itself (ADR-0295): a desk that names none any more, and a
-        // runner of before, say none, and none stand.
+        // As the runner says them now: where it says none, none stand. So with the jobs it runs
+        // by itself (ADR-0295).
+        sources: heartbeat.sources.length === 0 ? null : heartbeat.sources,
         jobs: heartbeat.jobs === undefined || heartbeat.jobs.length === 0 ? null : heartbeat.jobs,
         // What was said of one product's allowance says nothing of another's: a desk whose
         // driver changed begins with none, as it does with the model chosen.
@@ -537,9 +526,7 @@ export async function recordHeartbeat(
         ),
         ...(gone(before.model, heartbeat.offers.models) ? { model: null } : {}),
         ...(gone(before.effort, heartbeat.offers.efforts) ? { effort: null } : {}),
-        ...(changed
-          ? { state, reason, stateAt: now, reasonAt: now }
-          : { reason, ...(reasonAt === undefined ? {} : { reasonAt }) }),
+        ...(changed ? { state, reason, stateAt: now, reasonAt: now } : { reason, reasonAt }),
         stateUntil: until ?? null,
         signIn,
         // What the runner measured (ADR-0293): the word of this heartbeat, and where it says

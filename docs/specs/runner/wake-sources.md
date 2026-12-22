@@ -127,7 +127,6 @@ No word makes a conversation one heard whole.
 The source says whether the words name a place (`place`), before the console is asked, so that a name, which changes, is said of nobody.
 The console keeps the places with the account, a row each by source (`POST /api/v1/agents/me/listens`, by the account alone, signed in as itself; `GET /api/v1/agents/<handle>/listens`, for the account and its supervisors, [rest.md](../rest.md)): fifty conversations left out, one more refused, and the word of a hundred threads, the oldest let go of where one more is said.
 A thread let go is kept as such, with its moment, since a source may follow a thread by itself; a conversation said without `--off` keeps no row, and loses the one it had.
-The rows kept before 0.6.6 of a conversation the account then heard whole are taken away by a migration.
 The console counts each saying, and the heartbeat's answer carries the count (`listens`): the runner reads the places when it starts and again where the count is another than it last read, within half a minute and with no request more while nothing changed, and hands each source its own (`host.listens()`), a place the source does not spell as one left out.
 The runner writes nothing there: what a `runner.json` of before names under `channels` is moved nowhere.
 Until the record is read, the source is handed no place, and leaves no conversation out.
@@ -169,7 +168,7 @@ Written from the messenger's own documentation of Socket Mode, of the Events API
 What a wake says of the workspace of the account that wrote, and of a conversation shared with another organization, is written from the documentation of an event's wrapper (`authorizations`, `is_ext_shared_channel`) and from what a message is known to carry of its workspace and its writer's (`team`, `user_team`), which that documentation does not spell out:
 it is tested against invented events, and was not seen in a workspace.
 Seen there on 2026-11-25: what an agent sends with its member's token (`chat.postMessage`) is read back with a `bot_id`, an `app_id` and a `bot_profile`, so that it is an app's to this source,
-which wakes by such a message as by a person's since 0.6.5 ([ADR-0191](../../adr/messenger.md)).
+which wakes by such a message as by a person's ([ADR-0191](../../adr/messenger.md)).
 The app is made from the manifest the skill `running-an-agent` carries, which gives it the scopes the agent sends with as its own member too, and those of what a member reads and does there, which the agent uses itself and the source does not:
 sending is the agent's, with the member's own token, and with that token the source reads the conversation a wake is raised in ([ADR-0163](../../adr/messenger.md)).
 The two methods that read a conversation are written from the messenger's documentation and tested against invented answers.

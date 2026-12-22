@@ -547,6 +547,8 @@ describe("how an agent account stands, in a line", () => {
     },
     manager: null,
     supervised: true,
+    state: null,
+    runner: null,
   } as const;
   const SINCE = "2026-11-23T08:41:00.000Z";
   const HEARD = "2026-11-25T14:20:00.000Z";
@@ -563,6 +565,7 @@ describe("how an agent account stands, in a line", () => {
           since: SINCE,
           reasonAt: "2026-11-25T14:12:00.000Z",
           heardAt: HEARD,
+          until: null,
         },
       }),
     ).toBe(
@@ -585,22 +588,14 @@ describe("how an agent account stands, in a line", () => {
         },
       }),
     ).toBe(`failed since ${SINCE}, until 2026-11-23T13:00:00.000Z; why: usage limit`);
-    // A row of before, and an answer of a console of before: never the state's moment as the
-    // reason's.
-    for (const reasonAt of [null, undefined]) {
-      expect(
-        formatAgentState({
-          ...mira,
-          state: { state: "running", reason: "reset", since: SINCE, reasonAt, heardAt: HEARD },
-        }),
-      ).toBe(`running since ${SINCE}; why: reset; its runner was last heard from ${HEARD}`);
-    }
+    // One it keeps no moment for: never the state's moment as the reason's.
+    const running = { state: "running", since: SINCE, reasonAt: null, until: null } as const;
     expect(
-      formatAgentState({
-        ...mira,
-        state: { state: "running", reason: null, since: SINCE, heardAt: null },
-      }),
-    ).toBe(`running since ${SINCE}`);
+      formatAgentState({ ...mira, state: { ...running, reason: "reset", heardAt: HEARD } }),
+    ).toBe(`running since ${SINCE}; why: reset; its runner was last heard from ${HEARD}`);
+    expect(formatAgentState({ ...mira, state: { ...running, reason: null, heardAt: null } })).toBe(
+      `running since ${SINCE}`,
+    );
     expect(formatAgentState(mira)).toBe("no runner has been heard from yet");
   });
 
@@ -610,6 +605,7 @@ describe("how an agent account stands, in a line", () => {
       state: "failed",
       reason: "usage_limit",
       since: SINCE,
+      reasonAt: null,
       heardAt: null,
       until,
     } as const;

@@ -711,7 +711,10 @@ async function seedAgents(
           efforts: [...OFFERS[agent.product].efforts],
         },
         running: { model: null, effort: null },
+        sources: [],
         usage,
+        reasonAt: new Date().toISOString(),
+        signIn: null,
       });
     };
     if (agent.handle !== "mira") {
@@ -904,6 +907,8 @@ async function seedAgents(
       },
       running: { model: "opus", effort: "high" },
       usage,
+      reasonAt: new Date().toISOString(),
+      signIn: null,
       // A wake source that listens and one that waits, for the page that shows how each stands.
       sources: [
         {

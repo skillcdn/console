@@ -2264,7 +2264,9 @@
                 "state",
                 "reason",
                 "since",
-                "heardAt"
+                "reasonAt",
+                "heardAt",
+                "until"
               ],
               "additionalProperties": false
             },
@@ -2954,7 +2956,9 @@
       "required": [
         "person",
         "manager",
-        "supervised"
+        "supervised",
+        "state",
+        "runner"
       ],
       "additionalProperties": false
     },
@@ -4596,7 +4600,8 @@
         "machine",
         "events",
         "lastEventAt",
-        "away"
+        "away",
+        "older"
       ],
       "additionalProperties": false
     },
@@ -4777,7 +4782,8 @@
               "machine",
               "events",
               "lastEventAt",
-              "away"
+              "away",
+              "older"
             ],
             "additionalProperties": false
           }
@@ -4893,7 +4899,8 @@
             "name",
             "title",
             "login",
-            "host"
+            "host",
+            "avatarParts"
           ],
           "additionalProperties": false
         },
@@ -4983,6 +4990,263 @@
       ],
       "additionalProperties": false
     },
+    "restAgentSignInsSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "current": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "lastSeenAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "browser": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "platform": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "browser",
+                  "command"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "browserVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "device": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "desktop",
+                      "phone",
+                      "tablet"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "platformVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seenFrom": {
+                "type": "object",
+                "properties": {
+                  "address": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "country": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "region": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "city": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "address",
+                  "country",
+                  "region",
+                  "city"
+                ],
+                "additionalProperties": false
+              },
+              "signedInFrom": {
+                "type": "object",
+                "properties": {
+                  "address": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "country": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "region": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "city": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "address",
+                  "country",
+                  "region",
+                  "city"
+                ],
+                "additionalProperties": false
+              },
+              "signedInWith": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "gh",
+                      "google"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "current",
+              "createdAt",
+              "lastSeenAt",
+              "expiresAt",
+              "browser",
+              "platform",
+              "address",
+              "kind",
+              "name",
+              "browserVersion",
+              "device",
+              "platformVersion",
+              "model",
+              "seenFrom",
+              "signedInFrom",
+              "signedInWith"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "idleDays": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "items",
+        "idleDays"
+      ],
+      "additionalProperties": false
+    },
     "restAgentStateSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -5049,7 +5313,9 @@
         "state",
         "reason",
         "since",
-        "heardAt"
+        "reasonAt",
+        "heardAt",
+        "until"
       ],
       "additionalProperties": false
     },
@@ -5989,7 +6255,9 @@
                       "state",
                       "reason",
                       "since",
-                      "heardAt"
+                      "reasonAt",
+                      "heardAt",
+                      "until"
                     ],
                     "additionalProperties": false
                   },
@@ -6679,7 +6947,9 @@
             "required": [
               "person",
               "manager",
-              "supervised"
+              "supervised",
+              "state",
+              "runner"
             ],
             "additionalProperties": false
           }
@@ -7436,7 +7706,16 @@
                 "expiresAt",
                 "browser",
                 "platform",
-                "address"
+                "address",
+                "kind",
+                "name",
+                "browserVersion",
+                "device",
+                "platformVersion",
+                "model",
+                "seenFrom",
+                "signedInFrom",
+                "signedInWith"
               ],
               "additionalProperties": false
             },
@@ -8218,7 +8497,11 @@
         "agent",
         "createdAt",
         "expiresAt",
-        "approved"
+        "approved",
+        "as",
+        "from",
+        "command",
+        "sameAddress"
       ],
       "additionalProperties": false
     },
@@ -26187,6 +26470,8 @@
         "browserVersion",
         "platform",
         "device",
+        "platformVersion",
+        "model",
         "seenFrom",
         "signedInFrom",
         "signedInWith"
@@ -43614,7 +43899,11 @@
         "runner",
         "product",
         "offers",
-        "running"
+        "running",
+        "sources",
+        "usage",
+        "reasonAt",
+        "signIn"
       ]
     },
     "restRunnerHeartbeatSchema": {
@@ -43673,7 +43962,8 @@
         "latest",
         "delivered",
         "settings",
-        "state"
+        "state",
+        "listens"
       ],
       "additionalProperties": false
     },
@@ -44351,7 +44641,16 @@
         "expiresAt",
         "browser",
         "platform",
-        "address"
+        "address",
+        "kind",
+        "name",
+        "browserVersion",
+        "device",
+        "platformVersion",
+        "model",
+        "seenFrom",
+        "signedInFrom",
+        "signedInWith"
       ],
       "additionalProperties": false
     },
@@ -44586,7 +44885,16 @@
               "expiresAt",
               "browser",
               "platform",
-              "address"
+              "address",
+              "kind",
+              "name",
+              "browserVersion",
+              "device",
+              "platformVersion",
+              "model",
+              "seenFrom",
+              "signedInFrom",
+              "signedInWith"
             ],
             "additionalProperties": false
           }
@@ -44827,6 +45135,8 @@
               "browserVersion",
               "platform",
               "device",
+              "platformVersion",
+              "model",
               "seenFrom",
               "signedInFrom",
               "signedInWith"
@@ -44842,7 +45152,9 @@
       },
       "required": [
         "items",
-        "idleDays"
+        "idleDays",
+        "past",
+        "historyDays"
       ],
       "additionalProperties": false
     },
@@ -45590,7 +45902,8 @@
       },
       "required": [
         "items",
-        "more"
+        "more",
+        "delivered"
       ],
       "additionalProperties": false
     },

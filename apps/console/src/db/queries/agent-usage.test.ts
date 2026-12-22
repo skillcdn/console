@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { type UsageKept, usageAfter } from "./agent-runners.js";
 
 // What is kept of an agent account's allowance after a heartbeat (ADR-0156), apart from the
-// database: a window the runner names replaces the one kept under its name, one it does not
-// name stands while its reset is to come, and a heartbeat that says nothing changes nothing.
+// database: a window the runner names replaces the one kept under its name, and one it does not
+// name stands while its reset is to come.
 
 const NOW = new Date("2026-11-24T03:00:00.000Z");
 const at = "2026-11-24T02:59:00.000Z";
@@ -17,14 +17,6 @@ const SOON = "2026-11-24T05:00:00.000Z";
 const PAST = "2026-11-24T02:00:00.000Z";
 
 describe("what a heartbeat leaves of an account's allowance", () => {
-  it("changes nothing where the runner says nothing of it", () => {
-    expect(usageAfter(null, undefined, NOW)).toBeNull();
-    const kept = [window("5-hour", SOON)];
-    expect(usageAfter(kept, undefined, NOW)).toEqual(kept);
-    // Even a window that is over: nothing was said, so nothing is judged.
-    expect(usageAfter([window("5-hour", PAST)], undefined, NOW)).toEqual([window("5-hour", PAST)]);
-  });
-
   it("puts a window named in the place of the one kept under its name, and keeps the others still to reset", () => {
     expect(
       usageAfter(

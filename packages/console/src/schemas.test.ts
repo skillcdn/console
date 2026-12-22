@@ -464,8 +464,8 @@ describe("projects", () => {
         JSON.stringify(glyph),
       ).toBe(false);
     }
-    // What is read is read wider than what is sent: a console of before leaves the field out,
-    // and a newer one may name a glyph this pack does not hold yet.
+    // What is read is read wider than what is sent: a newer console may name a glyph this pack
+    // does not hold yet.
     const answer = {
       color: null,
       symbol: null,
@@ -787,13 +787,10 @@ describe("a signal that waits for what wakes the account next (ADR-0214)", () =>
     at: "2026-11-10T09:00:00.000Z",
   };
 
-  it("is read of a signal that says so, and of none a console of before sent", () => {
+  it("is read of a signal that says so, and one that says nothing of it wakes", () => {
     expect(restSignalSchema.parse({ ...signal, waits: true }).waits).toBe(true);
     expect(restSignalSchema.parse({ ...signal, waits: false }).waits).toBe(false);
-    // The field left out is a signal that wakes, as every signal was.
-    const before = restSignalSchema.parse(signal);
-    expect(before.waits).toBeUndefined();
-    expect(before.waits === true).toBe(false);
+    expect(restSignalSchema.parse(signal).waits).toBeUndefined();
     for (const waits of ["yes", 1, null]) {
       expect(restSignalSchema.safeParse({ ...signal, waits }).success, String(waits)).toBe(false);
     }
@@ -816,13 +813,10 @@ describe("a signal that waits for what wakes the account next (ADR-0214)", () =>
     );
   });
 
-  it("is said by a runner of a wake its own source raised, and dropped unread by a schema of before", () => {
+  it("is said by a runner of a wake its own source raised", () => {
     const wake = { kind: "wake", source: "messenger", key: "thread:1", text: "A word." };
     expect(restRunnerWakeSchema.parse({ ...wake, waits: true })).toEqual({ ...wake, waits: true });
     expect(restRunnerWakeSchema.parse(wake)).toEqual(wake);
-    // A key the schema does not name is dropped, never refused: which is how a console of
-    // before reads a wake sent with `waits`, as a wake that wakes.
-    expect(restRunnerWakeSchema.parse({ ...wake, later: true })).toEqual(wake);
   });
 });
 

@@ -71,6 +71,10 @@ const beat = (state: string, reason: string) => ({
   product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
   offers: { models: [], efforts: [], steer: true, images: true, resume: true },
   running: { model: null, effort: null },
+  sources: [],
+  usage: [],
+  reasonAt: new Date().toISOString(),
+  signIn: null,
 });
 const heartbeat = async (state: string, reason: string) =>
   restRunnerHeartbeatSchema.parse(

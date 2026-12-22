@@ -21,8 +21,8 @@ const OWN_MOMENT_MS = 60_000;
 export function reasonMoment(
   state: Pick<RestAgentState, "since" | "reasonAt">,
 ): string | undefined {
-  const at = state.reasonAt ?? undefined;
-  if (at === undefined) {
+  const at = state.reasonAt;
+  if (at === null) {
     return undefined;
   }
   const said = Date.parse(at);

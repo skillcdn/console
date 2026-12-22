@@ -965,7 +965,7 @@ const runnerSource = z.object({
   state: z.enum(WAKE_SOURCE_STATES),
   since: instant,
   why: z.optional(runnerLine),
-  /** How its gathering stands, where it gathers and listens; left out otherwise, and by a runner of before. */
+  /** How its gathering stands, where it gathers and listens; left out otherwise. */
   gathering: z.optional(runnerGathering),
 });
 /**
@@ -1031,48 +1031,45 @@ export const restRunnerHeartbeatInputSchema = z.object({
   offers: runnerOffers,
   /** What the open session runs with; `null` each where the product's own choice stands. */
   running: z.object({ model: z.nullable(runnerChoice), effort: z.nullable(runnerChoice) }),
-  /** The wake sources the runner keeps beside the console's own, and how each stands (ADR-0144); left out by a runner of before. */
-  sources: z.optional(z.array(runnerSource).check(z.maxLength(MAX_RUNNER_SOURCES))),
+  /** The wake sources the runner keeps beside the console's own, and how each stands (ADR-0144). */
+  sources: z.array(runnerSource).check(z.maxLength(MAX_RUNNER_SOURCES)),
   /**
    * Until when the agent stands so, where the runner knows (ADR-0150): for `usage_limit`, when
    * the product says its limit resets, which is when the runner brings the agent back. `null`
-   * or left out where nothing says, and by a runner of before.
+   * or left out where nothing says.
    */
   until: z.optional(z.nullable(instant)),
-  /**
-   * What the product last said of what its subscription allows (ADR-0156), a window each; left
-   * out by a runner of before, and empty where the product has said nothing.
-   */
-  usage: z.optional(z.array(runnerUsageWindow).check(z.maxLength(MAX_RUNNER_USAGE_WINDOWS))),
+  /** What the product last said of what its subscription allows (ADR-0156), a window each; empty where it has said nothing. */
+  usage: z.array(runnerUsageWindow).check(z.maxLength(MAX_RUNNER_USAGE_WINDOWS)),
   /**
    * When the runner said the reason, by its machine's clock: a reason changes under a state
    * that stays, a turn completes or a new conversation begins while the agent runs on, and is
    * said again the same, so the console cannot tell a turn that just completed from one that
-   * did an hour ago. Left out by a runner of before.
+   * did an hour ago.
    */
-  reasonAt: z.optional(instant),
+  reasonAt: instant,
   /**
    * When the product's sign-in ends, where the runner knows, and by whose word (ADR-0261): the
    * product's own, or the day of the secret the product is handed as its sign-in. `null` where
-   * the runner knows none; left out by a runner of before, which changes nothing kept.
+   * the runner knows none.
    */
-  signIn: z.optional(z.nullable(z.object({ endsAt: instant, by: z.enum(["product", "secret"]) }))),
+  signIn: z.nullable(z.object({ endsAt: instant, by: z.enum(["product", "secret"]) })),
   /**
    * What keeps the runner running, as it finds of itself (ADR-0292): the service by its name,
    * `null` where none of the command's does, and whether what keeps it ends with a login
    * session of its OS account, `null` where nothing says. Left out where the runner cannot
-   * tell, and by a runner of before.
+   * tell.
    */
   kept: z.optional(z.object({ by: z.nullable(runnerLine), login: z.nullable(z.boolean()) })),
   /**
    * The jobs the runner runs by itself, as the desk's `runner.json` names them, and how each
-   * stands (ADR-0295); empty where the desk names none, and left out by a runner of before.
+   * stands (ADR-0295); empty or left out where the desk names none.
    */
   jobs: z.optional(z.array(runnerJob).check(z.maxLength(MAX_RUNNER_JOBS))),
   /**
    * What the runner last measured of its machine (ADR-0293), a few minutes apart: its OS
-   * account's share and the machine's room. Left out until it has measured, where it cannot,
-   * and by a runner of before; the console keeps what was last said.
+   * account's share and the machine's room. Left out until it has measured and where it
+   * cannot; the console keeps what was last said.
    */
   load: z.optional(runnerLoad),
 });
@@ -1237,9 +1234,9 @@ export const restRunnerHeartbeatSchema = z.object({
   state: z.enum(AGENT_STATES),
   /**
    * How many times the account said anew where it listens (ADR-0190): a runner reads the
-   * places again when the number is another than it last read. Left out by a console of before.
+   * places again when the number is another than it last read.
    */
-  listens: z.optional(z.int().check(z.gte(0))),
+  listens: count,
 });
 export type RestRunnerHeartbeat = z.infer<typeof restRunnerHeartbeatSchema>;
 
@@ -1251,16 +1248,13 @@ export const restAgentStateSchema = z.object({
   since: instant,
   /**
    * When the reason was said: the same moment as `since` where the two came together, a later
-   * one where the reason changed under the state. Left out by a console of before, and `null`
-   * where the console keeps no moment for it: the reason is then shown with none.
+   * one where the reason changed under the state. `null` where the console keeps no moment for
+   * it: the reason is then shown with none.
    */
-  reasonAt: z.optional(z.nullable(instant)),
+  reasonAt: z.nullable(instant),
   heardAt: z.nullable(instant),
-  /**
-   * Until when it stands so, where its runner said (ADR-0150): when a usage limit resets.
-   * Left out by a console of before, and `null` where nothing says.
-   */
-  until: z.optional(z.nullable(instant)),
+  /** Until when it stands so, where its runner said (ADR-0150): when a usage limit resets; `null` where nothing says. */
+  until: z.nullable(instant),
 });
 export type RestAgentState = z.infer<typeof restAgentStateSchema>;
 
@@ -1406,8 +1400,8 @@ export const restSignalSchema = z.object({
   ),
   /**
    * Whether it waits (ADR-0214): it begins no turn by itself, and is handed to the agent with
-   * the next signal that wakes it, or joins a turn under way as any other does. Left out by a
-   * console of before, which is read as a signal that wakes.
+   * the next signal that wakes it, or joins a turn under way as any other does. Left out of a
+   * signal that wakes.
    */
   waits: z.optional(z.boolean()),
   at: instant,
@@ -1418,12 +1412,12 @@ export type RestSignal = z.infer<typeof restSignalSchema>;
  * `GET /api/v1/agents/<handle>/signals?before=&limit=`: the record, the newest first, and whether
  * there is more before; and `delivered`, the number of the last signal delivered, every one
  * before it too (ADR-0131), as the account's runner last said, `0` for none: a signal of the
- * record is delivered where its number is no more than that. A console before 0.5.2 leaves it out.
+ * record is delivered where its number is no more than that.
  */
 export const restSignalsSchema = z.object({
   items: z.array(restSignalSchema),
   more: z.boolean(),
-  delivered: z.optional(z.int().check(z.gte(0))),
+  delivered: count,
 });
 export type RestSignals = z.infer<typeof restSignalsSchema>;
 
@@ -1468,8 +1462,7 @@ export type RestSignalInput = z.infer<typeof restSignalInputSchema>;
  * one of its wake sources raised on the machine, from the messenger, with what it is about as
  * its `key`, a thread say, and someone else's words as its `text`. Nothing else is raised this
  * way: a runner tells its own agent nothing in anyone's name. The source says whether what it
- * raises waits (`waits`, ADR-0214); a console of before drops the word and records a wake that
- * wakes, as it always did.
+ * raises waits (`waits`, ADR-0214).
  */
 export const restRunnerWakeSchema = z.object({
   kind: z.literal("wake"),
@@ -1520,7 +1513,7 @@ export const restAgentSetupSchema = z.object({
     title: z.nullable(z.string()),
     login: z.string(),
     host: z.enum(PROVIDER_KEYS),
-    avatarParts: z.optional(z.nullable(restAvatarPartsSchema)),
+    avatarParts: z.nullable(restAvatarPartsSchema),
   }),
   workspace: z.object({
     name: z.string(),
@@ -1590,12 +1583,9 @@ export const restAgentSessionSchema = z.object({
    * What of its events the asker does not read through the console (ADR-0230): the event `upTo`
    * and those before it, which the console received over a week ago and an administrator alone
    * reads (`kept: "administrators"`), or over thirty days ago and nobody reads through the
-   * console, put away (`kept: "away"`). `null` where the asker reads every one. Left out by a
-   * console older than it.
+   * console, put away (`kept: "away"`). `null` where the asker reads every one.
    */
-  older: z.optional(
-    z.nullable(z.object({ upTo: count, kept: z.enum(["administrators", "away"]) })),
-  ),
+  older: z.nullable(z.object({ upTo: count, kept: z.enum(["administrators", "away"]) })),
 });
 export type RestAgentSession = z.infer<typeof restAgentSessionSchema>;
 
@@ -2185,15 +2175,15 @@ export const restAgentSchema = z.object({
    */
   supervised: z.boolean(),
   /** How it stands, as its runner last said or the console noted (ADR-0085); `null` while no runner has ever said. */
-  state: z.optional(z.nullable(restAgentStateSchema)),
+  state: z.nullable(restAgentStateSchema),
   /** What its runner last said of itself and what was chosen for it: answered to its supervisors and to the account, `null` to anyone else and while there is none. */
-  runner: z.optional(z.nullable(restAgentRunnerSchema)),
+  runner: z.nullable(restAgentRunnerSchema),
   /**
    * What its product last said of what its subscription allows (ADR-0156), a window each: its
    * name as the driver calls it, the share used from 0 to 1 and when it resets, `null` each
    * where the product does not say, whether the product calls it near its limit, and when it
-   * said so. Answered to whoever sees how the account stands, from 0.6.1, and left out where
-   * its runner has said none. A window whose reset has passed is of a window that is over.
+   * said so. Answered to whoever sees how the account stands, and left out where its runner
+   * has said none. A window whose reset has passed is of a window that is over.
    */
   usage: z.optional(z.array(restAgentUsageWindowSchema)),
   /**
@@ -2209,7 +2199,7 @@ export const restAgentSchema = z.object({
    * sign-in at a git host: `account` where the host said which account its login is, so that
    * only that account is let in; `member` and `login` where the host did not, which the pages
    * and the command say as not confirmed. Left out once it has signed in, and under a provider
-   * that makes its own addresses. Answered from 0.5.1 and read as optional.
+   * that makes its own addresses.
    */
   firstSignIn: z.optional(z.enum(FIRST_SIGN_INS)),
 });
@@ -3440,34 +3430,30 @@ export const restSessionSchema = z.object({
   platform: z.nullable(z.string()),
   /** Where the browser last came from, as the server saw it, or `null` until seen. */
   address: z.nullable(z.string()),
-  /**
-   * What holds the session (ADR-0084): a browser, or the command signed in as the account
-   * itself. Answered from 0.5.0 and read as optional; a browser's then.
-   */
-  kind: z.optional(z.enum(SESSION_KINDS)),
-  /** For the command's: what it called itself when it signed in, and where it runs; `null` for a browser's. Optional as above. */
-  name: z.optional(z.nullable(z.string())),
-  /** The browser's major version, as what it called itself states it (ADR-0241). Answered from 0.7.0 and read as optional. */
-  browserVersion: z.optional(z.nullable(z.string())),
-  /** What the browser runs on, as what it called itself says, or `null`. Optional as above. */
-  device: z.optional(z.nullable(z.enum(SESSION_DEVICES))),
+  /** What holds the session (ADR-0084): a browser, or the command signed in as the account itself. */
+  kind: z.enum(SESSION_KINDS),
+  /** For the command's: what it called itself when it signed in, and where it runs; `null` for a browser's. */
+  name: z.nullable(z.string()),
+  /** The browser's major version, as what it called itself states it (ADR-0241), or `null`. */
+  browserVersion: z.nullable(z.string()),
+  /** What the browser runs on, as what it called itself says, or `null`. */
+  device: z.nullable(z.enum(SESSION_DEVICES)),
   /**
    * The system's version where the browser states one that tells systems apart (`14` of
-   * Android, `17.4` of iOS, `8.1` of Windows), or `null`: most browsers state none. Answered
-   * from 0.7.4 and read as optional.
+   * Android, `17.4` of iOS, `8.1` of Windows), or `null`: most browsers state none.
    */
-  platformVersion: z.optional(z.nullable(z.string())),
-  /** The device's model where the browser names one, as an Android browser may, or `null`. Optional as above. */
-  model: z.optional(z.nullable(z.string())),
-  /** Where it was last seen: the address above, with its place. Optional as above. */
-  seenFrom: z.optional(restPlaceSchema),
-  /** Where it signed in from; every part `null` for a session begun before 0.7.0. Optional as above. */
-  signedInFrom: z.optional(restPlaceSchema),
+  platformVersion: z.nullable(z.string()),
+  /** The device's model where the browser names one, as an Android browser may, or `null`. */
+  model: z.nullable(z.string()),
+  /** Where it was last seen: the address above, with its place. */
+  seenFrom: restPlaceSchema,
+  /** Where it signed in from; every part `null` for a session begun before the console kept it. */
+  signedInFrom: restPlaceSchema,
   /**
    * The provider its person signed in through (ADR-0256), or `null`: for the command's, which a
-   * browser signed in already approved, and for a session begun before 0.7.0. Optional as above.
+   * browser signed in already approved, and for a session begun before the console kept it.
    */
-  signedInWith: z.optional(z.nullable(z.enum(PROVIDER_KEYS))),
+  signedInWith: z.nullable(z.enum(PROVIDER_KEYS)),
 });
 export type RestSession = z.infer<typeof restSessionSchema>;
 
@@ -3492,9 +3478,9 @@ export const restPastSessionSchema = z.object({
   browserVersion: z.nullable(z.string()),
   platform: z.nullable(z.string()),
   device: z.nullable(z.enum(SESSION_DEVICES)),
-  /** The system's version and the device's model, as a living session says them. Answered from 0.7.4 and read as optional. */
-  platformVersion: z.optional(z.nullable(z.string())),
-  model: z.optional(z.nullable(z.string())),
+  /** The system's version and the device's model, as a living session says them. */
+  platformVersion: z.nullable(z.string()),
+  model: z.nullable(z.string()),
   /** Where it was last seen, and where it signed in from: each part `null` when unknown. */
   seenFrom: restPlaceSchema,
   signedInFrom: restPlaceSchema,
@@ -3513,14 +3499,17 @@ export const restSessionsSchema = z.object({
   idleDays: z.int(),
   /**
    * The sessions of whoever asks that ended (ADR-0256), the last ended first and
-   * `PAST_SIGN_INS_LISTED` at most; none where the deployment keeps none. Answered from 0.7.0 and
-   * read as optional.
+   * `PAST_SIGN_INS_LISTED` at most; none where the deployment keeps none.
    */
-  past: z.optional(z.array(restPastSessionSchema)),
-  /** How many days a past sign-in is kept: the deployment's `SESSION_HISTORY_DAYS`, `0` where none is. Optional as above. */
-  historyDays: z.optional(z.int()),
+  past: z.array(restPastSessionSchema),
+  /** How many days a past sign-in is kept: the deployment's `SESSION_HISTORY_DAYS`, `0` where none is. */
+  historyDays: z.int(),
 });
 export type RestSessions = z.infer<typeof restSessionsSchema>;
+
+/** `GET /api/v1/agents/<handle>/sign-ins`: where an agent account is signed in, for its supervisors; its past sign-ins are its own to read. */
+export const restAgentSignInsSchema = z.omit(restSessionsSchema, { past: true, historyDays: true });
+export type RestAgentSignIns = z.infer<typeof restAgentSignInsSchema>;
 
 /** What `POST /api/v1/tokens` is sent: a name, and for how many days it is good. */
 export const restTokenInputSchema = z.object({
@@ -3582,22 +3571,22 @@ export const restConnectRequestSchema = z.object({
   createdAt: instant,
   expiresAt: instant,
   approved: z.boolean(),
-  /** What it asks to be: an agent of the approver's, or the approver themselves. Answered from 0.5.0 and read as optional; an agent then. */
-  as: z.optional(z.enum(CONNECT_AS)),
-  /** Where the request came from: the address and its place (ADR-0240). Answered from 0.7.0 and read as optional. */
-  from: z.optional(restPlaceSchema),
+  /** What it asks to be: an agent of the approver's, or the approver themselves. */
+  as: z.enum(CONNECT_AS),
+  /** Where the request came from: the address and its place (ADR-0240). */
+  from: restPlaceSchema,
   /**
    * The console command that sent it, by the version and the system its user agent names, or
-   * `null` for anything else that asked. Its own word, as the request's name is. Optional as above.
+   * `null` for anything else that asked. Its own word, as the request's name is.
    */
-  command: z.optional(
-    z.nullable(z.object({ version: z.nullable(z.string()), platform: z.nullable(z.string()) })),
+  command: z.nullable(
+    z.object({ version: z.nullable(z.string()), platform: z.nullable(z.string()) }),
   ),
   /**
    * Whether the request came from the address the person's browser asks from: `null` when
-   * either is not known. Optional as above.
+   * either is not known.
    */
-  sameAddress: z.optional(z.nullable(z.boolean())),
+  sameAddress: z.nullable(z.boolean()),
 });
 export type RestConnectRequest = z.infer<typeof restConnectRequestSchema>;
 

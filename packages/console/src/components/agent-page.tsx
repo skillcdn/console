@@ -13,7 +13,6 @@ import { coresWords, machineUseTone, reasonMoment } from "../agent-state.js";
 import {
   type AgentState,
   agentLabel,
-  compareVersions,
   type FileUpload,
   isSecretName,
   MAX_AGENT_SECRET_BYTES,
@@ -24,7 +23,6 @@ import {
   MAX_SECRET_OFFER_NOTE_LENGTH,
   MAX_SIGNAL_ATTACHMENTS,
   MAX_SIGNAL_LENGTH,
-  parseVersion,
   type RestAgent,
   type RestAgentRunner,
   type RestAgentSecret,
@@ -216,7 +214,7 @@ export function AgentStateBadge(props: {
 }) {
   const agents = useWords().agents;
   const words = agents.page.state;
-  const state = props.state ?? null;
+  const { state } = props;
   if (state === null) {
     // Where there is room, an account no runner has spoken for says so as the others say how they
     // stand: a word in a badge, and why beside it.
@@ -251,7 +249,7 @@ export function AgentStateBadge(props: {
         {words.since.before}
         <Time iso={state.since} precision="clock" />
         {words.since.after}
-        {state.until !== undefined && state.until !== null && (
+        {state.until !== null && (
           <>
             {" · "}
             {words.until.before}
@@ -2493,7 +2491,7 @@ export function AgentControls(props: AgentControlsProps) {
 }
 
 export interface AgentChoiceProps {
-  readonly runner: RestAgentRunner | null | undefined;
+  readonly runner: RestAgentRunner | null;
   readonly busy?: boolean | undefined;
   /** Sets what is named; `null` for the product's own again. */
   readonly onSet: (choice: { model?: string | null; effort?: string | null }) => void;
@@ -2502,7 +2500,7 @@ export interface AgentChoiceProps {
 /** The model and the level of effort an agent runs with, chosen from what its product offers. */
 export function AgentChoice(props: AgentChoiceProps) {
   const words = useWords().agents.page.choice;
-  const runner = props.runner ?? null;
+  const { runner } = props;
   const offers = runner?.offers ?? null;
   if (
     runner === null ||
@@ -2607,7 +2605,6 @@ export function AgentSessionList(props: AgentSessionListProps) {
             {words.events(session.events)}
             {/* What of it its reader does not read here (ADR-0230), where some of it is read. */}
             {!session.away &&
-              session.older !== undefined &&
               session.older !== null &&
               ` · ${words.older[session.older.kept](session.older.upTo)}`}
           </span>
@@ -2628,9 +2625,7 @@ export function SessionOlder(props: { readonly session: RestAgentSession }) {
   if (away) {
     return <Callout tone="warning">{words.away}</Callout>;
   }
-  return older === undefined || older === null ? null : (
-    <p className="sc-field-hint">{words.older[older.kept]}</p>
-  );
+  return older === null ? null : <p className="sc-field-hint">{words.older[older.kept]}</p>;
 }
 
 export interface AgentSessionsMoreProps {
@@ -2705,7 +2700,7 @@ function partOf(
  * account's, or of its machine's where the reader is answered the machine. A look that found
  * nothing, a Windows runner's read by who is no administrator, is no section of a page.
  */
-export function runnerMeasured(runner: RestAgentRunner | null | undefined): boolean {
+export function runnerMeasured(runner: RestAgentRunner | null): boolean {
   const load = runner?.load;
   if (load === undefined) {
     return false;
@@ -2722,7 +2717,7 @@ export function runnerMeasured(runner: RestAgentRunner | null | undefined): bool
 }
 
 /** When a runner last measured its machine, as the head of what it measured says it. */
-export function AgentMachineUseAt(props: { readonly runner: RestAgentRunner | null | undefined }) {
+export function AgentMachineUseAt(props: { readonly runner: RestAgentRunner | null }) {
   const words = useWords().agents.page.settings.runner.use;
   const at = props.runner?.load?.at;
   if (at === undefined) {
@@ -2750,10 +2745,10 @@ export function AgentMachineUseAt(props: { readonly runner: RestAgentRunner | nu
  * few, and the rest the runner named at a press. A figure the runner's system gives none of
  * is left out, and a part with nothing to say with it.
  */
-export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null | undefined }) {
+export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null }) {
   const words = useWords().agents.page.settings.runner.use;
   const [all, setAll] = useState(false);
-  const runner = props.runner ?? null;
+  const { runner } = props;
   const load = runner?.load;
   if (load === undefined || !runnerMeasured(runner)) {
     return null;
@@ -2891,7 +2886,7 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
  * what it wakes its agent for holds, how many runs were skipped, and what it wakes for. A word
  * of a newer runner is shown as it came. Nothing where the runner says no job.
  */
-export function AgentJobList(props: { readonly runner: RestAgentRunner | null | undefined }) {
+export function AgentJobList(props: { readonly runner: RestAgentRunner | null }) {
   const words = useWords().agents.page.settings.runner;
   const jobs = props.runner?.jobs ?? [];
   if (jobs.length === 0) {
@@ -2970,9 +2965,9 @@ export function AgentJobList(props: { readonly runner: RestAgentRunner | null | 
  * it measured of its machine and the jobs it runs are parts of their own (`AgentMachineUse`,
  * `AgentJobList`).
  */
-export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | null | undefined }) {
+export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | null }) {
   const words = useWords().agents.page.settings.runner;
-  const runner = props.runner ?? null;
+  const { runner } = props;
   if (runner === null || (runner.machine === null && runner.product === null)) {
     return <p className="sc-field-hint">{words.none}</p>;
   }
@@ -3142,20 +3137,6 @@ export function AgentElsewhereList(props: AgentElsewhereListProps) {
       <p className="sc-field-hint">{words.intro}</p>
     </div>
   );
-}
-
-/** The first console that answers where an account listens (ADR-0190). */
-const LISTENS_SINCE = { major: 0, minor: 6, patch: 5 } as const;
-
-/**
- * Whether a console answers where an agent account listens: one of the version the route came
- * with, or later. A console of before is not asked, and neither is one that does not say which
- * it is: the page shows nothing of it there, where asking would be a request that fails on
- * every look.
- */
-export function keepsListens(consoleVersion: string | undefined): boolean {
-  const version = parseVersion(consoleVersion);
-  return version !== undefined && compareVersions(version, LISTENS_SINCE) >= 0;
 }
 
 export interface AgentListenListProps {

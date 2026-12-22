@@ -982,6 +982,9 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295, 
         product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
         offers: { models: ["opus"], efforts: ["high"], steer: true, images: true, resume: true },
         running: { model: null, effort: null },
+        usage: [],
+        reasonAt: at,
+        signIn: null,
         sources: [
           {
             name: "pager",

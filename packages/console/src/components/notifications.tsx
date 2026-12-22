@@ -324,8 +324,8 @@ export function NotificationSettings(props: NotificationSettingsProps) {
   return (
     <div className="sc-settings-form">
       <p className="sc-lead">{props.agent === true ? words.introAgent : words.intro}</p>
-      {/* A group none of whose kinds the console answers, as one of before answers no
-          `workspace`, is no row: a title over no choice. */}
+      {/* A group none of whose kinds the console answers, as it answers `workspace` to an
+          administrator alone, is no row: a title over no choice. */}
       {KIND_GROUPS.filter(
         ({ group, kinds }) =>
           kinds.some((kind) => Object.hasOwn(settings.kinds, kind)) ||

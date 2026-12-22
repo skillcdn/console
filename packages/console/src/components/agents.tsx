@@ -142,7 +142,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
         const out = person.status !== "active";
         const invited = person.invited === true;
         const title = person.title ?? "";
-        const state = agent.state ?? null;
+        const { state } = agent;
         // The reason has a moment of its own where it was said under a state that stayed; the
         // state's moment is said with the state's word, so that neither reads as the other's.
         const said = state === null ? undefined : reasonMoment(state);
@@ -209,7 +209,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
                         {stood?.before}
                         <Time iso={state.since} precision="clock" />
                         {stood?.after}
-                        {state.until !== undefined && state.until !== null && (
+                        {state.until !== null && (
                           <>
                             {" · "}
                             {states.until.before}

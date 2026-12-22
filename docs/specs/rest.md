@@ -519,15 +519,15 @@ their browsers, and any command signed in as the account itself ([ADR-0084](../a
 For a person signed in on the console's own pages, never with a token or a command's session (`auth.session_required`), so that a credential which leaks reaches no session of its member's.
 `GET` answers `{ "items": [session, ...], "idleDays": 30, "past": [past sign-in, ...], "historyDays": 90 }`, the current session first and then the last used first: `id`, `current` (whether it is the session this request was made on), `createdAt`, `lastSeenAt` (noted at most hourly), `expiresAt` (the idle limit from the last use;
 `idleDays` says it in days, the deployment's `SESSION_TTL_DAYS`), `browser` and `platform` (what the browser called itself when the session began, read as families, `Chrome` on `Windows`, or `null` for either the console does not know), `address` (where the browser last came from, as the server saw it behind a trusted proxy or not, noted with the last use, or `null`), and never the cookie's token.
-Answered from 0.7.0 and read as optional ([ADR-0241](../adr/sign-in.md)):
+More of the browser ([ADR-0241](../adr/sign-in.md)):
 `browserVersion` (the browser's major version, as what it called itself states it, or `null`), `device` (`desktop`, `phone` or `tablet`, or `null` where it does not say), and `seenFrom` and `signedInFrom`, each `{ "address", "country", "region", "city" }`: where it was last seen, the address above with its place, and where it signed in from;
-a place as the trusted proxy named it (`CLIENT_COUNTRY_HEADER` and the like, deploy/README.md), a country by its ISO 3166-1 alpha-2 code, each part `null` when unknown, and every part of `signedInFrom` `null` for a session begun before 0.7.0;
-and `signedInWith`, the key of the provider its person signed in through (`gh`, `google`), `null` for a command's session, which a browser signed in already approved, and for a session begun before 0.7.0 ([ADR-0256](../adr/sign-in.md)).
-Answered from 0.7.4 and read as optional ([ADR-0290](../adr/sign-in.md)):
+a place as the trusted proxy named it (`CLIENT_COUNTRY_HEADER` and the like, deploy/README.md), a country by its ISO 3166-1 alpha-2 code, each part `null` when unknown, and every part of `signedInFrom` `null` for a session begun before the console kept it;
+and `signedInWith`, the key of the provider its person signed in through (`gh`, `google`), `null` for a command's session, which a browser signed in already approved, and for a session begun before the console kept it ([ADR-0256](../adr/sign-in.md)).
+And of what it runs on ([ADR-0290](../adr/sign-in.md)):
 `platformVersion`, the system's version where the browser stated one that is not known to be frozen (`14`, `18.1`), and `model`, the device's model where it stated one, each `null` otherwise, as the model is for most browsers of today.
-A session is read from its user agent and from the three hints a browser sends unasked, `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform`, kept when it began and cut to a line each, with `deviceFactsOf` of `@skillcdn/core`: the hints first, the user agent for what they leave out, and a session begun before 0.7.4 from its user agent alone.
+A session is read from its user agent and from the three hints a browser sends unasked, `sec-ch-ua`, `sec-ch-ua-mobile` and `sec-ch-ua-platform`, kept when it began and cut to a line each, with `deviceFactsOf` of `@skillcdn/core`: the hints first, the user agent for what they leave out, and alone for a session begun before the console kept them.
 Nothing a browser sent is answered as it was sent.
-`past`, answered from 0.7.0 and read as optional, is the asker's sessions that ended, the last ended first and fifty at most, each kept for `historyDays` after its end, the deployment's `SESSION_HISTORY_DAYS` (`0`: none is kept, and `past` is empty).
+`past` is the asker's sessions that ended, the last ended first and fifty at most, each kept for `historyDays` after its end, the deployment's `SESSION_HISTORY_DAYS` (`0`: none is kept, and `past` is empty).
 A past sign-in says what a living session says of itself, `id`, `kind`, `name`, `browser`, `browserVersion`, `platform`, `platformVersion`, `device`, `model`, `createdAt`, `lastSeenAt`, `seenFrom`, `signedInFrom` and `signedInWith`, each `null` where it is not known, with `endedAt` and `endedBy`:
 `sign_out` (its holder signed out there: a browser that signed out or ended its own row, a command that ran `console logout`), `ended` (its member ended it from another session of theirs), `supervisor` (a supervisor of an agent account ended it) or `expired` (left unused for `SESSION_TTL_DAYS`, at the moment its time ran out).
 The hash of a session's token is removed the moment it ends: a past sign-in signs nobody in, and is never found by a token.
@@ -578,7 +578,7 @@ On a deployment where nobody signs in, `POST /api/v1/connect` and the claim are 
 
 `GET /api/v1/connect/<code>`, for a person signed in, answers what asks: `{ "code", "agent", "createdAt", "expiresAt", "approved", "as", "from", "command", "sameAddress" }`.
 A code is read as a person types it: any case, with or without the hyphen.
-Where the request came from ([ADR-0240](../adr/sign-in.md); answered from 0.7.0 and read as optional): `from`, `{ "address", "country", "region", "city" }` as a session's `seenFrom` is, each part `null` when unknown;
+Where the request came from ([ADR-0240](../adr/sign-in.md)): `from`, `{ "address", "country", "region", "city" }` as a session's `seenFrom` is, each part `null` when unknown;
 `command`, `{ "version", "platform" }` when the request's user agent is the console command's (`platform` `null` for a system it does not name), `null` for anything else that asked; and `sameAddress`, whether the request came from the address this request is made from, `null` when either is not known.
 The request keeps its address, its place and its user agent, cut to 200 characters, until it is claimed, refused or out of time.
 `POST .../approve`, from the console's own pages, takes what `POST /api/v1/tokens` takes (`name`, `expiresInDays`) and answers the request, approved, as `GET` does; `POST .../deny` takes the request away and answers `204`.
@@ -899,7 +899,7 @@ A size outside the list is `request.invalid` (`400`).
 Takes `status` (`finished`, `failed` or `abandoned`) and optionally a `summary` (Markdown, `MAX_SUMMARY_LENGTH`: what was done and what is left), ends the run (`run.ended`), and answers it.
 No run leaves a task at work behind it ([ADR-0114](../adr/runs-and-reviews.md)):
 a finished or a failed run puts a task that is `in_progress` up for review (`in_review`), where a person looks at what the run ended with, and an abandoned one puts it back in the state the take found it in, which a run that took another over keeps from that one, `ready` for a run from before the state was kept; a task a person moved meanwhile, and one another run is open on, is left where it is.
-The move is `task.moved`, by whoever ended the run; it names the run (`runId`) and, where it puts the task up for review and the run ended with words, the first of them (`excerpt`), so that whatever tells of the move elsewhere says what was left for the judge (from 0.7.0; a move made by hand names no run).
+The move is `task.moved`, by whoever ended the run; it names the run (`runId`) and, where it puts the task up for review and the run ended with words, the first of them (`excerpt`), so that whatever tells of the move elsewhere says what was left for the judge (a move made by hand names no run).
 Whoever judges the task, its reviewer or else its owner, is told that it is up for review, with the words the run ended with ([ADR-0215](../adr/runs-and-reviews.md), [runner.md](runner/the-boards-wakes.md)).
 The run's person ends it, as `finished` or `failed` from their agent; `abandoned` is a person giving up on a run that will not come back: their own, or anyone's as an owner of the project, signed in or through their agent (`run.not_yours` otherwise);
 the console gives up on a run itself when it has not heard from it for twelve hours ([ADR-0041](../adr/runs-and-reviews.md)), and the task it gives back so is moved by nobody and wakes no agent account.
@@ -1069,8 +1069,6 @@ A process that has not seen the feed settle since it began, while a change is st
 
 An agent account is a member of its own ([ADR-0084](../adr/agent-accounts.md) to [ADR-0089](../adr/agent-accounts.md)):
 a row of the directory with `kind: "agent"`, under the rules a person is under, an administrator where it is made one ([ADR-0180](../adr/agent-accounts.md)).
-What passes between the command and the console for the whole of that plan moved once, at 0.5.0, before the plan was built ([ADR-0043](../adr/cli.md)):
-what stands under "In the contract" is read by every command and console from 0.5.0 on, and every route of the plan is specified below, in the change that built it ([roadmap](../roadmap.md), milestones 41 to 43).
 
 ### In the contract
 
@@ -1096,9 +1094,9 @@ what stands under "In the contract" is read by every command and console from 0.
 
 `GET` answers `{ "items": [<agent>, ...] }`, the agent accounts the asker may see, as the people are seen ([ADR-0035](../adr/workspace.md)), and the ones they supervise, those in first, by handle.
 An agent is `{ "person", "manager", "supervised", "state", "runner" }`: the account as a member, a person object with `kind: "agent"`, its `handle`, its `title` and its `avatarParts`, and `invited: true` while nobody has signed in with it;
-`firstSignIn`, while it waits for that sign-in at a git host, what the sign-in is held to ([ADR-0126](../adr/agent-accounts.md)): `account`, `member` or `login`, as below, left out once it has signed in and under a provider that makes its own addresses, and read as optional;
+`firstSignIn`, while it waits for that sign-in at a git host, what the sign-in is held to ([ADR-0126](../adr/agent-accounts.md)): `account`, `member` or `login`, as below, left out once it has signed in and under a provider that makes its own addresses;
 whom it reports to, `null` where the asker may not see them; whether the asker supervises it: an administrator, or above it in the reporting line, its manager or the manager of one above them;
-and how it stands and what its runner last said of itself, `state` and `runner`, [as below](#the-runner-put-apiv1agentsmerunner-and-the-signals), each read as optional and `null` where there is nothing to say.
+and how it stands and what its runner last said of itself, `state` and `runner`, [as below](#the-runner-put-apiv1agentsmerunner-and-the-signals), each `null` where there is nothing to say.
 Supervision is one function of the policy, and what a supervisor may do of an agent account, the routes below that say so, nobody else may: an owner of a project it works in reads its runs and reports as anyone's, and nothing more.
 An agent account is a member, so `GET /api/v1/people` lists it among the people too, and everything that names a person, a task's worker, a decision's decider, an event's actor, names it the same way.
 
@@ -1246,7 +1244,7 @@ The offerer takes an offer back by no route: one made by mistake waits its days 
   An offer that is not the account's, or waits no more, is `404 secret.offer_not_found`; a value the deployment's key no longer opens, `409 secret.unreadable`.
 
 `GET /api/v1/agents/<handle>/secret-accesses?before=&limit=` is the account's record of its store, for its supervisors: `{ "items": [{ "id", "name", "action", "by", "agent", "seeded", "at" }, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the line `before` on;
-`total` is how many there are from there on, this page and every one after it ([ADR-0275](../adr/pages.md); read as optional, for a console from before it).
+`total` is how many there are from there on, this page and every one after it ([ADR-0275](../adr/pages.md)).
 A line says what was done to which secret (`set`, `read` or `removed`), by whom, through which agent where they acted with a token, and whether it was a supervisor's doing; never a value.
 A rotation of the deployment's secret ([ADR-0127](../adr/deploy.md)) seals each value again as it was and notes nothing on the record: nobody set, read or removed a value.
 
@@ -1257,12 +1255,12 @@ What passes between the console and an agent account's runner ([ADR-0085](../adr
 **How an agent stands.**
 An agent object carries `state`, `{ "state", "reason", "since", "heardAt" }`: one of `running`, `stopped`, `refused`, `failed` and `unheard`; why, one of a short list of words (`started`, `resumed`, `reset`, `completed`, `stop`, `model_refused`, `sign_in`, `start`, `crashed`, `usage_limit`, `no_heartbeat`); since when the state stands; and when its runner was last heard from.
 `reasonAt` is when the reason was said, which is another moment than `since` where the reason changed under a state that stayed, a new conversation or a turn that completed while the agent ran on:
-the same moment as `since` where the two came together, `null` where the console keeps none, a row of before, and left out by a console of before; a reason is shown beside this moment or beside none, never beside `since`.
-`until` is until when it stands so, where its runner said ([ADR-0150](../adr/transcript-and-usage.md)): the moment a usage limit resets, `null` where nothing says, and left out by a console of before.
+the same moment as `since` where the two came together, `null` where the console keeps none, a row of before; a reason is shown beside this moment or beside none, never beside `since`.
+`until` is until when it stands so, where its runner said ([ADR-0150](../adr/transcript-and-usage.md)): the moment a usage limit resets, `null` where nothing says.
 It is `null` until a runner has said anything of the account, and answered to whoever sees the account.
 `usage` is what its product last said of what its subscription allows ([ADR-0156](../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
 the name its driver gives the window, the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product calls it near its limit, and when the product said so.
-It is answered to whoever sees the account, from 0.6.1, and left out where its runner has said none; a window whose reset has passed is of a window that is over, and the pages and the command leave it out, as they do one that names no reset once it was last said more than eight days ago.
+It is answered to whoever sees the account, and left out where its runner has said none; a window whose reset has passed is of a window that is over, and the pages and the command leave it out, as they do one that names no reset once it was last said more than eight days ago.
 Which windows there are is the product's to say, and none is expected: a plan that keeps no short window is answered without one.
 `runner` is what its runner last said of itself and what was chosen for it, `{ "delivered", "latest", "session", "machine", "runner", "product", "offers", "running", "settings" }`, answered to the account's supervisors and to the account, `null` to anyone else.
 The console says when it last heard and claims nothing more ([ADR-0020](../adr/runs-and-reviews.md)): a runner not heard from for five minutes is noted `unheard` by the worker, and its next heartbeat says how the agent stands again.
@@ -1270,18 +1268,18 @@ The console says when it last heard and claims nothing more ([ADR-0020](../adr/r
 **The runner's own**, for an agent account (`agent.not_found` for a person) on the session of its command signed in as itself ([`console login --self`](#connecting-an-agent)); its browser, or a token it made, is `agent.own_command`, since the command's session is the runner's one credential.
 
 - `PUT /api/v1/agents/me/runner` is the heartbeat:
-  how the agent stands and why, as `reasonAt`, optional, when the runner said the reason, which the console keeps under a state that stays, held between the moment the state began and now, and dates itself, at the change of the state or of the reason, where a runner of before says none, as `until`, optional, until when where the runner knows,
-  the moment a usage limit resets ([ADR-0150](../adr/transcript-and-usage.md)), the last signal delivered, the open session, the machine, the runner's version, the product and what it offers to choose from, what the session runs with, as `signIn`, optional,
+  how the agent stands and why, as `reasonAt` when the runner said the reason, which the console keeps under a state that stays, held between the moment the state began and now, as `until`, optional, until when where the runner knows,
+  the moment a usage limit resets ([ADR-0150](../adr/transcript-and-usage.md)), the last signal delivered, the open session, the machine, the runner's version, the product and what it offers to choose from, what the session runs with, as `signIn`
   when the product's sign-in ends and by whose word ([ADR-0261](../adr/runner.md): `{ "endsAt", "by" }`, a moment and `product` or `secret`;
-  `null` where the runner knows none, and left out by a runner of before, which changes nothing kept), which the console keeps as last said, answers as `runner.signIn` of the account where the runner knows one, and tells the feed of once the end is within three days (`agent.sign_in_ending`), as `kept`, optional,
+  `null` where the runner knows none), which the console keeps as last said, answers as `runner.signIn` of the account where the runner knows one, and tells the feed of once the end is within three days (`agent.sign_in_ending`), as `kept`, optional,
   what keeps the runner running as it finds of itself ([ADR-0292](../adr/runner-service.md):
   `{ "by", "login" }`, the service's name on one line or `null` for none of the command's, and whether it ends with a login session of the OS account, `true`, `false` or `null` where nothing says), which the console keeps with where the runner runs as the last heartbeat said, none where it said none, and answers as `runner.kept` of the account to whoever reads its runner, as `load`, optional,
   what the runner last measured of its machine ([ADR-0293](../adr/runner-service.md):
   `{ "at", "account", "machine" }`, when it was measured, the OS account's `processes`, their `memory` in bytes and their `cpu` in hundredths of one core, with `lasting`, how many of them have run for more than a day outside the runner's tree, their memory, and `MAX_RUNNER_LASTING` at the most `named` by the program alone within `MAX_RUNNER_PROGRAM_LENGTH`, with its memory and whole days,
   and the machine's `cores`, `cpu`, the work of all of them in hundredths of one core ([ADR-0298](../adr/runner-service.md)), `load`, `memory`, `free` and `swap`, each figure a count or `null` where the system gives none),
-  which the console keeps while the runner is on the same machine, none once the machine's name is another, and answers as `runner.load` of the account to whoever reads its runner, its `machine` part to whoever administers the workspace alone, as `usage`, optional,
+  which the console keeps while the runner is on the same machine, none once the machine's name is another, and answers as `runner.load` of the account to whoever reads its runner, its `machine` part to whoever administers the workspace alone, as `usage`
   what the product last said of its allowance ([ADR-0156](../adr/transcript-and-usage.md):
-  up to eight windows, a name of forty characters on one line, a share from 0 to 1 or `null`, moments), which the console keeps a window at a time until each resets and answers as `usage` of the account, and as `sources`, optional,
+  up to eight windows, a name of forty characters on one line, a share from 0 to 1 or `null`, moments), which the console keeps a window at a time until each resets and answers as `usage` of the account, and as `sources`
   how each wake source the runner keeps beside the console's own stands ([ADR-0144](../adr/runner.md): `{ "name", "state", "since", "why"?, "gathering"? }`, the state one of `connected`, `waiting` and `failing`, up to ten;
   `gathering`, where the source gathers and listens ([ADR-0216](../adr/messenger.md)), is `{ "token", "waiting", "refused", "at" }`:
   whether the account's store keeps the token the source reads a conversation with, how many conversations hold something that waits to be read and how many the messenger refused it, 9999 each at most, and when it last gathered or began to, `null` where it has not), which the console keeps as last said and answers as `runner.sources` of the account where a runner said any, and as `jobs`, optional,
@@ -1291,7 +1289,7 @@ The console says when it last heard and claims nothing more ([ADR-0020](../adr/r
   never a word a job wrote, and a key the console does not know is not kept; every line bounded and read by schema (`request.invalid`), the body up to 64 KiB (`request.too_large`).
   It answers `{ "latest", "delivered", "settings", "state", "listens" }`: the number of the account's newest signal; the most the console was ever told was delivered, where a runner that lost its own count goes on from;
   the model and the effort chosen for it, `null` each for the product's own, and a choice this heartbeat's `offers` do not list, where they list any, is `null` from then on, since what is chosen is kept among what the product offers;
-  how the console has the agent, which is `stopped` whatever the runner says while a supervisor's `stop` stands; and, from 0.6.5, how many times the account said anew where it listens at a messenger, by which its runner reads the places again only when they changed.
+  how the console has the agent, which is `stopped` whatever the runner says while a supervisor's `stop` stands; and how many times the account said anew where it listens at a messenger, by which its runner reads the places again only when they changed.
   A state that changed is `agent.state_changed`, by the account.
 - `GET /api/v1/agents/me/signals/stream?after=<number>` is a stream of server-sent events, each `signal` with a signal as its data and its number as its id, from the number after `after` on, in order, with a comment in the silences.
   `Last-Event-ID` is read in place of `after` where it is further on.
@@ -1303,15 +1301,14 @@ The console says when it last heard and claims nothing more ([ADR-0020](../adr/r
 within the transcript's window ([ADR-0245](../adr/transcript-and-usage.md)): the signals the console received within the last week, the last thirty days for an administrator, and every one past `delivered` whatever its age; `more` says nothing of what lies past the window.
 `delivered` is the number of the last signal delivered, every one before it too ([ADR-0131](../adr/agent-sessions.md)), as the account's runner last said, `0` for none: a signal of the record is delivered where its number is no more than that, and waits otherwise.
 It follows the runner's heartbeat, so a signal the product has just taken reads as waiting for a moment.
-A console before 0.5.2 leaves it out.
-A signal that waits says `"waits": true` ([ADR-0214](../adr/decisions-and-notifications.md)), and one that wakes leaves the field out, as a console of before does of every signal: it begins no turn, and is not delivered until what wakes the account next carries it.
+A signal that waits says `"waits": true` ([ADR-0214](../adr/decisions-and-notifications.md)), and one that wakes leaves the field out: one that waits begins no turn, and is not delivered until what wakes the account next carries it.
 `GET /api/v1/agents/me/signals` answers the same to the account itself, on a session of its own, a browser's or its command's, the whole of what it was sent.
 A signal is no event of the board's feed.
 
 **A wake the runner raises itself.**
 `POST /api/v1/agents/me/signals`, for an agent account on its command's session, as the heartbeat is (`agent.own_command`, `agent.not_found`): `{ "kind": "wake", "source": "messenger", "key", "text", "waits" }`, what one of its wake sources heard on the machine ([runner.md](runner/wake-sources.md)).
 `key` is a line up to `MAX_SIGNAL_KEY_LENGTH` saying what it is about, a thread say; `text`, optional, is someone else's words, bounded as a signal's are;
-`waits`, optional, is `true` where the source says that the wake begins no turn ([ADR-0214](../adr/decisions-and-notifications.md)), which a console of before drops unread, recording a wake that wakes.
+`waits`, optional, is `true` where the source says that the wake begins no turn ([ADR-0214](../adr/decisions-and-notifications.md)).
 It answers `201` with the signal, recorded under the next number of the account's record, by nobody, and sent on the account's stream in its order.
 Nothing else is raised this way, any other `kind` or `source` being `request.invalid`: a runner tells its own agent nothing in a supervisor's name, the board's or the console's.
 A `kind` of a supervisor's, a tell, an interruption, a stop, a start, a reset or a setting, is `auth.forbidden` (`403`) in words, since the account's own command reaches this route with it too: nobody supervises themselves ([ADR-0180](../adr/agent-accounts.md)).
@@ -1332,7 +1329,6 @@ A runner asks it for its wake sources, and `console agent messages` for the line
 `source` is a wake source by its name, as `runner.json` names one (`slack`); `place` is `<conversation>` or `<conversation>:<thread>`, each part a letter or a digit first, then letters, digits, `.`, `_` and `-`, 64 at most (`request.invalid` otherwise), which the console keeps as a name and reads nothing in but whether it is a thread's.
 A conversation said with `off` is kept, as one left out of what the account's runner hands it gathered; said without, it is kept no more, and nothing is kept of one that was not: no conversation is heard whole.
 An account leaves 50 out: one more is `agent.too_many_listens` (`409`), with nothing of the request kept.
-The rows a console of before 0.6.6 kept of a conversation without `off`, one the account then heard whole, are taken away by a migration of 0.6.6.
 A thread is kept as followed or, with `off`, as let go, a word of its own since the account's runner may follow a thread by itself; each saying of a thread counts from then, and the word of 100 threads is kept, the oldest let go of where one more is said.
 It answers `{ "items": [{ "source", "place", "off", "at" }, ...], "revision" }`, by source and place, a conversation before its threads: `revision` counts the sayings that changed something, and is what the heartbeat answers as `listens`.
 `GET /api/v1/agents/<handle>/listens` answers the same to the account, as `me` or by its handle, and to its supervisors (`auth.forbidden` for anyone else who sees the account).
@@ -1380,7 +1376,7 @@ Nothing of it is an event of the board's feed.
 A session is `{ "id", "month", "startedAt", "endedAt", "ended", "product", "model", "effort", "resumed", "machine", "events", "lastEventAt", "away", "older" }`: the month it began in (`2026-11`), under which everything of it is kept; when and how it ended (`stopped`, `restarted`, `reset`, `crashed`, `exited`, or `taken_over` by a session begun after it), `null` each while it is open;
 what it ran, with which model and effort, whether it went on with the conversation before, and where; the number of its last event and when that came; `away`, whether its month is not with the database now, put away by the worker or by whoever keeps it, or every event of it is past thirty days;
 and `older`, what of its events the asker does not read ([ADR-0230](../adr/transcript-and-usage.md)):
-`{ "upTo", "kept" }`, the event `upTo` and those before it, which arrived over a week ago and an administrator alone reads (`kept: "administrators"`), or over thirty days ago and nobody reads through the console (`kept: "away"`), or `null` where the asker reads every one (answered from 0.6.6 and read as optional).
+`{ "upTo", "kept" }`, the event `upTo` and those before it, which arrived over a week ago and an administrator alone reads (`kept: "administrators"`), or over thirty days ago and nobody reads through the console (`kept: "away"`), or `null` where the asker reads every one.
 
 **The runner's own**, under `/api/v1/agents/me/sessions`, for an agent account on its command's session, as the heartbeat is (`agent.own_command`, `agent.not_found`).
 
@@ -1404,7 +1400,7 @@ An event is read for as long as its age allows, by the console's clock from when
 seven days by whoever does not administer the workspace, the account itself among them, thirty by an administrator, and past thirty days by nobody, whose reads answer it as one of a month put away; the session's `older` says how far.
 
 - `GET ?before=&limit=` answers `{ "items": [session, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the moment `before` on, which is a session's `startedAt`;
-  `total` is how many there are from there on, this page and every one after it ([ADR-0275](../adr/pages.md); read as optional, for a console from before it).
+  `total` is how many there are from there on, this page and every one after it ([ADR-0275](../adr/pages.md)).
 - `GET .../<id>` answers one; `transcript.session_not_found` for a session that is not that account's.
 - `GET .../<id>/events?after=&limit=` answers `{ "items": [event, ...], "more" }`, the events after the number `after`, and after `older.upTo`, in order, `limit` of them (100 where none is said, 500 at most).
   An event is `{ "n", "kind", "at", "text", "whole", "data", "files", "sealed" }`: `text` is the whole text, or its beginning where `whole` says how many bytes the whole is; `files` its pictures; `sealed` is `null`, or `{ "by", "at", "reason" }` for an event whose content was sealed, which then has no text, no facts and no pictures.

@@ -15,11 +15,13 @@ The body:
   "delivered": 8812,
   "session": "0199c4d8-0000-7000-8000-0000000000a1",
   "machine": { "name": "mac-mini", "os": "macOS 15.1", "user": "mira" },
-  "runner": "0.5.0",
+  "runner": "0.8.0",
   "product": { "driver": "claude", "name": "Claude Code", "version": "2.1.0", "tried": true },
   "offers": { "models": ["opus", "sonnet"], "efforts": ["low", "medium", "high"], "steer": true, "images": true, "resume": true },
   "running": { "model": "opus", "effort": "high" },
-  "sources": [{ "name": "slack", "state": "connected", "since": "2026-11-20T08:32:00.000Z" }]
+  "sources": [{ "name": "slack", "state": "connected", "since": "2026-11-20T08:32:00.000Z" }],
+  "usage": [],
+  "signIn": null
 }
 ```
 
@@ -29,22 +31,20 @@ The body:
 - `reasonAt` is when the runner said the reason, by its machine's clock.
   A reason is said anew under a state that stays, a `reset` after a `reset` while the agent runs on, and a heartbeat says the same reason every thirty seconds besides, so nothing else tells the console when it was said.
   The console dates a change of state itself; under a state that stays it keeps this moment, held between the moment the state began and now, and answers it apart from since when the state stands, so that the pages and the command never show a reason beside the state's moment as if it were its own.
-  Left out by a runner of before, whose reason the console dates when it is first another than the one kept.
 - `until` is until when the agent stands so, where the runner knows ([ADR-0150](../../adr/transcript-and-usage.md)): for `usage_limit`, the moment the product says its limit resets, `null` where it names none.
-  Left out otherwise, and by a runner of before; the console keeps what was last said and none while a supervisor's `stop` stands or the runner is not heard from.
+  Left out otherwise; the console keeps what was last said and none while a supervisor's `stop` stands or the runner is not heard from.
 - `usage` is what the product last said of what its subscription allows ([ADR-0156](../../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
   the name the driver gives the window (`5-hour`, `weekly`), the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product itself calls it near its limit, and when the product said so; eight windows at most.
   The runner says what it heard since it started, an empty list where that is nothing, and lets a window go once its reset has passed.
-  The console keeps a window until its reset: one the heartbeat names takes the place of the one kept under its name, one it does not name stands while its reset is to come, and a heartbeat that leaves `usage` out, a runner of before, changes nothing.
+  The console keeps a window until its reset: one the heartbeat names takes the place of the one kept under its name, and one it does not name stands while its reset is to come.
   A name is kept once, and what was said of one product is let go when the runner says another.
   Nothing is asked of the product for it.
 - `signIn` is when the product's sign-in ends, where the runner knows, and by whose word ([ADR-0261](../../adr/runner.md)):
   `{ "endsAt", "by" }`, `by` being `product`, the product's own word, or `secret`, the day of the secret the product is handed as its sign-in; `null` where the runner knows none.
-  Left out by a runner of before, which changes nothing the console keeps.
 - `kept` is what keeps the runner running, as the runner finds of itself when it starts ([ADR-0292](../../adr/runner-service.md)):
   `{ "by", "login" }`, `by` the service's name (`launchd`, `launchd-daemon`, `systemd-user`, `task-scheduler`, or one a console of one's own registered), `null` where none of the command's keeps it, a runner started by hand say;
   `login` whether what keeps it ends with a login session of its OS account, `true` where a logout ends the runner until the account logs in again, `false` where it outlives every login, `null` where nothing says.
-  Left out where the runner cannot tell, and by a runner of before; the console keeps what the last heartbeat said, none where it said none, and answers it as `runner.kept` of the account ([the service](the-service.md)).
+  Left out where the runner cannot tell; the console keeps what the last heartbeat said, none where it said none, and answers it as `runner.kept` of the account ([the service](the-service.md)).
 - `load` is what the runner last measured of its machine ([ADR-0293](../../adr/runner-service.md), [ADR-0298](../../adr/runner-service.md)):
   `{ "at", "account": { "processes", "memory", "cpu", "lasting" }, "machine": { "cores", "cpu", "load", "memory", "free", "swap" } }`.
   `at` is when it was measured.
@@ -52,7 +52,7 @@ The body:
   the program's name alone, on one line of `MAX_RUNNER_PROGRAM_LENGTH` (40) characters at the most, never its arguments.
   Of the machine: its cores, the work all of them did since the look before in hundredths of one core (`cpu`), the load of the last minute, the memory there is and what of it is free to use in bytes, and the swap in use.
   A figure is `null` where the runner's system gives none, `lasting` too.
-  Left out until the runner has measured, so by the heartbeat it starts with, and by a runner of before; the console keeps what was last said while the runner is on the same machine, none once the machine's name is another, and answers it as `runner.load` of the account, its `machine` part to an administrator alone ([a session's life](a-sessions-life.md)).
+  Left out until the runner has measured, so by the heartbeat it starts with; the console keeps what was last said while the runner is on the same machine, none once the machine's name is another, and answers it as `runner.load` of the account, its `machine` part to an administrator alone ([a session's life](a-sessions-life.md)).
 - `delivered` is the number of the last signal that is delivered, every one before it too, `0` for none ([ADR-0131](../../adr/agent-sessions.md)): the product said it took it, the session's record says it was never read or was let go, or it was the runner's own to act on, a `stop` or a `set` say.
   One handed to a product that has not said it took it is not delivered yet.
 - `session` is the open session's id, or `null`.
@@ -68,7 +68,7 @@ The body:
   A source that gathers ([ADR-0216](../../adr/messenger.md)) says how that stands too, while it listens, as `gathering`:
   `{ "token", "waiting", "refused", "at" }`, whether the account's store keeps the token the source reads a conversation with, how many conversations hold something that waits to be read, how many the messenger refused it, each said as 9999 at most, and when it last gathered or began to, `null` where it has not.
   Counts and a moment, never a conversation's name or a word said in one; it is said with the next heartbeat, none of its own, and `console agent <handle>` says it to the account and its supervisors, so that whether gathering runs for an account is read with no look at its machine.
-  The console keeps what was last said with the runner's row and answers it to the account's supervisors and the account; a runner of before says none, and none stand for it.
+  The console keeps what was last said with the runner's row and answers it to the account's supervisors and the account; where the runner says none, none stand.
 - `jobs` says the jobs the runner runs by itself ([Jobs](jobs.md), [ADR-0295](../../adr/runner.md)), ten at the most, each as `{ "name", "every", "command", "wake", "ranAt", "ended", "code"?, "since", "skipped" }`: its name; the minutes between two runs;
   its command in a line of 200 characters at the most, the account's secrets out; what it wakes for, `failure`, `output` or `either`; when its last run ended and how, `ok`, `failed`, `timeout` or `unstarted`, `null` each where it has not run;
   the exit code where the run ended by itself; since when what it wakes for holds run after run, `null` while it does not; and how many runs were skipped because the one before was still going, said as 9999 at most.

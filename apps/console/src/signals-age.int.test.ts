@@ -175,6 +175,10 @@ beforeAll(async () => {
     product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
     offers: { models: ["opus"], efforts: ["high"], steer: true, images: true, resume: true },
     running: { model: null, effort: null },
+    sources: [],
+    usage: [],
+    reasonAt: new Date().toISOString(),
+    signIn: null,
   });
   expect(restRunnerHeartbeatSchema.parse(await beat.json()).delivered).toBe(sent[1]?.number);
 });

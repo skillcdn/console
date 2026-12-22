@@ -45,7 +45,7 @@ export function SetupGuideView(props: SetupGuideViewProps) {
   return (
     <article className="sc-setup">
       <header className="sc-setup-head">
-        {account.avatarParts !== null && account.avatarParts !== undefined && (
+        {account.avatarParts !== null && (
           <AvatarPicture parts={account.avatarParts} className="sc-avatar sc-avatar-lg" />
         )}
         <h1 className="sc-page-title">{guide.title}</h1>
@@ -149,7 +149,7 @@ export interface AgentStartStepsProps {
   readonly signedIn: boolean;
   /**
    * What its first sign-in is held to at a git host (ADR-0126), as the console answers it of
-   * the account: left out, as a console older than the answer leaves it, the login alone.
+   * the account: left out, as it leaves it once the account signed in, the login alone.
    */
   readonly firstSignIn?: FirstSignIn | undefined;
   /** Whether an invitation stands. */

@@ -242,10 +242,8 @@ function fakeConsole() {
     full: { events: false, sessions: false, wakes: false, ownWakes: false },
     /** How many times each was asked of the console, refused or not. */
     asked: { events: 0, sessions: 0, wakes: 0 },
-    /** Where the account listens by its own word (ADR-0190); a console of before, which keeps none, where left out. */
-    listens: undefined as RestListens | undefined,
-    /** Whether the console is one of before a signal could wait (ADR-0214): it keeps no such word of a wake. */
-    keepsNoWaiting: false,
+    /** Where the account listens by its own word (ADR-0190). */
+    listens: { revision: 0, items: [] } as RestListens,
   };
   const sessionOf = (id: string, input?: RestAgentSessionInput): RestAgentSession => ({
     id,
@@ -266,6 +264,7 @@ function fakeConsole() {
     events: kept.get(id)?.length ?? 0,
     lastEventAt: null,
     away: false,
+    older: null,
   });
   const client: RunnerClient = {
     runnerHeartbeat: async (input) => {
@@ -287,17 +286,12 @@ function fakeConsole() {
         delivered: says.delivered,
         settings: says.settings,
         state: says.state ?? input.state,
-        ...(says.listens === undefined ? {} : { listens: says.listens.revision }),
+        listens: says.listens.revision,
       };
     },
-    // As the console does: where an account listens; a console of before has no such route.
-    // The runner reads it and writes none: its client has no way to (ADR-0216).
-    listens: async () => {
-      if (says.listens === undefined) {
-        throw new ApiError(404, "not_found", "Not found.");
-      }
-      return says.listens;
-    },
+    // As the console does: where an account listens. The runner reads it and writes none: its
+    // client has no way to (ADR-0216).
+    listens: async () => says.listens,
     // As the console does: a wake the runner raises is recorded, by nobody, and sent back in order.
     raiseWake: async (input) => {
       says.asked.wakes += 1;
@@ -318,7 +312,7 @@ function fakeConsole() {
         attachments: [],
         at: new Date().toISOString(),
         // As the console does: the word is kept with the signal, and sent back with it.
-        ...(input.waits === true && !says.keepsNoWaiting ? { waits: true } : {}),
+        ...(input.waits === true ? { waits: true } : {}),
       };
       signals.push(signal);
       for (const listener of [...listeners]) {
@@ -725,6 +719,8 @@ describe("the runner", () => {
         resume: true,
       },
       running: { model: null, effort: null },
+      sources: [],
+      usage: [],
       signIn: null,
     });
     // And again, while nothing happens.
@@ -741,7 +737,7 @@ describe("the runner", () => {
     const byHand = setup({ keeper: { by: null, login: null } });
     await until("the first heartbeat", () => byHand.console.beats.length >= 1);
     expect(byHand.console.beats[0]?.kept).toEqual({ by: null, login: null });
-    // One that could not tell sends no word of it, as a runner of before sends none.
+    // One that could not tell sends no word of it.
     const mute = setup();
     await until("the first heartbeat", () => mute.console.beats.length >= 1);
     expect(mute.console.beats[0]).not.toHaveProperty("kept");
@@ -3511,25 +3507,14 @@ describe("the runner", () => {
   });
 
   it("moves no channel a runner.json of before names, and listens to none by it: no conversation is heard whole (ADR-0216)", async () => {
-    // An account that never said where it listens, at a console that keeps the record.
+    // An account that never said where it listens.
     const heard: string[] = [];
     setup({
       sources: [listeningSource(heard)],
       config: { channels: ["ops", "C0OPS", "plans"] },
-      before: (made) => {
-        made.says.listens = { revision: 0, items: [] };
-      },
     });
     await until("the source to be told", () => heard.length === 1);
     expect(heard[0]).toBe("");
-    // And at a console of before, which keeps none.
-    const old: string[] = [];
-    setup({
-      sources: [listeningSource(old)],
-      config: { channels: ["ops", "C0OPS"] },
-    });
-    await until("the second source to be told", () => old.length === 1);
-    expect(old[0]).toBe("");
   });
 
   it("hands the agent a wake source's own lines under the session's mark, apart from what someone wrote (ADR-0163)", async () => {
@@ -6416,14 +6401,6 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     expect(saved.at(-1)?.delivered).toBe(3);
   });
 
-  it("wakes for a signal that says nothing of it, as a console of before sends every one", async () => {
-    const { console, product } = setup();
-    console.signal({ kind: "wake", by: null, source: "board", key: "task:7", text: MOVED });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    expect(session.sent[0]?.text).toContain("#1 · wake · board: task:7 · 14:02]");
-  });
-
   it("hands one over within a turn while a tool call of the agent's own is under way, and holds one that comes as the turn's last answer is written, which begins no turn after", async () => {
     const { console, product } = setup();
     const call = (id: string): Extract<DriverEvent, { type: "event" }> => ({
@@ -6614,34 +6591,6 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain("Posted by an app.");
     expect(session.sent[0]?.text).toContain("Begin the review.");
-  });
-
-  it("wakes the agent with a wake that was to wait where the console is one of before, which keeps no such word (ADR-0216)", async () => {
-    const source: WakeSource = {
-      name: "chat",
-      async run(host, signal) {
-        await host.raise({
-          key: "chat:gathered:1",
-          text: "Gathered, all of it through an app.",
-          waits: true,
-        });
-        await host.wait(60_000, signal);
-      },
-    };
-    const { console, product } = setup({
-      sources: [source],
-      before: (made) => {
-        made.says.keepsNoWaiting = true;
-      },
-    });
-    await until("the wake to be raised", () => console.raised.length === 1);
-    // Said with the word, which a console of before does not read and sends back without: the
-    // signal is one that wakes, and a turn begins with it.
-    expect(console.raised[0]).toMatchObject({ source: "messenger", waits: true });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    expect(session.sent[0]?.text).toContain("Gathered, all of it through an app.");
-    expect(session.sent[0]?.text).not.toContain("asks nothing now");
   });
 
   it("tries no product its usage limit stopped for a supervisor's word that waits", async () => {

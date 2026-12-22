@@ -251,6 +251,10 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
             resume: true,
           },
           running: { model: null, effort: null },
+          sources: [],
+          usage: [],
+          reasonAt: new Date().toISOString(),
+          signIn: null,
         })
       ).json(),
     );

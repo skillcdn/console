@@ -70,6 +70,10 @@ const heartbeat = async () =>
         product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
         offers: { models: [], efforts: [], steer: true, images: true, resume: true },
         running: { model: null, effort: null },
+        sources: [],
+        usage: [],
+        reasonAt: new Date().toISOString(),
+        signIn: null,
       })
     ).json(),
   );

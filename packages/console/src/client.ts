@@ -37,6 +37,7 @@ import {
   type RestAgentSessionInput,
   type RestAgentSessions,
   type RestAgentSetup,
+  type RestAgentSignIns,
   type RestAgents,
   type RestAgentTurns,
   type RestAnswerInput,
@@ -188,6 +189,7 @@ import {
   restAgentSessionSchema,
   restAgentSessionsSchema,
   restAgentSetupSchema,
+  restAgentSignInsSchema,
   restAgentsSchema,
   restAgentTurnsSchema,
   restArchivedTasksSchema,
@@ -977,7 +979,7 @@ export interface ConsoleClient {
   /**
    * Who accounts at a messenger are to the agent account that asks (ADR-0164): the member each
    * is, as a plugin that holds `people:accounts` said it, and whether they supervise the
-   * account. A console older than the route answers that there is none (`404`).
+   * account.
    */
   writers(input: RestWritersInput, signal?: AbortSignal): Promise<RestWriters>;
   /** An agent account raises a wake for itself (ADR-0145), by its own command: now, or kept for a moment to come. */
@@ -1055,7 +1057,7 @@ export interface ConsoleClient {
     input: RestTranscriptSealInput,
   ): Promise<RestTranscriptEvent>;
   /** Where an agent account is signed in, its browsers and its command; for a supervisor, on the console's own pages. */
-  agentSignIns(handle: string, signal?: AbortSignal): Promise<RestSessions>;
+  agentSignIns(handle: string, signal?: AbortSignal): Promise<RestAgentSignIns>;
   /** Ends one of an agent account's sessions; for a supervisor, on the console's own pages. */
   endAgentSignIn(handle: string, sessionId: string): Promise<void>;
   /** Lets a login in (ADR-0022): whoever signs in with that account becomes a person; for an administrator. */
@@ -2298,7 +2300,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         "GET",
         `${base}${agentPath(handle, "sign-ins")}`,
         undefined,
-        restSessionsSchema,
+        restAgentSignInsSchema,
         signal,
       ),
     endAgentSignIn: (handle, sessionId) =>

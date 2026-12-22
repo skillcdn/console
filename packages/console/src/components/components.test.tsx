@@ -51,7 +51,6 @@ import {
   followsAfter,
   followsEnd,
   isOwnReset,
-  keepsListens,
   lacksStarter,
   NO_WHOLE,
   ownResetWaiting,
@@ -295,6 +294,23 @@ const decision = (overrides: Partial<RestDecision> = {}): RestDecision => ({
 });
 
 const href = (item: RestTask) => `/projects/web/tasks/${item.number}`;
+
+const NOWHERE = { address: null, country: null, region: null, city: null };
+/** What a console knows nothing of, of a browser's session: what a test says of one stands beside it. */
+const UNKNOWN_BROWSER = {
+  kind: "browser",
+  name: null,
+  browserVersion: null,
+  device: null,
+  platformVersion: null,
+  model: null,
+  seenFrom: NOWHERE,
+  signedInFrom: NOWHERE,
+  signedInWith: null,
+} as const;
+
+/** An agent account no runner has spoken for. */
+const UNHEARD = { state: null, runner: null };
 
 /** A plate with nothing on it: what a test puts on one stands beside it. */
 const EMPTY_PLATE = { tasks: [], closed: [], reviews: [], reviewing: [] };
@@ -1962,6 +1978,7 @@ describe("tokens", () => {
       createdAt: "2026-10-01T09:00:00.000Z",
       lastSeenAt: "2026-10-09T12:00:00.000Z",
       expiresAt: "2026-11-08T12:00:00.000Z",
+      ...UNKNOWN_BROWSER,
       browser: "Chrome",
       platform: "Windows",
       address: "203.0.113.5",
@@ -2037,6 +2054,7 @@ describe("tokens", () => {
       createdAt: "2026-10-01T09:00:00.000Z",
       lastSeenAt: "2026-10-09T12:00:00.000Z",
       expiresAt: "2026-11-08T12:00:00.000Z",
+      ...UNKNOWN_BROWSER,
       browser: "Chrome",
       browserVersion: "142",
       platform: "Android",
@@ -2071,7 +2089,7 @@ describe("tokens", () => {
           {
             ...session,
             device: "desktop" as const,
-            signedInFrom: { address: null, country: null, region: null, city: null },
+            signedInFrom: NOWHERE,
           },
         ]}
       />,
@@ -2090,13 +2108,13 @@ describe("tokens", () => {
   });
 
   it("says the system's version and the device's model where the browser stated them, of a living session and of a past one (ADR-0290)", () => {
-    const nowhere = { address: null, country: null, region: null, city: null };
     const session = {
       id: "0199c4d8-0000-7000-8000-000000000061",
       current: false,
       createdAt: "2026-10-01T09:00:00.000Z",
       lastSeenAt: "2026-10-09T12:00:00.000Z",
       expiresAt: "2026-11-08T12:00:00.000Z",
+      ...UNKNOWN_BROWSER,
       browser: "Chrome",
       browserVersion: "120",
       platform: "Android",
@@ -2120,8 +2138,8 @@ describe("tokens", () => {
       platformVersion: "17.5",
       device: "phone" as const,
       model: null,
-      signedInFrom: nowhere,
-      seenFrom: nowhere,
+      signedInFrom: NOWHERE,
+      seenFrom: NOWHERE,
     };
     const html = renderToStaticMarkup(
       <SessionList sessions={[session]} past={[ended]} historyDays={90} />,
@@ -2148,11 +2166,6 @@ describe("tokens", () => {
     );
     expect(bare).toContain("<span>Chrome 120</span>");
     expect(bare).toContain("<span>Unknown browser · Acme A1</span>");
-    // A console of before 0.7.4 answers neither, and the line is the one it was.
-    const { platformVersion: _version, model: _model, ...before } = session;
-    expect(renderToStaticMarkup(<SessionList sessions={[before]} />)).toContain(
-      "<span>Chrome 120 on Android</span>",
-    );
     const korean = renderToStaticMarkup(
       <LanguageContext.Provider value={KOREAN}>
         <SessionList sessions={[{ ...session, model: "Acme A1" }]} />
@@ -2163,8 +2176,8 @@ describe("tokens", () => {
 
   it("lists the sessions that ended under the living ones, each with how it ended and through what it signed in (ADR-0256)", () => {
     const seoul = { address: "203.0.113.5", country: "KR", region: "Seoul", city: "Seoul" };
-    const nowhere = { address: null, country: null, region: null, city: null };
     const living = {
+      ...UNKNOWN_BROWSER,
       id: "0199c4d8-0000-7000-8000-000000000045",
       current: true,
       createdAt: "2026-12-01T09:00:00.000Z",
@@ -2180,13 +2193,12 @@ describe("tokens", () => {
       signedInWith: "gh" as const,
     };
     const ended = {
+      ...UNKNOWN_BROWSER,
       id: "0199c4d8-0000-7000-8000-000000000046",
       createdAt: "2026-12-02T09:00:00.000Z",
       lastSeenAt: "2026-12-05T10:00:00.000Z",
       endedAt: "2026-12-05T10:30:00.000Z",
       endedBy: "sign_out" as const,
-      kind: "browser" as const,
-      name: null,
       browser: "Safari",
       browserVersion: "18",
       platform: "iOS",
@@ -2220,7 +2232,7 @@ describe("tokens", () => {
         platform: null,
         device: null,
         // Begun before the console kept where a session signed in from.
-        signedInFrom: nowhere,
+        signedInFrom: NOWHERE,
         signedInWith: null,
       },
     ];
@@ -2287,8 +2299,8 @@ describe("tokens", () => {
     const ten = tens.slice(tens.indexOf('aria-label="Past sign-ins"'));
     expect(ten.match(/class="sc-divider sc-session"/g)).toHaveLength(10);
     expect(ten).toContain("Show 2 more of 2");
-    // None ended yet: the section says so. A console that keeps none, or one of before that
-    // says nothing of it, has no such section.
+    // None ended yet: the section says so. A console that keeps none, and a page that names no
+    // days, has no such section.
     const none = renderToStaticMarkup(
       <SessionList sessions={[living]} past={[]} historyDays={90} />,
     );
@@ -2372,7 +2384,9 @@ describe("the agent accounts (ADR-0084)", () => {
 
   it("lists each with who it is, how it stands, what it is doing now and whom it reports to", () => {
     const seen = renderToStaticMarkup(
-      <AgentAccountList agents={[{ person: mira, manager: alice, supervised: false }]} />,
+      <AgentAccountList
+        agents={[{ person: mira, manager: alice, supervised: false, ...UNHEARD }]}
+      />,
     );
     expect(seen).toContain("Mira");
     expect(seen).toContain('<span class="sc-person-card-title">Release engineer</span>');
@@ -2387,7 +2401,7 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(
       renderToStaticMarkup(
         <AgentAccountList
-          agents={[{ person: mira, manager: alice, supervised: true }]}
+          agents={[{ person: mira, manager: alice, supervised: true, ...UNHEARD }]}
           me={alice}
         />,
       ),
@@ -2404,7 +2418,9 @@ describe("the agent accounts (ADR-0084)", () => {
               state: "stopped",
               reason: "stop",
               since: "2026-11-10T09:00:00.000Z",
+              reasonAt: null,
               heardAt: "2026-11-10T09:00:30.000Z",
+              until: null,
             },
             runner: {
               delivered: 3,
@@ -2424,8 +2440,8 @@ describe("the agent accounts (ADR-0084)", () => {
     );
     expect(running).toContain(">Stopped<");
     // The moment under the reason is said with the state's word: it is since when the account
-    // stands so, and never reads as when the reason was said. An answer that names no moment
-    // for the reason, a console's of before, shows the reason with none.
+    // stands so, and never reads as when the reason was said. One the console keeps no moment
+    // for is shown with none.
     expect(running).toContain(
       '<span>a supervisor stopped it</span><span class="sc-muted">stopped since <time',
     );
@@ -2435,12 +2451,14 @@ describe("the agent accounts (ADR-0084)", () => {
       person: { ...mira, invited: undefined },
       manager: alice,
       supervised: true,
+      runner: null,
       state: {
         state: "running" as const,
         reason: "reset",
         since: "2026-11-08T08:41:00.000Z",
         reasonAt: "2026-11-10T14:12:00.000Z",
         heardAt: "2026-11-10T14:12:30.000Z",
+        until: null,
       },
     };
     const reset = renderToStaticMarkup(<AgentAccountList agents={[later]} />);
@@ -2487,6 +2505,7 @@ describe("the agent accounts (ADR-0084)", () => {
         state: "failed",
         reason: "usage_limit",
         since: "2026-11-10T14:12:00.000Z",
+        reasonAt: null,
         heardAt: null,
         until: "2026-11-10T19:00:00.000Z",
       },
@@ -2527,11 +2546,12 @@ describe("the agent accounts (ADR-0084)", () => {
     const supervised = renderToStaticMarkup(
       <AgentAccountList
         agents={[
-          { person: { ...mira, invited: undefined }, manager: null, supervised: true },
+          { person: { ...mira, invited: undefined }, manager: null, supervised: true, ...UNHEARD },
           {
             person: { ...mira, id: bob.id, handle: "dex", status: "deactivated" },
             manager: alice,
             supervised: true,
+            ...UNHEARD,
           },
         ]}
       />,
@@ -2555,8 +2575,8 @@ describe("the agent accounts (ADR-0084)", () => {
     };
     const people = [alice, bob, mira, { ...ines, managerId: bob.id }];
     const accounts = [
-      { person: mira, manager: alice, supervised: true },
-      { person: { ...ines, managerId: bob.id }, manager: bob, supervised: true },
+      { person: mira, manager: alice, supervised: true, ...UNHEARD },
+      { person: { ...ines, managerId: bob.id }, manager: bob, supervised: true, ...UNHEARD },
     ];
     // An administrator supervises every account: which they manage is the reporting line's to say.
     const administrator = agentAccountGroups(accounts, { ...alice, role: "admin" }, people);
@@ -2573,8 +2593,8 @@ describe("the agent accounts (ADR-0084)", () => {
     // Anyone else is listed what the console said is theirs, and nothing of the rest.
     const member = agentAccountGroups(
       [
-        { person: mira, manager: alice, supervised: false },
-        { person: ines, manager: bob, supervised: true },
+        { person: mira, manager: alice, supervised: false, ...UNHEARD },
+        { person: ines, manager: bob, supervised: true, ...UNHEARD },
       ],
       { ...bob, role: "member" },
       people,
@@ -2914,7 +2934,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     state,
     reason,
     since: WHEN,
+    reasonAt: null,
     heardAt: WHEN,
+    until: null,
   });
   const runner = {
     delivered: 8,
@@ -2958,12 +2980,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     events: 12,
     lastEventAt: WHEN,
     away: false,
+    older: null,
     ...over,
   });
 
   it("says how an agent stands in a word, and why and since when where there is room", () => {
     expect(renderToStaticMarkup(<AgentStateBadge state={null} />)).toBe("");
-    expect(renderToStaticMarkup(<AgentStateBadge state={undefined} full />)).toContain(
+    expect(renderToStaticMarkup(<AgentStateBadge state={null} full />)).toContain(
       "No runner has been heard from yet",
     );
     // Where there is room, it says so in a badge, as an account that stands somehow does.
@@ -3047,6 +3070,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
               manager: alice,
               supervised: false,
               state: standing("running", "resumed"),
+              runner: null,
               ...agent,
             },
           ]}
@@ -3175,7 +3199,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const seen = renderToStaticMarkup(
       <AgentAccountList
         agents={[
-          { person: mira, manager: alice, supervised: true, state: standing("stopped", "stop") },
+          {
+            person: mira,
+            manager: alice,
+            supervised: true,
+            state: standing("stopped", "stop"),
+            runner: null,
+          },
         ]}
         href={(agent) => `/agents/${agent.person.handle}`}
       />,
@@ -5372,9 +5402,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(renderToStaticMarkup(<SessionOlder session={whole} />)).toContain(
       "The events of this session are put away.",
     );
-    // A session read whole, by a console of before too, says nothing.
+    // A session read whole says nothing.
     expect(renderToStaticMarkup(<SessionOlder session={session()} />)).toBe("");
-    expect(renderToStaticMarkup(<SessionOlder session={session({ older: null })} />)).toBe("");
     const korean = (node: ReactNode) =>
       renderToStaticMarkup(
         <LanguageContext.Provider value={KOREAN}>{node}</LanguageContext.Provider>,
@@ -5397,7 +5426,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       <AgentSessionsMore more rest={45} onMore={() => undefined} />,
     );
     expect(more).toBe(way);
-    // The last page says how many it reads; a console from before, only that there are more.
+    // The last page says how many it reads; not counted, only that there are more.
     expect(
       renderToStaticMarkup(<AgentSessionsMore more rest={7} onMore={() => undefined} />),
     ).toContain(">Show 7 more of 7<");
@@ -5566,17 +5595,6 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
   });
 
-  it("asks a console where an account listens only from the version that answers it", () => {
-    // The route came with 0.6.5 (ADR-0190): a console of before is not asked, and neither is
-    // one that does not say which it is.
-    for (const version of ["0.6.5", "0.6.6", "0.7.0", "1.0.0"]) {
-      expect(keepsListens(version)).toBe(true);
-    }
-    for (const version of ["0.6.4", "0.5.9", "0.0.0", "", "latest", undefined]) {
-      expect(keepsListens(version)).toBe(false);
-    }
-  });
-
   it("lists its secrets by name, with the way to seed one, and never a value", () => {
     const seen = renderToStaticMarkup(
       <AgentSecretList
@@ -5666,7 +5684,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Show 20 more of 64</button>',
     );
     expect(more).not.toContain("could not be read");
-    // A console from before says only that there is more.
+    // Not counted, only that there is more.
     expect(
       renderToStaticMarkup(
         <AgentSecretAccessList accesses={lines} more onMore={() => undefined} />,
@@ -6013,18 +6031,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         person: mira,
         manager: alice,
         supervised: true,
+        ...UNHEARD,
         state: standing("refused", "model_refused"),
       },
       {
         person: { ...mira, id: bob.id, handle: "dex", name: "Dex" },
         manager: alice,
         supervised: true,
+        ...UNHEARD,
         state: standing("running", "started"),
       },
       {
         person: { ...mira, id: CAROL, handle: "noor", name: "Noor" },
         manager: bob,
         supervised: true,
+        ...UNHEARD,
         state: standing("failed", "crashed"),
       },
       {
@@ -6036,7 +6057,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         },
         manager: alice,
         supervised: true,
-        state: null,
+        ...UNHEARD,
       },
     ];
     const seen = renderToStaticMarkup(<AgentsNeedingYou agents={agents} me={alice.id} />);
@@ -6066,6 +6087,10 @@ describe("connecting an agent", () => {
     createdAt: "2026-10-10T10:00:00.000Z",
     expiresAt: "2026-10-10T10:10:00.000Z",
     approved: false,
+    as: "agent",
+    from: NOWHERE,
+    command: null,
+    sameAddress: null,
   };
 
   it("asks for the code, shows what asks with the way to approve or refuse it, and says what to tell the agent", () => {
@@ -6288,6 +6313,7 @@ describe("people", () => {
       person,
       manager: alice,
       supervised: false,
+      ...UNHEARD,
       ...of,
     });
     // Bob supervises neither account: what the console answers him of them is what he reads.

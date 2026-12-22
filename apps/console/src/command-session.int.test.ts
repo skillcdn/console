@@ -5,6 +5,7 @@ import {
   projectPath,
   REST_ROUTES,
   restAgentSchema,
+  restAgentSignInsSchema,
   restClaimSchema,
   restConnectionSchema,
   restConnectRequestSchema,
@@ -237,7 +238,7 @@ describe("the command signed in as the account itself (ADR-0084)", () => {
     ]);
     // Its manager and an administrator see where it is signed in, on the console's own pages.
     for (const supervisor of [bob, alice]) {
-      const seen = restSessionsSchema.parse(
+      const seen = restAgentSignInsSchema.parse(
         await (await get({ cookie: supervisor }, agentPath("mira", "sign-ins"))).json(),
       );
       expect(seen.items.map((item) => item.kind).sort()).toEqual(["browser", "command"]);

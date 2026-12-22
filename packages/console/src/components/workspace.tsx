@@ -33,10 +33,10 @@ import { Button, PersonChip, PersonOption, personName } from "./ui.js";
 // their own, each setting a row with its words beside its control. Takes its data as props and
 // nothing from the network.
 
-/** What a workspace is set to until an administrator says otherwise, for a console that answers no setting. */
+/** What a workspace is set to until an administrator says otherwise. */
 export const DEFAULT_PEOPLE_VISIBILITY: PeopleVisibility = "everyone";
 
-/** Who sees whom, as the workspace says, or as a console older than the setting would have it. */
+/** Who sees whom, as the workspace says, or the default where nobody is signed in, whom it says nothing. */
 export function peopleVisibilityOf(workspace: RestWorkspace | undefined): PeopleVisibility {
   return workspace?.peopleVisibility ?? DEFAULT_PEOPLE_VISIBILITY;
 }

@@ -18,10 +18,10 @@ import {
   RESERVED_HANDLES,
   REST_ROUTES,
   type RestAgentProposals,
+  type RestAgentSignIns,
   type RestAgents,
   type RestAvatarParts,
   type RestManager,
-  type RestSessions,
   restAgentInputSchema,
   restAgentPatchSchema,
   rollAvatar,
@@ -293,7 +293,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     if (sessions === undefined) {
       return signInRequired(c);
     }
-    const body: RestSessions = {
+    const body: RestAgentSignIns = {
       items: (await sessions.listOf(found.agent)).map(restSession),
       idleDays: sessions.idleDays,
     };

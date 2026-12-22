@@ -4467,8 +4467,8 @@ export function createRunner(options: RunnerOptions): Runner {
     return listensRead;
   };
   /** A heartbeat's answer counts how many times the account said where it listens: read again where the number is another. */
-  const listensCounted = (revision: number | undefined): void => {
-    if (revision !== undefined && revision !== listens?.revision) {
+  const listensCounted = (revision: number): void => {
+    if (revision !== listens?.revision) {
       void readListens();
     }
   };
@@ -4612,8 +4612,8 @@ export function createRunner(options: RunnerOptions): Runner {
         ? {}
         : { gatherEvery: () => (config.gather?.every ?? 0) * 60_000 }),
       // Who wrote, as the console answers the account's own sign-in (ADR-0164), of the
-      // messenger the source is named for. A console that does not know the question, or does
-      // not answer, says nothing, and the source says of an account what the messenger does.
+      // messenger the source is named for. A console that does not answer says nothing, and
+      // the source says of an account what the messenger does.
       ...(client.writers === undefined
         ? {}
         : {
@@ -4854,15 +4854,15 @@ export function createRunner(options: RunnerOptions): Runner {
           product: productOf(),
           offers: offersOf(),
           running: { model: null, effort: null },
+          sources: sourcesOf(),
+          usage: usageSaid(usageSeen, options.now()),
           signIn: signInSaid(),
           ...(options.kept === undefined ? {} : { kept: options.kept }),
           ...(jobs === undefined ? {} : { jobs: jobs.said() }),
         });
         settings = first.settings;
         // Where the account listens is read before a source listens (ADR-0190).
-        if (first.listens !== undefined) {
-          await readListens();
-        }
+        await readListens();
         delivered = Math.max(delivered, first.delivered);
         if (first.state === "stopped") {
           held = true;

@@ -88,6 +88,10 @@ const beat = (over: Record<string, unknown> = {}) => ({
     resume: true,
   },
   running: { model: null, effort: null },
+  sources: [],
+  usage: [],
+  reasonAt: new Date().toISOString(),
+  signIn: null,
   ...over,
 });
 const heartbeat = async (over: Record<string, unknown> = {}) =>
@@ -287,7 +291,7 @@ describe("an agent account's runner (ADR-0085)", () => {
 
   it("keeps how the runner's wake sources stand, as it last said, for its supervisors and itself (ADR-0144)", async () => {
     const since = "2026-11-20T08:32:00.000Z";
-    // A runner of before says none, and the account's line holds none.
+    // Where the runner says none, the account's line holds none.
     expect((await agentOf({ cookie: alice })).runner?.sources).toBeUndefined();
     await heartbeat({
       reason: "resumed",
@@ -330,13 +334,13 @@ describe("an agent account's runner (ADR-0085)", () => {
       const refused = await send(bearer(command), "PUT", RUNNER, beat({ sources }));
       expect(refused.status, JSON.stringify(sources).slice(0, 60)).toBe(400);
     }
-    // A runner that says none again, one of before among them, leaves none standing.
+    // A runner that says none again leaves none standing.
     await heartbeat({ reason: "resumed" });
     expect((await agentOf({ cookie: alice })).runner?.sources).toBeUndefined();
   });
 
   it("keeps what the runner says keeps it, with where it runs, for its supervisors and itself (ADR-0292)", async () => {
-    // A runner of before says nothing of it, and the account's line holds none.
+    // A runner that cannot tell says nothing of it, and the account's line holds none.
     await heartbeat();
     expect((await agentOf({ cookie: alice })).runner).not.toHaveProperty("kept");
     await heartbeat({ reason: "resumed", kept: { by: "launchd", login: true } });
@@ -365,7 +369,7 @@ describe("an agent account's runner (ADR-0085)", () => {
 
   it("keeps the jobs the runner runs by itself, as it last said, for its supervisors and itself (ADR-0295)", async () => {
     const at = "2026-11-20T08:32:00.000Z";
-    // A runner of before says none, and the account's line holds none.
+    // Where the runner says none, the account's line holds none.
     expect((await agentOf({ cookie: alice })).runner?.jobs).toBeUndefined();
     const probe = {
       name: "probe",
@@ -418,7 +422,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     // A word the runner adds that the console does not know is not kept: never what a job wrote.
     await heartbeat({ reason: "resumed", jobs: [{ ...well, output: "what it wrote" }] });
     expect((await agentOf({ cookie: alice })).runner?.jobs).toEqual([well]);
-    // A desk that names none any more, and a runner of before, leave none standing.
+    // A desk that names none any more leaves none standing, said so or not said.
     await heartbeat({ reason: "resumed", jobs: [] });
     expect((await agentOf({ cookie: alice })).runner?.jobs).toBeUndefined();
     await heartbeat({ reason: "resumed", jobs: [probe] });
@@ -440,7 +444,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     };
     const machine = { cores: 8, cpu: 232, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 };
     const at = new Date().toISOString();
-    // A runner of before, and one that just started, says nothing of it.
+    // A runner that just started says nothing of it.
     await heartbeat();
     expect((await agentOf({ cookie: alice })).runner).not.toHaveProperty("load");
     await heartbeat({ reason: "resumed", load: { at, account, machine } });
@@ -563,7 +567,7 @@ describe("an agent account's runner (ADR-0085)", () => {
           until: event.data.until,
           detail: event.data.detail,
         }));
-    // A runner of before says nothing of it, and the account's line holds none.
+    // A runner that knows no end says none, and the account's line holds none.
     await heartbeat();
     expect((await agentOf({ cookie: alice })).runner?.signIn).toBeUndefined();
     // Ten days ahead: kept for its supervisors and itself, and nobody is told yet.
@@ -575,12 +579,6 @@ describe("an agent account's runner (ADR-0085)", () => {
     });
     expect((await agentOf(bearer(command))).runner?.signIn).toEqual({ endsAt: far, by: "product" });
     expect((await agentOf({ cookie: bob })).runner).toBeNull();
-    // A runner of before, which says nothing of it, changes nothing kept.
-    await heartbeat({ reason: "resumed" });
-    expect((await agentOf({ cookie: alice })).runner?.signIn).toEqual({
-      endsAt: far,
-      by: "product",
-    });
     expect(await signInEvents()).toEqual([]);
     // Within three days: the feed is told once, by the account, whatever its runner repeats.
     const near = ahead(2);
@@ -618,7 +616,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     const soon = new Date(Date.now() + 3_600_000).toISOString();
     const week = new Date(Date.now() + 5 * 86_400_000).toISOString();
     const past = new Date(Date.now() - 60_000).toISOString();
-    // A runner of before says none, and nothing is answered.
+    // Where the runner says none, nothing is answered.
     expect((await agentOf({ cookie: alice })).usage).toBeUndefined();
     await heartbeat({
       reason: "resumed",
@@ -651,9 +649,6 @@ describe("an agent account's runner (ADR-0085)", () => {
       { name: "5-hour", used: 0.9, resetsAt: soon, near: true, at: later },
       { name: "weekly", used: 0.13, resetsAt: week, at: said },
     ]);
-    // A heartbeat that says nothing of it, a runner of before, takes nothing away.
-    await heartbeat({ reason: "resumed" });
-    expect((await agentOf({ cookie: alice })).usage).toHaveLength(2);
     // One that names no window keeps what is still to reset, and lets go what never said when.
     await heartbeat({
       reason: "resumed",
@@ -1395,7 +1390,7 @@ describe("an agent account's runner (ADR-0085)", () => {
   it("keeps until when a usage limit stops the agent, as its runner said, and tells the feed (ADR-0150)", async () => {
     const until = "2026-11-20T18:30:00.000Z";
     await heartbeat({ reason: "resumed" });
-    // A runner of before says no moment, and the account's line holds none.
+    // Where the runner says no moment, the account's line holds none.
     expect((await agentOf({ cookie: alice })).state?.until).toBeNull();
     await heartbeat({ state: "failed", reason: "usage_limit", until });
     // Whoever sees the account reads why it stands so and until when.
@@ -2118,16 +2113,15 @@ describe("when the reason an agent account stands for was said", () => {
     await say({ reason: "started" }, at("09:10:00"));
     expect(await moments()).toEqual(["running", "started", "09:10:00", "09:10:00"]);
 
-    // A runner of before says no moment. The same reason again changes neither moment.
-    await say({ reason: "started" }, at("09:11:00"));
+    // The same reason, said when it was, changes neither moment.
+    await say({ reason: "started", reasonAt: at("09:10:00").toISOString() }, at("09:11:00"));
     expect(await moments()).toEqual(["running", "started", "09:10:00", "09:10:00"]);
-    // Another reason under the state that stays is dated when it is first said; the state
+    // Another reason under the state that stays is dated when the runner said it; the state
     // keeps since when it stands, which the feed counts from.
-    await say({ reason: "reset" }, at("12:00:00"));
-    await say({ reason: "reset" }, at("12:01:00"));
+    await say({ reason: "reset", reasonAt: at("12:00:00").toISOString() }, at("12:01:00"));
     expect(await moments()).toEqual(["running", "reset", "09:10:00", "12:00:00"]);
 
-    // A runner of this version says when it said the reason: the same reason, said anew.
+    // The same reason, said anew.
     await say({ reason: "reset", reasonAt: at("14:12:00").toISOString() }, at("14:12:05"));
     expect(await moments()).toEqual(["running", "reset", "09:10:00", "14:12:00"]);
     await say({ reason: "reset", reasonAt: at("14:12:00").toISOString() }, at("14:12:35"));
@@ -2196,10 +2190,5 @@ describe("when the reason an agent account stands for was said", () => {
     await drizzleOf(testDatabase.database).update(agentRunners).set({ reasonAt: null });
     const state = (await agentOf({ cookie: bob })).state;
     expect(state).toMatchObject({ state: "unheard", reason: "no_heartbeat", reasonAt: null });
-    // And keeps none while a runner of before says the same reason again.
-    await say({ state: "running", reason: "started" }, at("19:00:00"));
-    await drizzleOf(testDatabase.database).update(agentRunners).set({ reasonAt: null });
-    await say({ state: "running", reason: "started" }, at("19:00:30"));
-    expect(await moments()).toEqual(["running", "started", "19:00:00", undefined]);
   });
 });

@@ -21,7 +21,6 @@ describe("the moment of the reason an agent account stands for", () => {
   });
 
   it("is none where the console keeps no moment for it, or said one that is none", () => {
-    expect(reasonMoment({ since: SINCE })).toBeUndefined();
     expect(reasonMoment({ since: SINCE, reasonAt: null })).toBeUndefined();
     expect(reasonMoment({ since: SINCE, reasonAt: "not a moment" })).toBeUndefined();
     expect(reasonMoment({ since: "not a moment", reasonAt: SINCE })).toBeUndefined();

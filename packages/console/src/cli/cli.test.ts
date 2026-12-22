@@ -125,6 +125,26 @@ const RUN = {
   waitingFor: null,
   sessionId: null,
 };
+/** The session of a command that signed in as the account itself (ADR-0084). */
+const COMMAND_SESSION = {
+  id: "0199c4d8-0000-7000-8000-0000000000a1",
+  current: false,
+  createdAt: WHEN,
+  lastSeenAt: WHEN,
+  expiresAt: WHEN,
+  browser: null,
+  browserVersion: null,
+  platform: null,
+  platformVersion: null,
+  device: null,
+  model: null,
+  address: null,
+  seenFrom: { address: null, country: null, region: null, city: null },
+  signedInFrom: { address: null, country: null, region: null, city: null },
+  signedInWith: null,
+  kind: "command",
+  name: "console on mac-mini",
+};
 const DECISION = {
   id: "0199c4d8-0000-7000-8000-000000000030",
   question: "Keep the old behaviour?",
@@ -399,6 +419,8 @@ const accounts = (...handles: string[]) => ({
         },
         manager: null,
         supervised: true,
+        state: null,
+        runner: null,
       })),
     },
   },
@@ -1370,18 +1392,7 @@ describe("the console command", () => {
   });
 
   it("signs in as the account itself with --self: a session of the command's, kept as a token is, and said to be one (ADR-0084)", async () => {
-    const session = {
-      id: "0199c4d8-0000-7000-8000-0000000000a1",
-      current: false,
-      createdAt: WHEN,
-      lastSeenAt: WHEN,
-      expiresAt: WHEN,
-      browser: null,
-      platform: null,
-      address: null,
-      kind: "command",
-      name: "console on mac-mini",
-    };
+    const session = COMMAND_SESSION;
     const itself = {
       ...ME,
       person: { ...PERSON, login: "mira@acme.example", kind: "agent", handle: "mira" },
@@ -4912,6 +4923,8 @@ describe("configuring, as the person", () => {
       },
       manager: BOB,
       supervised: true,
+      state: null,
+      runner: null,
     };
     const { fetch } = fakeConsole({
       "GET /api/v1/agents": [
@@ -5002,6 +5015,8 @@ describe("configuring, as the person", () => {
       },
       manager: BOB,
       supervised: true,
+      state: null,
+      runner: null,
       firstSignIn: "login",
     };
     const { fetch, calls } = fakeConsole({
@@ -5100,6 +5115,8 @@ describe("configuring, as the person", () => {
       },
       manager: null,
       supervised: true,
+      state: null,
+      runner: null,
       firstSignIn,
     });
     const { fetch } = fakeConsole({
@@ -5152,6 +5169,8 @@ describe("configuring, as the person", () => {
       person: { ...BOB, kind: "agent", handle: "bolt", name: "Bolt" },
       manager: null,
       supervised: true,
+      state: null,
+      runner: null,
     };
     const { fetch, calls } = fakeConsole({
       "POST /api/v1/agents": [
@@ -5967,7 +5986,7 @@ describe("configuring, as the person", () => {
           delivered: 7,
         },
       },
-      "GET /api/v1/agents/me/signals": { body: { items: [], more: false } },
+      "GET /api/v1/agents/me/signals": { body: { items: [], more: false, delivered: 0 } },
     });
     const told = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "tell", "@mira", "Hold the release."], told.io)).toBe(EXIT.ok);
@@ -6093,7 +6112,7 @@ describe("configuring, as the person", () => {
     expect(told.out()).toBe(
       `Sent to @mira: #7  tell (waits)  bob  ${WHEN}  The release went out.\n`,
     );
-    // A signal that wakes reads as it always did, and a console of before says of none that it waits.
+    // A signal that wakes is said with nothing beside it.
     const record = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "signals", "mira"], record.io)).toBe(EXIT.ok);
     expect(record.out()).toBe(
@@ -7061,7 +7080,7 @@ describe("configuring, as the person", () => {
           error: { code: "wake.not_found", message: "The account keeps no wake of that name." },
         },
       },
-      "GET /api/v1/agents/me/signals": { body: { items: [], more: false } },
+      "GET /api/v1/agents/me/signals": { body: { items: [], more: false, delivered: 0 } },
       "GET /api/v1/agents/me/wakes": { body: { items: [kept()] } },
     });
     const at = { fetch, env: SIGNED_IN, now: () => NOW };
@@ -7336,6 +7355,8 @@ describe("configuring, as the person", () => {
       },
       manager: BOB,
       supervised: true,
+      state: null,
+      runner: null,
     };
     const { fetch } = fakeConsole({
       ...accounts("mira"),
@@ -7345,7 +7366,14 @@ describe("configuring, as the person", () => {
         {
           body: {
             ...mira,
-            state: { state: "refused", reason: "model_refused", since: WHEN, heardAt: WHEN },
+            state: {
+              state: "refused",
+              reason: "model_refused",
+              since: WHEN,
+              reasonAt: null,
+              heardAt: WHEN,
+              until: null,
+            },
             runner: {
               delivered: 8,
               latest: 10,
@@ -7415,7 +7443,15 @@ describe("configuring, as the person", () => {
       person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },
       manager: null,
       supervised: true,
-      state: { state: "running", reason: "started", since: WHEN, heardAt: WHEN },
+      runner: null,
+      state: {
+        state: "running",
+        reason: "started",
+        since: WHEN,
+        reasonAt: null,
+        heardAt: WHEN,
+        until: null,
+      },
     };
     const { fetch } = fakeConsole({
       ...accounts("mira"),
@@ -7475,6 +7511,8 @@ describe("configuring, as the person", () => {
       person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },
       manager: null,
       supervised: false,
+      state: null,
+      runner: null,
     };
     const { fetch, calls } = fakeConsole({
       ...accounts("mira"),
@@ -7528,6 +7566,8 @@ describe("configuring, as the person", () => {
       person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },
       manager: null,
       supervised: true,
+      state: null,
+      runner: null,
     };
     const { fetch, calls } = fakeConsole({
       ...accounts("mira"),
@@ -8254,6 +8294,8 @@ describe("configuring, as the person", () => {
           },
           manager: null,
           supervised: true,
+          state: null,
+          runner: null,
         },
       },
     });
@@ -8572,7 +8614,13 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     handle: "juno",
   };
   const people = (...items: unknown[]) => ({ body: { items, listed: [], organization: null } });
-  const account = (person: unknown) => ({ person, manager: null, supervised: true });
+  const account = (person: unknown) => ({
+    person,
+    manager: null,
+    supervised: true,
+    state: null,
+    runner: null,
+  });
   /** Whether a request of the console, by its address or by what it carried, names the member. */
   const names = (call: { key: string; body: unknown }, id: string): boolean =>
     `${call.key} ${JSON.stringify(call.body)}`.includes(id);
@@ -9693,6 +9741,7 @@ describe("the runner on the command line (ADR-0085)", () => {
           delivered: 4,
           settings: { model: null, effort: null },
           state: "running",
+          listens: 0,
         },
       },
     });
@@ -9751,6 +9800,7 @@ describe("the runner on the command line (ADR-0085)", () => {
           delivered: 4,
           settings: { model: null, effort: null },
           state: "running",
+          listens: 0,
         },
       },
     });
@@ -9823,6 +9873,7 @@ describe("the runner on the command line (ADR-0085)", () => {
           delivered: 4,
           settings: { model: null, effort: null },
           state: "running",
+          listens: 0,
         },
       },
     });
@@ -9945,10 +9996,23 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     agent: null,
     session: { kind: "command", name: "console as mira on mac-mini" },
   };
-  const AGENT = { person: MIRA.person, manager: null, supervised: false };
+  const AGENT = {
+    person: MIRA.person,
+    manager: null,
+    supervised: false,
+    state: null,
+    runner: null,
+  };
   const HEARD = {
     ...AGENT,
-    state: { state: "running", reason: "started", since: WHEN, heardAt: WHEN },
+    state: {
+      state: "running",
+      reason: "started",
+      since: WHEN,
+      reasonAt: null,
+      heardAt: WHEN,
+      until: null,
+    },
     runner: {
       delivered: 0,
       latest: 0,
@@ -9961,18 +10025,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       settings: { model: null, effort: null },
     },
   };
-  const SESSION = {
-    id: "0199c4d8-0000-7000-8000-0000000000a1",
-    current: false,
-    createdAt: WHEN,
-    lastSeenAt: WHEN,
-    expiresAt: WHEN,
-    browser: null,
-    platform: null,
-    address: null,
-    kind: "command",
-    name: "console as mira on mac-mini",
-  };
+  const SESSION = { ...COMMAND_SESSION, name: "console as mira on mac-mini" };
   const PAGE = `${ORIGIN}/connect/WXYZ-2345`;
   const UNIT = "/Users/mira/Library/LaunchAgents/ai.skillcdn.console.runner.plist";
   const LINE = ["agent", "setup", "--console", ORIGIN, "--code", "ABCD-EFGH"];
@@ -16828,7 +16881,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(nobody.out()).toContain(
       "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <member> names a keeper)",
     );
-    // A console of before answers nothing of it, and the line is left out.
+    // A member who may not see the keeper is answered nothing of it, and the line is left out.
     const before = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["workspace"], before.io)).toBe(EXIT.ok);
     expect(before.out()).not.toContain("skills kept by");

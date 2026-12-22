@@ -25,8 +25,8 @@ export interface SessionListProps {
   /** The person's past sign-ins, the last ended first (ADR-0256). */
   readonly past?: readonly RestPastSession[] | undefined;
   /**
-   * How many days a past sign-in is kept. Left out or `0`, the console keeps none, or is one of
-   * before, and the page says nothing of them.
+   * How many days a past sign-in is kept. Left out or `0`, the console keeps none, and the page
+   * says nothing of them.
    */
   readonly historyDays?: number | undefined;
   readonly busy?: boolean | undefined;
@@ -35,7 +35,7 @@ export interface SessionListProps {
 
 /**
  * The platforms held in a hand, as the server names them: drawn as a phone, the rest as a screen,
- * where the server does not say what the browser runs on (before 0.7.0).
+ * where what the browser called itself does not say what it runs on.
  */
 const HANDHELD: ReadonlySet<string> = new Set(["iOS", "Android"]);
 
@@ -60,7 +60,7 @@ type Held = Pick<
 const PAST_SIGN_INS_SHOWN = SHORT_PAGE_SIZE;
 
 const handheld = (session: Held): boolean =>
-  session.device === undefined || session.device === null
+  session.device === null
     ? session.platform !== null && HANDHELD.has(session.platform)
     : session.device !== "desktop";
 
@@ -81,9 +81,7 @@ export function SessionList(props: SessionListProps) {
   const pastPaged = usePaged(past, PAST_SIGN_INS_SHOWN);
   const historyDays = props.historyDays ?? 0;
   const browserOf = (session: Held): string | null =>
-    session.browser !== null &&
-    session.browserVersion !== undefined &&
-    session.browserVersion !== null
+    session.browser !== null && session.browserVersion !== null
       ? `${session.browser} ${session.browserVersion}`
       : session.browser;
   /** A place and its address, where either is known, as one fact of a row. */
@@ -96,9 +94,7 @@ export function SessionList(props: SessionListProps) {
       .join(" · ");
   /** The system with its version, where the browser stated one (ADR-0290). */
   const systemOf = (session: Held): string | null =>
-    session.platform !== null &&
-    session.platformVersion !== undefined &&
-    session.platformVersion !== null
+    session.platform !== null && session.platformVersion !== null
       ? `${session.platform} ${session.platformVersion}`
       : session.platform;
   const browserAndSystemOf = (session: Held): string => {
@@ -120,7 +116,7 @@ export function SessionList(props: SessionListProps) {
   const signedIn = (session: Held & { readonly createdAt: string }, precision?: "day") => (
     <span>
       {words.signedIn} <Time iso={session.createdAt} precision={precision} />
-      {typeof session.signedInWith === "string" && (
+      {session.signedInWith !== null && (
         <> {words.signedInWith(words.providers[session.signedInWith])}</>
       )}
     </span>
