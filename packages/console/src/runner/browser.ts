@@ -151,6 +151,37 @@ export function toolEnvironment(
 export const RELAY_FORM = ["runner", "browser"] as const;
 export const RELAY_WINDOW_WORD = "--window";
 
+/** Whether a browser a desk names is the one a driver has its product start a server for. */
+export const drivesBrowser = (browser: string | undefined): boolean =>
+  browser === "headless" || browser === "window";
+
+/**
+ * The variables the command finds its sign-in by, by name: what a product that starts a server
+ * with a few variables of its own choosing is asked to pass on to the relay, so that the relay
+ * asks the store as the account the runner is signed in as. Names alone: no value of one is
+ * said to a product.
+ */
+export const RELAY_SIGN_IN_VARIABLES = ["XDG_CONFIG_HOME", "CONSOLE_URL", "CONSOLE_TOKEN"] as const;
+
+/**
+ * What a driver says on the session's record where its product said that the browser's server
+ * did not start: the session goes on with no browser, and nobody would read why.
+ */
+export const BROWSER_NOT_STARTED = `The agent's browser did not start: the product could not start ${HEADLESS_TOOL.command}, so this session has no browser. On this machine: ${HEADLESS_TOOL.install}, which runs on ${HEADLESS_TOOL.needs}; or name "browser": "none" in runner.json.`;
+
+/**
+ * Whether the words a server is started with, its command first, start a browser of the
+ * agent's: the command's relay, by the two words of its form, or the program itself, by its
+ * name in any word, as a package manager is handed it too.
+ */
+export function startsBrowser(words: readonly string[]): boolean {
+  return words.some(
+    (word, at) =>
+      word.includes(HEADLESS_TOOL.command) ||
+      (at > 0 && word === RELAY_FORM[0] && words[at + 1] === RELAY_FORM[1]),
+  );
+}
+
 /**
  * The server a product is started with for the browser, in the shape a product reads its
  * servers in: with no window, or with one where `window` says so. With `relay`, how the command

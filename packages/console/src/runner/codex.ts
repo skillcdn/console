@@ -1,4 +1,12 @@
 import { randomUUID } from "node:crypto";
+import {
+  BROWSER_NOT_STARTED,
+  drivesBrowser,
+  HEADLESS_TOOL,
+  headlessServers,
+  RELAY_SIGN_IN_VARIABLES,
+  startsBrowser,
+} from "./browser.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
@@ -35,6 +43,14 @@ import { saysUsageLimit } from "./usage.js";
 // that failed for the sign-in, and what it refuses. A turn of a signed-in product, with its
 // tools, is in the shapes of that protocol and was not seen run. Everything the product writes
 // is data: read by shape, never run, and bounded by the runner before it is sent on.
+//
+// The server for the agent's browser (ADR-0307) is written from what 0.179.0 did on Windows,
+// signed out, in a home of its own: a server said in a thread's `config` was started for that
+// thread, begun and gone on with, in the directory and with the variables the table names, laid
+// key by key over an entry of the same name in the home's own configuration, which stayed as it
+// was; an entry of that configuration said off for the thread was not started; and a server
+// that did not start was said by name, with the thread open all the same. The keys are in the
+// product's source at 0.139.0 too. No turn called a tool of such a server.
 
 /** The words the product is started with: its app server, on its standard input and output. */
 const ARGUMENTS = ["app-server"] as const;
@@ -242,6 +258,73 @@ function modeSettings(mode: string): Json {
   }
 }
 
+/** How many servers of the product's own configuration are read, how many are named in a line, and how much is shown of why one did not start. */
+const MAX_OWN_SERVERS = 50;
+const MAX_NAMED_SERVERS = 5;
+const MAX_REASON_LENGTH = 300;
+/** A server's name as the product's configuration takes one. */
+const SERVER_NAME = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * The server the product is handed for the agent's browser (ADR-0307), as a table of its own
+ * configuration: said with the conversation, begun or gone on with, and for that conversation
+ * alone, so that the configuration the account keeps is never written. The product lays the
+ * table over an entry of the same name in that configuration, key by key, so each key that
+ * decides what is started is said: the command and its words; the desk as the directory, which
+ * the relay answers the program's question of folders with (ADR-0296); and that it is on. The
+ * product starts a server with a few variables of its own choosing, so the ones the command
+ * finds its sign-in by are named for it to pass on to the relay: by name, never a value.
+ */
+export function codexBrowser(
+  options: Pick<StartOptions, "browser" | "cwd">,
+  host: Pick<DriverHost, "platform" | "self" | "home">,
+): Json | undefined {
+  const server = drivesBrowser(options.browser)
+    ? headlessServers(host.platform, options.browser === "window", host.self, host.home).mcpServers[
+        HEADLESS_TOOL.server
+      ]
+    : undefined;
+  if (server === undefined) {
+    return undefined;
+  }
+  return {
+    command: server.command,
+    args: [...server.args],
+    ...(Object.keys(server.env).length === 0 ? {} : { env: { ...server.env } }),
+    ...(host.self === undefined ? {} : { env_vars: [...RELAY_SIGN_IN_VARIABLES] }),
+    cwd: options.cwd,
+    enabled: true,
+  };
+}
+
+/**
+ * The servers of the product's own configuration, as it answers when asked for it, that start
+ * a browser of the agent's under another name than the one the product is handed: the names,
+ * for the conversation to be opened without them, since one browser uses the agent's profile
+ * at a time. One under the handed name needs no word: the table is laid over it. Read by shape,
+ * and nothing where the answer has none.
+ */
+function ownBrowsers(read: unknown): string[] {
+  const config = isObject(read) && isObject(read.config) ? read.config : {};
+  const servers = isObject(config.mcp_servers) ? config.mcp_servers : {};
+  return Object.entries(servers)
+    .slice(0, MAX_OWN_SERVERS)
+    .flatMap(([name, table]) => {
+      if (
+        name === HEADLESS_TOOL.server ||
+        !SERVER_NAME.test(name) ||
+        !isObject(table) ||
+        table.enabled === false
+      ) {
+        return [];
+      }
+      const words = [table.command, ...(Array.isArray(table.args) ? table.args : [])].filter(
+        (word): word is string => typeof word === "string",
+      );
+      return startsBrowser(words) ? [name] : [];
+    });
+}
+
 /**
  * What the product is asked to keep to itself: a block as it grows, a piece at a time, where
  * the driver reads whole blocks.
@@ -432,6 +515,8 @@ function sessionOf(
     readonly command: string;
     readonly version: string | undefined;
     readonly uuid: () => string;
+    /** The server the product is handed for the agent's browser, or nothing for none. */
+    readonly browser?: Json | undefined;
   },
   options: StartOptions,
 ): DriverSession {
@@ -498,6 +583,9 @@ function sessionOf(
    * it, summed until the agent is done, and the last of them, the conversation as it read it.
    */
   let tokens: TurnTokens | undefined;
+  /** What the product said of the browser's server before it said which conversation is open, and whether its failing was said. */
+  const early: Json[] = [];
+  let noBrowserSaid = false;
 
   const taken = (count: number): DriverEvent[] =>
     Array.from({ length: count }, (): DriverEvent => ({ type: "taken" }));
@@ -840,7 +928,48 @@ function sessionOf(
     done();
   };
 
+  /**
+   * The product said how a server's start went. The thread opens where the browser's did not
+   * start, and the session goes on with no tool of it: said once on the session's record, with
+   * the product's own reason, since nobody would read why otherwise.
+   */
+  const onServer = (params: Json): void => {
+    if (
+      host.browser === undefined ||
+      noBrowserSaid ||
+      stopping ||
+      params.name !== HEADLESS_TOOL.server ||
+      params.status !== "failed"
+    ) {
+      return;
+    }
+    if (thread === undefined) {
+      // Kept until the product says which conversation is open: a few, of one server.
+      if (early.length < 4) {
+        early.push(params);
+      }
+      return;
+    }
+    if (typeof params.threadId === "string" && params.threadId !== thread) {
+      return;
+    }
+    noBrowserSaid = true;
+    const why = textOf(params.error)?.trim() ?? "";
+    emit({
+      type: "event",
+      kind: "status",
+      text:
+        why.length === 0
+          ? BROWSER_NOT_STARTED
+          : `${BROWSER_NOT_STARTED} The product said: ${cut(why, MAX_REASON_LENGTH)}`,
+    });
+  };
+
   const onNotification = (method: string, params: Json): void => {
+    if (method === "mcpServer/startupStatus/updated") {
+      onServer(params);
+      return;
+    }
     // The allowance is the account's, and of no thread: said on as the product says it, for
     // the runner to tell its agent by.
     if (method === "account/rateLimits/updated") {
@@ -978,10 +1107,33 @@ function sessionOf(
     saysBack = build !== undefined;
     await connection.notify("initialized");
     const model = word(choice.model);
+    // The browser's server is said with the conversation, begun or gone on with (ADR-0307):
+    // a thread keeps none of it, and the account's own configuration is asked of the product
+    // and never written. What that configuration starts as a browser under another name is
+    // said off for this conversation, so that the session has the one `runner.json` names. A
+    // build that does not answer for its configuration is handed the server all the same.
+    const others =
+      host.browser === undefined
+        ? []
+        : ownBrowsers(
+            await connection
+              .request("config/read", { includeLayers: false, cwd: options.cwd })
+              .catch(() => undefined),
+          );
     const settings: Json = {
       cwd: options.cwd,
       ...modeSettings(mode),
       ...(model === undefined ? {} : { model }),
+      ...(host.browser === undefined
+        ? {}
+        : {
+            config: {
+              mcp_servers: {
+                ...Object.fromEntries(others.map((name) => [name, { enabled: false }])),
+                [HEADLESS_TOOL.server]: host.browser,
+              },
+            },
+          }),
     };
     let opened: unknown;
     const resume = word(options.resume);
@@ -1073,6 +1225,17 @@ function sessionOf(
         },
       },
     );
+    if (others.length > 0) {
+      const named = others.slice(0, MAX_NAMED_SERVERS);
+      emit({
+        type: "event",
+        kind: "status",
+        text: `The product's own configuration starts a browser too, as ${named.join(", ")}${others.length > named.length ? " and more" : ""}: off for this session, which has the browser runner.json names. Take it out (${named.map((name) => `codex mcp remove ${name}`).join("; ")}), or name "browser": "none" in runner.json to keep your own.`,
+      });
+    }
+    for (const one of early.splice(0)) {
+      onServer(one);
+    }
     ready = true;
     pump();
   };
@@ -1270,7 +1433,7 @@ export function createCodexDriver(host: DriverHost): Driver {
     start(options) {
       return sessionOf(
         host.spawn(command, ARGUMENTS, { cwd: options.cwd, env: options.env }),
-        { command, version: host.version, uuid },
+        { command, version: host.version, uuid, browser: codexBrowser(options, host) },
         options,
       );
     },

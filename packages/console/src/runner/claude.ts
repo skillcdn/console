@@ -4,7 +4,7 @@ import {
   TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS,
   TRANSCRIPT_PICTURE_TYPES,
 } from "../vocabulary.js";
-import { HEADLESS_TOOL, headlessServers } from "./browser.js";
+import { BROWSER_NOT_STARTED, drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
 import type { DriverHost } from "./registry.js";
 import {
@@ -639,7 +639,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
             events.push({
               type: "event",
               kind: "status",
-              text: `The agent's browser did not start: the product could not start ${HEADLESS_TOOL.command}, so this session has no browser. On this machine: ${HEADLESS_TOOL.install}, which runs on ${HEADLESS_TOOL.needs}; or name "browser": "none" in runner.json.`,
+              text: BROWSER_NOT_STARTED,
             });
           }
         } else if (runs !== state.runs) {
@@ -1156,10 +1156,6 @@ const word = (value: string | null | undefined): string | undefined =>
  * The arguments the product is started with. `platform` is the system the runner is on, as the
  * runtime names it: what a program named beside the product's own is started as.
  */
-/** Whether a browser a desk names is the one the driver has the product start a server for. */
-const drivesBrowser = (browser: string | undefined): boolean =>
-  browser === "headless" || browser === "window";
-
 export function claudeArguments(
   options: StartOptions,
   platform?: string,

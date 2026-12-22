@@ -47,20 +47,31 @@ const NOT_THERE: Ran = { code: null, out: "", err: "spawn ENOENT" };
 describe("the look at a machine before a setup", () => {
   it("finds git, the first product that answers, and its browser, where each system keeps them", async () => {
     const linux = machineOf("linux", {
+      there: ["/opt/google/chrome/chrome"],
       ran: (command) => (command === "claude" ? NOT_THERE : undefined),
     });
     const codex = await lookAtMachine(linux.machine, { browser: "headless" });
+    // Its driver hands it the same browser as the first product's (ADR-0307): looked for alike.
     expect(codex).toMatchObject({
       driver: "codex",
       product: "Codex",
-      // A product its driver starts with no browser is asked for none, and that is said.
-      browser: undefined,
+      browser: "headless",
       missing: [],
     });
-    expect(codex.notes[0]).toBe(
-      "No browser for Codex: its driver starts it with none, whatever the desk's runner.json names.",
+    expect(linux.asked).toEqual([
+      "git --version",
+      "claude --version",
+      "codex --version",
+      "chrome-devtools-mcp --version",
+    ]);
+    // A kind its driver starts it with none of: the desk names none, and that is said, since a
+    // desk that said nothing would mean the browser with no window, which nobody looked for.
+    const tooled = await lookAtMachine(linux.machine, { driver: "codex", browser: "chrome" });
+    expect(tooled).toMatchObject({ driver: "codex", browser: "none", missing: [] });
+    expect(tooled.notes[0]).toBe(
+      'No browser for Codex: its driver starts it with none of the kind chrome, so the desk names none. A Chrome with no window is "headless" there.',
     );
-    expect(linux.asked).toEqual(["git --version", "claude --version", "codex --version"]);
+    expect(linux.asked.filter((line) => line.startsWith("chrome-devtools-mcp"))).toHaveLength(1);
 
     // The agent's browser where nobody says another (ADR-0151): a Chrome with no window, where
     // the program that starts it looks, and that program, started as the system starts it.

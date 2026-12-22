@@ -10211,20 +10211,39 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       store: memoryStore().store,
     });
     expect(await runCli([...LINE, "--driver", "codex"], named.io)).toBe(EXIT.ok);
-    expect(other.looked.slice(0, 3)).toEqual([
+    expect(other.looked.slice(0, 4)).toEqual([
       "xcode-select -p",
       "git --version",
       "codex --version",
+      "chrome-devtools-mcp --version",
     ]);
+    // Its driver hands it the same browser (ADR-0307): looked for, and named in its desk.
     expect(named.out()).toContain(
-      "The machine has what the setup needs: git, Codex (codex-cli 0.130.0).",
+      "The machine has what the setup needs: git, Codex (codex-cli 0.130.0), Google Chrome and chrome-devtools-mcp, which drives it with no window.",
     );
     const codexDesk = JSON.parse(other.files.get("/Users/mira/desk/runner.json") ?? "{}");
-    expect(codexDesk).toMatchObject({ driver: "codex" });
-    // Its driver starts it with no browser, so its desk names none: a name there would read
-    // as a browser the agent has.
-    expect(codexDesk).not.toHaveProperty("browser");
-    expect(named.out()).toContain("No browser for Codex: its driver starts it with none");
+    expect(codexDesk).toMatchObject({ driver: "codex", browser: "headless" });
+    // The product has no browser tool of its own: a desk asked for one names none, since one
+    // that said nothing would mean the browser with no window, and that is said.
+    const tooled = fakeMachine({
+      ran: (command) =>
+        command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
+    });
+    const asked = harness({
+      fetch: consoleOf().fetch,
+      machine: tooled.machine,
+      store: memoryStore().store,
+    });
+    expect(await runCli([...LINE, "--driver", "codex", "--browser", "chrome"], asked.io)).toBe(
+      EXIT.ok,
+    );
+    expect(JSON.parse(tooled.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
+      driver: "codex",
+      browser: "none",
+    });
+    expect(asked.out()).toContain(
+      "No browser for Codex: its driver starts it with none of the kind chrome, so the desk names none.",
+    );
     const unknown = harness({
       fetch: consoleOf().fetch,
       machine: fakeMachine().machine,

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { BROWSER_NOT_STARTED } from "./browser.js";
 import { codexBuild, createCodexDriver } from "./codex.js";
 import { ownRunnerModules } from "./modules.js";
+import type { DriverHost } from "./registry.js";
 import type { Child, DriverEvent, DriverMessage, StartOptions } from "./types.js";
 
 // The `codex` driver against a product that is not there: one process a session, which the test
@@ -254,10 +256,11 @@ const REVIEWED = {
   approvalsReviewer: "auto_review",
 };
 
-function started(over: Partial<StartOptions> = {}) {
+function started(over: Partial<StartOptions> = {}, machine: Partial<DriverHost> = {}) {
   const processes: ReturnType<typeof fakeChild>[] = [];
   let ids = 0;
   const driver = createCodexDriver({
+    ...machine,
     spawn: (_command, args, options) => {
       const fake = fakeChild(args, options);
       processes.push(fake);
@@ -532,6 +535,298 @@ describe("the codex driver", () => {
     ]);
     // Said as one begun anew: the runner counts nothing from before it as held (ADR-0166).
     expect((await said(4)).at(1)).toEqual({ type: "conversation", id: another, anew: true });
+  });
+
+  // The command the runner is, as its host says it was started, and the machine it is on.
+  const MACHINE = {
+    self: { command: "/opt/node/bin/node", args: ["/opt/console/cli.js"] },
+    platform: "linux",
+    home: "/home/mira",
+  } as const;
+  /** The relay as the product is handed it for a conversation, in the product's own keys. */
+  const relay = (...more: string[]): Json => ({
+    command: "/opt/node/bin/node",
+    args: ["/opt/console/cli.js", "runner", "browser", ...more],
+    env_vars: ["XDG_CONFIG_HOME", "CONSOLE_URL", "CONSOLE_TOKEN"],
+    cwd: DESK,
+    enabled: true,
+  });
+  /** What the product answers for its configuration: the servers it names, and nothing else read. */
+  const configured = (servers: unknown): Json => ({
+    config: { model: null, mcp_servers: servers },
+    origins: {},
+    layers: null,
+  });
+  /** How a server's start went, as the product says it (seen with 0.179.0). */
+  const serverSaid = (status: string, over: Json = {}): Json => ({
+    method: "mcpServer/startupStatus/updated",
+    params: {
+      threadId: THREAD,
+      name: "chrome-devtools",
+      environmentId: null,
+      status,
+      durationMs: null,
+      error: null,
+      failureReason: null,
+      ...over,
+    },
+  });
+
+  it("hands the product the browser's relay with the conversation, begun or gone on with, on no command line and in no file (ADR-0307)", async () => {
+    const begun = started({ browser: "headless" }, MACHINE);
+    // Nothing of it is a word the product is started with, and its environment is as it was.
+    expect(begun.product.args).toEqual(["app-server"]);
+    expect(begun.product.options).toEqual({ cwd: DESK, env: { GIT_TOKEN: "not-a-real-token" } });
+    await begun.answers("initialize", INITIALIZED);
+    // The account's own configuration is asked of the product, as seen from the desk.
+    expect(await begun.answers("config/read", configured({}))).toEqual({
+      includeLayers: false,
+      cwd: DESK,
+    });
+    // The server by the name a product's tools are called by, each key that decides what is
+    // started said: the command's relay, in the desk, on, and the variables the command finds
+    // its sign-in by named for the product to pass on.
+    expect(await begun.answers("thread/start", opened())).toEqual({
+      cwd: DESK,
+      ...REVIEWED,
+      config: { mcp_servers: { "chrome-devtools": relay() } },
+    });
+    await begun.said(3);
+    // A name of a variable is all that is said of one: no value the session was started with.
+    expect(begun.product.sent.join("\n")).not.toContain("not-a-real-token");
+
+    // With its window where the desk names one.
+    const shown = started({ browser: "window" }, MACHINE);
+    await shown.answers("initialize", INITIALIZED);
+    await shown.answers("config/read", configured({}));
+    expect((await shown.answers("thread/start", opened())).config).toEqual({
+      mcp_servers: { "chrome-devtools": relay("--window") },
+    });
+
+    // A thread keeps nothing of it: one gone on with is told again, with and without the word
+    // against its history, and so is the new one begun where the product has it no more.
+    const again = started({ browser: "headless", resume: THREAD }, MACHINE);
+    await again.answers("initialize", INITIALIZED);
+    await again.answers("config/read", configured({}));
+    const config = { mcp_servers: { "chrome-devtools": relay() } };
+    expect(
+      await again.refuses(
+        "thread/resume",
+        "thread/resume.excludeTurns requires experimentalApi capability",
+      ),
+    ).toEqual({ threadId: THREAD, cwd: DESK, ...REVIEWED, excludeTurns: true, config });
+    expect(
+      await again.refuses("thread/resume", `no rollout found for thread id ${THREAD}`),
+    ).toEqual({ threadId: THREAD, cwd: DESK, ...REVIEWED, config });
+    expect(await again.answers("thread/start", opened())).toEqual({
+      cwd: DESK,
+      ...REVIEWED,
+      config,
+    });
+
+    // A desk that names the product's own browser, or none, or a word that is no browser, is
+    // handed nothing, and the product is asked nothing of its configuration.
+    for (const browser of ["chrome", "none", "headless --isolated", undefined]) {
+      const without = started({ browser }, MACHINE);
+      expect(await without.opens()).toEqual({ cwd: DESK, ...REVIEWED });
+      expect(without.count("config/read")).toBe(0);
+    }
+  });
+
+  it("names the program itself where the runner does not know how its command was started, as each system starts it", async () => {
+    const plain = started({ browser: "headless" }, { platform: "linux", home: "/home/mira" });
+    await plain.answers("initialize", INITIALIZED);
+    await plain.answers("config/read", configured({}));
+    // No relay, so no sign-in to find: the program's own words and environment.
+    expect((await plain.answers("thread/start", opened())).config).toEqual({
+      mcp_servers: {
+        "chrome-devtools": {
+          command: "chrome-devtools-mcp",
+          args: [
+            "--headless",
+            "--no-usage-statistics",
+            "--no-performance-crux",
+            "--redact-network-headers",
+          ],
+          env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" },
+          cwd: DESK,
+          enabled: true,
+        },
+      },
+    });
+
+    const windows = started({ browser: "window" }, { platform: "win32" });
+    await windows.answers("initialize", INITIALIZED);
+    await windows.answers("config/read", configured({}));
+    expect((await windows.answers("thread/start", opened())).config).toEqual({
+      mcp_servers: {
+        "chrome-devtools": {
+          command: "cmd",
+          args: [
+            "/c",
+            "chrome-devtools-mcp",
+            "--no-usage-statistics",
+            "--no-performance-crux",
+            "--redact-network-headers",
+          ],
+          env: {
+            CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+            NoDefaultCurrentDirectoryInExePath: "1",
+          },
+          cwd: DESK,
+          enabled: true,
+        },
+      },
+    });
+  });
+
+  it("says off, for the conversation alone, what the product's own configuration starts as a browser under another name, and says so", async () => {
+    const { answers, said } = started({ browser: "headless" }, MACHINE);
+    await answers("initialize", INITIALIZED);
+    await answers(
+      "config/read",
+      configured({
+        // Under the handed name: the table is laid over it, and no word is needed.
+        "chrome-devtools": { command: "npx", args: ["chrome-devtools-mcp@latest"], enabled: true },
+        // The program, as a package manager is handed it, and the command's relay.
+        browser: { command: "npx", args: ["-y", "chrome-devtools-mcp@latest"], enabled: true },
+        relay: { command: "console", args: ["runner", "browser", "--window"] },
+        // One that is off already, one that is no browser, and ones that read as no server.
+        resting: { command: "chrome-devtools-mcp", args: [], enabled: false },
+        docs: { url: "https://mcp.example.test/mcp", enabled: true },
+        files: { command: "node", args: ["server.js", "runner"], enabled: true },
+        runner: { command: "runner", args: ["browser"] },
+        "an odd name": { command: "chrome-devtools-mcp" },
+        words: "chrome-devtools-mcp",
+        listed: ["chrome-devtools-mcp"],
+      }),
+    );
+    expect((await answers("thread/start", opened())).config).toEqual({
+      mcp_servers: {
+        browser: { enabled: false },
+        relay: { enabled: false },
+        "chrome-devtools": relay(),
+      },
+    });
+    expect((await said(4)).at(3)).toEqual({
+      type: "event",
+      kind: "status",
+      text: `The product's own configuration starts a browser too, as browser, relay: off for this session, which has the browser runner.json names. Take it out (codex mcp remove browser; codex mcp remove relay), or name "browser": "none" in runner.json to keep your own.`,
+    });
+
+    // A build that does not answer for its configuration, or answers in no such shape, is
+    // handed the server all the same, and nothing is said of a configuration nobody read.
+    const old = started({ browser: "headless" }, MACHINE);
+    await old.answers("initialize", INITIALIZED);
+    await old.refuses("config/read", "Method not found", -32601);
+    expect((await old.answers("thread/start", opened())).config).toEqual({
+      mcp_servers: { "chrome-devtools": relay() },
+    });
+    expect(await old.said(3)).toHaveLength(3);
+    for (const shape of [{}, { config: "none" }, { config: { mcp_servers: [] } }]) {
+      const odd = started({ browser: "headless" }, MACHINE);
+      await odd.answers("initialize", INITIALIZED);
+      await odd.answers("config/read", shape);
+      expect((await odd.answers("thread/start", opened())).config).toEqual({
+        mcp_servers: { "chrome-devtools": relay() },
+      });
+    }
+
+    // More than a line names is said as more, each said off all the same.
+    const many = started({ browser: "headless" }, MACHINE);
+    await many.answers("initialize", INITIALIZED);
+    await many.answers(
+      "config/read",
+      configured(
+        Object.fromEntries(
+          Array.from({ length: 7 }, (_, at) => [`b${at}`, { command: "chrome-devtools-mcp" }]),
+        ),
+      ),
+    );
+    const servers = (await many.answers("thread/start", opened())).config as {
+      mcp_servers: Json;
+    };
+    expect(Object.keys(servers.mcp_servers)).toHaveLength(8);
+    const line = (await many.said(4)).at(3);
+    expect(line?.type === "event" ? line.text : "").toContain(
+      "as b0, b1, b2, b3, b4 and more: off for this session",
+    );
+  });
+
+  it("says a browser whose server the product could not start, once, with the product's reason cut as it was handed to cut", async () => {
+    const reason =
+      "MCP client for `chrome-devtools` failed to start: MCP startup failed: program not found";
+    const { product, answers, said, events } = started({ browser: "headless" }, MACHINE);
+    await answers("initialize", INITIALIZED);
+    await answers("config/read", configured({}));
+    await answers("thread/start", opened());
+    await said(3);
+    // A start under way, one that went well, another server's and another thread's say nothing.
+    product.says(
+      serverSaid("starting"),
+      serverSaid("ready"),
+      serverSaid("failed", { name: "docs", error: "MCP startup failed: program not found" }),
+      serverSaid("failed", { threadId: "0199c4d8-0000-7000-8000-0000000000c9", error: reason }),
+    );
+    // As the binary said it for a command that is not on the machine (0.179.0).
+    product.says(serverSaid("failed", { error: reason }));
+    expect((await said(4)).at(3)).toEqual({
+      type: "event",
+      kind: "status",
+      text: `${BROWSER_NOT_STARTED} The product said: ${reason}`,
+    });
+    // Said once, whatever the product says of it after.
+    product.says(serverSaid("failed", { error: reason }), answer("a-1", "Still here."));
+    expect(await said(5)).toHaveLength(5);
+    expect(
+      events.filter((event) => event.type === "event" && event.kind === "status"),
+    ).toHaveLength(2);
+
+    // Said before the product named the conversation: kept, and said once it is open. What the
+    // product gives as its reason is cut as the session cuts everything it shows.
+    const early = started(
+      {
+        browser: "headless",
+        cut: (text, most) => text.replaceAll("not-a-real-token", "[a secret]").slice(0, most),
+      },
+      MACHINE,
+    );
+    await early.answers("initialize", INITIALIZED);
+    await early.answers("config/read", configured({}));
+    const asked = await early.request("thread/start");
+    early.product.says(
+      serverSaid("failed", { error: `no such program: not-a-real-token ${"x".repeat(400)}` }),
+    );
+    await tick();
+    expect(early.events).toHaveLength(0);
+    early.product.says({ id: asked.id, result: opened() });
+    const told = (await early.said(4)).at(3);
+    const text = told?.type === "event" ? told.text : "";
+    expect(
+      text.startsWith(`${BROWSER_NOT_STARTED} The product said: no such program: [a secret] x`),
+    ).toBe(true);
+    expect(text).not.toContain("not-a-real-token");
+    expect(text.length).toBe(`${BROWSER_NOT_STARTED} The product said: `.length + 300);
+
+    // One that names no reason is said without one; one of the whole process, of no thread, counts.
+    const bare = started({ browser: "window" }, MACHINE);
+    await bare.answers("initialize", INITIALIZED);
+    await bare.answers("config/read", configured({}));
+    await bare.answers("thread/start", opened());
+    await bare.said(3);
+    bare.product.says(serverSaid("failed", { threadId: null }));
+    expect((await bare.said(4)).at(3)).toEqual({
+      type: "event",
+      kind: "status",
+      text: BROWSER_NOT_STARTED,
+    });
+
+    // A session that was handed no browser says nothing of a server of that name: it is the
+    // account's own, in its own configuration.
+    const own = started({ browser: "none" }, MACHINE);
+    await own.opens();
+    own.product.says(serverSaid("failed", { error: reason }), answer("a-1", "Here."));
+    expect(shapes(await own.said(4)).at(3)).toEqual(["assistant", "Here.", undefined]);
   });
 
   it("starts a turn with a message, and says it taken when the product says it back", async () => {

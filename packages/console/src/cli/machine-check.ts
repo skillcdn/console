@@ -48,6 +48,8 @@ const PRODUCTS: readonly Product[] = [
       any: "npm install -g @openai/codex",
       win32: "a build of it for Windows that is a program on the PATH",
     },
+    // Its driver hands it the same server (ADR-0307); the product has no browser tool of its own.
+    browsers: { headless: true },
   },
 ];
 
@@ -62,9 +64,9 @@ export interface MachineLook {
   readonly product: string | undefined;
   /**
    * The agent's browser, as a new desk names it: the one asked for, where the product is
-   * started with it and it is there, and `none` where none was asked for. Nothing where the
-   * product is started with none, or none was found: the desk then names what a `runner.json`
-   * that says nothing means.
+   * started with it and it is there, and `none` where none was asked for, or one of a kind the
+   * product is started with none of. Nothing where the product is started with none at all, or
+   * none was found: the desk then names what a `runner.json` that says nothing means.
    */
   readonly browser: SetupBrowser | undefined;
   /** What is missing, a line each, with what installs it: the setup stops for any of these. */
@@ -238,9 +240,16 @@ export async function lookAtMachine(
           `Google Chrome: ${name}'s browser tool works in it, and the agent signs in at its services with that tool. Install it, and ${tool.needs} in it. For an agent that signs in at no page, say --no-browser.`,
         );
       }
-    } else {
+    } else if (browsers === undefined) {
       notes.push(
-        `No browser for ${name}: its driver starts it with none${browsers === undefined ? "" : ` of the kind ${wanted.browser}`}, whatever the desk's runner.json names.`,
+        `No browser for ${name}: its driver starts it with none, whatever the desk's runner.json names.`,
+      );
+    } else {
+      // The kind asked for is none this product is started with: the desk says none, since one
+      // that said nothing would mean the browser with no window, which nobody looked for.
+      browser = "none";
+      notes.push(
+        `No browser for ${name}: its driver starts it with none of the kind ${wanted.browser}, so the desk names none. A Chrome with no window is "headless" there.`,
       );
     }
   }
