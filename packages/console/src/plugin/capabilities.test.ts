@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { en } from "../i18n/en.js";
+import { ko } from "../i18n/ko.js";
 import { capabilityWords, isPluginCapability, outboundAllows } from "./capabilities.js";
 
 describe("the outbound capabilities", () => {
@@ -22,5 +24,21 @@ describe("the outbound capabilities", () => {
     expect(outboundAllows("outbound:webrtc", "webrtc")).toBe(false);
     expect(outboundAllows("outbound:webrtc", "api.example.com")).toBe(false);
     expect(capabilityWords("outbound:webrtc")?.opens).toContain("any address");
+  });
+});
+
+describe("the words board:read is consented with", () => {
+  it("name the board project and the projects a plugin is placed on, and no project of a call (ADR-0080)", () => {
+    const english = [
+      capabilityWords("board:read")?.opens,
+      en.plugins.capability["board:read"].opens,
+    ];
+    for (const opens of english) {
+      expect(opens).toContain("its board project and of the projects it is placed on");
+      expect(opens).not.toContain("call");
+    }
+    const korean = ko.plugins.capability["board:read"].opens;
+    expect(korean).toContain("보드 프로젝트와 플러그인에 지정한 프로젝트");
+    expect(korean).not.toContain("호출");
   });
 });

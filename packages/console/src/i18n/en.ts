@@ -518,7 +518,7 @@ export const en = {
       "board:read": {
         name: "Board",
         opens:
-          "Reads the tasks, decisions, runs, pages and events of its board projects, and of the project a call is on.",
+          "Reads the tasks, decisions, runs, pages and events of its board project and of the projects it is placed on.",
       },
       "board:tasks": {
         name: "Tasks",
