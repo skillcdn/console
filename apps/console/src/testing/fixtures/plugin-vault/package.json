@@ -1,0 +1,8 @@
+{
+  "name": "console-plugin-vault",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A fixture: papers with a file on each, read by role alone, for the tests of what a role opens.",
+  "license": "MIT",
+  "type": "module"
+}

@@ -1,0 +1,22 @@
+{
+  "key": "vault",
+  "name": { "en": "Vault" },
+  "description": {
+    "en": "Keeps papers for whoever holds a role in it, for the tests of what a role opens."
+  },
+  "pluginApi": 1,
+  "server": "server/index.js",
+  "capabilities": ["endpoints", "files", "people:read", "plugins:audit"],
+  "optionalCapabilities": ["people:act"],
+  "roles": {
+    "keeper": {
+      "name": { "en": "Keeper" },
+      "description": { "en": "Keeps papers and reads their own." }
+    },
+    "reader": {
+      "name": { "en": "Reader" },
+      "description": { "en": "Reads every paper." }
+    }
+  },
+  "board": { "needs": "none" }
+}

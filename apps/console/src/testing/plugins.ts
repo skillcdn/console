@@ -81,6 +81,11 @@ export const GATE_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-gate/", 
 export const LEAVE_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-leave/", import.meta.url));
 export const AUDIT_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-audit/", import.meta.url));
 
+/** The fixture whose roles nobody holds by being a member, for the tests of what a role opens. */
+export const VAULT_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-vault/", import.meta.url));
+/** What an administrator consents to for it: everything it requires. */
+export const VAULT_CONSENT = ["endpoints", "files", "people:read", "plugins:audit"];
+
 /** The fixture that keeps a token per workspace of a chat service, for the tests of the keyed secrets (ADR-0111). */
 export const CHAT_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-chat/", import.meta.url));
 

@@ -4,6 +4,18 @@
 const argument = (type, extra = {}) => ({ type, optional: false, positional: false, ...extra });
 const command = (about, args, run) => ({ kind: "command", about, args, roles: null, run });
 
+/** A schema that follows Standard Schema and takes any object. */
+const anyObject = {
+  "~standard": {
+    version: 1,
+    vendor: "fixture",
+    validate: (value) =>
+      typeof value === "object" && value !== null && !Array.isArray(value)
+        ? { value }
+        : { issues: [{ message: "an object" }] },
+  },
+};
+
 export default {
   pluginApi: 1,
   collections: [],
@@ -179,7 +191,16 @@ export default {
   },
   jobs: {},
   upgrades: [],
-  api: {},
+  api: {
+    // What Leave says of a person, asked by whoever calls: for a person a plugin acts for, the
+    // call goes on for them.
+    relay: {
+      about: "The balance Leave tells of a person.",
+      input: anyObject,
+      run: async (ctx, input) =>
+        (await ctx.plugins.get("leave")).api.balance({ personId: input.personId }),
+    },
+  },
   onEnable: null,
   onDisable: null,
 };

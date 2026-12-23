@@ -407,7 +407,7 @@ export default {
       },
     ),
     misuse: command(
-      "Tries what a secret refuses: a pinned secret to another host, signing with one that verifies, a bearer past its expiry.",
+      "Tries what a secret refuses: a pinned secret to another host, signing with one that verifies or a request that carries it, a bearer past its expiry.",
       {},
       async (ctx) => {
         const codeOf = async (attempt) => {
@@ -424,6 +424,11 @@ export default {
             pinned: await codeOf(() =>
               ctx.fetch("https://api.example.test/me", {
                 secret: { name: "pinned", as: "bearer" },
+              }),
+            ),
+            verifying: await codeOf(() =>
+              ctx.fetch("https://api.example.test/me", {
+                secret: { name: "signingSecret", as: "bearer" },
               }),
             ),
             sign: await codeOf(() => ctx.secrets.sign("signingSecret", "payload", "hmac-sha256")),

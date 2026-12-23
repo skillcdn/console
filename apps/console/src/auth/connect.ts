@@ -43,7 +43,7 @@ const MAX_REQUEST_USER_AGENT_LENGTH = 200;
 /** How many seconds the command waits between claims. */
 const CLAIM_INTERVAL_SECONDS = 3;
 /** How many requests a workspace holds at once: an unauthenticated route is bounded. */
-const MAX_WAITING = 100;
+export const MAX_WAITING = 100;
 /**
  * How many requests one address holds at once (ADR-0047): a machine's agents, or an office's
  * behind one address, each asking within the quarter of an hour; past it, the oldest not yet approved

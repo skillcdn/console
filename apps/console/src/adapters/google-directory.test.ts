@@ -155,6 +155,22 @@ describe("the Workspace's directory at Google", () => {
     expect(asked[1]?.searchParams.get("pageToken")).toBe("next");
   });
 
+  it("takes a directory longer than it reads for no reading, not for a shorter one", async () => {
+    // Whoever is past the last page read would count as gone, and be let out of the console.
+    let pages = 0;
+    const google = directory(async () => {
+      pages += 1;
+      return json({
+        users: [{ id: String(pages), primaryEmail: `${pages}@acme.test` }],
+        nextPageToken: "more",
+      });
+    });
+    expect(await failure(google.listUsers("ya29.access", "acme.test"))).toMatchObject({
+      kind: "invalid",
+    });
+    expect(pages).toBe(200);
+  });
+
   it("says what a refusal of the Directory API means for whoever acts on it", async () => {
     const answering = (body: unknown, status: number) =>
       failure(directory(async () => json(body, status)).listUsers("ya29.access", "acme.test"));
