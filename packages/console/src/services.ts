@@ -1,6 +1,11 @@
 import { agentHref } from "./router.js";
-import type { RestWorkspace, RestWorkspaceService } from "./schemas.js";
-import type { ProviderKey, ServiceRole } from "./vocabulary.js";
+import {
+  type RestWorkspace,
+  type RestWorkspaceService,
+  type RestWorkspaceServices,
+  serviceShapeOf,
+} from "./schemas.js";
+import { type ProviderKey, SERVICE_ROLES, type ServiceRole } from "./vocabulary.js";
 
 // The services a workspace's agents work with (ADR-0089), and what each kind of service says of
 // itself: a provider module in the package, as a product is a driver. The console prescribes no
@@ -9,7 +14,10 @@ import type { ProviderKey, ServiceRole } from "./vocabulary.js";
 // makes an account at a service, a person or an agent that keeps the organization's accounts,
 // is the organization's to say, and a service's terms are the organization's to read: a module
 // says neither (ADR-0094). A kind the package does not know is still named, with steps that say
-// the least.
+// the least. A workspace names one service to sign in through, one git host, and its messengers
+// as a list (ADR-0324): whoever reads the services reads them through `namedServicesOf` and
+// `messengersOf`, and whatever differs from one kind to the next is said by the kind's module
+// here, so that a kind more is a module more and a branch nowhere.
 
 /** The three short names a name elsewhere is put together from. */
 export interface ServiceNames {
@@ -46,7 +54,7 @@ export interface ServiceProvider {
   readonly kind: string;
   /** What people call it. */
   readonly name: string;
-  /** The roles it may be named for. */
+  /** The roles it may be named for: the ones its shape among the schemas names (`serviceShapeOf`). */
   readonly roles: readonly ServiceRole[];
   /** The template an account's name there is put together from, where the entry says no other. */
   readonly account: string | undefined;
@@ -63,6 +71,9 @@ export interface ServiceProvider {
   /** Where the agent's desk is cloned from, for a git host that says; nothing for any other. */
   deskRemote(context: ServiceContext): string | undefined;
 }
+
+/** A kind's module as it is written: everything but its roles, which its shape among the schemas names. */
+type ServiceModule = Omit<ServiceProvider, "roles">;
 
 const PLACE = /\{(workspace|agent|domain)\}/g;
 
@@ -108,10 +119,9 @@ const SIGN_IN_AT_HAND =
 export const HELD_BEFORE_ADDED =
   "It has to be the organization's own there already, from before the agent account was added here: that is when the console asks the host which account the login is, and a login nobody holds is whoever registers it first. Where nobody holds it yet, register it before anything else.";
 
-const github: ServiceProvider = {
+const github: ServiceModule = {
   kind: "github",
   name: "GitHub",
-  roles: ["identity", "git"],
   account: "{workspace}-{agent}",
   signsInThrough: "gh",
   wakeSource: undefined,
@@ -158,10 +168,9 @@ const gitlabHost = (service: RestWorkspaceService): string => service.host ?? "g
  * keeps the group. The second has no namespace of its own to keep a desk in: its desk is a
  * project of the group.
  */
-const gitlab: ServiceProvider = {
+const gitlab: ServiceModule = {
   kind: "gitlab",
   name: "GitLab",
-  roles: ["git"],
   account: "{workspace}-{agent}",
   signsInThrough: undefined,
   wakeSource: undefined,
@@ -233,10 +242,9 @@ const gitlab: ServiceProvider = {
   },
 };
 
-const googleWorkspace: ServiceProvider = {
+const googleWorkspace: ServiceModule = {
   kind: "google-workspace",
   name: "Google Workspace",
-  roles: ["identity"],
   account: "{agent}@{domain}",
   signsInThrough: "google",
   wakeSource: undefined,
@@ -258,10 +266,9 @@ const googleWorkspace: ServiceProvider = {
 const slackPlace = (service: RestWorkspaceService): string =>
   service.workspace === undefined ? "the Slack workspace" : `\`${service.workspace}\``;
 
-const slack: ServiceProvider = {
+const slack: ServiceModule = {
   kind: "slack",
   name: "Slack",
-  roles: ["messenger"],
   account: undefined,
   signsInThrough: undefined,
   wakeSource: "slack",
@@ -270,17 +277,17 @@ const slack: ServiceProvider = {
   ],
   onboarding: ({ service, address }) => [
     {
-      title: "Join the messenger and set your profile",
+      title: "Join Slack and set your profile",
       body: `Accept the invitation to ${slackPlace(service)} ${address === undefined ? "where one has reached you" : `that came to \`${address}\`, the address you sign in with`}, and set your name, your title and your picture as any member does (console agent <handle> --avatar <file> writes the file). Set your working hours there too, to every day from 12:00 AM to midnight, under Availability in your preferences, in the browser: outside them the messenger pauses your notifications and shows you as paused.`,
     },
     {
-      title: "Read at the messenger, send there as yourself, and be woken by it",
+      title: "Read at Slack, send there as yourself, and be woken by it",
       body: `Add the messenger's own MCP server to your product, to read there. Make an app of your own from the manifest your skill carries, which wakes you and is what you send with: keep its app-level token in your store as slack.app_token and your member's own as slack.user_token, and add "slack" to "wake" in runner.json. The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected. Send a message with console agent say, your words on its standard input, and a file, a picture or a reaction with your member's token as the skill says; never through the MCP server, which puts a line that names your product under what it sends.`,
     },
   ],
   asks: ({ service, names, address }) => [
     {
-      title: `An invitation for ${names.agent} to the messenger`,
+      title: `An invitation for ${names.agent} to Slack`,
       body:
         address === undefined
           ? `Where you hold none: ask which address an invitation to ${slackPlace(service)} is to be sent to, and name none yourself, since an address put together from your names is nobody's. Then an invitation there as a member, and the approval of the app you ask to install for yourself.`
@@ -290,20 +297,76 @@ const slack: ServiceProvider = {
   deskRemote: () => undefined,
 };
 
+/** The Discord server an entry names, as a line says it. */
+const discordPlace = (service: RestWorkspaceService): string =>
+  service.server === undefined
+    ? "the organization's Discord server"
+    : `the Discord server \`${service.server}\``;
+
+/** Where an application is made at Discord. */
+const DISCORD_PORTAL = "https://discord.com/developers/applications";
+
+/**
+ * Discord, as a messenger. An agent account is there as the bot of an application of its own,
+ * which the agent makes itself, signed in at the developer portal with an account of its own:
+ * that account is what has to be there, and the rest is the agent's.
+ */
+const discord: ServiceModule = {
+  kind: "discord",
+  name: "Discord",
+  account: undefined,
+  signsInThrough: undefined,
+  wakeSource: "discord",
+  guide: ({ service, address }) => [
+    `An account at Discord for the agent to sign in with, made if it is not there yet, under ${address === undefined ? "an address the agent reads" : `\`${address}\`, the address the agent signs in with`}: with it the agent makes an application of its own at Discord's developer portal, whose bot is what it is in ${discordPlace(service)}, called by its name.`,
+  ],
+  onboarding: ({ service }) => [
+    {
+      title: "Make your app at Discord and add its bot to the server",
+      body: `Sign in at Discord's developer portal (${DISCORD_PORTAL}) in your browser and make an application of your own, as the page of your skill says (running-an-agent, references/discord-app.md): its bot, under your name and your picture, is what you are in ${discordPlace(service)}. Add it there by the link that page has you put together${service.server === undefined ? "" : `, with guild_id=${service.server}`}.`,
+    },
+    {
+      title: "Be woken by Discord, and read and send there as yourself",
+      body: 'Keep the bot\'s token in your store as discord.bot_token, never in a file or a message, and add "discord" to "wake" in runner.json, which the runner takes by itself once your turn is over: console agent <handle> then says the source is connected. Read there with console agent messages and send with console agent say, your words on its standard input.',
+    },
+  ],
+  asks: ({ service, names, address }) => [
+    {
+      title: `An account at Discord for ${names.agent}`,
+      body:
+        address === undefined
+          ? "Where you hold none: ask which address an account at Discord is to be made under, and name none yourself, since an address put together from your names is nobody's. Then the account, and what it signs in with seeded where only you read it."
+          : `Where you cannot sign in at Discord: that the account is made under \`${address}\`, the address you sign in with, and what it signs in with seeded where only you read it.`,
+    },
+    {
+      title: `The bot of ${names.agent} added to the Discord server`,
+      body: `Where your account at Discord may not add an app to ${discordPlace(service)}: Manage Server there for the adding, or the link you put together opened by one of your application's team who holds it.`,
+    },
+  ],
+  deskRemote: () => undefined,
+};
+
+/** A module with the roles its kind may be named for, as its shape among the schemas names them. */
+const withRoles = (module: ServiceModule): ServiceProvider => ({
+  ...module,
+  roles: serviceShapeOf(module.kind)?.roles ?? [],
+});
+
 /** The kinds the package knows. */
 export const SERVICE_PROVIDERS: readonly ServiceProvider[] = [
   github,
   gitlab,
   googleWorkspace,
   slack,
-];
+  discord,
+].map(withRoles);
 
 /** What a kind the package does not know says: the least, in words that fit any service. */
 function generic(kind: string): ServiceProvider {
   return {
     kind,
     name: kind,
-    roles: ["identity", "git", "messenger"],
+    roles: SERVICE_ROLES,
     account: undefined,
     signsInThrough: undefined,
     wakeSource: undefined,
@@ -324,6 +387,57 @@ function generic(kind: string): ServiceProvider {
 /** The module of a kind: the package's own, or the generic one for a kind it does not know. */
 export function serviceProviderOf(kind: string): ServiceProvider {
   return SERVICE_PROVIDERS.find((provider) => provider.kind === kind) ?? generic(kind);
+}
+
+/**
+ * The messengers a workspace names (ADR-0324), in the order an administrator named them: the
+ * list where the console answers one, and otherwise the one a console of before the list names.
+ */
+export function messengersOf(
+  services: RestWorkspaceServices | undefined,
+): readonly RestWorkspaceService[] {
+  return services?.messengers ?? (services?.messenger === undefined ? [] : [services.messenger]);
+}
+
+/** A service a workspace names, with what it is to the workspace's agents. */
+export interface NamedService {
+  readonly role: ServiceRole;
+  readonly service: RestWorkspaceService;
+}
+
+/**
+ * Every service a workspace names with what it is to its agents, in the order of the roles and
+ * the messengers in their own: the one way the services are read whole, so that nobody reads a
+ * role that is a list as if it named one.
+ */
+export function namedServicesOf(
+  services: RestWorkspaceServices | undefined,
+): readonly NamedService[] {
+  return SERVICE_ROLES.flatMap((role): NamedService[] => {
+    if (role === "messenger") {
+      return messengersOf(services).map((service) => ({ role, service }));
+    }
+    const service = services?.[role];
+    return service === undefined ? [] : [{ role, service }];
+  });
+}
+
+/**
+ * The services of a workspace as the console answers them: the one it signs in through, its git
+ * host and its messengers, with the first of them as `messenger` for whoever reads one.
+ */
+export function servicesAnswerOf(named: {
+  readonly identity?: RestWorkspaceService | undefined;
+  readonly git?: RestWorkspaceService | undefined;
+  readonly messengers: readonly RestWorkspaceService[];
+}): RestWorkspaceServices {
+  const [first] = named.messengers;
+  return {
+    ...(named.identity === undefined ? {} : { identity: named.identity }),
+    ...(named.git === undefined ? {} : { git: named.git }),
+    ...(first === undefined ? {} : { messenger: first }),
+    messengers: [...named.messengers],
+  };
 }
 
 /** The names a workspace gives a name's template, for one agent account. */

@@ -169,6 +169,7 @@ export {
   MAX_LINK_LABEL_LENGTH,
   MAX_LINKS,
   MAX_LOGIN_LENGTH,
+  MAX_MESSENGERS,
   MAX_NOTE_LENGTH,
   MAX_OPTION_LABEL_LENGTH,
   MAX_OPTIONS,
@@ -404,6 +405,7 @@ export {
   isLoginAt,
   isSecretName,
   MAX_WRITERS_ASKED,
+  messengersProblem,
   OPTION_KEY_PATTERN,
   RESERVED_HANDLES,
   type RestAgent,
@@ -818,9 +820,11 @@ export {
   restWriterSchema,
   restWritersInputSchema,
   restWritersSchema,
+  SERVICE_KINDS,
   type ServiceProblem,
   serviceProblem,
   serviceProblemOf,
+  serviceShapeOf,
 } from "./schemas.js";
 export {
   MAX_SECRET_FILE_BYTES,
@@ -835,6 +839,9 @@ export {
   describeService,
   deskRemoteOf,
   fillTemplate,
+  messengersOf,
+  type NamedService,
+  namedServicesOf,
   SERVICE_PROVIDERS,
   type ServiceContext,
   type ServiceItem,
@@ -843,6 +850,7 @@ export {
   serviceAccountOf,
   serviceNamesOf,
   serviceProviderOf,
+  servicesAnswerOf,
 } from "./services.js";
 export {
   type GuideService,

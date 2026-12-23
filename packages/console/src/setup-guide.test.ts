@@ -186,7 +186,7 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       expect(asked?.title).toBe("What the agent asks for");
       expect(asked?.steps.map((step) => step.title)).toEqual([
         "The account `acme-mira` at GitHub",
-        "An invitation for mira to the messenger",
+        "An invitation for mira to Slack",
       ]);
     });
   });
@@ -251,6 +251,55 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       "GitHub, where the account signs in",
       "GitHub, the git host",
     ]);
+  });
+
+  it("says each messenger of a workspace that names several, as a messenger among them (ADR-0324)", () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const guideOf = (messengers: readonly Record<string, string>[]) =>
+      setupGuideOf(
+        {
+          ...SETUP,
+          workspace: {
+            ...SETUP.workspace,
+            services: { ...SETUP.workspace.services, messengers: [...messengers] },
+          },
+        },
+        CODE,
+      );
+    const guide = guideOf([slack, discord]);
+    const [before, , start] = guide.sections;
+    const asked = guide.sections.find((section) => section.key === "asked");
+    expect(before?.steps.slice(0, 4).map((step) => step.title)).toEqual([
+      "Google Workspace, where the account signs in",
+      "GitHub, the git host",
+      "Slack, a messenger",
+      "Discord, a messenger",
+    ]);
+    // What has to be there at Discord is an account the agent signs in with, and no more: no
+    // word of who makes it or of what a service's terms ask (ADR-0094).
+    expect(before?.steps[3]?.body).toBe(
+      "An account at Discord for the agent to sign in with, made if it is not there yet, under `mira@acme.example`, the address the agent signs in with: with it the agent makes an application of its own at Discord's developer portal, whose bot is what it is in the Discord server `112233445566778899`, called by its name.",
+    );
+    expect(setupGuideText(guide)).not.toMatch(/a person makes|person's to make|terms/i);
+    expect(start?.steps.map((step) => step.title)).toEqual([
+      "Make the account your own",
+      "Sign in at the git host and keep what you sign in with",
+      "Make your desk there and push it",
+      "Join Slack and set your profile",
+      "Read at Slack, send there as yourself, and be woken by it",
+      "Make your app at Discord and add its bot to the server",
+      "Be woken by Discord, and read and send there as yourself",
+    ]);
+    expect(asked?.steps.map((step) => step.title)).toEqual([
+      "The account `acme-mira` at GitHub",
+      "An invitation for mira to Slack",
+      "An account at Discord for mira",
+      "The bot of mira added to the Discord server",
+    ]);
+    // The only one is the messenger, as it was, in a list as in the one a console of before names.
+    expect(guideOf([discord]).sections[0]?.steps[2]?.title).toBe("Discord, the messenger");
+    expect(setupGuideText(guideOf([slack]))).toBe(setupGuideText(setupGuideOf(SETUP, CODE)));
   });
 
   it("says the least of a workspace that names no service", () => {

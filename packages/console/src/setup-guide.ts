@@ -5,10 +5,12 @@ import {
   agentAddressOf,
   describeService,
   HELD_BEFORE_ADDED,
+  messengersOf,
+  namedServicesOf,
   type ServiceItem,
   serviceNamesOf,
 } from "./services.js";
-import { type ProviderKey, SERVICE_ROLES, type ServiceRole } from "./vocabulary.js";
+import type { ProviderKey, ServiceRole } from "./vocabulary.js";
 
 // The guide an invitation's code opens (ADR-0088): what setting a machine up for one agent
 // account takes, written for that account and the services of its workspace, in the order it is
@@ -121,11 +123,7 @@ export function guideServicesOf(
   const names = serviceNamesOf(workspace, handle);
   const address = agentAddressOf(workspace, handle, login);
   const services: GuideService[] = [];
-  for (const role of SERVICE_ROLES) {
-    const service = workspace.services?.[role];
-    if (service === undefined) {
-      continue;
-    }
+  for (const { role, service } of namedServicesOf(workspace.services)) {
     const said = describeService(role, service, names, address);
     const same = services.find(
       (other) => other.kind === said.provider.kind && other.account === said.account,
@@ -165,8 +163,12 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
       ? `@${account.handle}`
       : `@${account.handle} (${[account.name, account.title].filter((part) => part !== null && part.length > 0).join(", ")})`;
   const described = guideServicesOf(workspace, account.handle, account.login);
+  // One of several messengers is a messenger, and the only one is the messenger.
+  const several = messengersOf(workspace.services).length > 1;
   const serviceTitle = (one: GuideService): string =>
-    `${one.name}, ${one.roles.map((role) => ROLE_WORDS[role]).join(" and ")}`;
+    `${one.name}, ${one.roles
+      .map((role) => (role === "messenger" && several ? "a messenger" : ROLE_WORDS[role]))
+      .join(" and ")}`;
 
   const before: SetupGuideStep[] = [
     ...described

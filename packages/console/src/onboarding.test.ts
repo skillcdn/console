@@ -65,7 +65,7 @@ describe("the onboarding of an agent account", () => {
       // Its profile carries its name and its role, as any member's does, and no word of what it is
       // (ADR-0143).
       expect(own).toContain(
-        "- **Join the messenger and set your profile.** Accept the invitation to `acme.slack.com` that came to `mira@acme.example`, the address you sign in with, and set your name, your title and your picture as any member does",
+        "- **Join Slack and set your profile.** Accept the invitation to `acme.slack.com` that came to `mira@acme.example`, the address you sign in with, and set your name, your title and your picture as any member does",
       );
       expect(own).not.toMatch(/you are an agent|AI agent|not a person/i);
       // A member that is there at every hour is never shown as paused: its working hours are
@@ -90,7 +90,7 @@ describe("the onboarding of an agent account", () => {
       // It sends as the member it is: with its own member's token, kept beside the one that
       // wakes it, and never through the server, which signs what it sends with a product's name.
       expect(own).toContain(
-        "- **Read at the messenger, send there as yourself, and be woken by it.** Add the messenger's own MCP server to your product, to read there.",
+        "- **Read at Slack, send there as yourself, and be woken by it.** Add the messenger's own MCP server to your product, to read there.",
       );
       expect(own).toContain(
         "keep its app-level token in your store as slack.app_token and your member's own as slack.user_token",
@@ -177,7 +177,7 @@ describe("the onboarding of an agent account", () => {
         "- **The account `acme-mira` at GitHub.** Where you cannot sign in at GitHub as `acme-mira`: that the account is made",
       ),
       expect.stringContaining(
-        "- **An invitation for mira to the messenger.** Where none has come to `mira@acme.example`, the address you sign in with",
+        "- **An invitation for mira to Slack.** Where none has come to `mira@acme.example`, the address you sign in with",
       ),
     ]);
   });
@@ -208,6 +208,57 @@ describe("the onboarding of an agent account", () => {
       expect.stringContaining("Record the accounts you hold elsewhere"),
       expect.stringContaining("Introduce yourself to your manager"),
     ]);
+  });
+
+  it("gives each messenger the workspace names its own items, and stays within what a signal carries", () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const named = (messengers: readonly Record<string, string>[]) =>
+      onboardingOf({
+        handle: "mira",
+        workspace: {
+          ...WORKSPACE,
+          services: { ...WORKSPACE.services, messengers: [...messengers] },
+        },
+      }).body;
+    const body = named([slack, discord]);
+    const titles = body
+      .split("\n")
+      .filter((line) => line.startsWith("- **"))
+      .map((line) => line.slice(4, line.indexOf(".**")));
+    // In the order an administrator named them, each in the words of its own kind (ADR-0324).
+    expect(titles).toEqual([
+      "Make the account your own",
+      "Sign in at the git host and keep what you sign in with",
+      "Make your desk there and push it",
+      "Join Slack and set your profile",
+      "Read at Slack, send there as yourself, and be woken by it",
+      "Make your app at Discord and add its bot to the server",
+      "Be woken by Discord, and read and send there as yourself",
+      "Sign in at a page in the browser you are started with",
+      "Put your picture on your profiles",
+      "Record the accounts you hold elsewhere",
+      "Introduce yourself to your manager",
+      "The account `acme-mira` at GitHub",
+      "An invitation for mira to Slack",
+      "An account at Discord for mira",
+      "The bot of mira added to the Discord server",
+    ]);
+    // Each is woken by its own source, and keeps its own secrets.
+    expect(body).toContain('add "slack" to "wake" in runner.json');
+    expect(body).toContain('add "discord" to "wake" in runner.json');
+    expect(body).toContain("slack.app_token");
+    expect(body).toContain("discord.bot_token");
+    expect(named([discord, slack]).indexOf("at Discord and add")).toBeLessThan(
+      named([discord, slack]).indexOf("Join Slack"),
+    );
+    // Two of them are said whole, as far from the bound as one message needs to be.
+    expect(body.length).toBeLessThan(MAX_SIGNAL_LENGTH - 500);
+    expect(body).not.toContain("Cut here");
+    // A list of one reads as the one messenger a console of before named.
+    expect(named([slack])).toBe(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body);
+    // Where the list is there, it is what is read, whatever the one beside it says.
+    expect(named([discord])).not.toContain("Slack");
   });
 
   it("keeps the run that asked open while a decision waits, and is done when nothing waits on anyone", () => {

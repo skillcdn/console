@@ -121,10 +121,11 @@ import {
   type RestTask,
   type RestTaskPatch,
   type RestWorkspace,
+  type RestWorkspacePatch,
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
 import { secretHostOf } from "../secret-host.js";
-import { agentLoginOf, deskRemoteOf } from "../services.js";
+import { agentLoginOf, deskRemoteOf, messengersOf } from "../services.js";
 import { setupGuideOf, setupGuideText, setupSentenceOf } from "../setup-guide.js";
 import {
   COLOR_NAMES,
@@ -9170,7 +9171,8 @@ const WORKSPACE_FLAGS =
 /**
  * A service as `--service` names one (ADR-0089): `git=github,organization=acme`, or `git=none`
  * to take it away. The role is one of the three; the kind and its parameters are the console's
- * to judge.
+ * to judge. A workspace names several messengers (ADR-0324): the ones named in one line are its
+ * messengers, in that order (`servicesPatchOf`).
  */
 function serviceOf(word: string): {
   readonly role: ServiceRole;
@@ -9199,6 +9201,43 @@ function serviceOf(word: string): {
     service[name] = value;
   }
   return { role: role as ServiceRole, service };
+}
+
+/**
+ * What `--service`, given once or more, asks the console to keep. `identity` and `git` name
+ * one service each, the last said standing. Every `messenger` of the line together is the
+ * workspace's list of them (ADR-0324), `none` alone the empty one, and the first is said as
+ * `messenger` too, which is all a console of before the list reads.
+ */
+function servicesPatchOf(
+  named: readonly ReturnType<typeof serviceOf>[],
+): NonNullable<RestWorkspacePatch["services"]> {
+  const patch: NonNullable<RestWorkspacePatch["services"]> = {};
+  const messengers: Record<string, string>[] = [];
+  let none = false;
+  let said = false;
+  for (const { role, service } of named) {
+    if (role !== "messenger") {
+      patch[role] = service;
+      continue;
+    }
+    said = true;
+    if (service === null) {
+      none = true;
+    } else {
+      messengers.push(service);
+    }
+  }
+  if (none && messengers.length > 0) {
+    throw misuse(
+      "messenger=none takes every messenger away, and stands alone: say --service messenger=<kind> once for each messenger the workspace names, or --service messenger=none.",
+    );
+  }
+  if (said) {
+    patch.messengers = messengers;
+    patch.messenger = messengers[0] ?? null;
+  }
+  return patch;
 }
 const PACK_KEEPER_USAGE =
   "console workspace pack-keeper <member|none> [--round <HH:MM|none>]  |  console workspace pack-keeper --round <HH:MM|none>";
@@ -9317,12 +9356,16 @@ const workspace: Command = async (args, io) => {
           }),
       ...(handle === undefined ? {} : { handle: handle === "none" ? null : handleOf(handle) }),
       ...(domain === undefined ? {} : { domain: domain === "none" ? null : domain.toLowerCase() }),
-      ...(services.length === 0
-        ? {}
-        : {
-            services: Object.fromEntries(services.map((one) => [one.role, one.service])),
-          }),
+      ...(services.length === 0 ? {} : { services: servicesPatchOf(services) }),
     });
+    // A console of before the list (ADR-0324) keeps one messenger, the first: said, since the
+    // answer alone would show a workspace that lost the others without a word.
+    const wanted = services.filter((one) => one.role === "messenger" && one.service !== null);
+    if (wanted.length > 1 && changed.services?.messengers === undefined) {
+      io.stderr(
+        `This console is of before a workspace named several messengers: it kept the first alone, ${messengersOf(changed.services)[0]?.kind ?? "none"}.\n`,
+      );
+    }
     await rememberZone(io, session, changed.timeZone ?? undefined);
     answer(io, session, changed, () => formatWorkspace(changed));
     return EXIT.ok;

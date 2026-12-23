@@ -216,6 +216,8 @@ export const DEFAULT_PACK_ROUND = "03:00";
 /** A service a workspace names (ADR-0089): how many parameters one has beside its kind, and how long one is. */
 export const MAX_SERVICE_PARAMETERS = 8;
 export const MAX_SERVICE_VALUE_LENGTH = 200;
+/** How many messengers a workspace names (ADR-0324). */
+export const MAX_MESSENGERS = 5;
 /** A team's name (ADR-0073). */
 export const MAX_TEAM_NAME_LENGTH = 60;
 /** A team's key (ADR-0074), as long as a project's may be: the two are one set of names. */

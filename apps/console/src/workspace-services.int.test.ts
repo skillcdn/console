@@ -8,6 +8,8 @@ import {
   restWorkspaceSchema,
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { workspaces } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness } from "./testing/harness.js";
@@ -43,7 +45,11 @@ beforeAll(async () => {
 
 describe("the services a workspace's agents work with (ADR-0089)", () => {
   it("are named by an administrator and read by everyone, with the short name and the domain", async () => {
-    expect(await workspaceOf(bob)).toMatchObject({ handle: null, domain: null, services: {} });
+    expect(await workspaceOf(bob)).toMatchObject({
+      handle: null,
+      domain: null,
+      services: { messengers: [] },
+    });
 
     const named = await patch(alice, {
       handle: "acme",
@@ -55,10 +61,13 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
       },
     });
     expect(named.status).toBe(200);
+    // One messenger, as a command of before the list names it, is the list of that one
+    // (ADR-0324): answered as the list, and as `messenger` for whoever reads one.
     const services = {
       identity: { kind: "google-workspace" },
       git: { kind: "github", organization: "acme" },
       messenger: { kind: "slack", workspace: "acme.slack.com" },
+      messengers: [{ kind: "slack", workspace: "acme.slack.com" }],
     };
     expect(restWorkspaceSchema.parse(await named.json())).toMatchObject({
       handle: "acme",
@@ -97,6 +106,7 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     expect(restWorkspaceSchema.parse(await changed.json()).services).toEqual({
       identity: { kind: "google-workspace" },
       git: { kind: "forgejo", url: "git.acme.example" },
+      messengers: [],
     });
     expect((await changes()).at(-1)).toEqual(["services.git", "services.messenger"]);
     await patch(alice, { domain: null });
@@ -158,6 +168,11 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
       "services.messenger: is no messenger service.",
     );
     expect(await said({ services: { git: {} } })).toBe("services.git: names no kind.");
+    // A kind spelled as something every object has is a kind the console does not know.
+    expect((await patch(alice, { services: { git: { kind: "constructor" } } })).status).toBe(200);
+    expect((await patch(alice, { services: { git: before.services?.git ?? null } })).status).toBe(
+      200,
+    );
     // What is no word is not said back.
     expect(await said({ services: { git: { kind: "forgejo", "<b>": "x" } } })).toBe(
       "services.git: has more parameters than one may, or one that is no word.",
@@ -174,6 +189,141 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
       (await patch(alice, { services: { identity: before.services?.identity ?? null } })).status,
     ).toBe(200);
     expect(await workspaceOf(alice)).toEqual(before);
+  });
+
+  it("name several messengers, as a list an administrator writes anew (ADR-0324)", async () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const servicesOf = async (response: Response) =>
+      restWorkspaceSchema.parse(await response.json()).services;
+    const before = await workspaceOf(alice);
+    const said = (await changes()).length;
+
+    // The list anew, in the order it was written, with the first as the one an older reader reads.
+    const both = await patch(alice, { services: { messengers: [slack, discord] } });
+    expect(both.status).toBe(200);
+    expect(await servicesOf(both)).toEqual({
+      ...before.services,
+      messenger: slack,
+      messengers: [slack, discord],
+    });
+    expect(await workspaceOf(bob)).toMatchObject({
+      services: { messenger: slack, messengers: [slack, discord] },
+    });
+    // The feed says the messengers changed by the name it always had, and nothing of the rest.
+    expect((await changes()).slice(said)).toEqual([["services.messenger"]]);
+    // The row keeps the list alone: `messenger` is said in an answer, and kept in no row.
+    const [row] = await drizzleOf(h.database)
+      .select({ services: workspaces.services })
+      .from(workspaces);
+    expect(row?.services).toEqual({ ...before.services, messengers: [slack, discord] });
+    expect(row?.services).not.toHaveProperty("messenger");
+
+    // What is already so writes nothing; another order is another list.
+    await patch(alice, { services: { messengers: [slack, discord] } });
+    await patch(alice, { services: { messenger: slack, messengers: [slack, discord] } });
+    expect((await changes()).slice(said)).toHaveLength(1);
+    expect(
+      await servicesOf(await patch(alice, { services: { messengers: [discord, slack] } })),
+    ).toMatchObject({
+      messenger: discord,
+      messengers: [discord, slack],
+    });
+    expect((await changes()).slice(said)).toHaveLength(2);
+
+    // A command of before the list names one: the list of that one, and `null` the list of none.
+    expect(await servicesOf(await patch(alice, { services: { messenger: slack } }))).toMatchObject({
+      messenger: slack,
+      messengers: [slack],
+    });
+    // Where both are sent, the list is what is kept, whatever the one beside it says.
+    expect(
+      await servicesOf(
+        await patch(alice, { services: { messenger: null, messengers: [discord] } }),
+      ),
+    ).toMatchObject({ messenger: discord, messengers: [discord] });
+    const none = await servicesOf(await patch(alice, { services: { messenger: null } }));
+    expect(none).toEqual({ ...before.services, messengers: [] });
+    expect(none).not.toHaveProperty("messenger");
+    // A service left out stays as it is, the messengers too.
+    await patch(alice, { services: { messengers: [slack, discord] } });
+    expect(
+      await servicesOf(
+        await patch(alice, { services: { git: { kind: "github", organization: "acme" } } }),
+      ),
+    ).toMatchObject({ messengers: [slack, discord] });
+
+    // Read as data: a list that does not read changes nothing, and says which of it is wrong.
+    const kept = await workspaceOf(alice);
+    const refusal = async (services: unknown): Promise<string> => {
+      const refused = await patch(alice, { services });
+      expect(refused.status, JSON.stringify(services).slice(0, 70)).toBe(400);
+      return ((await refused.json()) as { error: { message: string } }).error.message;
+    };
+    expect(
+      await refusal({ messengers: [slack, { kind: "slack", workspace: "b.slack.com" }] }),
+    ).toBe("services.messengers: names slack twice.");
+    expect(await refusal({ messengers: [slack, { kind: "github" }] })).toBe(
+      "services.messengers: the second is no messenger service.",
+    );
+    expect(await refusal({ messengers: [{ kind: "discord", server: "acme" }] })).toBe(
+      "services.messengers: server is not spelled as one is.",
+    );
+    expect(
+      await refusal({
+        messengers: Array.from({ length: 6 }, (_, index) => ({ kind: `chat${index}` })),
+      }),
+    ).toBe("services.messengers: names more than 5 messengers.");
+    for (const messengers of [
+      slack,
+      [null],
+      ["slack"],
+      [[slack]],
+      [{ kind: "slack", workspace: 7 }],
+    ]) {
+      await refusal({ messengers });
+    }
+    // An older command's one messenger is refused in the words it always was.
+    expect(await refusal({ messenger: { kind: "discord", server: "acme" } })).toBe(
+      "services.messenger: server is not spelled as one is.",
+    );
+    expect(await workspaceOf(alice)).toEqual(kept);
+  });
+
+  it("read a row written before the list as the list of its one messenger (ADR-0324)", async () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const identity = { kind: "google-workspace" };
+    const rowOf = async () =>
+      (await drizzleOf(h.database).select({ services: workspaces.services }).from(workspaces))[0]
+        ?.services;
+    // As a console of before the list wrote it: a service a role, the messenger among them.
+    await drizzleOf(h.database)
+      .update(workspaces)
+      .set({ services: { identity, messenger: slack } });
+    const said = (await changes()).length;
+    expect((await workspaceOf(bob)).services).toEqual({
+      identity,
+      messenger: slack,
+      messengers: [slack],
+    });
+    // Naming what it names already changes nothing, in either shape, and leaves the row as it is.
+    await patch(alice, { services: { messenger: slack } });
+    await patch(alice, { services: { messengers: [slack] } });
+    expect((await changes()).slice(said)).toEqual([]);
+    expect(await rowOf()).toEqual({ identity, messenger: slack });
+    // The next change of a service writes the row as the list, and loses nothing of it.
+    await patch(alice, { services: { git: { kind: "github", organization: "acme" } } });
+    expect((await changes()).slice(said)).toEqual([["services.git"]]);
+    expect(await rowOf()).toEqual({
+      identity,
+      git: { kind: "github", organization: "acme" },
+      messengers: [slack],
+    });
+    await patch(alice, { services: { messengers: [slack, discord] } });
+    expect(await rowOf()).toMatchObject({ messengers: [slack, discord] });
+    await patch(alice, { services: { messengers: [] } });
+    expect(await rowOf()).toMatchObject({ messengers: [] });
   });
 
   it("refuse an identity service of a provider this deployment signs nobody in through", async () => {

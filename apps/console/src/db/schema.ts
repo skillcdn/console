@@ -114,12 +114,22 @@ export const workspaces = pgTable(
     packTokenSetAt: instant(),
     /**
      * The organization's short name and its mail and web domain (ADR-0089), from which a name at
-     * a service is put together; and the services its agents work with, by role, each its kind
-     * and a few short parameters, no secret among them.
+     * a service is put together; and the services its agents work with, each its kind and a few
+     * short parameters, no secret among them: the one it signs in through, its git host, and its
+     * messengers as a list (ADR-0324). A row written before the list names one `messenger`,
+     * which is read as the list of that one.
      */
     handle: text(),
     domain: text(),
-    services: jsonb().$type<Record<string, Record<string, string>>>().notNull().default({}),
+    services: jsonb()
+      .$type<{
+        identity?: Record<string, string>;
+        git?: Record<string, string>;
+        messengers?: Record<string, string>[];
+        messenger?: Record<string, string>;
+      }>()
+      .notNull()
+      .default({}),
     /**
      * Who keeps the organization's skills (ADR-0178), the member the notes on the pack wait
      * for; null for nobody, when they wait for the administrators. The hour of the keeper's

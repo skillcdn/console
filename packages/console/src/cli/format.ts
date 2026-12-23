@@ -72,6 +72,7 @@ import type {
   RestWork,
   RestWorkspace,
 } from "../schemas.js";
+import { namedServicesOf } from "../services.js";
 import { firstOf } from "../text.js";
 import { RUNNER_SOURCE, type RunnerWake, type TaskVerdict } from "../vocabulary.js";
 
@@ -841,16 +842,14 @@ export function formatWorkspace(
   const visibility = workspace.peopleVisibility ?? "everyone";
   const zone = workspace.timeZone ?? null;
   const token = workspace.skills.packToken ?? null;
-  const services = Object.entries(workspace.services ?? {}).filter(
-    (entry): entry is [string, Record<string, string>] => entry[1] !== undefined,
-  );
+  const services = namedServicesOf(workspace.services);
   return [
     `workspace ${workspace.name}`,
     `handle: ${workspace.handle ?? "none"}  domain: ${workspace.domain ?? "none"}  (what a name at a service is put together from, with an agent account's handle)`,
     ...(services.length === 0
       ? ["services: none  (what the agents' accounts are made at: identity, git, messenger)"]
       : services.map(
-          ([role, service]) =>
+          ({ role, service }) =>
             `service ${role}: ${[
               service.kind ?? "?",
               ...Object.entries(service)

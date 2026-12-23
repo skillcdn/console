@@ -1315,8 +1315,10 @@ export const ko: Messages = {
         identity:
           "에이전트 계정이 이 콘솔에 로그인하는 수단입니다. 이 콘솔의 로그인 수단 중 하나여야 합니다.",
         git: "에이전트의 git 계정과 데스크를 만드는 곳입니다.",
-        messenger: "에이전트가 구성원으로 들어가고, 에이전트를 깨우는 곳입니다.",
+        messenger:
+          "에이전트가 구성원으로 들어가고, 에이전트를 깨우는 곳입니다. 에이전트가 쓰는 메신저를 모두 적어 주세요.",
       },
+      anotherMessenger: "다른 메신저",
       kind: "서비스",
       noService: "없음",
       other: "다른 서비스",
@@ -1325,6 +1327,7 @@ export const ko: Messages = {
         organization: "조직",
         account: "계정 이름",
         workspace: "워크스페이스 주소",
+        server: "서버 ID",
         group: "그룹",
         host: "호스트 (gitlab.com이 아닐 때)",
         form: "계정 형태",
@@ -1340,6 +1343,7 @@ export const ko: Messages = {
         organization: "조직",
         account: "계정 이름",
         workspace: "워크스페이스",
+        server: "서버",
         group: "그룹",
         host: "호스트",
         form: "계정 형태",
@@ -1354,6 +1358,7 @@ export const ko: Messages = {
         role: (role) => `이 서비스는 ${role} 용도로 쓸 수 없습니다.`,
         unknown: (name) => `이 서비스에는 ${name} 값을 쓸 수 없습니다.`,
         spelling: (name) => `${name}: 이 서비스가 받는 형식이 아닙니다.`,
+        twice: (name) => `${name}은(는) 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.`,
       },
     },
     workspace: {

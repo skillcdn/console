@@ -1,15 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { isDomain, restWorkspacePatchSchema, serviceProblem, serviceProblemOf } from "./schemas.js";
+import { MAX_MESSENGERS } from "./limits.js";
+import {
+  isDomain,
+  messengersProblem,
+  restWorkspacePatchSchema,
+  restWorkspaceServicesSchema,
+  SERVICE_KINDS,
+  serviceProblem,
+  serviceProblemOf,
+  serviceShapeOf,
+} from "./schemas.js";
 import {
   agentAddressOf,
   agentLoginOf,
   describeService,
   deskRemoteOf,
   fillTemplate,
+  messengersOf,
+  namedServicesOf,
   SERVICE_PROVIDERS,
   serviceAccountOf,
   serviceNamesOf,
   serviceProviderOf,
+  servicesAnswerOf,
 } from "./services.js";
 
 // The services a workspace's agents work with (ADR-0089): the names put together from the two
@@ -107,7 +120,7 @@ describe("what a kind of service says of itself", () => {
     expect(git.asks[0]?.title).toBe("The account `acme-mira` at GitHub");
     // What has to be there is said, and never who makes it or what a service's terms ask: that
     // is the organization's to say (ADR-0094).
-    for (const kind of ["github", "gitlab", "google-workspace", "slack", "forge"]) {
+    for (const kind of ["github", "gitlab", "google-workspace", "slack", "discord", "forge"]) {
       for (const role of ["identity", "git", "messenger"] as const) {
         const said = describeService(role, { kind, organization: "acme", group: "acme" }, ACME);
         const words = [...said.guide, ...said.asks.flatMap((item) => [item.title, item.body])].join(
@@ -135,7 +148,7 @@ describe("what a kind of service says of itself", () => {
     );
     expect(messenger.provider.wakeSource).toBe("slack");
     expect(messenger.guide[0]).toContain("`acme.slack.com`");
-    expect(messenger.asks[0]?.title).toBe("An invitation for mira to the messenger");
+    expect(messenger.asks[0]?.title).toBe("An invitation for mira to Slack");
     // The agent's own address is the one it signs in with, where that is an address; a login
     // at a git host is none, and nothing is put together in its place.
     expect(agentAddressOf(WORKSPACE_WITH_IDENTITY, "mira")).toBe("mira@acme.example");
@@ -158,6 +171,50 @@ describe("what a kind of service says of itself", () => {
     expect(messenger.guide[0]).toBe(
       "An invitation to `acme.slack.com` as a member, sent to an address the agent reads: it is a member there as a person is, called by its name.",
     );
+  });
+
+  it("has an agent at Discord make an app of its own, and asks a person for an account and one approval", () => {
+    const service = { kind: "discord", server: "112233445566778899" };
+    const said = describeService("messenger", service, ACME, "mira@acme.example");
+    expect(said.provider).toMatchObject({
+      name: "Discord",
+      roles: ["messenger"],
+      wakeSource: "discord",
+      account: undefined,
+      signsInThrough: undefined,
+    });
+    // What has to be there is an account the agent signs in with (ADR-0183); the rest is its own.
+    expect(said.guide).toEqual([
+      "An account at Discord for the agent to sign in with, made if it is not there yet, under `mira@acme.example`, the address the agent signs in with: with it the agent makes an application of its own at Discord's developer portal, whose bot is what it is in the Discord server `112233445566778899`, called by its name.",
+    ]);
+    expect(said.onboarding.map((item) => item.title)).toEqual([
+      "Make your app at Discord and add its bot to the server",
+      "Be woken by Discord, and read and send there as yourself",
+    ]);
+    const own = said.onboarding.map((item) => item.body).join("\n");
+    // The agent does the setup in its own browser, by the page of its skill, and keeps the
+    // token where only it reads it.
+    expect(own).toContain("https://discord.com/developers/applications");
+    expect(own).toContain("references/discord-app.md");
+    expect(own).toContain("guild_id=112233445566778899");
+    expect(own).toContain("discord.bot_token");
+    expect(own).toContain('add "discord" to "wake" in runner.json');
+    // A person is asked for what a person's hand is needed for, and for nothing else.
+    expect(said.asks.map((item) => item.title)).toEqual([
+      "An account at Discord for mira",
+      "The bot of mira added to the Discord server",
+    ]);
+    expect(said.asks[0]?.body).toContain("`mira@acme.example`, the address you sign in with");
+    expect(said.asks[1]?.body).toContain("the Discord server `112233445566778899`");
+    // Without a server or an address, the words still name a place and make up no address.
+    const bare = describeService("messenger", { kind: "discord" }, ACME);
+    expect(bare.guide[0]).toContain("under an address the agent reads");
+    expect(bare.guide[0]).toContain("the organization's Discord server");
+    expect(bare.onboarding.map((item) => item.body).join("\n")).not.toContain("guild_id");
+    expect(bare.asks[0]?.body).toContain("name none yourself");
+    expect(
+      deskRemoteOf({ handle: "acme", domain: null, services: { messenger: service } }, "mira"),
+    ).toBeUndefined();
   });
 
   it("names a GitLab by its group and its host, and an account there in the form the entry says", () => {
@@ -246,7 +303,17 @@ describe("what a kind of service says of itself", () => {
       "gitlab",
       "google-workspace",
       "slack",
+      "discord",
     ]);
+    // The roles a kind may have are said once, by its shape, and the module reads them there.
+    expect(SERVICE_KINDS).toEqual(SERVICE_PROVIDERS.map((one) => one.kind));
+    for (const one of SERVICE_PROVIDERS) {
+      expect(one.roles, one.kind).toEqual(serviceShapeOf(one.kind)?.roles);
+      expect(one.roles.length, one.kind).toBeGreaterThan(0);
+    }
+    expect(serviceShapeOf("discord")).toEqual({ roles: ["messenger"], parameters: ["server"] });
+    expect(serviceShapeOf("gitlab")?.parameters).toEqual(["group", "host", "form", "account"]);
+    expect(serviceShapeOf("forgejo")).toBeUndefined();
     // Says nothing of a secret, whatever the kind.
     for (const one of SERVICE_PROVIDERS) {
       const text = JSON.stringify(
@@ -266,6 +333,13 @@ describe("a service as an administrator names one", () => {
     ).toBeUndefined();
     expect(
       serviceProblem("messenger", { kind: "slack", workspace: "acme.slack.com" }),
+    ).toBeUndefined();
+    expect(serviceProblem("messenger", { kind: "discord" })).toBeUndefined();
+    expect(
+      serviceProblem("messenger", { kind: "discord", server: "112233445566778899" }),
+    ).toBeUndefined();
+    expect(
+      serviceProblem("messenger", { kind: "discord", server: "11223344556677889900" }),
     ).toBeUndefined();
     expect(serviceProblem("git", { kind: "gitlab" })).toBeUndefined();
     expect(
@@ -297,6 +371,14 @@ describe("a service as an administrator names one", () => {
       ["git", { kind: "github", account: "{agent}/../x" }],
       ["git", { kind: "github", account: "{org}-{agent}" }],
       ["messenger", { kind: "slack", workspace: "https://acme.slack.com/" }],
+      ["git", { kind: "discord" }],
+      ["identity", { kind: "discord" }],
+      ["messenger", { kind: "discord", server: "acme" }],
+      ["messenger", { kind: "discord", server: "1122334455667788" }],
+      ["messenger", { kind: "discord", server: "112233445566778899001" }],
+      ["messenger", { kind: "discord", server: "112233445566778899\n" }],
+      ["messenger", { kind: "discord", guild: "112233445566778899" }],
+      ["messenger", { kind: "discord", workspace: "acme.slack.com" }],
       ["git", {}],
       ["git", { kind: "GitHub" }],
       ["git", { kind: "../etc" }],
@@ -312,6 +394,19 @@ describe("a service as an administrator names one", () => {
     ] as const) {
       expect(serviceProblem(role, service), JSON.stringify(service)).toBeDefined();
     }
+  });
+
+  it("reads a kind spelled as something every object has as a kind it does not know", () => {
+    for (const kind of ["constructor", "toString", "valueOf", "hasOwnProperty"]) {
+      const lower = kind.toLowerCase();
+      expect(serviceShapeOf(kind), kind).toBeUndefined();
+      expect(serviceShapeOf(lower), lower).toBeUndefined();
+      expect(() => serviceProblemOf("git", { kind: lower }), lower).not.toThrow();
+      expect(serviceProblem("git", { kind: lower }), lower).toBeUndefined();
+      expect(serviceProviderOf(lower).name, lower).toBe(lower);
+      expect(messengersProblem([{ kind: lower }]), lower).toBeUndefined();
+    }
+    expect(serviceProblem("git", { kind: "__proto__" })).toBe("names no kind");
   });
 
   it("says what is wrong as a fact a page puts into words, and in words for a program", () => {
@@ -381,5 +476,116 @@ describe("a service as an administrator names one", () => {
     expect(isDomain("mail.acme.co.kr")).toBe(true);
     expect(isDomain("localhost")).toBe(false);
     expect(isDomain("acme..example")).toBe(false);
+  });
+});
+
+describe("the messengers of a workspace", () => {
+  const SLACK = { kind: "slack", workspace: "acme.slack.com" };
+  const DISCORD = { kind: "discord", server: "112233445566778899" };
+  const GIT = { kind: "github", organization: "acme" };
+
+  it("are read as a list in either shape a console answers them in", () => {
+    // What a console answers now, and what one of before the list answered: one messenger.
+    expect(messengersOf({ messenger: SLACK, messengers: [SLACK, DISCORD] })).toEqual([
+      SLACK,
+      DISCORD,
+    ]);
+    expect(messengersOf({ messenger: SLACK })).toEqual([SLACK]);
+    expect(messengersOf({ messengers: [] })).toEqual([]);
+    expect(messengersOf({})).toEqual([]);
+    expect(messengersOf(undefined)).toEqual([]);
+    // The list is what is read where both are there, whatever the one beside it says.
+    expect(messengersOf({ messenger: DISCORD, messengers: [SLACK] })).toEqual([SLACK]);
+  });
+
+  it("stand each as a service of their own among the services read whole", () => {
+    expect(
+      namedServicesOf({
+        messengers: [SLACK, DISCORD],
+        git: GIT,
+        identity: { kind: "google-workspace" },
+      }),
+    ).toEqual([
+      { role: "identity", service: { kind: "google-workspace" } },
+      { role: "git", service: GIT },
+      { role: "messenger", service: SLACK },
+      { role: "messenger", service: DISCORD },
+    ]);
+    expect(namedServicesOf({ messenger: SLACK })).toEqual([{ role: "messenger", service: SLACK }]);
+    expect(namedServicesOf({})).toEqual([]);
+    expect(namedServicesOf(undefined)).toEqual([]);
+  });
+
+  it("are answered as the list, with the first beside it for whoever reads one", () => {
+    expect(servicesAnswerOf({ git: GIT, messengers: [DISCORD, SLACK] })).toEqual({
+      git: GIT,
+      messenger: DISCORD,
+      messengers: [DISCORD, SLACK],
+    });
+    expect(servicesAnswerOf({ messengers: [] })).toEqual({ messengers: [] });
+    expect(servicesAnswerOf({ identity: undefined, git: undefined, messengers: [] })).toEqual({
+      messengers: [],
+    });
+    // The answer's schema takes both shapes: a console of before the list answers no list.
+    for (const services of [
+      { messenger: SLACK },
+      { messenger: SLACK, messengers: [SLACK, DISCORD] },
+      {},
+    ]) {
+      const read = restWorkspaceServicesSchema.safeParse(services);
+      expect(read.success, JSON.stringify(services)).toBe(true);
+    }
+  });
+
+  it("are named once each, and no more of them than the bound", () => {
+    expect(messengersProblem([])).toBeUndefined();
+    expect(messengersProblem([SLACK])).toBeUndefined();
+    expect(messengersProblem([SLACK, DISCORD])).toBeUndefined();
+    expect(messengersProblem([DISCORD, SLACK, { kind: "matrix", room: "acme" }])).toBeUndefined();
+    // One messenger is refused in the words it always was; among several, the words say which.
+    expect(messengersProblem([{ kind: "github" }])).toBe("is no messenger service");
+    expect(messengersProblem([SLACK, { kind: "github" }])).toBe(
+      "the second is no messenger service",
+    );
+    expect(messengersProblem([{ kind: "discord", server: "acme" }, SLACK])).toBe(
+      "the first server is not spelled as one is",
+    );
+    expect(messengersProblem([SLACK, {}])).toBe("the second names no kind");
+    // A kind is one member and one source that wakes: twice is refused, whatever it names.
+    expect(messengersProblem([SLACK, { kind: "slack", workspace: "other.slack.com" }])).toBe(
+      "names slack twice",
+    );
+    expect(messengersProblem([SLACK, DISCORD, { kind: "discord" }])).toBe("names discord twice");
+    const many = Array.from({ length: MAX_MESSENGERS + 1 }, (_, index) => ({ kind: `m${index}` }));
+    expect(messengersProblem(many.slice(0, MAX_MESSENGERS))).toBeUndefined();
+    expect(messengersProblem(many)).toBe(`names more than ${MAX_MESSENGERS} messengers`);
+  });
+
+  it("are taken by the patch as a list, or as the one an older command sends", () => {
+    const patch = (value: unknown) => restWorkspacePatchSchema.safeParse(value).success;
+    expect(patch({ services: { messengers: [SLACK, DISCORD] } })).toBe(true);
+    expect(patch({ services: { messengers: [] } })).toBe(true);
+    expect(patch({ services: { messenger: SLACK } })).toBe(true);
+    expect(patch({ services: { messenger: null } })).toBe(true);
+    expect(patch({ services: { messenger: SLACK, messengers: [SLACK, DISCORD] } })).toBe(true);
+    for (const services of [
+      { messengers: [SLACK, SLACK] },
+      { messengers: [SLACK, { kind: "github" }] },
+      { messengers: [{ kind: "discord", server: "acme" }] },
+      { messengers: SLACK },
+      { messengers: [null] },
+      { messengers: ["slack"] },
+      { messengers: [[SLACK]] },
+      { messengers: [{ kind: "slack", workspace: "x".repeat(300) }] },
+      {
+        messengers: Array.from({ length: MAX_MESSENGERS + 1 }, (_, index) => ({
+          kind: `m${index}`,
+        })),
+      },
+      { messengers: Array.from({ length: 5000 }, () => SLACK) },
+      { messenger: [SLACK] },
+    ]) {
+      expect(patch({ services }), JSON.stringify(services).slice(0, 70)).toBe(false);
+    }
   });
 });

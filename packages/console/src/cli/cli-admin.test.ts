@@ -410,7 +410,9 @@ describe("configuring, as the person", () => {
       services: {
         identity: { kind: "google-workspace" },
         git: { kind: "github", organization: "acme" },
+        // No messenger, said both as the list and as the one a console of before the list reads.
         messenger: null,
+        messengers: [],
       },
     });
     expect(changed.out()).toContain("handle: acme  domain: acme.example");
@@ -438,6 +440,61 @@ describe("configuring, as the person", () => {
       login: "mira@acme.example",
       handle: "mira",
     });
+  });
+
+  it("names several messengers, each --service messenger of the line one of them (ADR-0324)", async () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const both = {
+      ...ME.workspace,
+      services: { messenger: slack, messengers: [slack, discord] },
+    };
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/me": { body: { ...ME, workspace: both } },
+      "PATCH /api/v1/workspace": [
+        { body: both },
+        // A console of before the list: it reads the one and answers the one.
+        { body: { ...ME.workspace, services: { messenger: slack } } },
+        { body: { ...ME.workspace, services: { messenger: discord, messengers: [discord] } } },
+        { body: { ...ME.workspace, services: { messenger: discord } } },
+      ],
+    });
+    const sent = () => calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body;
+    const line =
+      "workspace edit --service messenger=slack,workspace=acme.slack.com --service messenger=discord,server=112233445566778899";
+    const changed = await cli(line);
+    // The list anew, in the order of the line, and its first for a console that reads one.
+    expect(sent()).toEqual({ services: { messenger: slack, messengers: [slack, discord] } });
+    expect(changed.out()).toContain(
+      "service messenger: slack, workspace=acme.slack.com\nservice messenger: discord, server=112233445566778899\n",
+    );
+    expect(changed.err()).toBe("");
+    expect((await cli("workspace")).out()).toContain(
+      "service messenger: discord, server=112233445566778899",
+    );
+    // A console that kept the first alone: said, where the answer alone would not show it.
+    const kept = await cli(line);
+    expect(kept.out()).toContain("service messenger: slack, workspace=acme.slack.com");
+    expect(kept.out()).not.toContain("discord");
+    expect(kept.err()).toBe(
+      "This console is of before a workspace named several messengers: it kept the first alone, slack.\n",
+    );
+    // A line with one means what it meant, to either console, and nothing is said of it.
+    for (const _ of [0, 1]) {
+      const one = await cli("workspace edit --service messenger=discord,server=112233445566778899");
+      expect(sent()).toEqual({ services: { messenger: discord, messengers: [discord] } });
+      expect(one.out()).toContain("service messenger: discord, server=112233445566778899");
+      expect(one.err()).toBe("");
+    }
+    // None stands alone: beside a messenger, the line says two things of one list.
+    await refuses(
+      "workspace edit --service messenger=slack --service messenger=none",
+      "messenger=none takes every messenger away, and stands alone: say --service messenger=<kind> once for each messenger the workspace names, or --service messenger=none.",
+    );
+    await refuses(
+      "workspace edit --service messenger=none --service messenger=discord",
+      "messenger=none takes every messenger away, and stands alone",
+    );
   });
 
   it("sets, connects and removes the workspace's SkillCDN token for an administrator, and shows it to nobody", async () => {

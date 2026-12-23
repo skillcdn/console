@@ -157,7 +157,7 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     expect(words).toContain("Make the repository `acme-mira/desk`, private");
     expect(words).toContain("`console agent mira --account <service>=<name>`");
     expect(words).toContain('`console task new "Set up @mira" --project <key> --take`');
-    expect(words).toContain("**An invitation for mira to the messenger.**");
+    expect(words).toContain("**An invitation for mira to Slack.**");
     expect(words).not.toContain("The account `acme-mira` at GitHub");
     expect(words.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
 
@@ -293,6 +293,46 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
         (agent) => agent.person.login,
       ),
     ).not.toContain("gus");
+  });
+
+  it("gives an account the items of each messenger the workspace names (ADR-0324)", async () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    await send(alice, "PATCH", REST_ROUTES.workspace, {
+      services: { messengers: [slack, discord] },
+    });
+    const made = await send(alice, "POST", REST_ROUTES.agents, {
+      host: "gh",
+      login: "eli",
+      handle: "juno",
+      name: "Juno",
+    });
+    expect(made.status).toBe(201);
+    const words =
+      (await readAs(restSignalsSchema, alice, agentPath("juno", "signals"))).items[0]?.text ?? "";
+    expect(words).toBe(
+      onboardingOf({
+        handle: "juno",
+        login: "eli",
+        workspace: {
+          handle: "acme",
+          domain: "acme.example",
+          services: {
+            identity: { kind: "github" },
+            git: { kind: "github", organization: "acme" },
+            messengers: [slack, discord],
+          },
+        },
+      }).body,
+    );
+    // Each in the words of its own kind, with what it asks a person for, and said whole.
+    expect(words).toContain("**Join Slack and set your profile.**");
+    expect(words).toContain("**Make your app at Discord and add its bot to the server.**");
+    expect(words).toContain("with guild_id=112233445566778899");
+    expect(words).toContain("**The bot of juno added to the Discord server.**");
+    expect(words.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+    expect(words).not.toContain("Cut here");
+    await send(alice, "PATCH", REST_ROUTES.workspace, { services: { messengers: [slack] } });
   });
 });
 

@@ -430,6 +430,54 @@ describe("the desk's template", () => {
     expect(deskServicesOf({ handle: "acme", domain: null }, "mira")).toEqual([]);
   });
 
+  it("says the messengers of a workspace that names several on the one line (ADR-0324)", () => {
+    const messengers: Record<string, string>[] = [
+      { kind: "slack", workspace: "acme.slack.com" },
+      { kind: "discord", server: "112233445566778899" },
+    ];
+    const workspace = {
+      handle: "acme",
+      domain: "acme.example",
+      services: {
+        identity: { kind: "google-workspace" },
+        git: { kind: "github", organization: "acme" },
+        messengers,
+      },
+    };
+    const services = deskServicesOf(workspace, "mira");
+    expect(services).toEqual([
+      { role: "identity", name: "Google Workspace", account: "mira@acme.example" },
+      { role: "git", name: "GitHub", account: "acme-mira" },
+      { role: "messenger", name: "Slack", account: undefined },
+      { role: "messenger", name: "Discord", account: undefined },
+    ]);
+    const instructions = deskFiles({ ...MIRA, services }).get("AGENTS.md") ?? "";
+    expect(instructions).toContain("- My messengers are Slack and Discord.\n");
+    expect(instructions).not.toContain("My messenger is");
+    // A second messenger costs every session its name, and nothing else of the file grows:
+    // within its bound still (ADR-0174).
+    const one = deskFiles(MIRA).get("AGENTS.md") ?? "";
+    expect(instructions.length).toBeLessThanOrEqual(DESK_INSTRUCTIONS_AT_MOST);
+    expect(instructions.length - one.length).toBe(
+      "- My messengers are Slack and Discord.".length - "- My messenger is Slack.".length,
+    );
+    // More of them are listed as a sentence lists names, each with what the account is called.
+    const three =
+      deskFiles({
+        ...MIRA,
+        services: [
+          { role: "messenger", name: "Slack", account: undefined },
+          { role: "messenger", name: "Discord", account: "mira" },
+          { role: "messenger", name: "matrix", account: undefined },
+        ],
+      }).get("AGENTS.md") ?? "";
+    expect(three).toContain("- My messengers are Slack, Discord, where I am `mira` and matrix.\n");
+    // The one a console of before the list answers is read as a list of one.
+    expect(
+      deskServicesOf({ ...workspace, services: { messenger: { kind: "discord" } } }, "mira"),
+    ).toEqual([{ role: "messenger", name: "Discord", account: undefined }]);
+  });
+
   it("writes what a persona says as text: a name makes no heading, no markup and no second line", () => {
     const hostile: DeskInput = {
       agent: {

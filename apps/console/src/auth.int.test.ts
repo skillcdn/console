@@ -134,7 +134,7 @@ describe("signing in", () => {
         name: "Acme",
         handle: null,
         domain: null,
-        services: {},
+        services: { messengers: [] },
         tokenDaysAtMost: null,
         skills: {
           source: "https://skillcdn.ai",

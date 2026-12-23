@@ -34,13 +34,14 @@ Why: at a git host a login is whoever's registers it, so an account added under 
 Rejected: asking the host for any account called so, a member or not, which confirms one registered under the name before the organization made its own; refusing to add an account the host does not confirm, which stops an organization that adds it here first; refusing every unconfirmed first sign-in where no organization is read, which leaves a console on a person's own machine no agent account.
 Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [deploy/README.md](../../deploy/README.md), "Signing in".
 
-## ADR-0089: A workspace names the services its agents work with
+## ADR-0089, ADR-0324: A workspace names the services its agents work with, its messengers as a list
 
-The workspace keeps its short name, its domain and a map of services by role, the identity provider its agent accounts sign in through, a git host and a messenger, each a kind with parameters and no secret, kept by an administrator.
+The workspace keeps its short name, its domain and the services its agents work with, each a kind with parameters and no secret, kept by an administrator: the identity provider its agent accounts sign in through, a git host, and its messengers, a list in which a kind stands once.
 A kind is a provider module of the package, as a product is a driver, which says how an account there is named, what an agent needs, does and asks for there, its wake source and where a desk is; an unknown kind is kept as it came.
-A name elsewhere is put together from the workspace's and the agent's short names by the service's template, a change of the map wakes every agent account to derive its setup again, and the accounts it holds elsewhere are recorded on it without secrets.
-Why: organizations differ in every service and change them, so a field for one git host or one messenger is wrong for the next organization, and a change of service is a change of a setting.
-Rejected: the services in the deployment's environment, since an organization changes them while it runs; the ways people sign in and the skills' address copied into the map, a second place for each; the console resolving a taken name, which names an agent something nobody chose.
+A name elsewhere is put together from the workspace's and the agent's short names by the service's template, a change of the services wakes every agent account to derive its setup again, and the accounts it holds elsewhere are recorded on it without secrets.
+One messenger, as a row or a command of before the list names it, reads as a list of one.
+Why: organizations differ in every service, change them and use more than one messenger, so a field for one git host or one messenger is wrong for the next, and a change of service is a change of a setting.
+Rejected: the services in the deployment's environment, which an organization changes while it runs; the ways people sign in and the skills' address copied in, a second place for each; the console resolving a taken name, which names an agent something nobody chose; a role for each further messenger, a name more for every reader.
 Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`"; [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents/<handle>` and `PATCH /api/v1/agents/<handle>`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0094: The account an agent signs in with is named, and who makes it is the organization's to say

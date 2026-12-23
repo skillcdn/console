@@ -1116,7 +1116,10 @@ export async function boardWakesOf(database: Database, event: EventRecord): Prom
   }
   // The names an agent is called by elsewhere are put together from these (ADR-0089).
   const fields = event.data.fields ?? [];
-  if (!["services", "handle", "domain"].some((field) => fields.includes(field))) {
+  // A service is said by its role, `services.git`: any of them is a change of the services.
+  if (
+    !fields.some((field) => field === "handle" || field === "domain" || /^services\b/.test(field))
+  ) {
     return [];
   }
   return (await everyAgent(database, event.workspaceId, event.createdAt)).map((account) => ({

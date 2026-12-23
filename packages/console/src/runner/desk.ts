@@ -1,7 +1,6 @@
 import { agentHref } from "../router.js";
 import type { RestWorkspace } from "../schemas.js";
-import { describeService, serviceNamesOf } from "../services.js";
-import { SERVICE_ROLES } from "../vocabulary.js";
+import { describeService, namedServicesOf, serviceNamesOf } from "../services.js";
 import { DEFAULT_RUNNER_CONFIG, type RunnerConfig } from "./config.js";
 
 // The desk (ADR-0088): an agent account's own repository, where who it is, how it works and
@@ -41,20 +40,17 @@ export interface DeskInput {
 
 /**
  * The services a workspace names, as a desk says them for one agent account: what each is
- * called, and what the account is called there, in the order of what each is to an agent.
+ * called, and what the account is called there, in the order of what each is to an agent, a
+ * workspace's messengers each in their own entry (ADR-0324).
  */
 export function deskServicesOf(
   workspace: Pick<RestWorkspace, "handle" | "domain" | "services">,
   handle: string,
 ): NonNullable<DeskInput["services"]> {
   const names = serviceNamesOf(workspace, handle);
-  return SERVICE_ROLES.flatMap((role) => {
-    const service = workspace.services?.[role];
-    if (service === undefined) {
-      return [];
-    }
+  return namedServicesOf(workspace.services).map(({ role, service }) => {
     const described = describeService(role, service, names);
-    return [{ role, name: described.provider.name, account: described.account }];
+    return { role, name: described.provider.name, account: described.account };
   });
 }
 
@@ -74,6 +70,15 @@ const ROLE_WORDS: Readonly<Record<string, string>> = {
   git: "My git host is",
   messenger: "My messenger is",
 };
+
+/** What a role is said with where a workspace names several services for it: its messengers (ADR-0324). */
+const ROLE_WORDS_SEVERAL: Readonly<Record<string, string>> = {
+  messenger: "My messengers are",
+};
+
+/** Names as a sentence lists them: one, two with "and", more with commas before it. */
+const listed = (names: readonly string[]): string =>
+  names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 function readme(input: DeskInput): string {
   const name = plain(input.agent.name);
@@ -100,11 +105,22 @@ What I do is on the console's board, under my own name.
 function agents(input: DeskInput): string {
   const name = plain(input.agent.name);
   const title = input.agent.title === null ? "" : plain(input.agent.title);
-  const services = (input.services ?? []).map((service) => {
-    const words = ROLE_WORDS[service.role] ?? `For ${plain(service.role)} I use`;
+  // A line a role, so that a second messenger costs every session a name and no line of its own.
+  const byRole = new Map<string, string[]>();
+  for (const service of input.services ?? []) {
     const account =
       service.account === undefined ? "" : `, where I am \`${plain(service.account)}\``;
-    return `- ${words} ${plain(service.name)}${account}.`;
+    byRole.set(service.role, [
+      ...(byRole.get(service.role) ?? []),
+      `${plain(service.name)}${account}`,
+    ]);
+  }
+  const services = [...byRole].map(([role, names]) => {
+    const words =
+      (names.length > 1 ? ROLE_WORDS_SEVERAL[role] : undefined) ??
+      ROLE_WORDS[role] ??
+      `For ${plain(role)} I use`;
+    return `- ${words} ${listed(names)}.`;
   });
   // Nothing is said here of who hears whom at the messenger: an agent account's message wakes
   // another as a member's does (ADR-0191), and what an agent judges by whether to answer is

@@ -1436,8 +1436,10 @@ export const en = {
         identity:
           "What an agent account signs in to this console through: one of the ways people sign in here.",
         git: "Where an agent's git account and its desk are made.",
-        messenger: "Where an agent is a member, and what wakes it.",
+        messenger:
+          "Where an agent is a member, and what wakes it. Name each one the agents work at.",
       },
+      anotherMessenger: "Another messenger",
       kind: "Service",
       noService: "None",
       other: "Another",
@@ -1446,6 +1448,7 @@ export const en = {
         organization: "Organization",
         account: "Account name",
         workspace: "Workspace address",
+        server: "Server ID",
         group: "Group",
         host: "Host, where it is not gitlab.com",
         form: "Form of account",
@@ -1462,6 +1465,7 @@ export const en = {
         organization: "organization",
         account: "account name",
         workspace: "workspace",
+        server: "server",
         group: "group",
         host: "host",
         form: "form of account",
@@ -1477,6 +1481,7 @@ export const en = {
         role: (role: string) => `This service cannot be named for ${role}.`,
         unknown: (name: string) => `This service takes no ${name}.`,
         spelling: (name: string) => `${name}: not written as this service takes it.`,
+        twice: (name: string) => `${name} is named above already: a messenger is named once.`,
       },
     },
     workspace: {

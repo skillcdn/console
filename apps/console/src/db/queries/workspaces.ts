@@ -1,4 +1,11 @@
-import { DEFAULT_PACK_ROUND, type PeopleVisibility, type WeekStart } from "@skillcdn/console/api";
+import {
+  DEFAULT_PACK_ROUND,
+  messengersOf,
+  type PeopleVisibility,
+  type RestWorkspaceServices,
+  servicesAnswerOf,
+  type WeekStart,
+} from "@skillcdn/console/api";
 import { eq, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { workspaces } from "../schema.js";
@@ -37,8 +44,12 @@ export interface WorkspaceSettings {
   /** The organization's short name and its domain (ADR-0089); null each for none. */
   readonly handle: string | null;
   readonly domain: string | null;
-  /** The services its agents work with, by role: a kind and a few short parameters each. */
-  readonly services: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * The services its agents work with, as the console answers them (ADR-0089, ADR-0324): a kind
+   * and a few short parameters each, the one it signs in through, its git host and its
+   * messengers, always as a list here, with the first of them as `messenger` too.
+   */
+  readonly services: RestWorkspaceServices;
   /**
    * Who keeps the organization's skills (ADR-0178), by their id, null for nobody; and the hour
    * of the keeper's round, `HH:MM` in the workspace's time zone, null for no round.
@@ -56,7 +67,7 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   packTokenSetAt: null,
   handle: null,
   domain: null,
-  services: {},
+  services: { messengers: [] },
   packKeeperId: null,
   packRoundAt: DEFAULT_PACK_ROUND,
 };
@@ -75,11 +86,21 @@ const PATCHABLE = [
 export type WorkspaceSettingsPatch = Partial<
   Pick<WorkspaceSettings, (typeof PATCHABLE)[number]>
 > & {
-  /** The services named anew, by role: one left out stays, null takes one away. */
+  /**
+   * The services named anew: `identity` and `git` by role, one left out stays and null takes
+   * one away; `messengers` the list of them anew (ADR-0324), left out for the list as it is.
+   */
   readonly services?:
-    | Readonly<Record<string, Readonly<Record<string, string>> | null | undefined>>
+    | {
+        readonly identity?: Service | null | undefined;
+        readonly git?: Service | null | undefined;
+        readonly messengers?: readonly Service[] | undefined;
+      }
     | undefined;
 };
+
+/** A service as it is kept: its kind and a few short parameters. */
+type Service = Readonly<Record<string, string>>;
 
 const settingsColumns = {
   peopleVisibility: workspaces.peopleVisibility,
@@ -95,15 +116,35 @@ const settingsColumns = {
 };
 
 /** The same parameters under the same names, whatever order they were written in. */
-const sameService = (
-  a: Readonly<Record<string, string>> | undefined,
-  b: Readonly<Record<string, string>> | undefined,
-): boolean =>
+const sameService = (a: Service | undefined, b: Service | undefined): boolean =>
   a === b ||
   (a !== undefined &&
     b !== undefined &&
     Object.keys(a).length === Object.keys(b).length &&
     Object.entries(a).every(([name, value]) => b[name] === value));
+
+/** The same messengers in the same order. */
+const sameMessengers = (a: readonly Service[], b: readonly Service[]): boolean =>
+  a.length === b.length && a.every((one, index) => sameService(one, b[index]));
+
+/**
+ * A row's settings as the rest of the console reads them: the services in the shape they are
+ * answered in, whichever shape the row was written in (ADR-0324). A row of before the list
+ * names one `messenger`, read as the list of that one; it is written as a list the next time
+ * an administrator changes a service.
+ */
+const settingsOf = (
+  row: Omit<WorkspaceSettings, "services"> & {
+    readonly services: (typeof workspaces.$inferSelect)["services"];
+  },
+): WorkspaceSettings => ({
+  ...row,
+  services: servicesAnswerOf({
+    identity: row.services.identity,
+    git: row.services.git,
+    messengers: messengersOf(row.services),
+  }),
+});
 
 /** The SkillCDN token the organization's pack is read with (ADR-0036), sealed, and when it was set. */
 export interface WorkspacePackToken {
@@ -152,7 +193,7 @@ export async function setWorkspacePackToken(
       throw new Error("the workspace was not found");
     }
     if (current.packTokenSetAt === null && sealed === undefined) {
-      return current;
+      return settingsOf(current);
     }
     const setAt = sealed === undefined ? null : now;
     await tx
@@ -166,7 +207,7 @@ export async function setWorkspacePackToken(
       data: { fields: ["packToken"] },
       now,
     });
-    return { ...current, packTokenSetAt: setAt };
+    return settingsOf({ ...current, packTokenSetAt: setAt });
   });
 }
 
@@ -235,7 +276,7 @@ export async function readWorkspaceSettings(
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId))
     .limit(1);
-  return row ?? DEFAULT_WORKSPACE_SETTINGS;
+  return row === undefined ? DEFAULT_WORKSPACE_SETTINGS : settingsOf(row);
 }
 
 /**
@@ -253,14 +294,18 @@ export async function updateWorkspaceSettings(
 ): Promise<WorkspaceSettings> {
   const { workspaceId, actor, patch, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
-    const [current] = await tx
+    const [row] = await tx
       .select(settingsColumns)
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId))
       .for("update");
-    if (current === undefined) {
+    if (row === undefined) {
       throw new Error("the workspace was not found");
     }
+    const current = settingsOf(row);
+    const named = patch.services ?? {};
+    const identity = named.identity === undefined ? current.services.identity : named.identity;
+    const git = named.git === undefined ? current.services.git : named.git;
     const next: WorkspaceSettings = {
       peopleVisibility: patch.peopleVisibility ?? current.peopleVisibility,
       weekStart: patch.weekStart ?? current.weekStart,
@@ -271,26 +316,28 @@ export async function updateWorkspaceSettings(
       domain: patch.domain === undefined ? current.domain : patch.domain,
       packKeeperId: patch.packKeeperId === undefined ? current.packKeeperId : patch.packKeeperId,
       packRoundAt: patch.packRoundAt === undefined ? current.packRoundAt : patch.packRoundAt,
-      services: (() => {
-        const services: Record<string, Readonly<Record<string, string>>> = { ...current.services };
-        for (const [role, service] of Object.entries(patch.services ?? {})) {
-          if (service === null) {
-            delete services[role];
-          } else if (service !== undefined) {
-            services[role] = service;
-          }
-        }
-        return services;
-      })(),
+      services: servicesAnswerOf({
+        identity: identity ?? undefined,
+        git: git ?? undefined,
+        messengers: named.messengers ?? messengersOf(current.services),
+      }),
     };
-    const roles = new Set([...Object.keys(current.services), ...Object.keys(next.services)]);
     const fields: string[] = [
       ...PATCHABLE.filter((field) => next[field] !== current[field]),
-      // A service that changed is said by its role: `services.git`.
-      ...[...roles]
-        .filter((role) => !sameService(current.services[role], next.services[role]))
-        .sort()
-        .map((role) => `services.${role}`),
+      // A service that changed is said by its role, `services.git`, and the messengers, whose
+      // list changed, by theirs.
+      ...(
+        [
+          ["git", sameService(current.services.git, next.services.git)],
+          ["identity", sameService(current.services.identity, next.services.identity)],
+          [
+            "messenger",
+            sameMessengers(messengersOf(current.services), messengersOf(next.services)),
+          ],
+        ] as const
+      )
+        .filter(([, same]) => !same)
+        .map(([role]) => `services.${role}`),
     ];
     if (fields.length === 0) {
       return next;
@@ -304,7 +351,12 @@ export async function updateWorkspaceSettings(
         language: next.language,
         handle: next.handle,
         domain: next.domain,
-        services: { ...next.services },
+        // Written as the list alone: `messenger` is said in an answer, and kept in no row.
+        services: {
+          ...(next.services.identity === undefined ? {} : { identity: next.services.identity }),
+          ...(next.services.git === undefined ? {} : { git: next.services.git }),
+          messengers: [...messengersOf(next.services)],
+        },
         packKeeperId: next.packKeeperId,
         packRoundAt: next.packRoundAt,
         updatedAt: now,

@@ -160,7 +160,11 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
         name: "Acme",
         handle: "acme",
         domain: "acme.example",
-        services: { identity: { kind: "github" }, git: { kind: "github", organization: "acme" } },
+        services: {
+          identity: { kind: "github" },
+          git: { kind: "github", organization: "acme" },
+          messengers: [],
+        },
       },
       console: { url: SIGN_IN_URL },
       expiresAt: new Date(now.getTime() + INVITATION_DAYS * DAY_MS).toISOString(),

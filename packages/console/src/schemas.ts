@@ -37,6 +37,7 @@ import {
   MAX_LINK_LABEL_LENGTH,
   MAX_LINKS,
   MAX_LOGIN_LENGTH,
+  MAX_MESSENGERS,
   MAX_NOTE_LENGTH,
   MAX_NOTIFICATION_KIND_LENGTH,
   MAX_OPTION_LABEL_LENGTH,
@@ -485,10 +486,14 @@ const HOST_GROUP =
   /^(?=.{1,200}$)[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,7}$/;
 /** The forms of account a git host has: a person's, and the one it has for a machine. */
 const ACCOUNT_FORM = /^(?:user|service)$/;
+/** An id as a messenger that numbers everything spells one: a server's, seventeen to twenty digits. */
+const SNOWFLAKE = /^[0-9]{17,20}$/;
 
 /**
- * The parameters the kinds the package knows take, and the roles each may be named for
- * (ADR-0089). A kind that is not here is kept with whatever short parameters it came with.
+ * The parameters the kinds the package knows take, in the order a form asks for them, and the
+ * roles each may be named for (ADR-0089). A kind that is not here is kept with whatever short
+ * parameters it came with. What a kind says of itself is its module's (`services.ts`), under
+ * the same name.
  */
 const SERVICE_SHAPES: Readonly<
   Record<
@@ -514,7 +519,24 @@ const SERVICE_SHAPES: Readonly<
   },
   "google-workspace": { roles: ["identity"], parameters: { account: SERVICE_TEMPLATE } },
   slack: { roles: ["messenger"], parameters: { workspace: DOMAIN } },
+  discord: { roles: ["messenger"], parameters: { server: SNOWFLAKE } },
 };
+
+/** The kinds the package knows the parameters of, in the order they are offered. */
+export const SERVICE_KINDS: readonly string[] = Object.keys(SERVICE_SHAPES);
+
+/**
+ * The roles a kind the package knows may be named for, and the parameters it takes, in the
+ * order a form asks for them; nothing for a kind it does not know.
+ */
+export function serviceShapeOf(
+  kind: string,
+): { readonly roles: readonly ServiceRole[]; readonly parameters: readonly string[] } | undefined {
+  const shape = Object.hasOwn(SERVICE_SHAPES, kind) ? SERVICE_SHAPES[kind] : undefined;
+  return shape === undefined
+    ? undefined
+    : { roles: shape.roles, parameters: Object.keys(shape.parameters) };
+}
 
 /**
  * What is wrong with a service named for a role, as a fact a page puts into its own words: its
@@ -544,7 +566,8 @@ export function serviceProblemOf(
   ) {
     return { what: "parameters" };
   }
-  const shape = SERVICE_SHAPES[kind];
+  // An entry of its own alone: a kind spelled as something every object has is none the package knows.
+  const shape = Object.hasOwn(SERVICE_SHAPES, kind) ? SERVICE_SHAPES[kind] : undefined;
   if (shape === undefined) {
     return undefined;
   }
@@ -593,13 +616,48 @@ export function serviceProblem(
 export const restWorkspaceServiceSchema = z.record(z.string(), z.string());
 export type RestWorkspaceService = z.infer<typeof restWorkspaceServiceSchema>;
 
-/** The services of a workspace, by what each is to its agents; a role with none is left out. */
+/**
+ * The services of a workspace, by what each is to its agents; a role with none is left out. A
+ * workspace names one service to sign in through and one git host, and its messengers as a list
+ * (ADR-0324), `messengers`, in the order an administrator named them: `messenger` is the first
+ * of them, for whoever reads one. A console of before the list answers `messenger` alone, so
+ * the list is read through `messengersOf` and never by its name.
+ */
 export const restWorkspaceServicesSchema = z.object({
   identity: z.optional(restWorkspaceServiceSchema),
   git: z.optional(restWorkspaceServiceSchema),
   messenger: z.optional(restWorkspaceServiceSchema),
+  messengers: z.optional(z.array(restWorkspaceServiceSchema)),
 });
 export type RestWorkspaceServices = z.infer<typeof restWorkspaceServicesSchema>;
+
+/**
+ * What is wrong with the messengers a workspace is to name (ADR-0324), in a few English words
+ * for a program, or nothing: more of them than a workspace names, one that does not read as a
+ * messenger, with which of them it is, or a kind named twice, since an agent account is one
+ * member at a messenger and is woken by one source of a kind.
+ */
+export function messengersProblem(
+  messengers: readonly Readonly<Record<string, string>>[],
+): string | undefined {
+  if (messengers.length > MAX_MESSENGERS) {
+    return `names more than ${MAX_MESSENGERS} messengers`;
+  }
+  const kinds = new Set<string>();
+  for (const [index, messenger] of messengers.entries()) {
+    const problem = serviceProblem("messenger", messenger);
+    if (problem !== undefined) {
+      return messengers.length === 1 ? problem : `the ${ORDINALS[index] ?? "last"} ${problem}`;
+    }
+    const kind = messenger.kind ?? "";
+    if (kinds.has(kind)) {
+      return `names ${kind} twice`;
+    }
+    kinds.add(kind);
+  }
+  return undefined;
+}
+const ORDINALS = ["first", "second", "third", "fourth", "fifth"] as const;
 
 /** A service as an administrator names one: a kind and a few parameters, each a short line. */
 const serviceInput = z.record(z.string(), line(MAX_SERVICE_VALUE_LENGTH));
@@ -678,12 +736,19 @@ export const restWorkspacePatchSchema = z
     packKeeperId: z.optional(z.nullable(uuid)),
     /** The hour of the keeper's round, `HH:MM` in the workspace's time zone; `null` for no round. */
     packRoundAt: z.optional(z.nullable(clockTime)),
-    /** The services named anew, by role: one left out stays as it is, `null` takes one away. */
+    /**
+     * The services named anew, by role: one left out stays as it is, `null` takes one away.
+     * `messengers` is the list of them named anew (ADR-0324), an empty one for none.
+     * `messenger` names one alone, as a client of before the list does: the list of that one,
+     * or of none for `null`. Where both are sent the list is what is kept, so a client says the
+     * first of its list as `messenger` too, for a console of before the list.
+     */
     services: z.optional(
       z.object({
         identity: z.optional(z.nullable(serviceInput)),
         git: z.optional(z.nullable(serviceInput)),
         messenger: z.optional(z.nullable(serviceInput)),
+        messengers: z.optional(z.array(serviceInput)),
       }),
     ),
   })
@@ -698,7 +763,9 @@ export const restWorkspacePatchSchema = z
           return (
             service === undefined || service === null || serviceProblem(role, service) === undefined
           );
-        }),
+        }) &&
+        (patch.services?.messengers === undefined ||
+          messengersProblem(patch.services.messengers) === undefined),
       { message: "names a service that does not read" },
     ),
   );

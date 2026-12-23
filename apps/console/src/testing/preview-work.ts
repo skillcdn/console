@@ -158,8 +158,14 @@ export async function seedPreviewWork(options: {
   });
   await admin.updateWorkspace({ services: { git: { kind: "github", organization: "acme" } } });
   await admin.updateWorkspace({ services: { identity: { kind: "github", organization: "acme" } } });
+  // Two messengers, so that the pages are seen with several (ADR-0324).
   await admin.updateWorkspace({
-    services: { messenger: { kind: "slack", workspace: "acme.slack.com" } },
+    services: {
+      messengers: [
+        { kind: "slack", workspace: "acme.slack.com" },
+        { kind: "discord", server: "112233445566778899" },
+      ],
+    },
   });
   for (const category of CATEGORIES) {
     await admin.createCategory(category);

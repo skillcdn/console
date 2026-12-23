@@ -3,6 +3,7 @@ import {
   clientVersionOf,
   formatVersion,
   isProviderKey,
+  messengersProblem,
   type ProviderKey,
   REST_ROUTES,
   RETURN_TO_PARAM,
@@ -423,19 +424,29 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
       typeof json === "object" && json !== null
         ? (json as { services?: unknown }).services
         : undefined;
+    /** What was sent as one service, where it is shaped as one: short words under short names. */
+    const serviceOf = (sent: unknown): Record<string, string> | undefined =>
+      typeof sent === "object" &&
+      sent !== null &&
+      !Array.isArray(sent) &&
+      Object.values(sent).every((value) => typeof value === "string")
+        ? (sent as Record<string, string>)
+        : undefined;
     if (typeof services === "object" && services !== null) {
       for (const role of SERVICE_ROLES) {
-        const service = (services as Record<string, unknown>)[role];
-        if (
-          typeof service === "object" &&
-          service !== null &&
-          !Array.isArray(service) &&
-          Object.values(service).every((value) => typeof value === "string")
-        ) {
-          const problem = serviceProblem(role, service as Record<string, string>);
-          if (problem !== undefined) {
-            return `services.${role}: ${problem}.`;
-          }
+        const service = serviceOf((services as Record<string, unknown>)[role]);
+        const problem = service === undefined ? undefined : serviceProblem(role, service);
+        if (problem !== undefined) {
+          return `services.${role}: ${problem}.`;
+        }
+      }
+      // The list of messengers (ADR-0324): which of them does not read, or that one is named twice.
+      const listed = (services as Record<string, unknown>).messengers;
+      const messengers = Array.isArray(listed) ? listed.map(serviceOf) : undefined;
+      if (messengers?.every((one) => one !== undefined) === true) {
+        const problem = messengersProblem(messengers);
+        if (problem !== undefined) {
+          return `services.messengers: ${problem}.`;
         }
       }
     }
@@ -507,7 +518,26 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
         caller.token === undefined
           ? { id: caller.person.id }
           : { id: caller.person.id, agent: caller.token.name },
-      patch: parsed.data,
+      patch: {
+        ...parsed.data,
+        ...(parsed.data.services === undefined
+          ? {}
+          : {
+              services: {
+                identity: parsed.data.services.identity,
+                git: parsed.data.services.git,
+                // The list where it is sent, and otherwise the one a client of before the list
+                // names, as the list of that one or of none (ADR-0324).
+                messengers:
+                  parsed.data.services.messengers ??
+                  (parsed.data.services.messenger === undefined
+                    ? undefined
+                    : parsed.data.services.messenger === null
+                      ? []
+                      : [parsed.data.services.messenger]),
+              },
+            }),
+      },
       now: clock.now(),
     });
     return c.json(workspaceOf(found, settings));

@@ -2,6 +2,7 @@ import { type FormEvent, useId, useMemo, useState } from "react";
 import {
   isDomain,
   isHandle,
+  MAX_MESSENGERS,
   PEOPLE_VISIBILITIES,
   type PeopleVisibility,
   type RestMe,
@@ -12,11 +13,14 @@ import {
   type ServiceProblem,
   type ServiceRole,
   serviceProblemOf,
+  serviceShapeOf,
   WEEK_STARTS,
   type WeekStart,
 } from "../api.js";
 import { DEFAULT_LANGUAGES, packFor, useWords } from "../i18n/index.js";
 import {
+  messengersOf,
+  namedServicesOf,
   SERVICE_PROVIDERS,
   type ServiceProvider,
   serviceAccountOf,
@@ -379,15 +383,15 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
 const kindsFor = (role: ServiceRole): readonly ServiceProvider[] =>
   SERVICE_PROVIDERS.filter((provider) => provider.roles.includes(role));
 
-/** The parameters the form asks of a kind the package knows, beside the account's template. */
-const PARAMETERS: Readonly<
-  Record<string, readonly ("organization" | "workspace" | "group" | "host" | "form")[]>
-> = {
-  github: ["organization"],
-  gitlab: ["group", "host", "form"],
-  "google-workspace": [],
-  slack: ["workspace"],
-};
+/**
+ * The parameters the form asks of a kind the package knows, as its shape names them, beside the
+ * account's template, which the form asks last and only of a kind that has one.
+ */
+const parametersOf = (kind: string): readonly string[] =>
+  (serviceShapeOf(kind)?.parameters ?? []).filter((name) => name !== "account");
+
+/** The roles a workspace names one service for; its messengers are a list (ADR-0324). */
+const ONE_EACH = ["identity", "git"] as const satisfies readonly ServiceRole[];
 
 /** The forms of account a git host has, for the kinds that have more than a person's. */
 const FORMS = ["user", "service"] as const;
@@ -401,6 +405,7 @@ export function WorkspaceServicesView(props: { readonly workspace: RestWorkspace
   const words = useWords().settings.services;
   const { workspace } = props;
   const names = serviceNamesOf(workspace, "mira");
+  const named = namedServicesOf(workspace.services);
   return (
     <dl className="sc-settings-list">
       <div className="sc-settings-item">
@@ -411,37 +416,48 @@ export function WorkspaceServicesView(props: { readonly workspace: RestWorkspace
         <dt>{words.domain}</dt>
         <dd>{workspace.domain ?? words.none}</dd>
       </div>
-      {SERVICE_ROLES.map((role) => {
-        const service = workspace.services?.[role];
-        const account = service === undefined ? undefined : serviceAccountOf(service, names);
-        return (
-          <div key={role} className="sc-settings-item">
-            <dt>{words.roles[role]}</dt>
-            <dd>
-              {service === undefined ? (
-                words.none
-              ) : (
-                <>
-                  {serviceProviderOf(service.kind ?? "").name}
-                  {Object.entries(service)
-                    .filter(([name]) => name !== "kind")
-                    .map(([name, value]) => (
-                      <span key={name} className="sc-muted">
-                        {" "}
-                        {/* A value of a kind the console knows is called by the pack's word, and a
-                            form of account by what it is; another kind's stands as it came. */}
-                        · {shownWord(words.shown, name)}:{" "}
-                        {name === "form" ? shownWord(words.shownForms, value) : value}
-                      </span>
-                    ))}
-                  {account !== undefined && (
-                    <span className="sc-settings-note">{words.example(account)}</span>
-                  )}
-                </>
-              )}
-            </dd>
-          </div>
-        );
+      {SERVICE_ROLES.flatMap((role) => {
+        // A role is a row for each service named for it, the messengers each their own
+        // (ADR-0324), and one row that says so where it has none.
+        const services = named.filter((one) => one.role === role);
+        if (services.length === 0) {
+          return [
+            <div key={role} className="sc-settings-item">
+              <dt>{words.roles[role]}</dt>
+              <dd>{words.none}</dd>
+            </div>,
+          ];
+        }
+        return services.map(({ service }) => {
+          const account = serviceAccountOf(service, names);
+          // The values the console knows of this kind: what its shape names, and no value of
+          // another kind that happens to be called the same.
+          const known = serviceShapeOf(service.kind ?? "")?.parameters ?? [];
+          return (
+            <div key={`${role}:${service.kind ?? ""}`} className="sc-settings-item">
+              <dt>{words.roles[role]}</dt>
+              <dd>
+                {serviceProviderOf(service.kind ?? "").name}
+                {Object.entries(service)
+                  .filter(([name]) => name !== "kind")
+                  .map(([name, value]) => (
+                    <span key={name} className="sc-muted">
+                      {" "}
+                      {/* A value of a kind the console knows is called by the pack's word, and a
+                          form of account by what it is; another kind's stands as it came. */}
+                      · {known.includes(name) ? shownWord(words.shown, name) : name}:{" "}
+                      {known.includes(name) && name === "form"
+                        ? shownWord(words.shownForms, value)
+                        : value}
+                    </span>
+                  ))}
+                {account !== undefined && (
+                  <span className="sc-settings-note">{words.example(account)}</span>
+                )}
+              </dd>
+            </div>
+          );
+        });
       })}
     </dl>
   );
@@ -455,7 +471,7 @@ export interface WorkspaceServicesFormProps {
   readonly onCancel?: (() => void) | undefined;
 }
 
-/** A role's service as the form holds it: its kind, `""` for none, and its parameters as typed. */
+/** A service as the form holds it: its kind, `""` for none, and its parameters as typed. */
 type ServiceDraft = Readonly<Record<string, string>>;
 
 const draftOf = (service: Readonly<Record<string, string>> | undefined): ServiceDraft =>
@@ -480,10 +496,128 @@ const same = (a: Record<string, string> | null, b: Record<string, string> | null
   JSON.stringify(a === null ? null : Object.entries(a).sort()) ===
   JSON.stringify(b === null ? null : Object.entries(b).sort());
 
+/** A messenger of the form's list: its draft, under a number that stays its own while the form is open. */
+interface MessengerSlot {
+  readonly key: number;
+  readonly draft: ServiceDraft;
+}
+
+/**
+ * One service as the form asks for it: its kind among those offered, another by its name, and
+ * what that kind takes, as its shape among the schemas names it.
+ */
+function ServiceFields(props: {
+  readonly legend: string;
+  readonly hint?: string | undefined;
+  readonly draft: ServiceDraft;
+  /** The kinds the role is chosen among, and of them the ones this service may still be. */
+  readonly known: readonly ServiceProvider[];
+  readonly offered: readonly ServiceProvider[];
+  /** What an agent would be called there, where a name is put together and will be kept. */
+  readonly account: string | undefined;
+  /** Why the service will not be kept, in the page's words. */
+  readonly problem: string | undefined;
+  readonly onChange: (draft: ServiceDraft) => void;
+}) {
+  const words = useWords().settings.services;
+  const { draft, known } = props;
+  const kind = draft.kind ?? "";
+  const other = kind.length > 0 && !known.some((provider) => provider.kind === kind);
+  const set = (name: string, value: string) => props.onChange({ ...draft, [name]: value });
+  return (
+    <fieldset>
+      <legend className="sc-field-label">{props.legend}</legend>
+      {props.hint !== undefined && <span className="sc-field-hint">{props.hint}</span>}
+      <label className="sc-field">
+        <span className="sc-field-label">{words.kind}</span>
+        <select
+          className="sc-input"
+          value={other ? "*" : kind}
+          onChange={(event) =>
+            props.onChange({ kind: event.target.value === "*" ? "other" : event.target.value })
+          }
+        >
+          <option value="">{words.noService}</option>
+          {props.offered.map((provider) => (
+            <option key={provider.kind} value={provider.kind}>
+              {provider.name}
+            </option>
+          ))}
+          <option value="*">{words.other}</option>
+        </select>
+      </label>
+      {other && (
+        <label className="sc-field">
+          <span className="sc-field-label">{words.otherKind}</span>
+          <input
+            className="sc-input"
+            value={kind}
+            autoComplete="off"
+            onChange={(event) => set("kind", event.target.value)}
+          />
+        </label>
+      )}
+      {parametersOf(kind).map((name) =>
+        name === "form" ? (
+          // One of the forms the host has: left as it is, a person's.
+          <label key={name} className="sc-field">
+            <span className="sc-field-label">{words.parameters.form}</span>
+            <select
+              className="sc-input"
+              value={draft.form ?? ""}
+              onChange={(event) => set("form", event.target.value)}
+            >
+              <option value="">{words.forms.user}</option>
+              {FORMS.filter((form) => form !== "user").map((form) => (
+                <option key={form} value={form}>
+                  {words.forms[form]}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label key={name} className="sc-field">
+            <span className="sc-field-label">{shownWord(words.parameters, name)}</span>
+            <input
+              className="sc-input"
+              value={draft[name] ?? ""}
+              autoComplete="off"
+              onChange={(event) => set(name, event.target.value)}
+            />
+          </label>
+        ),
+      )}
+      {serviceProviderOf(kind).account !== undefined && !other && kind.length > 0 && (
+        <label className="sc-field">
+          <span className="sc-field-label">{words.parameters.account}</span>
+          <input
+            className="sc-input"
+            value={draft.account ?? ""}
+            placeholder={serviceProviderOf(kind).account}
+            autoComplete="off"
+            onChange={(event) => set("account", event.target.value)}
+          />
+          <span className="sc-field-hint">{words.accountHint}</span>
+        </label>
+      )}
+      {props.account !== undefined && (
+        <span className="sc-field-hint">{words.example(props.account)}</span>
+      )}
+      {props.problem !== undefined && (
+        <span className="sc-form-error" role="alert">
+          {props.problem}
+        </span>
+      )}
+    </fieldset>
+  );
+}
+
 /**
  * Where an administrator names the organization's short name, its domain and the services its
- * agents work with (ADR-0089). A kind the package knows asks for its own parameters; another is
- * named by its kind, and takes its parameters from the command.
+ * agents work with (ADR-0089): one to sign in through, one git host, and its messengers, each
+ * in a group of its own with one more to name below the last (ADR-0324). A kind the package
+ * knows asks for its own parameters; another is named by its kind, and takes its parameters
+ * from the command.
  */
 export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const all = useWords();
@@ -491,13 +625,26 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const { workspace } = props;
   const [handle, setHandle] = useState(workspace.handle ?? "");
   const [domain, setDomain] = useState(workspace.domain ?? "");
-  const [drafts, setDrafts] = useState<Readonly<Record<ServiceRole, ServiceDraft>>>({
+  const [drafts, setDrafts] = useState<Readonly<Record<(typeof ONE_EACH)[number], ServiceDraft>>>({
     identity: draftOf(workspace.services?.identity),
     git: draftOf(workspace.services?.git),
-    messenger: draftOf(workspace.services?.messenger),
   });
-  const set = (role: ServiceRole, name: string, value: string) =>
-    setDrafts((current) => ({ ...current, [role]: { ...current[role], [name]: value } }));
+  const [slots, setSlots] = useState<readonly MessengerSlot[]>(() =>
+    messengersOf(workspace.services).map((service, key) => ({ key, draft: draftOf(service) })),
+  );
+  // One more to name stands below the last, until a workspace names as many as it may: a group
+  // set to none is that one, and is left out of what is sent.
+  const open =
+    slots.length < MAX_MESSENGERS && slots.every((slot) => serviceOf(slot.draft) !== null);
+  const shown: readonly MessengerSlot[] = open
+    ? [...slots, { key: Math.max(-1, ...slots.map((slot) => slot.key)) + 1, draft: { kind: "" } }]
+    : slots;
+  const setSlot = (key: number, draft: ServiceDraft) =>
+    setSlots((current) =>
+      current.some((slot) => slot.key === key)
+        ? current.map((slot) => (slot.key === key ? { key, draft } : slot))
+        : [...current, { key, draft }],
+    );
   const patch: RestWorkspacePatch = {};
   const short = handle.trim().toLowerCase();
   const web = domain.trim().toLowerCase();
@@ -507,12 +654,25 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   if (web !== (workspace.domain ?? "")) {
     patch.domain = web.length === 0 ? null : web;
   }
-  const services: Partial<Record<ServiceRole, Record<string, string> | null>> = {};
-  for (const role of SERVICE_ROLES) {
+  const services: NonNullable<RestWorkspacePatch["services"]> = {};
+  for (const role of ONE_EACH) {
     const next = serviceOf(drafts[role]);
     if (!same(next, workspace.services?.[role] ?? null)) {
       services[role] = next;
     }
+  }
+  const messengers = slots.flatMap((slot) => {
+    const service = serviceOf(slot.draft);
+    return service === null ? [] : [service];
+  });
+  const kept = messengersOf(workspace.services);
+  if (
+    messengers.length !== kept.length ||
+    messengers.some((one, index) => !same(one, kept[index] ?? null))
+  ) {
+    // The list anew, and the first of it by the name a console of before the list reads.
+    services.messengers = messengers;
+    services.messenger = messengers[0] ?? null;
   }
   if (Object.keys(services).length > 0) {
     patch.services = services;
@@ -521,29 +681,49 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   // What keeps the form from saving is said under the field it is about, in the page's words.
   const handleWrong = short.length > 0 && !isHandle(short);
   const domainWrong = web.length > 0 && !isDomain(web);
-  const problemOf = (role: ServiceRole): ServiceProblem | undefined => {
-    const service = serviceOf(drafts[role]);
-    return service === null ? undefined : serviceProblemOf(role, service);
-  };
   const problemWords = (role: ServiceRole, problem: ServiceProblem): string => {
     if (problem.what === "role") {
       return words.problems.role(words.roles[role]);
     }
     if (problem.what === "unknown" || problem.what === "spelling") {
-      const labels: Readonly<Record<string, string>> = words.parameters;
-      const label = Object.hasOwn(labels, problem.parameter)
-        ? (labels[problem.parameter] ?? problem.parameter)
-        : problem.parameter;
-      return words.problems[problem.what](label);
+      return words.problems[problem.what](shownWord(words.parameters, problem.parameter));
     }
     return words.problems[problem.what];
   };
+  /** Why a service will not be kept: its own spelling, or a messenger the list names already. */
+  const problemOf = (role: ServiceRole, draft: ServiceDraft, key?: number): string | undefined => {
+    const service = serviceOf(draft);
+    if (service === null) {
+      return undefined;
+    }
+    const problem = serviceProblemOf(role, service);
+    if (problem !== undefined) {
+      return problemWords(role, problem);
+    }
+    // A messenger is named once: the group that names a kind a group above it holds says so.
+    const at = key === undefined ? -1 : slots.findIndex((slot) => slot.key === key);
+    return slots
+      .slice(0, Math.max(at, 0))
+      .some((slot) => serviceOf(slot.draft)?.kind === service.kind)
+      ? words.problems.twice(serviceProviderOf(service.kind ?? "").name)
+      : undefined;
+  };
   const invalid =
-    handleWrong || domainWrong || SERVICE_ROLES.some((role) => problemOf(role) !== undefined);
+    handleWrong ||
+    domainWrong ||
+    ONE_EACH.some((role) => problemOf(role, drafts[role]) !== undefined) ||
+    slots.some((slot) => problemOf("messenger", slot.draft, slot.key) !== undefined);
   const names = {
     workspace: short.length === 0 ? null : short,
     agent: "mira",
     domain: web.length === 0 ? null : web,
+  };
+  /** What an agent would be called at a service, said only of names that will be kept. */
+  const accountOf = (draft: ServiceDraft, problem: string | undefined): string | undefined => {
+    const service = serviceOf(draft);
+    return service === null || problem !== undefined || handleWrong || domainWrong
+      ? undefined
+      : serviceAccountOf(service, names);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -586,103 +766,40 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
           </span>
         )}
       </label>
-      {SERVICE_ROLES.map((role) => {
-        const draft = drafts[role];
-        const kind = draft.kind ?? "";
-        const known = kindsFor(role);
-        const other = kind.length > 0 && !known.some((provider) => provider.kind === kind);
-        const service = serviceOf(draft);
-        const account = service === null ? undefined : serviceAccountOf(service, names);
-        const problem = problemOf(role);
+      {ONE_EACH.map((role) => {
+        const problem = problemOf(role, drafts[role]);
         return (
-          <fieldset key={role}>
-            <legend className="sc-field-label">{words.roles[role]}</legend>
-            <span className="sc-field-hint">{words.roleHints[role]}</span>
-            <label className="sc-field">
-              <span className="sc-field-label">{words.kind}</span>
-              <select
-                className="sc-input"
-                value={other ? "*" : kind}
-                onChange={(event) =>
-                  setDrafts((current) => ({
-                    ...current,
-                    [role]: { kind: event.target.value === "*" ? "other" : event.target.value },
-                  }))
-                }
-              >
-                <option value="">{words.noService}</option>
-                {known.map((provider) => (
-                  <option key={provider.kind} value={provider.kind}>
-                    {provider.name}
-                  </option>
-                ))}
-                <option value="*">{words.other}</option>
-              </select>
-            </label>
-            {other && (
-              <label className="sc-field">
-                <span className="sc-field-label">{words.otherKind}</span>
-                <input
-                  className="sc-input"
-                  value={kind}
-                  autoComplete="off"
-                  onChange={(event) => set(role, "kind", event.target.value)}
-                />
-              </label>
-            )}
-            {(PARAMETERS[kind] ?? []).map((name) =>
-              name === "form" ? (
-                // One of the forms the host has: left as it is, a person's.
-                <label key={name} className="sc-field">
-                  <span className="sc-field-label">{words.parameters.form}</span>
-                  <select
-                    className="sc-input"
-                    value={draft.form ?? ""}
-                    onChange={(event) => set(role, "form", event.target.value)}
-                  >
-                    <option value="">{words.forms.user}</option>
-                    {FORMS.filter((form) => form !== "user").map((form) => (
-                      <option key={form} value={form}>
-                        {words.forms[form]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <label key={name} className="sc-field">
-                  <span className="sc-field-label">{words.parameters[name]}</span>
-                  <input
-                    className="sc-input"
-                    value={draft[name] ?? ""}
-                    autoComplete="off"
-                    onChange={(event) => set(role, name, event.target.value)}
-                  />
-                </label>
-              ),
-            )}
-            {serviceProviderOf(kind).account !== undefined && !other && kind.length > 0 && (
-              <label className="sc-field">
-                <span className="sc-field-label">{words.parameters.account}</span>
-                <input
-                  className="sc-input"
-                  value={draft.account ?? ""}
-                  placeholder={serviceProviderOf(kind).account}
-                  autoComplete="off"
-                  onChange={(event) => set(role, "account", event.target.value)}
-                />
-                <span className="sc-field-hint">{words.accountHint}</span>
-              </label>
-            )}
-            {/* What an agent would be called there is said only of names that will be kept. */}
-            {account !== undefined && problem === undefined && !handleWrong && !domainWrong && (
-              <span className="sc-field-hint">{words.example(account)}</span>
-            )}
-            {problem !== undefined && (
-              <span className="sc-form-error" role="alert">
-                {problemWords(role, problem)}
-              </span>
-            )}
-          </fieldset>
+          <ServiceFields
+            key={role}
+            legend={words.roles[role]}
+            hint={words.roleHints[role]}
+            draft={drafts[role]}
+            known={kindsFor(role)}
+            offered={kindsFor(role)}
+            account={accountOf(drafts[role], problem)}
+            problem={problem}
+            onChange={(draft) => setDrafts((current) => ({ ...current, [role]: draft }))}
+          />
+        );
+      })}
+      {shown.map((slot, index) => {
+        const problem = problemOf("messenger", slot.draft, slot.key);
+        // A messenger is named once (ADR-0324): a kind another group holds is offered here no more.
+        const taken = new Set(
+          shown.filter((other) => other.key !== slot.key).map((other) => other.draft.kind ?? ""),
+        );
+        return (
+          <ServiceFields
+            key={slot.key}
+            legend={index === 0 ? words.roles.messenger : words.anotherMessenger}
+            hint={index === 0 ? words.roleHints.messenger : undefined}
+            draft={slot.draft}
+            known={kindsFor("messenger")}
+            offered={kindsFor("messenger").filter((provider) => !taken.has(provider.kind))}
+            account={accountOf(slot.draft, problem)}
+            problem={problem}
+            onChange={(draft) => setSlot(slot.key, draft)}
+          />
         );
       })}
       <div className="sc-form-actions">

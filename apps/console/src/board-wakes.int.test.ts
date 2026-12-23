@@ -470,6 +470,18 @@ describe("the board's wakes (ADR-0085)", () => {
     });
     expect((await sent("mira")).map((signal) => signal.key)).toEqual(["services"]);
     expect((await record("pia")).map((signal) => signal.key)).not.toContain("services");
+    // A service changed with neither name beside it is a change of the services too: the feed
+    // says one by its role, `services.messenger`, and every agent account is told all the same.
+    await send(alice, "PATCH", REST_ROUTES.workspace, {
+      services: {
+        messengers: [{ kind: "slack", workspace: "acme.slack.com" }, { kind: "discord" }],
+      },
+    });
+    expect((await sent("mira")).map((signal) => signal.key)).toEqual(["services"]);
+    await send(alice, "PATCH", REST_ROUTES.workspace, {
+      services: { git: { kind: "gitlab", group: "acme" } },
+    });
+    expect((await sent("mira")).map((signal) => signal.key)).toEqual(["services"]);
   });
 
   it("wakes nobody for what they may no longer see: a private project they were taken off", async () => {
