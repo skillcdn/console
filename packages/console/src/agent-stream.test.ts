@@ -7,8 +7,10 @@ import {
 } from "./agent-stream.js";
 import type { RestTranscriptEvent } from "./api.js";
 import { ApiError } from "./client.js";
+import { STREAM_HIDDEN_MS } from "./page-view.js";
 import { fakeStreams } from "./testing/fakes.js";
 import { aTranscriptEvent } from "./testing/fixtures.js";
+import { createStage } from "./testing/stage.js";
 
 const SESSION = "0199c4d8-0000-7000-8000-0000000000a1";
 
@@ -24,6 +26,7 @@ function setup(pages: (after: number) => Page | Promise<Page>, open = true, stre
   const asked: number[] = [];
   const events: RestTranscriptEvent[] = [];
   const standings: StreamStanding[] = [];
+  const { view, hide, show } = createStage();
   let problems = 0;
   let ended = 0;
   const stop = followSession({
@@ -49,9 +52,16 @@ function setup(pages: (after: number) => Page | Promise<Page>, open = true, stre
       ended += 1;
     },
     EventSource,
+    view,
   });
   return {
     stop,
+    hide,
+    /** Back in view, with what is read then taken. */
+    show: async () => {
+      show().catch(() => undefined);
+      await settle();
+    },
     opened,
     asked,
     events,
@@ -233,6 +243,97 @@ describe("followSession", () => {
     await vi.advanceTimersByTimeAsync(10 * STREAM_RETRY_MS);
     expect(followed.opened).toHaveLength(1);
     followed.stop();
+  });
+
+  it("holds no stream while nobody looks, and goes on from the last event read once somebody does", async () => {
+    let there = 1;
+    const followed = setup((after) => ({
+      items: [1, 2, 3].filter((n) => n > after && n <= there).map(event),
+      more: false,
+    }));
+    await settle();
+    followed.opened[0]?.opens();
+    // A look elsewhere that ends in time costs nothing: the stream there was is still heard.
+    followed.hide();
+    await vi.advanceTimersByTimeAsync(STREAM_HIDDEN_MS - 1);
+    await followed.show();
+    await vi.advanceTimersByTimeAsync(STREAM_HIDDEN_MS);
+    expect(followed.opened[0]?.closed).toBe(false);
+    expect(followed.asked).toEqual([0]);
+
+    followed.hide();
+    await vi.advanceTimersByTimeAsync(STREAM_HIDDEN_MS);
+    expect(followed.opened[0]?.closed).toBe(true);
+    there = 3;
+    await vi.advanceTimersByTimeAsync(100 * STREAM_RETRY_MS);
+    expect(followed.opened).toHaveLength(1);
+    expect(followed.asked).toEqual([0]);
+
+    await followed.show();
+    expect(followed.events.map((one) => one.n)).toEqual([1, 2, 3]);
+    expect(followed.opened).toHaveLength(2);
+    expect(followed.opened[1]?.url).toBe(`/stream/mira/${SESSION}?after=3`);
+    followed.opened[1]?.opens();
+    // Nobody was told that anything was lost: the page was not looked at meanwhile.
+    expect(followed.standings).not.toContain("lost");
+    followed.stop();
+    followed.hide();
+    await followed.show();
+    expect(followed.opened).toHaveLength(2);
+  });
+
+  it("asks nothing out of view of a console that does not answer, and nothing again of a session that is over", async () => {
+    let answers = true;
+    const cut = setup(() => {
+      if (!answers) {
+        throw new TypeError("fetch failed");
+      }
+      return { items: [], more: false };
+    });
+    await settle();
+    answers = false;
+    cut.opened[0]?.givesUp();
+    cut.hide();
+    await vi.advanceTimersByTimeAsync(STREAM_HIDDEN_MS);
+    const asked = cut.asked.length;
+    await vi.advanceTimersByTimeAsync(100 * STREAM_RETRY_MS);
+    expect(cut.asked).toHaveLength(asked);
+    answers = true;
+    await cut.show();
+    expect(cut.opened).toHaveLength(2);
+    cut.stop();
+
+    const over = setup(() => ({ items: [event(1)], more: false }));
+    await settle();
+    over.opened[0]?.sends("end", {});
+    over.hide();
+    await vi.advanceTimersByTimeAsync(STREAM_HIDDEN_MS);
+    await over.show();
+    expect(over.asked).toEqual([0]);
+    expect(over.opened).toHaveLength(1);
+    over.stop();
+  });
+
+  it("opens no stream after a read that ends once the window was let go of", async () => {
+    let answer: ((page: Page) => void) | undefined;
+    const slow = setup(
+      () =>
+        new Promise<Page>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    // Let go of while the first read is under way: what it answers is kept, and no stream follows.
+    slow.hide();
+    await vi.advanceTimersByTimeAsync(STREAM_HIDDEN_MS);
+    answer?.({ items: [event(1)], more: false });
+    await settle();
+    expect(slow.events).toHaveLength(1);
+    expect(slow.opened).toHaveLength(0);
+    await slow.show();
+    answer?.({ items: [], more: false });
+    await settle();
+    expect(slow.opened).toHaveLength(1);
+    slow.stop();
   });
 
   it("follows no stream of a session that is over, and none once it was stopped", async () => {

@@ -7,6 +7,12 @@ export interface PageView {
   readonly onHidden: (listener: () => void) => () => void;
 }
 
+/**
+ * How long after a window went out of view a stream it holds is let go of: whoever looks
+ * something up in another window comes back to one that never stopped hearing.
+ */
+export const STREAM_HIDDEN_MS = 30_000;
+
 const onChangeTo =
   (state: DocumentVisibilityState) =>
   (listener: () => void): (() => void) => {

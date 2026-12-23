@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { STREAM_RETRY_MOST_MS, STREAM_RETRY_MS } from "./agent-stream.js";
 import { SECONDS_AWAY_AT_MOST } from "./api.js";
-import { CHANGES_HIDDEN_MS, CHANGES_SILENT_MS, followChanges } from "./changes-stream.js";
+import { CHANGES_SILENT_MS, followChanges } from "./changes-stream.js";
 import { createKeeper, KEPT_AGAIN_MS, KEPT_PACE_MS, KEPT_SETTLE_MS } from "./kept.js";
+import { STREAM_HIDDEN_MS } from "./page-view.js";
 import { fakeStreams } from "./testing/fakes.js";
 import { createStage, settled } from "./testing/stage.js";
 
@@ -79,14 +80,14 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     const { last, live, names, opened, hide, show, pass } = followed();
     last().sends("hello", { names: [] });
     hide();
-    await pass(CHANGES_HIDDEN_MS - 1);
+    await pass(STREAM_HIDDEN_MS - 1);
     await show();
     // Whoever only looked something up elsewhere comes back to the same stream.
     expect([opened.length, last().closed]).toEqual([1, false]);
-    await pass(CHANGES_HIDDEN_MS);
+    await pass(STREAM_HIDDEN_MS);
     last().sends("beat", { names: [] });
     hide();
-    await pass(CHANGES_HIDDEN_MS);
+    await pass(STREAM_HIDDEN_MS);
     expect([opened.length, last().closed]).toEqual([1, true]);
     expect(live).toEqual([[], false]);
     await pass(600_000);

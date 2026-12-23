@@ -1,6 +1,6 @@
 import { STREAM_RETRY_MOST_MS, STREAM_RETRY_MS, type StreamSource } from "./agent-stream.js";
 import { type RestChanges, restChangesSchema, SECONDS_AWAY_AT_MOST } from "./api.js";
-import { documentView, type PageView } from "./page-view.js";
+import { documentView, type PageView, STREAM_HIDDEN_MS } from "./page-view.js";
 
 // The one stream a window holds (ADR-0316): the console says the names of what changed, and
 // the keeper (`kept.ts`) reads what the pages show of them. It is held while the window is
@@ -11,8 +11,6 @@ import { documentView, type PageView } from "./page-view.js";
 // nothing, so that the console says first what changed meanwhile. No React here, and no clock: a
 // test brings a stream, a view and a clock of its own.
 
-/** How long after a window went out of view its stream is let go of: whoever looks something up in another window comes back to one that never stopped hearing. */
-export const CHANGES_HIDDEN_MS = 30_000;
 /**
  * How long a stream may say nothing before it is taken for dead: the console says that it is
  * there every 25 seconds, so two of its beats were lost, or a proxy on the way keeps them.
@@ -184,7 +182,7 @@ export function followChanges(options: FollowChangesOptions): () => void {
       retry?.();
       retry = undefined;
       close();
-    }, CHANGES_HIDDEN_MS);
+    }, STREAM_HIDDEN_MS);
   });
   if (!view.hidden()) {
     open();

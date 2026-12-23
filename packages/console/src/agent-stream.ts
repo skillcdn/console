@@ -1,12 +1,14 @@
 import { type ConsoleClient, type RestTranscriptEvent, restTranscriptEventSchema } from "./api.js";
 import { signedOut } from "./kept.js";
+import { documentView, type PageView, STREAM_HIDDEN_MS } from "./page-view.js";
 
 // How an agent's page follows one session (ADR-0086): what is there is read page after page,
 // and what arrives comes by a stream while the session is open. A browser opens a stream again
 // by itself after it was cut, and gives it up for good once it is answered something that is no
 // stream, a gateway's error while the console restarts say: the stream is then opened again
 // here, from the last event read, so that a conversation a person watches does not stand still
-// for good without a word. No React here: the page hands in what it does with what arrives, and
+// for good without a word. A window nobody looks at holds none: it is let go of a while after the
+// window went out of view, and what was missed is read once it is back. No React here: the page hands in what it does with what arrives, and
 // a test drives it with a stream of its own.
 
 /** How long after a stream closed for good it is opened again, in milliseconds; twice as long each time it fails. */
@@ -56,17 +58,25 @@ export interface FollowSessionOptions {
   readonly onEnded: () => void;
   /** What opens a stream: the browser's `EventSource` where left out, and no stream where there is none. */
   readonly EventSource?: (new (url: string) => StreamSource) | undefined;
+  readonly view?: PageView | undefined;
 }
 
 /**
  * Follows a session until the function it answers is called: reads what is there, opens the
  * stream after it, and opens it again from the last event read whenever it closed for good,
- * a few seconds later and further apart while the console does not answer.
+ * a few seconds later and further apart while the console does not answer. Out of view it rests,
+ * and goes on from the last event read once the window is looked at again.
  */
 export function followSession(options: FollowSessionOptions): () => void {
   const { client, handle, session } = options;
+  const view = options.view ?? documentView;
   const controller = new AbortController();
   let stopped = false;
+  /** Whether it is let go of, out of view: nothing is read, opened or tried again until the window is back. */
+  let resting = false;
+  /** Whether a read is under way, which opens the stream after it. */
+  let reading = false;
+  let unseen: ReturnType<typeof setTimeout> | undefined;
   let last = options.after;
   let source: StreamSource | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -106,13 +116,13 @@ export function followSession(options: FollowSessionOptions): () => void {
     options.onStanding("waiting");
   };
   const again = (): void => {
-    if (stopped || retry !== undefined) {
+    if (stopped || resting || retry !== undefined) {
       return;
     }
     away();
     retry = setTimeout(() => {
       retry = undefined;
-      void run();
+      go();
     }, wait);
     wait = Math.min(wait * 2, STREAM_RETRY_MOST_MS);
   };
@@ -149,6 +159,9 @@ export function followSession(options: FollowSessionOptions): () => void {
       return;
     }
     read = true;
+    if (resting) {
+      return;
+    }
     const Source =
       options.EventSource ??
       (typeof EventSource === "undefined"
@@ -200,10 +213,53 @@ export function followSession(options: FollowSessionOptions): () => void {
       options.onEnded();
     });
   };
-  run().catch(() => undefined);
+  const go = (): void => {
+    reading = true;
+    run()
+      .catch(() => undefined)
+      .finally(() => {
+        reading = false;
+      });
+  };
+  const outOfView = (): void => {
+    clearTimeout(unseen);
+    unseen = setTimeout(() => {
+      // Nothing is held where the session is over or could not be read, and nothing is taken up again.
+      if (source === undefined && retry === undefined && !reading) {
+        return;
+      }
+      resting = true;
+      clearTimeout(retry);
+      retry = undefined;
+      clearTimeout(grace);
+      grace = undefined;
+      source?.close();
+      source = undefined;
+    }, STREAM_HIDDEN_MS);
+  };
+  const offHidden = view.onHidden(outOfView);
+  const offVisible = view.onVisible(() => {
+    clearTimeout(unseen);
+    if (!resting) {
+      return;
+    }
+    resting = false;
+    wait = STREAM_RETRY_MS;
+    // A read under way since before opens the stream itself.
+    if (!reading) {
+      go();
+    }
+  });
+  go();
+  if (view.hidden()) {
+    outOfView();
+  }
   return () => {
     stopped = true;
+    offHidden();
+    offVisible();
     controller.abort();
+    clearTimeout(unseen);
     clearTimeout(retry);
     clearTimeout(grace);
     source?.close();

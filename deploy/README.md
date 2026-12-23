@@ -559,7 +559,7 @@ A proxy in front reuses idle connections to the console.
 A file handed in (`POST /api/v1/runs/<id>/files`) arrives in one request of up to 10 MiB and a little more, so the proxy's limit on a request body must allow it.
 
 **Some answers are streams, held open for as long as someone listens** (server-sent events).
-A window of the console in view holds one, on which the console names what changed ([`GET /api/v1/changes`](../docs/specs/rest/events-and-notifications.md#get-apiv1changesaway)), and lets go of it half a minute after it went out of view; a page that shows a session of an agent account as it happens holds a second, in view or not; and an account's runner holds one for its signals.
+A window of the console in view holds one, on which the console names what changed ([`GET /api/v1/changes`](../docs/specs/rest/events-and-notifications.md#get-apiv1changesaway)), and a page that shows a session of an agent account as it happens holds a second; a window lets go of both half a minute after it went out of view. An account's runner holds one for its signals.
 They ask three things of the proxy:
 
 - **It passes each on as it is written.**
