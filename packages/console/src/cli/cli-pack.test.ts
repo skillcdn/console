@@ -54,7 +54,7 @@ describe("the console command", () => {
         },
       },
     };
-    const { calls, cli } = fakeConsole({ [`GET ${IN}/skills`]: { body: described } });
+    const { calls, cli, refuses } = fakeConsole({ [`GET ${IN}/skills`]: { body: described } });
     const h = await cli("skills --kinds");
     // The jobs each folder's description begins with, a folder as a read takes it; a skill
     // that no described folder holds by its own file, so that every skill is behind a line;
@@ -125,9 +125,7 @@ describe("the console command", () => {
         body: { ...LISTING, mount: { ...MOUNT, index: { status: "indexing" } } },
       },
     });
-    const i = await indexing.cli("skills --kinds", { exit: EXIT.failed });
-    expect(i.out()).toBe("");
-    expect(i.err()).toContain("index.indexing");
+    await indexing.refuses("skills --kinds", "index.indexing", { exit: EXIT.failed });
     // The kinds are of the pack whole: nothing narrows them, and a mistake is answered with
     // the form to type.
     for (const extra of [
@@ -137,9 +135,7 @@ describe("the console command", () => {
       ["--rows"],
       ["--full"],
     ]) {
-      const wrong = await cli(["skills", "--kinds", ...extra], { exit: EXIT.usage });
-      expect(wrong.err()).toContain("--kinds goes alone: console skills --kinds");
-      expect(wrong.out()).toBe("");
+      await refuses(["skills", "--kinds", ...extra], "--kinds goes alone: console skills --kinds");
     }
     // A pack that is not there to read ends the command as refused, as every read of it does.
     const none = fakeConsole({
@@ -147,9 +143,7 @@ describe("the console command", () => {
         body: { ...LISTING, status: "none", address: null, mount: null, items: [] },
       },
     });
-    const n = await none.cli("skills --kinds", { exit: EXIT.failed });
-    expect(n.out()).toBe("");
-    expect(n.err()).toContain("No skills address");
+    await none.refuses("skills --kinds", "No skills address", { exit: EXIT.failed });
   });
 
   it("lists the pack as a client is told of it on connect, every skill with the documents counted, and where the console's own skills are", async () => {
@@ -341,7 +335,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
   });
 
   it("reads a skill whole, its rules first, page after page, rendered as a model is given it; and a file of the pack", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: { body: PAGE_ONE },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md&cursor=two`]: { body: PAGE_TWO },
@@ -450,7 +444,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     );
     expect(refused.err()).toContain("console project pack-token");
     expect(refused.err()).toContain("The token is no good here.");
-    await cli("skill", { exit: EXIT.usage });
+    await refuses("skill", "Say which skill: console skill");
   });
 
   it("reads a file of the pack by --file alone, browses a folder a page at a time, and searches by words", async () => {
@@ -463,7 +457,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       manifestPath: null,
       language: null,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/file?path=README.md&limit=24000`]: {
         body: file("README.md", "The pack.", 0, null, 9),
@@ -592,8 +586,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     await cli("skills docs/");
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/browse?path=docs`);
     // --limit says how long a page of a folder is, within what the pack takes.
-    const sized = await cli("skills docs --limit 500", { exit: EXIT.usage });
-    expect(sized.err()).toContain("--limit takes an integer between 1 and 200");
+    await refuses("skills docs --limit 500", "--limit takes an integer between 1 and 200");
     // One page of a search, as the skillcdn command's find prints it (ADR-0179): each result
     // with what choosing needs, a skill's matching files on one line by their paths in its
     // folder, and the folder the search was kept to named in the first sentence.
@@ -640,9 +633,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         ),
     ).toBe(true);
     // A folder is read without --search, and --path and --full go with it alone.
-    await cli("skills --path docs", { exit: EXIT.usage });
-    const fullAlone = await cli("skills docs --full", { exit: EXIT.usage });
-    expect(fullAlone.err()).toContain("--full goes with --search");
+    await refuses("skills --path docs", "--path goes with --search");
+    await refuses("skills docs --full", "--full goes with --search");
     // The JSON the console answered: the one page, as it came.
     const json = await cli("skills docs --json");
     const parsed = JSON.parse(json.out()) as {
@@ -654,8 +646,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       "docs/architecture.md",
     ]);
     expect(parsed.read.nextCursor).toBe("two");
-    await cli("skills --limit 5", { exit: EXIT.usage });
-    await cli("skills --search x --limit 99", { exit: EXIT.usage });
+    await refuses("skills --limit 5", "--limit goes with a folder or with --search");
+    await refuses("skills --search x --limit 99", "--limit takes an integer between 1 and 25");
   });
 
   it("takes every bare word of a search as the query, as the skillcdn command's find does, and a folder with --path alone (ADR-0179)", async () => {
@@ -682,7 +674,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     });
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/find?query=card+news&limit=2`]: answered("card news", "more"),
       [`GET ${IN}/skills/find?query=card+news`]: answered("card news"),
@@ -730,12 +722,14 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${IN}/skills/find?query=review+docs`,
     );
     // Without --search a second bare word is not understood, and the answer says both forms.
-    const stray = await cli("skills docs guides", { exit: EXIT.usage });
-    expect(stray.err()).toContain(
+    await refuses(
+      "skills docs guides",
       'Say one folder, or the words of a search after --search: console skills [<folder>], or console skills --search "<words>" [--path <folder>] [--full] [--limit <n>]',
     );
-    const blank = await cli('skills --search " "', { exit: EXIT.usage });
-    expect(blank.err()).toContain('Say what to search for: console skills --search "<words>"');
+    await refuses(
+      'skills --search " "',
+      'Say what to search for: console skills --search "<words>"',
+    );
     // How a result matches is judged where the search runs and comes with the answer
     // (SkillCDN 0.6.4): the command says it as that command does, and where no result matches
     // closely the first sentence says so, which is how a job is known to have no skill here.
@@ -800,7 +794,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         nextCursor,
       },
     });
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/browse?path=docs%2Fguide.md`]: {
         body: outline([{ level: 1, text: "Guide", offset: 0, length: 120 }], "two"),
@@ -858,16 +852,18 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(whole.out()).toContain("File: docs/guide.md (6 characters)");
     expect(whole.out()).not.toContain("continues");
     // The flags go with --file, within their bounds.
-    for (const args of [
-      ["skill", "review/SKILL.md", "--offset", "1"],
-      ["skill", "--limit", "5"],
-      ["skill", "--file", "docs/guide.md", "--limit", "0"],
-      ["skill", "--file", "docs/guide.md", "--limit", "100001"],
-      ["skill", "--file", "docs/guide.md", "--offset", "x"],
-      ["skill", "--file", "docs/guide.md", "--offset", "1.5"],
-    ]) {
-      await cli(args, { exit: EXIT.usage });
-    }
+    await refuses("skill review/SKILL.md --offset 1", "--offset and --limit go with --file");
+    await refuses("skill --limit 5", "--offset and --limit go with --file");
+    await refuses(
+      "skill --file docs/guide.md --limit 0",
+      "--limit takes an integer between 1 and 100000",
+    );
+    await refuses(
+      "skill --file docs/guide.md --limit 100001",
+      "--limit takes an integer between 1 and 100000",
+    );
+    await refuses("skill --file docs/guide.md --offset x", "--offset takes an integer from 0");
+    await refuses("skill --file docs/guide.md --offset 1.5", "--offset takes an integer from 0");
   });
 
   it("loads a skill by its folder too, says so where no skill is at a path, and names the load after a listing, a search saying its own next step", async () => {
@@ -879,7 +875,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       refusal: { code, message, sourceUrl: null, directories: [] },
       read: null,
     });
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: { body: PAGE_ONE },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md&cursor=two`]: { body: PAGE_TWO },
@@ -932,7 +928,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       );
     }
     // The root's own skill is read by the dot, as the root is everywhere.
-    await cli("skill .", { exit: EXIT.failed });
+    await refuses("skill .", 'skill.not_found: No skill at "SKILL.md"', { exit: EXIT.failed });
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/one?path=SKILL.md`);
     // No skill at the path: refused in the skillcdn command's words (ADR-0118), with the path
     // that was read, the reads that find the exact one and the skills there are; nothing of a
@@ -1007,7 +1003,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     };
-    const { calls, cli } = fakeConsole({ [`GET ${IN}/skills`]: { body: long } });
+    const { calls, cli, refuses } = fakeConsole({ [`GET ${IN}/skills`]: { body: long } });
     const bytes = (text: string): number => new TextEncoder().encode(text).length;
     const page = async (...more: string[]): Promise<string> => {
       const ran = await cli(["skills", ...more]);
@@ -1061,16 +1057,17 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     );
     // A cursor of another index, or one that is none, is refused in the pack's words.
     for (const wrong of ["12-ffffffffffff", "nonsense", "0-0123456789ab", "9999-0123456789ab"]) {
-      const refused = await cli(`skills --cursor "${wrong}"`, { exit: EXIT.failed });
-      expect(refused.out()).toBe("");
-      expect(refused.err()).toContain("request.invalid: This continuation does not match");
+      await refuses(
+        `skills --cursor "${wrong}"`,
+        "request.invalid: This continuation does not match",
+        { exit: EXIT.failed },
+      );
     }
     // --json is the console's answer, whole, as before.
     const json = await cli("skills --json");
     expect((JSON.parse(json.out()) as typeof long).mount.index.documents).toHaveLength(300);
     // A length is still a folder's or a search's to take.
-    const limited = await cli("skills --limit 5", { exit: EXIT.usage });
-    expect(limited.err()).toContain("--limit goes with a folder or with --search");
+    await refuses("skills --limit 5", "--limit goes with a folder or with --search");
   });
 
   it("reads the organization's pack where no project is named, and says whose pack it is (ADR-0113)", async () => {
@@ -1220,7 +1217,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       },
       read: null,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/rows?path=docs%2Fannex&limit=5000`]: {
         body: rowsPage(
@@ -1355,12 +1352,13 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         cells: { Code: "C1", Meaning: "Waits" },
       },
     ]);
-    await cli("skills --rows docs/annex --format xml", { exit: EXIT.usage });
-    await cli("skills --code --format json", { exit: EXIT.usage });
-    const unwritable = await cli("skills --rows docs/annex --out /nowhere/x.csv", {
-      exit: EXIT.failed,
-    });
-    expect(unwritable.err()).toContain("The file could not be written at /nowhere/x.csv.");
+    await refuses("skills --rows docs/annex --format xml", "--format takes csv or json");
+    await refuses("skills --code --format json", "--format goes with --rows");
+    await refuses(
+      "skills --rows docs/annex --out /nowhere/x.csv",
+      "The file could not be written at /nowhere/x.csv.",
+      { exit: EXIT.failed },
+    );
     // The code blocks of the whole pack, as written, each under a line that says where it stands.
     const code = await cli("skills --code");
     // Printed as the skillcdn command prints them: the line that names a block closed as it opens.
@@ -1372,9 +1370,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(kept.out()).toBe(
       "--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n",
     );
-    const unkept = await cli("skills --code --grep (", { exit: EXIT.usage });
-    expect(unkept.err()).toContain("--grep takes a regular expression");
-    await cli("skills --rows docs/annex --grep x", { exit: EXIT.usage });
+    await refuses("skills --code --grep (", "--grep takes a regular expression");
+    await refuses("skills --rows docs/annex --grep x", "--grep goes with --code");
     // No table is a CSV of its header alone, as the skillcdn command prints it, which a
     // program takes as it is; a line beside it, on standard error, says that there is none.
     const empty = await cli("skills --rows docs/empty.md");
@@ -1390,10 +1387,10 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         "file.not_found: No Markdown document at that path in this mount, and none under it.\n",
       );
     }
-    const endless = await cli("skills --rows endless", { exit: EXIT.failed });
-    expect(endless.out()).toBe("");
-    expect(endless.err()).toContain(
+    await refuses(
+      "skills --rows endless",
       "invalid_response: The tables under endless are more than the command reads at once (64 pages): name a folder or a file under it.",
+      { exit: EXIT.failed },
     );
     // A document's outline names the two reads as commands; --json keeps what the console said.
     const outlined = await cli("skills docs/annex/codes-1.md");
@@ -1411,16 +1408,24 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       code: `${IN}/skills/code?path=docs%2Fannex%2Fcodes-1.md`,
     });
     // One of the two, without a search, and the flags of theirs with them.
-    for (const args of [
-      ["skills", "--rows", "--code", "docs"],
-      ["skills", "--rows", "docs", "--search", "codes"],
-      ["skills", "--code", "docs", "--limit", "5"],
-      ["skills", "docs", "--heading", "Codes"],
-      ["skills", "docs", "--out", "codes.csv"],
-      ["skills", "--rows", "docs", "more"],
-    ]) {
-      await cli(args, { exit: EXIT.usage });
-    }
+    await refuses(
+      "skills --rows --code docs",
+      "Say one: --rows for the tables, or --code for the code blocks",
+    );
+    await refuses(
+      "skills --rows docs --search codes",
+      "--rows and --code read a folder or a file whole",
+    );
+    await refuses(
+      "skills --code docs --limit 5",
+      "--rows and --code read a folder or a file whole",
+    );
+    await refuses("skills docs --heading Codes", "--heading and --out go with --rows or --code");
+    await refuses("skills docs --out codes.csv", "--heading and --out go with --rows or --code");
+    await refuses(
+      "skills --rows docs more",
+      "Say one folder, or the words of a search after --search",
+    );
   });
 
   /** A page of a long skill: `length` characters of one letter, and the cursor of the next page, or the end. */
@@ -1519,7 +1524,10 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${root}${ONE}&cursor=two`]: { body: page("b", "three") },
       [`GET ${root}${ONE}&cursor=three`]: { body: page("c", null) },
     });
-    const { calls, cli } = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING }, ...table(IN) });
+    const { calls, cli, refuses } = fakeConsole({
+      [`GET ${IN}/skills`]: { body: LISTING },
+      ...table(IN),
+    });
     const first = await cli("skill review");
     const part = first.out();
     // The first part: as many pages as fit, said to be incomplete at its head, and the command
@@ -1571,10 +1579,10 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       true,
     );
     // A cursor goes with a skill; a file reads on from an offset.
-    const mixed = await cli("skill --file review/guide.md --cursor two", {
-      exit: EXIT.usage,
-    });
-    expect(mixed.err()).toContain("--cursor reads the next part of a skill");
+    await refuses(
+      "skill --file review/guide.md --cursor two",
+      "--cursor reads the next part of a skill",
+    );
     // The organization's pack: the part under its line, and the next asked the same way.
     const ORG = "/api/v1/workspace/skills";
     const organization = fakeConsole({
@@ -1735,7 +1743,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       expiresAt: WHEN,
       intervalSeconds: 1,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`POST ${IN}/pack-token/connect`]: { status: 201, body: started },
       [`POST ${IN}/pack-token/connect/claim`]: [
         { body: { status: "pending", ...started } },
@@ -1750,16 +1758,20 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(calls.filter((call) => call.key === `POST ${IN}/pack-token/connect/claim`)).toHaveLength(
       2,
     );
-    const declined = await fakeConsole({
+    await fakeConsole({
       [`POST ${IN}/pack-token/connect`]: { status: 201, body: started },
-      [`POST ${IN}/pack-token/connect/claim`]: { body: { status: "ended", reason: "declined" } },
-    }).cli("project pack-token web --connect", { exit: EXIT.failed });
-    expect(declined.err()).toContain("declined");
-    await cli("project pack-token web --connect --stdin", { exit: EXIT.usage });
+      [`POST ${IN}/pack-token/connect/claim`]: {
+        body: { status: "ended", reason: "declined" },
+      },
+    }).refuses("project pack-token web --connect", "declined", {
+      exit: EXIT.failed,
+      prints: "To connect the pack",
+    });
+    await refuses("project pack-token web --connect --stdin", "Say one of --connect, which");
   });
 
   it("gives the project its pack token from standard input and never an argument, and takes it away", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`PUT ${IN}/pack-token`]: { body: { ...PROJECT, packToken: { setAt: WHEN } } },
       [`DELETE ${IN}/pack-token`]: { body: PROJECT },
     });
@@ -1773,12 +1785,11 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     const removed = await cli("project pack-token web --remove");
     expect(calls.at(-1)?.key).toBe(`DELETE ${IN}/pack-token`);
     expect(removed.out()).toContain("pack token: none");
-    await cli("project pack-token web", { exit: EXIT.usage });
-    const empty = await cli("project pack-token web --stdin", {
-      readStdin: async () => "\n",
+    await refuses("project pack-token web", "Say one of --connect, which");
+    await refuses("project pack-token web --stdin", "No token was given", {
       exit: EXIT.failed,
+      readStdin: async () => "\n",
     });
-    expect(empty.err()).toContain("No token was given");
   });
 });
 
@@ -1870,7 +1881,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
   });
 
   it("refuses a note that says nothing, too much, or names nothing, and sends none", async () => {
-    const { calls, cli } = fakeConsole({});
+    const { calls, cli, refuses } = fakeConsole({});
     // Alone, the form was the load of a skill whose folder is called note: the sentence says how that is loaded.
     // A note is on a path of the pack: one that climbs out of it, or is no path, is refused
     // with what to say instead.
@@ -1887,8 +1898,8 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
         `Not a path of the pack: ${given}. Say the skill's folder or the page's path from the pack's root, as console skills lists it`,
       );
     }
-    const alone = await cli("skill note", { exit: EXIT.usage });
-    expect(alone.err()).toContain(
+    await refuses(
+      "skill note",
       "a skill in a folder called note is loaded by its file: console skill note/SKILL.md",
     );
     for (const words of [
@@ -2040,7 +2051,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ...ME.workspace,
       skills: { ...ME.workspace.skills, keeperId: MIRA.id, roundAt: "03:00" },
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": [
         {
           body: {
@@ -2085,14 +2096,10 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
       packKeeperId: null,
     });
-    for (const words of [
-      ["workspace", "pack-keeper"],
-      ["workspace", "pack-keeper", "mira", "bob"],
-      ["workspace", "pack-keeper", "--round", "3am"],
-      ["workspace", "pack-keeper", "--round", "24:00"],
-    ]) {
-      await cli(words, { exit: EXIT.usage });
-    }
+    await refuses("workspace pack-keeper", "Say who keeps the organization's skills");
+    await refuses("workspace pack-keeper mira bob", "Say who keeps the organization's skills");
+    await refuses("workspace pack-keeper --round 3am", "Not an hour of the day: 3am");
+    await refuses("workspace pack-keeper --round 24:00", "Not an hour of the day: 24:00");
   });
 
   it("says that the keeper is out, and whom the notes wait for meanwhile", async () => {

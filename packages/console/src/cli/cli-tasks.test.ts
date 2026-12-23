@@ -43,7 +43,7 @@ describe("the plan on the command line", () => {
   const NOON = Date.parse("2026-10-11T12:00:00");
 
   it("narrows the tasks by what is due, one's own, a category and a goal", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks?open=true&worker=${PERSON.id}&dueBy=2026-10-10&limit=50&offset=0&brief=true`]:
         pageOf({ ...TASK, dueOn: "2026-10-01" }),
@@ -73,22 +73,20 @@ describe("the plan on the command line", () => {
     expect(narrow.out()).toBe("No tasks.\n");
     await cli("tasks --due week", { now: () => NOON });
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/tasks?dueBy=2026-10-17&limit=50&offset=0&brief=true`);
-    const bad = await cli("tasks --due soon", { now: () => NOON, exit: EXIT.usage });
-    expect(bad.err()).toContain("Not a day: soon");
+    await refuses("tasks --due soon", "Not a day: soon", { now: () => NOON });
     const nobodys = await cli("tasks --unassigned", { now: () => NOON });
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/tasks?unassigned=true&limit=50&offset=0&brief=true`);
     expect(nobodys.out()).toBe("#7  ready  high  Fix the parser  (owner alice)\n");
-    const both = await cli("tasks --mine --unassigned", {
-      now: () => NOON,
-      exit: EXIT.usage,
-    });
-    expect(both.err()).toContain("--unassigned");
+    await refuses("tasks --mine --unassigned", "--unassigned", { now: () => NOON });
     // The words of a title find a task, as a parent is found (ADR-0037); blank words are no search.
     const searched = await cli('tasks --search "fix parser"', { now: () => NOON });
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/tasks?q=fix+parser&limit=50&offset=0&brief=true`);
     expect(searched.out()).toContain("#7");
-    const blank = await cli('tasks --search "  "', { now: () => NOON, exit: EXIT.usage });
-    expect(blank.err()).toContain('Say what to search for: console tasks --search "<words>"');
+    await refuses(
+      'tasks --search "  "',
+      'Say what to search for: console tasks --search "<words>"',
+      { now: () => NOON },
+    );
     // Every bare word is of the search, in the order typed, a flag between them or not
     // (ADR-0179): the second word of a search typed without quotes was refused, and elsewhere
     // read as something else.
@@ -101,9 +99,10 @@ describe("the plan on the command line", () => {
       expect(calls.at(-1)?.key, typed.join(" ")).toContain("q=fix+parser&");
     }
     // Without --search a bare word is not understood, and the answer says where it goes.
-    const stray = await cli("tasks parser", { now: () => NOON, exit: EXIT.usage });
-    expect(stray.err()).toContain(
+    await refuses(
+      "tasks parser",
       'This command takes no word beside its options: parser. The words of a search go after --search: console tasks --search "<words>"',
+      { now: () => NOON },
     );
   });
 
@@ -115,7 +114,7 @@ describe("the plan on the command line", () => {
       memberIds: [BOB.id],
       createdAt: "2026-11-02T01:00:00.000Z",
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       "GET /api/v1/people": peopleOf(PERSON, BOB),
       "GET /api/v1/people?login=bob": peopleOf(BOB),
@@ -138,15 +137,14 @@ describe("the plan on the command line", () => {
     const added = await cli("team add platform bob");
     expect(calls.at(-2)?.body).toEqual({ personId: BOB.id });
     expect(added.out()).toContain("platform  Platform  1 member: bob");
-    const nowhere = await cli("team remove nobody", { exit: EXIT.failed });
-    expect(nowhere.err()).toContain("team.not_found");
-    await cli("team", { exit: EXIT.usage });
-    await cli("team new ops", { exit: EXIT.usage });
+    await refuses("team remove nobody", "team.not_found", { exit: EXIT.failed });
+    await refuses("team", "Say what to do: console team new");
+    await refuses("team new ops", "Say the key and the name: console team new");
   });
 
   it("writes a task with its plan, and changes one in what the flags say, none clearing a field", async () => {
     const parentId = "0199c4d8-0000-7000-8000-000000000011";
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       "GET /api/v1/people": peopleOf(PERSON, BOB),
       "GET /api/v1/people?login=bob": peopleOf(BOB),
@@ -208,22 +206,15 @@ describe("the plan on the command line", () => {
     expect(JSON.parse(asJson.out())).toEqual({ ...TASK, workers: [PERSON, BOB] });
     await cli("task edit 7 --worker none", { now: () => NOON });
     expect(calls.at(-1)?.body).toEqual({ workerIds: [] });
-    const mixed = await cli("task edit 7 --worker none,bob", {
+    await refuses("task edit 7 --worker none,bob", "--worker none alone", { now: () => NOON });
+    await refuses("task edit 7", "Say what to change", { now: () => NOON });
+    await refuses("task edit 7 --worker carol", "Nobody of the workspace is called carol", {
       now: () => NOON,
-      exit: EXIT.usage,
     });
-    expect(mixed.err()).toContain("--worker none alone");
-    const nothing = await cli("task edit 7", { now: () => NOON, exit: EXIT.usage });
-    expect(nothing.err()).toContain("Say what to change");
-    const nobody = await cli("task edit 7 --worker carol", {
-      now: () => NOON,
-      exit: EXIT.usage,
-    });
-    expect(nobody.err()).toContain("Nobody of the workspace is called carol");
   });
 
   it("lists the roadmap, reads a goal with its tasks, sets one and changes one", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/goals?limit=50&offset=0`]: pageOf(GOAL),
       [`GET ${IN}/goals?q=ship&limit=1&offset=0`]: { body: { more: true, items: [GOAL] } },
       [`GET ${IN}/goals?q=ship+first&limit=50&offset=0`]: pageOf(),
@@ -243,8 +234,7 @@ describe("the plan on the command line", () => {
     // Every bare word is of the search (ADR-0179), and without --search none is understood.
     await cli("goals --search ship first");
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/goals?q=ship+first&limit=50&offset=0`);
-    const stray = await cli("goals ship", { exit: EXIT.usage });
-    expect(stray.err()).toContain('console goals --search "<words>"');
+    await refuses("goals ship", 'console goals --search "<words>"');
     const one = await cli(`goal ${GOAL.id}`);
     expect(one.out()).toContain("What it means.");
     expect(one.out()).toContain("progress: 2/4 done, 1 in progress");
@@ -264,9 +254,8 @@ describe("the plan on the command line", () => {
     expect(change.out()).toMatch(new RegExp(`^Changed on goal ${GOAL.id}: state\\.\\ngoal `));
     expect(change.out()).toContain("state: done");
     expect(change.out()).not.toContain("What it means.");
-    await cli(`goal edit ${GOAL.id}`, { exit: EXIT.usage });
-    const wrong = await cli("goal new x --state open", { exit: EXIT.usage });
-    expect(wrong.err()).toContain("Not a state of a goal");
+    await refuses(`goal edit ${GOAL.id}`, "Say what to change: --title, --body");
+    await refuses("goal new x --state open", "Not a state of a goal");
   });
 
   it("lists the categories, and what is on one's plate across the projects", async () => {
@@ -353,7 +342,7 @@ describe("the plan on the command line", () => {
 
   it("shows another person's plate by their login, for whoever oversees them", async () => {
     const bob = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       "GET /api/v1/people": peopleOf(PERSON, bob),
       "GET /api/v1/people?login=Bob": peopleOf(bob),
       "GET /api/v1/people?login=dave": peopleOf(),
@@ -398,14 +387,13 @@ describe("the plan on the command line", () => {
     expect(seen.out()).toContain(
       "\n\nup for bob's verdict:\n  ops  #9  in_review  high  Ship the release",
     );
-    const nobody = await cli("work --person dave", { env: UNBOUND, exit: EXIT.usage });
-    expect(nobody.err()).toContain("Nobody of the workspace is called dave");
+    await refuses("work --person dave", "Nobody of the workspace is called dave", { env: UNBOUND });
   });
 });
 
 describe("a page at a time", () => {
   it("asks for a page of the tasks, the decisions and the runs, and says when there is more", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/tasks?limit=1&offset=1&brief=true`]: { body: { more: true, items: [TASK] } },
       [`GET ${IN}/decisions?open=true&limit=50&offset=0`]: pageOf(DECISION),
       [`GET ${IN}/runs?open=true&limit=2&offset=0&brief=true`]: {
@@ -425,8 +413,7 @@ describe("a page at a time", () => {
       `GET ${IN}/decisions?open=true&limit=50&offset=0`,
       `GET ${IN}/runs?open=true&limit=2&offset=0&brief=true`,
     ]);
-    const bad = await cli("tasks --limit 0", { exit: EXIT.usage });
-    expect(bad.err()).toContain("Not a number of items");
+    await refuses("tasks --limit 0", "Not a number of items");
   });
 });
 
@@ -438,7 +425,7 @@ describe("the plan of a goal (ADR-0026)", () => {
   };
 
   it("sets and changes the days and the category, and narrows the roadmap by them", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/goals?state=active&category=engineering&limit=50&offset=0`]: pageOf(PLANNED),
       [`GET ${IN}/goals?category=design&limit=50&offset=0`]: pageOf(),
       [`POST ${IN}/goals`]: { status: 201, body: PLANNED },
@@ -463,7 +450,7 @@ describe("the plan of a goal (ADR-0026)", () => {
       startsOn: null,
     });
     expect(cleared.out()).toContain("category: none  starts: none  due: 2026-11-15");
-    await cli("goals --state open", { exit: EXIT.usage });
+    await refuses("goals --state open", "Not a state of a goal: open");
     const help = await cli("help goal", { env: {} });
     expect(help.out()).toContain("--starts <day|none>");
     expect(help.out()).toContain("goal.invalid_dates");
@@ -502,7 +489,7 @@ describe("the archive on the command line (ADR-0029)", () => {
   });
 
   it("asks which task, or which goal, and not both", async () => {
-    const { calls, cli } = fakeConsole({});
+    const { calls, refuses } = fakeConsole({});
     for (const args of [
       ["task", "archive"],
       ["task", "archive", "7", "--goal", GOAL.id],
@@ -510,8 +497,7 @@ describe("the archive on the command line (ADR-0029)", () => {
       ["task", "restore"],
       ["task", "restore", "7", "8"],
     ]) {
-      const h = await cli(args, { exit: EXIT.usage });
-      expect(h.err()).toContain("console task");
+      await refuses(args, "console task");
     }
     expect(calls).toHaveLength(0);
   });
@@ -534,7 +520,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [COMMENT, COMMENT] } },
     };
-    const { calls, cli } = fakeConsole(routes);
+    const { calls, cli, refuses } = fakeConsole(routes);
     const h = await cli("task 7 --brief");
     expect(h.out()).toBe(
       [
@@ -736,15 +722,12 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(outs[1]).toBe(outs[0]);
     expect(JSON.parse(outs[1] ?? "")).toMatchObject({ task: { body: TASK.body } });
     // A form of the task takes no --brief: it is of the read alone.
-    const edited = await cli("task edit 7 --state done --brief", {
-      exit: EXIT.usage,
-    });
-    expect(edited.err()).toContain("Not an option of this command: --brief.");
+    await refuses("task edit 7 --state done --brief", "Not an option of this command: --brief.");
   });
 
   it("reads the latest run on a task in place of an id, with --task (ADR-0218)", async () => {
     const LATEST = { ...RUN, reports: [{ id: RUN.id, body: "Found the cause.", createdAt: WHEN }] };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`GET ${IN}/runs?task=${TASK.id}&limit=1`]: { body: { more: true, items: [LATEST] } },
       [`GET ${IN}/runs/${RUN.id}`]: { body: LATEST },
@@ -770,8 +753,8 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     // An id and a task together, and neither, are not understood; a task the console has not
     // is its own refusal.
     for (const args of [["run"], ["run", RUN.id, "--task", "7"], ["run", RUN.id, "other"]]) {
-      const unclear = await cli(args, { exit: EXIT.usage });
-      expect(unclear.err()).toContain(
+      await refuses(
+        args,
         "Say which run: console run <id>, or console run --task <number|id> for the latest run on a task",
       );
     }
@@ -960,7 +943,7 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
   });
   it("sends a task back with what is wanted, and never without it", async () => {
     const comment = { ...COMMENT, author: PERSON, agent: null, files: [], body: "The edge case." };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: UP },
       [VERDICT]: { body: { task: { ...UP, state: "ready" }, comment } },
     });
@@ -985,8 +968,7 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     }
     // Nothing was asked of the console.
     expect(calls).toHaveLength(before);
-    const wordless = await cli("task back 7", { exit: EXIT.usage });
-    expect(wordless.err()).toContain("A task sent back says what is wanted of it.");
+    await refuses("task back 7", "A task sent back says what is wanted of it.");
   });
 
   it("says what to do where the task is not up for review", async () => {

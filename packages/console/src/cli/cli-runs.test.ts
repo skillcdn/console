@@ -284,16 +284,17 @@ describe("the console command", () => {
     // it is, since when, and the whole line that takes the task all the same.
     const theirs = { ...RUN, person: BOB, agent: "Codex on the laptop" };
     const others = busy([theirs], []);
-    const refused = await others.cli("take 7 --project web", { exit: EXIT.failed });
-    expect(refused.out()).toBe("");
-    expect(refused.err()).toContain(
+    await others.refuses(
+      "take 7 --project web",
       `run.open: a run this sign-in did not begin is open on #7, and a take would end it:\n  ${RUN.id}  running  Codex on the laptop for bob  task #7  (0 reports, 0 artifacts, last heard ${WHEN}), begun ${WHEN}\nAnother member's agent may still be at it, which the board cannot tell.\nTo end it and begin yours all the same: console take 7 --project web --over\n`,
+      { exit: EXIT.failed },
     );
     expect(others.calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);
     const ownAway = busy([{ ...RUN, agent: "Codex on the desk" }], []);
-    const mineElsewhere = await ownAway.cli("take 7", { exit: EXIT.failed });
-    expect(mineElsewhere.err()).toContain(
+    await ownAway.refuses(
+      "take 7",
       `\nIt is yours, begun through another of your agents or before a new sign-in: go on with it by its id, --run ${RUN.id} on each command on it; console run ${RUN.id} reads it.\nTo end it and begin yours all the same: console take 7 --over\n`,
+      { exit: EXIT.failed },
     );
     // --over takes the task as a take did before: the run open on it ends, and that is said.
     const overTaken = busy([theirs], []);
@@ -396,10 +397,10 @@ describe("the console command", () => {
     // A task that cannot be taken is not written to be: refused before anything is sent.
     for (const state of ["done", "dropped"]) {
       const closed = fakeConsole(table);
-      const refused = await closed.cli(`task new "Fix the parser" --state "${state}" --take`, {
-        exit: EXIT.usage,
-      });
-      expect(refused.err()).toContain(`A task written as ${state} is not taken`);
+      await closed.refuses(
+        `task new "Fix the parser" --state "${state}" --take`,
+        `A task written as ${state} is not taken`,
+      );
       expect(closed.calls).toHaveLength(0);
     }
     // The mark and the agent's name are a take's: without --take they are not understood.
@@ -408,10 +409,10 @@ describe("the console command", () => {
       ["--agent", "Codex"],
     ]) {
       const alone = fakeConsole(table);
-      const lone = await alone.cli(["task", "new", "Fix the parser", ...args], {
-        exit: EXIT.usage,
-      });
-      expect(lone.err()).toContain("--rules and --agent go with --take");
+      await alone.refuses(
+        ["task", "new", "Fix the parser", ...args],
+        "--rules and --agent go with --take",
+      );
       expect(alone.calls).toHaveLength(0);
     }
     // The take refused after the task was written: said with the number, so that the task is
@@ -478,15 +479,13 @@ describe("the console command", () => {
     const several = fakeConsole({
       [OPEN_RUNS]: pageOf(RUN, { ...RUN, id: "0199c4d8-0000-7000-8000-000000000021" }),
     });
-    const s = await several.cli("report which?", { exit: EXIT.failed });
-    expect(s.err()).toContain("--run <id>");
+    await several.refuses("report which?", "--run <id>", { exit: EXIT.failed });
     const none = fakeConsole({
       [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: pageOf(),
     });
-    const n = await none.cli('report "to nobody"', { exit: EXIT.failed });
-    expect(n.err()).toContain("console take <number>");
+    await none.refuses('report "to nobody"', "console take <number>", { exit: EXIT.failed });
     await cli(`report named --run ${RUN.id}`);
     expect(calls.at(-1)?.key).toBe(`POST ${IN}/runs/${RUN.id}/reports`);
   });
@@ -566,8 +565,9 @@ describe("the console command", () => {
       [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": MISSING,
     });
-    const m = await mute.cli("report x", { exit: EXIT.failed });
-    expect(m.err()).toContain("run.none: no run of yours is open in this project.");
+    await mute.refuses("report x", "run.none: no run of yours is open in this project.", {
+      exit: EXIT.failed,
+    });
   });
 
   it("lists with --mine the person's runs, whichever of their agents began them", async () => {
@@ -605,7 +605,7 @@ describe("the console command", () => {
         },
       ],
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/runs/${RUN.id}/artifacts`]: { status: 201, body: RUN },
       [`POST ${IN}/runs/${RUN.id}/files`]: { status: 201, body: handedIn },
@@ -633,8 +633,10 @@ describe("the console command", () => {
     expect((part as File).name).toBe("notes.md");
     expect((part as File).type).toBe("text/markdown");
     expect((form as FormData).get("label")).toBe("the report");
-    const missing = await cli("hand-in out/missing.bin", { ...io, exit: EXIT.failed });
-    expect(missing.err()).toContain("No file could be read at out/missing.bin");
+    await refuses("hand-in out/missing.bin", "No file could be read at out/missing.bin", {
+      exit: EXIT.failed,
+      ...io,
+    });
     const shown = await cli(`run ${RUN.id}`, io);
     expect(shown.out()).toContain(
       `the report: notes.md (10 bytes, text/markdown; read at ${ORIGIN}${IN}/files/0199c4d8-0000-7000-8000-000000000022; console file 0199c4d8-0000-7000-8000-000000000022)`,
@@ -643,7 +645,7 @@ describe("the console command", () => {
 
   it("says something in the discussion on a task, with files put in as the parts of one form", async () => {
     const written = { ...COMMENT, author: PERSON, agent: null, body: "Done; see the two shots." };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/tasks/${TASK.id}/comments`]: { status: 201, body: written },
     });
@@ -685,16 +687,18 @@ describe("the console command", () => {
     expect(parts.map((part) => (part as File).type)).toEqual(["image/png", "image/webp"]);
     await cli("comment 7 --file notes.md", io);
     expect(calls[5]?.body).toEqual({ body: "From the file.\n" });
-    const nothing = await cli("comment 7", { ...io, exit: EXIT.usage });
-    expect(nothing.err()).toContain("Say something, or attach a file.");
-    const missing = await cli("comment 7 --attach elsewhere/x.png", { ...io, exit: EXIT.failed });
-    expect(missing.err()).toContain("No file could be read at elsewhere/x.png");
+    await refuses("comment 7", "Say something, or attach a file.", io);
+    await refuses(
+      "comment 7 --attach elsewhere/x.png",
+      "No file could be read at elsewhere/x.png",
+      { exit: EXIT.failed, ...io },
+    );
   });
 
   it("reads a file of the project by its id and writes it on this machine, where it says", async () => {
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10]);
     const fileId = COMMENT.files[0]?.id ?? "";
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       [`GET ${IN}/files/${fileId}`]: fileOf(
         bytes,
         "image/png",
@@ -708,14 +712,13 @@ describe("the console command", () => {
     expect(here.out()).toBe("Saved screen.png (6 bytes, image/png) at /work/app/screen.png\n");
     await cli(`file ${fileId} --out shots/seen.png`, { writeBytes });
     expect(written[1]).toMatchObject({ path: "shots/seen.png", name: "screen.png", bytes });
-    const nowhere = await cli(`file ${TASK.id}`, { exit: EXIT.failed });
-    expect(nowhere.err()).toContain("file.not_found");
+    await refuses(`file ${TASK.id}`, "file.not_found", { exit: EXIT.failed });
     expect(written).toHaveLength(2);
   });
 
   it("reads a picture's preview in place of its file, and says where the file itself came instead (ADR-0287)", async () => {
     const fileId = COMMENT.files[0]?.id ?? "";
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/files/${fileId}?preview=1024`]: fileOf(
         new Uint8Array([255, 216, 255]),
         "image/jpeg",
@@ -743,8 +746,7 @@ describe("the console command", () => {
       preview: "none",
       reason: "unsupported",
     });
-    const wrong = await cli(`file ${fileId} --preview 700`, { exit: EXIT.usage });
-    expect(wrong.err()).toContain("--preview: one of 512, 1024, 1600, 2048");
+    await refuses(`file ${fileId} --preview 700`, "--preview: one of 512, 1024, 1600, 2048");
     expect(calls).toHaveLength(2);
   });
 
@@ -775,7 +777,7 @@ describe("the console command", () => {
   });
 
   it("reads a body from a file or from standard input", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/runs/${RUN.id}/reports`]: { status: 201, body: RUN },
     });
@@ -783,7 +785,7 @@ describe("the console command", () => {
     expect(calls[1]?.body).toEqual({ body: "from notes.md" });
     await cli("report -", { readStdin: async () => "from stdin\n" });
     expect(calls[3]?.body).toEqual({ body: "from stdin\n" });
-    await cli("report", { exit: EXIT.usage });
+    await refuses("report", "Say what to report: console report");
   });
 
   it("ends a run as finished, failed or abandoned", async () => {

@@ -1501,7 +1501,7 @@ export function ownSkillPath(skillsDir: string, skill = "working-the-board"): st
  * The commands in one table (ADR-0167): a group is who runs its commands, and a row is one line
  * of the overview, the commands it stands for and a few words on them. A command is added as a
  * row here, its page above and its case of the dispatch: `help.test.ts` holds the table to the
- * pages, and `cli.test.ts` the dispatch to them.
+ * pages, and `cli-words.test.ts` the dispatch to them.
  */
 export const COMMAND_GROUPS: readonly {
   readonly title: string;

@@ -18,7 +18,7 @@ import {
 
 describe("configuring, as the person", () => {
   it("makes the invitation that leads a machine to an agent account, and takes it away (ADR-0088)", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/invitation": {
         status: 201,
@@ -44,11 +44,11 @@ describe("configuring, as the person", () => {
     expect(revoked.out()).toBe(
       "The invitation of @mira is taken away: its code opens nothing now.\n",
     );
-    await cli("agent invite", { exit: EXIT.usage });
+    await refuses("agent invite", "Say whose: console agent invite");
   });
 
   it("writes an invitation's line to a file, and says no code, where an agent's record would keep it", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/invitation": {
         status: 201,
@@ -161,9 +161,8 @@ describe("configuring, as the person", () => {
     expect(spaced.out()).toContain(String.raw`--attach 'C:\Users\mira lee\line.md'`);
     // Taking one away writes nothing: the two are not said together, and nothing is asked.
     const before = calls.length;
-    await cli("agent invite mira --revoke --out line.md", {
+    await refuses("agent invite mira --revoke --out line.md", "Say one of --out <path>", {
       writeBytes,
-      exit: EXIT.usage,
     });
     expect(calls.length).toBe(before);
   });
@@ -187,7 +186,7 @@ describe("configuring, as the person", () => {
       console: { url: ORIGIN },
       expiresAt: "2026-10-16T10:00:00.000Z",
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/setup/ABCD-EFGH": { body: setup },
       "GET /api/v1/setup/WXYZ-2345": refusalOf(404, "setup.not_found", "No setup has that code."),
     });
@@ -244,16 +243,30 @@ describe("configuring, as the person", () => {
 
     // What is no code, no console or no origin never leaves the machine.
     const before = calls.length;
-    for (const args of [
-      ["agent", "setup"],
-      ["agent", "setup", "--code", "ABCD-EFGH"],
-      ["agent", "setup", "--console", ORIGIN],
-      ["agent", "setup", "--console", ORIGIN, "--code", "ABC"],
-      ["agent", "setup", "--console", "console.test/path", "--code", "ABCD-EFGH"],
-      ["agent", "setup", "--console", "http://console.test", "--code", "ABCD-EFGH"],
-    ]) {
-      await cli(args, { env: {}, exit: EXIT.usage });
-    }
+    await refuses("agent setup", "Say which setup: console agent setup", { env: {} });
+    await refuses("agent setup --code ABCD-EFGH", "Say which setup: console agent setup", {
+      env: {},
+    });
+    await refuses(
+      "agent setup --console https://console.test",
+      "Say which setup: console agent setup",
+      { env: {} },
+    );
+    await refuses(
+      "agent setup --console https://console.test --code ABC",
+      "Not a code. An invitation's code is eight letters and digits",
+      { env: {} },
+    );
+    await refuses(
+      "agent setup --console console.test/path --code ABCD-EFGH",
+      "Not an origin: console.test/path",
+      { env: {} },
+    );
+    await refuses(
+      "agent setup --console http://console.test --code ABCD-EFGH",
+      "Not a safe origin: http://console.test",
+      { env: {} },
+    );
     expect(calls.length).toBe(before);
   });
 });
@@ -585,13 +598,15 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           ? { code: null, out: "", err: "spawn ENOENT" }
           : undefined,
     });
-    const lacking = await consoleOf().cli(LINE, {
-      machine: undriven.machine,
-      store: memoryStore().store,
-      exit: EXIT.failed,
-    });
-    expect(lacking.err()).toContain(
+    await consoleOf().refuses(
+      LINE,
       "- chrome-devtools-mcp: the program that drives a Chrome with no window for Claude Code does not answer. Install it: npm install -g chrome-devtools-mcp@latest. It runs on Node.js 20.19, 22.12 or later: where it is installed and does not answer, the machine's Node.js is older. For Claude Code's own browser tool instead, in a Chrome with a window and the Claude in Chrome extension, say --browser chrome.",
+      {
+        exit: EXIT.failed,
+        machine: undriven.machine,
+        store: memoryStore().store,
+        prints: "# Setting up @mira",
+      },
     );
     expect(undriven.written).toEqual([]);
 
@@ -612,17 +627,21 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       browser: "chrome",
     });
     // A browser is one of the two a setup looks for, and one is said or none.
-    for (const words of [
-      ["--browser", "firefox"],
-      ["--browser", "none"],
-      ["--browser", "chrome", "--no-browser"],
-    ]) {
-      await consoleOf().cli([...LINE, ...words], {
-        machine: fakeMachine().machine,
-        store: memoryStore().store,
-        exit: EXIT.usage,
-      });
-    }
+    await consoleOf().refuses(
+      "agent setup --console https://console.test --code ABCD-EFGH --browser firefox",
+      "Not a browser this command sets up: firefox",
+      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
+    );
+    await consoleOf().refuses(
+      "agent setup --console https://console.test --code ABCD-EFGH --browser none",
+      "Not a browser this command sets up: none",
+      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
+    );
+    await consoleOf().refuses(
+      "agent setup --console https://console.test --code ABCD-EFGH --browser chrome --no-browser",
+      "Say one of --browser <name> and --no-browser",
+      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
+    );
 
     // The product named is the one looked for, and the one a new desk names.
     const other = fakeMachine({
@@ -662,11 +681,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(asked.out()).toContain(
       "No browser for Codex: its driver starts it with none of the kind chrome, so the desk names none.",
     );
-    await consoleOf().cli([...LINE, "--driver", "lathe"], {
-      machine: fakeMachine().machine,
-      store: memoryStore().store,
-      exit: EXIT.usage,
-    });
+    await consoleOf().refuses(
+      [...LINE, "--driver", "lathe"],
+      "Not a driver this command has: lathe",
+      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
+    );
   });
 
   it("names the product and its browser in a new desk, has the desk's git read the token from the store, and ends by handing over (ADR-0140)", async () => {
@@ -788,7 +807,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const { calls, cli } = consoleOf({ "GET /api/v1/me": { body: person } });
     const at = fakeMachine();
     const store = memoryStore();
-    const run = await cli(LINE, { machine: at.machine, store: store.store, exit: EXIT.failed });
+    const run = await cli(LINE, {
+      machine: at.machine,
+      store: store.store,
+      exit: EXIT.failed,
+    });
     expect(run.err()).toContain("The page said that this command is alice, who is not @mira.");
     expect(run.err()).toContain("That sign-in is given up, and nothing was set up.");
     expect(calls.map((call) => call.key)).toContain("DELETE /api/v1/me/token");
@@ -800,12 +823,12 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const late = consoleOf({
       "POST /api/v1/connect/claim": refusalOf(404, "connect.not_found", "No connection."),
     });
-    const waited = await late.cli(LINE, {
+    await late.refuses(LINE, "Nobody said in time that this command is the account", {
+      exit: EXIT.failed,
       machine: fakeMachine().machine,
       env: {},
-      exit: EXIT.failed,
+      prints: "# Setting up @mira",
     });
-    expect(waited.err()).toContain("Nobody said in time that this command is the account");
 
     // An address that is not the console's own is not opened: it is printed, for a person to judge.
     const elsewhere = consoleOf({
@@ -937,12 +960,12 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
     // A place that holds something else is cloned into by nobody.
     const taken = fakeMachine({ files: { "/Users/mira/desk/notes.txt": "mine\n" } });
-    const kept = await consoleOf(pushed).cli(LINE, {
+    await consoleOf(pushed).refuses(LINE, "holds something that is no desk", {
+      exit: EXIT.failed,
       machine: taken.machine,
       store: memoryStore(KEPT).store,
-      exit: EXIT.failed,
+      prints: "# Setting up @mira",
     });
-    expect(kept.err()).toContain("holds something that is no desk");
     expect(taken.runs).toEqual([]);
   });
 
@@ -1030,13 +1053,15 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
               ? { code: 3, out: "", err: "Boot-out failed: 3: No such process\n" }
               : undefined,
     });
-    const away = await consoleOf().cli(LINE, {
-      machine: screenless.machine,
-      store: memoryStore(KEPT).store,
-      exit: EXIT.failed,
-    });
-    expect(away.err()).toContain(
+    await consoleOf().refuses(
+      LINE,
       "log in at the machine as that account, and have the machine log it in when it starts. mira is not logged in at this machine's screen, and the launchd-daemon service needs no login: in /Users/mira/desk, console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine. Or start the runner yourself",
+      {
+        exit: EXIT.failed,
+        machine: screenless.machine,
+        store: memoryStore(KEPT).store,
+        prints: "# Setting up @mira",
+      },
     );
     expect([...screenless.files.keys()].some((path) => path.includes("LaunchDaemons"))).toBe(false);
 
@@ -1294,11 +1319,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(moved.runs).toEqual([]);
 
     // Nobody but the account's own command refreshes a machine.
-    const person = await consoleOf({ "GET /api/v1/me": { body: ME } }).cli(
+    await consoleOf({ "GET /api/v1/me": { body: ME } }).refuses(
       "agent setup --refresh",
-      { env, machine: fakeMachine().machine, exit: EXIT.failed },
+      "A machine is refreshed by the agent account's own command",
+      { exit: EXIT.failed, env, machine: fakeMachine().machine },
     );
-    expect(person.err()).toContain("A machine is refreshed by the agent account's own command");
   });
 
   describe("the line of a desk's git that a setup wrote, in a desk that is there", () => {
@@ -1559,14 +1584,13 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           "Say one of --service <name> and --no-service.",
         ],
       ] as const) {
-        const { calls, cli } = consoleOf();
+        const { calls, refuses } = consoleOf();
         const at = fakeMachine({ platform });
-        const run = await cli([...LINE, ...args], {
+        await refuses([...LINE, ...args], words, {
           machine: at.machine,
           store: memoryStore().store,
-          exit: EXIT.usage,
+          prints: "# Setting up @mira",
         });
-        expect(run.err()).toContain(words);
         expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/connect");
         expect(at.written).toEqual([]);
         expect(at.runs).toEqual([]);

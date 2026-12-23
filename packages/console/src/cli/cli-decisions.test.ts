@@ -23,7 +23,7 @@ import {
 
 describe("the console command", () => {
   it("says a question longer than one may be, and where the rest goes, before the console is asked", async () => {
-    const { calls, cli } = fakeConsole({});
+    const { calls, cli, refuses } = fakeConsole({});
     const long = "x".repeat(MAX_QUESTION_LENGTH + 1);
     const asked = await cli(`ask "${long}" --option Done --option "Not now"`, {
       exit: EXIT.usage,
@@ -33,11 +33,10 @@ describe("the console command", () => {
     );
     expect(asked.err()).toContain("--body");
     // And an option's label, by its own bound.
-    const label = await cli(
+    await refuses(
       ["ask", "Which?", "--option", "y".repeat(MAX_OPTION_LABEL_LENGTH + 1), "--option", "b"],
-      { exit: EXIT.usage },
+      `at most ${MAX_OPTION_LABEL_LENGTH}`,
     );
-    expect(label.err()).toContain(`at most ${MAX_OPTION_LABEL_LENGTH}`);
     expect(calls).toEqual([]);
   });
 
@@ -297,8 +296,10 @@ describe("the console command", () => {
     expect(attended.out()).not.toContain("the run waits");
     // A run and a task are two ways to ask, and one is said: nothing is sent.
     const both = fakeConsole(table);
-    const twice = await both.cli([...ask, "--run", RUN.id], { exit: EXIT.usage });
-    expect(twice.err()).toContain("--run asks from a run of yours, which then waits");
+    await both.refuses(
+      [...ask, "--run", RUN.id],
+      "--run asks from a run of yours, which then waits",
+    );
     expect(both.calls).toEqual([]);
   });
 
@@ -320,7 +321,7 @@ describe("the console command", () => {
   });
 
   it("asks, waits for the answer, and says when the decision still waits", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: DECISION },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: [{ body: DECISION }, { body: ANSWERED }],
@@ -352,7 +353,7 @@ describe("the console command", () => {
     });
     expect(JSON.parse(asJson.out()).id).toBe(DECISION.id);
 
-    await cli("ask Alone? --option a", { exit: EXIT.usage });
+    await refuses("ask Alone? --option a", "Give 2 to 10 options, one --option each");
 
     // Addressed to another person of the project (ADR-0042): the login is looked up, the id sent.
     const addressed = fakeConsole({
@@ -401,9 +402,10 @@ describe("the console command", () => {
       deciderIds: [BOB.id, CAROL.id],
     });
     expect(both.out()).toContain("the run waits for bob, carol.");
-    await addressed.cli("ask Which? --option a --option b --to none", {
-      exit: EXIT.usage,
-    });
+    await addressed.refuses(
+      "ask Which? --option a --option b --to none",
+      "Say whom the decision is for: --to",
+    );
   });
 
   it("puts files on a decision with --attach, the decision and its files as one form (ADR-0055)", async () => {
@@ -412,7 +414,7 @@ describe("the console command", () => {
       id: "0199c4d8-0000-7000-8000-000000000031",
       file: { name: "a.png", size: 4, contentType: "image/png", sha256: "x" },
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: { ...DECISION, files: [file] } },
       [`GET ${IN}/decisions/${DECISION.id}`]: { body: { ...DECISION, files: [file] } },
@@ -443,11 +445,11 @@ describe("the console command", () => {
     // The decision read back names each file with the command that reads it.
     const read = await cli(`decision ${DECISION.id}`, io);
     expect(read.out()).toContain(`file: a.png (4 bytes, image/png): console file ${file.id}`);
-    const missing = await cli("ask Which? --option a --option b --attach elsewhere/x.png", {
-      ...io,
-      exit: EXIT.failed,
-    });
-    expect(missing.err()).toContain("No file could be read at elsewhere/x.png");
+    await refuses(
+      "ask Which? --option a --option b --attach elsewhere/x.png",
+      "No file could be read at elsewhere/x.png",
+      { exit: EXIT.failed, ...io },
+    );
   });
 
   it("lists one's own decisions across the projects with --mine, the waiting first (ADR-0042)", async () => {
@@ -486,7 +488,7 @@ describe("the console command", () => {
   });
 
   it("writes a person's answer on a decision in their name, an option or an answer of their own (ADR-0042)", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`POST ${IN}/decisions/${DECISION.id}/answer`]: { status: 200, body: ANSWERED },
     });
     const h = await cli(`answer ${DECISION.id} --option 2 --note "Said in chat on the 26th."`);
@@ -500,8 +502,8 @@ describe("the console command", () => {
     await cli(`answer ${DECISION.id} --own "Neither: wait a week"`);
     expect(calls[1]?.body).toEqual({ own: "Neither: wait a week" });
     // One of the two, not both and not neither.
-    await cli(`answer ${DECISION.id}`, { exit: EXIT.usage });
-    await cli(`answer ${DECISION.id} --option 1 --own x`, { exit: EXIT.usage });
+    await refuses(`answer ${DECISION.id}`, "Say the option chosen");
+    await refuses(`answer ${DECISION.id} --option 1 --own x`, "Say the option chosen");
   });
 
   it("waits for a decision for as long as it is told, a request at a time", async () => {
@@ -576,8 +578,7 @@ describe("the console command", () => {
       ),
       [`GET /api/v1/decisions/${DECISION.id}`]: MISSING,
     });
-    const gone = await none.cli(`decision ${DECISION.id}`, { exit: EXIT.failed });
-    expect(gone.err()).toContain("decision.not_found");
+    await none.refuses(`decision ${DECISION.id}`, "decision.not_found", { exit: EXIT.failed });
   });
 
   it("names the files of a decision reached outside the project by the decision, and reads them at its address (ADR-0068)", async () => {
@@ -588,7 +589,7 @@ describe("the console command", () => {
     };
     const decision = { ...DECISION, files: [attached] };
     const bytes = new Uint8Array([37, 80, 68]);
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/decisions/${DECISION.id}`]: refusalOf(
         404,
         "decision.not_found",
@@ -623,8 +624,9 @@ describe("the console command", () => {
     expect(written).toEqual([{ path: "plan.pdf", name: "plan.pdf", bytes, keep: true }]);
     expect(saved.out()).toBe("Saved plan.pdf (3 bytes, application/pdf) at /work/app/plan.pdf\n");
     // A file that is not the decision's is not found, as one out of reach is.
-    const other = await cli(`file ${TASK.id} --decision ${DECISION.id}`, { exit: EXIT.failed });
-    expect(other.err()).toContain("file.not_found");
+    await refuses(`file ${TASK.id} --decision ${DECISION.id}`, "file.not_found", {
+      exit: EXIT.failed,
+    });
   });
 
   it("writes what followed a decision, and reads the record", async () => {
@@ -657,7 +659,7 @@ describe("the console command", () => {
 
   it("addresses a waiting decision anew with --to, each person once, and refuses to do two things at once", async () => {
     const passed = { ...DECISION, decider: BOB, deciders: [BOB, PERSON] };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       "GET /api/v1/people?login=bob": peopleOf(BOB),
       [`PUT ${IN}/decisions/${DECISION.id}/deciders`]: { body: passed },
@@ -667,11 +669,8 @@ describe("the console command", () => {
     expect(sent?.body).toEqual({ deciderIds: [BOB.id, PERSON.id] });
     expect(h.out()).toContain(`for ${BOB.login}, ${PERSON.login}`);
 
-    const both = await cli(`decision ${DECISION.id} --to bob --outcome Done.`, {
-      exit: EXIT.usage,
-    });
-    expect(both.err()).toContain("one thing at a time");
-    await cli(`decision ${DECISION.id} --to none`, { exit: EXIT.usage });
+    await refuses(`decision ${DECISION.id} --to bob --outcome Done.`, "one thing at a time");
+    await refuses(`decision ${DECISION.id} --to none`, "Say whom the decision is for: --to");
   });
 
   it("writes what followed, and whom a decision is for, in the decision's own project where the directory names none", async () => {

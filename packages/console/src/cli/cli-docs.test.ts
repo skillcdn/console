@@ -34,7 +34,7 @@ describe("the console command", () => {
   });
 
   it("reads the rules that hold, writes what a project or the organization adds, and puts it away", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/rules": { body: RULES.workspace },
       "GET /api/v1/me": { body: ME },
@@ -83,9 +83,8 @@ describe("the console command", () => {
     expect(projectAway.out()).toBe(
       "What this project adds to the rules is put away: it adds nothing now.\n",
     );
-    const nothing = await cli("rules write", { exit: EXIT.usage });
-    expect(nothing.err()).toContain("none to put what was added away");
-    await cli("rules write --body x --base zero", { exit: EXIT.usage });
+    await refuses("rules write", "none to put what was added away");
+    await refuses("rules write --body x --base zero", "Not a version number: zero");
   });
 
   it("lists, reads, writes, attaches to, archives and restores the project's pages", async () => {
@@ -119,7 +118,7 @@ describe("the console command", () => {
         },
       ],
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/docs`]: { body: { folder: "", folders: ["guides"], items: [] } },
       [`GET ${IN}/docs?folder=guides`]: { body: { folder: "guides", folders: [], items: [page] } },
       [`GET ${IN}/docs?q=welcome&archived=true`]: {
@@ -185,10 +184,8 @@ describe("the console command", () => {
     );
     const one = await cli("docs --search card");
     expect(one.out()).toBe('No pages: none holds "card".\n');
-    const blank = await cli('docs --search " "', { exit: EXIT.usage });
-    expect(blank.err()).toContain('Say what to search for: console docs --search "<words>"');
-    const two = await cli("docs guides notes", { exit: EXIT.usage });
-    expect(two.err()).toContain('console docs --search "<words>"');
+    await refuses('docs --search " "', 'Say what to search for: console docs --search "<words>"');
+    await refuses("docs guides notes", 'console docs --search "<words>"');
     h = await cli("doc guides/onboarding");
     expect(h.out()).toContain(
       "guides/onboarding: Onboarding\nversion 1, by Claude Code for alice at",
@@ -200,7 +197,7 @@ describe("the console command", () => {
     expect(h.out()).toContain("v1  Onboarding  (by Claude Code for alice;");
     h = await cli("doc guides/onboarding --version 1");
     expect(h.out()).toContain("# Old");
-    await cli("doc guides/onboarding --version x", { exit: EXIT.usage });
+    await refuses("doc guides/onboarding --version x", "Not a version number: x");
 
     h = await cli('doc write guides/onboarding --title Onboarding --body "# Welcome" --base 1');
     expect(h.out()).toContain("Wrote guides/onboarding (Onboarding), version 1; refers to plan");
@@ -213,7 +210,7 @@ describe("the console command", () => {
     await cli('doc write guides/onboarding --body "# Again"');
     h = await cli('doc write guides/new-page --body "# New"', { exit: EXIT.usage });
     expect(h.err()).toContain("Say its title");
-    await cli("doc write guides/onboarding", { exit: EXIT.usage });
+    await refuses("doc write guides/onboarding", "Say what the page is to say: --body");
 
     h = await cli('doc attach guides/onboarding ./report.md --label "the report"', {
       readBytes: async () => new TextEncoder().encode("# The report"),
@@ -245,7 +242,7 @@ describe("the console command", () => {
       backlinks: [],
       files: [],
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/docs/write`]: { body: page },
       [`PUT ${IN}/docs/write`]: { status: 201, body: page },
       [`POST ${IN}/docs/write/archive`]: { body: { ...page, archivedAt: WHEN } },
@@ -262,9 +259,8 @@ describe("the console command", () => {
       ["archive", "write"],
       ["restore", "write"],
     ]) {
-      const h = await cli(args, { exit: EXIT.usage });
-      expect(h.out()).toBe("");
-      expect(h.err()).toMatch(
+      await refuses(
+        args,
         new RegExp(`^Not a command: ${args[0]}\\. It is a form: doc ${args[0]}[,.]`),
       );
     }

@@ -262,9 +262,8 @@ describe("the console command", () => {
   });
 
   it("needs a console and a token, and says how to sign in without them", async () => {
-    const { calls, cli } = fakeConsole({});
-    const h = await cli("tasks", { env: {}, exit: EXIT.failed });
-    expect(h.err()).toContain("console login --url");
+    const { calls, refuses } = fakeConsole({});
+    await refuses("tasks", "console login --url", { exit: EXIT.failed, env: {} });
     expect(calls).toHaveLength(0);
   });
 

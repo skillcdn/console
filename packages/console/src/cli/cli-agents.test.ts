@@ -46,7 +46,7 @@ describe("configuring, as the person", () => {
       state: null,
       runner: null,
     };
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       "GET /api/v1/agents": [
         { body: { items: [mira] } },
         { body: { items: [] } },
@@ -108,7 +108,7 @@ describe("configuring, as the person", () => {
     const png = written[0]?.bytes ?? new Uint8Array();
     expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(new DataView(png.buffer, png.byteOffset).getUint32(16)).toBe(1024);
-    await cli("agent", { exit: EXIT.usage });
+    await refuses("agent", "Say which agent account, or what to do: console agent");
   });
 
   it("makes an agent account for an administrator, from flags, with what is left out proposed (ADR-0084)", async () => {
@@ -129,7 +129,7 @@ describe("configuring, as the person", () => {
       runner: null,
       firstSignIn: "login",
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       "GET /api/v1/people?login=bob": peopleOf(BOB),
       "POST /api/v1/agents": [
@@ -183,7 +183,9 @@ describe("configuring, as the person", () => {
     expect(least.out()).toContain(
       "It signs in as acme-mira: that account is made at the provider before its machine is set up",
     );
-    await cli("agent new mira --login x", { exit: EXIT.failed });
+    await refuses("agent new mira --login x", "agent.handle_taken: Another has it", {
+      exit: EXIT.failed,
+    });
     const unsaid = await cli("agent new mira", { exit: EXIT.usage });
     expect(unsaid.err()).toContain("--login <login>");
     expect(unsaid.err()).not.toContain("--project");
@@ -296,7 +298,7 @@ describe("configuring, as the person", () => {
       at: WHEN,
       ...over,
     });
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/signals": [
         { status: 201, body: sent({ text: "Hold the release." }) },
@@ -344,26 +346,23 @@ describe("configuring, as the person", () => {
     expect(calls.at(-1)?.body).toEqual({ kind: "set", set: { model: "opus", effort: null } });
     expect(set.out()).toContain("#10  set  bob through Claude Code");
     expect(set.out()).toContain("model opus, effort the product's own");
-    const refused = await cli("agent set mira --model gpt", { exit: EXIT.failed });
-    expect(refused.err()).toContain("Its product offers no such.");
+    await refuses("agent set mira --model gpt", "Its product offers no such.", {
+      exit: EXIT.failed,
+    });
 
     // What is not said is asked for, before the console is.
     const asked = calls.length;
-    for (const args of [
-      ["agent", "tell", "mira"],
-      ["agent", "tell", "mira", "   "],
-      ["agent", "interrupt"],
-      ["agent", "stop"],
-      ["agent", "stop", "mira", "words", "more"],
-      ["agent", "set", "mira"],
-      ["agent", "set"],
-      ["agent", "signals"],
-      ["agent", "signals", "mira", "--limit", "0"],
-      ["agent", "signals", "mira", "--limit", "many"],
-      ["agent", "signals", "mira", "--before", "-3"],
-    ]) {
-      await cli(args, { exit: EXIT.usage });
-    }
+    await refuses("agent tell mira", "Say whom and what: console agent tell");
+    await refuses('agent tell mira "   "', "Say whom and what: console agent tell");
+    await refuses("agent interrupt", "Say whom: console agent interrupt");
+    await refuses("agent stop", "Say whom: console agent stop");
+    await refuses("agent stop mira words more", "Say whom: console agent stop");
+    await refuses("agent set mira", "Say whom and what: console agent set");
+    await refuses("agent set", "Say whom and what: console agent set");
+    await refuses("agent signals", "Say whose: console agent signals");
+    await refuses("agent signals mira --limit 0", "Not a number of signals, 1 to 200: 0");
+    await refuses("agent signals mira --limit many", "Not a number of signals, 1 to 200: many");
+    await refuses("agent signals mira --before -3", "Not a signal's number: -3");
     expect(calls.length).toBe(asked);
 
     // The record, the newest first, a line each, and where it goes on. Each line says whether
@@ -398,7 +397,7 @@ describe("configuring, as the person", () => {
       at: WHEN,
       ...over,
     });
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/signals": { status: 201, body: signal({ waits: true }) },
       "GET /api/v1/agents/mira/wakes": { body: { items: [] } },
@@ -443,9 +442,11 @@ describe("configuring, as the person", () => {
     );
     // Only a tell may wait: the flag is no other signal's, and nothing is sent.
     const asked = calls.length;
-    for (const kind of ["interrupt", "stop", "restart", "wake", "reset"]) {
-      await cli(`agent "${kind}" mira --waits`, { exit: EXIT.usage });
-    }
+    await refuses("agent interrupt mira --waits", "Not an option of this command: --waits");
+    await refuses("agent stop mira --waits", "Not an option of this command: --waits");
+    await refuses("agent restart mira --waits", "Not an option of this command: --waits");
+    await refuses("agent wake mira --waits", "Not an option of this command: --waits");
+    await refuses("agent reset mira --waits", "Not an option of this command: --waits");
     expect(calls.length).toBe(asked);
   });
 
@@ -473,7 +474,7 @@ describe("configuring, as the person", () => {
       sessions: 2,
       last: { at: "2031-03-03T00:14:12.000Z", read: 512_331, context: 43_093 },
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/turns?since=2031-03-02T00%3A00%3A00.000Z&limit=3": {
         body: {
@@ -550,16 +551,14 @@ describe("configuring, as the person", () => {
 
     // A day is a date, today, yesterday or some days back; nothing else is sent.
     const asked = calls.length;
-    for (const args of [
-      ["agent", "turns"],
-      ["agent", "turns", "mira", "--since", "tomorrow"],
-      ["agent", "turns", "mira", "--since", "2031-02-30"],
-      ["agent", "turns", "mira", "--limit", "0"],
-      ["agent", "turns", "mira", "--limit", "201"],
-      ["agent", "turns", "mira", "--before", "soon"],
-    ]) {
-      await cli(args, { now: () => NOW, exit: EXIT.usage });
-    }
+    await refuses("agent turns", "Say whose: console agent turns");
+    await refuses("agent turns mira --since tomorrow", "Not a day: tomorrow", { now: () => NOW });
+    await refuses("agent turns mira --since 2031-02-30", "Not a day: 2031-02-30", {
+      now: () => NOW,
+    });
+    await refuses("agent turns mira --limit 0", "Not a number of turns, 1 to 200: 0");
+    await refuses("agent turns mira --limit 201", "Not a number of turns, 1 to 200: 201");
+    await refuses("agent turns mira --before soon", "Not a moment: soon");
     expect(calls.length).toBe(asked);
     // Some days back, as typed: a number below zero after the option is its value.
     for (const args of [
@@ -641,7 +640,7 @@ describe("configuring, as the person", () => {
       createdAt: "2026-11-20T03:10:20.000Z",
       ...over,
     });
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: { ...ME, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } } },
       "POST /api/v1/agents/me/wakes": [
         { status: 201, body: { signal: { number: 9 }, kept: null } },
@@ -775,28 +774,44 @@ describe("configuring, as the person", () => {
     expect(forward("02:10", "2027-03-14T06:50:00.000Z")).toBe("2027-03-14T07:10:00.000Z");
     expect(forward("02:30", "2027-03-14T01:00:00.000Z")).toBe("2027-03-14T07:30:00.000Z");
     // What the console refuses is said as it says it.
-    const many = await cli("agent wake me", { ...at, exit: EXIT.failed });
-    expect(many.err()).toContain("As many within the hour as it may.");
+    await refuses("agent wake me", "As many within the hour as it may.", {
+      exit: EXIT.failed,
+      ...at,
+    });
     // Taken away by its name; one that is not kept is said so.
     const gone = await cli("agent wake me --cancel --key deploy", at);
     expect(gone.out()).toBe("The wake deploy is taken away.\n");
-    const none = await cli("agent wake me --cancel", { ...at, exit: EXIT.failed });
-    expect(none.err()).toContain("The account keeps no wake of that name.");
+    await refuses("agent wake me --cancel", "The account keeps no wake of that name.", {
+      exit: EXIT.failed,
+      ...at,
+    });
     // What is not said right is asked for before the console is.
     const asked = calls.length;
-    for (const args of [
-      ["agent", "wake", "me", "--in", "0"],
-      ["agent", "wake", "me", "--in", "soon"],
-      ["agent", "wake", "me", "--at", "25:00"],
-      ["agent", "wake", "me", "--in", "5", "--at", "14:00"],
-      ["agent", "wake", "me", "--key", "Not A Name"],
-      ["agent", "wake", "me", "words", "more"],
-      ["agent", "wake", "me", "--on", "someday", "--at", "09:00"],
-      ["agent", "wake", "me", "--on", "today", "--at", "09:00"],
-      ["agent", "wake", "me", "--on", "2027-01-15", "--at", "09:00"],
-    ]) {
-      await cli(args, { ...at, exit: EXIT.usage });
-    }
+    await refuses("agent wake me --in 0", "Not a number of minutes, from 1 to 44640: 0", at);
+    await refuses("agent wake me --in soon", "Not a number of minutes, from 1 to 44640: soon", at);
+    await refuses("agent wake me --at 25:00", "Not an hour and a minute, as 14:30: 25:00", at);
+    await refuses(
+      "agent wake me --in 5 --at 14:00",
+      "Say when, or nothing for now: console agent wake me",
+      at,
+    );
+    await refuses('agent wake me --key "Not A Name"', "Not a name for a wake", at);
+    await refuses(
+      "agent wake me words more",
+      "Say when, or nothing for now: console agent wake me",
+      at,
+    );
+    await refuses("agent wake me --on someday --at 09:00", "Not a day: someday", at);
+    await refuses(
+      "agent wake me --on today --at 09:00",
+      "2026-11-20 09:00 has passed: the clock a wake goes by says 2026-11-20 12:10",
+      at,
+    );
+    await refuses(
+      "agent wake me --on 2027-01-15 --at 09:00",
+      "A wake is kept for 31 days ahead at the most",
+      at,
+    );
     // A day is the day of an hour: by itself, or with minutes, it is answered with what to type.
     for (const args of [
       ["agent", "wake", "me", "--on", "tomorrow"],
@@ -817,11 +832,10 @@ describe("configuring, as the person", () => {
       "to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.\n",
     );
     // A person who asks is told what the console says, that this is an agent account's own.
-    const person = await fakeConsole({
+    await fakeConsole({
       "GET /api/v1/me": { body: ME },
       "POST /api/v1/agents/me/wakes": refusalOf(404, "agent.not_found", "No such agent account."),
-    }).cli("agent wake me", { exit: EXIT.failed });
-    expect(person.err()).toContain("No such agent account.");
+    }).refuses("agent wake me", "No such agent account.", { exit: EXIT.failed });
   });
 
   it("begins a new conversation for an agent account's own, with why, when its turn is over (ADR-0154)", async () => {
@@ -839,7 +853,7 @@ describe("configuring, as the person", () => {
       attachments: [],
       at: WHEN,
     });
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "POST /api/v1/agents/me/reset": [
         { status: 201, body: sent("The release is out. Next: its notes.") },
         { status: 201, body: sent("From a file.") },
@@ -860,10 +874,10 @@ describe("configuring, as the person", () => {
     });
     expect(calls.at(-1)?.body).toEqual({ text: "From a file." });
     // What the console refuses is said as it says it: a stop that stands, and the hour's bound.
-    const stopped = await cli("agent reset me Again.", { exit: EXIT.failed });
-    expect(stopped.err()).toContain("A supervisor stopped the agent.");
-    const full = await cli("agent reset me Again.", { exit: EXIT.failed });
-    expect(full.err()).toContain("As many as an hour takes.");
+    await refuses("agent reset me Again.", "A supervisor stopped the agent.", {
+      exit: EXIT.failed,
+    });
+    await refuses("agent reset me Again.", "As many as an hour takes.", { exit: EXIT.failed });
     // Why is needed, and asked for before the console is.
     const before = calls.length;
     for (const args of [
@@ -871,8 +885,7 @@ describe("configuring, as the person", () => {
       ["agent", "reset", "me", "   "],
       ["agent", "reset", "me", "words", "more"],
     ]) {
-      const unsaid = await cli(args, { exit: EXIT.usage });
-      expect(unsaid.err()).toContain('console agent reset me "<why>"');
+      await refuses(args, 'console agent reset me "<why>"');
     }
     expect(calls.length).toBe(before);
     // A supervisor's reset of another account is the signal it was: sent at once, words or none.
@@ -1057,7 +1070,7 @@ describe("configuring, as the person", () => {
       state: null,
       runner: null,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/listens": NO_LISTENS,
       "PATCH /api/v1/agents/mira": {
@@ -1084,8 +1097,7 @@ describe("configuring, as the person", () => {
     // What names no service or no name is a misuse, and asks nothing of the console.
     const before = calls.length;
     for (const word of ["github", "=acme-mira", "github=", "  =  "]) {
-      const wrong = await cli(`agent mira --account "${word}"`, { exit: EXIT.usage });
-      expect(wrong.err()).toContain("--account github=acme-mira");
+      await refuses(`agent mira --account "${word}"`, "--account github=acme-mira");
     }
     expect(calls.length).toBe(before);
   });
@@ -1098,7 +1110,7 @@ describe("configuring, as the person", () => {
       state: null,
       runner: null,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "PATCH /api/v1/agents/mira": [
         { body: { ...mira, hours: { dayStart: "08:30", dayEnd: "18:00" } } },
@@ -1115,8 +1127,7 @@ describe("configuring, as the person", () => {
     // What is no hour never leaves the machine.
     const before = calls.length;
     for (const word of ["9", "9:00", "24:00", "18:60", "noon"]) {
-      const wrong = await cli(`agent mira --day-end "${word}"`, { exit: EXIT.usage });
-      expect(wrong.err()).toContain("Say one as 09:00 or 18:30, or none.");
+      await refuses(`agent mira --day-end "${word}"`, "Say one as 09:00 or 18:30, or none.");
     }
     expect(calls.length).toBe(before);
   });
@@ -1305,11 +1316,11 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     for (const [args, asked] of forms) {
       for (const who of ["mira", "@mira", "@Mira", "acme-mira", "Acme-Mira"]) {
         // What the account's own address is asked says enough of whom the word named.
-        const { calls, cli } = fakeConsole(
+        const { calls, refuses } = fakeConsole(
           { "GET /api/v1/agents": { body: { items: [account(JUNO), account(MIRA)] } } },
           { unlisted: true },
         );
-        await cli(args(who), { exit: EXIT.failed });
+        await refuses(args(who), "not_found: Nothing here", { exit: EXIT.failed });
         // The listing, then the account by its handle, whatever it was named by.
         expect(
           calls.map((call) => call.key.split("?")[0]),
@@ -1318,15 +1329,15 @@ describe("a member named by login, by @handle or by a handle alone", () => {
       }
     }
     // An address is a login, and the account's own word asks the listing nothing.
-    const { calls, cli } = fakeConsole({
+    const { calls, refuses } = fakeConsole({
       "GET /api/v1/agents": { body: { items: [account(JUNO), account(MIRA)] } },
       "GET /api/v1/agents/juno": MISSING,
       "GET /api/v1/agents/me/signals": MISSING,
     });
-    await cli("agent juno@acme.example", { exit: EXIT.failed });
+    await refuses("agent juno@acme.example", "not_found: Nothing here", { exit: EXIT.failed });
     expect(calls.at(-1)?.key).toBe("GET /api/v1/agents/juno");
     const before = calls.length;
-    await cli("agent signals me", { exit: EXIT.failed });
+    await refuses("agent signals me", "not_found: Nothing here", { exit: EXIT.failed });
     expect(calls.slice(before).map((call) => call.key.split("?")[0])).toEqual([
       "GET /api/v1/agents/me/signals",
     ]);
@@ -1373,8 +1384,7 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     expect(person.calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
     // A token the console does not know is said as that.
     const nobody = fakeConsole({ "GET /api/v1/me": { body: { ...ME, person: null } } });
-    const unknown = await nobody.cli("agent me", { exit: EXIT.failed });
-    expect(unknown.err()).toContain("console login");
+    await nobody.refuses("agent me", "console login", { exit: EXIT.failed });
   });
 
   it("refuses an agent command whose word names no account it lists, a login under the @, or two accounts", async () => {
@@ -1385,7 +1395,7 @@ describe("a member named by login, by @handle or by a handle alone", () => {
       "GET /api/v1/agents": { body: { items: [account(JUNO), account(signsInAsJuno)] } },
       "GET /api/v1/agents/juno": MISSING,
     });
-    await listed.cli("agent juno", { exit: EXIT.failed });
+    await listed.refuses("agent juno", "not_found: Nothing here", { exit: EXIT.failed });
     expect(listed.calls.at(-1)?.key).toBe("GET /api/v1/agents/juno");
     // Nobody of the listing: said with the forms, and the names near, before anything is sent.
     const before = listed.calls.length;

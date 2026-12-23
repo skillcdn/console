@@ -30,7 +30,7 @@ describe("configuring, as the person", () => {
 
   it("writes a person's work email, or none, and prints it where the console answers one (ADR-0069)", async () => {
     const mailed = { ...BOB, email: "bob@example.test" };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people?login=bob": peopleOf(BOB),
       [`PATCH /api/v1/people/${BOB.id}`]: [{ body: mailed }, { body: { ...BOB, email: null } }],
     });
@@ -42,12 +42,12 @@ describe("configuring, as the person", () => {
     const cleared = await cli("person email bob none");
     expect(calls.at(-1)?.body).toEqual({ email: null });
     expect(cleared.out()).toBe("bob  Bob Example  (member)\n");
-    await cli("person email bob", { exit: EXIT.usage });
+    await refuses("person email bob", "Say whom and their address: console person email");
   });
 
   it("writes what a member does, or none, and prints it beside their name (ADR-0084)", async () => {
     const titled = { ...BOB, title: "Release engineer" };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people?login=bob": peopleOf(BOB),
       [`PATCH /api/v1/people/${BOB.id}`]: [{ body: titled }, { body: { ...BOB, title: null } }],
     });
@@ -59,7 +59,7 @@ describe("configuring, as the person", () => {
     const cleared = await cli("person title bob none");
     expect(calls.at(-1)?.body).toEqual({ title: null });
     expect(cleared.out()).toBe("bob  Bob Example  (member)\n");
-    await cli("person title bob", { exit: EXIT.usage });
+    await refuses("person title bob", "Say whom and what they do: console person title");
   });
 
   it("lists the people and says what one is", async () => {
@@ -69,7 +69,7 @@ describe("configuring, as the person", () => {
       login: "dana",
       createdAt: WHEN,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people": {
         body: {
           items: [
@@ -103,11 +103,9 @@ describe("configuring, as the person", () => {
       role: "admin",
     });
     expect(role.out()).toBe("bob  Bob Example  (admin)\n");
-    const wrong = await cli("person role bob boss", { exit: EXIT.usage });
-    expect(wrong.err()).toContain("Not a role in the workspace");
-    const nobody = await cli("person role carol admin", { exit: EXIT.usage });
-    expect(nobody.err()).toContain("console people");
-    await cli("person", { exit: EXIT.usage });
+    await refuses("person role bob boss", "Not a role in the workspace");
+    await refuses("person role carol admin", "console people");
+    await refuses("person", "Say what to do: console person role");
   });
 
   it("lets a login in, takes a listing away, and takes a person out and back in", async () => {
@@ -117,7 +115,7 @@ describe("configuring, as the person", () => {
       login: "dana@acme.test",
       createdAt: WHEN,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people": { body: { items: [PERSON, BOB], listed: [dana], organization: null } },
       "GET /api/v1/people?login=Bob": peopleOf(BOB),
       "GET /api/v1/people?login=bob": peopleOf(BOB),
@@ -138,12 +136,11 @@ describe("configuring, as the person", () => {
       host: "gh",
       login: "dana",
     });
-    await cli("person add dana --host gitlab", { exit: EXIT.usage });
+    await refuses("person add dana --host gitlab", "Not a provider people sign in through: gitlab");
     const remove = await cli("person remove Dana@acme.test");
     expect(calls.some((call) => call.key === `DELETE /api/v1/listings/${dana.id}`)).toBe(true);
     expect(remove.out()).toBe("dana@acme.test is no longer let in.\n");
-    const nobody = await cli("person remove bob", { exit: EXIT.usage });
-    expect(nobody.err()).toContain("person deactivate");
+    await refuses("person remove bob", "person deactivate");
     const out = await cli("person deactivate Bob");
     expect(
       calls.filter((call) => call.key === `PATCH /api/v1/people/${BOB.id}`).at(-1)?.body,
@@ -153,11 +150,11 @@ describe("configuring, as the person", () => {
     expect(
       calls.filter((call) => call.key === `PATCH /api/v1/people/${BOB.id}`).at(-1)?.body,
     ).toEqual({ status: "active" });
-    await cli("person forget bob", { exit: EXIT.usage });
+    await refuses("person forget bob", "Say what to do: console person role");
   });
 
   it("makes a project, reads it, changes it, and gives it an image or takes it away", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "POST /api/v1/projects": { status: 201, body: OPS },
       "GET /api/v1/projects/ops": { body: OPS },
       "PATCH /api/v1/projects/ops": { body: { ...OPS, name: "Ops", symbol: null } },
@@ -206,16 +203,15 @@ describe("configuring, as the person", () => {
     expect(pictured.out()).not.toContain("Runs the place.");
     const bare = await cli("project icon ops --remove");
     expect(bare.out()).toContain("image: none");
-    for (const args of [
-      ["project", "new", "ops"],
-      ["project", "edit", "ops"],
-      ["project", "icon", "ops"],
-      ["project", "icon", "ops", "mark.png", "--remove"],
-      ["project", "new", "ops", "Operations", "--color", "crimson"],
-      ["project", "new", "ops", "Operations", "--visibility", "secret"],
-    ]) {
-      await cli(args, { exit: EXIT.usage });
-    }
+    await refuses("project new ops", "Say the key and the name: console project new");
+    await refuses("project edit ops", "Say what to change: --name, --description");
+    await refuses("project icon ops", "Say which project and which image: console project icon");
+    await refuses(
+      "project icon ops mark.png --remove",
+      "Say which project and which image: console project icon",
+    );
+    await refuses("project new ops Operations --color crimson", "Not a colour: crimson");
+    await refuses("project new ops Operations --visibility secret", "Not a visibility: secret");
   });
 
   it("gives a project's mark an icon of the pack by its name, and answers a name that is none with the pack's", async () => {
@@ -304,11 +300,10 @@ describe("configuring, as the person", () => {
     const elsewhere = fakeConsole({
       "POST /api/v1/pack-notes": refusalOf(409, "project.archived", "The project is archived."),
     });
-    const noted = await elsewhere.cli('skill note --none "A job no skill fit."', {
-      exit: EXIT.failed,
-    });
-    expect(noted.err()).toContain(
+    await elsewhere.refuses(
+      'skill note --none "A job no skill fit."',
       "An administrator brings it back first, by its key, which this lists: console projects --archived\n",
+      { exit: EXIT.failed },
     );
     for (const args of [
       ["project", "archive"],
@@ -321,7 +316,7 @@ describe("configuring, as the person", () => {
   });
 
   it("shows the workspace's settings, and changes who sees whom for an administrator", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": {
         body: { ...ME, workspace: { ...ME.workspace, peopleVisibility: "everyone" } },
       },
@@ -357,9 +352,9 @@ describe("configuring, as the person", () => {
       { weekStart: "monday", timeZone: "Asia/Seoul" },
       { timeZone: null },
     ]);
-    await cli("workspace edit --people-visibility friends", { exit: EXIT.usage });
-    await cli("workspace edit --week-start tuesday", { exit: EXIT.usage });
-    await cli("workspace edit", { exit: EXIT.usage });
+    await refuses("workspace edit --people-visibility friends", "Not who sees whom: friends");
+    await refuses("workspace edit --week-start tuesday", "Not a day the week begins on: tuesday");
+    await refuses("workspace edit", "Say what to change: --people-visibility");
     // The workspace's language (ADR-0081): one the console speaks, or none.
     const before = calls.length;
     await cli("workspace edit --language ko");
@@ -370,8 +365,7 @@ describe("configuring, as the person", () => {
         .filter((call) => call.key === "PATCH /api/v1/workspace")
         .map((call) => call.body),
     ).toEqual([{ language: "ko" }, { language: null }]);
-    const french = await cli("workspace edit --language fr", { exit: EXIT.usage });
-    expect(french.err()).toContain("a language the console speaks, or none");
+    await refuses("workspace edit --language fr", "a language the console speaks, or none");
   });
 
   it("names the organization's short name, its domain and the services its agents work with (ADR-0089)", async () => {
@@ -384,7 +378,7 @@ describe("configuring, as the person", () => {
         git: { kind: "github", organization: "acme" },
       },
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": [{ body: ME }, { body: { ...ME, workspace: named } }],
       "PATCH /api/v1/workspace": { body: named },
       "POST /api/v1/agents": {
@@ -425,15 +419,17 @@ describe("configuring, as the person", () => {
     // Taken away with none.
     await cli("workspace edit --handle none --domain none");
     expect(calls.at(-1)?.body).toEqual({ handle: null, domain: null });
-    for (const service of [
-      "github",
-      "calendar=google",
-      "git=",
-      "git=github,organization",
-      "git=github,kind=x",
-    ]) {
-      await cli(`workspace edit --service "${service}"`, { exit: EXIT.usage });
-    }
+    await refuses("workspace edit --service github", "Not a service: github");
+    await refuses("workspace edit --service calendar=google", "Not a service: calendar=google");
+    await refuses("workspace edit --service git=", "Not a service: git=");
+    await refuses(
+      "workspace edit --service git=github,organization",
+      "Not a parameter of a service: organization",
+    );
+    await refuses(
+      "workspace edit --service git=github,kind=x",
+      "Not a parameter of a service: kind=x",
+    );
 
     // An agent account's login is what the identity service makes of the names, unless one is said.
     await cli("agent new mira");
@@ -455,7 +451,7 @@ describe("configuring, as the person", () => {
       expiresAt: "2026-10-18T09:10:00.000Z",
       intervalSeconds: 1,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "PUT /api/v1/workspace/pack-token": { body: held },
       "DELETE /api/v1/workspace/pack-token": {
         body: { ...ME.workspace, skills: { ...ME.workspace.skills, packToken: null } },
@@ -479,7 +475,7 @@ describe("configuring, as the person", () => {
     expect(connected.out()).toContain("Connected.");
     const removed = await cli("workspace pack-token --remove");
     expect(removed.out()).toContain("SkillCDN token: none");
-    await cli("workspace pack-token", { exit: EXIT.usage });
+    await refuses("workspace pack-token", "Say one of --connect, which");
   });
 
   it("prints moments in the workspace's time zone as the login kept it, learned at whoami, and leaves --json as the API gives it", async () => {
@@ -527,16 +523,15 @@ describe("configuring, as the person", () => {
     expect(refused.err()).toContain("open to the workspace");
     expect(refused.err()).toContain("--role owner");
     // A login nobody of the workspace has, or one not the person's to see, is said so.
-    const nobody = await fakeConsole({
+    await fakeConsole({
       "GET /api/v1/people": peopleOf(PERSON, BOB),
       "GET /api/v1/people?login=zed": peopleOf(),
       "GET /api/v1/people?login=%40zed": peopleOf(),
-    }).cli("member add zed", { exit: EXIT.usage });
-    expect(nobody.err()).toContain("not yours to see");
+    }).refuses("member add zed", "not yours to see");
   });
 
   it("lists the members, adds one, changes what they are, and takes them off the list", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people": peopleOf(PERSON, BOB),
       "GET /api/v1/people?login=bob": peopleOf(BOB),
       "GET /api/v1/people?login=carol": peopleOf(),
@@ -583,7 +578,7 @@ describe("configuring, as the person", () => {
       { project: "ops", member: { person: BOB, role: "owner", addedAt: WHEN, listed: true } },
       { project: "dir", member: null },
     ]);
-    await cli("member add bob --project ,", { exit: EXIT.usage });
+    await refuses("member add bob --project ,", "Say which projects: --project <key>[,<key>...]");
     const owner = await cli("member role bob owner");
     expect(calls.find((call) => call.key === `PATCH ${IN}/members/${BOB.id}`)?.body).toEqual({
       role: "owner",
@@ -591,14 +586,13 @@ describe("configuring, as the person", () => {
     expect(owner.out()).toBe("bob  owner  (since 2026-10-09)\n");
     const gone = await cli("member remove bob");
     expect(gone.out()).toBe("bob is no longer listed in the project.\n");
-    const nobody = await cli("member add carol", { exit: EXIT.usage });
-    expect(nobody.err()).toContain("Nobody of the workspace is called carol");
-    await cli("member role bob boss", { exit: EXIT.usage });
-    await cli("member", { exit: EXIT.usage });
+    await refuses("member add carol", "Nobody of the workspace is called carol");
+    await refuses("member role bob boss", "Not a role in a project: boss");
+    await refuses("member", "Say what to do: console member add");
   });
 
   it("makes, changes and removes a category", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "POST /api/v1/categories": { status: 201, body: CATEGORY },
       "PATCH /api/v1/categories/engineering": { body: { ...CATEGORY, name: "Eng" } },
       "DELETE /api/v1/categories/engineering": { status: 204 },
@@ -617,14 +611,10 @@ describe("configuring, as the person", () => {
     expect(changed.out()).toBe("engineering  Eng  (blue)\n");
     const gone = await cli("category remove engineering");
     expect(gone.out()).toBe("Category engineering removed.\n");
-    for (const args of [
-      ["category"],
-      ["category", "edit", "engineering"],
-      ["category", "new", "ops"],
-      ["category", "new", "ops", "Ops", "--color", "crimson"],
-    ]) {
-      await cli(args, { exit: EXIT.usage });
-    }
+    await refuses("category", "Say what to do: console category new");
+    await refuses("category edit engineering", "Say what to change: --name or --color");
+    await refuses("category new ops", "Say the key and the name: console category new");
+    await refuses("category new ops Ops --color crimson", "Not a colour: crimson");
     const help = await cli("help category", { env: {} });
     expect(help.out()).toContain("category.in_use");
     const whole = await cli("help", { env: {} });

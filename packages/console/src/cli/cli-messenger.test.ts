@@ -18,7 +18,7 @@ describe("configuring, as the person", () => {
       host: null,
     };
     const HISTORY = "GET https://slack.com/api/conversations.history?channel=G0TEAM";
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/agents/me/secrets/slack.user_token": { body: { ...kept, value: TOKEN } },
       [`${HISTORY}&limit=20`]: {
         body: {
@@ -82,11 +82,10 @@ describe("configuring, as the person", () => {
     expect(never.err()).toContain("yesterday is the moment of no message");
     expect(never.err()).toContain("(not_a_moment)");
     // Refused by the messenger, it fails with the messenger's own short word.
-    const refused = await cli("agent messages slack:G0TEAM --limit 2", {
-      now: () => NOW,
+    await refuses("agent messages slack:G0TEAM --limit 2", "(missing_scope)", {
       exit: EXIT.failed,
+      now: () => NOW,
     });
-    expect(refused.err()).toContain("(missing_scope)");
     // An account that keeps no token to read with is told so, and the messenger is not asked.
     const bare = fakeConsole({
       "GET /api/v1/agents/me/secrets/slack.user_token": refusalOf(
@@ -95,36 +94,39 @@ describe("configuring, as the person", () => {
         "The account keeps no secret of that name.",
       ),
     });
-    const none = await bare.cli("agent messages slack:G0TEAM", {
-      now: () => NOW,
+    await bare.refuses("agent messages slack:G0TEAM", "(no_token)", {
       exit: EXIT.failed,
+      now: () => NOW,
     });
-    expect(none.err()).toContain("(no_token)");
     expect(bare.calls.map((call) => call.key)).toEqual([
       "GET /api/v1/agents/me/secrets/slack.user_token",
     ]);
     // What names no source that reads, no conversation or no number is asked for, before the
     // console or the messenger is.
     const before = calls.length;
-    for (const args of [
-      ["agent", "messages"],
-      ["agent", "messages", "G0TEAM"],
-      ["agent", "messages", "console:G0TEAM"],
-      ["agent", "messages", "chat:G0TEAM"],
-      ["agent", "messages", "slack:"],
-      ["agent", "messages", "slack:G0TEAM", "--limit", "many"],
-      ["agent", "messages", "slack:G0TEAM", "--limit", "0"],
-      ["agent", "messages", "slack:G0TEAM", "slack:D0MIRA"],
-    ]) {
-      await cli(args, { now: () => NOW, exit: EXIT.usage });
-    }
+    await refuses("agent messages", "Say where, as a wake's header names it");
+    await refuses("agent messages G0TEAM", "No wake source of this command reads that");
+    await refuses(
+      "agent messages console:G0TEAM",
+      "No wake source of this command reads what console names",
+    );
+    await refuses(
+      "agent messages chat:G0TEAM",
+      "No wake source of this command reads what chat names",
+    );
+    await refuses("agent messages slack:", "No wake source of this command reads what slack names");
+    await refuses("agent messages slack:G0TEAM --limit many", "Not a number of messages: many");
+    await refuses("agent messages slack:G0TEAM --limit 0", "Not a number of messages: 0");
+    await refuses(
+      "agent messages slack:G0TEAM slack:D0MIRA",
+      "Say where, as a wake's header names it",
+    );
     expect(calls.length).toBe(before);
     // What is spelled as no conversation is refused by the source, with nothing asked of the messenger.
-    const odd = await cli("agent messages slack:general", {
-      now: () => NOW,
+    await refuses("agent messages slack:general", "(not_a_conversation)", {
       exit: EXIT.failed,
+      now: () => NOW,
     });
-    expect(odd.err()).toContain("(not_a_conversation)");
     expect(calls.length).toBe(before);
     // The command is in the help of its family.
     const help = await cli("help agent messages");
@@ -148,7 +150,7 @@ describe("configuring, as the person", () => {
     const POST = "POST https://slack.com/api/chat.postMessage";
     const WHOAMI = "POST https://slack.com/api/auth.test";
     const HISTORY = "GET https://slack.com/api/conversations.history?channel=G0TEAM&limit=50";
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [SECRET]: { body: { ...kept, value: TOKEN } },
       [POST]: { body: { ok: true, channel: "G0TEAM", ts: at(0) } },
       [WHOAMI]: { body: { ok: true, user_id: "U0MIRA" } },
@@ -248,44 +250,37 @@ describe("configuring, as the person", () => {
     expect(calls.length).toBe(before);
     // What is spelled as no conversation or as no moment is refused by the source, with nothing
     // asked of the messenger.
-    const odd = await cli("agent say slack:general", {
+    await refuses("agent say slack:general", "(not_a_conversation)", {
+      exit: EXIT.failed,
       now: () => NOW,
       readStdin: async () => "Hello.",
-      exit: EXIT.failed,
     });
-    expect(odd.err()).toContain("(not_a_conversation)");
-    const never = await cli("agent say slack:G0TEAM --seen yesterday", {
+    await refuses("agent say slack:G0TEAM --seen yesterday", "(not_a_moment)", {
+      exit: EXIT.failed,
       now: () => NOW,
       readStdin: async () => "Hello.",
-      exit: EXIT.failed,
     });
-    expect(never.err()).toContain("(not_a_moment)");
     expect(calls.length).toBe(before);
     // An account that keeps no token to send with is told so, and the messenger's refusal is
     // said in its own word.
     const bare = fakeConsole({
       [SECRET]: refusalOf(404, "secret.not_found", "The account keeps no secret of that name."),
     });
-    const none = await bare.cli("agent say slack:G0TEAM", {
+    await bare.refuses("agent say slack:G0TEAM", "(no_token)", {
+      exit: EXIT.failed,
       now: () => NOW,
       readStdin: async () => "Hello.",
-      exit: EXIT.failed,
     });
-    expect(none.err()).toContain("(no_token)");
     expect(bare.calls.map((call) => call.key)).toEqual([SECRET]);
     const away = fakeConsole({
       [SECRET]: { body: { ...kept, value: TOKEN } },
       [POST]: { body: { ok: false, error: "not_in_channel" } },
     });
-    const refused = await away.cli("agent say slack:C0ELSE", {
-      now: () => NOW,
-      readStdin: async () => "Hello.",
-      exit: EXIT.failed,
-    });
-    expect(refused.err()).toContain(
+    await away.refuses(
+      "agent say slack:C0ELSE",
       "Nothing was sent: the messenger answered the slack wake source with not_in_channel.",
+      { exit: EXIT.failed, now: () => NOW, readStdin: async () => "Hello." },
     );
-    expect(refused.out()).toBe("");
     // Asked to send, the messenger answered nothing that can be read: the words may stand
     // there, so the command never says that nothing was sent, and names the read that says.
     const mute = fakeConsole({
@@ -320,7 +315,7 @@ describe("configuring, as the person", () => {
     };
     const SECRET = "GET /api/v1/agents/me/secrets/slack.user_token";
     const POST = "POST https://slack.com/api/chat.postMessage";
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [SECRET]: { body: { ...kept, value: "xoxp-not-a-real-token" } },
       [POST]: { body: { ok: true, channel: "G0TEAM", ts: at(0) } },
       "POST https://slack.com/api/auth.test": { body: { ok: true, user_id: "U0MIRA" } },
@@ -380,11 +375,11 @@ describe("configuring, as the person", () => {
     // --again without --seen is a mistake: the check is taken again by the moment the line
     // names, and the words kept never go unchecked. Said with the line to type, and nothing is
     // asked of anyone.
-    const unchecked = await cli("agent say slack:G0TEAM --again", {
-      ...mira("", { stdinSoFar: async () => "" }),
-      exit: EXIT.usage,
-    });
-    expect(unchecked.err()).toContain("console agent say slack:G0TEAM --seen <moment> --again");
+    await refuses(
+      "agent say slack:G0TEAM --again",
+      "console agent say slack:G0TEAM --seen <moment> --again",
+      { ...mira("", { stdinSoFar: async () => "" }) },
+    );
     expect(calls.length).toBe(asked);
     expect(unsent.kept.get(PLACE)?.words).toBe("I do.\n");
     // With --again, standard input is read only as far as it is there already: a terminal, or a
@@ -414,12 +409,10 @@ describe("configuring, as the person", () => {
     ]);
     expect(unsent.kept.size).toBe(0);
     // --again with nothing kept is a mistake, answered with the line that sends words.
-    const nothing = await cli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], {
-      ...mira(""),
-      exit: EXIT.usage,
-    });
-    expect(nothing.err()).toContain(
+    await refuses(
+      ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
       `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, until they are sent. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
+      mira(""),
     );
     expect(posts()).toHaveLength(1);
     // One text a place: the next refusal there takes the room of the last, another place and
@@ -439,13 +432,15 @@ describe("configuring, as the person", () => {
     expect([...unsent.kept.entries()].map(([place, text]) => [place, text.words])).toEqual([
       [PLACE, "Second."],
     ]);
-    const other = await cli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], {
-      store: memoryStore(one(ORIGIN, "cns_t_secret", "acme-noor")).store,
-      unsent: unsent.store,
-      now: () => NOW,
-      exit: EXIT.usage,
-    });
-    expect(other.err()).toContain("Nothing is kept to send to slack:G0TEAM");
+    await refuses(
+      ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
+      "Nothing is kept to send to slack:G0TEAM",
+      {
+        store: memoryStore(one(ORIGIN, "cns_t_secret", "acme-noor")).store,
+        unsent: unsent.store,
+        now: () => NOW,
+      },
+    );
     // New words sent there take away what was kept: it is of before.
     const fresh = await cli(
       ["agent", "say", "slack:G0TEAM", "--seen", at(30)],
@@ -510,7 +505,7 @@ describe("configuring, as the person", () => {
   it("follows a thread or lets it go, leaves a conversation out or puts it back, lists what was said, and answers an account that asks to hear a conversation whole with what is so (ADR-0190, ADR-0216)", async () => {
     const kept = (place: string, off = false) => ({ source: "slack", place, off, at: WHEN });
     const LISTENS = "POST /api/v1/agents/me/listens";
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [LISTENS]: [
         { body: { items: [], revision: 0 } },
         { body: { items: [kept("C0OPS:1762800000.000100")], revision: 1 } },
@@ -569,8 +564,9 @@ describe("configuring, as the person", () => {
       listens: [{ source: "slack", place: "C0OPS", off: true }],
     });
     // One more than an account leaves out is the console's to refuse, in its words.
-    const full = await cli("agent listen slack:C0MORE --off", { exit: EXIT.failed });
-    expect(full.err()).toContain("agent.too_many_listens");
+    await refuses("agent listen slack:C0MORE --off", "agent.too_many_listens", {
+      exit: EXIT.failed,
+    });
     // Alone, what the account said: a line each, named as the command takes it.
     const listed = await cli("agent listen");
     expect(listed.out()).toBe(
@@ -599,8 +595,7 @@ describe("configuring, as the person", () => {
       expect(unsaid.err(), args.join(" ")).toContain("console agent listen");
     }
     expect(calls.length).toBe(before);
-    const named = await cli("agent listen slack:ops", { exit: EXIT.usage });
-    expect(named.err()).toContain("never by its name");
+    await refuses("agent listen slack:ops", "never by its name");
     // Nothing said yet: what is so without a word, with the two lines that say one.
     const empty = fakeConsole({
       "GET /api/v1/agents/me/listens": { body: { items: [], revision: 0 } },

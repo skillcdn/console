@@ -22,7 +22,7 @@ import {
 
 describe("the console command", () => {
   it("serves a console of one's own: the API carried with the token, from the page's origin only", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks`]: pageOf(TASK),
     });
@@ -53,9 +53,8 @@ describe("the console command", () => {
     expect(h.out()).toContain("as alice");
     expect(h.out()).not.toContain("cns_t_");
     // Where the command cannot listen, it says so instead of serving.
-    const nowhere = await cli("serve", { exit: EXIT.failed });
-    expect(nowhere.err()).toContain("not possible here");
-    await cli("serve --port x", { exit: EXIT.usage });
+    await refuses("serve", "not possible here", { exit: EXIT.failed });
+    await refuses("serve --port x", "Not a port: x");
   });
 
   it("serves the records of a desk beside the API with --records, a directory that is not there yet as one that holds nothing, and none from what is no directory (ADR-0117, ADR-0122)", async () => {
@@ -253,12 +252,11 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       FILES.map((name) => `/srv/desks/alice/${name}`),
     );
 
-    const two = await consoleFor(ALICE).cli("desk one two", {
-      store: signedIn(),
-      machine: there.machine,
-      exit: EXIT.usage,
-    });
-    expect(two.err()).toContain("Say at most one directory: console desk [<directory>] [--web]");
+    await consoleFor(ALICE).refuses(
+      "desk one two",
+      "Say at most one directory: console desk [<directory>] [--web]",
+      { store: signedIn(), machine: there.machine },
+    );
   });
 
   it("writes over no file that is there, and says which it wrote and which it left", async () => {
@@ -420,14 +418,15 @@ describe("a person's desk on the command line (ADR-0115)", () => {
 
   it("makes no desk inside a directory that works in a project, which the desk would work in too", async () => {
     const at = fakeFiles("/work/app");
-    const bound = await consoleFor(ALICE).cli("desk", {
-      store: signedIn(),
-      machine: at.machine,
-      directory: memoryDirectory({ project: "web" }).store,
-      exit: EXIT.failed,
-    });
-    expect(bound.err()).toContain(
+    await consoleFor(ALICE).refuses(
+      "desk",
       "This directory works in the project web (.skillcdn-console.json here or in a directory above), and a desk made inside it would work there too.",
+      {
+        exit: EXIT.failed,
+        store: signedIn(),
+        machine: at.machine,
+        directory: memoryDirectory({ project: "web" }).store,
+      },
     );
     expect(at.written).toEqual([]);
     // A directory named in full is elsewhere, and is the person's to choose.
@@ -519,13 +518,12 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       expect(run.out()).toBe("");
     }
     const at = fakeFiles("/work");
-    const unversioned = await consoleFor(ALICE).cli("desk --web", {
+    await consoleFor(ALICE).refuses("desk --web", "This command does not know its version", {
+      exit: EXIT.failed,
       store: signedIn(),
       machine: at.machine,
       deskWebTemplate: async () => SHELL,
-      exit: EXIT.failed,
     });
-    expect(unversioned.err()).toContain("This command does not know its version");
     expect(at.written).toEqual([]);
     // A path of the template that would leave web/ is written nowhere.
     const sly = fakeFiles("/work");

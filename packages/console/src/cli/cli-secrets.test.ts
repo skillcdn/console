@@ -17,7 +17,7 @@ describe("configuring, as the person", () => {
       expiresOn: "2027-11-10",
       host: null,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       "GET /api/v1/agents/me/secrets": [{ body: { items: [kept] } }, { body: { items: [] } }],
       "GET /api/v1/agents/me/secrets/git.token": { body: { ...kept, value: "the-value" } },
@@ -46,14 +46,13 @@ describe("configuring, as the person", () => {
       },
     });
     expect(calls.at(-1)?.body).toEqual({ value: "from-a-file" });
-    const empty = await cli("secret git.token --set", {
-      readStdin: async () => "\n",
+    await refuses("secret git.token --set", "No value was given", {
       exit: EXIT.failed,
+      readStdin: async () => "\n",
     });
-    expect(empty.err()).toContain("No value was given");
     const removed = await cli("secret git.token --remove");
     expect(removed.out()).toBe("The secret git.token is removed.\n");
-    await cli("secret", { exit: EXIT.usage });
+    await refuses("secret", "Say which secret: console secret");
   });
 
   it("reads no secret for a word that goes with --set: --expires and --file without it are refused before the console is asked", async () => {
@@ -112,7 +111,7 @@ describe("configuring, as the person", () => {
   it("puts a secret on the system's clipboard and has it taken off again, and keeps what the clipboard holds, never printing either (ADR-0207)", async () => {
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const value = ["copied", "not", "printed"].join("-");
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
       "GET /api/v1/agents/me/secrets/site.held": {
         body: { ...kept, name: "site.held", value, host: "accounts.example.com" },
@@ -195,15 +194,15 @@ describe("configuring, as the person", () => {
     // An empty clipboard keeps nothing, a system with no clipboard says so, and what the
     // system's programs could not do is said in their sentence.
     const before = calls.length;
-    const empty = await cli("secret site.token --set --from-clipboard", {
+    await refuses("secret site.token --set --from-clipboard", "The clipboard holds no text", {
+      exit: EXIT.failed,
       clipboard: board("\n").clipboard,
-      exit: EXIT.failed,
     });
-    expect(empty.err()).toContain("The clipboard holds no text");
-    const none = await cli("secret site.token --set --from-clipboard", {
-      exit: EXIT.failed,
-    });
-    expect(none.err()).toContain("knows no way to this system's clipboard");
+    await refuses(
+      "secret site.token --set --from-clipboard",
+      "knows no way to this system's clipboard",
+      { exit: EXIT.failed },
+    );
     expect(calls.length).toBe(before);
     const broken = await cli("secret site.password --copy", {
       clipboard: {
@@ -218,15 +217,26 @@ describe("configuring, as the person", () => {
     expect(broken.err()).not.toContain(value);
 
     // One thing at a time, and the clipboard only with --set.
-    for (const words of [
-      ["secret", "site.password", "--copy", "--set"],
-      ["secret", "site.password", "--copy", "--remove"],
-      ["secret", "site.password", "--copy", "--host", "a.example"],
-      ["secret", "site.password", "--from-clipboard"],
-      ["secret", "site.password", "--set", "--from-clipboard", "--file", "x"],
-    ]) {
-      await cli(words, { clipboard: board().clipboard, exit: EXIT.usage });
-    }
+    await refuses(
+      "secret site.password --copy --set",
+      "Say one of --set, --copy, --host and --remove",
+    );
+    await refuses(
+      "secret site.password --copy --remove",
+      "Say one of --set, --copy, --host and --remove",
+    );
+    await refuses(
+      "secret site.password --copy --host a.example",
+      "Say one of --set, --copy, --host and --remove",
+    );
+    await refuses(
+      "secret site.password --from-clipboard",
+      "--from-clipboard goes with --set, in the place of --file",
+    );
+    await refuses(
+      "secret site.password --set --from-clipboard --file x",
+      "--from-clipboard goes with --set, in the place of --file",
+    );
     expect(calls.length).toBe(before + 1);
   });
 
@@ -235,7 +245,7 @@ describe("configuring, as the person", () => {
     const key = ["JBSW", "Y3DP", "EHPK", "3PXP"].join("");
     const address = `otpauth://totp/Example:bolt?secret=${key}&digits=8&period=60&algorithm=SHA256`;
     const password = ["no", "key", "at", "all", "!"].join(" ");
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.totp": {
         body: { ...kept, value: key, host: "accounts.example.com" },
       },
@@ -353,19 +363,15 @@ describe("configuring, as the person", () => {
       }
     }
     // --code is the clipboard's alone.
-    for (const words of [
-      ["secret", "site.totp", "--code"],
-      ["secret", "site.totp", "--set", "--code"],
-      ["secret", "site.totp", "--host", "a.example", "--code"],
-      ["secret", "site.totp", "--remove", "--code"],
-    ]) {
-      await cli(words, { clipboard: board().clipboard, exit: EXIT.usage });
-    }
+    await refuses("secret site.totp --code", "--code goes with --copy");
+    await refuses("secret site.totp --set --code", "--code goes with --copy");
+    await refuses("secret site.totp --host a.example --code", "--code goes with --copy");
+    await refuses("secret site.totp --remove --code", "--code goes with --copy");
   });
 
   it("says the host a secret belongs to, and lists each secret with its host (ADR-0208)", async () => {
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/agents/me/secrets": {
         body: {
           items: [
@@ -401,8 +407,10 @@ describe("configuring, as the person", () => {
     // What is no host is said so, and nothing is sent.
     const before = calls.length;
     for (const none of ["two words", "", "https://", "a/b", `${"a".repeat(300)}.example`]) {
-      const refused = await cli(`secret site.password --host "${none}"`, { exit: EXIT.usage });
-      expect(refused.err()).toContain("--host takes a host as a page's address has it");
+      await refuses(
+        `secret site.password --host "${none}"`,
+        "--host takes a host as a page's address has it",
+      );
     }
     expect(calls.length).toBe(before);
   });
@@ -458,7 +466,7 @@ describe("configuring, as the person", () => {
       expiresOn: null,
       host: null,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/secrets": { body: { items: [seeded] } },
       "PUT /api/v1/agents/mira/secrets/mail.password": { body: seeded },
@@ -475,7 +483,7 @@ describe("configuring, as the person", () => {
     const removed = await cli("agent secret mira mail.password --remove");
     expect(calls.at(-1)?.key).toBe("DELETE /api/v1/agents/mira/secrets/mail.password");
     expect(removed.out()).toBe("The secret mail.password of @mira is removed.\n");
-    await cli("agent secret mira", { exit: EXIT.usage });
+    await refuses("agent secret mira", "Say whose and which: console agent secret");
   });
 
   it("offers an agent account a secret for any member, and says how the offers stand (ADR-0169)", async () => {
@@ -588,7 +596,7 @@ describe("configuring, as the person", () => {
       takenAs: null,
     };
     const kept = { name: "git.spare", setAt: WHEN, seeded: false, expiresOn: null, host: null };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/agents/me/secret-offers": [
         { body: { items: [offered] } },
         { body: { items: [] } },
@@ -614,8 +622,11 @@ describe("configuring, as the person", () => {
     expect(there.err()).toBe(
       "secret.exists: you keep a secret of the name it was offered under already, and the offer still waits. Take it under another name with --as <name>, or in the place of the one you keep with --replace.\n",
     );
-    const named = await cli(`secret --accept ${id} --as git.spare`, { exit: EXIT.failed });
-    expect(named.err()).toContain("you keep a secret named git.spare already");
+    await refuses(
+      `secret --accept ${id} --as git.spare`,
+      "you keep a secret named git.spare already",
+      { exit: EXIT.failed },
+    );
     const taken = await cli(`secret --accept ${id} --as git.spare --replace`);
     expect(calls.at(-1)?.body).toEqual({ as: "git.spare", replace: true });
     expect(taken.out()).toBe(`Taken into your store: git.spare  (set ${WHEN})\n`);
@@ -640,8 +651,7 @@ describe("configuring, as the person", () => {
       [["secret", "git.token", "--replace"], "--as and --replace go with --accept."],
       [["secrets", "offered"], ""],
     ] as const) {
-      const wrong = await cli([...args], { exit: EXIT.usage });
-      expect(wrong.err()).toContain(says);
+      await refuses([...args], says);
     }
     expect(calls).toHaveLength(asked);
     // The forms have a page of their own, which the page of the command names.

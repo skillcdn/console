@@ -32,7 +32,7 @@ import {
 
 describe("the console command", () => {
   it("signs in: keeps the console and the token once the console knows the token", async () => {
-    const { calls, cli } = fakeConsole({ "GET /api/v1/me": { body: ME } });
+    const { calls, cli, refuses } = fakeConsole({ "GET /api/v1/me": { body: ME } });
     const memory = memoryStore();
     const h = await cli("login --url https://console.test/ --token-stdin", {
       store: memory.store,
@@ -57,19 +57,16 @@ describe("the console command", () => {
 
     const refused = fakeConsole({ "GET /api/v1/me": { body: { ...ME, person: null } } });
     const empty = memoryStore();
-    const r = await refused.cli("login --url https://console.test --token-stdin", {
-      store: empty.store,
-      readStdin: async () => "cns_t_nothing\n",
-      exit: EXIT.failed,
-    });
-    expect(r.err()).toContain("does not know this token");
+    await refused.refuses(
+      "login --url https://console.test --token-stdin",
+      "does not know this token",
+      { exit: EXIT.failed, store: empty.store, readStdin: async () => "cns_t_nothing\n" },
+    );
     expect(empty.kept()).toBeUndefined();
 
-    const path = await cli("login --url https://console.test/board", {
+    await refuses("login --url https://console.test/board", "Not an origin", {
       store: memoryStore().store,
-      exit: EXIT.usage,
     });
-    expect(path.err()).toContain("Not an origin");
   });
 
   it("connects with a code a person approves, and keeps the token it is then handed, never shown", async () => {
@@ -167,15 +164,23 @@ describe("the console command", () => {
       "POST /api/v1/connect": { status: 201, body: CONNECTION },
       "POST /api/v1/connect/claim": refusalOf(404, "connect.not_found", "Gone."),
     });
-    const l = await late.cli(`login --url ${ORIGIN}`, { env: {}, exit: EXIT.failed });
-    expect(l.err()).toContain("not approved in time");
+    await late.refuses(`login --url ${ORIGIN}`, "not approved in time", {
+      exit: EXIT.failed,
+      env: {},
+      prints: "To connect this agent",
+    });
     // Named by default after the agent the command runs under, where the environment says so.
     expect(late.calls[0]?.body).toEqual({ agent: "An agent" });
     for (const [env, agent] of [
       [{ CLAUDECODE: "1" }, "Claude Code on laptop"],
       [{ CODEX_SANDBOX: "seatbelt" }, "Codex on laptop"],
     ] as const) {
-      await late.cli(`login --url ${ORIGIN}`, { env, hostname: "laptop", exit: EXIT.failed });
+      await late.refuses(`login --url ${ORIGIN}`, "The connection was not approved in time", {
+        exit: EXIT.failed,
+        env,
+        hostname: "laptop",
+        prints: "To connect this agent",
+      });
       expect(late.calls.at(-2)?.body).toEqual({ agent });
     }
   });
@@ -275,7 +280,7 @@ describe("the console command", () => {
     });
 
     it("a call that goes on waits ninety seconds at most, says the code again and how to wait on, and ends with the code of a wait", async () => {
-      const { calls, cli } = fakeConsole({ "POST /api/v1/connect/claim": WAITS });
+      const { calls, cli, refuses } = fakeConsole({ "POST /api/v1/connect/claim": WAITS });
       const memory = memoryStore({ default: undefined, logins: [], pending: [PENDING] });
       const time = clock();
       const h = await cli(`login --url ${ORIGIN}`, {
@@ -312,11 +317,10 @@ describe("the console command", () => {
       });
       expect(claims(calls)).toBe(then + 1);
       // A wait that is no number of seconds is refused before anything is asked of the console.
-      await cli(`login --url ${ORIGIN} --wait soon`, {
+      await refuses(`login --url ${ORIGIN} --wait soon`, "Not a number of seconds to wait: soon", {
         store: memory.store,
         terminal: false,
         ...time,
-        exit: EXIT.usage,
       });
       expect(claims(calls)).toBe(then + 1);
       // A wait never outlasts the code: the last claim is made while it lasts.
@@ -427,13 +431,13 @@ describe("the console command", () => {
         "POST /api/v1/connect/claim": GONE,
       });
       const untouched = memoryStore();
-      const p = await plain.cli(`login --url ${ORIGIN}`, {
+      await plain.refuses(`login --url ${ORIGIN}`, "not approved in time", {
+        exit: EXIT.failed,
         store: untouched.store,
         terminal: true,
         ...clock(),
-        exit: EXIT.failed,
+        prints: "To connect this agent",
       });
-      expect(p.err()).toContain("not approved in time");
       expect(untouched.kept()).toBeUndefined();
     });
 
@@ -511,7 +515,7 @@ describe("the console command", () => {
     it("logout forgets the connection that waits at a console nobody is signed in to, and what is kept anew carries none whose code ran out", async () => {
       const OTHER = "https://other.test";
       const there = { ...PENDING, url: OTHER, page: `${OTHER}/connect/ABCD-EFGH` };
-      const { calls, cli } = fakeConsole({
+      const { calls, cli, refuses } = fakeConsole({
         "GET /api/v1/me": {
           body: { ...ME, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } },
         },
@@ -528,13 +532,10 @@ describe("the console command", () => {
       // Nothing was asked of either console: no token was given up.
       expect(calls).toHaveLength(0);
       // With nothing waiting there, it is the refusal it was, and nothing is written.
-      const again = await cli(`logout --url ${OTHER}`, {
-        store: memory.store,
-        ...time,
-        exit: EXIT.failed,
-      });
-      expect(again.err()).toContain(
+      await refuses(
+        `logout --url ${OTHER}`,
         "Nobody is signed in here at https://other.test: nothing to forget.",
+        { exit: EXIT.failed, store: memory.store, ...time },
       );
       expect(memory.kept()).toEqual(one(ORIGIN, "cns_t_secret"));
       // The same where an account is named that is not signed in there.
@@ -618,13 +619,16 @@ describe("the console command", () => {
         "GET /api/v1/me": { body: { ...ME, person: { ...PERSON, login: "a".repeat(255) } } },
       });
       const byHand = memoryStore(elsewhere);
-      const n = await named.cli(`login --url ${ORIGIN} --token-stdin`, {
-        store: byHand.store,
-        readStdin: async () => "cns_t_new\n",
-        ...clock(),
-        exit: EXIT.failed,
-      });
-      expect(n.err()).toContain("answered what the command cannot keep");
+      await named.refuses(
+        `login --url ${ORIGIN} --token-stdin`,
+        "answered what the command cannot keep",
+        {
+          exit: EXIT.failed,
+          store: byHand.store,
+          readStdin: async () => "cns_t_new\n",
+          ...clock(),
+        },
+      );
       expect(byHand.kept()).toEqual(elsewhere);
     });
   });
@@ -807,7 +811,7 @@ describe("the console command", () => {
   });
 
   it("lists the projects, and keeps the one to work in with the directory", async () => {
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       "GET /api/v1/projects": {
         body: {
           items: [
@@ -858,8 +862,7 @@ describe("the console command", () => {
         ),
     ).toBe(true);
     expect(directory.kept()).toEqual({ project: "web", url: ORIGIN });
-    const unknown = await cli("use nothing", { exit: EXIT.failed });
-    expect(unknown.err()).toContain("not_found");
+    await refuses("use nothing", "not_found", { exit: EXIT.failed });
     const who = await fakeConsole({
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}`]: { body: PROJECT },
@@ -1230,8 +1233,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}`]: refusalOf(403, "auth.deactivated", "The person is out."),
     });
-    const out = await refusing.cli("whoami", { exit: EXIT.failed });
-    expect(out.err()).toContain("auth.deactivated");
+    await refusing.refuses("whoami", "auth.deactivated", { exit: EXIT.failed });
   });
 
   it("does not follow a redirect with the token, and takes an http console on this machine alone", async () => {
@@ -1249,13 +1251,11 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       exit: EXIT.failed,
     });
     expect(calls).toEqual([{ url: `${ORIGIN}/api/v1/me`, redirect: "manual" }]);
-    const { cli } = fakeConsole({ "GET /api/v1/me": { body: ME } });
-    const clear = await cli("login --url http://console.test --token-stdin", {
+    const { refuses } = fakeConsole({ "GET /api/v1/me": { body: ME } });
+    await refuses("login --url http://console.test --token-stdin", "Not a safe origin", {
       store: memoryStore().store,
       readStdin: async () => "cns_t_x\n",
-      exit: EXIT.usage,
     });
-    expect(clear.err()).toContain("Not a safe origin");
     const local = await fakeConsole({ "GET http://localhost:3000/api/v1/me": { body: ME } }).cli(
       "whoami",
       { store: memoryStore(one("http://localhost:3000", "cns_t_local")).store },

@@ -264,9 +264,9 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   });
 
   it("takes no plugin's setting: what a plugin sends on is the plugin's own", async () => {
-    const { calls, cli } = fakeConsole({});
+    const { calls, refuses } = fakeConsole({});
     // A flag that named a plugin is none of the command's, and nothing is asked of the console.
-    await cli("notify --via messenger --off ready", { exit: EXIT.usage });
+    await refuses("notify --via messenger --off ready", "Not an option of this command: --via");
     expect(calls).toHaveLength(0);
   });
 
@@ -395,7 +395,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   });
 
   it("asks which task to follow or to mute, and says a task that is not there as the console does", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/tasks/99`]: refusalOf(404, "task.not_found", "The task was not found."),
     });
     for (const word of ["follow", "mute"]) {
@@ -414,14 +414,15 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         `Not a command: ${word}. It is a form: task ${word}. console help lists the commands.\n`,
       );
       // Turning one back is the other word: there is no flag for it.
-      await cli(`task "${word}" 7 --off`, { exit: EXIT.usage });
+      await refuses(`task "${word}" 7 --off`, "Not an option of this command: --off");
     }
     expect(calls).toHaveLength(0);
-    const missing = await cli("task mute 99", { exit: EXIT.failed });
-    expect(missing.err()).toContain("task.not_found: The task was not found.");
+    await refuses("task mute 99", "task.not_found: The task was not found.", { exit: EXIT.failed });
     // In a directory that names no project, the command says so, and asks nothing.
-    const nowhere = await cli("task follow 7", { env: UNBOUND, exit: EXIT.failed });
-    expect(nowhere.err()).toContain("Say which project: --project <key>");
+    await refuses("task follow 7", "Say which project: --project <key>", {
+      exit: EXIT.failed,
+      env: UNBOUND,
+    });
   });
 
   it("says on a task whether its notifications are on, and by whose doing", async () => {
@@ -463,11 +464,10 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       follow: { on: false, usual: true, all: false },
     });
     // Anything else the console refuses the read with ends the command, as its other reads do.
-    const refused = await fakeConsole({
+    await fakeConsole({
       ...routes,
       [AT]: refusalOf(403, "auth.forbidden", "Not yours to read."),
-    }).cli("task 7", { exit: EXIT.failed });
-    expect(refused.err()).toContain("auth.forbidden: Not yours to read.");
+    }).refuses("task 7", "auth.forbidden: Not yours to read.", { exit: EXIT.failed });
   });
 
   it("says each command in its own help, with the kinds and what is refused", async () => {

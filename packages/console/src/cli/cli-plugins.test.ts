@@ -158,7 +158,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
   };
 
   it("lists the plugins one may use, one plugin with its commands, and one command in full", async () => {
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       "GET /api/v1/plugins": { body: { items: [PLUGIN], sql: false } },
       [`GET ${AT}`]: { body: DETAIL },
       "GET /api/v1/me": { body: ME },
@@ -196,8 +196,10 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(help.out()).toContain("plugin.invalid_args: a word does not fit the definition");
     const every = await cli("plugin hello help");
     expect(every.out()).toContain("console plugin hello latest [options]\n    [query] The latest");
-    const unknown = await cli("plugin hello help nothing", { exit: EXIT.usage });
-    expect(unknown.err()).toContain("Not a command or a query of hello you may run: nothing.");
+    await refuses(
+      "plugin hello help nothing",
+      "Not a command or a query of hello you may run: nothing.",
+    );
     // A plugin's name in the language the person chose, where the manifest has it.
     const korean = fakeConsole({
       "GET /api/v1/plugins": { body: { items: [PLUGIN], sql: false } },
@@ -205,8 +207,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     });
     const k = await korean.cli("plugins");
     expect(k.out()).toContain("hello  헬로 0.1.0  enabled");
-    const nothing = await cli("plugin", { exit: EXIT.usage });
-    expect(nothing.err()).toContain("Say which plugin: console plugin <key>");
+    await refuses("plugin", "Say which plugin: console plugin <key>");
   });
 
   it("prints a plugin's jobs and the one that keeps failing, and nothing of them for a plugin without (ADR-0128)", async () => {
@@ -310,7 +311,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       PERSON,
     );
     const ENABLED = event(29, "plugin.enabled", { key: "hello", capabilities: ["files"] }, PERSON);
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${AT}/events?limit=50&offset=0`]: pageOf(FAILED, COMMAND, ENABLED),
       [`GET ${AT}/events?limit=1&offset=2&kind=plugin.failed`]: {
         body: { items: [FAILED], more: true },
@@ -342,21 +343,26 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     const far = await beyond.cli("plugin hello events --offset 50");
     expect(far.out()).toBe("No event of hello that you may read, that far back.\n");
     // What is not asked right is said before the console is asked.
-    for (const words of [
-      ["--kind", "failed"],
-      ["--kind", "Plugin.Failed"],
-      ["--limit", "101"],
-      ["--offset", "-1"],
-      ["plugin.failed"],
-    ]) {
-      await cli(["plugin", "hello", "events", ...words], { exit: EXIT.usage });
-    }
+    await refuses("plugin hello events --kind failed", "Not a kind of event: failed");
+    await refuses("plugin hello events --kind Plugin.Failed", "Not a kind of event: Plugin.Failed");
+    await refuses(
+      "plugin hello events --limit 101",
+      "--limit takes an integer between 1 and 100: 101",
+    );
+    await refuses(
+      "plugin hello events --offset -1",
+      "--offset takes an integer between 0 and 1000000: -1",
+    );
+    await refuses(
+      "plugin hello events plugin.failed",
+      "Events take no word but their flags: console plugin hello events",
+    );
     // A plugin nobody may know of is the console's refusal, as for every read of it.
-    await cli("plugin nothing events", { exit: EXIT.failed });
+    await refuses("plugin nothing events", "not_found: Nothing here", { exit: EXIT.failed });
   });
 
   it("runs a command by the words as typed, which the console parses, and says when a decision waits", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`POST ${AT}/invoke`]: [
         { body: INVOKED },
         { body: { ...INVOKED, text: "Requested.", waiting: DECISION.id, project: "hello-board" } },
@@ -383,8 +389,9 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       `The decision waits for a person in the project hello-board: console decision ${DECISION.id} --wait 100`,
     );
     // The console's refusal, in its form, and exit 1.
-    const refused = await cli("plugin hello greet", { exit: EXIT.failed });
-    expect(refused.err()).toContain("plugin.invalid_args: to is required");
+    await refuses("plugin hello greet", "plugin.invalid_args: to is required", {
+      exit: EXIT.failed,
+    });
     // A query prints its answer as JSON; = binds a value too.
     const query = await cli("plugin hello latest --limit=1");
     expect(calls[3]?.body).toEqual({ argv: ["latest", "--limit=1"], project: "web" });
@@ -402,7 +409,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       type: "text/plain",
       bytes: 5,
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`POST ${AT}/files`]: { status: 201, body: HANDLE },
       [`POST ${AT}/invoke`]: [
         { body: INVOKED },
@@ -441,7 +448,10 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     // - reads the file from standard input.
     await cli("plugin hello attach -", { readStdin: async () => "from stdin" });
     expect(calls[3]?.body).toEqual({ argv: ["attach"], files: [HANDLE.handle], project: "web" });
-    await cli("plugin hello attach - --file x", { exit: EXIT.usage });
+    await refuses(
+      "plugin hello attach - --file x",
+      "Say one file: --file <path>, or - for standard input",
+    );
     // A query that answers a file: saved under its name, as console file saves one.
     const { written, writeBytes } = memoryFiles();
     const saving = await cli("plugin hello export", { writeBytes });
@@ -456,7 +466,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       order: "-id",
       limit: "5",
     });
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       [`GET ${AT}/records/greetings?${where}`]: {
         body: { items: [RECORD, { ...RECORD, archivedAt: WHEN }], after: "next-cursor" },
       },
@@ -480,20 +490,20 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     // A second bare word is a record's id here, so the words of a search are one word: typed
     // without quotes, the second read a record and the search was dropped without a line
     // (ADR-0179).
-    const bare = await cli("plugin hello records greetings --search full moon", {
-      exit: EXIT.usage,
-    });
-    expect(bare.err()).toContain(
+    await refuses(
+      "plugin hello records greetings --search full moon",
       'A record is read by its id alone, and moon was read as one: --search goes with a collection, its words as one word in quotes: console plugin hello records greetings --search "<words>"',
     );
-    expect(bare.out()).toBe("");
     const one = await cli(`plugin hello records greetings ${RECORD.id}`);
     expect(one.out()).toContain(`id: ${RECORD.id}  collection: greetings  version: 1`);
     expect(one.out()).toContain(`owner: ${BOB.id}`);
     expect(one.out()).toContain('"to": "world"');
     const versions = await cli(`plugin hello records greetings ${RECORD.id} --versions`);
     expect(versions.out()).toContain(`v1  ${WHEN}  by ${BOB.id}  {"to":"world"`);
-    await cli("plugin hello records greetings --where nope", { exit: EXIT.usage });
+    await refuses(
+      "plugin hello records greetings --where nope",
+      "Not a condition, as <field>=<value>: nope",
+    );
   });
 
   it("reads a plugin's skills as a project's pack, and says where the plugins' skills are after the project's", async () => {
@@ -550,7 +560,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       capabilities: ["board:read"],
       optionalCapabilities: ["jobs", "files"],
     };
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${AT}`]: { body: { ...OPTIONAL, consent: ["board:read", "jobs"] } },
       "GET /api/v1/me": { body: ME },
       [`POST ${AT}/enable`]: { body: { ...OPTIONAL, board: null, projects: "all" } },
@@ -574,7 +584,10 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(changed.out()).toContain("optional, on: files");
     await cli("plugin hello capabilities --consent none");
     expect(calls.at(-1)?.body).toEqual({ consent: ["board:read"] });
-    await cli("plugin hello capabilities files", { exit: EXIT.usage });
+    await refuses(
+      "plugin hello capabilities files",
+      "Nothing follows capabilities but --consent: console plugin hello capabilities",
+    );
   });
 
   it("lists a secret kept per key by its keys, and sets and removes its value under one key (ADR-0111)", async () => {
@@ -612,7 +625,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
   });
 
   it("enables with consent to every capability after saying what each opens, configures, seals a secret, grants and revokes", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, cli, refuses } = fakeConsole({
       [`GET ${AT}`]: { body: { ...DETAIL, state: "installed", capabilities: ["files"] } },
       "GET /api/v1/me": { body: ME },
       [`POST ${AT}/enable`]: {
@@ -695,10 +708,10 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(shown.out()).toContain('Settings of hello:\n  greeting (text): "Hi"  Greeting');
     await cli("plugin hello settings --set greeting=");
     expect(calls.at(-1)?.body).toEqual({ values: { greeting: null } });
-    const secretly = await cli("plugin hello settings --set token=x", {
-      exit: EXIT.usage,
-    });
-    expect(secretly.err()).toContain("token is a secret: console plugin hello secret token");
+    await refuses(
+      "plugin hello settings --set token=x",
+      "token is a secret: console plugin hello secret token",
+    );
     const sealed = await cli("plugin hello secret token", {
       readStdin: async () => "s3cret\n",
     });
@@ -740,7 +753,10 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", plugin: "messenger" });
     await cli("plugin hello grant greeter --team platform");
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", team: "platform" });
-    await cli("plugin hello grant greeter", { exit: EXIT.usage });
+    await refuses(
+      "plugin hello grant greeter",
+      "Say whom, one of the five: console plugin hello grant",
+    );
     const revoked = await cli(`plugin hello revoke ${GRANT.id}`);
     expect(calls.at(-1)?.key).toBe(`DELETE ${AT}/grants/${GRANT.id}`);
     expect(revoked.out()).toContain("Revoked: ");

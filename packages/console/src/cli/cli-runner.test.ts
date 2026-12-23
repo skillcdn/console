@@ -153,7 +153,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("is an agent account's own, on the command signed in as the account, and nothing else's", async () => {
-    const { calls, cli } = fakeConsole({
+    const { calls, refuses } = fakeConsole({
       "GET /api/v1/me": [
         { body: ME },
         { body: { ...MIRA, session: null, agent: "a helper" } },
@@ -162,13 +162,13 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
     // A person's agent, a token an agent account made, and nobody.
     for (const word of ["an agent account's own", "an agent account's own", "does not know"]) {
-      const refused = await cli("runner", { runner: host(), exit: EXIT.failed });
-      expect(refused.err()).toContain(word);
+      await refuses("runner", word, { exit: EXIT.failed, runner: host() });
     }
     expect(calls.every((call) => call.key === "GET /api/v1/me")).toBe(true);
-    const nowhere = await cli("runner", { exit: EXIT.failed });
-    expect(nowhere.err()).toContain("cannot be started here");
-    await cli("runner now", { runner: host(), exit: EXIT.usage });
+    await refuses("runner", "cannot be started here", { exit: EXIT.failed });
+    await refuses("runner now", "console runner takes nothing: it is started in the agent's desk", {
+      runner: host(),
+    });
   });
 
   /** Lines a test pushes and one reader reads, until they are closed. */
@@ -761,7 +761,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("says what installs the browser's program where it is not there to start, on standard error alone", async () => {
-    const { fetch, cli } = fakeConsole({});
+    const { fetch, refuses } = fakeConsole({});
     const missing = browser("accounts.example.com", { code: 1, error: "spawn ENOENT" });
     const failed = await relayed({ fetch }, missing, [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
@@ -771,8 +771,10 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(failed.run.err()).toContain("chrome-devtools-mcp ended before the browser was let go");
     expect(failed.run.err()).toContain("npm install -g chrome-devtools-mcp");
     // Where the command has no machine or no input to read, it says so and starts nothing.
-    const nowhere = await cli("runner browser", { runner: host(), exit: EXIT.failed });
-    expect(nowhere.err()).toContain("cannot be started here");
+    await refuses("runner browser", "cannot be started here", {
+      exit: EXIT.failed,
+      runner: host(),
+    });
   });
 
   it("uses nothing of a runner.json that does not read, and names no module it does not have", async () => {

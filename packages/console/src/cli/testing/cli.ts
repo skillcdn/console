@@ -85,6 +85,25 @@ export function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says
     calls,
     /** Runs the command against this console, as `cliAt` does. */
     cli: (args: string | readonly string[], over?: Ran) => cliAt(fetch, args, over),
+    /**
+     * Runs words the command refuses, with a code of its own where `exit` says one: it says why,
+     * prints nothing on standard output, or what `prints` says stands there before the refusal,
+     * and changes nothing where the words are what is wrong.
+     */
+    refuses: async (
+      args: string | readonly string[],
+      says: string | RegExp,
+      { prints, ...over }: Ran & { readonly prints?: string } = {},
+    ) => {
+      const before = calls.length;
+      const { out, err } = await cliAt(fetch, args, { exit: EXIT.usage, ...over });
+      expect(err()).toMatch(says);
+      expect(out()).toMatch(prints ?? /^$/);
+      if (over.exit === undefined) {
+        const asked = calls.slice(before).map((call) => call.key);
+        expect(asked.filter((key) => !key.startsWith("GET "))).toEqual([]);
+      }
+    },
   };
 }
 
