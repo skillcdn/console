@@ -198,6 +198,11 @@ function isLine(value: unknown, max: number): value is string {
   );
 }
 
+/** True for `.` and `..`, which an address reads as a step along its path and never as a name in it. */
+export function isPathStep(value: string): boolean {
+  return value === "." || value === "..";
+}
+
 /** True for a path the page may follow: within the console, never a URL. */
 export function isBridgePath(value: unknown): value is string {
   return (
@@ -350,7 +355,7 @@ export function isBridgeToPage(value: unknown): value is BridgeToPage {
         !/[\r\n]/.test(value.text)
       );
     case "download":
-      return isLine(value.id, MAX_ID_LENGTH);
+      return isLine(value.id, MAX_ID_LENGTH) && !isPathStep(value.id);
     case "subscribe":
       return (
         Array.isArray(value.kinds) &&

@@ -205,6 +205,22 @@ describe("a call of a plugin's frame", () => {
     expect(asked).toEqual([]);
   });
 
+  it.each([
+    ["command", { name: ".." }],
+    ["query", { name: "." }],
+    ["records.list", { collection: ".." }],
+    ["records.get", { collection: "..", id: "r1" }],
+    ["records.versions", { collection: "requests", id: ".." }],
+    ["files.get", { id: ".." }],
+    ["people.picture", { id: ".." }],
+  ])("refuses %s of %j, a step out of the plugin's own addresses", async (method, params) => {
+    const { client, asked } = plugged();
+    await expect(performBridgeCall(client, "web", call(method, params))).rejects.toMatchObject({
+      code: "plugin.forbidden",
+    });
+    expect(asked).toEqual([]);
+  });
+
   it.each(["purge", "enable", "setSecret", "toString", ""])(
     "refuses %j, which is no method of the bridge",
     async (method) => {

@@ -11,6 +11,7 @@ import {
   type BridgeToPage,
   isBridgePath,
   isBridgeToPage,
+  isPathStep,
   PLUGIN_BRIDGE_VERSION,
 } from "../plugin/bridge.js";
 import type { Navigation } from "../router.js";
@@ -75,6 +76,18 @@ const text = (value: unknown, what: string): string => {
   return value;
 };
 
+/**
+ * What names a command, a collection or a file, as a part of the address the call is made at.
+ * One that is a step along the path would lead the person's session out of the plugin's own routes.
+ */
+const part = (value: unknown, what: string): string => {
+  const said = text(value, what);
+  if (isPathStep(said)) {
+    throw new BridgeRefusal("plugin.forbidden", `${what} leads out of the plugin`);
+  }
+  return said;
+};
+
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -94,17 +107,17 @@ export async function performBridgeCall(
   const project = projectKey === undefined ? {} : { project: projectKey };
   switch (call.method) {
     case "command": {
-      const name = text(params.name, "name");
+      const name = part(params.name, "name");
       return {
         value: await plugin.command(name, { args: record(params.args), ...project }),
       };
     }
     case "query": {
-      const name = text(params.name, "name");
+      const name = part(params.name, "name");
       return { value: await plugin.query(name, record(params.args), project) };
     }
     case "records.list": {
-      const collection = text(params.collection, "collection");
+      const collection = part(params.collection, "collection");
       return {
         value: await plugin.records(collection, {
           where: params.where === undefined ? undefined : record(params.where),
@@ -117,8 +130,8 @@ export async function performBridgeCall(
       };
     }
     case "records.get": {
-      const collection = text(params.collection, "collection");
-      const id = text(params.id, "id");
+      const collection = part(params.collection, "collection");
+      const id = part(params.id, "id");
       return {
         value: await plugin.record(
           collection,
@@ -128,12 +141,12 @@ export async function performBridgeCall(
       };
     }
     case "records.versions": {
-      const collection = text(params.collection, "collection");
-      const id = text(params.id, "id");
+      const collection = part(params.collection, "collection");
+      const id = part(params.id, "id");
       return { value: (await plugin.recordVersions(collection, id)).items };
     }
     case "files.get": {
-      const id = text(params.id, "id");
+      const id = part(params.id, "id");
       const file = await plugin.readFile(id);
       const bytes = new Uint8Array(file.bytes).buffer;
       return {
@@ -142,7 +155,7 @@ export async function performBridgeCall(
       };
     }
     case "people.picture": {
-      const id = text(params.id, "id");
+      const id = part(params.id, "id");
       const picture = await plugin.personPicture(id);
       const bytes = new Uint8Array(picture.bytes).buffer;
       return { value: { type: picture.contentType, bytes }, transfer: [bytes] };

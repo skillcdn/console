@@ -154,6 +154,7 @@ describe("isBridgeToPage", () => {
     ["a height without an end", { t: "resize", height: Number.POSITIVE_INFINITY }],
     ["a download of nothing", { t: "download", id: "" }],
     ["a download by two lines", { t: "download", id: "f1\r\nf2" }],
+    ["a download by a step out of the plugin's files", { t: "download", id: ".." }],
     ["a download by an id too long", { t: "download", id: ID_TOO_LONG }],
     ["a download by an address", { t: "download", url: "https://elsewhere.example/x" }],
     ["kinds that are no list", { t: "subscribe", kinds: "records" }],
