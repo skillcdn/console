@@ -14,6 +14,7 @@ import {
   pngOf,
   pngOfChunks,
   pngProfile,
+  pngRows,
   quarters,
   rgbProfile,
   webpPicture,
@@ -199,6 +200,178 @@ describe("a preview of a PNG", () => {
     near(colourAt(drawn(deep), 0, 0), [255, 128, 0], 0);
   });
 
+  it.each<{
+    of: string;
+    depth: number;
+    colour: number;
+    /** What comes before the image: a palette, the colour that is clear. */
+    before?: Uint8Array[];
+    samples: number[];
+    shown: number[][];
+  }>([
+    {
+      of: "one bit of grey",
+      depth: 1,
+      colour: 0,
+      samples: [0, 1],
+      shown: [
+        [0, 0, 0],
+        [255, 255, 255],
+      ],
+    },
+    {
+      of: "two bits of grey, one shade of them clear",
+      depth: 2,
+      colour: 0,
+      before: [pngChunk("tRNS", Uint8Array.of(0, 2))],
+      samples: [1, 2],
+      shown: [
+        [85, 85, 85, 255],
+        [0, 0, 0, 0],
+      ],
+    },
+    {
+      of: "four bits of grey",
+      depth: 4,
+      colour: 0,
+      samples: [2, 15],
+      shown: [
+        [34, 34, 34],
+        [255, 255, 255],
+      ],
+    },
+    {
+      of: "sixteen bits of grey",
+      depth: 16,
+      colour: 0,
+      samples: [0x80ff, 0x0102],
+      shown: [
+        [128, 128, 128],
+        [1, 1, 1],
+      ],
+    },
+    {
+      of: "grey with its opacity",
+      depth: 8,
+      colour: 4,
+      samples: [90, 255, 200, 128],
+      shown: [
+        [90, 90, 90, 255],
+        [200, 200, 200, 128],
+      ],
+    },
+    {
+      of: "colours, one of them clear",
+      depth: 8,
+      colour: 2,
+      before: [pngChunk("tRNS", Uint8Array.of(0, 9, 0, 8, 0, 7))],
+      samples: [9, 8, 6, 9, 8, 7, 9, 0, 7],
+      shown: [
+        [9, 8, 6, 255],
+        [0, 0, 0, 0],
+        [9, 0, 7, 255],
+      ],
+    },
+    {
+      of: "sixteen bits of colour with their opacity",
+      depth: 16,
+      colour: 6,
+      samples: [0xff00, 0x8000, 0x1000, 0x40ff, 0, 0, 0xffff, 0xffff],
+      shown: [
+        [255, 128, 16, 64],
+        [0, 0, 255, 255],
+      ],
+    },
+    {
+      of: "two bits of a palette",
+      depth: 2,
+      colour: 3,
+      before: [pngChunk("PLTE", Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9))],
+      samples: [2, 1],
+      shown: [
+        [7, 8, 9],
+        [4, 5, 6],
+      ],
+    },
+  ])("of $of is in its colours", ({ depth, colour, before = [], samples, shown }) => {
+    const picture = pngOfChunks(
+      pngHeader(shown.length, 1, depth, colour),
+      ...before,
+      pngChunk("IDAT", deflateSync(pngRows([samples], depth))),
+      pngChunk("IEND", new Uint8Array(0)),
+    );
+    const answer = drawn(picture);
+    // One that is clear shows nothing of its colour, whichever it kept.
+    const clear = (pixel: number[]) => (pixel[3] === 0 ? [0, 0, 0, 0] : pixel);
+    expect(shown.map((_, x) => clear(colourAt(answer, x, 0)))).toEqual(shown);
+  });
+
+  it("that is interlaced is put together of its passes, and held to how long those are", () => {
+    const width = 21;
+    const height = 13;
+    const pixel = quarters(width, height);
+    const passes: [x: number, y: number, across: number, down: number][] = [
+      [0, 0, 8, 8],
+      [4, 0, 8, 8],
+      [0, 4, 4, 8],
+      [2, 0, 4, 4],
+      [0, 2, 2, 4],
+      [1, 0, 2, 2],
+      [0, 1, 1, 2],
+    ];
+    const rows: number[][] = [];
+    for (const [left, top, across, down] of passes) {
+      for (let y = top; y < height; y += down) {
+        const row: number[] = [];
+        for (let x = left; x < width; x += across) {
+          row.push(...pixel(x, y).slice(0, 3));
+        }
+        rows.push(row);
+      }
+    }
+    const interlaced = (data: Uint8Array) =>
+      pngOfChunks(
+        pngHeader(width, height, 8, 2, true),
+        pngChunk("IDAT", deflateSync(data)),
+        pngChunk("IEND", new Uint8Array(0)),
+      );
+    const answer = drawn(interlaced(pngRows(rows)));
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        expect(colourAt(answer, x, y)).toEqual(pixel(x, y).slice(0, 3));
+      }
+    }
+    // As long as the rows of a picture that is not interlaced: no decoder is handed it.
+    decoded.png = 0;
+    const whole = new Uint8Array(height * (1 + width * 3));
+    expect(drawPreview({ bytes: interlaced(whole), ...bounds(512) })).toEqual({
+      kind: "none",
+      reason: "failed",
+    });
+    expect(decoded.png).toBe(0);
+  });
+
+  it("carries no profile of another space than RGB, which its pixels are written in", () => {
+    const grey = pngProfile(rgbProfile(600, "GRAY"));
+    const answer = drawn(pngOf(8, 8, quarters(8, 8), { chunks: [grey] }));
+    expect(chunkData(answer.bytes, "iCCP")).toBeUndefined();
+  });
+
+  it("carries its profile into a JPEG too, at the best quality that is within the bytes", () => {
+    const profile = rgbProfile();
+    const picture = pngOf(100, 100, noise(), { chunks: [pngProfile(profile)] });
+    // As a PNG it is some thirty thousand bytes: noise packs into nothing.
+    const best = drawn(picture, SMALL, { bytesAtMost: 29_000 });
+    expect(best.type).toBe("image/jpeg");
+    expect(jpegProfile(best.bytes)).toEqual(profile);
+    const less = drawn(picture, SMALL, { bytesAtMost: best.bytes.length - 1 });
+    const least = drawn(picture, SMALL, { bytesAtMost: less.bytes.length - 1 });
+    expect(jpegProfile(least.bytes)).toEqual(profile);
+    expect(
+      drawPreview({ bytes: picture, ...bounds(SMALL), bytesAtMost: least.bytes.length - 1 }),
+    ).toEqual({ kind: "none", reason: "failed" });
+  });
+
   it("of an animated PNG is its default image", () => {
     const red: PixelAt = () => [255, 0, 0, 255];
     const still = pngOf(4, 4, red);
@@ -217,20 +390,48 @@ describe("a preview of a PNG", () => {
 });
 
 describe("a preview of a JPEG", () => {
-  it("is turned as its camera said, and says no turn of its own", () => {
-    const answer = drawn(jpegOf(200, 150, quarters(200, 150), { orientation: 6 }), SMALL);
-    expect(answer).toMatchObject({ width: 96, height: 128 });
+  const [red, green, blue, yellow] = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 0],
+  ] as const;
+  it.each([
+    { turn: 2, as: "mirrored", corners: [green, red, yellow, blue] },
+    { turn: 3, as: "upside down", corners: [yellow, blue, green, red] },
+    { turn: 4, as: "upside down and mirrored", corners: [blue, yellow, red, green] },
+    { turn: 5, as: "a quarter back and mirrored", corners: [red, blue, green, yellow] },
     // A quarter turn clockwise: what was at the bottom left is at the top left.
-    near(colourAt(answer, 5, 5), [0, 0, 255], 40);
-    near(colourAt(answer, 90, 5), [255, 0, 0], 40);
-    near(colourAt(answer, 5, 122), [255, 255, 0], 40);
-    near(colourAt(answer, 90, 122), [0, 255, 0], 40);
+    { turn: 6, as: "a quarter on", corners: [blue, red, yellow, green] },
+    { turn: 7, as: "a quarter on and mirrored", corners: [yellow, green, blue, red] },
+    { turn: 8, as: "a quarter back", corners: [green, yellow, red, blue] },
+  ])("is turned $as as its camera said ($turn), and says no turn of its own", (told) => {
+    const answer = drawn(jpegOf(200, 150, quarters(200, 150), { orientation: told.turn }), SMALL);
+    const [width, height] = told.turn > 4 ? [96, 128] : [128, 96];
+    expect(answer).toMatchObject({ width, height });
+    [
+      [5, 5],
+      [width - 6, 5],
+      [5, height - 6],
+      [width - 6, height - 6],
+    ].forEach(([x = 0, y = 0], corner) => {
+      near(colourAt(answer, x, y), told.corners[corner] ?? [], 40);
+    });
   });
 
   it("carries its colour profile, whole across the parts it came in", () => {
     const profile = rgbProfile(150_000);
     const answer = drawn(jpegOf(140, 60, quarters(140, 60), { profile, profilePart: 60_000 }));
     expect(jpegProfile(answer.bytes)).toEqual(profile);
+  });
+
+  it("leaves out a profile over its bound, and one of another space than RGB", () => {
+    const with_ = (profile: Uint8Array) => jpegOf(16, 16, quarters(16, 16), { profile });
+    const most = 1024 * 1024;
+    const room = { bytesAtMost: 2 * most };
+    expect(jpegProfile(drawn(with_(rgbProfile(most)), SMALL, room).bytes)).toHaveLength(most);
+    expect(jpegProfile(drawn(with_(rgbProfile(most + 1)), SMALL, room).bytes)).toBeUndefined();
+    expect(jpegProfile(drawn(with_(rgbProfile(600, "CMYK"))).bytes)).toBeUndefined();
   });
 
   it("leaves out a profile it did not get whole", () => {

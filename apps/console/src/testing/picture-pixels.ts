@@ -56,9 +56,36 @@ function u32(value: number): Uint8Array {
   return out;
 }
 
-/** A PNG's header: its width, its height, its depth and its kind of colour. */
-export function pngHeader(width: number, height: number, depth = 8, colour = 6): Uint8Array {
-  return pngChunk("IHDR", joined(u32(width), u32(height), Uint8Array.of(depth, colour, 0, 0, 0)));
+/** A PNG's header: its width, its height, its depth, its kind of colour and whether it is interlaced. */
+export function pngHeader(
+  width: number,
+  height: number,
+  depth = 8,
+  colour = 6,
+  interlaced = false,
+): Uint8Array {
+  return pngChunk(
+    "IHDR",
+    joined(u32(width), u32(height), Uint8Array.of(depth, colour, 0, 0, interlaced ? 1 : 0)),
+  );
+}
+
+/** Rows of samples as a PNG's image data has them before it is deflated: unfiltered, each sample of `depth` bits. */
+export function pngRows(rows: readonly (readonly number[])[], depth = 8): Uint8Array {
+  return joined(
+    ...rows.map((samples) => {
+      const row = new Uint8Array(1 + Math.ceil((samples.length * depth) / 8));
+      samples.forEach((sample, index) => {
+        for (let bit = 0; bit < depth; bit += 1) {
+          if ((sample >> (depth - 1 - bit)) & 1) {
+            const at = index * depth + bit;
+            row[1 + (at >> 3)] = (row[1 + (at >> 3)] ?? 0) | (0x80 >> (at & 7));
+          }
+        }
+      });
+      return row;
+    }),
+  );
 }
 
 const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
@@ -103,11 +130,11 @@ export function pngOfChunks(...chunks: readonly Uint8Array[]): Uint8Array {
   return joined(PNG_SIGNATURE, ...chunks);
 }
 
-/** An ICC profile of RGB, invented: a header that says it, and bytes that mark it. */
-export function rgbProfile(bytes = 600): Uint8Array {
+/** An ICC profile, invented: a header that says what it is of, RGB unless told, and bytes that mark it. */
+export function rgbProfile(bytes = 600, space = "RGB "): Uint8Array {
   const profile = new Uint8Array(bytes);
   new DataView(profile.buffer).setUint32(0, bytes);
-  profile.set(ascii("RGB XYZ "), 16);
+  profile.set(ascii(`${space}XYZ `), 16);
   profile.set(ascii("acsp"), 36);
   profile.set(ascii("invented colours"), 128);
   return profile;
