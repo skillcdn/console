@@ -71,7 +71,8 @@ export async function readRules(database: Database, scope: DocumentScope): Promi
  * it was put away. At the workspace a text that carries the console's rules whole, as a person
  * copies them from what `console rules` printed, is written as what stands before and after
  * them: a copy of the console's rules would stop following the console's version. With
- * nothing beside them, nothing is added: what was added is put away.
+ * nothing beside them, nothing is added: what was added is put away, held to the base version
+ * as any write is.
  */
 export async function writeRules(
   database: Database,
@@ -87,7 +88,12 @@ export async function writeRules(
   const { scope } = input;
   const body = scope.projectId === null ? addedRulesOf(input.body) : input.body;
   if (scope.projectId === null && body.length === 0) {
-    return archiveRules(database, { scope, actor: input.actor, now: input.now });
+    return archiveRules(database, {
+      scope,
+      actor: input.actor,
+      baseVersion: input.baseVersion,
+      now: input.now,
+    });
   }
   await writeDocument(database, {
     scope,
@@ -103,10 +109,18 @@ export async function writeRules(
   return readRules(database, scope);
 }
 
-/** Puts what a scope adds to the rules away, so that the rules before it stand alone; nothing where nothing is added. */
+/**
+ * Puts what a scope adds to the rules away, so that the rules before it stand alone; nothing
+ * where nothing is added. With a base version, refused where they have moved on since.
+ */
 export async function archiveRules(
   database: Database,
-  input: { readonly scope: DocumentScope; readonly actor: Actor; readonly now: Date },
+  input: {
+    readonly scope: DocumentScope;
+    readonly actor: Actor;
+    readonly baseVersion?: number | undefined;
+    readonly now: Date;
+  },
 ): Promise<RulesRecord> {
   const current = await readRules(database, input.scope);
   if (current.source === "written") {
@@ -115,6 +129,7 @@ export async function archiveRules(
       actor: input.actor,
       path: RULES_PATH,
       archived: true,
+      baseVersion: input.baseVersion,
       now: input.now,
     });
   }

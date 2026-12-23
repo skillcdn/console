@@ -645,6 +645,7 @@ export async function writeDocument(
 /**
  * Puts a page away, or brings it back, and tells the board. Archived, a page is out of the
  * folders and the search, still readable, and not written to. What is already so is no event.
+ * With a base version, refused where the page has moved on since.
  */
 export async function setArchived(
   database: Database,
@@ -653,13 +654,19 @@ export async function setArchived(
     readonly actor: Actor;
     readonly path: string;
     readonly archived: boolean;
+    readonly baseVersion?: number | undefined;
     readonly now: Date;
   },
 ): Promise<DocumentRecord> {
-  const { scope, actor, path, archived, now } = input;
+  const { scope, actor, path, archived, baseVersion, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     const [existing] = await tx
-      .select({ id: documents.id, title: documents.title, archivedAt: documents.archivedAt })
+      .select({
+        id: documents.id,
+        title: documents.title,
+        version: documents.version,
+        archivedAt: documents.archivedAt,
+      })
       .from(documents)
       .where(and(inScope(scope), eq(documents.path, path)))
       .for("update");
@@ -667,6 +674,9 @@ export async function setArchived(
       throw new DocumentError("document.not_found");
     }
     if ((existing.archivedAt !== null) !== archived) {
+      if (baseVersion !== undefined && baseVersion !== existing.version) {
+        throw new DocumentError("document.conflict");
+      }
       await tx
         .update(documents)
         .set({ archivedAt: archived ? now : null, updatedAt: now })

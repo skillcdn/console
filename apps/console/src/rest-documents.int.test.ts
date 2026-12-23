@@ -536,8 +536,16 @@ describe("the rules", () => {
       await as(admin, "PUT", RULES, { body: "# Ours again", baseVersion: 0 }, named),
     );
     expect(back.page).toMatchObject({ version: 3, archivedAt: null });
-    // The console's rules alone, sent as the whole, add nothing: what was added is put away.
-    const reset = await rulesOf(await as(admin, "PUT", RULES, { body: CONSOLE_RULES }, named));
+    // The console's rules alone, sent as the whole, add nothing: what was added is put away,
+    // where it is what the writer read, as any write is.
+    for (const baseVersion of [2, 0]) {
+      const unread = await as(admin, "PUT", RULES, { body: CONSOLE_RULES, baseVersion }, named);
+      expect(await errorOf(unread)).toBe("document.conflict");
+    }
+    expect((await rulesOf(await get(bob, RULES))).added?.body).toBe("# Ours again");
+    const reset = await rulesOf(
+      await as(admin, "PUT", RULES, { body: CONSOLE_RULES, baseVersion: 3 }, named),
+    );
     expect(reset).toMatchObject({ source: "reference", page: null, added: null });
     const after = await on.readAs(restEventsSchema, admin, `${REST_ROUTES.events}?after=0`);
     expect(after.items.at(-1)).toMatchObject({ kind: "document.archived", projectId: null });
