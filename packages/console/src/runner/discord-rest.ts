@@ -31,16 +31,31 @@ export const snowflakeOf = (value: unknown): string | undefined =>
 
 /** The first millisecond Discord counts its ids from: the beginning of 2015. */
 const DISCORD_EPOCH = 1_420_070_400_000;
-/** When the thing an id names was made, in milliseconds since the epoch: an id carries its moment. */
-export const momentOfSnowflake = (id: string): number => Number(BigInt(id) >> 22n) + DISCORD_EPOCH;
+/** The least id that is spelled as one, of Discord's first weeks: the source reads nothing with a lesser one. And the last millisecond an id can carry. */
+const FIRST_ID = 10n ** 16n;
+const LAST_MS = 2 ** 41 - 1;
+/**
+ * When the thing an id names was made, in milliseconds since the epoch: an id carries its
+ * moment. No moment (`NaN`) for what is no id, which is before nothing and after nothing.
+ */
+export const momentOfSnowflake = (id: string): number =>
+  isSnowflake(id) ? Number(BigInt(id) >> 22n) + DISCORD_EPOCH : Number.NaN;
 /**
  * The id a moment would have, for a read "after" or "before" a moment: what was made at that
- * millisecond or later has a greater id. A moment before Discord's first is its first.
+ * millisecond or later has a greater id. It is spelled as an id whatever the moment is, so
+ * that no read is refused for it: a moment before the least id there is, or one that is no
+ * number, is that least id, and one past the last an id can carry is that last.
  */
-export const snowflakeAt = (ms: number): string =>
-  String(BigInt(Math.max(0, Math.floor(ms) - DISCORD_EPOCH)) << 22n);
-/** Whether one id was made before another: ids are numbers too long to compare as text. */
-export const snowflakeBefore = (one: string, other: string): boolean => BigInt(one) < BigInt(other);
+export function snowflakeAt(ms: number): string {
+  const since = Number.isNaN(ms)
+    ? 0
+    : Math.min(LAST_MS, Math.max(0, Math.floor(ms) - DISCORD_EPOCH));
+  const id = BigInt(since) << 22n;
+  return String(id < FIRST_ID ? FIRST_ID : id);
+}
+/** Whether one id was made before another: ids are numbers too long to compare as text. What is no id is before nothing, and nothing is before it. */
+export const snowflakeBefore = (one: string, other: string): boolean =>
+  isSnowflake(one) && isSnowflake(other) && BigInt(one) < BigInt(other);
 
 /** The most a message holds, in the characters Discord counts; held to here so that no call is made for a refusal. */
 export const DISCORD_MESSAGE_MOST = 2000;
@@ -83,9 +98,20 @@ export interface DiscordRefusal {
   readonly ok: false;
   readonly why: string;
   readonly refused: boolean;
-  /** For `ratelimited`: the seconds Discord asks to be left alone. */
+  /**
+   * The seconds Discord asks to be left alone, wherever it refused for a limit and only there:
+   * for `ratelimited`, and for a limit Discord numbers and the source names (`slowmode`,
+   * `write_limit`, `direct_conversations_too_fast`).
+   */
   readonly after?: number | undefined;
 }
+
+/**
+ * Whether a text is a token by its shape: one line of printable characters with no space among
+ * them, three hundred at the most. Nothing else is ever put into a header or a frame.
+ */
+export const isDiscordToken = (token: unknown): token is string =>
+  typeof token === "string" && /^[\x21-\x7e]{1,300}$/.test(token);
 
 /** Discord's numbers for what the source acts on, each by a short name of the source's own. */
 const CODES: Readonly<Record<number, string>> = {
@@ -240,6 +266,8 @@ function routeOf(method: string, path: string): string {
   return `${method} /${top ?? ""}/${first ?? ""}/${rest.map((part) => (SNOWFLAKE.test(part) ? ":id" : part)).join("/")}`;
 }
 
+/** Why a call came to nothing for a limit on requests that Discord gives no number of its own. */
+const LIMITED = "ratelimited";
 /** The longest a limit on requests is held to, whatever a header says: an hour. */
 const HELD_MOST_MS = 60 * 60_000;
 /** How long a limit is held where Discord names one and no number that reads. */
@@ -391,18 +419,24 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
   const now = (): number => host.now?.() ?? Date.now();
   const pause = (ms: number, signal: AbortSignal): Promise<void> =>
     host.wait === undefined ? timerOf(ms, signal) : host.wait(ms, signal);
-  /** Until when Discord asked to be left alone: by all calls, and by those of a route. */
-  let all = 0;
-  const routes = new Map<string, number>();
-  const hold = (route: string | undefined, ms: number): void => {
-    const until = now() + Math.min(HELD_MOST_MS, Math.max(0, Math.ceil(ms)));
+  /** Until when Discord asked to be left alone, and by which name it refused: by all calls, and by those of a route. */
+  interface Held {
+    readonly until: number;
+    readonly why: string;
+  }
+  const NOT_HELD: Held = { until: 0, why: LIMITED };
+  let all = NOT_HELD;
+  const routes = new Map<string, Held>();
+  const later = (one: Held, other: Held): Held => (other.until > one.until ? other : one);
+  const hold = (route: string | undefined, ms: number, why: string = LIMITED): void => {
+    const held = { until: now() + Math.min(HELD_MOST_MS, Math.max(0, Math.ceil(ms))), why };
     if (route === undefined) {
-      all = Math.max(all, until);
+      all = later(all, held);
       return;
     }
     if (routes.size >= ROUTES_MOST) {
-      for (const [name, held] of routes) {
-        if (held <= now()) {
+      for (const [name, one] of routes) {
+        if (one.until <= now()) {
           routes.delete(name);
         }
       }
@@ -410,13 +444,13 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
         routes.clear();
       }
     }
-    routes.set(route, Math.max(routes.get(route) ?? 0, until));
+    routes.set(route, later(routes.get(route) ?? NOT_HELD, held));
   };
 
   const call = async (asked: Call): Promise<Taken | DiscordRefusal> => {
     const { until } = asked;
     // A token that is no line of printable characters is no token: a header is never made of it.
-    if (!/^[\x21-\x7e]{1,300}$/.test(token)) {
+    if (!isDiscordToken(token)) {
       return { ok: false, why: "not_a_token", refused: true };
     }
     const route = routeOf(asked.method, asked.path);
@@ -433,10 +467,12 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
       }
       // Discord said when it takes this call again: asked before that, it would only refuse,
       // and a bot that goes on asking is shut out for longer.
-      const held = Math.max(all, routes.get(route) ?? 0) - now();
+      const holding = later(all, routes.get(route) ?? NOT_HELD);
+      const held = holding.until - now();
       if (held > 0) {
         if (held > patience) {
-          return { ok: false, why: "ratelimited", refused: true, after: Math.ceil(held / 1000) };
+          // By the name Discord refused with when it said so: the same limit is the same word.
+          return { ok: false, why: holding.why, refused: true, after: Math.ceil(held / 1000) };
         }
         patience -= held;
         await pause(held, until);
@@ -482,9 +518,16 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
       const { status, headers, json } = answered;
       const error = errorSchema.safeParse(json);
       const said = error.success ? error.data : {};
+      const code =
+        typeof said.code === "number" && Number.isSafeInteger(said.code) && said.code >= 0
+          ? said.code
+          : undefined;
       const limited =
         status === 429 || (status === undefined && secondsOf(said.retry_after) !== undefined);
       if (limited) {
+        // A limit Discord numbers, of a channel's slow mode say, is said by the source's name
+        // for that number: it is waited out the same, and whoever asked reads which it was.
+        const why = (code === undefined ? undefined : CODES[code]) ?? LIMITED;
         const seconds = Math.max(
           secondsOf(said.retry_after) ?? 0,
           secondsOf(headers?.get("retry-after")) ?? 0,
@@ -494,14 +537,14 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
           said.global === true ||
           headers?.get("x-ratelimit-global") === "true" ||
           headers?.get("x-ratelimit-scope") === "global";
-        hold(everything ? undefined : route, ms);
+        hold(everything ? undefined : route, ms, why);
         // Waited out above, where it ends within what the caller waits, and asked once more.
         if (calls === 1 && ms <= patience) {
           continue;
         }
         return {
           ok: false,
-          why: "ratelimited",
+          why,
           refused: true,
           after: Math.ceil(Math.min(HELD_MOST_MS, ms) / 1000),
         };
@@ -513,10 +556,6 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
           hold(route, after * 1000);
         }
       }
-      const code =
-        typeof said.code === "number" && Number.isSafeInteger(said.code) && said.code >= 0
-          ? said.code
-          : undefined;
       if (status === undefined) {
         // A host that says no status: an answer that is an error's alone is one.
         return code !== undefined && isObject(json) && !("id" in json) && "message" in json

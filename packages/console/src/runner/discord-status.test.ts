@@ -28,8 +28,9 @@ type Options = Parameters<NonNullable<WakeSource["show"]>>[2];
 function listening(over: Parameters<typeof fakeDiscord>[0] = {}) {
   const machine = fakeDiscord(over);
   const stop = new AbortController();
+  const client = discordClient(machine.host, TOKEN);
   const ended = discordGateway(machine.host, TOKEN, {
-    client: discordClient(machine.host, TOKEN),
+    client,
     signal: stop.signal,
     random: () => 0.5,
     presence: () => discordPresenceOf(machine.kept),
@@ -45,6 +46,8 @@ function listening(over: Parameters<typeof fakeDiscord>[0] = {}) {
   return {
     ...machine,
     stop,
+    /** The calls the source listens with. */
+    client,
     options,
     show: (status: AgentStatus, more: Partial<Options> = {}) =>
       showDiscordStatus(machine.host, status, options(more)),
@@ -259,15 +262,99 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
       status: "online",
       afk: false,
     });
+    // Offered to Discord, and not yet shown: nothing says so before the session stands.
+    await t.show({ state: "working" });
+    expect(t.log).toHaveLength(1);
     t.socket().say(ready());
     await t.settle();
+    await t.show({ state: "working" });
     await t.show({ state: "working" });
     expect(t.presences()).toEqual([]);
     expect(t.log).toEqual([
       "the discord wake source shows no status while it is not connected to Discord",
-      "the discord wake source shows the agent's status again",
       "the discord wake source is connected",
+      "the discord wake source shows the agent's status again",
     ]);
+    await t.end();
+  });
+
+  it("takes no status for shown that Discord took no session with", async () => {
+    const t = listening();
+    await t.settle();
+    await t.show({ state: "thinking" });
+    t.socket().say(hello());
+    await t.settle();
+    expect(t.socket().sent[0]).toHaveProperty("d.presence.activities.0.state", "Thinking");
+    // Discord takes the session not: nothing is shown, and nothing says that it is.
+    t.socket().say({ op: 9, d: false });
+    await t.settle();
+    await t.show({ state: "thinking" });
+    expect(t.log).toEqual([
+      "the discord wake source shows no status while it is not connected to Discord",
+    ]);
+    // The next session is begun with it again, and once that stands it is shown.
+    await t.pass(3000 + 2500);
+    t.socket().say(hello());
+    await t.settle();
+    expect(t.socket().sent[0]).toHaveProperty("d.presence.activities.0.state", "Thinking");
+    t.socket().say(ready());
+    await t.settle();
+    await t.show({ state: "thinking" });
+    expect(t.presences()).toEqual([]);
+    expect(t.log).toEqual([
+      "the discord wake source shows no status while it is not connected to Discord",
+      "the discord wake source is connected",
+      "the discord wake source shows the agent's status again",
+    ]);
+    await t.end();
+  });
+
+  it("says once that nothing is shown while a connection is away, and once that it is again", async () => {
+    const t = await connected();
+    await t.show({ state: "thinking" });
+    expect(t.presences()).toEqual(["Thinking"]);
+    t.socket().end(4000);
+    await t.settle();
+    await t.show({ state: "thinking" });
+    await t.show({ state: "thinking" });
+    await t.pass(3000);
+    t.socket().say(hello());
+    t.socket().say(dispatch("RESUMED", {}, 2));
+    await t.settle();
+    // Said again by whoever opened the connection, and by nobody twice.
+    expect(t.presences()).toEqual(["Thinking"]);
+    await t.show({ state: "thinking" });
+    await t.show({ state: "thinking" });
+    expect(t.presences()).toEqual(["Thinking"]);
+    expect(t.log).toEqual([
+      "the discord wake source is connected",
+      "the discord wake source shows no status while it is not connected to Discord",
+      "the discord wake source is connected again, with what it missed",
+      "the discord wake source shows the agent's status again",
+    ]);
+    await t.end();
+  });
+
+  it("shows on a session begun anew what that session was begun with, and sends it no second time", async () => {
+    const t = await connected();
+    await t.show({ state: "thinking" });
+    t.socket().say({ op: 9, d: false });
+    await t.settle();
+    await t.show({ state: "working" });
+    await t.pass(3000 + 2500);
+    t.socket().say(hello());
+    await t.settle();
+    expect(t.socket().sent[0]).toHaveProperty(
+      "d.presence.activities.0.state",
+      "Working · a bit slow to reply",
+    );
+    t.socket().say(ready(1, { session_id: "session-two" }));
+    await t.settle();
+    await t.show({ state: "working" });
+    expect(t.presences()).toEqual([]);
+    // What the session was not begun with is sent over it.
+    await t.show({ state: "idle" });
+    expect(t.presences()).toEqual([""]);
     await t.end();
   });
 
@@ -479,6 +566,7 @@ describe("the sign that the bot types", () => {
   it("asks again at the next sign past a limit, a failure and an answer that never came", async () => {
     for (const answer of [
       { status: 429, json: { message: "slow down", retry_after: 1, global: false } },
+      { status: 429, json: { message: "slow down", retry_after: 1, code: 20028 } },
       { status: 502, json: {} },
       { fails: true },
       { silent: true },
@@ -539,13 +627,53 @@ describe("the sign that the bot types", () => {
     await t.end();
   });
 
+  it("is asked for with the calls the source listens with: a limit Discord named to those holds it too", async () => {
+    const t = await connected({
+      rest: (asked) =>
+        asked.path === "/users/@me"
+          ? { status: 429, json: { message: "slow down", retry_after: 60, global: true } }
+          : undefined,
+    });
+    // Discord tells whoever listens to leave the bot's calls alone for a minute.
+    expect(await t.client.me({ until: t.stop.signal })).toMatchObject({ why: "ratelimited" });
+    discordTypingOf(t.kept).said(CHANNEL, t.now());
+    await t.show({ state: "thinking" });
+    await t.pass(DISCORD_TYPING_MOST_MS);
+    expect(t.typed()).toEqual([]);
+    await t.end();
+  });
+
+  it("is asked for with calls of its own where the source listens with none", async () => {
+    const machine = fakeDiscord();
+    const stop = new AbortController();
+    const options: Options = {
+      words: {},
+      now: machine.now,
+      time: () => "05:40",
+      signal: stop.signal,
+    };
+    discordTypingOf(machine.kept).said(CHANNEL, machine.now());
+    await showDiscordStatus(machine.host, { state: "thinking" }, options);
+    await machine.settle();
+    expect(machine.asked.map((one) => one.path)).toEqual([`/channels/${CHANNEL}/typing`]);
+    expect(machine.asked[0]?.headers.authorization).toBe(`Bot ${TOKEN}`);
+    stop.abort();
+    await machine.settle();
+  });
+
   it("is not sent by an account that keeps no token, nor where the runner shows no status", async () => {
-    const none = await connected({ token: undefined });
+    const none = fakeDiscord({ token: undefined });
+    const stop = new AbortController();
     discordTypingOf(none.kept).said(CHANNEL, none.now());
-    await none.show({ state: "thinking" });
+    await showDiscordStatus(
+      none.host,
+      { state: "thinking" },
+      { words: {}, now: none.now, time: () => "05:40", signal: stop.signal },
+    );
     await none.pass(8000);
-    expect(none.typed()).toEqual([]);
-    await none.end();
+    expect(none.asked).toEqual([]);
+    stop.abort();
+    await none.settle();
 
     // `"status": false`: the runner says nothing, and nothing is carried out.
     const quiet = await connected();

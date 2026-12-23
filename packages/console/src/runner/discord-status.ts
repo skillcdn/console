@@ -1,7 +1,7 @@
 import { en } from "../i18n/en.js";
 import { ko } from "../i18n/ko.js";
 import { withoutForbiddenCodePoints } from "../text.js";
-import { type DiscordPresence, discordConnectionOf } from "./discord-gateway.js";
+import { type DiscordPresence, discordClientOf, discordConnectionOf } from "./discord-gateway.js";
 import {
   DISCORD_BOT_TOKEN,
   type DiscordClient,
@@ -15,11 +15,12 @@ import type { AgentStatus, WakeHost, WakeSource } from "./types.js";
 // two places Discord has for it. The words beside the bot's name are its presence, which
 // Discord takes over the connection the source listens on and by no call: they are sent
 // through the connection `run` holds, found by what the source keeps, and whoever opens the
-// next connection says them again. And where a message is on its way to the agent, the bot is
-// shown as typing where it was written, half a minute at the most: a call of the bot's own
-// every few seconds, which whoever heard the message asks for and `show` carries out. Written
-// from Discord's documentation of a presence and of the typing indicator; neither was seen
-// there.
+// next connection says them again. Which words stand there is the connection's to say, since
+// a presence stands and falls with the session it was sent in. And where a message is on its
+// way to the agent, the bot is shown as typing where it was written, half a minute at the
+// most: a call of the bot's own every few seconds, which whoever heard the message asks for
+// and `show` carries out, with the calls the source listens with. Written from Discord's
+// documentation of a presence and of the typing indicator; neither was seen there.
 
 type Host = Parameters<NonNullable<WakeSource["show"]>>[0];
 type Options = Parameters<NonNullable<WakeSource["show"]>>[2];
@@ -47,9 +48,7 @@ interface Standing {
   host: Host | undefined;
   status: AgentStatus | undefined;
   options: Options | undefined;
-  /** The words that stand beside the bot's name, as far as the source knows: none is the empty text. */
-  set: string;
-  /** The moments the presence was sent at, the latest of them. */
+  /** The moments the presence was sent at, or handed to whoever opens a connection, the latest of them. */
   sent: number[];
   /** How many times the runner said how the agent stands. */
   asked: number;
@@ -62,7 +61,7 @@ interface Standing {
   typing: Map<string, { readonly until: number; next: number }>;
   typingRuns: boolean;
   typingWake: AbortController | undefined;
-  /** The calls of the bot, with the token they are made with. */
+  /** The calls of the bot where the source listens with none, with the token they are made with. */
   calls: { readonly token: string; readonly client: DiscordClient } | undefined;
 }
 
@@ -77,7 +76,6 @@ function standingOf(kept: object): Standing {
     host: undefined,
     status: undefined,
     options: undefined,
-    set: "",
     sent: [],
     asked: 0,
     sending: undefined,
@@ -138,10 +136,8 @@ function counted(standing: Standing, now: number): number {
   return standing.sent.length;
 }
 
-/** It is shown: whatever was said of why it was not is over. */
-function shown(standing: Standing, words: string, now: number): void {
-  standing.set = words;
-  standing.sent.push(now);
+/** It is shown, as the connection says: whatever was said of why it was not is over. */
+function shown(standing: Standing): void {
   if (standing.said !== undefined) {
     standing.said = undefined;
     standing.host?.log("the discord wake source shows the agent's status again");
@@ -150,9 +146,10 @@ function shown(standing: Standing, words: string, now: number): void {
 
 /**
  * The presence a connection of this source begins with, and is said again once one was gone on
- * with (`DiscordGatewayOptions.presence`): what the runner said last, which counts as shown
- * from here, since whoever asks sends it. Nothing where the runner never said how the agent
- * stands, as where `runner.json` shows no status: the bot is there, with no words.
+ * with (`DiscordGatewayOptions.presence`): what the runner said last. It counts among what was
+ * sent from here, since whoever asks sends it; whether it is shown the connection says, once
+ * Discord took the session it was begun with. Nothing where the runner never said how the
+ * agent stands, as where `runner.json` shows no status: the bot is there, with no words.
  */
 export function discordPresenceOf(kept: object): DiscordPresence | undefined {
   const standing = standings.get(kept);
@@ -162,7 +159,7 @@ export function discordPresenceOf(kept: object): DiscordPresence | undefined {
   const now = standing.options.now();
   const words = wordsFor(standing.status, standing.options, now);
   counted(standing, now);
-  shown(standing, words, now);
+  standing.sent.push(now);
   return presenceOf(words);
 }
 
@@ -207,9 +204,6 @@ async function send(kept: object, standing: Standing): Promise<void> {
     }
     const now = options.now();
     const words = wordsFor(status, options, now);
-    if (standing.set === words) {
-      return;
-    }
     const connection = discordConnectionOf(kept);
     if (connection === undefined) {
       // Whoever opens the next connection says what is to be shown then.
@@ -217,6 +211,13 @@ async function send(kept: object, standing: Standing): Promise<void> {
         standing.said = "not connected";
         host.log("the discord wake source shows no status while it is not connected to Discord");
       }
+      return;
+    }
+    // What stands there is what the connection sent, or began its session with: nothing is
+    // taken for shown before Discord took the session it was said in.
+    const stands = connection.shown();
+    if (stands !== undefined && (stands.state ?? "") === words) {
+      shown(standing);
       return;
     }
     if (counted(standing, now) >= PRESENCE_MOST) {
@@ -235,16 +236,25 @@ async function send(kept: object, standing: Standing): Promise<void> {
       // the runner next says how the agent stands, half a minute on at the most.
       return;
     }
-    shown(standing, words, now);
+    standing.sent.push(now);
+    shown(standing);
   }
 }
 
-/** The calls of the bot, with the token the account keeps now; nothing where it keeps none. */
+/**
+ * The calls of the bot: those the source listens with, so that one client keeps what Discord
+ * said of the bot's limits whoever asked; and where the source listens with none, calls of its
+ * own with the token the account keeps now. Nothing where it keeps none.
+ */
 async function callsOf(
   host: Host,
   standing: Standing,
   options: Options,
 ): Promise<DiscordClient | undefined> {
+  const held = discordClientOf(host.kept);
+  if (held !== undefined) {
+    return held;
+  }
   const token = await host.secret(DISCORD_BOT_TOKEN).catch(() => undefined);
   if (token === undefined) {
     return undefined;
@@ -305,9 +315,9 @@ async function type(standing: Standing): Promise<void> {
               return;
             }
             one.next = Math.min(now + TYPING_EVERY_MS, one.until - TYPING_STANDS_MS);
-            // Refused, or the last of them: a limit on requests is neither, and is asked past
-            // at the next sign.
-            if (one.next <= now || (!answer.ok && answer.refused && answer.why !== "ratelimited")) {
+            // Refused, or the last of them: a limit on requests, by whichever name, is
+            // neither, and is asked past at the next sign.
+            if (one.next <= now || (!answer.ok && answer.refused && answer.after === undefined)) {
               standing.typing.delete(channel);
             }
           }),

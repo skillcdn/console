@@ -7,6 +7,7 @@ Written from Discord's own documentation of its gateway, of its HTTP API, of the
 Where that documentation says nothing, the source takes the careful side, and this page says so where it does.
 
 - **A frame, an answer and a message are data**: read by schema, with ids spelled as Discord spells them (a number of seventeen to twenty digits) and bounded lengths, and nothing of them is run.
+  A moment is turned into an id for a read after it whatever the moment is, one from before the least id there is into that id, so that no such read is refused for how it is spelled; and what is no id has no moment and is before nothing.
   What does not read is passed over, and never costs the connection or the messages beside it.
   Nothing Discord writes in words, the reason of a close, the sentence of an error, reaches a line of the source's: a line holds an id, a number or a short name of the source's own.
 
@@ -15,7 +16,7 @@ Where that documentation says nothing, the source takes the careful side, and th
 - **The token** is the bot's own, kept by the account in its store as `discord.bot_token`.
   Where there is none the source says so, stands as `waiting`, and looks again in five minutes.
   It goes in the `authorization` header of a call (`Bot <token>`) and in the two frames that say who connects, and in no address, line, log, wake or kept file.
-  What is kept under that name and is no token by its shape, printable characters with no space among them and three hundred at the most, is sent nowhere (`not_a_token`).
+  What is kept under that name and is no token by its shape, printable characters with no space among them and three hundred at the most, is sent nowhere, in a header or in a frame (`not_a_token`).
 - **Every call** the bot makes goes through one function, to `https://discord.com/api/v10`, as JSON, with the `user-agent` Discord asks of a bot (`DiscordBot (<address>, <version>)`, the package's own address and a version of how it calls).
   An id is put into an address only where it is spelled as Discord spells one: anything else is refused before anything is asked (`not_an_id`).
   Why a call came to nothing is said in a short name:
@@ -26,15 +27,20 @@ Where that documentation says nothing, the source takes the careful side, and th
   Where an answer says that it was the last a route takes for now (`x-ratelimit-remaining: 0`), the next call of that route waits until Discord takes one again (`x-ratelimit-reset-after`).
   Where Discord refuses one for a limit (`429`), that route is held for the seconds it names (`retry_after`), or every call where it says the limit is on the whole bot (`global`): an hour at the most, and a second where it names none.
   Whoever calls says how long it waits: a hold within that is waited out and the call made once more, and a longer one is answered `ratelimited`, with the seconds.
+  A limit Discord gives a number of its own is answered by the source's name for that number, with the seconds the same, and held and waited out as any other: a channel's slow mode (`slowmode`), a channel written in too fast (`write_limit`), direct conversations opened too fast (`direct_conversations_too_fast`).
   So no route is asked into a refusal twice, which Discord counts against a bot.
-- **The connection** is asked for with `GET /gateway/bot`, and the address answered is opened only where it is Discord's own (`wss://`, a host of `discord.gg` or `discord.com`), with version 10 of the gateway, JSON, and no compression.
-  Where Discord does not say where to connect, the source stands as `waiting` with the short name of why, and asks again after ten seconds, then after twice as long each time, five minutes at the most.
+- **The connection** is asked for with `GET /gateway/bot`, waited for half a minute and no longer, and the address answered is opened only where it is Discord's own (`wss://`, a host of `discord.gg` or `discord.com`), with version 10 of the gateway, JSON, and no compression.
+  Where Discord does not say where to connect, the source stands as `waiting` with the short name of why, and asks again after ten seconds, then after twice as long each time, five minutes at the most, and after as long as Discord names where it names longer.
   Discord's first frame names an interval: the source says it is there after a part of it, so that not every bot says so at once, and then every interval, with the number of the last event it heard, and at once where Discord asks.
-  Where Discord has not acknowledged one by the time the next is due, the connection is dead on its side: the source closes it and goes on with its session.
-  A connection on which Discord says nothing for thirty seconds is given up the same.
+  Where Discord has not acknowledged one of those the source sends by its interval by the time the next is due, the connection is dead on its side: the source closes it and goes on with its session.
+  One Discord asked for is counted on for no answer, so that it never makes a connection look dead.
+  A connection on which Discord says nothing for thirty seconds is given up the same, and so is one whose socket fails, takes no more of what the source sends, or cannot be opened: each said in a line.
 - **A session begins** with the bot's token, with what the source asks to be sent, the servers and their threads, the messages of servers and of direct conversations, and what they say (`GUILDS`, `GUILD_MESSAGES`, `DIRECT_MESSAGES`, `MESSAGE_CONTENT`, the last of which is turned on in the app's settings), and with [the status](discord-status-and-sending.md) the bot shows.
   Discord lets a bot begin so many sessions within a day and takes the token of one that begins more away, so the source reads the count before each (`session_start_limit`):
   with twenty or fewer left it begins none, says so in a line and on the account's page, in counts, and asks again once the count is given back, an hour later at the most.
+  Where Discord does not say how many are left, the source says so and waits five minutes before it begins one, so that even a runner that keeps being started again begins few enough in a day.
+  And by its own count it begins twenty sessions within an hour at the most, whatever Discord says is left: the next waits until the oldest of them is an hour old, said in a line and on the account's page.
+  That count is the runner's for as long as it runs, across every time the source is started in it.
   Two sessions are begun five and a half seconds apart at the least.
 - **A session is gone on with** wherever a connection ends and Discord has not said that the session is over: at the address the session named for it, opened only where it is Discord's own, and at the first address otherwise.
   Discord then sends again what was missed, which the source takes as it takes any event, before it says that the session goes on.
@@ -46,13 +52,17 @@ Where that documentation says nothing, the source takes the careful side, and th
   The source says it in a line by a short name (`authentication_failed`, `disallowed_intents`, `invalid_shard`, `sharding_required`, `invalid_version`, `invalid_intents`), stands as `waiting` with why on the account's page,
   `Discord refuses the token kept as discord.bot_token` or `the app's Message Content intent is off: it is turned on in the app's settings at Discord, under Bot`, and looks again after five minutes, with the token the account keeps then.
 - **As the runner stops**, the source closes the connection as one that is over, so that Discord shows the bot as away at once.
+  Where it stops while no connection stands, between two of them or after one the source closed to go on with its session, there is nothing to close: Discord shows the bot as there until it lets the session go by itself.
   Nothing of a session is kept on disk: a runner that starts begins a new one.
+- **Once the source closed a connection**, as the runner stops or to connect again, it takes nothing more of what Discord had sent over it: no connection stands by it, and of a session gone on with Discord sends again what was not taken.
+  What whoever takes an event throws, at once or later, costs the connection nothing: the source says it in a line, by the event's name alone.
 - **What the source sends on a connection** stays within what Discord takes, a hundred and twenty frames a minute: a presence is sent only while fewer than a hundred frames went out within the minute, and the rest is left to the heartbeat.
   A frame Discord sends is read up to sixteen mebibytes, and an event is handed on by its name only where the name is spelled as Discord spells one.
 
 Not said by Discord's documentation, and assumed:
 that a connection closed by the source with a number of an app's own keeps its session as one closed with any number but `1000` and `1001` does;
-and how long to wait before a new session after Discord says one is over, where the source waits the one to five seconds and the five and a half above.
+how long to wait before a new session after Discord says one is over, where the source waits the one to five seconds and the five and a half above;
+and how long Discord holds a session whose connection nobody closed as over, and shows its bot as there.
 
 ## A message of Discord, as the source reads one
 
@@ -73,6 +83,7 @@ and how long to wait before a new session after Discord says one is over, where 
 - **A long message is cut** as one of [Slack's](slack-wake-text.md) is, by what both sources share: its own words first and what hangs under it after, within the characters whoever raises the wake gives it, what is past them ending in `…` or left out, never half of a character.
 - **Who wrote** is said by the account's id and never by a name, which is the account's own to write: `the account 600000000000000001`, with `through an app` for an app's bot, as an agent account's is, and after it what the console says of the account ([ADR-0164](../../adr/messenger.md)).
   What was posted through a webhook is an app's, in nobody's name (`an app (webhook 400000000000000001)`), and the console is asked of no account for it.
+  An app's answer to a command is none of those, though Discord sends it through a webhook that has the app's own id: it is the app's bot speaking, an account as any other app's.
   The console is asked of the writer as an account of the server the message was written in, which stands for the workspace there, and says who it is as it does of an account at any messenger.
   A direct conversation is of no server: the writer is asked of as an account of each server the bot is in, five at the most, and what is said is what the first of them the console is told the accounts of says.
   So an account the console knows by a later server than one it is told of without it is said to be no member the console knows.

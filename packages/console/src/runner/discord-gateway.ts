@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
-import { type DiscordClient, snowflakeOf } from "./discord-rest.js";
-import type { WakeHost } from "./types.js";
+import { type DiscordClient, isDiscordToken, snowflakeOf } from "./discord-rest.js";
+import type { WakeHost, WakeSocket } from "./types.js";
 
 // The connection of the `discord` wake source to Discord's gateway (ADR-0322): one socket for
 // one bot, over which Discord sends what the bot may see. The source says who it is (Identify),
@@ -71,6 +71,18 @@ const MAX_PAUSE_MS = 5 * 60_000;
  */
 const SESSIONS_KEPT = 20;
 const MAX_BUDGET_WAIT_MS = 60 * 60_000;
+/**
+ * How many sessions the source begins within an hour, by its own count, whatever Discord says
+ * of how many are left: a session that keeps ending and being begun anew, each time after it
+ * held for a while, comes to no more than these in an hour, which is under half of what Discord
+ * lets a bot begin in a day.
+ */
+const SESSIONS_AN_HOUR = 20;
+const HOUR_MS = 60 * 60_000;
+/** How long the source waits before it begins a session where Discord does not say how many are left: a runner that keeps being started again begins few enough in a day. */
+const UNSAID_WAIT_MS = 5 * 60_000;
+/** How long the question for the gateway's address is waited for, a limit on it waited out among it. */
+const ASK_WAIT_MS = 30_000;
 /** Of the 120 frames Discord takes within a minute, how many a presence may be among: the rest is the heartbeat's. */
 const SENDS_WINDOW_MS = 60_000;
 const SENDS_MOST = 100;
@@ -116,6 +128,12 @@ export interface DiscordConnection {
   readonly application: string | undefined;
   /** Sends the bot's presence. Answers whether it was sent: not where the connection is over, or where no more may be sent within the minute. */
   presence(presence: DiscordPresence): boolean;
+  /**
+   * The presence that stands at Discord as far as the source sent it: what the session began
+   * with, once Discord took the session, or what was sent over it last. Nothing where that is
+   * not known: a presence that could not be said again on a session gone on with.
+   */
+  shown(): DiscordPresence | undefined;
 }
 
 /** The connection each source holds now, by what that source keeps: the one thing `run` and `show` are both handed (ADR-0327). */
@@ -123,6 +141,14 @@ const connections = new WeakMap<object, DiscordConnection>();
 /** The connection the source of this host holds now, by the map of what it keeps; nothing where none stands. */
 export const discordConnectionOf = (kept: object): DiscordConnection | undefined =>
   connections.get(kept);
+
+/** The calls of the bot each source listens with, by what that source keeps: one client for one bot, so that a limit Discord named to one who asks is known to the other. */
+const clients = new WeakMap<object, DiscordClient>();
+/** The calls the source of this host listens with now, by the map of what it keeps; nothing while it does not listen. */
+export const discordClientOf = (kept: object): DiscordClient | undefined => clients.get(kept);
+
+/** The moments the source of each host began a session at, within the hour, by what it keeps: counted across every time the source is started while the runner runs. */
+const begun = new WeakMap<object, number[]>();
 
 export interface DiscordGatewayOptions {
   /** The calls of the same bot: the gateway's address and the count of sessions are asked through it. */
@@ -178,17 +204,74 @@ export async function discordGateway(
   token: string,
   options: DiscordGatewayOptions,
 ): Promise<string> {
+  clients.set(host.kept, options.client);
+  try {
+    return await listen(host, token, options);
+  } finally {
+    if (clients.get(host.kept) === options.client) {
+      clients.delete(host.kept);
+    }
+  }
+}
+
+/** The listening itself, for as long as `discordGateway` holds the calls it is made with. */
+async function listen(host: Host, token: string, options: DiscordGatewayOptions): Promise<string> {
   const { client, signal } = options;
   const random = (): number => {
-    const one = options.random?.() ?? Math.random();
+    let one: number;
+    try {
+      one = options.random?.() ?? Math.random();
+    } catch {
+      one = Number.NaN;
+    }
     return Number.isFinite(one) ? Math.min(0.999, Math.max(0, one)) : 0.5;
   };
   const now = (): number => host.now?.() ?? Date.now();
+  /**
+   * Has whoever listens take something. What it throws, at once or in a promise it answers,
+   * costs the connection nothing and is no failure of the runner's: said in a line, by a name
+   * of Discord's or of the source's own.
+   */
+  const taken = (what: string, take: () => unknown): void => {
+    const failed = (): void => host.log(`the discord wake source could not take ${what}`);
+    try {
+      const answer = take();
+      if (isObject(answer) && typeof answer.then === "function") {
+        Promise.resolve(answer).then(undefined, failed);
+      }
+    } catch {
+      failed();
+    }
+  };
+  /** The presence to show now, as whoever listens says it; none where it cannot say. */
+  const presenceNow = (): DiscordPresence | undefined => {
+    try {
+      return options.presence?.();
+    } catch {
+      host.log("the discord wake source could not tell what status to show");
+      return undefined;
+    }
+  };
+  const sessions = begun.get(host.kept) ?? [];
+  begun.set(host.kept, sessions);
+  /** How many sessions were begun within the hour: a moment ahead of the clock counts from now. */
+  const sessionsBegun = (): number => {
+    const at = now();
+    for (const [index, one] of sessions.entries()) {
+      sessions[index] = Math.min(one, at);
+    }
+    while (sessions.length > 0 && (sessions[0] ?? 0) <= at - HOUR_MS) {
+      sessions.shift();
+    }
+    return sessions.length;
+  };
   /** The session to go on with: its id, where to ask for it, and the number of the last event of it. */
   let session: { readonly id: string; readonly url: string; seq: number | null } | undefined;
   /** Who the bot is, as the session's first word said: known for as long as the session is gone on with. */
   let bot: { readonly user: string; readonly application: string | undefined } | undefined;
-  let identifiedAt = 0;
+  /** The presence that stands at Discord as far as it was sent in this session, and the one the session is begun with, which stands once Discord takes the session. */
+  let shows: DiscordPresence | undefined;
+  let offered: DiscordPresence = { status: "online" };
   /** How many connections in a row ended before one held. */
   let quick = 0;
 
@@ -201,23 +284,54 @@ export async function discordGateway(
 
   /** One connection, from its opening to its end. */
   const connect = async (address: string): Promise<Ended> => {
-    const socket = host.socket(address);
+    let socket: WakeSocket;
+    try {
+      socket = host.socket(address);
+    } catch {
+      host.log("the discord wake source could not open a connection; it tries again");
+      return { next: "resume", held: false };
+    }
     const over = new AbortController();
+    /** Closes the socket: one that is closed already, or never opened, has nothing to close. */
+    const shut = (code: number | undefined): void => {
+      try {
+        socket.close(code);
+      } catch {
+        // Nothing to close.
+      }
+    };
     let closedByUs: "stopped" | "resume" | "anew" | undefined;
     const close = (how: "stopped" | "resume" | "anew"): void => {
       closedByUs ??= how;
       over.abort();
-      socket.close(how === "resume" ? CLOSE_TO_RESUME : CLOSE_FOR_GOOD);
+      shut(how === "resume" ? CLOSE_TO_RESUME : CLOSE_FOR_GOOD);
     };
     const stop = (): void => close("stopped");
     signal.addEventListener("abort", stop, { once: true });
     if (signal.aborted) {
       stop();
     }
+    /** The moments of what was sent within the minute Discord counts by. */
     const sent: number[] = [];
+    const sentWithin = (): number => {
+      const from = now() - SENDS_WINDOW_MS;
+      while (sent.length > 0 && (sent[0] ?? 0) <= from) {
+        sent.shift();
+      }
+      return sent.length;
+    };
     const send = (frame: unknown): void => {
+      sentWithin();
       sent.push(now());
-      socket.send(JSON.stringify(frame));
+      try {
+        socket.send(JSON.stringify(frame));
+      } catch {
+        // A socket that takes nothing is over on this side: the session is gone on with.
+        if (!over.signal.aborted) {
+          host.log("the discord wake source could not send over its connection; it connects again");
+          close("resume");
+        }
+      }
     };
     let stood: number | undefined;
     let acknowledged = true;
@@ -248,25 +362,30 @@ export async function discordGateway(
       }
     });
     const presenceBy = (presence: DiscordPresence): boolean => {
-      const from = now() - SENDS_WINDOW_MS;
-      while (sent.length > 0 && (sent[0] ?? 0) <= from) {
-        sent.shift();
-      }
-      if (over.signal.aborted || stood === undefined || sent.length >= SENDS_MOST) {
+      if (over.signal.aborted || stood === undefined || sentWithin() >= SENDS_MOST) {
         return false;
       }
       send({ op: OP.presence, d: presenceOf(presence) });
+      if (over.signal.aborted) {
+        return false;
+      }
+      shows = presence;
       return true;
     };
     let handle: DiscordConnection | undefined;
     const stands = (who: { readonly user: string; readonly application: string | undefined }) => {
       stood = now();
-      handle = { ...who, presence: presenceBy };
+      handle = { ...who, presence: presenceBy, shown: () => shows };
       connections.set(host.kept, handle);
       host.stands("connected");
     };
     try {
       for await (const text of socket.messages) {
+        // Closed from this side, as the runner stops or to connect again: what Discord had
+        // sent before that is nobody's to take, and makes no connection stand.
+        if (over.signal.aborted) {
+          break;
+        }
         if (text.length > MAX_FRAME) {
           continue;
         }
@@ -287,10 +406,17 @@ export async function discordGateway(
             continue;
           }
           greeted = true;
-          beating = beats(every);
+          // What the beating throws ends the connection, and is nobody's failure to hear of.
+          beating = beats(every).catch(() => {
+            if (!over.signal.aborted) {
+              close("resume");
+            }
+          });
           if (session === undefined) {
-            identifiedAt = now();
-            const presence = options.presence?.();
+            sessions.push(now());
+            const presence = presenceNow();
+            offered = presence ?? { status: "online" };
+            shows = undefined;
             send({
               op: OP.identify,
               d: {
@@ -314,7 +440,9 @@ export async function discordGateway(
           continue;
         }
         if (op === OP.heartbeat) {
-          beat();
+          // Discord asks for one now: sent beside the source's own, and no answer is counted
+          // on for it, so that the next of its own does not take the connection for dead.
+          send({ op: OP.heartbeat, d: session?.seq ?? null });
           continue;
         }
         if (op === OP.reconnect) {
@@ -359,9 +487,12 @@ export async function discordGateway(
             seq: typeof seq === "number" && Number.isSafeInteger(seq) ? seq : null,
           };
           bot = { user, application };
+          // The session stands, and with it what it was begun with.
+          shows = offered;
           stands(bot);
           host.log("the discord wake source is connected");
-          options.ready?.(bot);
+          const began = bot;
+          taken("an event (READY)", () => options.ready?.(began));
           continue;
         }
         if (session !== undefined && typeof seq === "number" && Number.isSafeInteger(seq)) {
@@ -374,20 +505,22 @@ export async function discordGateway(
         if (name === "RESUMED") {
           stands(bot);
           host.log("the discord wake source is connected again, with what it missed");
-          options.resumed?.();
-          // What is to be shown may be another thing than when the connection ended.
-          const presence = options.presence?.();
-          if (presence !== undefined) {
-            presenceBy(presence);
+          taken("an event (RESUMED)", () => options.resumed?.());
+          // What is to be shown may be another thing than when the connection ended. Where it
+          // could not be said, nothing says what stands: whoever shows a status says it again.
+          const presence = presenceNow();
+          if (presence !== undefined && !presenceBy(presence)) {
+            shows = undefined;
           }
           continue;
         }
         // What Discord sends again of what was missed comes before it says the session goes on.
-        try {
-          options.event(name, d);
-        } catch {
-          host.log(`the discord wake source could not take an event (${name})`);
-        }
+        taken(`an event (${name})`, () => options.event(name, d));
+      }
+    } catch {
+      // The host's socket failed: a connection that ended, as one the other side closed.
+      if (!over.signal.aborted) {
+        host.log("the discord wake source lost its connection; it connects again");
       }
     } finally {
       signal.removeEventListener("abort", stop);
@@ -395,7 +528,7 @@ export async function discordGateway(
       if (handle !== undefined && connections.get(host.kept) === handle) {
         connections.delete(host.kept);
       }
-      socket.close(closedByUs === "resume" ? CLOSE_TO_RESUME : undefined);
+      shut(closedByUs === "resume" ? CLOSE_TO_RESUME : undefined);
       await beating;
     }
     const held = stood !== undefined && now() - stood >= HELD_MS;
@@ -422,6 +555,25 @@ export async function discordGateway(
     };
   };
 
+  // The token is held to its shape before it stands in a frame, as before it stands in a
+  // header: whichever the calls were made with, nothing is asked with what is none.
+  if (!signal.aborted && !isDiscordToken(token)) {
+    return refusedFor("not_a_token", "what is kept as discord.bot_token is no token");
+  }
+  /** Asks Discord where to connect, for so long and no longer: an answer that never comes holds no source for good. */
+  const ask = async (): ReturnType<DiscordClient["gateway"]> => {
+    const asking = new AbortController();
+    const ends = (): void => asking.abort(signal.reason);
+    signal.addEventListener("abort", ends, { once: true });
+    void host.wait(ASK_WAIT_MS, asking.signal).then(() => asking.abort("no_answer"));
+    try {
+      return await client.gateway({ until: asking.signal, patience: 10_000 });
+    } finally {
+      asking.abort();
+      signal.removeEventListener("abort", ends);
+    }
+  };
+
   for (;;) {
     if (signal.aborted) {
       return "stopped";
@@ -429,7 +581,7 @@ export async function discordGateway(
     let address: string | undefined;
     if (session === undefined) {
       // A session is begun anew: Discord is asked where, and how many it still lets the bot begin.
-      const asked = await client.gateway({ until: signal, patience: 10_000 });
+      const asked = await ask();
       if (signal.aborted) {
         return "stopped";
       }
@@ -442,10 +594,11 @@ export async function discordGateway(
         }
         quick += 1;
         host.stands("waiting", `Discord does not say where to connect (${asked.why})`);
+        // Its own wait at the least, longer each time, and Discord's where that is longer.
         await host.wait(
           Math.min(
             MAX_PAUSE_MS,
-            asked.after === undefined ? 5000 * 2 ** Math.min(quick, 6) : asked.after * 1000,
+            Math.max(5000 * 2 ** Math.min(quick, 6), (asked.after ?? 0) * 1000),
           ),
           signal,
         );
@@ -474,8 +627,37 @@ export async function discordGateway(
         await host.wait(Math.min(MAX_PAUSE_MS, 5000 * 2 ** Math.min(quick, 6)), signal);
         continue;
       }
-      const apart = identifiedAt + IDENTIFY_APART_MS - now();
-      if (identifiedAt !== 0 && apart > 0) {
+      // Its own count, whatever Discord says of how many are left.
+      if (sessionsBegun() >= SESSIONS_AN_HOUR) {
+        host.log(
+          `the discord wake source begins no session: it began ${sessions.length} within the hour; it waits before it begins another`,
+        );
+        host.stands(
+          "waiting",
+          `${sessions.length} sessions were begun at Discord within the hour: it waits before it begins another`,
+        );
+        await host.wait(Math.max(1000, (sessions[0] ?? now()) + HOUR_MS - now()), signal);
+        continue;
+      }
+      if (asked.remaining === undefined) {
+        // Nothing says how many are left, so nothing says that this one is not the last: it
+        // is begun after a wait that keeps a day's sessions few, however often it comes to this.
+        host.log(
+          "the discord wake source is not told how many sessions are left to begin at Discord; it waits before it begins one",
+        );
+        host.stands(
+          "waiting",
+          "Discord does not say how many sessions are left to begin: it waits before it begins one",
+        );
+        await host.wait(UNSAID_WAIT_MS, signal);
+        if (signal.aborted) {
+          return "stopped";
+        }
+      }
+      // Apart from the last one begun, by this run of the source or by one before it.
+      const last = sessions.at(-1);
+      const apart = last === undefined ? 0 : Math.min(last, now()) + IDENTIFY_APART_MS - now();
+      if (apart > 0) {
         await host.wait(apart, signal);
         if (signal.aborted) {
           return "stopped";

@@ -14,7 +14,7 @@ interface WakeSource {
   place?(where: string): { conversation: string; thread?: string } | undefined;
   /** Reads the latest of what was said where one of its wakes was raised, for `console agent messages`. */
   read?(
-    host: Pick<WakeHost, "secret" | "fetch">,
+    host: Pick<WakeHost, "secret" | "fetch" | "writers">,
     where: string,
     options: { limit?: number; after?: string; now: number; signal: AbortSignal },
   ): Promise<{ ok: true; parts: WakePart[] } | { ok: false; why: string }>;
@@ -26,7 +26,7 @@ interface WakeSource {
   ): Promise<
     | { sent: true; message: string; crossed?: WakePart[] }
     | { sent: false; since: WakePart[]; seen: string }
-    | { sent: false; why: string }
+    | { sent: false; why: string; unknown?: true }
   >;
   /** Shows how the agent stands, where the source's messenger has a place for it: the runner decides which, the source how. */
   show?(
@@ -96,6 +96,26 @@ interface WakeHost {
     closed?: Promise<{ code: number; reason: string }>;
   };
   wait(ms: number, signal: AbortSignal): Promise<void>;
+  /** Who accounts at the source's messenger are, as the console knows them, in the order asked; left out, or rejecting, where the console says nothing of it. */
+  writers?(accounts: readonly WakeAccount[], signal: AbortSignal): Promise<readonly WakeWriter[]>;
+}
+
+/** An account at a source's messenger, by the messenger's ids for the workspace and the account. */
+interface WakeAccount {
+  workspace: string;
+  account: string;
+}
+
+/** Who that account is to the agent, as the console says it: `told` where it is told that workspace's accounts at all, and the member, `null` for no member's. */
+interface WakeWriter extends WakeAccount {
+  told: boolean;
+  member: {
+    login: string | null;
+    kind: "person" | "agent";
+    supervisor: boolean;
+    administrator?: boolean;
+    line?: "manager" | "above" | "report" | "below" | null;
+  } | null;
 }
 ```
 

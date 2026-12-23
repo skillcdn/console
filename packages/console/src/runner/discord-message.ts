@@ -92,7 +92,11 @@ export interface DiscordAuthor {
   readonly id: string;
   /** An app's bot, as an agent account's is. */
   readonly bot: boolean;
-  /** Posted through a webhook, in whatever name it was given. */
+  /**
+   * Posted through a webhook, in whatever name it was given. Not an app's answer to a command,
+   * which Discord sends through a webhook of the app's own id (`webhook_id` the same as
+   * `application_id`): that is the app's bot speaking, an account as any other app's.
+   */
   readonly webhook: boolean;
   /**
    * The name the account shows, on one line. It is the account's own to write, and a webhook's
@@ -172,7 +176,11 @@ const nameOf = (value: unknown): string =>
     MAX_NAME,
   ).trim();
 
-function authorOf(author: unknown, webhook: unknown): DiscordAuthor | undefined {
+function authorOf(
+  author: unknown,
+  webhook: unknown,
+  application: unknown,
+): DiscordAuthor | undefined {
   const account = isObject(author) ? snowflakeOf(author.id) : undefined;
   if (!isObject(author) || account === undefined) {
     return undefined;
@@ -180,7 +188,12 @@ function authorOf(author: unknown, webhook: unknown): DiscordAuthor | undefined 
   return {
     id: account,
     bot: author.bot === true,
-    webhook: webhook !== undefined && webhook !== null,
+    // Whatever stands there counts as a webhook, which the console is asked of no account for,
+    // but for the one case that reads as an app's own answer: two ids, and the same.
+    webhook:
+      webhook !== undefined &&
+      webhook !== null &&
+      !(isSnowflake(webhook) && webhook === snowflakeOf(application)),
     name: nameOf(author.global_name) || nameOf(author.username),
   };
 }
@@ -203,7 +216,7 @@ function messageOf(
     id: one.id,
     channel: one.channel_id,
     server: of,
-    author: authorOf(one.author, one.webhook_id),
+    author: authorOf(one.author, one.webhook_id, one.application_id),
     app: snowflakeOf(one.application_id),
     commandOf: isObject(command) ? snowflakeOf(command.id) : undefined,
     type,

@@ -5,6 +5,7 @@ import {
   discordChannelOf,
   discordClient,
   isDiscordThread,
+  isDiscordToken,
   isSnowflake,
   momentOfSnowflake,
   snowflakeAt,
@@ -118,13 +119,58 @@ describe("an id of Discord's", () => {
     const at = 1_800_000_000_000;
     expect(momentOfSnowflake(snowflakeAt(at))).toBe(at);
     expect(isSnowflake(snowflakeAt(at))).toBe(true);
-    expect(snowflakeAt(0)).toBe("0");
+  });
+
+  it("is spelled as one for any moment, so that a read after it is asked and never refused", async () => {
+    // Before anything was written at Discord, and what is no moment: the least id there is.
+    const epoch = 1_420_070_400_000;
+    for (const ms of [
+      0,
+      -1,
+      1,
+      epoch,
+      epoch + 1,
+      epoch + 2_000_000_000,
+      Number.NaN,
+      Number.NEGATIVE_INFINITY,
+      Number.MIN_SAFE_INTEGER,
+    ]) {
+      expect(snowflakeAt(ms), String(ms)).toBe("10000000000000000");
+    }
+    // From the first id of seventeen digits on, the moment's own.
+    expect(momentOfSnowflake(snowflakeAt(epoch + 2_400_000_000))).toBe(epoch + 2_400_000_000);
+    expect(momentOfSnowflake(snowflakeAt(epoch + 2_400_000_000.9))).toBe(epoch + 2_400_000_000);
+    // Past the last moment an id can carry: that last.
+    for (const ms of [Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER, 1e300]) {
+      expect(snowflakeAt(ms), String(ms)).toBe("9223372036850581504");
+    }
+    for (const ms of [0, Number.NaN, 1e300, 1_800_000_000_000]) {
+      const at = fakeHost([{ status: 200, json: [] }]);
+      const client = discordClient(at.host, TOKEN);
+      expect(
+        await client.messages(CHANNEL, { after: snowflakeAt(ms) }, { until: until() }),
+        String(ms),
+      ).toEqual({ ok: true, messages: [] });
+      expect(at.asked[0]?.url).toBe(
+        `https://discord.com/api/v10/channels/${CHANNEL}/messages?limit=100&after=${snowflakeAt(ms)}`,
+      );
+    }
   });
 
   it("is compared as a number, however long", () => {
     expect(snowflakeBefore("99999999999999999", "100000000000000000")).toBe(true);
     expect(snowflakeBefore("100000000000000000", "99999999999999999")).toBe(false);
     expect(snowflakeBefore(CHANNEL, CHANNEL)).toBe(false);
+  });
+
+  it("has no moment, and is before nothing, where it is no id", () => {
+    const junk = ["", "general", "12345", "1".repeat(21), "17592884729911706a", " 1", "-1", "0x10"];
+    for (const none of [...junk, undefined, null, 7, {}] as string[]) {
+      expect(momentOfSnowflake(none), String(none)).toBeNaN();
+      expect(snowflakeBefore(none, CHANNEL), String(none)).toBe(false);
+      expect(snowflakeBefore(CHANNEL, none), String(none)).toBe(false);
+      expect(snowflakeBefore(none, none), String(none)).toBe(false);
+    }
   });
 });
 
@@ -219,6 +265,11 @@ describe("a call of Discord", () => {
         refused: true,
       });
       expect(at.asked).toEqual([]);
+      expect(isDiscordToken(token)).toBe(false);
+    }
+    expect(isDiscordToken(TOKEN)).toBe(true);
+    for (const none of [undefined, null, 7, {}, [TOKEN]]) {
+      expect(isDiscordToken(none)).toBe(false);
     }
   });
 
@@ -484,6 +535,55 @@ describe("Discord's limit on requests", () => {
     expect(at.waited).toEqual([1500]);
     // A read of the same channel is another route.
     expect(at.asked).toHaveLength(2);
+  });
+
+  it("is said by the source's name for the number Discord gives it, with how long, and waited out the same", async () => {
+    const slow = (seconds: number): Answer =>
+      limited(seconds, { code: 20016, message: "This action cannot be performed due to slowmode" });
+    const at = fakeHost([slow(12), { status: 200, json: { id: MESSAGE } }]);
+    const client = discordClient(at.host, TOKEN);
+    const refused = { ok: false, why: "slowmode", refused: true, after: 12 };
+    expect(await client.send(CHANNEL, { content: "one" }, { until: until() })).toEqual(refused);
+    // Asked again before it is over, Discord is not asked, and the word is the same.
+    expect(await client.send(CHANNEL, { content: "one" }, { until: until() })).toEqual(refused);
+    expect(at.asked).toHaveLength(1);
+    // Another channel is another route, and is not held.
+    expect(await client.send(OTHER, { content: "one" }, { until: until() })).toMatchObject({
+      ok: true,
+    });
+    // Within what the caller waits, it is waited out and asked once more.
+    const waited = fakeHost([slow(2), { status: 200, json: { id: MESSAGE } }]);
+    expect(
+      await discordClient(waited.host, TOKEN).send(
+        CHANNEL,
+        { content: "one" },
+        { until: until(), patience: 5000 },
+      ),
+    ).toMatchObject({ ok: true });
+    expect(waited.waited).toEqual([2000]);
+    // A number the source has no name for, and one that is none, is a limit as any other.
+    for (const code of [0, 99_999, "20016", -20016, 2.5, null]) {
+      const other = fakeHost([limited(3, { code })]);
+      expect(
+        await discordClient(other.host, TOKEN).typing(CHANNEL, { until: until() }),
+        String(code),
+      ).toEqual({ ok: false, why: "ratelimited", refused: true, after: 3 });
+    }
+    // Opening direct conversations too fast, and a channel written in too fast, likewise.
+    const direct = fakeHost([limited(600, { code: 40003 }), limited(5, { code: 20028 })]);
+    const calls = discordClient(direct.host, TOKEN);
+    expect(await calls.direct(ACCOUNT, { until: until() })).toEqual({
+      ok: false,
+      why: "direct_conversations_too_fast",
+      refused: true,
+      after: 600,
+    });
+    expect(await calls.typing(CHANNEL, { until: until() })).toEqual({
+      ok: false,
+      why: "write_limit",
+      refused: true,
+      after: 5,
+    });
   });
 
   it("is held to an hour, whatever a header says, and to a second where it says no number", async () => {

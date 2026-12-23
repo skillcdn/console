@@ -163,6 +163,36 @@ describe("discordMessageOf", () => {
     expect(answer?.commandOf).toBe(TOM);
   });
 
+  it("reads an app's answer sent through the webhook of the app's own id as the app's bot, and anything else there as a webhook", () => {
+    // Discord sends an app's answer to a command through a webhook that has the app's id.
+    const answer = discordMessageOf(
+      typed({
+        type: 20,
+        author: { id: NOVA, bot: true, username: "nova" },
+        webhook_id: APP,
+        application_id: APP,
+        interaction_metadata: { id: "300000000000000001", type: 2, user: { id: TOM } },
+      }),
+    );
+    expect(answer?.author).toEqual({ id: NOVA, bot: true, webhook: false, name: "nova" });
+    expect(answer?.app).toBe(APP);
+    for (const [webhook_id, application_id] of [
+      [APP, undefined],
+      [APP, null],
+      [APP, "400000000000000009"],
+      [APP, `${APP}\n`],
+      ["an app", "an app"],
+      ["", ""],
+      [7, 7],
+      [true, true],
+    ]) {
+      const hook = discordMessageOf(
+        typed({ author: { id: NOVA, bot: true }, webhook_id, application_id }),
+      );
+      expect(hook?.author?.webhook, JSON.stringify([webhook_id, application_id])).toBe(true);
+    }
+  });
+
   it("reads the thread begun from a message, the flags and a message passed on", () => {
     const message = discordMessageOf(
       typed({
@@ -763,6 +793,14 @@ describe("who wrote", () => {
       "an app (webhook 400000000000000001)",
     );
     expect(discordAccountsOf(hook, [SERVER])).toEqual([]);
+  });
+
+  it("says an app's answer to a command as its bot's, an account the console is asked of", () => {
+    const answer = by({ id: NOVA, bot: true }, { type: 20, webhook_id: APP, application_id: APP });
+    expect(discordWriterOf(answer, () => " (@nova in the console)", [SERVER])).toBe(
+      `the account ${NOVA} through an app (@nova in the console)`,
+    );
+    expect(discordAccountsOf(answer)).toEqual([{ workspace: SERVER, account: NOVA }]);
   });
 
   it("says that nobody is named where the message names no account", () => {
