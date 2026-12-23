@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type FormEvent, type ReactNode, useState } from "react";
+import { type ClipboardEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 import { agentLabel } from "../agent-name.js";
 import {
   foldersAbove,
@@ -219,6 +219,11 @@ export function DocumentForm(props: DocumentFormProps) {
   const [title, setTitle] = useState(existing?.title ?? "");
   const [body, setBody] = useState(existing?.body ?? "");
   const [files, setFiles] = useState<readonly File[]>([]);
+  // The page as its writing began, and as it was last sent from here. The page is read again
+  // while the form is open, and what another wrote meanwhile is not what this was written from:
+  // a write is held to the version of the words the form knows, and refused where they are others.
+  const began = useRef(existing);
+  const last = useRef<{ readonly title: string; readonly body: string } | undefined>(undefined);
   const ready = title.trim().length > 0 && (existing !== undefined || isDocumentPath(path));
 
   // A picture pasted or chosen goes with the page, placed in the text where pictures are read,
@@ -259,12 +264,17 @@ export function DocumentForm(props: DocumentFormProps) {
     if (!ready) {
       return;
     }
+    // Its own words come back as a version of the page where a picture sent after them was refused.
+    if (last.current?.title === existing?.title && last.current?.body === existing?.body) {
+      began.current = existing;
+    }
+    last.current = { title: title.trim(), body };
     props.onSubmit({
       path: existing?.path ?? path,
       title: title.trim(),
       body,
       files,
-      ...(existing === undefined ? {} : { baseVersion: existing.version }),
+      ...(began.current === undefined ? {} : { baseVersion: began.current.version }),
     });
   };
 

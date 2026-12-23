@@ -582,6 +582,96 @@ describe("the documents of an archived project that has none (ADR-0193)", () => 
   });
 });
 
+describe("a page of the documents that is written again", () => {
+  it("is held to the version its writing began from, whatever another wrote meanwhile, and put away and brought back", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "guide", name: "Guide" });
+    const doc = "/api/v1/projects/guide/docs/notes";
+    await sent(page, "PUT", doc, { title: "Notes", body: "The first words." });
+    await page.goto(`${console_.origin}/projects/guide/docs/notes`);
+    const press = (what: string) => page.locator(`.sc-doc :text-is("${what}")`).click();
+    const body = page.locator("textarea.sc-doc-editor");
+    const write = page.locator('button:text-is("Write a new version")');
+
+    // Written elsewhere while the form is open: the page hears of it and reads the documents
+    // again, and what was begun from the version before is refused, its words kept.
+    await press("Edit");
+    await body.fill("The words of the one who began first.");
+    /** The page's own read of a path, once it is told of a version: one under way may tell of none yet. */
+    const rereads = (path: string, version: string) =>
+      page.waitForResponse(
+        async (answer) =>
+          answer.request().method() === "GET" &&
+          new URL(answer.url()).pathname === path &&
+          (await answer.text()).includes(version),
+      );
+    let heard = rereads(`${doc}/versions`, '"number":2');
+    await sent(page, "PUT", doc, { title: "Notes", body: "The words of another.", baseVersion: 1 });
+    await heard;
+    await write.click();
+    await page.waitForSelector("text=The page changed while you were writing.");
+    expect(await body.inputValue()).toBe("The words of the one who began first.");
+    expect(await sent(page, "GET", doc)).toMatchObject({
+      version: 2,
+      body: "The words of another.",
+    });
+
+    // Begun again, it is written, from what the other wrote.
+    await page.locator('button:text-is("Cancel")').click();
+    await page.waitForSelector(".sc-doc >> text=The words of another.");
+    await press("Edit");
+    await body.fill("The words of both.");
+    await write.click();
+    await page.waitForSelector(".sc-doc >> text=The words of both.");
+    // A picture refused after the words were taken: they are the page's by now, and the form
+    // goes on from them, not against them.
+    await press("Edit");
+    await body.fill("The words of both, and a picture.");
+    await page.locator(".sc-doc-form-pictures input").setInputFiles({
+      name: "plan.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("89504e470d0a1a0a00000000", "hex"),
+    });
+    heard = rereads(`${doc}/versions`, '"number":4');
+    await write.click();
+    await page.waitForSelector(".sc-main .sc-callout");
+    await heard;
+    expect(await sent(page, "GET", doc)).toMatchObject({ version: 4 });
+    await page.locator(".sc-chosen-file button").click();
+    await body.fill("The words of both, and no picture.");
+    await write.click();
+    await page.waitForSelector(".sc-doc >> text=The words of both, and no picture.");
+    expect(await mainOf(page)).not.toContain("The page changed while you were writing.");
+    expect(await sent(page, "GET", doc)).toMatchObject({ version: 5 });
+
+    // The rules of the project are a page too, on a form of their own.
+    const rules = "/api/v1/projects/guide/docs/rules";
+    await sent(page, "PUT", rules, { title: "Rules", body: "Ask first." });
+    await page.goto(`${console_.origin}/projects/guide/settings?rules`);
+    await body.fill("Ask last.");
+    heard = rereads("/api/v1/projects/guide/rules", "Ask Alice.");
+    await sent(page, "PUT", rules, { title: "Rules", body: "Ask Alice.", baseVersion: 1 });
+    await heard;
+    await page.locator('.sc-main button[type="submit"]').click();
+    await page.waitForSelector("text=The page changed while you were writing.");
+    expect(await body.inputValue()).toBe("Ask last.");
+    expect(await sent(page, "GET", rules)).toMatchObject({ version: 2, body: "Ask Alice." });
+
+    // Put away, it is written by nobody and says so; brought back, it is written again.
+    await page.goto(`${console_.origin}/projects/guide/docs/notes`);
+    await press("Archive");
+    await page.waitForSelector("text=This page is archived");
+    expect(await page.locator('.sc-doc :text-is("Edit")').count()).toBe(0);
+    expect(await page.locator('.sc-doc :text-is("Archive")').count()).toBe(0);
+    expect(await sent(page, "GET", doc)).toMatchObject({ archivedAt: expect.any(String) });
+    await press("Restore");
+    await page.waitForSelector('.sc-doc :text-is("Edit")');
+    expect(await mainOf(page)).not.toContain("This page is archived");
+    expect(await sent(page, "GET", doc)).toMatchObject({ archivedAt: null });
+    await page.context().close();
+  });
+});
+
 describe("where an agent account listens (ADR-0209)", () => {
   it("is read on its page by a supervisor and by the account, and changed by neither there", async () => {
     const admin = await signedIn(BROWSER_ADMIN);

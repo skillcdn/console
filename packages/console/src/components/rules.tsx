@@ -167,6 +167,9 @@ export function RulesForm(props: RulesFormProps) {
       : (rules.body ?? undefined);
   const page = parts ? (rules.added?.page ?? null) : rules.page;
   const [body, setBody] = useState(current ?? props.template);
+  // The version the writing began from, which the write is held to: the rules are read again
+  // while the form is open, and what another wrote meanwhile is not written over unseen.
+  const [baseVersion] = useState(page?.version);
   const unchanged = body.trim() === (current ?? "").trim();
   const ready = !unchanged && body.trim().length > 0;
 
@@ -177,7 +180,7 @@ export function RulesForm(props: RulesFormProps) {
     }
     props.onSubmit({
       body,
-      ...(page === null ? {} : { baseVersion: page.version }),
+      ...(baseVersion === undefined ? {} : { baseVersion }),
     });
   };
 
