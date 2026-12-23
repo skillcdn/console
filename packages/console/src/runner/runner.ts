@@ -2148,7 +2148,11 @@ export function createRunner(options: RunnerOptions): Runner {
     // down as the call begins, its secrets out before it is cut to a line (ADR-0321).
     if (event.kind === "tool_call" && atWork?.session === target.id) {
       const tool = typeof event.data?.tool === "string" ? event.data.tool : "a tool";
-      atWork = { ...atWork, call: oneLine(redact(`${tool}: ${event.text}`)) };
+      atWork = {
+        ...atWork,
+        seen: options.now(),
+        call: oneLine(redact(`${tool}: ${event.text}`)),
+      };
       void persist();
     }
     if (event.kind === "tool_call" && id !== undefined) {

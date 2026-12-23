@@ -11,7 +11,7 @@
 export interface AtWork {
   /** Since when the agent is at work without a pause. */
   readonly since: number;
-  /** When the runner last wrote that it is: with the heartbeats, so that a cut is dated within one. */
+  /** When the runner last wrote that it is: with the heartbeats and at each tool call, so that a cut is dated within one. */
   readonly seen: number;
   /** The session it is at work in. */
   readonly session: string;

@@ -149,8 +149,15 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
   it("is brought back with nothing sent meanwhile, and told what it ran last, where its runner was ended from outside by what it ran", async ({
     setup,
   }) => {
-    const first = setup({ before: (at) => void at.secrets.set("git.token", TOKEN) });
+    const time = heldClock();
+    const first = setup({
+      now: time.now,
+      heartbeatMs: 60_000,
+      before: (at) => void at.secrets.set("git.token", TOKEN),
+    });
     const session = await atWork(first);
+    const ran = time.hold() + 5_000;
+    time.hold(ran);
     // It runs a line that loads its own runner again, which ends the runner with the call under way.
     session.emit({
       type: "event",
@@ -159,6 +166,8 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       data: { tool: "Bash", id: "call-1" },
     });
     await until("the call", () => first.saved.at(-1)?.atWork?.call !== undefined);
+    // The call dates what it cuts, with no heartbeat after it.
+    expect(after(first)?.atWork).toMatchObject({ seen: ran });
     first.runner.stop();
     await first.done;
     await until("the record", () => first.console.ended.length === 1);
