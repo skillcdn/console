@@ -234,8 +234,11 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
   }) => {
     const first = setup();
     (await atWork(first)).emit(...CRASHED);
-    await until("the cut", () => after(first)?.cut !== undefined);
-    const state = after(first);
+    // As the file stood when the machine went down: the runner, still there, goes on with it at once.
+    const cut = () =>
+      first.saved.find((state) => state.cut !== undefined && state.atWork === undefined);
+    await until("the cut", () => cut() !== undefined);
+    const state = cut();
     const next = await sessionOf(
       setup({ state, booted: () => (state?.cut?.at ?? 0) + 1, now: () => Date.now() + 60_000 })
         .product,
