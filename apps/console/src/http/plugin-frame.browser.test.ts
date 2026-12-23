@@ -302,7 +302,7 @@ describe("the example plugin in a browser", () => {
     // of a pixel, or a page that grew leaves it until the console hears: its document overflows,
     // and a browser scrolls a frame that may scroll under the wheel before the page around it.
     await page.evaluate(SHORTEN_THE_FRAME);
-    expect(await frame.evaluate(FRAME_OVERFLOW)).toBeGreaterThan(0);
+    await expect.poll(() => frame.evaluate(FRAME_OVERFLOW)).toBeGreaterThan(0);
     expect(await page.evaluate(PAGE_OVERFLOW)).toBeGreaterThan(0);
     const box = await page.locator("iframe.sc-plugin-frame").boundingBox();
     if (box === null) {
