@@ -6,13 +6,14 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
 ## The key and the first line of a wake from Discord
 
 - **The key** is `discord:<channel>` for a message of a direct conversation, `discord:<channel>:<thread>` for one of a thread, its channel first, so that what is said in one thread is one thing to the agent, and `discord:<channel>:<message>` for a message of a channel outside any thread, by its own id, since each is answered by a reply to itself.
-  A thread whose channel the source does not know is `discord:<thread>`.
+  A thread whose channel the source does not know is `discord:<thread>`: the source asks Discord of a thread it does not know before it names the wake ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)), so that one thread goes under one key.
 - **The parts** follow in this order: the first line; the message's words; what hangs under the message, each thing behind a line that says what it is; the message it answers; what was said there before, behind a line that says so, each message behind a line of its own; who else writes there as an agent's bot does, with what to judge by whether to answer; and how an answer is sent.
 - **The first line** is the source's own, and names the kind of message, where it was written and which account wrote it, by ids alone:
   `A direct message at Discord, from the account 600000000000000001, in the conversation 700000000000000003`;
   `A mention in the channel 700000000000000001 at Discord, from the account 600000000000000001, outside any thread`, and `in the thread 700000000000000002` for one in a thread.
-  The kind is the first that holds of `A direct message`, `A mention`, `A reply to a message of yours`, `A call of everyone`, `A call of a role you hold` and `A message in a thread you follow`.
+  The kind is the first that holds of `A direct message`, `A reply to a message of yours`, `A mention`, `A call of everyone`, `A call of a role you hold` and `A message in a thread you follow`: a reply that carries the call Discord adds to one is said as a reply.
   A thread whose channel the source does not know is said with no channel: `A mention at Discord, from the account 600000000000000001, in the thread 700000000000000002`.
+  A place whose kind nothing says, where Discord did not answer what it is, is said by its id and claimed as neither: `A mention at Discord, from the account 600000000000000001, in 700000000000000002, a channel or a thread`.
 - **Who wrote** is said as [the source says it of any message](discord.md#a-message-of-discord-as-the-source-reads-one): the account's id, `through an app` for a bot, what the console says of the account after it ([ADR-0164](../../adr/messenger.md)), asked beside the read of the place and within the same five seconds, and `an app (webhook 400000000000000001)` for what a webhook posted.
 - **A wake raised by a following alone** says so, with the line that lets the thread go:
   `A message in a thread you follow in the channel 700000000000000001 at Discord, from the account 600000000000000001, in the thread 700000000000000002 (let it go: console agent listen discord:700000000000000001:700000000000000002 --off)`.

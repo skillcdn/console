@@ -21,7 +21,7 @@ Discord has two places for how an agent stands ([ADR-0170](../../adr/messenger.m
 - **While the source is not connected**, nothing is shown: the source says so once in a line, and once more when the status is shown again.
   Nothing is told to the agent, since Discord refuses no bot its presence.
 - **As the runner ends**, nothing is taken back: the connection ends with it, and Discord shows the bot as away, its words gone with it.
-- **The sign that the bot types** is shown where a message that wakes the agent was heard, in its channel or thread, for as long as the runner says `thinking`:
+- **The sign that the bot types** is shown where something was said to the agent itself, a direct message, a message that names it or a reply to a message of its own, in its channel or thread, for as long as the runner says `thinking`, and for no call of everyone or of a role and no message of a thread it follows:
   a call of the bot's own (`POST /channels/{channel}/typing`), which Discord shows for ten seconds, made when the message is heard and every eight seconds after, the last so that the sign stands no longer than thirty seconds after the message was heard.
   It is made with the calls the source listens with, so that a limit Discord named to whoever listens is kept to by the sign too.
   Another message in the same place counts the thirty seconds anew; the sign is shown in the latest twenty places at once.

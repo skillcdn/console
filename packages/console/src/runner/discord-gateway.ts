@@ -136,6 +136,9 @@ export interface DiscordConnection {
   shown(): DiscordPresence | undefined;
 }
 
+/** How many of the servers a session names as the bot's are handed on: more than a source knows the places of. */
+const READY_SERVERS_MOST = 200;
+
 /** The connection each source holds now, by what that source keeps: the one thing `run` and `show` are both handed (ADR-0327). */
 const connections = new WeakMap<object, DiscordConnection>();
 /** The connection the source of this host holds now, by the map of what it keeps; nothing where none stands. */
@@ -157,8 +160,16 @@ export interface DiscordGatewayOptions {
   readonly signal: AbortSignal;
   /** The presence a session begins with, and is said again after one is resumed: asked at the moment it is sent. */
   presence?(): DiscordPresence | undefined;
-  /** A session began anew: nothing from before it is sent again, and what was written meanwhile is the source's to read. */
-  ready?(bot: { readonly user: string; readonly application: string | undefined }): void;
+  /**
+   * A session began anew: nothing from before it is sent again, and what was written meanwhile
+   * is the source's to read. `servers` are those Discord named as the bot's, the first so many,
+   * each of which it says with an event of its own once it has it (`GUILD_CREATE`).
+   */
+  ready?(bot: {
+    readonly user: string;
+    readonly application: string | undefined;
+    readonly servers: readonly string[];
+  }): void;
   /** A session was gone on with: what was missed has been sent again before this is said. */
   resumed?(): void;
   /** An event of Discord's, by its name, with its data as it came: read by schema by whoever takes it. */
@@ -491,7 +502,15 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           shows = offered;
           stands(bot);
           host.log("the discord wake source is connected");
-          const began = bot;
+          const began = {
+            ...bot,
+            servers: (Array.isArray(data.guilds) ? data.guilds : [])
+              .slice(0, READY_SERVERS_MOST)
+              .flatMap((one) => {
+                const server = isObject(one) ? snowflakeOf(one.id) : undefined;
+                return server === undefined ? [] : [server];
+              }),
+          };
           taken("an event (READY)", () => options.ready?.(began));
           continue;
         }

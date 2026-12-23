@@ -3,6 +3,7 @@ import { wakeTextOf } from "../wake-text.js";
 import {
   type DiscordHeard,
   type DiscordHears,
+  type DiscordState,
   discordChannelTypeOf,
   discordHearsOf,
   discordMeantOf,
@@ -615,5 +616,180 @@ describe("a wake from Discord, raised", () => {
     const t = machine({ json: { messages: [] } });
     await t.raise(mention());
     expect(t.lines()[2]).toBe("# What was said there before it could not be read (unreadable)");
+  });
+});
+
+describe("a wake from a place the source knows too little of", () => {
+  /** A source that knows the one server and its channel, and nothing of any thread. */
+  function unsure(rest: (asked: AskedOfDiscord) => DiscordAnswer | undefined = () => undefined) {
+    const state: DiscordState = discordState();
+    discordStateBegins(state, BOT);
+    discordStateTakes(state, "GUILD_CREATE", serverOf());
+    const t = fakeDiscord({
+      rest: (asked) =>
+        rest(asked) ??
+        (asked.method === "GET" && asked.path.endsWith("/messages") ? { json: [] } : undefined),
+    });
+    const client = discordClient(t.host, TOKEN);
+    const heard = (over: Record<string, unknown> = {}): DiscordHeard => {
+      const data = typed({ channel_id: THREAD, mentions: [{ id: BOT }], ...over });
+      const message = discordMessageOf(data);
+      const meant =
+        message === undefined
+          ? undefined
+          : discordMeantOf(
+              message,
+              discordChannelTypeOf(data),
+              state,
+              discordHearsOf([], new Map(), state),
+            );
+      if (meant?.what !== "wakes") {
+        throw new Error("the message of the test wakes nobody");
+      }
+      return meant.heard;
+    };
+    const raise = (one: DiscordHeard, known = true) =>
+      raiseDiscordWake(
+        t.host,
+        client,
+        one,
+        [SERVER],
+        new AbortController().signal,
+        known ? state : undefined,
+      );
+    const first = (n = 0): string => {
+      const wake = t.raised[n];
+      return wake === undefined || !("parts" in wake)
+        ? ""
+        : (wakeTextOf(wake.parts).split("\n")[0] ?? "");
+    };
+    const asks = (): string[] => t.asked.map((one) => `${one.method} ${one.path}`);
+    return { ...t, state, heard, raise, first, asks };
+  }
+  const place = `GET /channels/${THREAD}`;
+  const answers =
+    (json: unknown, status = 200) =>
+    (asked: AskedOfDiscord): DiscordAnswer | undefined =>
+      asked.method === "GET" && asked.path === `/channels/${THREAD}` ? { status, json } : undefined;
+
+  it("asks Discord of a thread it does not know, once, and names it under its channel from then on", async () => {
+    const t = unsure(
+      answers(threadOf({ member: { join_timestamp: "2027-01-15T08:00:00.000000+00:00" } })),
+    );
+    await t.raise(t.heard({ channel_type: 11 }));
+    expect(t.asks().filter((one) => one === place)).toHaveLength(1);
+    expect(t.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    expect(t.first()).toBe(
+      `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}, which you follow from here on: what is written there wakes you (let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`,
+    );
+    expect(t.state.threads.get(THREAD)).toMatchObject({ parent: CHANNEL, member: true });
+    // The next message there is of a thread the source knows: nothing is asked of the place.
+    await t.raise(t.heard({ id: idAt(-1000) }));
+    expect(t.asks().filter((one) => one === place)).toHaveLength(1);
+    expect(t.raised[1]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+  });
+
+  it("takes a place nothing says the kind of for what Discord answers: a thread, or a channel", async () => {
+    const thread = unsure(answers(threadOf()));
+    await thread.raise(thread.heard());
+    expect(thread.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    expect(thread.first()).toBe(
+      `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}`,
+    );
+    const channel = unsure(answers({ id: THREAD, type: 0, guild_id: SERVER }));
+    await channel.raise(channel.heard());
+    expect(channel.raised[0]).toMatchObject({ key: `discord:${THREAD}:${M}` });
+    expect(channel.first()).toBe(
+      `# A mention in the channel ${THREAD} at Discord, from the account ${TOM}, outside any thread; from here on what else is written in the channel is gathered for you (leave it out: console agent listen discord:${THREAD} --off)`,
+    );
+    expect(channel.state.channels.has(THREAD)).toBe(true);
+  });
+
+  it("says what is known and no more where Discord does not answer, and asks again at the next", async () => {
+    const t = unsure((asked) =>
+      asked.path === `/channels/${THREAD}` ? { fails: true } : undefined,
+    );
+    await t.raise(t.heard());
+    expect(t.raised[0]).toMatchObject({ key: `discord:${THREAD}:${M}` });
+    expect(t.first()).toBe(
+      `# A mention at Discord, from the account ${TOM}, in ${THREAD}, a channel or a thread`,
+    );
+    await t.raise(t.heard({ id: idAt(-1000) }));
+    expect(t.asks().filter((one) => one === place)).toHaveLength(2);
+    // A thread by the event's word stays a thread, under its own id for want of its channel.
+    await t.raise(t.heard({ id: idAt(-2000), channel_type: 11 }));
+    expect(t.raised[2]).toMatchObject({ key: `discord:${THREAD}` });
+    expect(t.first(2)).toBe(
+      `# A mention at Discord, from the account ${TOM}, in the thread ${THREAD}, which you follow from here on: what is written there wakes you (let it go: console agent listen discord:${THREAD} --off)`,
+    );
+  });
+
+  it("asks no more of a place Discord refused the question of", async () => {
+    const t = unsure(answers({ code: 50001, message: "Missing Access" }, 403));
+    await t.raise(t.heard());
+    await t.raise(t.heard({ id: idAt(-1000) }));
+    expect(t.asks().filter((one) => one === place)).toHaveLength(1);
+    expect(t.raised).toHaveLength(2);
+    // A limit on requests is no refusal of the place: asked again once it is over.
+    const limited = unsure(answers({ retry_after: 1, global: false }, 429));
+    await limited.raise(limited.heard());
+    await limited.pass(2000);
+    await limited.raise(limited.heard({ id: idAt(-1000) }));
+    expect(limited.asks().filter((one) => one === place)).toHaveLength(2);
+  });
+
+  it("takes nothing an answer says of another place, of another server or of none", async () => {
+    for (const json of [
+      threadOf({ id: "700000000000000012" }),
+      threadOf({ guild_id: "800000000000000009" }),
+      threadOf({ guild_id: undefined }),
+      { id: THREAD, type: 1 },
+      { id: THREAD, type: "a thread", guild_id: SERVER },
+      [threadOf()],
+      "a thread",
+    ]) {
+      const t = unsure(answers(json));
+      await t.raise(t.heard());
+      expect(t.state.threads.size + t.state.channels.size, JSON.stringify(json)).toBe(1);
+      expect(t.first()).toBe(
+        `# A mention at Discord, from the account ${TOM}, in ${THREAD}, a channel or a thread`,
+      );
+    }
+  });
+
+  it("asks nothing where the place is known, of a server it does not know, or with nothing to keep it in", async () => {
+    const t = unsure(answers(threadOf()));
+    await t.raise(t.heard({ channel_id: CHANNEL }));
+    await t.raise(t.heard({ id: idAt(-1000), guild_id: "800000000000000009", channel_type: 11 }));
+    await t.raise(t.heard({ id: idAt(-2000), channel_id: DIRECT, guild_id: undefined }));
+    await t.raise(t.heard({ id: idAt(-3000) }), false);
+    expect(t.asks().filter((one) => one === place)).toEqual([]);
+    expect(t.raised).toHaveLength(4);
+  });
+
+  it("knows the bot as a member of the thread it joined for a mention, from the answer", async () => {
+    const state = discordState();
+    discordStateBegins(state, BOT);
+    discordStateTakes(state, "GUILD_CREATE", serverOf({ threads: [threadOf()] }));
+    const t = machine();
+    const client = discordClient(t.host, TOKEN);
+    const data = typed({ mentions: [{ id: BOT }], channel_id: THREAD });
+    const message = discordMessageOf(data);
+    const meant =
+      message === undefined
+        ? undefined
+        : discordMeantOf(message, undefined, state, discordHearsOf([], new Map(), state));
+    if (meant?.what !== "wakes") {
+      throw new Error("the message of the test wakes nobody");
+    }
+    await raiseDiscordWake(
+      t.host,
+      client,
+      meant.heard,
+      [SERVER],
+      new AbortController().signal,
+      state,
+    );
+    expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: AT });
   });
 });

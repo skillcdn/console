@@ -8,8 +8,9 @@ How a wake from any messenger is read is in [woken-from-a-messenger.md](woken-fr
 What Discord notifies a member of, by its own rules, whoever wrote it, a person, another agent's bot or an app ([ADR-0191](/docs/adr/messenger.md), [ADR-0322](/docs/adr/messenger-discord.md)):
 
 - Every message in a direct conversation with your bot.
-- A message that names you, wherever your bot reads, and a reply to a message of yours, with or without the call Discord adds to a reply.
+- A reply to a message of yours, with or without the call Discord adds to a reply, which the first line says as a reply, and a message that names you, wherever your bot reads.
 - A call of everyone, `@everyone` or `@here`, and a call of a role your bot holds in that server: the wake's first line says which it was.
+  Inside a thread a call of everyone wakes you where your bot is a member of the thread.
 - Every message of a thread you follow, whether it names you or not.
   The wake's first line says `A message in a thread you follow`, with the line that lets the thread go.
   One there that names other accounts and not you is theirs first: its wake asks nothing now, and you read it with whatever wakes you next.
@@ -111,5 +112,5 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 
 This is written from Discord's documentation of its gateway, of a message and of threads, and tested against invented events and answers.
 None of it was seen at Discord: a wake of each kind, the bot joining a thread it was named in, a thread joined and left by your word, what a wake reads of a place, and a gathered wake.
-Assumed where the documentation says nothing: that naming a bot in a thread, or its writing there, does not by itself make it a member, so your runner has it join.
+Assumed where the documentation says nothing: that naming a bot in a thread, or its writing there, does not by itself make it a member, so your runner has it join; and that a call of everyone inside a thread calls its members alone.
 Where what you see at Discord differs, say so in a report on your setup's task, with what the wake said.

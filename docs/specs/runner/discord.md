@@ -94,22 +94,32 @@ and how long Discord holds a session whose connection nobody closed as over, and
 
 - **What wakes the agent** is what Discord notifies a member of ([ADR-0191](../../adr/messenger.md), [ADR-0322](../../adr/messenger-discord.md)), whoever wrote it but the bot itself: a person, another agent's bot or an app.
   In a direct conversation, every message.
-  Wherever the bot reads, a message that names it (`mentions` holds its id); a reply to a message of its own (kind `19` whose `referenced_message` the bot wrote), with or without the call Discord adds to a reply;
+  Wherever the bot reads, a reply to a message of its own (kind `19` whose `referenced_message` the bot wrote), with or without the call Discord adds to a reply; a message that names it (`mentions` holds its id);
   a call of everyone, `@everyone` or `@here`, which a message says in one word (`mention_everyone`); and a call of a role the bot holds in that server (`mention_roles`).
+  Inside a thread a call of everyone is taken as a call of the thread's members: it wakes where the bot is one of them, whatever the account said of the thread, and a call of a role wakes there as anywhere.
   And every message of a thread the account follows.
-  The first of these that holds is the kind the wake's first line names ([What a wake from Discord says](discord-wake-text.md)).
+  The first of these that holds is the kind the wake's first line names ([What a wake from Discord says](discord-wake-text.md)): a reply that carries the call too is said as a reply, which says more.
   No channel is heard whole: what is written in one without naming the account wakes nobody.
 - **Someone's words** alone wake: a message, a reply, and an app's answer to a command (Discord's kinds `0`, `19`, `20` and `23`), with a file or without.
   An edit, a deletion, a reaction, a pin, a join, the first message of a thread begun from a message (`21`) and every other kind wake nobody.
+  A message sent so as to notify nobody (`SUPPRESS_NOTIFICATIONS`) is a message as any other: what it says to the account stands.
+  An app's answer that is still to come (`LOADING`) holds no words yet, and wakes nobody.
   The bot's own messages are told by their writer's id, which a bot always knows, and wake nobody; a message that names no writer cannot be told from the bot's own, and wakes nobody either.
   What was posted through a webhook is an app's, and wakes as anyone's does.
 - **Where a message was written** is read from its event: the server it names, none for a direct conversation, and the kind of channel it names (`channel_type`), with what the source knows of the server's threads.
   A thread is named under its channel only where the source knows that channel as one of the same server, and by its own id otherwise (`discord:<thread>`);
   a message of no server that its event says is no direct conversation's is nobody's.
+- **A place the source knows too little of is asked of Discord once**, where a message there wakes: a thread the source does not know, whose channel it cannot say, or a place whose kind neither the source nor the event says.
+  The question (`GET /channels/<id>`) is asked within the wait the wake has for what it reads, and what is answered is taken into what the source knows where it is that place, of the message's server: the wake's key and its first line follow from it, so that one thread goes under one key.
+  Where Discord does not answer, the wake says what is known and no more ([What a wake from Discord says](discord-wake-text.md)), and the next wake from there asks again.
+  A place Discord refused the question of is asked of no more while the source runs, five hundred of them remembered before all are forgotten, since Discord counts a refusal against a bot; and nothing is asked of a place of a server the source was told nothing of.
 - **What the source knows of where the bot is** it holds in memory for as long as a session is gone on with, from the events Discord sends:
   each server with its channels, its threads that are not archived and the bot's own member (`GUILD_CREATE`, sent for every server as a session begins, when one is available again and when the bot joins one), a server gone or unavailable (`GUILD_DELETE`),
   a channel or a thread made, changed or deleted, the threads of channels the bot came to see (`THREAD_LIST_SYNC`), and the id of the last message heard in each.
-  It reads five hundred channels and a thousand threads of a server, which is what Discord lets one hold, a hundred servers, and twenty thousand places of each kind in all; a place past that is known as nothing, and a message there is read by what its own event says.
+  It reads five hundred channels and a thousand threads of a server, which is what Discord lets one hold, a hundred servers, and twenty thousand places of each kind in all.
+  A channel past that is known as nothing, and a message there is read by what its own event says.
+  A thread past that takes the place of the one the source needs least, the one it heard of first of each: an archived thread the bot is no member of, then any thread it is no member of.
+  A thread the bot is a member of is never the one left out, since its messages wake the agent.
   A session begun anew begins with nothing known, since Discord says it all again.
 - **The roles the bot holds** are those of its own member, which Discord sends with the server whatever the intents, and again whenever they change (`GUILD_MEMBER_UPDATE`, sent of the bot's own member without the intent for members).
   So a call of a role is known to call the bot or not, and the line says `a role you hold`; in a server the source was told nothing of, no role is known to be the bot's.
@@ -137,6 +147,10 @@ and how long Discord holds a session whose connection nobody closed as over, and
   What is written in a followed channel outside its threads and wakes nobody is noted: the source keeps the id of the first such message since it last handed any over (`fresh:<channel>`).
   It is handed over gathered, at an interval ([What the `discord` wake source gathers](discord-gathering.md)).
   A reply in a thread the bot is no member of is not noted.
+
+Not said by Discord's documentation of which messages wake and of a thread's members, and assumed:
+that a call of everyone inside a thread notifies the thread's members and nobody else;
+and that naming a bot in a thread, or its writing there, does not by itself make it a member.
 
 ## What the `discord` wake source keeps
 

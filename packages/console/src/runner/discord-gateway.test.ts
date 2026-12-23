@@ -17,6 +17,7 @@ import {
   hello,
   RESUME,
   ready,
+  SERVER,
   TOKEN,
 } from "./testing/discord.js";
 
@@ -1240,6 +1241,50 @@ describe("discordGateway: Discord's first words, read as data", () => {
       t.stop.abort();
       await t.ended;
     }
+  });
+
+  it("hands on the servers a session names as the bot's, those that read and so many", async () => {
+    const other = "800000000000000002";
+    const cases: [unknown, string[]][] = [
+      [
+        [
+          { id: SERVER, unavailable: true },
+          { id: other, unavailable: true },
+        ],
+        [SERVER, other],
+      ],
+      [[{ id: SERVER }, { id: "a server" }, null, [other], { id: 7 }, "x"], [SERVER]],
+      [undefined, []],
+      [{ length: 1e9 }, []],
+      ["servers", []],
+    ];
+    for (const [guilds, servers] of cases) {
+      const named: (readonly string[])[] = [];
+      const t = begin({}, { ready: (bot) => named.push(bot.servers) });
+      await t.settle();
+      t.socket().say(hello());
+      t.socket().say(ready(1, { guilds }));
+      await t.settle();
+      expect(named, JSON.stringify(guilds)).toEqual([servers]);
+      t.stop.abort();
+      await t.ended;
+    }
+    // A session that names a million servers is taken, and two hundred of them handed on.
+    const named: (readonly string[])[] = [];
+    const t = begin({}, { ready: (bot) => named.push(bot.servers) });
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(
+      ready(1, {
+        guilds: Array.from({ length: 5000 }, (_, n) => ({
+          id: String(800_000_000_000_000_000n + BigInt(n)),
+        })),
+      }),
+    );
+    await t.settle();
+    expect(named[0]).toHaveLength(200);
+    t.stop.abort();
+    await t.ended;
   });
 
   it("reads a first word that is no object as a session it cannot take", async () => {

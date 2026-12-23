@@ -1,5 +1,13 @@
 import { firstOf } from "../text.js";
-import { type DiscordHeard, discordPlaceNamed } from "./discord-event.js";
+import {
+  type DiscordHeard,
+  type DiscordState,
+  discordHeardKnown,
+  discordPlaceNamed,
+  discordPlaceUnsure,
+  discordStateJoined,
+  discordStateLearns,
+} from "./discord-event.js";
 import { answeredAs, broughtAs, carriedAs, judgedAs, keepDiscord } from "./discord-kept.js";
 import {
   type DiscordMessage,
@@ -65,6 +73,11 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
   const begun = heard.begins === "thread" && joined;
   const letGo =
     kind === "thread" || begun ? ` (let it go: console agent listen ${place} --off)` : "";
+  if (where.unknown === true) {
+    // Nothing says whether it is a channel or a thread, and Discord did not answer which: the
+    // line says the place by its id, and claims neither.
+    return `${what} at Discord, ${from}, in ${where.id}, a channel or a thread`;
+  }
   const tail = where.thread
     ? `in the thread ${where.id}${begun ? ", which you follow from here on: what is written there wakes you" : ""}${letGo}`
     : `outside any thread${heard.begins === "channel" ? `; from here on what else is written in the channel is gathered for you (leave it out: console agent listen ${place} --off)` : ""}`;
@@ -405,6 +418,45 @@ async function beforeOf(
   };
 }
 
+/** How many places Discord refused the question of are remembered for each source, before all are forgotten. */
+const MAX_REFUSED = 500;
+/** The places Discord refused the question of, by what each source knows: none of them is asked of twice. */
+const refusedOf = new WeakMap<object, Set<string>>();
+
+/**
+ * A message that wakes, by what Discord answers of its place where the source knows too little
+ * of it: asked once, and taken into what the source knows. As it was heard, where nothing is
+ * to ask or nothing was answered.
+ */
+async function placed(
+  client: DiscordClient,
+  heard: DiscordHeard,
+  state: DiscordState | undefined,
+  until: AbortSignal,
+): Promise<DiscordHeard> {
+  if (state === undefined || !discordPlaceUnsure(heard, state)) {
+    return heard;
+  }
+  const refused = refusedOf.get(state) ?? new Set<string>();
+  refusedOf.set(state, refused);
+  if (refused.has(heard.where.id)) {
+    return heard;
+  }
+  const answer = await client.channel(heard.where.id, { until });
+  if (answer.ok) {
+    // A place of another server than the message's, or of none, is nothing the source takes.
+    if (answer.channel.id === heard.where.id && answer.channel.server === heard.where.server) {
+      discordStateLearns(state, answer.channel);
+    }
+  } else if (answer.refused && answer.after === undefined) {
+    if (refused.size >= MAX_REFUSED) {
+      refused.clear();
+    }
+    refused.add(heard.where.id);
+  }
+  return discordHeardKnown(heard, state);
+}
+
 /**
  * Raises the wake of one message, with who wrote it and what it carries of its place, all of it
  * asked within one wait, and keeps what the agent was brought by it, once the console took it:
@@ -416,27 +468,42 @@ async function beforeOf(
  * Named in a thread it is no member of, the bot joins it within the same wait, and the wake
  * says that the account follows the thread only where Discord took the joining.
  *
+ * Where the source knows too little of the place to name it as it will from then on
+ * (`discordPlaceUnsure`: a thread it does not know, or a place nothing says the kind of),
+ * Discord is asked of the place once, within the same wait, and what it answers is taken into
+ * what the source knows (`state`): the wake's key and its lines follow from that, so that one
+ * thread goes under one key. Where it does not answer, the wake says what is known and no
+ * more. A place Discord refused the question of is not asked of again.
+ *
  * The id of a message is kept, and of where it was written, never a word of one.
  */
 export async function raiseDiscordWake(
   host: WakeHost,
   client: DiscordClient,
-  heard: DiscordHeard,
+  first: DiscordHeard,
   servers: readonly string[],
   reading: AbortSignal,
+  state?: DiscordState,
 ): Promise<void> {
-  const { message, where } = heard;
+  const { message } = first;
   const name = carriedAs(message.id);
   if (host.kept.get(name) === "woke") {
     return;
   }
-  const { parts, prior } = await within(host, reading, async (until) => {
+  const { parts, prior, heard } = await within(host, reading, async (until) => {
     // Who wrote, as the console says it (ADR-0164), is asked beside the read of the place and
     // not after it: a messenger that does not answer costs the wake's first line nothing.
     const writer = writersOf(host, discordAccountsOf(message, servers), until);
+    const heard = await placed(client, first, state, until);
+    const { where } = heard;
     const joining = heard.joins
       ? client.join(where.id, { until }).then((answer) => {
-          if (!answer.ok) {
+          if (answer.ok) {
+            // Known from the answer, before the event that says it too.
+            if (state !== undefined) {
+              discordStateJoined(state, where.id, host.now?.() ?? Date.now());
+            }
+          } else {
             host.log(
               `the discord wake source could not join a thread the account was named in (${answer.why})`,
             );
@@ -454,8 +521,9 @@ export async function raiseDiscordWake(
       }),
     );
     const { who, joined } = await leading;
-    return { parts: discordWakeOf(heard, who, servers, joined), prior };
+    return { parts: discordWakeOf(heard, who, servers, joined), prior, heard };
   });
+  const { where } = heard;
   const taken = await host
     .raise({
       key: heard.key,

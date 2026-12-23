@@ -117,7 +117,8 @@ export const discord: WakeSource = {
         typing.said(heard.where.id, now());
       }
       queue.hear(
-        (reading) => raiseDiscordWake(host, calls, heard, [...state.servers.keys()], reading),
+        (reading) =>
+          raiseDiscordWake(host, calls, heard, [...state.servers.keys()], reading, state),
         shown,
       );
     };

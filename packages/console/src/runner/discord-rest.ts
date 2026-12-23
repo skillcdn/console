@@ -180,12 +180,31 @@ export interface DiscordChannel {
   readonly locked: boolean;
   /** Whether the answer names the bot as a member of the thread. */
   readonly member: boolean;
+  /** For a thread it names the bot as a member of: when the bot last joined it (`join_timestamp`), in milliseconds since the epoch, where that reads. */
+  readonly joined?: number | undefined;
   /** The accounts of a direct conversation other than the bot's own. */
   readonly recipients: readonly string[];
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const TIMESTAMP =
+  /^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+
+/**
+ * A moment as Discord writes one (ISO 8601, with a fraction of a second as long as it likes),
+ * in milliseconds since the epoch; nothing for what is none.
+ */
+export function momentOfTimestamp(value: unknown): number | undefined {
+  const read = typeof value === "string" && value.length <= 40 ? TIMESTAMP.exec(value) : null;
+  if (read === null) {
+    return undefined;
+  }
+  const [, second = "", fraction = "", zone = ""] = read;
+  const at = Date.parse(`${second}.${fraction.slice(0, 3).padEnd(3, "0")}${zone}`);
+  return Number.isFinite(at) && at >= 0 ? at : undefined;
+}
 
 /** A channel as the source goes by one, of what Discord answers or an event carries; nothing for what does not read. */
 export function discordChannelOf(value: unknown): DiscordChannel | undefined {
@@ -205,6 +224,7 @@ export function discordChannelOf(value: unknown): DiscordChannel | undefined {
     archived: metadata.archived === true,
     locked: metadata.locked === true,
     member: isObject(one.member),
+    joined: isObject(one.member) ? momentOfTimestamp(one.member.join_timestamp) : undefined,
     recipients: (Array.isArray(one.recipients) ? one.recipients : [])
       .slice(0, 20)
       .flatMap((each) => (isObject(each) && isSnowflake(each.id) ? [each.id] : [])),

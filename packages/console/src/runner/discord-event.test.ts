@@ -3,16 +3,23 @@ import {
   type DiscordHears,
   type DiscordState,
   discordChannelTypeOf,
+  discordHeardKnown,
   discordHearsOf,
   discordMeantOf,
   discordPlaceNamed,
+  discordPlaceUnsure,
   discordState,
   discordStateBegins,
   discordStateHeard,
+  discordStateJoined,
+  discordStateLearns,
+  discordStateLeft,
   discordStateTakes,
+  discordWaitsForThread,
 } from "./discord-event.js";
 import { followedAs } from "./discord-kept.js";
-import { discordMessageOf } from "./discord-message.js";
+import { DISCORD_FLAG, discordMessageOf } from "./discord-message.js";
+import { discordChannelOf } from "./discord-rest.js";
 import { BOT, CHANNEL, DIRECT, NOVA, SERVER, THREAD, TOM } from "./testing/discord.js";
 import {
   AT,
@@ -445,8 +452,17 @@ describe("which message wakes the agent", () => {
       kind: "reply",
       begins: "channel",
     });
+    // The call Discord adds to a reply says less than what it answers.
     expect(
       heard(state, { ...reply, referenced_message: answered, mentions: [{ id: BOT }] })?.kind,
+    ).toBe("reply");
+    // A reply to another's message that names the bot is a mention.
+    expect(
+      heard(state, {
+        ...reply,
+        referenced_message: typed({ id: idAt(60_000) }),
+        mentions: [{ id: BOT }],
+      })?.kind,
     ).toBe("mention");
     // A reply to another's message, to one that is gone, and to one Discord did not send along.
     expect(
@@ -642,5 +658,323 @@ describe("which message wakes the agent", () => {
     for (const data of [undefined, null, [], {}, { channel_type: "11" }, { channel_type: 1.5 }]) {
       expect(discordChannelTypeOf(data)).toBeUndefined();
     }
+  });
+});
+
+/** A moment as Discord writes one, so long before the tests' moment. */
+const stamp = (before: number): string =>
+  new Date(AT - before).toISOString().replace("Z", "000+00:00");
+
+describe("when the bot's membership of a thread began", () => {
+  it("is read from every event that says the membership", () => {
+    const other = "700000000000000012";
+    const state = known({
+      threads: [
+        threadOf({ member: { join_timestamp: stamp(90_000), flags: 0 } }),
+        threadOf({ id: other }),
+      ],
+    });
+    expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: AT - 90_000 });
+    expect(state.threads.get(other)).toMatchObject({ member: false, joined: undefined });
+    // Added to a thread, by itself or by another.
+    discordStateTakes(state, "THREAD_MEMBERS_UPDATE", {
+      id: other,
+      guild_id: SERVER,
+      added_members: [
+        { id: other, user_id: TOM, join_timestamp: stamp(1) },
+        { id: other, user_id: BOT, join_timestamp: stamp(40_000) },
+      ],
+    });
+    expect(state.threads.get(other)).toMatchObject({ member: true, joined: AT - 40_000 });
+    // Its own membership changed: the moment it last joined is said again.
+    discordStateTakes(state, "THREAD_MEMBER_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      join_timestamp: stamp(30_000),
+    });
+    expect(state.threads.get(THREAD)?.joined).toBe(AT - 30_000);
+    // A thread made with the bot in it, and the threads of a channel it came to see.
+    const made = "700000000000000013";
+    discordStateTakes(
+      state,
+      "THREAD_CREATE",
+      threadOf({ id: made, member: { join_timestamp: stamp(20_000) } }),
+    );
+    expect(state.threads.get(made)?.joined).toBe(AT - 20_000);
+    discordStateTakes(state, "THREAD_LIST_SYNC", {
+      guild_id: SERVER,
+      threads: [threadOf()],
+      members: [{ id: THREAD, user_id: BOT, join_timestamp: stamp(10_000) }],
+    });
+    expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: AT - 10_000 });
+  });
+
+  it("stands through an event that says nothing of it, and ends with the membership", () => {
+    const state = known({ threads: [threadOf({ member: { join_timestamp: stamp(90_000) } })] });
+    // A thread changed: the event carries no member of the bot's.
+    discordStateTakes(state, "THREAD_UPDATE", threadOf({ thread_metadata: { archived: true } }));
+    expect(state.threads.get(THREAD)).toMatchObject({
+      member: true,
+      archived: true,
+      joined: AT - 90_000,
+    });
+    // An event that says the membership and no moment that reads leaves the one known.
+    for (const join_timestamp of [undefined, null, 7, "yesterday", "9".repeat(60), {}]) {
+      discordStateTakes(state, "THREAD_MEMBER_UPDATE", {
+        id: THREAD,
+        guild_id: SERVER,
+        join_timestamp,
+      });
+      expect(state.threads.get(THREAD)?.joined).toBe(AT - 90_000);
+    }
+    discordStateTakes(state, "THREAD_MEMBERS_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      removed_member_ids: [BOT],
+    });
+    expect(state.threads.get(THREAD)).toMatchObject({ member: false, joined: undefined });
+  });
+
+  it("is known from the answer to a call of the source's own, before the event says it", () => {
+    const state = known({ threads: [threadOf()] });
+    discordStateJoined(state, THREAD, AT);
+    expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: AT });
+    // A member already is one since it was: a call that changed nothing says no new moment.
+    discordStateJoined(state, THREAD, AT + 5000);
+    expect(state.threads.get(THREAD)?.joined).toBe(AT);
+    discordStateLeft(state, THREAD);
+    expect(state.threads.get(THREAD)).toMatchObject({ member: false, joined: undefined });
+    // A thread the source knows nothing of stays unknown.
+    discordStateJoined(state, "700000000000000012", AT);
+    discordStateLeft(state, "700000000000000012");
+    expect(state.threads.has("700000000000000012")).toBe(false);
+  });
+});
+
+describe("a thread let go by word, and what Discord says of the membership", () => {
+  const off = [word(CHANNEL, THREAD, true, AT - 60_000)];
+
+  it("follows a thread again whose membership began after the word, with nothing kept", () => {
+    const before = known({ threads: [threadOf({ member: { join_timestamp: stamp(90_000) } })] });
+    expect(discordHearsOf(off, new Map(), before).followsThread(THREAD)).toBe(false);
+    const after = known({ threads: [threadOf({ member: { join_timestamp: stamp(30_000) } })] });
+    expect(discordHearsOf(off, new Map(), after).followsThread(THREAD)).toBe(true);
+    // What is written there wakes, and what the source kept has no part in it.
+    expect(
+      heard(after, { channel_id: THREAD }, discordHearsOf(off, new Map(), after)),
+    ).toMatchObject({ kind: "thread" });
+    expect(
+      meant(before, { channel_id: THREAD }, discordHearsOf(off, new Map(), before)),
+    ).toBeUndefined();
+  });
+
+  it("lets the word stand where Discord says no moment, and where the bot is no member", () => {
+    const unsaid = known({ threads: [threadOf({ member: {} })] });
+    expect(discordHearsOf(off, new Map(), unsaid).followsThread(THREAD)).toBe(false);
+    const none = known({ threads: [threadOf()] });
+    expect(discordHearsOf(off, new Map(), none).followsThread(THREAD)).toBe(false);
+    // What the source kept of a message after the word outweighs it still.
+    const kept = new Map([[followedAs(THREAD), idAt(30_000)]]);
+    expect(discordHearsOf(off, kept, unsaid).followsThread(THREAD)).toBe(true);
+    // A word after the membership began stands, by either spelling of the thread.
+    const joined = known({ threads: [threadOf({ member: { join_timestamp: stamp(30_000) } })] });
+    for (const later of [word(CHANNEL, THREAD, true, AT - 1000), word(THREAD, undefined, true)]) {
+      expect(discordHearsOf([...off, later], new Map(), joined).followsThread(THREAD)).toBe(false);
+    }
+  });
+});
+
+describe("the threads the source knows, at the most it knows", () => {
+  it("makes room by what it needs least, and never leaves out a thread the bot is a member of", () => {
+    const state = known();
+    const thread = (n: number): string => String(710_000_000_000_000_000n + BigInt(n));
+    const archived = thread(1);
+    discordStateTakes(
+      state,
+      "THREAD_CREATE",
+      threadOf({ id: archived, thread_metadata: { archived: true } }),
+    );
+    discordStateTakes(state, "THREAD_CREATE", threadOf({ id: thread(2), member: {} }));
+    for (let n = 3; n <= 20_000; n += 1) {
+      discordStateTakes(state, "THREAD_CREATE", threadOf({ id: thread(n) }));
+    }
+    expect(state.threads.size).toBe(20_000);
+    // One more: the archived thread the bot is no member of makes room.
+    discordStateTakes(state, "THREAD_CREATE", threadOf({ id: thread(20_001) }));
+    expect(state.threads.size).toBe(20_000);
+    expect(state.threads.has(archived)).toBe(false);
+    expect(state.threads.has(thread(20_001))).toBe(true);
+    // Then the thread heard of first that the bot is no member of, never the one it is in.
+    discordStateTakes(state, "THREAD_CREATE", threadOf({ id: thread(20_002), member: {} }));
+    expect(state.threads.has(thread(2))).toBe(true);
+    expect(state.threads.has(thread(3))).toBe(false);
+    expect(state.threads.get(thread(20_002))?.member).toBe(true);
+    // A thread known already is changed in its place, and costs no other its own.
+    discordStateTakes(
+      state,
+      "THREAD_UPDATE",
+      threadOf({ id: thread(4), thread_metadata: { archived: true } }),
+    );
+    expect(state.threads.size).toBe(20_000);
+    expect(state.threads.get(thread(4))?.archived).toBe(true);
+    // The bot added to a thread the source did not know is known from there.
+    discordStateTakes(state, "THREAD_MEMBER_UPDATE", { id: thread(20_003), guild_id: SERVER });
+    expect(state.threads.get(thread(20_003))?.member).toBe(true);
+    expect(state.threads.has(thread(4))).toBe(false);
+    expect(state.threads.size).toBe(20_000);
+  });
+});
+
+describe("what a message's flags say", () => {
+  it("takes an app's answer that is still to come for no message, and a silent one for a message", () => {
+    const state = known();
+    const loading = { flags: DISCORD_FLAG.loading, type: 20, mentions: [{ id: BOT }] };
+    expect(meant(state, loading)).toBeUndefined();
+    expect(meant(state, { ...loading, channel_id: DIRECT, guild_id: undefined })).toBeUndefined();
+    // The update that ends it is the message: the same id, with its words and no such flag.
+    expect(heard(state, { ...loading, flags: 0 })?.kind).toBe("mention");
+    // Sent without a notification, a mention is a mention, and so is everything else.
+    const silent = { flags: DISCORD_FLAG.silent };
+    expect(heard(state, { ...silent, mentions: [{ id: BOT }] })?.kind).toBe("mention");
+    expect(heard(state, { ...silent, channel_id: DIRECT, guild_id: undefined })?.kind).toBe(
+      "direct",
+    );
+    expect(heard(state, { ...silent, mention_everyone: true })?.kind).toBe("everyone");
+  });
+});
+
+describe("a call of everyone inside a thread", () => {
+  it("wakes a member of the thread, and nobody else", () => {
+    const everyone = { channel_id: THREAD, mention_everyone: true };
+    const outside = known({ threads: [threadOf()] });
+    expect(meant(outside, everyone)).toBeUndefined();
+    // By the kind of channel the event says too, where the source knows nothing of the thread.
+    expect(meant(known(), { ...everyone, channel_type: 11 })).toBeUndefined();
+    const inside = known({ threads: [threadOf({ member: {} })] });
+    expect(heard(inside, everyone)?.kind).toBe("everyone");
+    // A member still of a thread the account let go: the call is of the members.
+    const letGo = discordHearsOf([word(CHANNEL, THREAD, true)], new Map(), inside);
+    expect(heard(inside, everyone, letGo)?.kind).toBe("everyone");
+    // A call of a role the bot holds wakes there as anywhere.
+    expect(heard(outside, { channel_id: THREAD, mention_roles: [ROLE] })?.kind).toBe("role");
+    expect(meant(outside, { channel_id: THREAD, mention_roles: [OTHER_ROLE] })).toBeUndefined();
+  });
+});
+
+describe("a place the source knows too little of", () => {
+  const read = (data: Record<string, unknown>) => {
+    const message = discordMessageOf(typed(data));
+    if (message === undefined) {
+      throw new Error("the message of the test does not read");
+    }
+    return message;
+  };
+
+  it("says where nothing tells a channel from a thread, and no more once it is known", () => {
+    const state = known();
+    const elsewhere = { channel_id: THREAD, mentions: [{ id: BOT }] };
+    const unsure = heard(state, elsewhere);
+    expect(unsure?.where).toEqual({
+      id: THREAD,
+      server: SERVER,
+      direct: false,
+      thread: false,
+      parent: undefined,
+      unknown: true,
+    });
+    expect(unsure !== undefined && discordPlaceUnsure(unsure, state)).toBe(true);
+    // A channel the source knows, and a thread the event says the kind of, are no such place.
+    expect(heard(state, { mentions: [{ id: BOT }] })?.where.unknown).toBeUndefined();
+    const byEvent = heard(state, { ...elsewhere, channel_type: 11 });
+    expect(byEvent?.where).toMatchObject({ thread: true, parent: undefined });
+    expect(byEvent?.where.unknown).toBeUndefined();
+    // A thread whose channel the source cannot say is asked of all the same.
+    expect(byEvent !== undefined && discordPlaceUnsure(byEvent, state)).toBe(true);
+    // Nothing is asked of a server the source does not know, nor of a direct conversation.
+    const far = heard(state, { ...elsewhere, guild_id: "800000000000000009" });
+    expect(far !== undefined && discordPlaceUnsure(far, state)).toBe(false);
+    const direct = heard(state, { channel_id: DIRECT, guild_id: undefined });
+    expect(direct !== undefined && discordPlaceUnsure(direct, state)).toBe(false);
+  });
+
+  it("takes what Discord answers of the place, and names the thread under its channel from then on", () => {
+    const state = known();
+    const first = heard(state, { channel_id: THREAD, mentions: [{ id: BOT }] });
+    if (first === undefined) {
+      throw new Error("the mention of the test does not wake");
+    }
+    expect(first.key).toBe(`discord:${THREAD}:${idAt()}`);
+    const answer = discordChannelOf(threadOf({ member: { join_timestamp: stamp(5000) } }));
+    expect(answer !== undefined && discordStateLearns(state, answer)).toBe(true);
+    expect(state.threads.get(THREAD)).toMatchObject({
+      parent: CHANNEL,
+      member: true,
+      joined: AT - 5000,
+    });
+    const now = discordHeardKnown(first, state);
+    expect(now.key).toBe(`discord:${CHANNEL}:${THREAD}`);
+    expect(now.where).toEqual({
+      id: THREAD,
+      server: SERVER,
+      direct: false,
+      thread: true,
+      parent: CHANNEL,
+    });
+    expect(now.kind).toBe("mention");
+    expect(discordPlaceUnsure(now, state)).toBe(false);
+    // The next message there is of the thread from the start, under the same key.
+    expect(heard(state, { id: idAt(-1000), channel_id: THREAD })?.key).toBe(now.key);
+  });
+
+  it("learns a channel as one, and nothing of a server it does not know or a place of another server", () => {
+    const state = known();
+    const channel = discordChannelOf({ id: OTHER_CHANNEL, type: 0, guild_id: SERVER });
+    expect(channel !== undefined && discordStateLearns(state, channel)).toBe(true);
+    const named = heard(state, { channel_id: OTHER_CHANNEL, mentions: [{ id: BOT }] });
+    expect(named?.where.unknown).toBeUndefined();
+    for (const answered of [
+      threadOf({ guild_id: "800000000000000009" }),
+      threadOf({ guild_id: undefined }),
+      { id: DIRECT, type: 1 },
+      { id: "700000000000000010", type: 4, guild_id: SERVER },
+    ]) {
+      const place = discordChannelOf(answered);
+      expect(place !== undefined && discordStateLearns(state, place)).toBe(false);
+    }
+    expect(state.threads.size).toBe(0);
+    // What the source does not know leaves the message as it was heard.
+    const first = heard(state, { channel_id: THREAD, mentions: [{ id: BOT }] });
+    expect(first !== undefined && discordHeardKnown(first, state)).toBe(first);
+  });
+
+  it("holds a message of a thread the source does not know as the bot's for the news of the membership", () => {
+    const state = known({ threads: [threadOf()] });
+    const written = read({ channel_id: THREAD });
+    expect(discordWaitsForThread(written, undefined, state)).toBe(true);
+    // A thread the source knows nothing of, by the event's word or by none.
+    const other = read({ channel_id: "700000000000000012" });
+    expect(discordWaitsForThread(other, 11, state)).toBe(true);
+    expect(discordWaitsForThread(other, undefined, state)).toBe(true);
+    expect(discordWaitsForThread(other, 0, state)).toBe(false);
+    // Not what is written in a channel, in a direct conversation or in a thread of the bot's.
+    expect(discordWaitsForThread(read({}), undefined, state)).toBe(false);
+    expect(
+      discordWaitsForThread(read({ channel_id: DIRECT, guild_id: undefined }), undefined, state),
+    ).toBe(false);
+    discordStateTakes(state, "THREAD_MEMBER_UPDATE", { id: THREAD, guild_id: SERVER });
+    expect(discordWaitsForThread(written, undefined, state)).toBe(false);
+    // Nor the bot's own words, an app's answer still to come, or what is no words at all.
+    const none = known({ threads: [threadOf()] });
+    for (const over of [
+      { author: { id: BOT, bot: true } },
+      { flags: DISCORD_FLAG.loading },
+      { type: 7 },
+      { author: undefined },
+    ]) {
+      expect(discordWaitsForThread(read({ channel_id: THREAD, ...over }), undefined, none)).toBe(
+        false,
+      );
+    }
+    expect(discordWaitsForThread(written, undefined, discordState())).toBe(false);
   });
 });
