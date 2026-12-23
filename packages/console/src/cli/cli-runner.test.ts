@@ -1,0 +1,1054 @@
+import { PassThrough } from "node:stream";
+import { setTimeout as wait } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it } from "vitest";
+import { linesOf } from "../runner/lines.js";
+import { type CliIo, EXIT, keepRunning, runCli } from "./cli.js";
+import type { RunnerHost } from "./runner-host.js";
+import { ME, PERSON, WHEN } from "./testing/board.js";
+import { fakeConsole, harness, MISSING, NO_LISTENS, SIGNED_IN } from "./testing/cli.js";
+
+// The runner of an account, as the command starts it, and the browser it relays.
+
+describe("a runner kept going across its runner.json (ADR-0144)", () => {
+  /** Runners that end as told, in order, each noting the file it was begun with. */
+  const runnersOf = (ends: readonly ("stopped" | "updated" | "changed")[]) => {
+    const begun: string[] = [];
+    const stops: number[] = [];
+    let at = 0;
+    return {
+      begun,
+      stops,
+      start: (config: string) => {
+        const mine = at;
+        at += 1;
+        begun.push(config);
+        let stop: (() => void) | undefined;
+        let asked = false;
+        return {
+          run: () =>
+            new Promise<"stopped" | "updated" | "changed">((resolve) => {
+              const how = asked ? "stopped" : ends[mine];
+              if (how !== undefined) {
+                resolve(how);
+              }
+              stop = () => resolve("stopped");
+            }),
+          stop: () => {
+            stops.push(mine);
+            asked = true;
+            stop?.();
+          },
+        };
+      },
+    };
+  };
+  const never = new Promise<void>(() => undefined);
+
+  it("begins the next runner with the file as it is, and ends when one ends for anything else", async () => {
+    const runners = runnersOf(["changed", "changed", "updated"]);
+    const files = ["second", "third"];
+    const said: string[] = [];
+    const how = await keepRunning({
+      first: "first",
+      read: async () => ({ ok: true, config: files.shift() ?? "none" }),
+      start: runners.start,
+      stopped: never,
+      say: (line) => said.push(line),
+    });
+    expect(how).toBe("updated");
+    expect(runners.begun).toEqual(["first", "second", "third"]);
+    expect(said).toEqual([]);
+  });
+
+  it("begins the next runner with the file as it last read where it reads no more, so that there is always one", async () => {
+    // The agent wrote its file again in the turn that was under way, wrongly this time: the
+    // runner that ended for the first change is followed by one all the same, which is the
+    // only way the agent is told what is wrong with its file.
+    const runners = runnersOf(["changed", "changed", "stopped"]);
+    const reads = [
+      { ok: false as const, problem: "runner.json is not readable JSON" },
+      { ok: true as const, config: "mended" },
+    ];
+    const said: string[] = [];
+    const how = await keepRunning({
+      first: "first",
+      read: async () => reads.shift() ?? { ok: true as const, config: "none" },
+      start: runners.start,
+      stopped: never,
+      say: (line) => said.push(line),
+    });
+    expect(how).toBe("stopped");
+    expect(runners.begun).toEqual(["first", "first", "mended"]);
+    expect(said).toEqual([
+      "runner.json is not readable JSON: the runner starts again with the runner.json it last read",
+    ]);
+  });
+
+  it("stops the runner that runs when it is asked to, and one begun while it was asked", async () => {
+    let ask: () => void = () => undefined;
+    const stopped = new Promise<void>((resolve) => {
+      ask = resolve;
+    });
+    // The second runner runs until it is stopped.
+    const runners = runnersOf(["changed"]);
+    const kept = keepRunning({
+      first: "first",
+      read: async () => ({ ok: true, config: "second" }),
+      start: runners.start,
+      stopped,
+      say: () => undefined,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(runners.begun).toEqual(["first", "second"]);
+    ask();
+    expect(await kept).toBe("stopped");
+    expect(runners.stops).toEqual([1]);
+    // Asked while the file was being read: the runner begun after is stopped at once.
+    let askLate: () => void = () => undefined;
+    const late = runnersOf(["changed"]);
+    const ended = await keepRunning({
+      first: "first",
+      read: async () => {
+        askLate();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return { ok: true, config: "second" };
+      },
+      start: late.start,
+      stopped: new Promise<void>((resolve) => {
+        askLate = resolve;
+      }),
+      say: () => undefined,
+    });
+    expect(ended).toBe("stopped");
+    expect(late.begun).toEqual(["first", "second"]);
+  });
+});
+
+describe("the runner on the command line (ADR-0085)", () => {
+  const MIRA = {
+    ...ME,
+    person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },
+    agent: null,
+    session: { kind: "command", name: "console on mac-mini" },
+  };
+  /** The machine the command is on, as a test hands it: nothing is started and nothing is written. */
+  const host = (over: Partial<RunnerHost> = {}): RunnerHost => ({
+    cwd: "/home/mira/desk",
+    spawn: () => {
+      throw new Error("nothing is started here");
+    },
+    os: "Darwin 24.1.0",
+    user: "mira",
+    readText: async () => undefined,
+    writePrivate: async () => undefined,
+    replacePrivate: async () => undefined,
+    remove: async () => undefined,
+    socket: () => {
+      throw new Error("no socket is opened here");
+    },
+    untilStopped: () => new Promise(() => undefined),
+    random: () => 0.5,
+    ...over,
+  });
+
+  it("is an agent account's own, on the command signed in as the account, and nothing else's", async () => {
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": [
+        { body: ME },
+        { body: { ...MIRA, session: null, agent: "a helper" } },
+        { body: { ...ME, person: null } },
+      ],
+    });
+    // A person's agent, a token an agent account made, and nobody.
+    for (const word of ["an agent account's own", "an agent account's own", "does not know"]) {
+      const refused = harness({ fetch, env: SIGNED_IN, runner: host() });
+      expect(await runCli(["runner"], refused.io)).toBe(EXIT.failed);
+      expect(refused.err()).toContain(word);
+    }
+    expect(calls.every((call) => call.key === "GET /api/v1/me")).toBe(true);
+    const nowhere = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["runner"], nowhere.io)).toBe(EXIT.failed);
+    expect(nowhere.err()).toContain("cannot be started here");
+    const worded = harness({ fetch, env: SIGNED_IN, runner: host() });
+    expect(await runCli(["runner", "now"], worded.io)).toBe(EXIT.usage);
+  });
+
+  /** Lines a test pushes and one reader reads, until they are closed. */
+  const feed = () => {
+    const held: string[] = [];
+    let closed = false;
+    let wake: (() => void) | undefined;
+    const turn = (): void => {
+      wake?.();
+      wake = undefined;
+    };
+    return {
+      push(line: string) {
+        held.push(line);
+        turn();
+      },
+      close() {
+        closed = true;
+        turn();
+      },
+      lines: (async function* () {
+        for (;;) {
+          const next = held.shift();
+          if (next !== undefined) {
+            yield next;
+          } else if (closed) {
+            return;
+          } else {
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+          }
+        }
+      })(),
+    };
+  };
+
+  /**
+   * The program that drives a browser, played: it lists its tools, runs a script in a page of
+   * one host, about an element that shows some words, fills a field, and shows what the field
+   * holds to whoever takes a snapshot.
+   */
+  const browser = (
+    pageHost: string,
+    ends?: { code: number; error?: string },
+    shows = "",
+    /**
+     * How the page came, and the origins of the pages around its frame; and whether the program
+     * asks for its client's working folders once a client that names some began.
+     */
+    page: {
+      readonly protocol?: string;
+      readonly above?: readonly string[];
+      readonly asksFolders?: boolean;
+    } = {},
+  ) => {
+    const said = feed();
+    const sent: string[] = [];
+    const started: { command: string; args: readonly string[]; cwd: string; env: object }[] = [];
+    let field = "";
+    let exit: (how: { code: number | null; signal: string | null; error?: string }) => void = () =>
+      undefined;
+    const exited = new Promise<{ code: number | null; signal: string | null; error?: string }>(
+      (resolve) => {
+        exit = resolve;
+      },
+    );
+    const words = (text: string) => ({ content: [{ type: "text", text }] });
+    const spawn: RunnerHost["spawn"] = (command, args, options) => {
+      started.push({ command, args, cwd: options.cwd, env: options.env });
+      if (ends !== undefined) {
+        said.close();
+        exit({ code: ends.code, signal: null, ...(ends.error ? { error: ends.error } : {}) });
+      }
+      return {
+        write: async (line) => {
+          sent.push(line);
+          const message = JSON.parse(line) as {
+            id?: unknown;
+            method?: string;
+            params?: { name?: string; arguments?: Record<string, unknown> };
+          };
+          // What waits for no answer, and an answer to a question of the program's own.
+          if (message.id === undefined || message.method === undefined) {
+            return;
+          }
+          const say = (result: unknown): void =>
+            said.push(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+          if (
+            message.method === "initialize" &&
+            page.asksFolders === true &&
+            (message.params as { capabilities?: { roots?: unknown } } | undefined)?.capabilities
+              ?.roots !== undefined
+          ) {
+            said.push(JSON.stringify({ jsonrpc: "2.0", id: "folders", method: "roots/list" }));
+          }
+          const tool = message.params?.name;
+          const given = message.params?.arguments ?? {};
+          if (message.method === "tools/list") {
+            say({
+              tools: ["fill", "evaluate_script", "take_snapshot"].map((name) => ({
+                name,
+                inputSchema: { type: "object", properties: {} },
+              })),
+            });
+          } else if (message.method !== "tools/call") {
+            say({ heard: message.method });
+          } else if (tool === "evaluate_script") {
+            const made: unknown = runInNewContext(`(${String(given.function)})`, {
+              location: {
+                host: pageHost,
+                protocol: page.protocol ?? "https:",
+                ancestorOrigins: page.above ?? [],
+              },
+              Array,
+              URL,
+              TextEncoder,
+            });
+            // The element as a page has it: with a height, and within nothing that is hidden.
+            const element = {
+              textContent: shows,
+              getBoundingClientRect: () => ({ height: 20 }),
+              closest: () => null,
+            };
+            const answered = typeof made === "function" ? JSON.stringify(made(element)) : "null";
+            say(words(`Script ran on page and returned:\n\`\`\`json\n${answered}\n\`\`\``));
+          } else if (tool === "fill") {
+            field = String(given.value);
+            say(words("Successfully filled out the element"));
+          } else {
+            say(words(`uid=1_2 textbox "Token" value="${field}"`));
+          }
+        },
+        end: () => {
+          said.close();
+          exit({ code: 0, signal: null });
+        },
+        lines: said.lines,
+        errors: () => "",
+        kill: () => undefined,
+        exited,
+      };
+    };
+    return { spawn, sent, started, field: () => field };
+  };
+
+  /** The relay run through the command, on what a product would write to it; what it printed, a line a message. */
+  const relayed = async (
+    over: Partial<CliIo> & { readonly fetch: CliIo["fetch"] },
+    program: ReturnType<typeof browser>,
+    asked: readonly unknown[],
+    words: readonly string[] = [],
+  ) => {
+    const product = feed();
+    let closed = false;
+    // Each word the relay makes for one question is another than the one before.
+    let drawn = 0;
+    const random = () => {
+      drawn = (drawn + 1) % 1000;
+      return drawn / 1000;
+    };
+    for (const message of asked) {
+      product.push(JSON.stringify(message));
+    }
+    product.close();
+    const run = harness({
+      env: SIGNED_IN,
+      runner: host({ spawn: program.spawn, platform: "linux", random }),
+      lines: () => ({
+        lines: product.lines,
+        close: () => {
+          closed = true;
+        },
+      }),
+      // What the relay waits on after the product went is a moment here, and a real one.
+      sleep: () => new Promise((resolve) => setTimeout(resolve, 20)),
+      ...over,
+    });
+    const exit = await runCli(["runner", "browser", ...words], run.io);
+    const answers = run
+      .out()
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            id?: unknown;
+            result?: {
+              content?: { text: string }[];
+              isError?: boolean;
+              tools?: { name: string }[];
+            };
+          },
+      );
+    const answer = (id: number) => answers.find((message) => message.id === id)?.result;
+    return { exit, run, answer, closed: () => closed };
+  };
+  const call = (id: number, name: string, given: object) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name, arguments: given },
+  });
+
+  it("stands before the browser's program for the agent's product, and types a secret of the account's store into a field with the value in nothing it prints (ADR-0207)", async () => {
+    const value = ["typed", "never", "printed", "9"].join("-");
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value, host: null } },
+      "PUT /api/v1/agents/me/secrets/site.password/host": {
+        body: { ...kept, host: "accounts.example.com" },
+      },
+    });
+    const program = browser("accounts.example.com");
+    const done = await relayed({ fetch }, program, [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      call(3, "fill_secret", { uid: "1_2", name: "site.password" }),
+      call(4, "take_snapshot", {}),
+    ]);
+    expect(done.exit).toBe(EXIT.ok);
+    expect(done.closed()).toBe(true);
+    // The program is the one the runner names, started in the desk with a place for its browser.
+    expect(program.started).toHaveLength(1);
+    expect(program.started[0]).toMatchObject({ cwd: "/home/mira/desk" });
+    expect(program.started[0]?.args.join(" ")).toContain("--headless");
+    expect(done.answer(1)).toEqual({ heard: "initialize" });
+    expect(done.answer(2)?.tools?.map((tool) => tool.name)).toEqual([
+      "fill",
+      "evaluate_script",
+      "take_snapshot",
+      "fill_secret",
+      "keep_secret",
+    ]);
+    expect(done.answer(3)).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "The secret site.password was typed into the field, at accounts.example.com. It belongs to accounts.example.com from now on, and is typed at no other host.",
+        },
+      ],
+    });
+    // The field holds it, the console was told its host first, and what the page shows of it
+    // afterwards reaches the product by its name alone.
+    expect(program.field()).toBe(value);
+    expect(calls.map((made) => made.key)).toEqual([
+      "GET /api/v1/agents/me/secrets/site.password",
+      "PUT /api/v1/agents/me/secrets/site.password/host",
+    ]);
+    // Said as a first use, which the console takes only where no other was said before it.
+    expect(calls.at(-1)?.body).toEqual({ host: "accounts.example.com", first: true });
+    expect(done.answer(4)?.content?.[0]?.text).toBe(
+      'uid=1_2 textbox "Token" value="[secret site.password]"',
+    );
+    expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
+    expect(done.run.err()).toBe("");
+
+    // With a window, the program is started with one.
+    const windowed = browser("accounts.example.com");
+    const shown = await relayed({ fetch }, windowed, [], ["--window"]);
+    expect(shown.exit).toBe(EXIT.ok);
+    expect(windowed.started[0]?.args.join(" ")).not.toContain("--headless");
+    const worded = await relayed({ fetch }, browser("accounts.example.com"), [], ["now"]);
+    expect(worded.exit).toBe(EXIT.usage);
+    expect(worded.run.out()).toBe("");
+  });
+
+  it("gives the browser a home of its own on a Mac, made ready before it starts with downloads going to the desk's, and tells the agent where (ADR-0283, ADR-0288)", async () => {
+    const { fetch } = fakeConsole({});
+    const own = "/Users/mira/.cache/chrome-devtools-mcp/home";
+    const downloads = "/Users/mira/desk/work/downloads";
+    const begin = { jsonrpc: "2.0", id: 9, method: "initialize", params: {} };
+    /** Files that hold nothing yet, what was looked at, and what was done to them. */
+    const files = (refused?: string) => {
+      const done: string[] = [];
+      const looked: string[] = [];
+      const homeFiles: NonNullable<RunnerHost["homeFiles"]> = {
+        look: async (path) => {
+          looked.push(path);
+          return { kind: "none" };
+        },
+        makeFolder: async (path) => {
+          if (refused !== undefined) {
+            throw Object.assign(new Error(refused), { code: refused });
+          }
+          done.push(`folder ${path}`);
+        },
+        removeEmptyFolder: async (path) => {
+          done.push(`remove ${path}`);
+        },
+        link: async (to, path) => {
+          done.push(`link ${path} -> ${to}`);
+        },
+        relink: async (to, path) => {
+          done.push(`relink ${path} -> ${to}`);
+        },
+      };
+      return { homeFiles, done, looked };
+    };
+    for (const words of [[], ["--window"]]) {
+      const program = browser("accounts.example.com");
+      const made = files();
+      const ran = await relayed(
+        {
+          fetch,
+          runner: host({
+            spawn: program.spawn,
+            platform: "darwin",
+            cwd: "/Users/mira/desk",
+            home: "/Users/mira",
+            homeFiles: made.homeFiles,
+          }),
+        },
+        program,
+        [begin],
+        words,
+      );
+      expect(ran.exit).toBe(EXIT.ok);
+      // The folders and the link are there before the browser starts, the account's own folders
+      // looked at not at all, and the program alone is told the home: the product's
+      // environment, and with it every other tool's, is not.
+      expect(made.done).toEqual([
+        `folder ${own}`,
+        `folder ${downloads}`,
+        `link ${own}/Downloads -> ${downloads}`,
+      ]);
+      expect(made.looked).toEqual([`${own}/Downloads`]);
+      expect(program.started[0]?.env).toEqual({
+        CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+        CFFIXED_USER_HOME: own,
+      });
+      // The agent is told where what it downloads lands, in the server's instructions.
+      expect(ran.answer(9)).toEqual({
+        heard: "initialize",
+        instructions: `Files this browser downloads are saved in ${downloads}.`,
+      });
+      expect(ran.run.err()).toBe("");
+    }
+    // Where the system refuses the folder, that is said on standard error, never on the
+    // protocol's output, the browser is started all the same, and no place of downloads is
+    // named to the agent.
+    const program = browser("accounts.example.com");
+    const ran = await relayed(
+      {
+        fetch,
+        runner: host({
+          spawn: program.spawn,
+          platform: "darwin",
+          home: "/Users/mira",
+          homeFiles: files("EACCES").homeFiles,
+        }),
+      },
+      program,
+      [begin],
+    );
+    expect(ran.exit).toBe(EXIT.ok);
+    expect(program.started).toHaveLength(1);
+    expect(ran.run.out()).toBe('{"jsonrpc":"2.0","id":9,"result":{"heard":"initialize"}}\n');
+    expect(ran.run.err()).toBe(
+      `The browser's home ${own} could not be made ready (EACCES): the browser is started all the same.\n`,
+    );
+    // On another system nothing is made and the program is started as it was.
+    const elsewhere = browser("accounts.example.com");
+    const linux = files();
+    await relayed(
+      {
+        fetch,
+        runner: host({
+          spawn: elsewhere.spawn,
+          platform: "linux",
+          home: "/home/mira",
+          homeFiles: linux.homeFiles,
+        }),
+      },
+      elsewhere,
+      [],
+    );
+    expect(linux.done).toEqual([]);
+    expect(elsewhere.started[0]?.env).toEqual({ CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" });
+  });
+
+  it("answers the browser's program for the working folders with the desk it was started in, for a product that names none (ADR-0296)", async () => {
+    const { fetch } = fakeConsole({});
+    const asking = { asksFolders: true };
+    const begin = { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } };
+    const told = { ...begin, params: { capabilities: { roots: {} } } };
+    const program = browser("accounts.example.com", undefined, "", asking);
+    const done = await relayed({ fetch }, program, [begin]);
+    expect(done.exit).toBe(EXIT.ok);
+    expect(program.started[0]).toMatchObject({ cwd: "/home/mira/desk" });
+    expect(program.sent.map((line) => JSON.parse(line) as unknown)).toEqual([
+      told,
+      {
+        jsonrpc: "2.0",
+        id: "folders",
+        result: { roots: [{ uri: "file:///home/mira/desk", name: "desk" }] },
+      },
+    ]);
+    // The product reads what the program answered to its beginning, and nothing of the question.
+    expect(done.answer(1)).toEqual({ heard: "initialize" });
+    expect(done.run.out()).not.toContain("roots/list");
+    // On Windows the desk's address is a drive's.
+    const windows = browser("accounts.example.com", undefined, "", asking);
+    await relayed(
+      {
+        fetch,
+        runner: host({ spawn: windows.spawn, platform: "win32", cwd: "C:\\Users\\mira\\desk" }),
+      },
+      windows,
+      [begin],
+    );
+    expect(windows.sent.map((line) => JSON.parse(line) as unknown)).toEqual([
+      told,
+      {
+        jsonrpc: "2.0",
+        id: "folders",
+        result: { roots: [{ uri: "file:///C:/Users/mira/desk", name: "desk" }] },
+      },
+    ]);
+    // A product that names its own folders is asked itself: the question reaches it.
+    const own = browser("accounts.example.com", undefined, "", asking);
+    const named = { ...begin, params: { capabilities: { roots: { listChanged: true } } } };
+    const through = await relayed({ fetch }, own, [named]);
+    expect(own.sent.map((line) => JSON.parse(line) as unknown)).toEqual([named]);
+    expect(through.run.out()).toContain('{"jsonrpc":"2.0","id":"folders","method":"roots/list"}');
+  });
+
+  it("passes on the first line its product writes at once, which comes while the browser's home is made ready", async () => {
+    const { fetch } = fakeConsole({});
+    const program = browser("accounts.example.com");
+    // Standard input as the command reads it, which the product writes to as it starts it.
+    const input = new PassThrough();
+    const begin = { jsonrpc: "2.0", id: 0, method: "initialize", params: {} };
+    let written = false;
+    /** Files that hold nothing yet and take a moment of real time each, as a machine's do. */
+    const homeFiles: NonNullable<RunnerHost["homeFiles"]> = {
+      look: async () => ({ kind: "none" }),
+      makeFolder: async () => {
+        if (!written) {
+          written = true;
+          // The product asks before the relay reads, and says nothing more.
+          input.end(`${JSON.stringify(begin)}\n`);
+        }
+        await wait(20);
+      },
+      removeEmptyFolder: () => wait(20),
+      link: () => wait(20),
+      relink: () => wait(20),
+    };
+    const run = harness({
+      env: SIGNED_IN,
+      fetch,
+      runner: host({
+        spawn: program.spawn,
+        platform: "darwin",
+        cwd: "/Users/mira/desk",
+        home: "/Users/mira",
+        homeFiles,
+      }),
+      lines: () => linesOf(input),
+      sleep: () => wait(20),
+    });
+    expect(await runCli(["runner", "browser"], run.io)).toBe(EXIT.ok);
+    expect(written).toBe(true);
+    // The product named no working folders: the program is told that some are named, which
+    // the relay answers for (ADR-0296), and nothing else of the line is another.
+    expect(program.sent.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { ...begin, params: { capabilities: { roots: {} } } },
+    ]);
+    expect(run.out()).toBe(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 0,
+        result: {
+          heard: "initialize",
+          instructions:
+            "Files this browser downloads are saved in /Users/mira/desk/work/downloads.",
+        },
+      })}\n`,
+    );
+  });
+
+  it("types a secret at no other host than its own, and says what the console says where it cannot be asked (ADR-0208)", async () => {
+    const value = ["held", "to", "its", "host", "4"].join("-");
+    const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/site.password": {
+        body: { ...kept, value, host: "accounts.example.com" },
+      },
+      "GET /api/v1/agents/me/secrets/missing": {
+        status: 404,
+        body: { error: { code: "secret.not_found", message: "No such secret." } },
+      },
+    });
+    const elsewhere = browser("accounts.example.com.sign-in.example");
+    const refused = await relayed({ fetch }, elsewhere, [
+      call(1, "fill_secret", { uid: "1_2", name: "site.password" }),
+      call(2, "fill_secret", { uid: "1_2", name: "missing" }),
+      call(3, "take_snapshot", {}),
+    ]);
+    expect(refused.exit).toBe(EXIT.ok);
+    expect(refused.answer(1)).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "Nothing was typed: the secret site.password belongs to accounts.example.com, and this field is in a page of accounts.example.com.sign-in.example. A page that asks for it at another host is not its service's, whatever it says, and is given it by no other way. Only accounts.example.com itself says that its sign-in moved: open accounts.example.com by its address in a page of its own, and only where it sends you on to accounts.example.com.sign-in.example, or its own pages say so, run console secret site.password --host accounts.example.com.sign-in.example and fill again.",
+        },
+      ],
+      isError: true,
+    });
+    expect(refused.answer(2)?.content?.[0]?.text).toBe(
+      "You keep no secret named missing: console secrets lists the names. Nothing was done.",
+    );
+    // Nothing was typed, the program was handed no value, and no host was said to the console.
+    expect(elsewhere.field()).toBe("");
+    expect(elsewhere.sent.join("\n")).not.toContain(value);
+    expect(calls.some((made) => made.key.startsWith("PUT"))).toBe(false);
+    expect(`${refused.run.out()}${refused.run.err()}`).not.toContain(value);
+
+    // With no sign-in the browser is there all the same, and the tool says what the command says.
+    const unsigned = browser("accounts.example.com");
+    const alone = await relayed({ fetch, env: {} }, unsigned, [
+      call(1, "take_snapshot", {}),
+      call(2, "fill_secret", { uid: "1_2", name: "site.password" }),
+    ]);
+    expect(alone.exit).toBe(EXIT.ok);
+    expect(alone.answer(1)?.content?.[0]?.text).toContain("uid=1_2");
+    expect(alone.answer(2)?.isError).toBe(true);
+    expect(alone.answer(2)?.content?.[0]?.text).toContain("Nothing was done.");
+    expect(unsigned.field()).toBe("");
+  });
+
+  it("types into no frame within a page of another site, and into no page by plain http off this machine, telling the console nothing (ADR-0226)", async () => {
+    const value = ["kept", "from", "the", "frame", "2"].join("-");
+    const kept = { name: "pay.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets/pay.password": { body: { ...kept, value, host: null } },
+    });
+    for (const [program, words] of [
+      [
+        browser("pay.example", undefined, "", { above: ["https://shop.example"] }),
+        "Nothing was typed: the field is in a frame of pay.example within a page at https://shop.example, which could take the keys while they are typed.",
+      ],
+      [
+        browser("pay.example", undefined, "", { protocol: "http:" }),
+        "Nothing was typed: this page of pay.example came by plain http,",
+      ],
+    ] as const) {
+      const refused = await relayed({ fetch }, program, [
+        call(1, "fill_secret", { uid: "1_2", name: "pay.password" }),
+      ]);
+      expect(refused.exit).toBe(EXIT.ok);
+      expect(refused.answer(1)?.isError).toBe(true);
+      expect(refused.answer(1)?.content?.[0]?.text).toContain(words);
+      expect(program.field()).toBe("");
+      expect(program.sent.join("\n")).not.toContain(value);
+      expect(`${refused.run.out()}${refused.run.err()}`).not.toContain(value);
+    }
+    // Refused before the store was read: no value was asked for, and no host was said.
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps a value a page shows with the day it ends on, sent to the console with the value (ADR-0258)", async () => {
+    const value = ["kept", "with", "its", "day"].join("-");
+    const kept = {
+      name: "site.token",
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: "2027-03-01",
+      host: null,
+    };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "PUT /api/v1/agents/me/secrets/site.token": { body: kept },
+      "PUT /api/v1/agents/me/secrets/site.token/host": { body: { ...kept, host: "git.example" } },
+    });
+    const done = await relayed({ fetch }, browser("git.example", undefined, value), [
+      call(1, "keep_secret", { uid: "1_2", name: "site.token", expires: "2027-03-01" }),
+      call(2, "keep_secret", { uid: "1_2", name: "site.token", expires: "the first of March" }),
+    ]);
+    expect(done.exit).toBe(EXIT.ok);
+    expect(done.answer(1)?.content?.[0]?.text).toBe(
+      `Kept as site.token: ${value.length} characters, from git.example, where it belongs, to end on 2027-03-01.`,
+    );
+    expect(calls.map((made) => [made.key, made.body])).toEqual([
+      ["GET /api/v1/agents/me/secrets", undefined],
+      ["PUT /api/v1/agents/me/secrets/site.token", { value, expiresOn: "2027-03-01" }],
+      ["PUT /api/v1/agents/me/secrets/site.token/host", { host: "git.example", first: true }],
+    ]);
+    expect(done.answer(2)?.isError).toBe(true);
+    expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
+  });
+
+  it("says what installs the browser's program where it is not there to start, on standard error alone", async () => {
+    const { fetch } = fakeConsole({});
+    const missing = browser("accounts.example.com", { code: 1, error: "spawn ENOENT" });
+    const failed = await relayed({ fetch }, missing, [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+    ]);
+    expect(failed.exit).toBe(EXIT.failed);
+    expect(failed.run.out()).toBe("");
+    expect(failed.run.err()).toContain("chrome-devtools-mcp ended before the browser was let go");
+    expect(failed.run.err()).toContain("npm install -g chrome-devtools-mcp");
+    // Where the command has no machine or no input to read, it says so and starts nothing.
+    const nowhere = harness({ fetch, env: SIGNED_IN, runner: host() });
+    expect(await runCli(["runner", "browser"], nowhere.io)).toBe(EXIT.failed);
+    expect(nowhere.err()).toContain("cannot be started here");
+  });
+
+  it("uses nothing of a runner.json that does not read, and names no module it does not have", async () => {
+    const { fetch, calls } = fakeConsole({ "GET /api/v1/me": { body: MIRA } });
+    for (const [written, word] of [
+      ["{", "runner.json is not readable JSON. Nothing of it is used"],
+      [
+        JSON.stringify({ secrets: { files: { "../.ssh/id": "ssh.key" } } }),
+        "runner.json: secrets.files",
+      ],
+      [JSON.stringify({ driver: "another" }), "names the driver another"],
+      [JSON.stringify({ wake: ["console", "pager"] }), "names the wake source pager"],
+    ] as const) {
+      const refused = harness({
+        fetch,
+        env: SIGNED_IN,
+        runner: host({
+          readText: async (path) => {
+            expect(path).toBe("runner.json");
+            return written;
+          },
+        }),
+      });
+      expect(await runCli(["runner"], refused.io), written).toBe(EXIT.failed);
+      expect(refused.err(), written).toContain(word);
+    }
+    // Nothing was said to the console but who is asking.
+    expect(calls.every((call) => call.key === "GET /api/v1/me")).toBe(true);
+  });
+
+  it("says it is there with what this machine is, and stops when it is told to", async () => {
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": {
+        body: { ...MIRA, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } },
+      },
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
+      "PUT /api/v1/agents/me/runner": {
+        body: {
+          latest: 4,
+          delivered: 4,
+          settings: { model: null, effort: null },
+          state: "running",
+          listens: 0,
+        },
+      },
+    });
+    const read: string[] = [];
+    const run = harness({
+      fetch,
+      env: SIGNED_IN,
+      hostname: "mac-mini",
+      version: "0.5.0",
+      runner: host({
+        readText: async (path) => {
+          read.push(path);
+          return path === "runner.json" ? "{}" : undefined;
+        },
+        // Told to stop as soon as it listens for it.
+        untilStopped: async () => undefined,
+        keepAwake: async () => ({ by: "caffeinate" }),
+      }),
+    });
+    expect(await runCli(["runner"], run.io)).toBe(EXIT.ok);
+    expect(run.out()).toContain(
+      "The runner of @mira at Acme (https://console.test) starts in /home/mira/desk.",
+    );
+    // The machine is held awake while it runs, and its own lines say by what (ADR-0140).
+    expect(run.out()).toContain(
+      "the machine is kept from sleeping while the runner runs (caffeinate)",
+    );
+    expect(run.out()).toContain(
+      "the runner is there: Claude Code of a version it did not say, signals after #4",
+    );
+    expect(run.out()).toContain("the runner stopped");
+    expect(read.map((path) => path.replaceAll("\\", "/"))).toEqual([
+      "runner.json",
+      "work/runner-state.json",
+    ]);
+    const beat = calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body;
+    expect(beat).toMatchObject({
+      state: "running",
+      reason: "started",
+      delivered: 0,
+      session: null,
+      machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
+      runner: "0.5.0",
+      product: { driver: "claude", name: "Claude Code", version: null, tried: false },
+      offers: { models: ["opus", "sonnet", "haiku", "fable"], steer: true, resume: true },
+    });
+  });
+
+  it("reads what each wake source kept under the runner before, from a file of its own, whatever that file holds (ADR-0166)", async () => {
+    const { fetch } = fakeConsole({
+      "GET /api/v1/me": { body: MIRA },
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
+      "PUT /api/v1/agents/me/runner": {
+        body: {
+          latest: 4,
+          delivered: 4,
+          settings: { model: null, effort: null },
+          state: "running",
+          listens: 0,
+        },
+      },
+    });
+    // What a file of the desk may hold: what the runner wrote, and anything else at all.
+    for (const [state, kept] of [
+      [
+        JSON.stringify({
+          delivered: 4,
+          conversation: "c-1",
+          driver: "claude",
+          began: 1_762_800_000_000,
+        }),
+        JSON.stringify([
+          ["brought:D0123ABCD:", "1762800600.000100"],
+          ["carried:D0123ABCD:1762800600.000100", "woke"],
+        ]),
+      ],
+      [JSON.stringify({ delivered: 4, began: "soon" }), "{"],
+      [JSON.stringify({ delivered: 4, began: -1 }), JSON.stringify({ a: 1 })],
+      [
+        JSON.stringify({ delivered: 4, began: 1e300 }),
+        JSON.stringify([["a"], ["a", 1], "odd", null, ["n".repeat(5000), "v"], [["x"], "v"]]),
+      ],
+      [
+        undefined,
+        JSON.stringify(Array.from({ length: 5000 }, (_, index) => [`carried:C:${index}`, "said"])),
+      ],
+    ] as const) {
+      const read: string[] = [];
+      const run = harness({
+        fetch,
+        env: SIGNED_IN,
+        version: "0.5.0",
+        runner: host({
+          readText: async (path) => {
+            const file = path.replaceAll("\\", "/");
+            read.push(file);
+            return file === "runner.json"
+              ? JSON.stringify({ wake: ["slack"] })
+              : file === "work/runner-state.json"
+                ? state
+                : file === "work/runner-kept-slack.json"
+                  ? kept
+                  : undefined;
+          },
+          untilStopped: async () => undefined,
+        }),
+      });
+      expect(await runCli(["runner"], run.io), kept).toBe(EXIT.ok);
+      expect(run.out(), kept).toContain("the runner is there:");
+      expect(run.out(), kept).toContain("the runner stopped");
+      // Each source has a file of its own beside the runner's state, named for the source.
+      expect(read).toEqual(
+        expect.arrayContaining([
+          "runner.json",
+          "work/runner-state.json",
+          "work/runner-kept-slack.json",
+        ]),
+      );
+    }
+  });
+
+  it("runs the jobs the desk names with what the machine runs a command with, and reads what the runner before kept of them (ADR-0295)", async () => {
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": { body: MIRA },
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
+      "PUT /api/v1/agents/me/runner": {
+        body: {
+          latest: 4,
+          delivered: 4,
+          settings: { model: null, effort: null },
+          state: "running",
+          listens: 0,
+        },
+      },
+    });
+    const job = { name: "probe", run: ["probe", "--once"], every: 5 };
+    const ran = Date.parse("2026-03-02T09:00:00.000Z");
+    // What a file of the desk may hold: what the runner wrote, and anything else at all.
+    for (const [kept, said] of [
+      [
+        JSON.stringify({
+          jobs: {
+            probe: {
+              of: JSON.stringify([job.run, "failure"]),
+              startedAt: ran,
+              ranAt: ran,
+              ended: "failed",
+              code: 7,
+              since: ran,
+              runs: 2,
+              wokeAt: ran,
+              skipped: 1,
+            },
+          },
+        }),
+        {
+          ranAt: "2026-03-02T09:00:00.000Z",
+          ended: "failed",
+          code: 7,
+          since: "2026-03-02T09:00:00.000Z",
+          skipped: 1,
+        },
+      ],
+      ["{", { ranAt: null, ended: null, code: null, since: null, skipped: 0 }],
+      [undefined, { ranAt: null, ended: null, code: null, since: null, skipped: 0 }],
+    ] as const) {
+      calls.length = 0;
+      const read: string[] = [];
+      const run = harness({
+        fetch,
+        env: SIGNED_IN,
+        version: "0.5.0",
+        // A day after the run that was kept: the job is due, and the runner is stopped first.
+        now: () => ran + 86_400_000,
+        runner: host({
+          readText: async (path) => {
+            const file = path.replaceAll("\\", "/");
+            read.push(file);
+            return file === "runner.json"
+              ? JSON.stringify({ jobs: [job] })
+              : file === "work/runner-jobs.json"
+                ? kept
+                : undefined;
+          },
+          run: async () => ({
+            code: 0,
+            signal: null,
+            timedOut: false,
+            output: "",
+            cut: false,
+            wrote: false,
+          }),
+          untilStopped: async () => undefined,
+        }),
+      });
+      expect(await runCli(["runner"], run.io), kept).toBe(EXIT.ok);
+      expect(run.out(), kept).toContain(
+        "the runner runs the jobs of runner.json by itself: probe every 5 min",
+      );
+      expect(read, kept).toEqual(expect.arrayContaining(["runner.json", "work/runner-jobs.json"]));
+      const beat = calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body;
+      expect(beat, kept).toMatchObject({
+        jobs: [{ name: "probe", every: 5, command: "probe --once", wake: "failure", ...said }],
+      });
+    }
+    // A machine with nothing to run a command with runs none, and says nothing of them.
+    calls.length = 0;
+    const unable = harness({
+      fetch,
+      env: SIGNED_IN,
+      version: "0.5.0",
+      runner: host({
+        readText: async (path) =>
+          path === "runner.json" ? JSON.stringify({ jobs: [job] }) : undefined,
+        untilStopped: async () => undefined,
+      }),
+    });
+    expect(await runCli(["runner"], unable.io)).toBe(EXIT.ok);
+    expect(unable.out()).not.toContain("the jobs of runner.json");
+    expect(
+      calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body,
+    ).not.toHaveProperty("jobs");
+  });
+});
