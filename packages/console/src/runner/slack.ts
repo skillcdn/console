@@ -20,11 +20,14 @@ import {
 } from "./messenger-gap.js";
 import {
   fewOf,
+  firstNotedAfter,
   type GatheredPlace as Gathered,
   gatheredWithin,
   gatheredWords,
   MAX_GATHER_NAMED,
   MAX_GATHER_READ,
+  type NotedMeanwhile,
+  noteMeanwhile,
 } from "./messenger-gather.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 import {
@@ -2679,15 +2682,18 @@ async function memberOf(
  * What the account wrote there itself is no news to it, and nothing a wake carried already is
  * carried again. Once the console took the wake, the moment of the latest message read is kept
  * for each conversation, and each message carried, as a wake of a message keeps them, and the
- * conversation is noted no more, unless something was written there meanwhile. A read that
- * failed for now leaves its conversation noted for the next time; one the messenger refused is
- * said in the wake, once for the messenger's word, and noted no more until something is written
- * there again. Where the account keeps no token to read with, nothing is gathered at all, and
- * the agent is told so once.
+ * conversation is noted no more, unless something was noted there while it was read and after
+ * what was read (`meanwhile`): it then waits on from the first such message. A read that
+ * failed for now leaves its conversation noted for the next time, and where none was answered
+ * nothing is raised at all; one the messenger refused is said in the wake, once for the
+ * messenger's word, and noted no more until something is written there again. A conversation
+ * neither read nor named waits for the next interval. Where the account keeps no token to read
+ * with, nothing is gathered at all, and the agent is told so once.
  */
 async function raiseGathered(
   host: WakeHost,
   seen: ReadonlyMap<string, Noted>,
+  meanwhile: NotedMeanwhile,
   now: number,
   reading: AbortSignal,
 ): Promise<void> {
@@ -2749,6 +2755,11 @@ async function raiseGathered(
   noted.sort((one, other) => inTime({ ts: one.since }, { ts: other.since }));
   const asked = noted.slice(0, MAX_GATHER_READ);
   const unread = noted.slice(MAX_GATHER_READ);
+  // From the moment a conversation's read is asked until the hand-over is through, what is
+  // noted there is remembered: whoever asks for a hand-over lets go of it all after.
+  for (const one of asked) {
+    meanwhile.set(one.channel, []);
+  }
   const began = host.began?.() ?? 0;
   const held = (moment: string): boolean => Number(moment) * 1000 >= began;
   const seconds = Math.floor(now / 1000);
@@ -2865,19 +2876,32 @@ async function raiseGathered(
           ? []
           : [{ channel: one.channel, why: one.read.why }],
       ),
+      // Whether the messenger answered any read at all, with messages or with its refusal.
+      answered: reads.some((one) => one.read.ok || !READ_LATER.includes(one.read.why)),
     };
   });
-  /** Brought as far as it was read, and noted no more, unless something was written there since. */
+  // No read was answered: nothing is known of any conversation, nothing is said, and every
+  // note stays.
+  if (!gathered.answered) {
+    return;
+  }
+  /**
+   * Brought as far as it was read, and noted no more, unless something was noted there
+   * meanwhile that was not read: the conversation then waits on from the first such message.
+   */
   const settle = (those: readonly { readonly channel: string; readonly upTo: string }[]): void => {
     for (const one of those) {
       const place = broughtOf({ channel: one.channel, thread: undefined });
       const was = host.kept.get(place);
       keep(host.kept, place, was !== undefined && before(one.upTo, was) ? was : one.upTo);
-      const last = seen.get(one.channel)?.ts;
-      if (last !== undefined && before(one.upTo, last)) {
-        keep(host.kept, freshAs(one.channel), last);
-      } else {
+      const next = firstNotedAfter(meanwhile, one.channel, one.upTo, (moment, other) =>
+        before(moment, other) ? -1 : before(other, moment) ? 1 : 0,
+      );
+      meanwhile.delete(one.channel);
+      if (next === undefined) {
         host.kept.delete(freshAs(one.channel));
+      } else {
+        keep(host.kept, freshAs(one.channel), next);
       }
     }
   };
@@ -2906,14 +2930,15 @@ async function raiseGathered(
     says: "Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>",
   };
   const rest: WakePart[] = [];
-  if (unread.length > 0) {
+  // Of those noted past what one wake reads, so many are named; the others wait on.
+  const named = unread.slice(0, MAX_GATHER_NAMED);
+  if (named.length > 0) {
     rest.push({
-      says: `Written in too, and not read for this wake: ${unread
-        .slice(0, MAX_GATHER_NAMED)
+      says: `Written in too, and not read for this wake: ${named
         .map((one) => one.channel)
         .join(
           ", ",
-        )}${unread.length > MAX_GATHER_NAMED ? ` and ${unread.length - MAX_GATHER_NAMED} more` : ""}. Read one: console agent messages slack:<conversation>`,
+        )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: console agent messages slack:<conversation>`,
     });
   }
   if (refused.length > 0) {
@@ -2954,7 +2979,7 @@ async function raiseGathered(
     }
   }
   // Named, and read by the agent where it chooses: noted again by the next message there.
-  for (const one of unread) {
+  for (const one of named) {
     host.kept.delete(freshAs(one.channel));
   }
   for (const one of refused) {
@@ -3645,11 +3670,15 @@ export const slack: WakeSource = {
     const gathers = host.now !== undefined;
     const now = (): number => host.now?.() ?? 0;
     const seen = new Map<string, Noted>();
+    // What is noted in a conversation while a hand-over reads it, so that it is not let go
+    // with what was read.
+    const meanwhile: NotedMeanwhile = new Map();
     const note = (noted: Noted): void => {
       if (!gathers) {
         return;
       }
       seen.set(noted.channel, noted);
+      noteMeanwhile(meanwhile, noted.channel, noted.ts);
       const name = freshAs(noted.channel);
       keep(host.kept, name, host.kept.get(name) ?? noted.ts);
     };
@@ -3699,7 +3728,13 @@ export const slack: WakeSource = {
         name: "slack",
         last: gatheredAt,
         mark: (at) => keep(host.kept, KEPT_GATHERED, momentAt(at)),
-        gather: (reading) => raiseGathered(host, seen, now(), reading),
+        gather: async (reading) => {
+          try {
+            await raiseGathered(host, seen, meanwhile, now(), reading);
+          } finally {
+            meanwhile.clear();
+          }
+        },
         tell,
         holds: () => watch.reads(),
       },

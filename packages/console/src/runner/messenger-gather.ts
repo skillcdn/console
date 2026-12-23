@@ -5,8 +5,9 @@ import type { WakePart } from "./types.js";
 
 // What a gathered wake holds (ADR-0216), whichever messenger a source listens to: how many
 // conversations one wake reads and names, how many messages it carries of each and which, and
-// how the conversations share the text of one signal. What is noted, how it is read and what
-// each line says is each source's own; the interval and its clock are in `messenger-queue.ts`.
+// how the conversations share the text of one signal, and what is remembered of what is noted
+// while a hand-over reads. What is noted, how it is read and what each line says is each
+// source's own; the interval and its clock are in `messenger-queue.ts`.
 
 /** How many conversations one gathered wake reads, the ones noted first; the rest it names. */
 export const MAX_GATHER_READ = 12;
@@ -17,6 +18,49 @@ export const MAX_GATHER_EACH = 3;
 const MAX_GATHER_TEXT = 400;
 /** What a gathered wake leaves unused of the text a signal carries. */
 export const GATHER_MARGIN = 200;
+/** How many messages noted in a conversation while a hand-over reads it are remembered: past them, the latest stands in the last one's place. */
+const MAX_NOTED_MEANWHILE = 50;
+
+/**
+ * What a source notes in a conversation while a hand-over reads it: the messages, by what the
+ * source keeps a message under, in the order noted. A conversation has a list from the moment
+ * its read is asked until the hand-over is through with it, and at no other time: what is
+ * written meanwhile is not let go with what was read, and a note of before the read, which the
+ * read answers unless its message was deleted since, holds nothing back.
+ */
+export type NotedMeanwhile = Map<string, string[]>;
+
+/** Remembers a message noted in a conversation, where a hand-over reads that conversation at this moment. */
+export function noteMeanwhile(
+  meanwhile: NotedMeanwhile,
+  conversation: string,
+  message: string,
+): void {
+  const noted = meanwhile.get(conversation);
+  if (noted === undefined) {
+    return;
+  }
+  if (noted.length >= MAX_NOTED_MEANWHILE) {
+    noted.pop();
+  }
+  noted.push(message);
+}
+
+/**
+ * The first message noted in a conversation while it was read that is after what was read
+ * (`upTo`), in the order `inTime` puts two in: what the conversation waits on from. Nothing
+ * where all that was noted meanwhile was read, or nothing was.
+ */
+export function firstNotedAfter(
+  meanwhile: NotedMeanwhile,
+  conversation: string,
+  upTo: string,
+  inTime: (one: string, other: string) => number,
+): string | undefined {
+  return (meanwhile.get(conversation) ?? [])
+    .filter((message) => inTime(upTo, message) < 0)
+    .sort(inTime)[0];
+}
 
 /**
  * The few messages a gathered wake carries of a conversation, of those new to the agent there:

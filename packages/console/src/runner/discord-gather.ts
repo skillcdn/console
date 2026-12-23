@@ -29,11 +29,14 @@ import {
 import { mine, wordsAmong } from "./discord-wake.js";
 import {
   fewOf,
+  firstNotedAfter,
   type GatheredPlace,
   gatheredWithin,
   gatheredWords,
   MAX_GATHER_NAMED,
   MAX_GATHER_READ,
+  type NotedMeanwhile,
+  noteMeanwhile,
 } from "./messenger-gather.js";
 import { within } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
@@ -57,8 +60,6 @@ const READ_MESSAGES = 50;
  * said and kept as a refusal is, in a line of its own that claims no more than was answered.
  */
 const NO_MESSAGES = "no_messages";
-/** How many messages noted in a channel while a hand-over reads it are remembered: past them, the latest stands in the last one's place. */
-const MAX_NOTED_MEANWHILE = 50;
 
 /** Whether a person wrote a message, and no app's bot, as an agent account's is, nor a webhook in anyone's name. */
 const byPerson = (message: DiscordMessage): boolean =>
@@ -102,13 +103,8 @@ function gatheredMessage(
   ];
 }
 
-/**
- * What the source notes in a channel while a hand-over reads it (ADR-0216): the messages, in
- * the order noted. A channel has a list from the moment its read is asked until the hand-over
- * is through with it, and at no other time: what is written meanwhile is not let go with what
- * was read, and the channel waits on from the first message after it.
- */
-export type DiscordSeen = Map<string, string[]>;
+/** What the source notes in a channel while a hand-over reads it (ADR-0216), as every source that gathers remembers it. */
+export type DiscordSeen = NotedMeanwhile;
 
 /**
  * Notes a message that woke nobody in a channel the account follows: the channel waits to be
@@ -120,13 +116,7 @@ export function noteDiscord(
   seen: DiscordSeen,
   noted: DiscordNoted,
 ): void {
-  const meanwhile = seen.get(noted.channel);
-  if (meanwhile !== undefined) {
-    if (meanwhile.length >= MAX_NOTED_MEANWHILE) {
-      meanwhile.pop();
-    }
-    meanwhile.push(noted.message);
-  }
+  noteMeanwhile(seen, noted.channel, noted.message);
   const name = freshAs(noted.channel);
   keepDiscord(kept, name, kept.get(name) ?? noted.message);
 }
@@ -381,9 +371,7 @@ export async function raiseDiscordGathered(
           place,
           isSnowflake(was) && snowflakeBefore(one.upTo, was) ? was : one.upTo,
         );
-        const next = (seen.get(one.channel) ?? [])
-          .filter((message) => snowflakeBefore(one.upTo, message))
-          .sort(inTime)[0];
+        const next = firstNotedAfter(seen, one.channel, one.upTo, inTime);
         forget(one.channel);
         if (next !== undefined) {
           keepDiscord(host.kept, freshAs(one.channel), next);

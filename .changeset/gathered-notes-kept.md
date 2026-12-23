@@ -1,0 +1,8 @@
+---
+"@skillcdn/console": patch
+---
+
+What the `slack` wake source gathers keeps its notes where it said nothing of them ([ADR-0216](https://github.com/skillcdn/console/blob/main/docs/adr/messenger.md)), as the `discord` source does.
+Where the messenger answered none of its reads, a limit on requests say, no wake is raised and every conversation stays noted: before, a wake of nothing but the ids of the conversations past the twelve it reads went up, and their notes were let go.
+A conversation past the twenty such a wake names stays noted for the next interval, and the line says `left for the next` of those it counts.
+A conversation written in while it is read waits on from the first message after what was read, not from the latest, and a note whose message was deleted before the read is let go at once.
