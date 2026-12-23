@@ -359,22 +359,3 @@ export async function deleteExpiredConnectRequests(database: Database, now: Date
     .returning({ id: connectRequests.id });
   return rows.length;
 }
-
-/** Whether any request waits in the workspace: for a test, or a page, to know. */
-export async function countConnectRequests(
-  database: Database,
-  workspaceId: string,
-  now: Date,
-): Promise<number> {
-  const [held] = await drizzleOf(database)
-    .select({ count: count() })
-    .from(connectRequests)
-    .where(
-      and(
-        eq(connectRequests.workspaceId, workspaceId),
-        live(now),
-        isNull(connectRequests.approvedAt),
-      ),
-    );
-  return held?.count ?? 0;
-}
