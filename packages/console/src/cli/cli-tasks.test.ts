@@ -1,16 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MAX_AGENT_LENGTH,
-  MAX_BODY_LENGTH,
-  MAX_DECIDERS,
-  MAX_LOGIN_LENGTH,
-  MAX_QUESTION_LENGTH,
-  MAX_SUMMARY_LENGTH,
-  MAX_TITLE_LENGTH,
-  MAX_WORKERS,
-} from "../limits.js";
 import { EXIT } from "./cli.js";
-import { TASK_BRIEF_AT_MOST } from "./format.js";
 import {
   BOB,
   CATEGORY,
@@ -24,7 +13,6 @@ import {
   WHEN,
 } from "./testing/board.js";
 import {
-  cliAt,
   fakeConsole,
   IN,
   MISSING,
@@ -451,9 +439,6 @@ describe("the plan of a goal (ADR-0026)", () => {
     });
     expect(cleared.out()).toContain("category: none  starts: none  due: 2026-11-15");
     await refuses("goals --state open", "Not a state of a goal: open");
-    const help = await cli("help goal", { env: {} });
-    expect(help.out()).toContain("--starts <day|none>");
-    expect(help.out()).toContain("goal.invalid_dates");
   });
 });
 
@@ -549,160 +534,13 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: pageOf(),
       [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: pageOf(),
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
-    }).cli("task 7 --brief --project web", {
+    }).cli("task 7 --brief --project web --account alice", {
       env: { ...SIGNED_IN, CONSOLE_PROJECT: undefined },
     });
     expect(quiet.out()).toContain(
-      "\ndecisions waiting: none\nruns: none\ncomments: none\nWhole, with its body, its discussion and every run: console task 7 --project web\n",
+      "\ndecisions waiting: none\nruns: none\ncomments: none\nWhole, with its body, its discussion and every run: console task 7 --project web --account alice\n",
     );
-    // Whatever the task carries, the brief stays within its bound: a body, a discussion and a
-    // summary as long as each may be, a title as long as one may be, more decisions than it
-    // names, each with a question as long as one may be.
-    const long = (length: number) => "word ".repeat(length / 5);
-    const heavy = await fakeConsole({
-      [`GET ${IN}/tasks/7`]: {
-        body: {
-          ...TASK,
-          title: long(MAX_TITLE_LENGTH).trim(),
-          body: long(MAX_BODY_LENGTH),
-          workers: [PERSON, COMMENT.author],
-          parentId: "0199c4d8-0000-7000-8000-000000000011",
-          category: CATEGORY,
-          goalId: GOAL.id,
-          startsOn: "2026-10-01",
-          dueOn: "2026-10-24",
-          startedAt: WHEN,
-          doneAt: WHEN,
-          openDecisions: 12,
-        },
-      },
-      [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: {
-        body: {
-          more: false,
-          items: Array.from({ length: 12 }, (_, at) => ({
-            ...DECISION,
-            id: `0199c4d8-0000-7000-8000-0000000003${String(at).padStart(2, "0")}`,
-            question: long(MAX_QUESTION_LENGTH),
-            decider: COMMENT.author,
-          })),
-        },
-      },
-      [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: {
-        body: {
-          more: true,
-          items: [{ ...ENDED, summary: long(MAX_SUMMARY_LENGTH), waitingFor: DECISION.id }],
-        },
-      },
-      [`GET ${IN}/tasks/${TASK.id}/comments`]: {
-        body: {
-          items: Array.from({ length: 200 }, () => ({ ...COMMENT, body: long(MAX_BODY_LENGTH) })),
-        },
-      },
-    }).cli("task 7 --brief");
-    expect(heavy.out().length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
-    expect(heavy.out()).toContain("\ndecisions waiting: 12\n");
-    expect(heavy.out()).toContain("\n  ... 9 more\n");
-    expect(heavy.out()).toContain("\ncomments: 200, the last by bob at ");
-    expect(heavy.out().split("\n").length).toBeLessThanOrEqual(16);
-    // Whoever is on it, as many as may be: every worker a task takes, every decider each of the
-    // decisions named is for, the owner, the reviewer, whoever ran it and whoever wrote last,
-    // each called by a login as long as one may be, and a line to read it whole that carries
-    // an account as long. The first few people of a line are named and the rest counted; what
-    // is still past the bound is cut and counted, and the line that reads it whole is kept.
-    const called = (at: number) => ({
-      ...PERSON,
-      id: `0199c4d8-0000-7000-8000-0000000005${String(at).padStart(2, "0")}`,
-      login: `${String(at).padStart(2, "0")}${"x".repeat(MAX_LOGIN_LENGTH - 2)}`,
-    });
-    const crowd = Array.from({ length: MAX_WORKERS }, (_, at) => called(at));
-    const crowded = (login: (at: number) => ReturnType<typeof called>, agent: string) =>
-      fakeConsole({
-        [`GET ${IN}/tasks/7`]: {
-          body: {
-            ...TASK,
-            title: long(MAX_TITLE_LENGTH).trim(),
-            owner: login(90),
-            reviewer: login(91),
-            workers: crowd.map((_, at) => login(at)),
-            parentId: "0199c4d8-0000-7000-8000-000000000011",
-            category: CATEGORY,
-            goalId: GOAL.id,
-            dueOn: "2026-10-24",
-            startedAt: WHEN,
-            openDecisions: 3,
-          },
-        },
-        [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: {
-          body: {
-            more: false,
-            items: Array.from({ length: 3 }, (_, at) => ({
-              ...DECISION,
-              id: `0199c4d8-0000-7000-8000-0000000004${String(at).padStart(2, "0")}`,
-              question: long(MAX_QUESTION_LENGTH),
-              raisedBy: login(80 + at),
-              decider: login(30),
-              deciders: Array.from({ length: MAX_DECIDERS }, (_, one) => login(30 + one)),
-              run: { id: RUN.id, agent },
-            })),
-          },
-        },
-        [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: {
-          body: {
-            more: true,
-            items: [
-              {
-                ...ENDED,
-                person: login(92),
-                agent,
-                summary: long(MAX_SUMMARY_LENGTH),
-                waitingFor: DECISION.id,
-              },
-            ],
-          },
-        },
-        [`GET ${IN}/tasks/${TASK.id}/comments`]: {
-          body: { items: [{ ...COMMENT, author: login(93) }] },
-        },
-      }).fetch;
-    const account = "a".repeat(MAX_LOGIN_LENGTH);
-    const full = await cliAt(
-      crowded(called, "a".repeat(MAX_AGENT_LENGTH)),
-      `task 7 --brief --account ${account}`,
-    );
-    expect(full.out().length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
-    expect(full.out()).toContain(" and 17 more");
-    expect(full.out()).toMatch(/\n\.\.\. cut here: \d+ characters more, in the task read whole\n/);
-    expect(
-      full
-        .out()
-        .endsWith(
-          `\nWhole, with its body, its discussion and every run: console task 7 --account ${account}\n`,
-        ),
-    ).toBe(true);
-    // Logins of an ordinary length: everything is said, the people counted past the first few,
-    // and nothing is cut.
-    const usual = await cliAt(
-      crowded((at) => ({ ...called(at), login: `member-${at}@a-company.example` }), "Claude Code"),
-      "task 7 --brief",
-    );
-    expect(usual.out().length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
-    expect(usual.out()).toContain(
-      "workers: member-0@a-company.example, member-1@a-company.example, member-2@a-company.example and 17 more  reviewer: member-91@a-company.example\n",
-    );
-    expect(usual.out()).toContain(
-      ", for member-30@a-company.example, member-31@a-company.example, member-32@a-company.example and 7 more, at ",
-    );
-    expect(usual.out()).not.toContain("cut here");
-    // A question is cut between two characters, never within one that takes two.
-    const wide = await fakeConsole({
-      ...routes,
-      [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: pageOf({
-        ...DECISION,
-        question: `${"a".repeat(118)}${String.fromCodePoint(0x1f600)}${"b".repeat(40)}`,
-      }),
-    }).cli("task 7 --brief");
-    expect(wide.out().isWellFormed()).toBe(true);
-    expect(wide.out()).toContain(`  ${"a".repeat(118)}…  (asked by`);
+    // What it cuts, and its bound, are held by format.test.ts.
     // --json is the console's answer, whole with the flag as without it.
     const whole = {
       [`GET ${IN}/tasks/7`]: { body: TASK },

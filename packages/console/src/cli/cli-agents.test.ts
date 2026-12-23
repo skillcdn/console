@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { EXIT, ownWakeMoment } from "./cli.js";
-import { COMMAND_HELP } from "./help.js";
 import { BOB, DECISION, ME, PERSON, RUN, TASK, WHEN } from "./testing/board.js";
 import {
   accounts,
@@ -17,6 +16,137 @@ import {
 } from "./testing/cli.js";
 
 // Agent accounts: made, read, told, woken and set, by whoever supervises them and by the account itself.
+
+const SEOUL = "Asia/Seoul";
+const NEW_YORK = "America/New_York";
+/** Twelve minutes past twelve in Seoul, on the twentieth. */
+const ASKED = "2026-11-20T03:10:20.000Z";
+
+describe("when a wake of an account's own is raised (ADR-0145, ADR-0218)", () => {
+  type Given = Parameters<typeof ownWakeMoment>[0];
+  it.each<[name: string, given: Given, zone: string, now: string, raised: string | undefined]>([
+    ["so many minutes on", { in: "30" }, SEOUL, ASKED, "2026-11-20T03:40:20.000Z"],
+    [
+      "the next time the clock says an hour",
+      { at: "14:30" },
+      SEOUL,
+      ASKED,
+      "2026-11-20T05:30:00.000Z",
+    ],
+    [
+      "tomorrow, for an hour that passed today",
+      { at: "09:00" },
+      SEOUL,
+      ASKED,
+      "2026-11-21T00:00:00.000Z",
+    ],
+    [
+      "today's hour to come",
+      { on: "today", at: "14:30" },
+      SEOUL,
+      ASKED,
+      "2026-11-20T05:30:00.000Z",
+    ],
+    ["so many days on", { on: "+3", at: "09:00" }, SEOUL, ASKED, "2026-11-23T00:00:00.000Z"],
+    ["on a date", { on: "2026-12-01", at: "08:15" }, SEOUL, ASKED, "2026-11-30T23:15:00.000Z"],
+    // In New York it is still the nineteenth.
+    [
+      "on the day the zone's clock says it is",
+      { on: "today", at: "23:00" },
+      NEW_YORK,
+      ASKED,
+      "2026-11-20T04:00:00.000Z",
+    ],
+    // The clock is put back on the first of November 2026, and forward on the fourteenth of March
+    // 2027. The hour is the one it says on that day, whichever way it was put since: asked the
+    // evening before, 09:00 is fourteen hours of the world's clock on, then twelve, and not thirteen.
+    [
+      "on a day, once the clock was put back",
+      { on: "2026-11-01", at: "09:00" },
+      NEW_YORK,
+      "2026-10-20T12:00:00.000Z",
+      "2026-11-01T14:00:00.000Z",
+    ],
+    [
+      "on a day, once it was put forward",
+      { on: "2027-03-14", at: "09:00" },
+      NEW_YORK,
+      "2027-03-01T12:00:00.000Z",
+      "2027-03-14T13:00:00.000Z",
+    ],
+    [
+      "across the night it is put back",
+      { at: "09:00" },
+      NEW_YORK,
+      "2026-11-01T00:00:00.000Z",
+      "2026-11-01T14:00:00.000Z",
+    ],
+    [
+      "across the night it is put forward",
+      { at: "09:00" },
+      NEW_YORK,
+      "2027-03-14T01:00:00.000Z",
+      "2027-03-14T13:00:00.000Z",
+    ],
+    // An hour the clock skips that night is no hour of that day: the moment is just past it, and
+    // never one that has passed.
+    [
+      "just past an hour the clock skips, on a day",
+      { on: "2027-03-14", at: "02:30" },
+      NEW_YORK,
+      "2027-03-13T12:00:00.000Z",
+      "2027-03-14T07:30:00.000Z",
+    ],
+    [
+      "just past it, asked the evening before",
+      { at: "02:30" },
+      NEW_YORK,
+      "2027-03-14T01:00:00.000Z",
+      "2027-03-14T07:30:00.000Z",
+    ],
+    [
+      "just past it, asked at ten to two",
+      { at: "02:10" },
+      NEW_YORK,
+      "2027-03-14T06:50:00.000Z",
+      "2027-03-14T07:10:00.000Z",
+    ],
+    [
+      "at the last minute a wake is kept for",
+      { on: "+31", at: "12:10" },
+      SEOUL,
+      ASKED,
+      "2026-12-21T03:10:00.000Z",
+    ],
+    ["now, where nothing is said", {}, SEOUL, ASKED, undefined],
+  ])("is %s", (_name, given, zone, now, raised) => {
+    expect(ownWakeMoment(given, zone, new Date(now))?.toISOString()).toBe(raised);
+  });
+
+  it.each<[given: Given, says: string]>([
+    [{ in: "0" }, "Not a number of minutes, from 1 to 44640: 0"],
+    [{ in: "44641" }, "Not a number of minutes, from 1 to 44640: 44641"],
+    [{ at: "25:00" }, "Not an hour and a minute, as 14:30: 25:00"],
+    [{ in: "5", at: "14:00" }, "Say when, or nothing for now: console agent wake me"],
+    [
+      { on: "+31", at: "12:11" },
+      "A wake is kept for 31 days ahead at the most, and 2026-12-21 12:11 is further.",
+    ],
+    [
+      { on: "today", at: "09:00" },
+      "2026-11-20 09:00 has passed: the clock a wake goes by says 2026-11-20 12:10. Say a day and an hour to come; without --on, --at is the next time that clock says the hour.",
+    ],
+    [{ on: "2026-11-19", at: "23:00" }, "2026-11-19 23:00 has passed"],
+    // A day is spelled as a task's --due is, and is a day of the calendar.
+    [
+      { on: "someday", at: "09:00" },
+      "Not a day: someday. Say it as 2026-10-24, today, tomorrow, or +7",
+    ],
+    [{ on: "2026-11-31", at: "09:00" }, "Not a day of the calendar: 2026-11-31."],
+  ])("is refused as said by %j", (given, says) => {
+    expect(() => ownWakeMoment(given, SEOUL, new Date(ASKED))).toThrow(says);
+  });
+});
 
 describe("configuring, as the person", () => {
   it("lists the agent accounts, reads one by its handle, and writes its avatar as a picture file (ADR-0084)", async () => {
@@ -277,10 +407,6 @@ describe("configuring, as the person", () => {
     const said = await cli("agent new bolt --login bob --convert");
     expect(calls.at(-1)?.body).toMatchObject({ login: "bob", handle: "bolt", convert: true });
     expect(said.out()).toContain("bob is an agent account from now on, with everything it did.");
-    // The flag is in the command's own help, with the refusal it answers.
-    const help = await cli("help agent new");
-    expect(help.out()).toContain("[--seed <seed>] [--convert]");
-    expect(help.out()).toContain("agent.login_is_member");
   });
 
   it("sends an agent account a signal for a supervisor, and reads the record of them (ADR-0085)", async () => {
@@ -714,65 +840,6 @@ describe("configuring, as the person", () => {
       key: "morning",
     });
     expect(morning.out()).toContain("Take it away: console agent wake me --cancel --key morning.");
-    const on = (day: string, hour: string, zone = "Asia/Seoul", now: string | number = NOW) =>
-      ownWakeMoment({ on: day, at: hour }, zone, new Date(now))?.toISOString();
-    // Today's hour to come, so many days on, and a date.
-    expect(on("today", "14:30")).toBe("2026-11-20T05:30:00.000Z");
-    expect(on("+3", "09:00")).toBe("2026-11-23T00:00:00.000Z");
-    expect(on("2026-12-01", "08:15")).toBe("2026-11-30T23:15:00.000Z");
-    // Today is the day the workspace's clock says: in New York it is still the nineteenth.
-    expect(on("today", "23:00", "America/New_York")).toBe("2026-11-20T04:00:00.000Z");
-    // The hour is the one the zone's clock says on that day, whichever way it was put since:
-    // forward before the fourteenth of March 2027, back before the first of November 2026.
-    expect(on("2027-03-14", "09:00", "America/New_York", "2027-03-01T12:00:00.000Z")).toBe(
-      "2027-03-14T13:00:00.000Z",
-    );
-    expect(on("2026-11-01", "09:00", "America/New_York", "2026-10-20T12:00:00.000Z")).toBe(
-      "2026-11-01T14:00:00.000Z",
-    );
-    // An hour the clock skips that day is no hour of it: the moment is just past it.
-    expect(on("2027-03-14", "02:30", "America/New_York", "2027-03-13T12:00:00.000Z")).toBe(
-      "2027-03-14T07:30:00.000Z",
-    );
-    // Within the days a kept wake may lie ahead, to the minute, and never a moment that passed.
-    expect(on("+31", "12:10")).toBe("2026-12-21T03:10:00.000Z");
-    expect(() => on("+31", "12:11")).toThrow(
-      "A wake is kept for 31 days ahead at the most, and 2026-12-21 12:11 is further.",
-    );
-    expect(() => on("today", "09:00")).toThrow(
-      "2026-11-20 09:00 has passed: the clock a wake goes by says 2026-11-20 12:10. Say a day and an hour to come; without --on, --at is the next time that clock says the hour.",
-    );
-    expect(() => on("2026-11-19", "23:00")).toThrow("2026-11-19 23:00 has passed");
-    // A day is spelled as a task's --due is, and is a day of the calendar.
-    expect(() => on("someday", "09:00")).toThrow(
-      "Not a day: someday. Say it as 2026-10-24, today, tomorrow, or +7",
-    );
-    expect(() => on("2026-11-31", "09:00")).toThrow("Not a day of the calendar: 2026-11-31.");
-    // An hour that has passed today is tomorrow's.
-    expect(ownWakeMoment({ at: "09:00" }, "Asia/Seoul", new Date(NOW))?.toISOString()).toBe(
-      "2026-11-21T00:00:00.000Z",
-    );
-    expect(ownWakeMoment({}, "Asia/Seoul", new Date(NOW))).toBeUndefined();
-    // Across a night on which a zone's clock is put back, the hour asked for is the hour the
-    // clock says then: 09:00 in New York on the first of November 2026, asked the evening
-    // before, is fourteen hours of the world's clock on, not thirteen.
-    expect(
-      ownWakeMoment(
-        { at: "09:00" },
-        "America/New_York",
-        new Date("2026-11-01T00:00:00.000Z"),
-      )?.toISOString(),
-    ).toBe("2026-11-01T14:00:00.000Z");
-    // And across a night on which it is put forward: 09:00 on the fourteenth of March 2027,
-    // asked the evening before, is twelve hours of the world's clock on, not thirteen.
-    const forward = (at: string, now: string) =>
-      ownWakeMoment({ at }, "America/New_York", new Date(now))?.toISOString();
-    expect(forward("09:00", "2027-03-14T01:00:00.000Z")).toBe("2027-03-14T13:00:00.000Z");
-    // An hour the clock skips that night is no hour of that day: asked at ten to two for ten
-    // past two, the moment is twenty minutes on, when the clock says ten past three, and never
-    // one that has passed.
-    expect(forward("02:10", "2027-03-14T06:50:00.000Z")).toBe("2027-03-14T07:10:00.000Z");
-    expect(forward("02:30", "2027-03-14T01:00:00.000Z")).toBe("2027-03-14T07:30:00.000Z");
     // What the console refuses is said as it says it.
     await refuses("agent wake me", "As many within the hour as it may.", {
       exit: EXIT.failed,
@@ -787,29 +854,11 @@ describe("configuring, as the person", () => {
     });
     // What is not said right is asked for before the console is.
     const asked = calls.length;
-    await refuses("agent wake me --in 0", "Not a number of minutes, from 1 to 44640: 0", at);
     await refuses("agent wake me --in soon", "Not a number of minutes, from 1 to 44640: soon", at);
-    await refuses("agent wake me --at 25:00", "Not an hour and a minute, as 14:30: 25:00", at);
-    await refuses(
-      "agent wake me --in 5 --at 14:00",
-      "Say when, or nothing for now: console agent wake me",
-      at,
-    );
     await refuses('agent wake me --key "Not A Name"', "Not a name for a wake", at);
     await refuses(
       "agent wake me words more",
       "Say when, or nothing for now: console agent wake me",
-      at,
-    );
-    await refuses("agent wake me --on someday --at 09:00", "Not a day: someday", at);
-    await refuses(
-      "agent wake me --on today --at 09:00",
-      "2026-11-20 09:00 has passed: the clock a wake goes by says 2026-11-20 12:10",
-      at,
-    );
-    await refuses(
-      "agent wake me --on 2027-01-15 --at 09:00",
-      "A wake is kept for 31 days ahead at the most",
       at,
     );
     // A day is the day of an hour: by itself, or with minutes, it is answered with what to type.
@@ -1425,28 +1474,5 @@ describe("a member named by login, by @handle or by a handle alone", () => {
       "Several agent accounts sign in as acme-mira: @juno, @mira. Say which by its handle.\n",
     );
     expect(twice.calls.map((call) => call.key)).toEqual(["GET /api/v1/agents"]);
-  });
-
-  it("says the forms once, in what holds for every command, and names a member in a word on the pages", async () => {
-    const { cli } = fakeConsole({});
-    const everywhere = await cli("help everywhere", { env: {} });
-    expect(everywhere.out()).toContain(
-      "A member, a person or an agent account, is named (<member>) by login, by @handle, an agent\naccount's, or by the handle alone where no login is spelled so",
-    );
-    expect(everywhere.out()).toContain(
-      "An agent command takes its account by handle, with\nor without the @, else by login.",
-    );
-    // No page asks for a login where it takes a member: a login is what is let in, what an
-    // account signs in with, and what a sign-in is kept under on this machine.
-    for (const [name, help] of Object.entries(COMMAND_HELP)) {
-      for (const page of [help, ...Object.values(help.forms ?? {})]) {
-        const kept = page.usage
-          .replaceAll("--account <login>", "")
-          .replaceAll("--login <login>", "")
-          .replaceAll("person add <login>", "")
-          .replaceAll("person remove <login>", "");
-        expect(kept, name).not.toContain("<login");
-      }
-    }
   });
 });

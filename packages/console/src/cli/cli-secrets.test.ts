@@ -654,16 +654,5 @@ describe("configuring, as the person", () => {
       await refuses([...args], says);
     }
     expect(calls).toHaveLength(asked);
-    // The forms have a page of their own, which the page of the command names.
-    const help = await cli("help secret decline");
-    expect(
-      help
-        .out()
-        .startsWith(
-          "console secret --accept <offer id> [--as <name>] [--replace]\nconsole secret --decline <offer id>\n\n",
-        ),
-    ).toBe(true);
-    const page = await cli("help secret");
-    expect(page.out()).toContain("\n  accept, decline: A secret a member offered you");
   });
 });

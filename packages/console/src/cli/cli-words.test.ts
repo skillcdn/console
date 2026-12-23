@@ -1,7 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { MAX_SUMMARY_LENGTH } from "../limits.js";
 import { COMMAND_WORDS, EXIT } from "./cli.js";
-import { COMMAND_HELP, HELP_BOUNDS } from "./help.js";
+import { COMMAND_HELP, HELP_BOUNDS, helpFor } from "./help.js";
 import type { Install } from "./install.js";
 import { ME, PROJECT, TASK } from "./testing/board.js";
 import { cliAt, fakeConsole, IN, memoryNotices, ORIGIN, pageOf, refusalOf } from "./testing/cli.js";
@@ -24,10 +24,6 @@ describe("the console command", () => {
     expect(whole.out()).not.toContain("Exit codes");
     expect(whole.out()).toContain("console help <command> [<form>]");
     expect(new TextEncoder().encode(whole.out()).length).toBeLessThanOrEqual(HELP_BOUNDS.overview);
-    const everywhere = await cli("help everywhere", { env: {} });
-    // What holds everywhere: every exit code, the fourth included, and what any command may meet.
-    expect(everywhere.out()).toContain("4 the\ncommand and the console do not go together");
-    expect(everywhere.out()).toContain("auth.required: the token is not one the console knows");
     // Where the skill is, when the command knows; else where to ask.
     expect(whole.out()).toContain(
       "What a take does not make plain is in the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it).",
@@ -40,8 +36,7 @@ describe("the console command", () => {
       "What a take does not make plain is in the skill working-the-board:\n/usr/lib/node_modules/@skillcdn/console/skills/working-the-board/SKILL.md",
     );
     // A command's page: its forms a line each, with every flag, then what to know, its limits
-    // and its refusals. A command on a run says how the run is named, and what it refuses when
-    // it cannot tell.
+    // and its refusals. What each page says is held by help.test.ts.
     const report = await cli("help report", { env: {} });
     expect(
       report
@@ -50,33 +45,20 @@ describe("the console command", () => {
           "console report <markdown> [--run <id>]\nconsole report --file <path> [--run <id>]\nconsole report - [--run <id>]\n\n",
         ),
     ).toBe(true);
-    expect(report.out()).toContain("run.ambiguous: several runs of yours are open");
-    const login = await cli("help login", { env: {} });
-    expect(login.out()).toContain("--token-stdin: a token made by hand on the Agents page");
-    // A command of several forms says the first on its page and names the others, each with a
-    // page of its own: the flags of a form are on that page, and --help after a form opens it.
-    const task = await cli("help task", { env: {} });
-    expect(task.out()).not.toContain("--parent <number|id>");
-    expect(task.out()).toContain("each in full with console help task <form>:");
+    // A form has a page of its own, and --help after a form opens it.
     const taskNew = await cli("help task new", { env: {} });
     expect(
       taskNew.out().startsWith("console task new <title> [--body <markdown>|--file <path>]"),
     ).toBe(true);
-    expect(taskNew.out()).toContain("--parent <number|id>");
     const formFlagged = await cli("task new --help", { env: {} });
     expect(formFlagged.out()).toBe(taskNew.out());
-    const ofPlugin = await cli("plugin hello records --help", { env: {} });
-    expect(ofPlugin.out().startsWith("console plugin <key> records <collection>")).toBe(true);
+    // A page that names a skill says where it is, as the command knows it.
+    const desk = await cli("help desk", { skillsDir: "/opt/console/skills/", env: {} });
+    expect(desk.out()).toContain(": /opt/console/skills/keeping-a-desk/SKILL.md\n");
     const noForm = await cli("help task delete", { env: {}, exit: EXIT.usage });
     expect(noForm.err()).toBe(
       "Not a form of console task: delete. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n",
     );
-    const one = await cli("help ask", { env: {} });
-    expect(one.out()).toContain("--option");
-    expect(one.out()).toContain("Limits:");
-    expect(one.out()).toContain("decision.invalid_run");
-    const limits = await cli("help finish", { env: {} });
-    expect(limits.out()).toContain(String(MAX_SUMMARY_LENGTH));
     let version = await cli("--version", { version: "0.1.1", env: {} });
     expect(version.out()).toBe("console 0.1.1 (@skillcdn/console)\n");
     // Where the documentation of that version is, beside it and not in what a script reads (ADR-0294).
@@ -296,6 +278,37 @@ describe("the console command", () => {
     expect(r.err()).toContain("auth.deactivated: The person is deactivated.");
     expect(r.err()).toContain("People page");
     expect(r.err()).toContain("console logout");
+  });
+
+  it("sends whoever was refused on to commands there are, in forms and with flags they take", async () => {
+    const source = readFileSync(new URL("./cli.ts", import.meta.url), "utf8");
+    const hints = source.slice(source.indexOf("function hintFor("));
+    const codes = [...hints.slice(0, hints.indexOf("default:")).matchAll(/case "([a-z._]+)":/g)];
+    const everywhere = JSON.stringify(helpFor(["everywhere"]));
+    const sentTo: string[] = [];
+    for (const [, code = ""] of codes) {
+      const { cli } = fakeConsole({ "GET /api/v1/me": refusalOf(409, code, "Refused.") });
+      const { err } = await cli("whoami", {
+        exit: /^(?:client|console)\./.test(code) ? EXIT.incompatible : EXIT.failed,
+      });
+      const hint = err().replace(`${code}: Refused.\n`, "");
+      expect(hint, code).not.toBe("");
+      // A command is named as it is typed, and the console itself is "the console".
+      for (const [, line = ""] of hint.matchAll(/(?<!the |this )\bconsole ([a-z][^.;:,\n]*)/gi)) {
+        const [command = ""] = line.split(" ");
+        const page = JSON.stringify(COMMAND_HELP[command]);
+        expect(page, `${code}: console ${line}`).toBeDefined();
+        const [form] = /^[a-z]+(?:-[a-z]+)*(?: [a-z]+(?:-[a-z]+)*)* </.exec(line) ?? [""];
+        expect(page, `${code}: console ${line}`).toContain(form);
+        for (const [flag] of line.matchAll(/--[a-z-]+/g)) {
+          expect(page + everywhere, `${code}: console ${line}`).toContain(flag);
+        }
+        sentTo.push(command);
+      }
+    }
+    // Were the source spelled another way, nothing would be read of it and all of it would pass.
+    expect(codes.length).toBeGreaterThan(40);
+    expect(new Set(sentTo).size).toBeGreaterThan(10);
   });
 });
 

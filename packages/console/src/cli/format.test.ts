@@ -1,15 +1,38 @@
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  MAX_AGENT_LENGTH,
+  MAX_BODY_LENGTH,
+  MAX_DECIDERS,
+  MAX_LOGIN_LENGTH,
+  MAX_QUESTION_LENGTH,
+  MAX_SUMMARY_LENGTH,
+  MAX_TITLE_LENGTH,
+  MAX_WORKERS,
+} from "../limits.js";
 import type { RestPluginOperation } from "../plugin/rest-schemas.js";
 import {
+  type RestDecision,
+  type RestGoal,
   type RestTask,
   restCommentSchema,
-  restDecisionSchema,
-  restGoalSchema,
-  restProjectSchema,
   restRulesPluginSchema,
   restRulesSchema,
-  restTaskSchema,
 } from "../schemas.js";
+import {
+  aComment,
+  aDecision,
+  aGoal,
+  agentAccount,
+  aProject,
+  aProjectRef,
+  aRunBrief,
+  aTask,
+  BOB,
+  ENGINEERING,
+  idOf,
+  person,
+  WHEN,
+} from "../testing/fixtures.js";
 import {
   calledOf,
   formatAgentState,
@@ -34,6 +57,7 @@ import {
   formatRulesLeftOut,
   formatRunnerJob,
   formatTask,
+  formatTaskBrief,
   formatTaskChanged,
   formatTaskHead,
   formatTaskLine,
@@ -44,6 +68,8 @@ import {
   formatWork,
   rulesMark,
   setMomentZone,
+  TASK_BRIEF_AT_MOST,
+  type TaskBrief,
 } from "./format.js";
 
 describe("the usage of a plugin's command", () => {
@@ -88,30 +114,13 @@ describe("the usage of a plugin's command", () => {
   });
 });
 
-const alice = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  login: "alice",
-  name: "Alice Example",
-  avatar: null,
-  role: "member",
-  status: "active",
-  source: "organization",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-
+const alice = person({ name: "Alice Example" });
 const AGENT = "Claude Code on the laptop";
+const MADE = { createdAt: "2026-11-06T08:00:00.000Z", updatedAt: "2026-11-06T08:00:00.000Z" };
 
-const decision = (overrides: Record<string, unknown> = {}) =>
-  restDecisionSchema.parse({
-    id: "0199c4d8-0000-7000-8000-000000000020",
+const decision = (over: Partial<RestDecision> = {}) =>
+  aDecision({
     question: "Which?",
-    body: "",
     options: [
       { id: "1", label: "This" },
       { id: "2", label: "That" },
@@ -120,66 +129,23 @@ const decision = (overrides: Record<string, unknown> = {}) =>
     taskNumber: null,
     raisedBy: alice,
     decider: alice,
-    run: { id: "0199c4d8-0000-7000-8000-000000000040", agent: AGENT },
-    plugin: null,
-    answer: null,
-    outcome: null,
-    deciders: [overrides.decider ?? alice],
-    outcomeBy: null,
-    outcomeAgent: null,
-    outcomeAt: null,
-    files: [],
-    createdAt: "2026-11-06T08:00:00.000Z",
-    updatedAt: "2026-11-06T10:00:00.000Z",
-    ...overrides,
+    run: { id: idOf(40), agent: AGENT },
+    ...MADE,
+    ...over,
   });
 
-const task = (overrides: Record<string, unknown> = {}) =>
-  restTaskSchema.parse({
-    id: "0199c4d8-0000-7000-8000-000000000010",
-    number: 7,
+const task = (over: Partial<RestTask> = {}) =>
+  aTask({
     title: "Fix the parser",
-    body: "",
-    state: "ready",
     priority: "normal",
     owner: alice,
-    plugin: null,
     workers: [],
-    parentId: null,
-    category: null,
-    goalId: null,
-    startsOn: null,
-    dueOn: null,
-    startedAt: null,
-    doneAt: null,
-    agent: null,
-    reviewer: null,
-    lastRunEndedAt: null,
-    archivedAt: null,
-    links: [],
-    openDecisions: 0,
-    openRuns: 0,
-    createdAt: "2026-11-06T08:00:00.000Z",
-    updatedAt: "2026-11-06T08:00:00.000Z",
-    ...overrides,
+    ...MADE,
+    ...over,
   });
 
-const goal = (overrides: Record<string, unknown> = {}) =>
-  restGoalSchema.parse({
-    id: "0199c4d8-0000-7000-8000-000000000030",
-    title: "Ship v1",
-    body: "",
-    state: "planned",
-    category: null,
-    startsOn: null,
-    dueOn: null,
-    createdBy: alice,
-    taskCounts: { idea: 0, ready: 0, in_progress: 0, in_review: 0, done: 0, dropped: 0 },
-    agent: null,
-    createdAt: "2026-11-06T08:00:00.000Z",
-    updatedAt: "2026-11-06T08:00:00.000Z",
-    ...overrides,
-  });
+const goal = (over: Partial<RestGoal> = {}) =>
+  aGoal({ title: "Ship v1", state: "planned", dueOn: null, createdBy: alice, ...MADE, ...over });
 
 // A record that names the person who did a thing names the agent they did it through
 // (ADR-0056): the command prints it beside the login, and nothing when they did it themselves.
@@ -267,14 +233,7 @@ describe("the moments of a decision", () => {
       reviews: [],
       decisions: [
         {
-          project: {
-            key: "web",
-            name: "The web app",
-            color: null,
-            symbol: null,
-            glyph: null,
-            icon: null,
-          },
+          project: aProjectRef(),
           decision: waiting,
         },
       ],
@@ -476,36 +435,21 @@ describe("a grant in a line", () => {
 });
 
 describe("a member's line", () => {
-  const person = {
-    id: "0199c4d8-0000-7000-8000-000000000001",
-    login: "carol",
-    name: "Carol",
-    avatar: null,
-    role: "member",
-    status: "active",
-    source: "listed",
-    deactivatedAt: null,
-    managerId: null,
-    language: null,
-    kind: "person",
-    handle: null,
-    title: null,
-    avatarParts: null,
-  } as const;
+  const carol = person({ login: "carol", name: "Carol" });
 
   it("says a person as it always did, and what they do where a title says", () => {
-    expect(formatPersonLine(person)).toBe("carol  Carol  (member)");
-    expect(formatPersonLine({ ...person, name: null })).toBe("carol  (member)");
-    expect(formatPersonLine({ ...person, title: "Designer" }, "alice")).toBe(
+    expect(formatPersonLine(carol)).toBe("carol  Carol  (member)");
+    expect(formatPersonLine({ ...carol, name: null })).toBe("carol  (member)");
+    expect(formatPersonLine({ ...carol, title: "Designer" }, "alice")).toBe(
       "carol  Carol, Designer  (member, reports to alice)",
     );
-    expect(formatPersonLine({ ...person, status: "deactivated" })).toBe(
+    expect(formatPersonLine({ ...carol, status: "deactivated" })).toBe(
       "carol  Carol  (member, deactivated)",
     );
   });
 
   it("says an agent account by its handle too, that it is one, and that nobody signed in with it yet (ADR-0084)", () => {
-    const mira = { ...person, name: "Mira", kind: "agent", handle: "mira" } as const;
+    const mira = agentAccount({ login: "carol", managerId: null });
     expect(formatPersonLine({ ...mira, title: "Release engineer", invited: true }, "alice")).toBe(
       "carol @mira  Mira, Release engineer  (agent account, member, not signed in yet, reports to alice)",
     );
@@ -515,8 +459,8 @@ describe("a member's line", () => {
   it("calls an agent account by its handle where a line names who has a task, and a person by their login (ADR-0084)", () => {
     // A task with a person and an agent account at work on it reads as both: `@mira` is what
     // the command takes for the account wherever it takes a login.
-    const mira = { ...person, name: "Mira", kind: "agent", handle: "mira" } as const;
-    expect(calledOf(person)).toBe("carol");
+    const mira = agentAccount({ login: "carol", managerId: null });
+    expect(calledOf(carol)).toBe("carol");
     expect(calledOf(mira)).toBe("@mira");
     expect(calledOf({ login: "dave", handle: null })).toBe("dave");
     const shared = task({ owner: mira, workers: [alice, mira] });
@@ -529,22 +473,7 @@ describe("a member's line", () => {
 
 describe("how an agent account stands, in a line", () => {
   const mira = {
-    person: {
-      id: "0199c4d8-0000-7000-8000-000000000009",
-      login: "acme-mira",
-      name: "Mira",
-      avatar: null,
-      role: "member",
-      status: "active",
-      source: "listed",
-      deactivatedAt: null,
-      managerId: null,
-      language: null,
-      title: null,
-      avatarParts: null,
-      kind: "agent",
-      handle: "mira",
-    },
+    person: agentAccount({ managerId: null }),
     manager: null,
     supervised: true,
     state: null,
@@ -737,6 +666,126 @@ describe("what a command that wrote on a task answers", () => {
 // The same of a goal, a project and a decision (ADR-0218): the fields sent or where the thing
 // stands now, and its head; never a body, a description, a note or what followed, which the
 // caller has just typed or did not ask to read.
+describe("a task in brief (ADR-0218)", () => {
+  const PAGE = "https://console.test/projects/web/tasks/7";
+  const long = (length: number) => "word ".repeat(length / 5);
+  /** As much as a task may carry of itself, beside the people on it. */
+  const laden = {
+    title: long(MAX_TITLE_LENGTH).trim(),
+    parentId: idOf(11),
+    category: ENGINEERING,
+    goalId: idOf(30),
+    dueOn: "2026-10-24",
+    startedAt: WHEN,
+  };
+  const ended = aRunBrief({
+    status: "finished",
+    endedAt: WHEN,
+    summary: long(MAX_SUMMARY_LENGTH),
+    waitingFor: idOf(20),
+  });
+  const brief = (over: Partial<TaskBrief> = {}): TaskBrief => ({
+    waiting: [],
+    run: undefined,
+    comments: [],
+    page: PAGE,
+    whole: "console task 7",
+    ...over,
+  });
+
+  it("stays within its bound with a title, questions, a summary and a discussion as long as each may be", () => {
+    const text = formatTaskBrief(
+      task({
+        ...laden,
+        body: long(MAX_BODY_LENGTH),
+        workers: [alice, BOB],
+        startsOn: "2026-10-01",
+        doneAt: WHEN,
+        openDecisions: 12,
+      }),
+      brief({
+        waiting: Array.from({ length: 12 }, (_, at) =>
+          decision({ id: idOf(300 + at), question: long(MAX_QUESTION_LENGTH), decider: BOB }),
+        ),
+        run: ended,
+        comments: Array.from({ length: 200 }, () => aComment({ body: long(MAX_BODY_LENGTH) })),
+      }),
+    );
+    expect(text.length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
+    expect(text).toContain("\ndecisions waiting: 12\n");
+    expect(text).toContain("\n  ... 9 more\n");
+    expect(text).toContain("\ncomments: 200, the last by bob at ");
+    expect(text.split("\n").length).toBeLessThanOrEqual(15);
+  });
+
+  /**
+   * As many on it as may be: every worker a task takes, every decider each of the decisions
+   * named is for, the owner, the reviewer, whoever ran it and whoever wrote last.
+   */
+  const crowded = (login: (at: number) => string, agent: string, whole = "console task 7") => {
+    const called = (at: number) => person({ id: idOf(500 + at), login: login(at) });
+    return formatTaskBrief(
+      task({
+        ...laden,
+        owner: called(90),
+        reviewer: called(91),
+        workers: Array.from({ length: MAX_WORKERS }, (_, at) => called(at)),
+        openDecisions: 3,
+      }),
+      brief({
+        waiting: Array.from({ length: 3 }, (_, at) =>
+          decision({
+            id: idOf(400 + at),
+            question: long(MAX_QUESTION_LENGTH),
+            raisedBy: called(80 + at),
+            decider: called(30),
+            deciders: Array.from({ length: MAX_DECIDERS }, (_, one) => called(30 + one)),
+            run: { id: idOf(40), agent },
+          }),
+        ),
+        run: { ...ended, person: called(92), agent },
+        comments: [aComment({ author: called(93) })],
+        whole,
+      }),
+    );
+  };
+
+  it("names the first few of a line's people and counts the rest, cuts what is still past its bound, and keeps the line that reads it whole", () => {
+    // Each called by a login as long as one may be, and that line carries an account as long.
+    const whole = `console task 7 --account ${"a".repeat(MAX_LOGIN_LENGTH)}`;
+    const text = crowded(
+      (at) => `${String(at).padStart(2, "0")}${"x".repeat(MAX_LOGIN_LENGTH - 2)}`,
+      "a".repeat(MAX_AGENT_LENGTH),
+      whole,
+    );
+    expect(text.length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
+    expect(text).toContain(" and 17 more");
+    expect(text).toMatch(/\n\.\.\. cut here: \d+ characters more, in the task read whole\n/);
+    expect(text.endsWith(`\nWhole, with its body, its discussion and every run: ${whole}`)).toBe(
+      true,
+    );
+  });
+
+  it("cuts nothing of as many people with logins of an ordinary length", () => {
+    const text = crowded((at) => `member-${at}@a-company.example`, "Claude Code");
+    expect(text.length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
+    expect(text).toContain(
+      "workers: member-0@a-company.example, member-1@a-company.example, member-2@a-company.example and 17 more  reviewer: member-91@a-company.example\n",
+    );
+    expect(text).toContain(
+      ", for member-30@a-company.example, member-31@a-company.example, member-32@a-company.example and 7 more, at ",
+    );
+    expect(text).not.toContain("cut here");
+  });
+
+  it("cuts a question between two characters, never within one that takes two", () => {
+    const question = `${"a".repeat(118)}${String.fromCodePoint(0x1f600)}${"b".repeat(40)}`;
+    const text = formatTaskBrief(task(), brief({ waiting: [decision({ question })] }));
+    expect(text.isWellFormed()).toBe(true);
+    expect(text).toContain(`  ${"a".repeat(118)}…  (asked by`);
+  });
+});
+
 describe("what a command that wrote on a goal, a project or a decision answers", () => {
   it("names the fields sent on a goal, then its head as console goal <id> begins, without its body", () => {
     const set = goal({
@@ -761,24 +810,12 @@ describe("what a command that wrote on a goal, a project or a decision answers",
   });
 
   it("names the fields sent on a project, then its head as console project <key> begins, without its description", () => {
-    const ops = restProjectSchema.parse({
-      packToken: null,
-      glyph: null,
-      archivedAt: null,
-      id: "0199c4d8-0000-7000-8000-000000000050",
+    const ops = aProject({
       key: "ops",
       name: "Operations",
       description: "A long description that the caller typed.",
-      visibility: "private",
-      skillsAddress: null,
       color: "teal",
       symbol: "OP",
-      icon: null,
-      role: "owner",
-      openDecisions: 0,
-      openRuns: 0,
-      createdAt: "2026-11-06T08:00:00.000Z",
-      updatedAt: "2026-11-06T08:00:00.000Z",
     });
     expect(formatProjectHead(ops)).toBe(
       [
@@ -842,14 +879,7 @@ describe("what a command that wrote on a goal, a project or a decision answers",
 });
 
 describe("a review that waits on a decision (ADR-0255)", () => {
-  const project = {
-    key: "web",
-    name: "The web app",
-    color: null,
-    symbol: null,
-    glyph: null,
-    icon: null,
-  };
+  const project = aProjectRef();
 
   it("says on the plate that a task with a decision waiting is judged after its answer, only where there is one", () => {
     const waiting = task({ number: 9, state: "in_review", openDecisions: 1 });

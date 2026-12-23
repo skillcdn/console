@@ -615,13 +615,5 @@ describe("configuring, as the person", () => {
     await refuses("category edit engineering", "Say what to change: --name or --color");
     await refuses("category new ops", "Say the key and the name: console category new");
     await refuses("category new ops Ops --color crimson", "Not a colour: crimson");
-    const help = await cli("help category", { env: {} });
-    expect(help.out()).toContain("category.in_use");
-    const whole = await cli("help", { env: {} });
-    expect(whole.out()).toContain(
-      "  workspace  person  team  project  member  category    for an administrator or an owner",
-    );
-    const project = await cli("help project new", { env: {} });
-    expect(project.out()).toContain('project new <key> "<name>"');
   });
 });

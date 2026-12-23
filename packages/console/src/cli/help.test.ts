@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_SUMMARY_LENGTH } from "../limits.js";
 import { RESERVED_HANDLES } from "../schemas.js";
 import {
   COMMAND_GROUPS,
@@ -16,16 +17,22 @@ const bytes = (text: string): number => new TextEncoder().encode(text).length;
 const SKILLS =
   "C:\\Users\\someone\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\";
 
+/** The page of the words typed after `console help`. */
+const pageOf = (words: string, skillsDir?: string): string => {
+  const found = helpFor(words.split(" "), skillsDir);
+  if (!("page" in found)) {
+    throw new Error(`no page for ${words}`);
+  }
+  return found.page;
+};
+
 /** Every page there is: a command's, and each of its forms'. */
-const pages = (): { readonly words: readonly string[]; readonly text: string }[] =>
+const pages = (): { readonly words: string; readonly text: string }[] =>
   Object.entries(COMMAND_HELP).flatMap(([name, help]) =>
-    [[name], ...Object.keys(help.forms ?? {}).map((form) => [name, form])].map((words) => {
-      const found = helpFor(words, SKILLS);
-      if (!("page" in found)) {
-        throw new Error(`no page for ${words.join(" ")}`);
-      }
-      return { words, text: found.page };
-    }),
+    [name, ...Object.keys(help.forms ?? {}).map((form) => `${name} ${form}`)].map((words) => ({
+      words,
+      text: pageOf(words, SKILLS),
+    })),
   );
 
 describe("the help of the command (ADR-0167)", () => {
@@ -39,6 +46,11 @@ describe("the help of the command (ADR-0167)", () => {
     for (const name of listed) {
       expect(overview, name).toMatch(new RegExp(`^  (?:\\S+  )*${name}(?:  \\S+)*  `, "m"));
     }
+    // What a machine runs for itself stands in one row, last, and what is for an administrator in one.
+    expect(overview).toContain("\nA machine's own\n  serve  desk  runner  ");
+    expect(overview).toContain(
+      "\n  workspace  person  team  project  member  category    for an administrator or an owner",
+    );
     // It says where a command is said in full, where what holds everywhere is, and the skill.
     expect(overview).toContain("console help <command> [<form>]");
     expect(overview).toContain("console help everywhere");
@@ -47,36 +59,164 @@ describe("the help of the command (ADR-0167)", () => {
 
   it("keeps every page within its bound, a command's and a form's", () => {
     const over = pages()
-      .map(({ words, text }) => ({ page: words.join(" "), size: bytes(text) }))
+      .map(({ words, text }) => ({ page: words, size: bytes(text) }))
       .filter(({ size }) => size > HELP_BOUNDS.page);
     expect(over).toEqual([]);
-    const everywhere = helpFor(["everywhere"]);
-    expect("page" in everywhere && bytes(everywhere.page)).toBeLessThanOrEqual(HELP_BOUNDS.page);
+    expect(bytes(pageOf("everywhere"))).toBeLessThanOrEqual(HELP_BOUNDS.page);
+  });
+
+  it.each<[words: string, starts: string, holds: readonly string[]]>([
+    [
+      "everywhere",
+      "",
+      [
+        // Every exit code, the fourth included, and what any command may meet.
+        "4 the\ncommand and the console do not go together",
+        "auth.required: the token is not one the console knows",
+        "A member, a person or an agent account, is named (<member>) by login, by @handle, an agent\naccount's, or by the handle alone where no login is spelled so",
+        "An agent command takes its account by handle, with\nor without the @, else by login.",
+      ],
+    ],
+    [
+      // A command on a run says how the run is named, and what it refuses when it cannot tell.
+      "report",
+      "console report <markdown> [--run <id>]\nconsole report --file <path> [--run <id>]\nconsole report - [--run <id>]\n\n",
+      ["run.ambiguous: several runs of yours are open"],
+    ],
+    ["login", "console login", ["--token-stdin: a token made by hand on the Agents page"]],
+    ["ask", "console ask", ["--option", "Limits:", "decision.invalid_run"]],
+    ["finish", "console finish", [String(MAX_SUMMARY_LENGTH)]],
+    [
+      "task new",
+      "console task new <title> [--body <markdown>|--file <path>]",
+      ["--parent <number|id>"],
+    ],
+    // One page for the two, opened by either word.
+    ["task follow", "console task follow <number|id>\n", ["console task mute <number|id>\n"]],
+    ["task mute", "console task follow <number|id>\n", ["console task mute <number|id>\n"]],
+    ["goal", "console goal", ["--starts <day|none>", "goal.invalid_dates"]],
+    ["project new", 'console project new <key> "<name>"', []],
+    ["category", "console category", ["category.in_use"]],
+    ["agent new", "console agent new", ["[--seed <seed>] [--convert]", "agent.login_is_member"]],
+    [
+      "agent messages",
+      "console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]",
+      [],
+    ],
+    [
+      "agent say",
+      "console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--again]",
+      [],
+    ],
+    [
+      "agent listen",
+      "console agent listen [<source>:<conversation>[:<thread>]] [--off]",
+      [
+        "listen slack:C0123ABCD --off: that conversation is left out",
+        "where its store keeps the token that reads it (slack.user_token)",
+      ],
+    ],
+    ["secret", "console secret", ["\n  accept, decline: A secret a member offered you"]],
+    [
+      "secret decline",
+      "console secret --accept <offer id> [--as <name>] [--replace]\nconsole secret --decline <offer id>\n\n",
+      [],
+    ],
+    [
+      "notifications",
+      "console notifications",
+      ["notifications --read <id> [<id>...]", "limit: 1 to 200"],
+    ],
+    [
+      "notify",
+      "console notify",
+      [
+        "kind: one of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent",
+        "--own-agents on|off",
+        // What a plugin sends on is set at the plugin: the command has no flag for it.
+        "is chosen at that plugin",
+      ],
+    ],
+    ["plugin records", "console plugin <key> records <collection>", []],
+    [
+      "desk",
+      "console desk [<directory>] [--web]",
+      [
+        "A desk is bound to no project",
+        "In an agent account's desk, which console agent setup settles, desk . --web writes that shell and nothing else.",
+        "\n  check: Says whether the records a desk keeps read right.\n",
+        // What it writes is the least, and what a desk keeps is its member's to say (ADR-0122).
+        "It writes the least: README.md; AGENTS.md, the instructions of an agent that works for you there; CLAUDE.md, which points a product to them; and .gitignore.",
+        // The skill that shapes a desk is named with its place, as whoami names the board's.
+        "How a desk is shaped to what its member asks to keep and to see is the skill keeping-a-desk, shipped with this command (in the skills folder of the package @skillcdn/console, which this build has none of beside it).\n",
+      ],
+    ],
+  ])(
+    "says in the page of %s its forms, and what is known by no other page",
+    (words, starts, holds) => {
+      const page = pageOf(words);
+      expect(page.slice(0, starts.length)).toBe(starts);
+      for (const text of holds) {
+        expect(page).toContain(text);
+      }
+    },
+  );
+
+  it("leaves out of a page what is said on another, or is no flag of its command", () => {
+    // The flags of a form are on the form's page.
+    expect(pageOf("task")).not.toContain("--parent <number|id>");
+    expect(pageOf("task follow")).not.toContain("--off");
+    expect(pageOf("notify")).not.toContain("--via");
+    expect(pageOf("desk")).not.toContain("records/README.md");
+  });
+
+  it("names a skill of the package with its place on the pages that send to one, and there alone", () => {
+    const sent = pages().flatMap(({ words, text }) =>
+      [...text.matchAll(/shipped with this command: (.*)\\([a-z-]+)\\SKILL\.md/g)].map(
+        ([, at, skill]) => ({ words, at: `${at}\\`, skill }),
+      ),
+    );
+    expect(sent.filter(({ at }) => at !== SKILLS)).toEqual([]);
+    expect(sent.map(({ words, skill }) => `${words}: ${skill}`)).toEqual([
+      "workspace pack-keeper: keeping-the-pack",
+      "skills notes: keeping-the-pack",
+      "skill note: keeping-the-pack",
+      "desk: keeping-a-desk",
+    ]);
+  });
+
+  it("names a member in a word on every page", () => {
+    // No page asks for a login where it takes a member: a login is what is let in, what an
+    // account signs in with, and what a sign-in is kept under on this machine.
+    for (const [name, help] of Object.entries(COMMAND_HELP)) {
+      for (const page of [help, ...Object.values(help.forms ?? {})]) {
+        const kept = page.usage
+          .replaceAll("--account <login>", "")
+          .replaceAll("--login <login>", "")
+          .replaceAll("person add <login>", "")
+          .replaceAll("person remove <login>", "");
+        expect(kept, name).not.toContain("<login");
+      }
+    }
   });
 
   it("prints a page's forms a line each, and names the forms that have a page of their own", () => {
-    const task = helpFor(["task"]);
-    if (!("page" in task)) {
-      throw new Error("task has a page");
-    }
-    expect(task.page.startsWith("console task <number|id> [--brief]\n\n")).toBe(true);
+    const task = pageOf("task");
+    expect(task.startsWith("console task <number|id> [--brief]\n\n")).toBe(true);
     // What the brief read is for is said in a sentence (ADR-0218).
-    expect(task.page).toContain("--brief is for when the question is where the task stands");
-    expect(task.page).toContain("Its other forms, each in full with console help task <form>:");
+    expect(task).toContain("--brief is for when the question is where the task stands");
+    expect(task).toContain("Its other forms, each in full with console help task <form>:");
     // Words that open one page stand on one line, with what the page is of.
-    expect(task.page).toContain("\n  new: Writes a task down");
-    expect(task.page).toContain("\n  archive, restore: Puts a task away");
-    expect(task.page).toContain("\n  follow, mute: Turns a task's notifications on");
-    const put = helpFor(["task", "restore"]);
-    if (!("page" in put)) {
-      throw new Error("task restore has a page");
-    }
+    expect(task).toContain("\n  new: Writes a task down");
+    expect(task).toContain("\n  archive, restore: Puts a task away");
+    expect(task).toContain("\n  follow, mute: Turns a task's notifications on");
+    const put = pageOf("task restore");
     expect(
-      put.page.startsWith(
+      put.startsWith(
         "console task archive <number|id>\nconsole task archive --goal <id>\nconsole task restore <number|id>\n\n",
       ),
     ).toBe(true);
-    expect(put.page).toContain("The command's other forms: console help task");
+    expect(put).toContain("The command's other forms: console help task");
     // Every form's usage names its command, so that a line of it is one to type.
     for (const [name, help] of Object.entries(COMMAND_HELP)) {
       for (const [form, page] of Object.entries(help.forms ?? {})) {
@@ -91,44 +231,30 @@ describe("the help of the command (ADR-0167)", () => {
   });
 
   it("names the verdict's forms on one page, and the reviewer's flag where a task is written or changed (ADR-0215)", () => {
-    const pass = helpFor(["task", "pass"]);
-    expect(pass).toEqual(helpFor(["task", "back"]));
-    const page = "page" in pass ? pass.page : "";
+    const page = pageOf("task pass");
+    expect(pageOf("task back")).toBe(page);
     expect(page).toContain('console task pass <number|id> ["<markdown>"|--file <path>]\n');
     expect(page).toContain('console task back <number|id> "<markdown>"|--file <path>\n');
     expect(page).toContain("task.not_in_review");
-    const task = helpFor(["task"]);
-    expect("page" in task ? task.page : "").toContain("\n  pass, back: Gives the verdict");
+    expect(pageOf("task")).toContain("\n  pass, back: Gives the verdict");
     for (const form of ["new", "edit"]) {
-      const found = helpFor(["task", form]);
-      expect("page" in found ? found.page : "", form).toContain("[--reviewer <member|me|none>]");
-      expect("page" in found ? found.page : "", form).toContain("task.invalid_reviewer");
+      const written = pageOf(`task ${form}`);
+      expect(written, form).toContain("[--reviewer <member|me|none>]");
+      expect(written, form).toContain("task.invalid_reviewer");
     }
     // The kinds a member who chose nothing is told of are the vocabulary's own.
-    const notify = helpFor(["notify"]);
-    expect("page" in notify ? notify.page : "").toContain(
+    const notify = pageOf("notify");
+    expect(notify).toContain(
       "an agent account of ready, review, commented, decision, answered and agent",
     );
-    expect("page" in notify ? notify.page : "").toContain(
-      "A person who chose nothing is told of review, decision and agent",
-    );
+    expect(notify).toContain("A person who chose nothing is told of review, decision and agent");
   });
 
   it("says a picture's refusal on every page whose command puts a file among the board's files (ADR-0263)", () => {
     // Each of these uploads a file of this machine to the board's files, where a picture is
     // kept without what is beside its image and one that cannot be read to its end is refused.
-    for (const words of [
-      ["hand-in"],
-      ["comment"],
-      ["ask"],
-      ["doc", "attach"],
-      ["project", "icon"],
-      ["plugin"],
-    ]) {
-      const found = helpFor(words, SKILLS);
-      expect("page" in found ? found.page : "", words.join(" ")).toContain(
-        "file.unreadable_picture",
-      );
+    for (const words of ["hand-in", "comment", "ask", "doc attach", "project icon", "plugin"]) {
+      expect(pageOf(words), words).toContain("file.unreadable_picture");
     }
   });
 
@@ -192,11 +318,9 @@ describe("the help of the command (ADR-0167)", () => {
 
   it("says of --rules what the first line of the rules says: a take in this session", () => {
     // "A later take" was read as the take after the next, and the rules were printed twice.
-    for (const words of [["take"], ["rules"]]) {
-      const found = helpFor(words, SKILLS);
-      const page = "page" in found ? found.page : "";
-      expect(page, words.join(" ")).toContain("a take in this session");
-      expect(page, words.join(" ")).not.toContain("a later take");
+    for (const words of ["take", "rules"]) {
+      expect(pageOf(words), words).toContain("a take in this session");
+      expect(pageOf(words), words).not.toContain("a later take");
     }
   });
 
@@ -211,11 +335,9 @@ describe("the help of the command (ADR-0167)", () => {
   it("says every word no agent account may be called, in the limits of agent new", () => {
     // The page named four of them once, and its reader took `wake` for a handle one may make:
     // the line is made of the list the console refuses by, so that it names them all.
-    const made = helpFor(["agent", "new"]);
-    if (!("page" in made)) {
-      throw new Error("agent new has a page");
-    }
-    const line = made.page.split("\n").find((one) => one.trimStart().startsWith("handle: "));
+    const line = pageOf("agent new")
+      .split("\n")
+      .find((one) => one.trimStart().startsWith("handle: "));
     expect(line).toBeDefined();
     const named = (line ?? "").split("; none of ")[1]?.split(", ");
     expect(named).toEqual([...RESERVED_HANDLES]);

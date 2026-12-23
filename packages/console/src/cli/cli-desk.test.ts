@@ -542,39 +542,6 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       "/work/desk/web/index.html",
     ]);
   });
-
-  it("says itself in full in its own help, and stays off the map, as what a person runs for themselves does", async () => {
-    const { cli } = fakeConsole({});
-    const own = await cli("help desk", { env: {} });
-    expect(own.out()).toContain("console desk [<directory>] [--web]");
-    expect(own.out()).toContain("A desk is bound to no project");
-    expect(own.out()).toContain(
-      "In an agent account's desk, which console agent setup settles, desk . --web writes that shell and nothing else.",
-    );
-    expect(own.out()).toContain("\n  check: Says whether the records a desk keeps read right.\n");
-    // What it writes is the least, and what a desk keeps is its member's to say (ADR-0122).
-    expect(own.out()).toContain(
-      "It writes the least: README.md; AGENTS.md, the instructions of an agent that works for you there; CLAUDE.md, which points a product to them; and .gitignore.",
-    );
-    expect(own.out()).not.toContain("records/README.md");
-    // The skill that shapes a desk is named with its place, as whoami names the board's.
-    expect(own.out()).toContain(
-      "How a desk is shaped to what its member asks to keep and to see is the skill keeping-a-desk, shipped with this command (in the skills folder of the package @skillcdn/console, which this build has none of beside it).\n",
-    );
-    const placed = await cli("help desk", {
-      skillsDir: "C:\\npm\\node_modules\\@skillcdn\\console\\skills\\",
-      env: {},
-    });
-    expect(placed.out()).toContain(
-      "is the skill keeping-a-desk, shipped with this command: C:\\npm\\node_modules\\@skillcdn\\console\\skills\\keeping-a-desk\\SKILL.md\n",
-    );
-    // No other command's help names a skill of its own.
-    const other = await cli("help serve", { skillsDir: SKILLS, env: {} });
-    expect(other.out()).not.toContain("shipped with this command");
-    // The table names what a machine runs for itself in one row, last.
-    const map = await cli("", { env: {} });
-    expect(map.out()).toContain("\nA machine's own\n  serve  desk  runner  ");
-  });
 });
 
 describe("the check of a desk's records on the command line (ADR-0117)", () => {
@@ -722,27 +689,6 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
         "",
       ].join("\n"),
     );
-  });
-
-  it("notes a use dated before its item was made, and ends in 0: only the member knows which day is wrong", async () => {
-    const run = await cliAt(silent, "desk check", {
-      recordsAt: recordsOf({
-        ...RECORDS,
-        "ad-creatives/uses.json": [{ item: "c-001", on: "2026-11-02", where: "The teaser" }],
-        "ad-creatives/metrics.json": [{ item: "c-001", on: "2026-11-01", values: { clicks: 3 } }],
-      }).recordsAt,
-      env: {},
-    });
-    expect(run.out()).toBe(
-      [
-        "note: records/ad-creatives/uses.json: [0] is dated 2026-11-02, before its item c-001 was made (2026-11-03)",
-        "note: records/ad-creatives/metrics.json: [0] is dated 2026-11-01, before its item c-001 was made (2026-11-03)",
-        "The records in /work/desk read right: 1 collection.",
-        "  ad-creatives: 1 item, 1 use, 1 row of figures",
-        "",
-      ].join("\n"),
-    );
-    expect(run.err()).toBe("");
   });
 
   it("answers what it found as JSON with --json, and still ends in 1 where there is a problem", async () => {

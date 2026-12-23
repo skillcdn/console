@@ -469,31 +469,4 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       [AT]: refusalOf(403, "auth.forbidden", "Not yours to read."),
     }).refuses("task 7", "auth.forbidden: Not yours to read.", { exit: EXIT.failed });
   });
-
-  it("says each command in its own help, with the kinds and what is refused", async () => {
-    const { cli } = fakeConsole({});
-    const notifications = await cli("help notifications", { env: {} });
-    expect(notifications.out()).toContain("notifications --read <id> [<id>...]");
-    expect(notifications.out()).toContain("limit: 1 to 200");
-    const notify = await cli("notify --help", { env: {} });
-    expect(notify.out()).toContain(
-      "kind: one of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent",
-    );
-    expect(notify.out()).toContain("--own-agents on|off");
-    // What a plugin sends on is set at the plugin: the command has no flag for it.
-    expect(notify.out()).not.toContain("--via");
-    expect(notify.out()).toContain("is chosen at that plugin");
-    for (const word of ["follow", "mute"]) {
-      // One page for the two, opened by either word after its command, and by neither alone.
-      const one = await cli(`help task "${word}"`, { env: {} });
-      expect(one.out()).toContain(`console task ${word} <number|id>
-`);
-      const bare = await cli(`help "${word}"`, { env: {}, exit: EXIT.usage });
-      expect(bare.out()).toBe("");
-      expect(bare.err()).toBe(
-        `Not a command: ${word}. It is a form: task ${word}. console help lists the commands.\n`,
-      );
-      expect(one.out()).not.toContain("--off");
-    }
-  });
 });

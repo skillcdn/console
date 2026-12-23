@@ -1,9 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   CLEAR_LATER_SCRIPT,
   ClipboardError,
@@ -59,6 +60,18 @@ const inWords = (asked: readonly Asked[], value: string): boolean =>
       (word) => word.includes(value) || word.includes(base64(value)),
     ),
   );
+
+/** What a call is refused with: an error of the clipboard's own, which never says the value. */
+const refusedBy = async (call: Promise<unknown> | undefined): Promise<string> => {
+  const error = await call?.then(
+    () => undefined,
+    (refusal: unknown) => refusal,
+  );
+  expect(error).toBeInstanceOf(ClipboardError);
+  const { message } = error as ClipboardError;
+  expect(message).not.toContain(VALUE);
+  return message;
+};
 
 describe("the system's clipboard", () => {
   it("is reached on Windows through its own shell, with the marks that keep a text out of the history and the cloud", async () => {
@@ -144,13 +157,7 @@ describe("the system's clipboard", () => {
 
     // A value goes on no clipboard without the mark: where it cannot be said, nothing is copied.
     const second = mac(false);
-    const refused = await createClipboard("darwin", {}, second.run, "node")
-      ?.copy(VALUE)
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect(refused).toBeInstanceOf(ClipboardError);
+    await refusedBy(createClipboard("darwin", {}, second.run, "node")?.copy(VALUE));
     expect(held).toBe("");
     expect(marked).toEqual([true, false]);
     expect(second.asked.map((one) => one.command)).toEqual(["osascript"]);
@@ -219,37 +226,17 @@ describe("the system's clipboard", () => {
         () => clipboard?.read(),
         () => clipboard?.clear(),
       ]) {
-        const refused = await act()?.then(
-          () => undefined,
-          (error: unknown) => error,
-        );
-        expect(refused, platform).toBeInstanceOf(ClipboardError);
-        expect((refused as Error).message).toContain(word);
-        expect((refused as Error).message).not.toContain(VALUE);
+        expect(await refusedBy(act()), platform).toContain(word);
       }
     }
     // The screen is locked: the shell is there, and the system opens the clipboard to nobody.
     const locked = programs({ "powershell.exe": () => ({ code: 1 }) });
-    const closed = await createClipboard("win32", {}, locked.run, "node")
-      ?.read()
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect(closed).toBeInstanceOf(ClipboardError);
-    expect((closed as Error).message).toBe(
+    expect(await refusedBy(createClipboard("win32", {}, locked.run, "node")?.read())).toBe(
       "Windows did not open the clipboard: it is closed while the screen is locked, and to a session with no desktop.",
     );
     // A session with no desktop: the program is there, and has nothing to reach.
     const headless = programs({ xclip: () => ({ code: 1 }), "wl-copy": () => ({ code: 1 }) });
-    const refused = await createClipboard("linux", {}, headless.run, "node")
-      ?.copy(VALUE)
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect(refused).toBeInstanceOf(ClipboardError);
-    expect((refused as Error).message).toBe(
+    expect(await refusedBy(createClipboard("linux", {}, headless.run, "node")?.copy(VALUE))).toBe(
       "The system's clipboard did not take it: a session with no desktop has none.",
     );
   });
@@ -289,29 +276,28 @@ describe("the system's clipboard", () => {
         return {};
       },
     });
-    const refused = await createClipboard("linux", { DISPLAY: ":0" }, unstarted.run, "node")
-      ?.clearLater(VALUE, 30)
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect(refused).toBeInstanceOf(ClipboardError);
-    expect((refused as Error).message).toContain("taken off at once");
+    expect(
+      await refusedBy(
+        createClipboard("linux", { DISPLAY: ":0" }, unstarted.run, "node")?.clearLater(VALUE, 30),
+      ),
+    ).toContain("taken off at once");
     expect(held).toBe("");
-    const nowhere = await createClipboard("linux", { DISPLAY: ":0" }, programs({}).run, "node")
-      ?.clearLater(VALUE, 30)
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect((nowhere as Error).message).toContain("copy something else over it");
+    expect(
+      await refusedBy(
+        createClipboard("linux", { DISPLAY: ":0" }, programs({}).run, "node")?.clearLater(
+          VALUE,
+          30,
+        ),
+      ),
+    ).toContain("copy something else over it");
   });
 });
 
-describe("what takes a text off the clipboard later", () => {
+// Real programs, a few of them each: side by side, since each is waited for.
+describe.concurrent("what takes a text off the clipboard later", () => {
   const folders: string[] = [];
-  afterEach(() => {
-    for (const folder of folders.splice(0)) {
+  afterAll(() => {
+    for (const folder of folders) {
       rmSync(folder, { recursive: true, force: true });
     }
   });
@@ -336,29 +322,30 @@ describe("what takes a text off the clipboard later", () => {
     };
     return { file, read, clear };
   };
-  const later = (plan: object): void => {
-    const done = spawnSync(process.execPath, ["-e", CLEAR_LATER_SCRIPT], {
-      input: JSON.stringify(plan),
-      encoding: "utf8",
+  const later = async (plan: object): Promise<void> => {
+    const ran = promisify(execFile)(process.execPath, ["-e", CLEAR_LATER_SCRIPT], {
       timeout: 60_000,
     });
-    expect(done.status, done.stderr).toBe(0);
+    ran.child.stdin?.end(JSON.stringify(plan));
+    await ran;
   };
   const digest = createHash("sha256").update(VALUE).digest("hex");
 
-  it("empties a clipboard that still holds the text, and leaves one that holds something else", () => {
+  it("empties a clipboard that still holds the text, and leaves one that holds something else", async () => {
     // With the line break a program adds to what it reads; a program that is not on the
     // machine is passed over for the next way.
     const same = standIn(`${VALUE}${String.fromCodePoint(10)}`);
     const missing = { command: join(same.file, "no-such-program"), args: [] };
-    later({ digest, seconds: 0, read: [missing, same.read], clear: [missing, same.clear] });
-    expect(readFileSync(same.file, "utf8")).toBe("");
     const other = standIn("something a person copied since");
-    later({ digest, seconds: 0, read: [other.read], clear: [other.clear] });
+    await Promise.all([
+      later({ digest, seconds: 0, read: [missing, same.read], clear: [missing, same.clear] }),
+      later({ digest, seconds: 0, read: [other.read], clear: [other.clear] }),
+    ]);
+    expect(readFileSync(same.file, "utf8")).toBe("");
     expect(readFileSync(other.file, "utf8")).toBe("something a person copied since");
   }, 60_000);
 
-  it("reads a clipboard that refused it again a while later, as often as it is told, and then leaves it", () => {
+  it("reads a clipboard that refused it again a while later, as often as it is told, and then leaves it", async () => {
     // The first read is refused, as a locked screen refuses one, and the second taken.
     const locked = standIn(VALUE);
     const opened = join(locked.file, "..", "opened");
@@ -371,12 +358,14 @@ describe("what takes a text off the clipboard later", () => {
         opened,
       ],
     };
-    later({ digest, seconds: 0, every: 0, tries: 2, read: [once], clear: [locked.clear] });
-    expect(readFileSync(locked.file, "utf8")).toBe("");
     // One that never opens is left once the tries are over, and the process ends.
     const closed = standIn(VALUE);
     const never = { command: process.execPath, args: ["-e", "process.exit(1)"] };
-    later({ digest, seconds: 0, every: 0, tries: 2, read: [never], clear: [closed.clear] });
+    await Promise.all([
+      later({ digest, seconds: 0, every: 0, tries: 2, read: [once], clear: [locked.clear] }),
+      later({ digest, seconds: 0, every: 0, tries: 2, read: [never], clear: [closed.clear] }),
+    ]);
+    expect(readFileSync(locked.file, "utf8")).toBe("");
     expect(readFileSync(closed.file, "utf8")).toBe(VALUE);
   }, 60_000);
 
