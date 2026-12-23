@@ -1,7 +1,8 @@
 # Decisions: deploy
 
-The one image and its roles, the database with its feeds, its sessions and its indexes, the bucket, rotating the deployment's secret, the reference deployment, and how a release reaches a host: its image, the smallest install, a bundle, and the check of who built it.
+The one image and its roles, the database with its sessions and its indexes, the bucket, rotating the deployment's secret, the reference deployment, and how a release reaches a host: its image, the smallest install, a bundle, and the check of who built it.
 How the package is published and versioned is in [repository.md](repository.md), how the first administrator is made in [workspace.md](workspace.md), and what a plugin's role may do in the database in [plugins.md](plugins.md).
+The order the database's feeds are read in is in [live-pages.md](live-pages.md).
 How these pages are kept is in [README.md](README.md).
 
 ## ADR-0002: One image and one database, code tied to no cloud, and the main repository's toolchain
@@ -13,17 +14,6 @@ The toolchain, the conventions and the default stack are the main repository's, 
 Why: the console runs on a developer's machine and on a cloud alike, so one artifact is built and scanned; its builders, mostly agents across many sessions, already know the main repository's conventions.
 Rejected: separate `api` and `worker` apps, two artifacts; a serverless shape, which ties the code to one cloud's model; a stack chosen afresh, a second set of conventions for the same people and agents.
 Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles", "Deployment" and "Stack".
-
-## ADR-0125: A feed is read no further than its settled end, which its writers hold a lock for
-
-Each of the two feeds, the console's events and the plugins', has its order: a table of the console's own that never holds a row, in a schema no other role may use.
-One function writes each feed and locks its table shared inside the transaction, before the event is numbered; a reader asks to hold the table alone and never waits for it, through a function that gives the lock up within its one statement; where it is given, the highest number committed before is the feed's settled end.
-No read by number goes beyond that end, and one that stops short of a committed event says so (`behind`); a process that knows no end yet reads nothing, and refuses a request for the feed.
-Why: an event is numbered when it is inserted and seen when its transaction commits, so a reader that keeps the higher number as its place never reads a lower one committed later, a wake or a hook lost for good; any role of the database may take an advisory lock, and lock a table in a schema it may use.
-Rejected: an advisory lock or a table in `public`, which a plugin's role can take; a reader that waits for the lock, behind which every writer queues; waiting at a gap in the numbers, which every failed write leaves; reading only events some seconds old, which still passes over a transaction open for longer;
-a place kept by transaction number, which takes a column on both tables and another shape for every cursor.
-Open: the console's other advisory locks stay any role's to take.
-Spec: [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "Following a project by number"; [apps/console/README.md](../../apps/console/README.md), "Data model".
 
 ## ADR-0285: An index on a table the board writes is built by `migrate`, concurrently, after the migrations
 

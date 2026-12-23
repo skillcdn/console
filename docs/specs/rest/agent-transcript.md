@@ -35,7 +35,7 @@ An event is read for as long as its age allows, by the console's clock from when
 seven days by whoever does not administer the workspace, the account itself among them, thirty by an administrator, and past thirty days by nobody, whose reads answer it as one of a month put away; the session's `older` says how far.
 
 - `GET ?before=&limit=` answers `{ "items": [session, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the moment `before` on, which is a session's `startedAt`;
-  `total` is how many there are from there on, this page and every one after it ([ADR-0275](../../adr/pages.md)).
+  `total` is how many there are from there on, this page and every one after it ([ADR-0275](../../adr/live-pages.md)).
 - `GET .../<id>` answers one; `transcript.session_not_found` for a session that is not that account's.
 - `GET .../<id>/events?after=&limit=` answers `{ "items": [event, ...], "more" }`, the events after the number `after`, and after `older.upTo`, in order, `limit` of them (100 where none is said, 500 at most).
   An event is `{ "n", "kind", "at", "text", "whole", "data", "files", "sealed" }`: `text` is the whole text, or its beginning where `whole` says how many bytes the whole is; `files` its pictures; `sealed` is `null`, or `{ "by", "at", "reason" }` for an event whose content was sealed, which then has no text, no facts and no pictures.

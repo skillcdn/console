@@ -63,7 +63,7 @@ Writes a `decision.updated` event naming the `fields`; a patch that changes noth
 the decisions addressed to the asker ([ADR-0042](../../adr/decisions-and-notifications.md)), alone or among others ([ADR-0057](../../adr/decisions-and-notifications.md)), a plugin's wherever it is,
 in a project the asker may see or not ([ADR-0068](../../adr/decisions-and-notifications.md);
 the project's key, name and mark come with one from elsewhere, and nothing else of it), and a person's own while the asker is in its project ([ADR-0077](../../adr/decisions-and-notifications.md)), a page at a time as the tasks are (`limit`, `offset`, `more`, and `total`, how many the filter keeps, every page of it:
-[ADR-0275](../../adr/pages.md)): the ones that wait first, the longest waiting first among them, then the answered, newest first, as the record;
+[ADR-0275](../../adr/live-pages.md)): the ones that wait first, the longest waiting first among them, then the answered, newest first, as the record;
 `open=true` keeps only those that wait, and `open=false` only the answered, the last answered first, as a project's listing keeps them, each counted by itself in `total` ([ADR-0291](../../adr/decisions-and-notifications.md)); and `raised=true` answers instead the decisions the asker raised, through their agent or themselves, for someone else, held to the same.
 Each decision comes with the project it belongs to, as the plate's things do, so that a page says and links it.
 What a person's own page of decisions reads, each part as a list of its own, what waits of each kind with `open=true` and the record as the answered of both with `open=false`; and `console decisions --mine` and `--raised`, which read the one list, or with `--open` what waits.

@@ -26,7 +26,7 @@ One of these needs more than its row:
 - `init`: `workspace: { name, language, languages, timeZone, weekStart, firstDay }` (`language` the workspace's language, `en` where none is set, first in `languages`;
   `firstDay` the day a week begins on as the console's own calendars have it, the workspace's setting or, on `auto`, the device's, 1 for Monday to 7 for Sunday, for a calendar to start from), `roles`, `path` (what follows the page in the address), `language`, `theme: { [token]: value }`.
 - `event`: `command` and `records` come from the project's feed, on every `plugin.command` of the plugin on the project the page is on;
-  `plugin` from `GET .../plugin-events`, asked for when the console says that the plugin emitted ([ADR-0316](../../adr/pages.md)) and every half a minute where the page hears nothing, while a frame of the plugin listens and the page is in view, once for all the plugin's frames on the page, from where its events stood when the first of them listened.
+  `plugin` from `GET .../plugin-events`, asked for when the console says that the plugin emitted ([ADR-0316](../../adr/live-pages.md)) and every half a minute where the page hears nothing, while a frame of the plugin listens and the page is in view, once for all the plugin's frames on the page, from where its events stood when the first of them listened.
 
 The page acts on these messages of a frame's alone, and anything else a frame sends is dropped unread.
 A link is not among them: a frame opens its links itself, with `open(url)` below.

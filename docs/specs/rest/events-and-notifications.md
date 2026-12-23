@@ -18,12 +18,12 @@ They say who is in, so they go to whom the policy shows everyone ([ADR-0035](../
 
 `{ "items": [event, ...], "more": boolean }`: what happened in the project after event number `after` (`0` for the beginning), oldest first, at most `limit` (default and maximum `EVENTS_PAGE_LIMIT`); `more` says whether there is more after the last item.
 With `latest=true`, the newest `limit` events instead, oldest first, and `more` says whether there are earlier ones: how a page shows the feed as it stands without reading it from the beginning; `after` is not looked at then.
-With it, `before=<n>` keeps the newest of those before event number `n`: the page before one already read, as a task's page reads what happened to the task ([ADR-0271](../../adr/pages.md)).
+With it, `before=<n>` keeps the newest of those before event number `n`: the page before one already read, as a task's page reads what happened to the task ([ADR-0271](../../adr/live-pages.md)).
 The workspace's own feed takes `latest` the same way.
 `task=<id>`, `run=<id>`, `decision=<id>`, `document=<id>` or `goal=<id>` keeps the events about one of them: how a page shows everything that happened to a task, a run, a decision, a document or a goal.
 Read so with `latest=true`, the page also answers `total`, how many of them there are up to where the page ends, it and the earlier ones:
-what a page that reads them a page at a time says is left ([ADR-0275](../../adr/pages.md)); the feed read whole is not counted.
-With `after`, `tasks=true` adds `tasks`: the tasks these events are about, each once and as it is now, those put away among them (`archivedAt`), read after the events and so never older than they are ([ADR-0317](../../adr/pages.md)).
+what a page that reads them a page at a time says is left ([ADR-0275](../../adr/live-pages.md)); the feed read whole is not counted.
+With `after`, `tasks=true` adds `tasks`: the tasks these events are about, each once and as it is now, those put away among them (`archivedAt`), read after the events and so never older than they are ([ADR-0317](../../adr/live-pages.md)).
 `tasks` is left out where `more` is true, and where `after` is a number no event was given, as over a database put back from a copy: whoever keeps the board reads it whole then.
 What an event about no task changes in one is read whole too: a category renamed or taken away, a member's name, who may judge a task of a project they left or whose visibility changed.
 `behind: true` says that more of what was asked for happened than this process of the console can tell yet ([below](#following-a-project-by-number)): its reader asks again a few seconds later.
@@ -33,7 +33,7 @@ An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`), the `acto
 
 ## `GET /api/v1/changes?away=`
 
-The names of what changed, as it changes, as server-sent events ([ADR-0316](../../adr/pages.md)): what a window listens to while it is looked at, one stream for everything it shows.
+The names of what changed, as it changes, as server-sent events ([ADR-0316](../../adr/live-pages.md)): what a window listens to while it is looked at, one stream for everything it shows.
 A name says that something may be another than it was and never what it is: whoever hears it reads it by the request that answers it.
 
 Each message is an `event` with `{ "names": [name, ...] }` as its data:
@@ -78,7 +78,7 @@ The number is all it keeps, and an answer lost on its way is asked for again.
 The feed is written in the same transaction as the change it records, so what it says happened, and what happened is in it; every process of the deployment learns of a change through the database's own channel, so a board with several `api` replicas is one board.
 
 An event is numbered when it is written and seen when its change is committed, and a change numbered first may be committed last.
-So every read of a feed by number ends at the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/deploy.md)): a page of the feed (`after=`), its newest page (`latest=true`), the names of what changed, and the wait for an answer.
+So every read of a feed by number ends at the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/live-pages.md)): a page of the feed (`after=`), its newest page (`latest=true`), the names of what changed, and the wait for an answer.
 Whoever comes back with the last number they were given has passed over nothing.
 An event committed while an earlier one is still under way is carried once that one has ended, in the order of the numbers; a page shown meanwhile ends before both.
 Where several processes serve the board, one may have told of an event that another cannot answer yet: that answer ends before the event and carries `behind: true`, and a reader who was told of it asks again.
@@ -89,7 +89,7 @@ A process that has not seen the feed settle since it began, while a change is st
 What the asker is told of what happens on the board ([ADR-0157](../../adr/decisions-and-notifications.md)):
 `{ "items": [{ "id", "kind", "followed", "readAt", "createdAt", "event", "project": { "key", "name", "color", "symbol", "glyph", "icon" } | null }, ...], "more": boolean, "total": count, "unread": count }`, the newest first, 50 unless `limit` says otherwise and 200 at most, from `offset` on; `unread=true` answers those not read alone.
 `total` is how many the listing holds, every page of it, counted among those the asker may still read, up to `COUNT_LIMIT` and one:
-`COUNT_LIMIT` reads as that many or more ([ADR-0275](../../adr/pages.md), [ADR-0279](../../adr/pages.md)).
+`COUNT_LIMIT` reads as that many or more ([ADR-0275](../../adr/live-pages.md), [ADR-0279](../../adr/live-pages.md)).
 `kind` says why they are told: `assigned`, `ready`, `review`, `moved`, `changed`, `commented`, `archived`, `decision`, `answered`, `agent` or `workspace` (for an administrator, how who is in is read, [ADR-0243](../../adr/workspace.md)), read as a word, since a later console may add one.
 `followed` is true where they are told because they turned the task's notifications on themselves, whatever their settings say.
 `readAt` is when they read it, `null` while they have not.

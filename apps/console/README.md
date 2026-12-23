@@ -275,7 +275,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/db/db.int.test.ts` covers the data model.
   Every test file has a database of its own; tests inside a file share it.
   `src/db/indexes.int.test.ts` covers the indexes `migrate` builds beside a running console (ADR-0285): built after the migrations, built again where a build left one not valid, left alone once there, said where one could not be built, built with a writer under way waited for and a new one never held, and built once by two runs at the same time.
-  `src/db/event-order.int.test.ts` covers what the order of a feed rests on in PostgreSQL ([ADR-0125](../../docs/adr/deploy.md)), and `src/db/transcript-months.int.test.ts` the partitions of a month of the transcript.
+  `src/db/event-order.int.test.ts` covers what the order of a feed rests on in PostgreSQL ([ADR-0125](../../docs/adr/live-pages.md)), and `src/db/transcript-months.int.test.ts` the partitions of a month of the transcript.
 - The agent accounts, each file by what its first line names: `src/agents.int.test.ts` (the account, its manager and its supervisors, ADR-0084), `src/command-session.int.test.ts` (the command signed in as the account itself), `src/agent-invitations.int.test.ts` and `src/agent-onboarding.int.test.ts` (the invitation and the setup, ADR-0088;
   the onboarding, the console's first message to an account, ADR-0181), `src/agent-runner.int.test.ts`, `src/runner.int.test.ts` and `src/runner-bounds.int.test.ts` (the runner's routes, a runner and the console together,
   and what a runner writes within an hour, ADR-0085 and ADR-0132), `src/agent-writers.int.test.ts` (who wrote at a messenger, ADR-0164), `src/agent-transcript.int.test.ts` (the sessions and their transcript, ADR-0086),
@@ -392,7 +392,7 @@ Every row that belongs to a board carries `workspace_id` and `project_id`, and e
 | `plugin_cursors` | Where a plugin's hooks are in the two streams: `console_after` and `plugin_after`, the numbers of the last events delivered, and `attempts` and `next_attempt_at` for the event at the head that failed, retried with backoff. Begun at the settled end of the streams when the plugin is enabled. | `(workspace_id, plugin_key)` primary |
 | `plugin_jobs` | A job of a plugin as the scheduler keeps it: `last_run_at`, `last_outcome`, `next_at`, `failed_event_at`, so that a failure is told as an event once an hour, and `failed_since`, its first failure since it last went well, null while it goes well, by which a job that failed twice running is a problem of its plugin ([ADR-0128](../../docs/adr/plugins.md)). | `(workspace_id, plugin_key, name)` primary |
 | `plugin_<key>.*` | A plugin's own schema, with `storage:sql` consented to ([ADR-0051](../../docs/adr/plugins.md)). | the plugin's own |
-| `feed_order.events`, `feed_order.plugin_events` | The order of the two feeds ([ADR-0125](../../docs/adr/deploy.md)): each holds no row and never will (`nothing`, a column nothing is written to, and a check that is always false). | none |
+| `feed_order.events`, `feed_order.plugin_events` | The order of the two feeds ([ADR-0125](../../docs/adr/live-pages.md)): each holds no row and never will (`nothing`, a column nothing is written to, and a check that is always false). | none |
 | `events` | Everything that happened, in order (`plugin` names the plugin that caused it, ADR-0052, or is null; `via` the plugin the actor acted through where one acted for them, ADR-0072). | `(workspace_id, id)`; `(project_id, id)`; `task_id`; `(task_id, id)`, built by `migrate` beside the running console and not by a migration ([ADR-0285](../../docs/adr/deploy.md)); `run_id`; `decision_id`; `document_id`; `goal_id` |
 
 Some tables need more than their row:
@@ -524,7 +524,7 @@ Some tables need more than their row:
 - `plugin_records`: `plugin_key`, `collection`, the `data` (jsonb; checked against the collection's schema in the plugin's thread, 64 KiB at most, 100,000 records a plugin),
   `search_text` (what the collection's search fields held at the write) with its `search` vector, `project_id` where the collection links records to a project, `owner_id` the person the collection's owner field names, `version`, who wrote it and through which agent, `archived_at`.
   `where`, `order` and `aggregate` reach into `data` by the collection's indexed fields (a GIN index on the jsonb), beside `id`, `owner` and `project`.
-- `plugin_events`: Inserted by `emitPluginEvent` alone, in a transaction of its own under the lock of the stream's order (`feed_order.plugin_events`), and read by number no further than its settled end ([ADR-0125](../../docs/adr/deploy.md)).
+- `plugin_events`: Inserted by `emitPluginEvent` alone, in a transaction of its own under the lock of the stream's order (`feed_order.plugin_events`), and read by number no further than its settled end ([ADR-0125](../../docs/adr/live-pages.md)).
 - `plugin_<key>.*`: made when the plugin is enabled, owned by the login role of the same name, which has `USAGE` and `CREATE` on that schema and may use no schema of the console's nor another plugin's, `PUBLIC` losing what it held on them when the role is provisioned ([ADR-0133](../../docs/adr/plugins.md)),
   a `search_path` of the schema, a statement timeout of ten seconds and four connections, and whose password every process of the deployment arrives at by itself, a keyed hash of the role's name under the password of the console's own address, kept nowhere ([ADR-0148](../../docs/adr/plugins.md)).
   The console's user holds what the role holds, so that it may end the role's sessions and drop what the role owns.
@@ -540,7 +540,7 @@ Some tables need more than their row:
   null when a person acted themselves), the `task`, the `decision`, the `run`, the `document` and the `goal` it is about, and `data`, what a feed shows without asking for the subject.
   Append-only.
   **Numbered** (`bigint generated always as identity`) rather than keyed by uuid: the feed is read from a number on, and a number says where.
-  Inserted by `recordEvent` alone, under the lock of the feed's order (`feed_order.events`), and read by number no further than its settled end ([ADR-0125](../../docs/adr/deploy.md)).
+  Inserted by `recordEvent` alone, under the lock of the feed's order (`feed_order.events`), and read by number no further than its settled end ([ADR-0125](../../docs/adr/live-pages.md)).
 
 How it behaves:
 
@@ -594,7 +594,7 @@ How it behaves:
 - **Events** are written in the transaction of the change they record, with the project it happened in and the agent the actor acted through (`Actor`: a person's id, and the agent's name when they act with a token;
   a run's events name the run's agent), and `pg_notify('console_events', '')` goes out with the commit: a process that listens asks for what is after the last number it saw, and the payload says nothing.
   `listEventsAfter` reads a page of one scope from a number on, a project's or the workspace's own, narrowed to a task, a run or a decision when asked, and says whether there is more.
-  Every such read ends at the feed's settled end (`settledEnd` in `event-order.ts`), the highest number below which no change is still under way, so that whoever comes back with a number has passed over nothing ([ADR-0125](../../docs/adr/deploy.md)).
+  Every such read ends at the feed's settled end (`settledEnd` in `event-order.ts`), the highest number below which no change is still under way, so that whoever comes back with a number has passed over nothing ([ADR-0125](../../docs/adr/live-pages.md)).
 - **A role** is the database's ([ADR-0244](../../docs/adr/workspace.md)): written at sign-in only where the operator granted it to a login nobody had signed in with, a listing whose `role` is `admin` (`waitingAdminGrant`, which `savePerson` uses up), and otherwise kept;
   the operator grants and takes it back with the role `admin` (`src/roles/admin.ts`, `grantAdministrator` and `revokeAdministrator` in `src/db/queries/admins.ts`), under the lock on the workspace row, as nobody, and the `api` role says at start when no active person administers (`src/auth/administrators.ts`);
   `updatePersonRole` changes it under the lock on the workspace row, refuses to take the last administrator away (`person.last_admin`), and tells the board (`person.role_changed`).

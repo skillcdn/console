@@ -57,7 +57,7 @@ Read it when a tool fails here as nothing in the code explains, and add what you
   The same two clocks meet in the product: a database on another machine, or in a container, runs a part of a second ahead of the console or behind it, so a row whose date the console compares with an event's or a project's is dated by the console's clock when it is written, as a member's is, and never left to the database's default.
 - `git stash` is one list for every worktree of a repository: a fork working beside others popped another's entry.
   Where several worktrees are at work, keep what is not ready in a commit on the worktree's own branch or in a patch file, never in the stash.
-- A test that leaves a transaction open after it wrote an event holds the feed's order in its database ([ADR-0125](../adr/deploy.md)): the wake job, the dispatcher and every read of the feed by number go no further until it ends, and a test that fails before it commits leaves the rest of the file reading nothing new.
+- A test that leaves a transaction open after it wrote an event holds the feed's order in its database ([ADR-0125](../adr/live-pages.md)): the wake job, the dispatcher and every read of the feed by number go no further until it ends, and a test that fails before it commits leaves the rest of the file reading nothing new.
   Let it commit in a `finally`.
   `pg_locks` lists the advisory locks of every database on the server, other test files' among them: narrow it to `current_database()`.
 - The pages' policy lets an image come from the console or from a `data:` address alone.

@@ -121,7 +121,7 @@ A member a note names, whoever left it or closed it, is named to whoever may see
   The console reads no pack when a note is left and does not check the path against it: a path that names nothing in the pack is still a note, which its reader closes.
   A member has `MAX_PACK_NOTES_OPEN_BY_ONE` open at the most, and leaves `MAX_PACK_NOTES_PER_HOUR` within an hour at the most, whatever became of them, which is the bound a script that leaves and takes back in a loop meets (`note.too_many`, `409`, for either).
 - **`GET`** answers `{ "items", "open", "total", "everyones", "kept", "keeper", "roundAt" }`: a page of notes, the oldest first, `limit` 1 to `MAX_PACK_NOTES_PAGE_LIMIT` and `PACK_NOTES_PAGE_LIMIT` where none is said, from `offset`; how many of all the notes the asker reads are open;
-  how many the listing holds, every page of it (`total`, [ADR-0275](../../adr/pages.md)); whether those are everyone's; and `kept` and `keeper` as leaving a note answers them.
+  how many the listing holds, every page of it (`total`, [ADR-0275](../../adr/live-pages.md)); whether those are everyone's; and `kept` and `keeper` as leaving a note answers them.
   An administrator reads every note.
   Whoever keeps the skills reads every note on the organization's pack, whichever project it was left from, and a note on a pack a project names for itself only where they may see that project: such a note waits for the administrators and for a keeper who is in the project, and is counted in no round of a keeper who is not.
   Either reads their own alone with `mine=true`; anyone else is answered their own whatever they ask.

@@ -51,7 +51,7 @@ Some routes need more than their row:
   A token reads as its person.
   What the caller may not read takes no place in a page and is not counted in `more`, with no word that it is there.
   Of one kind where `kind` names one, `plugin.failed` for what went wrong in it, a word that is no kind of event refused (`invalid`).
-- `GET .../plugin-events?after=&limit=`: both within the stream's settled end ([ADR-0125](../../adr/deploy.md)), so that a frame that comes back with a number has passed over nothing, and `behind: true` where the plugin emitted more than this process can tell yet, which a frame asks for again;
+- `GET .../plugin-events?after=&limit=`: both within the stream's settled end ([ADR-0125](../../adr/live-pages.md)), so that a frame that comes back with a number has passed over nothing, and `behind: true` where the plugin emitted more than this process can tell yet, which a frame asks for again;
   `503` with `feed.unsettled` and `retry-after: 1` from a process that has not seen the stream settle while an event is being written, where `newest` would be the stream's beginning: a frame asks again at its next tick.
   `503` with `feed.unsettled` and `retry-after: 1` from a process that has not seen the stream settle while an event is being written, where `newest` would be the stream's beginning: a frame asks again at its next tick.
 - `GET .../skills`, `.../skills/one?path=&cursor=`, `.../skills/file?path=&offset=&limit=`, `.../skills/browse?path=&cursor=&limit=`, `.../skills/find?query=&path=&cursor=&limit=`, `.../skills/rows?path=&heading=&cursor=&limit=`, `.../skills/code?path=&heading=&cursor=&limit=`:

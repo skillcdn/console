@@ -112,7 +112,7 @@ Built, and tested in this repository.
   What a member and their agent may see and change is decided per project on every request, and a workspace says who sees whom.
 - **The pages.**
   The default console in English and Korean, on a phone and on a wide screen: every page built from one catalogue of parts, and a front page of tiles each person arranges by hand ([the parts](../packages/console/src/styles/README.md), [the components](../packages/console/README.md#the-components-and-the-composition)).
-  What a page shows follows what others do within seconds, over one stream a window ([ADR-0316](adr/pages.md)).
+  What a page shows follows what others do within seconds, over one stream a window ([ADR-0316](adr/live-pages.md)).
 - **A console of your own.**
   `@skillcdn/console` on npm: the client and schemas of the API, the components, and the composition of the default console ([a console of your own](../packages/console/README.md#a-console-of-your-own), [building-a-console](../skills/building-a-console/SKILL.md)).
   An organization's build takes the default pages' place in the image; a member's is served from their machine by `console serve`.

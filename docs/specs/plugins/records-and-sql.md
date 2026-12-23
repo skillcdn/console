@@ -54,7 +54,7 @@ What a role owns outside its schema, a large object, which any role may make, an
 
 The role may use no schema of the console's, `public` (its tables), `drizzle` (the record of its migrations), `transcript` and `feed_order` (the feeds' order), nor another plugin's:
 a role that may use a schema can name a table in it, and naming one can hold it up before any right on it is asked for, the board's writes and reads,
-its feeds and the console's migrations with it ([ADR-0125](../../adr/deploy.md), [ADR-0133](../../adr/plugins.md)).
+its feeds and the console's migrations with it ([ADR-0125](../../adr/live-pages.md), [ADR-0133](../../adr/plugins.md)).
 Every role of a new database may use `public` through `PUBLIC`, so provisioning (at enabling, at every boot and in the `migrate` role) first takes from `PUBLIC` whatever it holds on those schemas and says so in the log (`PUBLIC may no longer use these schemas`); from then on every other role of the database uses them only by a grant of its own.
 Only a schema's owner may take that from `PUBLIC`: where the console's user does not own `public`, provisioning is refused (`plugin.unavailable`) with nothing made, in words that give the statement the database's owner runs once, `GRANT USAGE, CREATE ON SCHEMA "public" TO "<the console's user>"; REVOKE ALL ON SCHEMA "public" FROM PUBLIC;`.
 Enabling the plugin is refused so, and a plugin enabled before is held failed at the next boot with those words as its problem, its statements refused.
@@ -86,7 +86,7 @@ What the role can still do beyond its schema, since no right keeps a role that m
   A lock is held no longer than the statement that took it, or the transaction of `ctx.sql` it was taken in, since the connection is reset when either ends.
   That is ten seconds a statement by the role's own setting, and a minute for a transaction, whatever timeout a statement in it set for itself: at the minute its session is ended with the statement it runs.
   The role has four connections, and whoever holds a lock is seen in `pg_locks` beside `pg_stat_activity`, whose `application_name` is `console-plugin_<key>`.
-  The feeds' order is not held this way for that reason ([ADR-0125](../../adr/deploy.md)).
+  The feeds' order is not held this way for that reason ([ADR-0125](../../adr/live-pages.md)).
 - **Notify a channel the console listens on.**
   A notification there says only that something may be new, and whoever hears it reads from where they stood: one from a plugin costs a read that finds nothing.
 - **Read the catalogue**, which names the console's tables and says how many rows each is thought to hold, and never a row of them; and call a catalogue function that takes an object's number, which holds that object's lock for the length of the call and conflicts with no read or write of the board's.

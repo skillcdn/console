@@ -10,7 +10,7 @@ The container command selects the role:
 
 | Role | What it does | Scaling |
 |---|---|---|
-| `api` | Serves HTTP: the REST API for the UI and for agents' commands ([specs/rest.md](../specs/rest.md)) with its live feed, sign-in, the default UI's files. Holds no state another replica needs: a change any replica makes is told by every replica to the windows it serves, through the database's own notification channel ([ADR-0316](../adr/pages.md)). | Any number of replicas. |
+| `api` | Serves HTTP: the REST API for the UI and for agents' commands ([specs/rest.md](../specs/rest.md)) with its live feed, sign-in, the default UI's files. Holds no state another replica needs: a change any replica makes is told by every replica to the windows it serves, through the database's own notification channel ([ADR-0316](../adr/live-pages.md)). | Any number of replicas. |
 | `worker` | Runs the schedules, each on a timer. | Any number; interruptible. |
 | `migrate` | Applies pending migrations, builds concurrently the indexes made beside a running console ([ADR-0285](../adr/deploy.md)), then exits. | Once, before a new version rolls out. |
 | `verify` | Checks the months of the transcript against the chains their sessions keep ([ADR-0090](../adr/transcript-and-usage.md)), says what does not hold, then exits. Reads, and changes nothing. | By hand, by whoever keeps the database: after a month that was put away is back. |

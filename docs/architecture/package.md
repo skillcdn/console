@@ -49,7 +49,7 @@ A link that names a task by its id is taken to the address of its number.
 Every path that is not a file of the build is answered with the page, under a content security policy that runs nothing inline and loads nothing from elsewhere: a picture from elsewhere is read through the console, which fetches it from a public address and keeps it a while ([ADR-0048](../adr/documents-and-files.md)).
 The workspace is loaded as the console opens, its lists asked for along with who is signed in, and the pages stand once who is signed in and every list answered, at the first read or at a later try; of the project the page is on, what is in hand is loaded, its current tasks, the decisions that wait, its goals and its members, with its feed as it stands, the newest page.
 What the pages show is then kept current by one keeper under one rule, in place of a re-read named beside each action (ADR-0304): a piece is read again after every write the window made, whichever page or action sent it, since the client says of every write that it was answered;
-when the console names it as changed, over the one stream a window holds while it is looked at ([ADR-0316](../adr/pages.md)); when the window comes back into view; and with a beat while it is in view.
+when the console names it as changed, over the one stream a window holds while it is looked at ([ADR-0316](../adr/live-pages.md)); when the window comes back into view; and with a beat while it is in view.
 What is named is read at the first word and from then on three seconds after its last read at the soonest, however much happens; what the window itself wrote is read after at once, whatever was read when.
 What a name changes only a little is heard while a page shows the piece and read half a minute after its last read at the soonest: a member's work, and on the front page a project's glance and the decisions that wait in each, for what happens in a project, the list of the agent accounts for how each stands.
 The beat is five minutes for what is named, in case a name was lost on its way, and half a minute for the rest, and for all of it while no names arrive: the stream refused as one too many, lost, or held back by a proxy that sends nothing on until it ends.
@@ -60,7 +60,7 @@ A client that speaks with a token opens no stream (`streams`), since an `EventSo
 A claim a page repeats every few seconds while a person approves elsewhere, a pack token's connection, is such a write once it waits no more, and none while it answers that it still waits: the pages are read after it once, when the token is kept.
 Named are who is signed in, with the number beside My decisions and the bell's mark, a person's decisions and work, the workspace's lists, an agent account's page and a plugin's events for its frames.
 When an agent's runner was last heard from is named by nobody and read with every beat; the record of My decisions, which only grows, and what is kept of an agent account, its secrets and its turns, every five minutes where nothing names them.
-The project the page is on is kept in pieces ([ADR-0317](../adr/pages.md)): its board, read whole once and from then on by the number of its last event, what happened after it and the tasks that is about;
+The project the page is on is kept in pieces ([ADR-0317](../adr/live-pages.md)): its board, read whole once and from then on by the number of its last event, what happened after it and the tasks that is about;
 the decisions that wait and its goals, each read whole and only where an event may have changed one; and what the project is, with its members, where a name says so.
 A board further behind than a page of events is read whole again, as one is where a category or a member's name changed, which no event of the project says; and once in about half an hour (`KEPT_WHOLE_BEATS`), by each window's own chance, in case that name was lost.
 Over a database put back from a copy, whose numbers are given again, what the console answers takes the place of what the page held.
@@ -80,11 +80,11 @@ What a page opened after that asks for is refused (`401`) and, like every refusa
 On a wide screen the word stays in reach as the page is scrolled; on a phone, where it would cover what is written in, it stands at the page's head.
 Where who is signed in answers another person than the one before, who signed in over them in another window of the browser, everything kept is let be, the pages go and the console opens anew, so that nothing of the person before stays on the page.
 A page of a console of one's own keeps what it reads by itself the same way (`data.actions.keep`), and says which list of the workspace it shows (`data.actions.shows`).
-What grows with every day the project lives is read by the page that shows it, a page at a time, and again on what happened to what it shows ([ADR-0271](../adr/pages.md)):
+What grows with every day the project lives is read by the page that shows it, a page at a time, and again on what happened to what it shows ([ADR-0271](../adr/live-pages.md)):
 the record of the decisions twenty to a page, an answered decision by itself, and the runs on a task and the decisions about it with its discussion.
 A page of the record has an address, and one past the end leads to the last; that there is no such decision is said apart from a read that failed.
 A list a press grows says how many a press shows of how many are left, as the page holds them or as the listing counts them (`total`), and a press that reads from the console reads a page as long as the step it shows:
-fifty for lines read at a glance, twenty for rows with something to read, ten for a small place ([ADR-0275](../adr/pages.md)).
+fifty for lines read at a glance, twenty for rows with something to read, ten for a small place ([ADR-0275](../adr/live-pages.md)).
 The documents are read by the page that shows them, a folder or a page at a time, since the tree may be large, and again when one of them was written or put away.
 My work and My decisions, come back to, stand at once with what they showed last and read again behind it, until the person signs out; a plugin's frame has a spinner in its place until its page has drawn.
 

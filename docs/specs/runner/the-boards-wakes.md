@@ -9,7 +9,7 @@ An account that others report to is also told when one of them stops, is refused
 a decision one of them raises for it wakes it as a decision does, and under that kind, `agent`, where it turned `decision` off ([ADR-0158](../../adr/agent-conduct.md)).
 The rules ([ADR-0157](../../adr/decisions-and-notifications.md)) are applied by the worker role from where it read the feed to, as the plugins' hooks are dispatched, keeping its place a batch of events at a time, and at the event before one whose wakes could not be sent;
 an `api` role that carries the worker's work applies them itself.
-It reads no further than the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/deploy.md)), so that an event numbered before another and committed after it wakes whom it should once it is there.
+It reads no further than the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/live-pages.md)), so that an event numbered before another and committed after it wakes whom it should once it is there.
 An event whose wakes fail in twelve passes in a row, a minute of them, is passed over, with an error in the console's log that names the event's number and kind, so that one wake that can never be sent does not hold every wake after it.
 Where changes follow each other without a gap, or one is stuck, the feed does not settle and the wakes wait for it: nothing is lost, and the job says so in the log once it has lasted thirty seconds.
 Each wake is a signal on the account's record, a `wake` from the `board` whose `by` is whoever did what woke it and whose `key` says what it is about, so that the runner says several wakes of one thing once.

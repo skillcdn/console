@@ -52,6 +52,6 @@ The offerer takes an offer back by no route: one made by mistake waits its days 
   An offer that is not the account's, or waits no more, is `404 secret.offer_not_found`; a value the deployment's key no longer opens, `409 secret.unreadable`.
 
 `GET /api/v1/agents/<handle>/secret-accesses?before=&limit=` is the account's record of its store, for its supervisors: `{ "items": [{ "id", "name", "action", "by", "agent", "seeded", "at" }, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the line `before` on;
-`total` is how many there are from there on, this page and every one after it ([ADR-0275](../../adr/pages.md)).
+`total` is how many there are from there on, this page and every one after it ([ADR-0275](../../adr/live-pages.md)).
 A line says what was done to which secret (`set`, `read` or `removed`), by whom, through which agent where they acted with a token, and whether it was a supervisor's doing; never a value.
 A rotation of the deployment's secret ([ADR-0127](../../adr/deploy.md)) seals each value again as it was and notes nothing on the record: nobody set, read or removed a value.
