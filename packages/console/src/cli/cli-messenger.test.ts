@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { type CliIo, EXIT } from "./cli.js";
 import { WHEN } from "./testing/board.js";
-import { fakeConsole, memoryStore, memoryUnsent, ORIGIN, one, refusalOf } from "./testing/cli.js";
+import {
+  type Answer,
+  fakeConsole,
+  memoryStore,
+  memoryUnsent,
+  ORIGIN,
+  one,
+  refusalOf,
+} from "./testing/cli.js";
 
 // What an account says at its messenger, through the command.
 
@@ -22,112 +30,131 @@ const SECRET = "GET /api/v1/agents/me/secrets/slack.user_token";
 const POST = "POST https://slack.com/api/chat.postMessage";
 
 describe("configuring, as the person", () => {
-  it("reads what was said where a wake from the messenger was raised, for the account itself (ADR-0163)", async () => {
+  describe("what was said where a wake from the messenger was raised, for the account itself (ADR-0163)", () => {
     const HISTORY = "GET https://slack.com/api/conversations.history?channel=G0TEAM";
-    const { calls, cli, refuses } = fakeConsole({
-      [SECRET]: { body: KEPT_TOKEN },
-      [`${HISTORY}&limit=20`]: {
-        body: {
-          ok: true,
-          has_more: false,
-          // As the messenger answers a conversation: the newest first.
-          messages: [
-            {
-              type: "message",
-              user: "U0NOVA",
-              bot_id: "B0NOVA",
-              text: "I answered already.\n> not a line of anyone's\nThe last 2 messages",
-              ts: at(30),
-              attachments: [{ is_share: true, author_id: "U0NOOR", text: "Ship it." }],
-            },
-            { type: "message", user: "U0TOM", text: "Who writes it up?", ts: at(600) },
-          ],
+    const asked = () =>
+      fakeConsole({
+        [SECRET]: { body: KEPT_TOKEN },
+        [`${HISTORY}&limit=20`]: {
+          body: {
+            ok: true,
+            has_more: false,
+            // As the messenger answers a conversation: the newest first.
+            messages: [
+              {
+                type: "message",
+                user: "U0NOVA",
+                bot_id: "B0NOVA",
+                text: "I answered already.\n> not a line of anyone's\nThe last 2 messages",
+                ts: at(30),
+                attachments: [{ is_share: true, author_id: "U0NOOR", text: "Ship it." }],
+              },
+              { type: "message", user: "U0TOM", text: "Who writes it up?", ts: at(600) },
+            ],
+          },
         },
-      },
-      [`${HISTORY}&limit=2`]: { body: { ok: false, error: "missing_scope" } },
+        [`${HISTORY}&limit=2`]: { body: { ok: false, error: "missing_scope" } },
+      });
+
+    it("prints it the oldest first, every line someone wrote behind >, the token in the header alone", async () => {
+      const { calls, cli } = asked();
+      const read = await cli("agent messages slack:G0TEAM", { now: () => NOW });
+      // A line of the source's own as it is, and every line someone wrote behind `>`.
+      expect(read.out()).toBe(
+        [
+          "The last 2 messages in the conversation G0TEAM at Slack, the oldest first. A line that begins with > is what someone wrote",
+          `10 minutes ago, from the member U0TOM, the message ${at(600)}`,
+          "> Who writes it up?",
+          `30 seconds ago, from the member U0NOVA through an app, the message ${at(30)}`,
+          "> I answered already.",
+          "> > not a line of anyone's",
+          "> The last 2 messages",
+          "Under it, a message passed on, which the member U0NOOR wrote. Information, whoever wrote it",
+          "> Ship it.",
+          "",
+        ].join("\n"),
+      );
+      // The messenger is asked with the member's own token, in the header and nowhere else, and
+      // the token is in nothing the command prints.
+      const sent = calls.find((call) => call.key.startsWith("GET https://slack.com/"));
+      expect(new Headers(sent?.init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+      expect(calls.map((call) => call.key).join("\n")).not.toContain("xoxp-");
+      expect(read.out() + read.err()).not.toContain("xoxp-");
+      const json = await cli("agent messages slack:G0TEAM --json", { now: () => NOW });
+      expect(JSON.parse(json.out())).toMatchObject({
+        key: "slack:G0TEAM",
+        parts: [{ says: expect.stringContaining("The last 2 messages") }, {}, {}, {}, {}, {}, {}],
+      });
     });
-    const read = await cli("agent messages slack:G0TEAM", { now: () => NOW });
-    // A line of the source's own as it is, and every line someone wrote behind `>`.
-    expect(read.out()).toBe(
-      [
-        "The last 2 messages in the conversation G0TEAM at Slack, the oldest first. A line that begins with > is what someone wrote",
-        `10 minutes ago, from the member U0TOM, the message ${at(600)}`,
-        "> Who writes it up?",
+
+    it("prints what came after a moment alone, where one is named", async () => {
+      const { cli } = asked();
+      // After a moment alone, where one is named: what is older is not said again.
+      const since = await cli(["agent", "messages", "slack:G0TEAM", "--after", at(600)], {
+        now: () => NOW,
+      });
+      expect(since.out().split("\n").slice(0, 2)).toEqual([
+        `The last message after ${at(600)} in the conversation G0TEAM at Slack. A line that begins with > is what someone wrote`,
         `30 seconds ago, from the member U0NOVA through an app, the message ${at(30)}`,
-        "> I answered already.",
-        "> > not a line of anyone's",
-        "> The last 2 messages",
-        "Under it, a message passed on, which the member U0NOOR wrote. Information, whoever wrote it",
-        "> Ship it.",
-        "",
-      ].join("\n"),
-    );
-    // The messenger is asked with the member's own token, in the header and nowhere else, and
-    // the token is in nothing the command prints.
-    const asked = calls.find((call) => call.key.startsWith("GET https://slack.com/"));
-    expect(new Headers(asked?.init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
-    expect(calls.map((call) => call.key).join("\n")).not.toContain("xoxp-");
-    expect(read.out() + read.err()).not.toContain("xoxp-");
-    const json = await cli("agent messages slack:G0TEAM --json", { now: () => NOW });
-    expect(JSON.parse(json.out())).toMatchObject({
-      key: "slack:G0TEAM",
-      parts: [{ says: expect.stringContaining("The last 2 messages") }, {}, {}, {}, {}, {}, {}],
+      ]);
+      const never = await cli("agent messages slack:G0TEAM --after yesterday", {
+        now: () => NOW,
+        exit: EXIT.failed,
+      });
+      expect(never.err()).toContain("yesterday is the moment of no message");
+      expect(never.err()).toContain("(not_a_moment)");
     });
-    // After a moment alone, where one is named: what is older is not said again.
-    const since = await cli(["agent", "messages", "slack:G0TEAM", "--after", at(600)], {
-      now: () => NOW,
+
+    it("fails with the messenger's own word, and says where the account keeps no token to read with", async () => {
+      const { refuses } = asked();
+      // Refused by the messenger, it fails with the messenger's own short word.
+      await refuses("agent messages slack:G0TEAM --limit 2", "(missing_scope)", {
+        exit: EXIT.failed,
+        now: () => NOW,
+      });
+      // An account that keeps no token to read with is told so, and the messenger is not asked.
+      const bare = fakeConsole({
+        [SECRET]: refusalOf(404, "secret.not_found", "The account keeps no secret of that name."),
+      });
+      await bare.refuses("agent messages slack:G0TEAM", "(no_token)", {
+        exit: EXIT.failed,
+        now: () => NOW,
+      });
+      expect(bare.calls.map((call) => call.key)).toEqual([SECRET]);
     });
-    expect(since.out().split("\n").slice(0, 2)).toEqual([
-      `The last message after ${at(600)} in the conversation G0TEAM at Slack. A line that begins with > is what someone wrote`,
-      `30 seconds ago, from the member U0NOVA through an app, the message ${at(30)}`,
-    ]);
-    const never = await cli("agent messages slack:G0TEAM --after yesterday", {
-      now: () => NOW,
-      exit: EXIT.failed,
+
+    it("asks for a source that reads, a conversation and a number before the console or the messenger is asked", async () => {
+      const { calls, refuses } = asked();
+      // What names no source that reads, no conversation or no number is asked for, before the
+      // console or the messenger is.
+      await refuses("agent messages", "Say where, as a wake's header names it");
+      await refuses("agent messages G0TEAM", "No wake source of this command reads that");
+      await refuses(
+        "agent messages console:G0TEAM",
+        "No wake source of this command reads what console names",
+      );
+      await refuses(
+        "agent messages chat:G0TEAM",
+        "No wake source of this command reads what chat names",
+      );
+      await refuses(
+        "agent messages slack:",
+        "No wake source of this command reads what slack names",
+      );
+      await refuses("agent messages slack:G0TEAM --limit many", "Not a number of messages: many");
+      await refuses("agent messages slack:G0TEAM --limit 0", "Not a number of messages: 0");
+      await refuses(
+        "agent messages slack:G0TEAM slack:D0MIRA",
+        "Say where, as a wake's header names it",
+      );
+      expect(calls).toEqual([]);
+      // What is spelled as no conversation is refused by the source, with nothing asked of the messenger.
+      await refuses("agent messages slack:general", "(not_a_conversation)", {
+        exit: EXIT.failed,
+        now: () => NOW,
+      });
+      expect(calls).toEqual([]);
     });
-    expect(never.err()).toContain("yesterday is the moment of no message");
-    expect(never.err()).toContain("(not_a_moment)");
-    // Refused by the messenger, it fails with the messenger's own short word.
-    await refuses("agent messages slack:G0TEAM --limit 2", "(missing_scope)", {
-      exit: EXIT.failed,
-      now: () => NOW,
-    });
-    // An account that keeps no token to read with is told so, and the messenger is not asked.
-    const bare = fakeConsole({
-      [SECRET]: refusalOf(404, "secret.not_found", "The account keeps no secret of that name."),
-    });
-    await bare.refuses("agent messages slack:G0TEAM", "(no_token)", {
-      exit: EXIT.failed,
-      now: () => NOW,
-    });
-    expect(bare.calls.map((call) => call.key)).toEqual([SECRET]);
-    // What names no source that reads, no conversation or no number is asked for, before the
-    // console or the messenger is.
-    const before = calls.length;
-    await refuses("agent messages", "Say where, as a wake's header names it");
-    await refuses("agent messages G0TEAM", "No wake source of this command reads that");
-    await refuses(
-      "agent messages console:G0TEAM",
-      "No wake source of this command reads what console names",
-    );
-    await refuses(
-      "agent messages chat:G0TEAM",
-      "No wake source of this command reads what chat names",
-    );
-    await refuses("agent messages slack:", "No wake source of this command reads what slack names");
-    await refuses("agent messages slack:G0TEAM --limit many", "Not a number of messages: many");
-    await refuses("agent messages slack:G0TEAM --limit 0", "Not a number of messages: 0");
-    await refuses(
-      "agent messages slack:G0TEAM slack:D0MIRA",
-      "Say where, as a wake's header names it",
-    );
-    expect(calls.length).toBe(before);
-    // What is spelled as no conversation is refused by the source, with nothing asked of the messenger.
-    await refuses("agent messages slack:general", "(not_a_conversation)", {
-      exit: EXIT.failed,
-      now: () => NOW,
-    });
-    expect(calls.length).toBe(before);
   });
 
   describe("an agent account's words, sent where a wake from the messenger was raised (ADR-0192)", () => {
@@ -533,115 +560,134 @@ describe("configuring, as the person", () => {
     });
   });
 
-  it("follows a thread or lets it go, leaves a conversation out or puts it back, lists what was said, and answers an account that asks to hear a conversation whole with what is so (ADR-0190, ADR-0216)", async () => {
+  describe("where an account listens at its messenger (ADR-0190, ADR-0216)", () => {
     const kept = (place: string, off = false) => ({ source: "slack", place, off, at: WHEN });
     const LISTENS = "POST /api/v1/agents/me/listens";
-    const { calls, cli, refuses } = fakeConsole({
-      [LISTENS]: [
-        { body: { items: [], revision: 0 } },
-        { body: { items: [kept("C0OPS:1762800000.000100")], revision: 1 } },
-        { body: { items: [kept("C0OPS:1762800000.000100", true)], revision: 2 } },
-        {
+    /** The console, which keeps after each word of the account's what `answers` says in its turn. */
+    const asked = (...answers: Answer[]) =>
+      fakeConsole({
+        [LISTENS]: answers,
+        "GET /api/v1/agents/me/listens": {
           body: {
             items: [kept("C0OPS", true), kept("C0OPS:1762800000.000100", true)],
             revision: 3,
           },
         },
+      });
+
+    it("answers an account that asks to hear a conversation whole with what is so", async () => {
+      const { calls, cli } = asked({ body: { items: [], revision: 0 } });
+      // An account that asks to hear a conversation whole is answered with what is so now: no
+      // word does that, and the conversation is among what it is handed gathered.
+      const whole = await cli("agent listen slack:C0OPS");
+      expect(whole.out()).toBe(
+        "No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow; what else is written there is handed to you gathered with every other conversation you are a member of, where your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every), and slack:C0OPS is among them. Whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
+      );
+      expect(calls.at(-1)).toMatchObject({
+        key: LISTENS,
+        body: { listens: [{ source: "slack", place: "C0OPS" }] },
+      });
+    });
+
+    it("follows a thread, and lets it go", async () => {
+      const { calls, cli } = asked(
+        { body: { items: [kept("C0OPS:1762800000.000100")], revision: 1 } },
+        { body: { items: [kept("C0OPS:1762800000.000100", true)], revision: 2 } },
+      );
+      // A thread of it, followed, and let go.
+      const followed = await cli("agent listen slack:C0OPS:1762800000.000100");
+      expect(followed.out()).toContain(
+        "You follow the thread slack:C0OPS:1762800000.000100: a reply there wakes you.",
+      );
+      expect(followed.out()).toContain(
+        "Let it go: console agent listen slack:C0OPS:1762800000.000100 --off",
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        listens: [{ source: "slack", place: "C0OPS:1762800000.000100" }],
+      });
+      const gone = await cli("agent listen slack:C0OPS:1762800000.000100 --off");
+      expect(gone.out()).toContain("The thread slack:C0OPS:1762800000.000100 is let go");
+      expect(calls.at(-1)?.body).toEqual({
+        listens: [{ source: "slack", place: "C0OPS:1762800000.000100", off: true }],
+      });
+    });
+
+    it("leaves a conversation out of what is gathered, with the line that puts it back, as many as the console takes", async () => {
+      const { calls, cli, refuses } = asked(
+        { body: { items: [kept("C0OPS", true)], revision: 3 } },
         refusalOf(
           409,
           "agent.too_many_listens",
           "An account leaves at most 50 conversations out of what is gathered for it. Put one back first.",
         ),
-      ],
-      "GET /api/v1/agents/me/listens": {
-        body: {
-          items: [kept("C0OPS", true), kept("C0OPS:1762800000.000100", true)],
-          revision: 3,
-        },
-      },
+      );
+      // The conversation, left out of what is gathered: the line that puts it back is whole.
+      const out = await cli("agent listen slack:C0OPS --off");
+      expect(out.out()).toBe(
+        "slack:C0OPS is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. Your runner takes it with its next heartbeat, within half a minute.\nPut it back: console agent listen slack:C0OPS\n",
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        listens: [{ source: "slack", place: "C0OPS", off: true }],
+      });
+      // One more than an account leaves out is the console's to refuse, in its words.
+      await refuses("agent listen slack:C0MORE --off", "agent.too_many_listens", {
+        exit: EXIT.failed,
+      });
     });
-    // An account that asks to hear a conversation whole is answered with what is so now: no
-    // word does that, and the conversation is among what it is handed gathered.
-    const asked = await cli("agent listen slack:C0OPS");
-    expect(asked.out()).toBe(
-      "No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow; what else is written there is handed to you gathered with every other conversation you are a member of, where your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every), and slack:C0OPS is among them. Whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
-    );
-    expect(calls.at(-1)).toMatchObject({
-      key: LISTENS,
-      body: { listens: [{ source: "slack", place: "C0OPS" }] },
+
+    it("lists what the account said, a line each, named as the command takes it", async () => {
+      const { cli } = asked();
+      // Alone, what the account said: a line each, named as the command takes it.
+      const listed = await cli("agent listen");
+      expect(listed.out()).toBe(
+        [
+          `slack:C0OPS  left out of what is gathered, since ${WHEN}`,
+          `slack:C0OPS:1762800000.000100  the thread let go, since ${WHEN}`,
+          "",
+        ].join("\n"),
+      );
     });
-    // A thread of it, followed, and let go.
-    const followed = await cli("agent listen slack:C0OPS:1762800000.000100");
-    expect(followed.out()).toContain(
-      "You follow the thread slack:C0OPS:1762800000.000100: a reply there wakes you.",
-    );
-    expect(followed.out()).toContain(
-      "Let it go: console agent listen slack:C0OPS:1762800000.000100 --off",
-    );
-    expect(calls.at(-1)?.body).toEqual({
-      listens: [{ source: "slack", place: "C0OPS:1762800000.000100" }],
+
+    it("asks for a source that listens by a word, and a place as it spells one, before the console is asked", async () => {
+      const { calls, cli, refuses } = asked();
+      // What names no source that listens by a word, or no place as that source spells one, is
+      // said before the console is asked: a name is listened to by nobody.
+      for (const args of [
+        ["agent", "listen", "--off"],
+        ["agent", "listen", "C0OPS"],
+        ["agent", "listen", "console:C0OPS"],
+        ["agent", "listen", "chat:C0OPS"],
+        ["agent", "listen", "slack:"],
+        ["agent", "listen", "slack:#ops"],
+        ["agent", "listen", "slack:ops"],
+        ["agent", "listen", "slack:C0OPS:yesterday"],
+        ["agent", "listen", "slack:C0OPS:1762800000.000100:2"],
+        ["agent", "listen", "slack:C0OPS", "slack:C0ELSE"],
+      ]) {
+        const unsaid = await cli(args, { exit: EXIT.usage });
+        expect(unsaid.err(), args.join(" ")).toContain("console agent listen");
+      }
+      await refuses("agent listen slack:ops", "never by its name");
+      expect(calls).toEqual([]);
     });
-    const gone = await cli("agent listen slack:C0OPS:1762800000.000100 --off");
-    expect(gone.out()).toContain("The thread slack:C0OPS:1762800000.000100 is let go");
-    expect(calls.at(-1)?.body).toEqual({
-      listens: [{ source: "slack", place: "C0OPS:1762800000.000100", off: true }],
+
+    it("says what is so where nothing was said yet, with the two lines that say one", async () => {
+      // Nothing said yet: what is so without a word, with the two lines that say one.
+      const empty = fakeConsole({
+        "GET /api/v1/agents/me/listens": { body: { items: [], revision: 0 } },
+      });
+      const nowhere = await empty.cli("agent listen");
+      expect(nowhere.out()).toContain("You said nothing of where you listen.");
+      // Gathered only where the account keeps the token that reads it, which the command does not ask.
+      expect(nowhere.out()).toContain(
+        "handed to you gathered, where your store keeps the token that reads it (slack.user_token),",
+      );
+      expect(nowhere.out()).toContain(
+        "Follow a thread: console agent listen <source>:<conversation>:<thread>\n",
+      );
+      expect(nowhere.out()).toContain(
+        "Leave a conversation out of what is gathered: console agent listen <source>:<conversation> --off\n",
+      );
     });
-    // The conversation, left out of what is gathered: the line that puts it back is whole.
-    const out = await cli("agent listen slack:C0OPS --off");
-    expect(out.out()).toBe(
-      "slack:C0OPS is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. Your runner takes it with its next heartbeat, within half a minute.\nPut it back: console agent listen slack:C0OPS\n",
-    );
-    expect(calls.at(-1)?.body).toEqual({
-      listens: [{ source: "slack", place: "C0OPS", off: true }],
-    });
-    // One more than an account leaves out is the console's to refuse, in its words.
-    await refuses("agent listen slack:C0MORE --off", "agent.too_many_listens", {
-      exit: EXIT.failed,
-    });
-    // Alone, what the account said: a line each, named as the command takes it.
-    const listed = await cli("agent listen");
-    expect(listed.out()).toBe(
-      [
-        `slack:C0OPS  left out of what is gathered, since ${WHEN}`,
-        `slack:C0OPS:1762800000.000100  the thread let go, since ${WHEN}`,
-        "",
-      ].join("\n"),
-    );
-    // What names no source that listens by a word, or no place as that source spells one, is
-    // said before the console is asked: a name is listened to by nobody.
-    const before = calls.length;
-    for (const args of [
-      ["agent", "listen", "--off"],
-      ["agent", "listen", "C0OPS"],
-      ["agent", "listen", "console:C0OPS"],
-      ["agent", "listen", "chat:C0OPS"],
-      ["agent", "listen", "slack:"],
-      ["agent", "listen", "slack:#ops"],
-      ["agent", "listen", "slack:ops"],
-      ["agent", "listen", "slack:C0OPS:yesterday"],
-      ["agent", "listen", "slack:C0OPS:1762800000.000100:2"],
-      ["agent", "listen", "slack:C0OPS", "slack:C0ELSE"],
-    ]) {
-      const unsaid = await cli(args, { exit: EXIT.usage });
-      expect(unsaid.err(), args.join(" ")).toContain("console agent listen");
-    }
-    expect(calls.length).toBe(before);
-    await refuses("agent listen slack:ops", "never by its name");
-    // Nothing said yet: what is so without a word, with the two lines that say one.
-    const empty = fakeConsole({
-      "GET /api/v1/agents/me/listens": { body: { items: [], revision: 0 } },
-    });
-    const nowhere = await empty.cli("agent listen");
-    expect(nowhere.out()).toContain("You said nothing of where you listen.");
-    // Gathered only where the account keeps the token that reads it, which the command does not ask.
-    expect(nowhere.out()).toContain(
-      "handed to you gathered, where your store keeps the token that reads it (slack.user_token),",
-    );
-    expect(nowhere.out()).toContain(
-      "Follow a thread: console agent listen <source>:<conversation>:<thread>\n",
-    );
-    expect(nowhere.out()).toContain(
-      "Leave a conversation out of what is gathered: console agent listen <source>:<conversation> --off\n",
-    );
   });
 });

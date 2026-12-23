@@ -671,7 +671,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     });
   });
 
-  it("takes every bare word of a search as the query, as the skillcdn command's find does, and a folder with --path alone (ADR-0179)", async () => {
+  describe("the words of a search of the pack (ADR-0179)", () => {
     const answered = (query: string, nextCursor: string | null = null) => ({
       body: {
         ...AT,
@@ -695,111 +695,132 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     });
-    const { calls, cli, refuses } = fakeConsole({
-      [`GET ${IN}/skills`]: { body: LISTING },
-      [`GET ${IN}/skills/find?query=card+news&limit=2`]: answered("card news", "more"),
-      [`GET ${IN}/skills/find?query=card+news`]: answered("card news"),
-      [`GET ${IN}/skills/find?query=card+news&path=design`]: answered("card news"),
-      [`GET ${IN}/skills/find?query=review+docs`]: answered("review docs"),
-    });
-    const asks = async (...typed: string[]): Promise<{ out: string; key: string | undefined }> => {
-      const ran = await cli(typed);
-      expect(ran.err(), typed.join(" ")).toBe("");
-      return { out: ran.out(), key: calls.at(-1)?.key };
-    };
-    // The second word was read as a folder: one word was searched in a folder nobody named,
-    // nothing was found, and the answer did not say where it had looked.
-    const two = await asks("skills", "--search", "card", "news", "--limit", "2");
-    expect(two.key).toBe(`GET ${IN}/skills/find?query=card+news&limit=2`);
-    expect(two.out).toContain('1 result for "card news" in acme/skills (commit 0123456):');
-    // The line that reads the next page says the words as one word, which every version of
-    // the command reads as the query.
-    expect(
-      two.out.endsWith(
-        "\nNext page: console skills --search 'card news' --limit 2 --cursor more\n",
-      ),
-    ).toBe(true);
-    // In quotes, a flag between the words, a word before the flag: one query, in the order typed.
-    for (const typed of [
-      ["skills", "--search", "card news"],
-      ["skills", "--search", "card", "--json", "news"],
-      ["skills", "card", "--search", "news"],
-      ["skills", "--search=card", "news"],
-    ]) {
-      await cli(typed);
-      expect(calls.at(-1)?.key, typed.join(" ")).toBe(`GET ${IN}/skills/find?query=card+news`);
-    }
-    // A folder keeps a search to it with --path, and a word after the words is a word of them:
-    // the form of before, which read that word as the folder, is a search of two words now.
-    expect((await asks("skills", "--search", "card", "news", "--path", "design")).key).toBe(
-      `GET ${IN}/skills/find?query=card+news&path=design`,
-    );
-    // A folder as the kinds and a listing print it, with its closing slash, is the same
-    // folder: the deployment refuses a path that ends with one.
-    expect((await asks("skills", "--search", "card", "news", "--path", "design/")).key).toBe(
-      `GET ${IN}/skills/find?query=card+news&path=design`,
-    );
-    expect((await asks("skills", "--search", "review", "docs")).key).toBe(
-      `GET ${IN}/skills/find?query=review+docs`,
-    );
-    // Without --search a second bare word is not understood, and the answer says both forms.
-    await refuses(
-      "skills docs guides",
-      'Say one folder, or the words of a search after --search: console skills [<folder>], or console skills --search "<words>" [--path <folder>] [--full] [--limit <n>]',
-    );
-    await refuses(
-      'skills --search " "',
-      'Say what to search for: console skills --search "<words>"',
-    );
-    // How a result matches is judged where the search runs and comes with the answer
-    // (SkillCDN 0.6.4): the command says it as that command does, and where no result matches
-    // closely the first sentence says so, which is how a job is known to have no skill here.
-    const skillFound = (match: Record<string, unknown>) => ({
-      kind: "skill",
-      path: "review/SKILL.md",
-      name: "review",
-      directory: "review",
-      description: "Reviews a change.",
-      translations: {},
-      files: [],
-      moreFiles: 0,
-      match,
-    });
-    const judged = (query: string, match: Record<string, unknown>) => {
-      const answer = answered(query);
-      return {
-        body: { ...answer.body, read: { ...answer.body.read, items: [skillFound(match)] } },
+    const asked = () =>
+      fakeConsole({
+        [`GET ${IN}/skills`]: { body: LISTING },
+        [`GET ${IN}/skills/find?query=card+news&limit=2`]: answered("card news", "more"),
+        [`GET ${IN}/skills/find?query=card+news`]: answered("card news"),
+        [`GET ${IN}/skills/find?query=card+news&path=design`]: answered("card news"),
+        [`GET ${IN}/skills/find?query=review+docs`]: answered("review docs"),
+      });
+
+    it("are every bare word typed, as the skillcdn command's find has it, and a folder with --path alone", async () => {
+      const { calls, cli } = asked();
+      const asks = async (
+        ...typed: string[]
+      ): Promise<{ out: string; key: string | undefined }> => {
+        const ran = await cli(typed);
+        expect(ran.err(), typed.join(" ")).toBe("");
+        return { out: ran.out(), key: calls.at(-1)?.key };
       };
-    };
-    const matching = fakeConsole({
-      [`GET ${IN}/skills`]: { body: LISTING },
-      [`GET ${IN}/skills/find?query=review+change`]: judged("review change", {
-        strength: "close",
-        by: ["words", "meaning"],
-        words: 1,
-        similarity: 0.71,
-      }),
-      [`GET ${IN}/skills/find?query=press+release`]: judged("press release", {
-        strength: "loose",
-        by: ["words"],
-        words: 0,
-      }),
+      // The second word was read as a folder: one word was searched in a folder nobody named,
+      // nothing was found, and the answer did not say where it had looked.
+      const two = await asks("skills", "--search", "card", "news", "--limit", "2");
+      expect(two.key).toBe(`GET ${IN}/skills/find?query=card+news&limit=2`);
+      expect(two.out).toContain('1 result for "card news" in acme/skills (commit 0123456):');
+      // The line that reads the next page says the words as one word, which every version of
+      // the command reads as the query.
+      expect(
+        two.out.endsWith(
+          "\nNext page: console skills --search 'card news' --limit 2 --cursor more\n",
+        ),
+      ).toBe(true);
+      // In quotes, a flag between the words, a word before the flag: one query, in the order typed.
+      for (const typed of [
+        ["skills", "--search", "card news"],
+        ["skills", "--search", "card", "--json", "news"],
+        ["skills", "card", "--search", "news"],
+        ["skills", "--search=card", "news"],
+      ]) {
+        await cli(typed);
+        expect(calls.at(-1)?.key, typed.join(" ")).toBe(`GET ${IN}/skills/find?query=card+news`);
+      }
+      // A folder keeps a search to it with --path, and a word after the words is a word of them:
+      // the form of before, which read that word as the folder, is a search of two words now.
+      expect((await asks("skills", "--search", "card", "news", "--path", "design")).key).toBe(
+        `GET ${IN}/skills/find?query=card+news&path=design`,
+      );
+      // A folder as the kinds and a listing print it, with its closing slash, is the same
+      // folder: the deployment refuses a path that ends with one.
+      expect((await asks("skills", "--search", "card", "news", "--path", "design/")).key).toBe(
+        `GET ${IN}/skills/find?query=card+news&path=design`,
+      );
+      expect((await asks("skills", "--search", "review", "docs")).key).toBe(
+        `GET ${IN}/skills/find?query=review+docs`,
+      );
     });
-    const close = await matching.cli("skills --search review change");
-    expect(close.out()).toContain(
-      "1. skill: review (review/SKILL.md); a close match by words and meaning\n",
-    );
-    expect(close.out()).toContain("Load the one that fits");
-    const loose = await matching.cli("skills --search press release");
-    expect(loose.out().startsWith('No close match for "press release" in acme/skills')).toBe(true);
-    expect(loose.out()).not.toContain("Load the one that fits");
-    // A plugin's pack is read by the same words.
-    const plugged = fakeConsole({
-      "GET /api/v1/plugins/hello/skills": { body: LISTING },
-      "GET /api/v1/plugins/hello/skills/find?query=card+news": answered("card news"),
+
+    it("are asked for where none is said, or one folder without --search", async () => {
+      const { refuses } = asked();
+      // Without --search a second bare word is not understood, and the answer says both forms.
+      await refuses(
+        "skills docs guides",
+        'Say one folder, or the words of a search after --search: console skills [<folder>], or console skills --search "<words>" [--path <folder>] [--full] [--limit <n>]',
+      );
+      await refuses(
+        'skills --search " "',
+        'Say what to search for: console skills --search "<words>"',
+      );
     });
-    await plugged.cli("plugin hello skills --search card news");
-    expect(plugged.calls.at(-1)?.key).toBe("GET /api/v1/plugins/hello/skills/find?query=card+news");
+
+    it("find what matches closely or loosely, and the answer says which, or that nothing does closely", async () => {
+      // How a result matches is judged where the search runs and comes with the answer
+      // (SkillCDN 0.6.4): the command says it as that command does, and where no result matches
+      // closely the first sentence says so, which is how a job is known to have no skill here.
+      const skillFound = (match: Record<string, unknown>) => ({
+        kind: "skill",
+        path: "review/SKILL.md",
+        name: "review",
+        directory: "review",
+        description: "Reviews a change.",
+        translations: {},
+        files: [],
+        moreFiles: 0,
+        match,
+      });
+      const judged = (query: string, match: Record<string, unknown>) => {
+        const answer = answered(query);
+        return {
+          body: { ...answer.body, read: { ...answer.body.read, items: [skillFound(match)] } },
+        };
+      };
+      const matching = fakeConsole({
+        [`GET ${IN}/skills`]: { body: LISTING },
+        [`GET ${IN}/skills/find?query=review+change`]: judged("review change", {
+          strength: "close",
+          by: ["words", "meaning"],
+          words: 1,
+          similarity: 0.71,
+        }),
+        [`GET ${IN}/skills/find?query=press+release`]: judged("press release", {
+          strength: "loose",
+          by: ["words"],
+          words: 0,
+        }),
+      });
+      const close = await matching.cli("skills --search review change");
+      expect(close.out()).toContain(
+        "1. skill: review (review/SKILL.md); a close match by words and meaning\n",
+      );
+      expect(close.out()).toContain("Load the one that fits");
+      const loose = await matching.cli("skills --search press release");
+      expect(loose.out().startsWith('No close match for "press release" in acme/skills')).toBe(
+        true,
+      );
+      expect(loose.out()).not.toContain("Load the one that fits");
+    });
+
+    it("are the same for a plugin's pack", async () => {
+      // A plugin's pack is read by the same words.
+      const plugged = fakeConsole({
+        "GET /api/v1/plugins/hello/skills": { body: LISTING },
+        "GET /api/v1/plugins/hello/skills/find?query=card+news": answered("card news"),
+      });
+      await plugged.cli("plugin hello skills --search card news");
+      expect(plugged.calls.at(-1)?.key).toBe(
+        "GET /api/v1/plugins/hello/skills/find?query=card+news",
+      );
+    });
   });
 
   it("outlines a document of the pack a page at a time, and reads one section of it as asked (SkillCDN 0.4)", async () => {
@@ -1091,129 +1112,141 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     await refuses("skills --limit 5", "--limit goes with a folder or with --search");
   });
 
-  it("reads the organization's pack where no project is named, and says whose pack it is (ADR-0113)", async () => {
+  describe("the organization's pack, where no project is named (ADR-0113)", () => {
     const ORG = "/api/v1/workspace/skills";
     const LINE =
       "The organization's pack, since no project is named here: --project <key>, or a directory bound with console use <key>, reads a project's own.\n";
     const pair = UNBOUND;
-    const { calls, cli } = fakeConsole({
-      [`GET ${ORG}`]: { body: LISTING },
-      [`GET ${ORG}/one?path=review%2FSKILL.md`]: { body: PAGE_ONE },
-      [`GET ${ORG}/one?path=review%2FSKILL.md&cursor=two`]: { body: PAGE_TWO },
-      [`GET ${ORG}/file?path=review%2Fguide.md&limit=24000`]: {
-        body: file("review/guide.md", "How to review.", 0, null, 14),
-      },
-      [`GET ${ORG}/find?query=review&limit=5`]: {
-        body: {
-          ...AT,
-          read: {
-            status: "ready",
-            commit: COMMIT,
-            query: "review",
-            path: "",
-            items: [],
-            diagnostics: [],
-            nextCursor: null,
-            totals: null,
-          },
-        },
-      },
-      [`GET ${ORG}/rows?path=docs%2Fcodes.md&limit=5000`]: {
-        body: {
-          ...AT,
-          read: {
-            status: "ready",
-            commit: COMMIT,
-            path: "docs/codes.md",
-            tables: [
-              { path: "docs/codes.md", heading: ["Codes"], columns: ["Code"], rows: [["A1"]] },
-            ],
-            rowCount: 1,
-            nextCursor: null,
-          },
-        },
-      },
-      // A project is named in another directory: its own pack, as before.
-      [`GET ${IN}/skills`]: { body: LISTING },
-    });
-    // The listing: the line first, then the pack as a project's is listed.
-    const listed = await cli("skills", {
-      env: pair,
-      skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
-    });
-    expect(listed.out().startsWith(LINE)).toBe(true);
-    expect(listed.out()).toContain(
-      "skills at /gh/acme/skills, served by https://skillcdn.test: ready",
-    );
-    expect(listed.out()).toContain(
-      "The console's own skills, for working the board and keeping a desk: /usr/lib/node_modules/@skillcdn/console/skills/",
-    );
-    // A skill whole, a file and a search, each under the line.
-    const loaded = await cli("skill review/SKILL.md", { env: pair });
-    expect(loaded.out().startsWith(`${LINE}Skill: review\n`)).toBe(true);
-    expect(loaded.out()).toContain("Read the diff.");
-    const read = await cli("skill --file review/guide.md", { env: pair });
-    expect(read.out().startsWith(LINE)).toBe(true);
-    expect(read.out()).toContain("--- content ---\nHow to review.");
-    const found = await cli("skills --search review --limit 5", { env: pair });
-    expect(found.out().startsWith(LINE)).toBe(true);
-    // What a program takes carries no line: the tables as data, and --json.
-    const data = await cli("skills --rows docs/codes.md", { env: pair });
-    expect(data.out()).toBe("path,heading,Code\r\ndocs/codes.md,Codes,A1\r\n");
-    const json = await cli("skills --json", { env: pair });
-    expect(JSON.parse(json.out())).toMatchObject({ address: "/gh/acme/skills", status: "ready" });
-    // Every read went to the workspace's routes, and none to a project's.
-    expect(calls.map((call) => call.key)).toEqual([
-      `GET ${ORG}`,
-      `GET ${ORG}`,
-      `GET ${ORG}/one?path=review%2FSKILL.md`,
-      `GET ${ORG}/one?path=review%2FSKILL.md&cursor=two`,
-      `GET ${ORG}`,
-      `GET ${ORG}/file?path=review%2Fguide.md&limit=24000`,
-      `GET ${ORG}`,
-      `GET ${ORG}/find?query=review&limit=5`,
-      `GET ${ORG}`,
-      `GET ${ORG}/rows?path=docs%2Fcodes.md&limit=5000`,
-      `GET ${ORG}`,
-    ]);
-    // A project named, by the flag here: its own pack, and no line.
-    const named = await cli("skills --project web", { env: pair });
-    expect(named.out()).not.toContain("The organization's pack");
-    expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills`);
-    // A pack that is not served, or whose token went stale, is the workspace's to mend, by an
-    // administrator; and no address is the console's to name.
-    const refusal = (status: string) =>
+    const asked = () =>
       fakeConsole({
-        [`GET ${ORG}`]: {
+        [`GET ${ORG}`]: { body: LISTING },
+        [`GET ${ORG}/one?path=review%2FSKILL.md`]: { body: PAGE_ONE },
+        [`GET ${ORG}/one?path=review%2FSKILL.md&cursor=two`]: { body: PAGE_TWO },
+        [`GET ${ORG}/file?path=review%2Fguide.md&limit=24000`]: {
+          body: file("review/guide.md", "How to review.", 0, null, 14),
+        },
+        [`GET ${ORG}/find?query=review&limit=5`]: {
           body: {
-            ...LISTING,
-            status,
-            refusal: null,
-            items: [],
-            mount: null,
-            ...(status === "none" ? { address: null, page: null } : {}),
+            ...AT,
+            read: {
+              status: "ready",
+              commit: COMMIT,
+              query: "review",
+              path: "",
+              items: [],
+              diagnostics: [],
+              nextCursor: null,
+              totals: null,
+            },
           },
         },
-      }).fetch;
-    const hidden = await cliAt(refusal("not_found"), "skills", { env: pair, exit: EXIT.failed });
-    expect(hidden.out()).toBe("");
-    // Whose pack it is comes first on a refusal too.
-    expect(hidden.err().startsWith(LINE)).toBe(true);
-    expect(hidden.err()).toContain(
-      "the organization's pack is private and the workspace holds no SkillCDN token for it (console workspace pack-token --connect, for an administrator)",
-    );
-    expect(hidden.err()).not.toContain("console project pack-token");
-    const stale = await cliAt(refusal("token_invalid"), "skill review/SKILL.md", {
-      env: pair,
-      exit: EXIT.failed,
+        [`GET ${ORG}/rows?path=docs%2Fcodes.md&limit=5000`]: {
+          body: {
+            ...AT,
+            read: {
+              status: "ready",
+              commit: COMMIT,
+              path: "docs/codes.md",
+              tables: [
+                { path: "docs/codes.md", heading: ["Codes"], columns: ["Code"], rows: [["A1"]] },
+              ],
+              rowCount: 1,
+              nextCursor: null,
+            },
+          },
+        },
+        // A project is named in another directory: its own pack, as before.
+        [`GET ${IN}/skills`]: { body: LISTING },
+      });
+
+    it("is read by every command of the pack, which says first whose it is", async () => {
+      const { calls, cli } = asked();
+      // The listing: the line first, then the pack as a project's is listed.
+      const listed = await cli("skills", {
+        env: pair,
+        skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
+      });
+      expect(listed.out().startsWith(LINE)).toBe(true);
+      expect(listed.out()).toContain(
+        "skills at /gh/acme/skills, served by https://skillcdn.test: ready",
+      );
+      expect(listed.out()).toContain(
+        "The console's own skills, for working the board and keeping a desk: /usr/lib/node_modules/@skillcdn/console/skills/",
+      );
+      // A skill whole, a file and a search, each under the line.
+      const loaded = await cli("skill review/SKILL.md", { env: pair });
+      expect(loaded.out().startsWith(`${LINE}Skill: review\n`)).toBe(true);
+      expect(loaded.out()).toContain("Read the diff.");
+      const read = await cli("skill --file review/guide.md", { env: pair });
+      expect(read.out().startsWith(LINE)).toBe(true);
+      expect(read.out()).toContain("--- content ---\nHow to review.");
+      const found = await cli("skills --search review --limit 5", { env: pair });
+      expect(found.out().startsWith(LINE)).toBe(true);
+      // What a program takes carries no line: the tables as data, and --json.
+      const data = await cli("skills --rows docs/codes.md", { env: pair });
+      expect(data.out()).toBe("path,heading,Code\r\ndocs/codes.md,Codes,A1\r\n");
+      const json = await cli("skills --json", { env: pair });
+      expect(JSON.parse(json.out())).toMatchObject({ address: "/gh/acme/skills", status: "ready" });
+      // Every read went to the workspace's routes, and none to a project's.
+      expect(calls.map((call) => call.key)).toEqual([
+        `GET ${ORG}`,
+        `GET ${ORG}`,
+        `GET ${ORG}/one?path=review%2FSKILL.md`,
+        `GET ${ORG}/one?path=review%2FSKILL.md&cursor=two`,
+        `GET ${ORG}`,
+        `GET ${ORG}/file?path=review%2Fguide.md&limit=24000`,
+        `GET ${ORG}`,
+        `GET ${ORG}/find?query=review&limit=5`,
+        `GET ${ORG}`,
+        `GET ${ORG}/rows?path=docs%2Fcodes.md&limit=5000`,
+        `GET ${ORG}`,
+      ]);
     });
-    expect(stale.err()).toContain(
-      "The SkillCDN token the workspace holds no longer works at the deployment: an administrator sets a new one (console workspace pack-token --connect).",
-    );
-    const none = await cliAt(refusal("none"), "skills", { env: pair, exit: EXIT.failed });
-    expect(none.err()).toContain(
-      "No skills address: the console names none for the organization's skills, and no project is named here.",
-    );
+
+    it("gives way to the pack of a project that is named, with no line", async () => {
+      const { calls, cli } = asked();
+      // A project named, by the flag here: its own pack, and no line.
+      const named = await cli("skills --project web", { env: pair });
+      expect(named.out()).not.toContain("The organization's pack");
+      expect(calls.map((call) => call.key)).toEqual([`GET ${IN}/skills`]);
+    });
+
+    it("is an administrator's to mend where it is not served or its token went stale", async () => {
+      // A pack that is not served, or whose token went stale, is the workspace's to mend, by an
+      // administrator; and no address is the console's to name.
+      const refusal = (status: string) =>
+        fakeConsole({
+          [`GET ${ORG}`]: {
+            body: {
+              ...LISTING,
+              status,
+              refusal: null,
+              items: [],
+              mount: null,
+              ...(status === "none" ? { address: null, page: null } : {}),
+            },
+          },
+        }).fetch;
+      const hidden = await cliAt(refusal("not_found"), "skills", { env: pair, exit: EXIT.failed });
+      expect(hidden.out()).toBe("");
+      // Whose pack it is comes first on a refusal too.
+      expect(hidden.err().startsWith(LINE)).toBe(true);
+      expect(hidden.err()).toContain(
+        "the organization's pack is private and the workspace holds no SkillCDN token for it (console workspace pack-token --connect, for an administrator)",
+      );
+      expect(hidden.err()).not.toContain("console project pack-token");
+      const stale = await cliAt(refusal("token_invalid"), "skill review/SKILL.md", {
+        env: pair,
+        exit: EXIT.failed,
+      });
+      expect(stale.err()).toContain(
+        "The SkillCDN token the workspace holds no longer works at the deployment: an administrator sets a new one (console workspace pack-token --connect).",
+      );
+      const none = await cliAt(refusal("none"), "skills", { env: pair, exit: EXIT.failed });
+      expect(none.err()).toContain(
+        "No skills address: the console names none for the organization's skills, and no project is named here.",
+      );
+    });
   });
 
   describe("the tables and the code blocks of the pack as data (ADR-0100)", () => {

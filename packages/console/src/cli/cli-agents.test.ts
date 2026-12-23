@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EXIT, ownWakeMoment } from "./cli.js";
 import { BOB, DECISION, ME, PERSON, RUN, TASK, WHEN } from "./testing/board.js";
 import {
+  type Answer,
   accounts,
   fakeConsole,
   IN,
@@ -576,7 +577,7 @@ describe("configuring, as the person", () => {
     expect(calls.length).toBe(asked);
   });
 
-  it("reads where an account's turns went and what they cost in tokens, a day at a time, and says its conversation where the account is read (ADR-0233, ADR-0265)", async () => {
+  describe("an account's turns (ADR-0233)", () => {
     const NOW = Date.parse("2031-03-03T01:00:00.000Z");
     const turn = (over: Record<string, unknown>) => ({
       session: "0199c4d8-0000-7000-8000-00000000a001",
@@ -600,102 +601,113 @@ describe("configuring, as the person", () => {
       sessions: 2,
       last: { at: "2031-03-03T00:14:12.000Z", read: 512_331, context: 43_093 },
     };
-    const { calls, cli, refuses } = fakeConsole({
-      ...accounts("mira"),
-      "GET /api/v1/agents/mira/turns?since=2031-03-02T00%3A00%3A00.000Z&limit=3": {
-        body: {
-          items: [
-            turn({}),
-            turn({
-              n: 1,
-              begun: "2031-03-03T00:02:00.000Z",
-              last: "2031-03-03T00:02:12.000Z",
-              woke: [],
-              tools: 0,
-              subagentTools: 0,
-              read: null,
-              cached: null,
-              written: null,
-              context: null,
-            }),
-            turn({
-              begun: "2031-03-02T23:50:00.000Z",
-              last: "2031-03-03T00:55:00.000Z",
-              received: "2031-03-02T23:50:00.500Z",
-              how: "failed",
-              woke: [
-                // A word of the runner's own came first (ADR-0237).
-                { number: null, source: "runner", kind: "back", key: null, waited: false },
-                { number: 811, source: "board", kind: "wake", key: "ops#4", waited: true },
-              ],
-              tools: 1,
-              subagentTools: 0,
-              // Counted by a runner that says what was read alone, as one before this line does.
-              read: 9_000,
-              cached: null,
-              written: null,
-              context: null,
-            }),
-          ],
-          more: true,
-          since: "2031-03-02T00:00:00.000Z",
-          conversation,
-        },
-      },
-      "GET /api/v1/agents/mira/turns?since=2031-03-03T01%3A00%3A00.000Z&limit=1": {
-        body: { items: [], more: false, since: "2031-03-03T01:00:00.000Z", conversation },
-      },
-      "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z": NO_TURNS,
-      "GET /api/v1/agents/mira/listens": NO_LISTENS,
-      "GET /api/v1/agents/mira": {
-        body: {
-          ...accounts("mira")["GET /api/v1/agents"].body.items[0],
-          hours: { dayStart: "09:00", dayEnd: null },
-        },
-      },
-    });
-    const read = await cli("agent turns mira --limit 3", { now: () => NOW });
     const said =
       "context 43,093 tokens at its last counted turn, done 2031-03-03T00:14:12.000Z; compacted by the product 2031-03-01T08:00:00.000Z, through 2 sessions";
-    expect(read.out()).toBe(
-      [
-        `conversation: ${said}`,
-        "2031-03-03: 2 turns, 1 calling no tool; tokens: 512,331 in (498,002 cached), 1,204 out, by 1 turn the product counted",
-        "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093",
-        "  00:02:00  12s  completed  begun by the product itself  no tool",
-        "2031-03-02: 1 turn; tokens: 9,000 in, by 1 turn the product counted",
-        "  23:50:00  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, waited)  1 tool call  tokens: 9,000 in",
-        "More before: console agent turns mira --since 2031-03-02 --before 2031-03-02T23:50:00.500Z",
-        "",
-      ].join("\n"),
-    );
-    // No line says a size in bytes: what a conversation holds is said in tokens.
-    expect(read.out()).not.toContain("bytes");
-    // How large the conversation is, where the account is read.
-    const one = await cli("agent mira", { now: () => NOW });
-    expect(one.out()).toContain(`\nconversation: ${said}\n`);
+    const turning = () =>
+      fakeConsole({
+        ...accounts("mira"),
+        "GET /api/v1/agents/mira/turns?since=2031-03-02T00%3A00%3A00.000Z&limit=3": {
+          body: {
+            items: [
+              turn({}),
+              turn({
+                n: 1,
+                begun: "2031-03-03T00:02:00.000Z",
+                last: "2031-03-03T00:02:12.000Z",
+                woke: [],
+                tools: 0,
+                subagentTools: 0,
+                read: null,
+                cached: null,
+                written: null,
+                context: null,
+              }),
+              turn({
+                begun: "2031-03-02T23:50:00.000Z",
+                last: "2031-03-03T00:55:00.000Z",
+                received: "2031-03-02T23:50:00.500Z",
+                how: "failed",
+                woke: [
+                  // A word of the runner's own came first (ADR-0237).
+                  { number: null, source: "runner", kind: "back", key: null, waited: false },
+                  { number: 811, source: "board", kind: "wake", key: "ops#4", waited: true },
+                ],
+                tools: 1,
+                subagentTools: 0,
+                // Counted by a runner that says what was read alone, as one before this line does.
+                read: 9_000,
+                cached: null,
+                written: null,
+                context: null,
+              }),
+            ],
+            more: true,
+            since: "2031-03-02T00:00:00.000Z",
+            conversation,
+          },
+        },
+        "GET /api/v1/agents/mira/turns?since=2031-03-03T01%3A00%3A00.000Z&limit=1": {
+          body: { items: [], more: false, since: "2031-03-03T01:00:00.000Z", conversation },
+        },
+        "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z": NO_TURNS,
+        "GET /api/v1/agents/mira/listens": NO_LISTENS,
+        "GET /api/v1/agents/mira": {
+          body: {
+            ...accounts("mira")["GET /api/v1/agents"].body.items[0],
+            hours: { dayStart: "09:00", dayEnd: null },
+          },
+        },
+      });
 
-    // A day is a date, today, yesterday or some days back; nothing else is sent.
-    const asked = calls.length;
-    await refuses("agent turns", "Say whose: console agent turns");
-    await refuses("agent turns mira --since tomorrow", "Not a day: tomorrow", { now: () => NOW });
-    await refuses("agent turns mira --since 2031-02-30", "Not a day: 2031-02-30", {
-      now: () => NOW,
-    });
-    await refuses("agent turns mira --limit 0", "Not a number of turns, 1 to 200: 0");
-    await refuses("agent turns mira --limit 201", "Not a number of turns, 1 to 200: 201");
-    await refuses("agent turns mira --before soon", "Not a moment: soon");
-    expect(calls.length).toBe(asked);
-    // Some days back, as typed: a number below zero after the option is its value.
-    for (const args of [
-      ["agent", "turns", "mira", "--since", "-7"],
-      ["agent", "turns", "mira", "--since=-7"],
-    ]) {
-      await cli(args, { now: () => NOW });
-      expect(calls.at(-1)?.key, args.join(" ")).toBe(
-        "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z",
+    it("are read a day at a time: where they went, and what they cost in tokens", async () => {
+      const { cli } = turning();
+      const read = await cli("agent turns mira --limit 3", { now: () => NOW });
+      expect(read.out()).toBe(
+        [
+          `conversation: ${said}`,
+          "2031-03-03: 2 turns, 1 calling no tool; tokens: 512,331 in (498,002 cached), 1,204 out, by 1 turn the product counted",
+          "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093",
+          "  00:02:00  12s  completed  begun by the product itself  no tool",
+          "2031-03-02: 1 turn; tokens: 9,000 in, by 1 turn the product counted",
+          "  23:50:00  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, waited)  1 tool call  tokens: 9,000 in",
+          "More before: console agent turns mira --since 2031-03-02 --before 2031-03-02T23:50:00.500Z",
+          "",
+        ].join("\n"),
       );
-    }
+      // No line says a size in bytes: what a conversation holds is said in tokens.
+      expect(read.out()).not.toContain("bytes");
+    });
+
+    it("leave a conversation, whose size is said where the account is read (ADR-0265)", async () => {
+      const { cli } = turning();
+      // How large the conversation is, where the account is read.
+      const one = await cli("agent mira", { now: () => NOW });
+      expect(one.out()).toContain(`\nconversation: ${said}\n`);
+    });
+
+    it("are read since a date, today, yesterday or some days back, and nothing else is sent", async () => {
+      const { calls, cli, refuses } = turning();
+      // A day is a date, today, yesterday or some days back; nothing else is sent.
+      await refuses("agent turns", "Say whose: console agent turns");
+      await refuses("agent turns mira --since tomorrow", "Not a day: tomorrow", { now: () => NOW });
+      await refuses("agent turns mira --since 2031-02-30", "Not a day: 2031-02-30", {
+        now: () => NOW,
+      });
+      await refuses("agent turns mira --limit 0", "Not a number of turns, 1 to 200: 0");
+      await refuses("agent turns mira --limit 201", "Not a number of turns, 1 to 200: 201");
+      await refuses("agent turns mira --before soon", "Not a moment: soon");
+      expect(calls).toEqual([]);
+      // Some days back, as typed: a number below zero after the option is its value.
+      for (const args of [
+        ["agent", "turns", "mira", "--since", "-7"],
+        ["agent", "turns", "mira", "--since=-7"],
+      ]) {
+        await cli(args, { now: () => NOW });
+        expect(calls.at(-1)?.key, args.join(" ")).toBe(
+          "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z",
+        );
+      }
+    });
   });
 
   it("tells an account that nobody supervises themselves, before anything is sent and where the console refuses (ADR-0180)", async () => {
@@ -757,7 +769,7 @@ describe("configuring, as the person", () => {
     expect(other.err()).not.toContain("Nobody supervises themselves");
   });
 
-  it("raises a wake for an agent account's own, now or for later, and takes one away (ADR-0145)", async () => {
+  describe("a wake of an agent account's own (ADR-0145)", () => {
     const NOW = Date.parse("2026-11-20T03:10:20.000Z");
     const kept = (over: Record<string, unknown> = {}) => ({
       key: "wake",
@@ -766,10 +778,37 @@ describe("configuring, as the person", () => {
       createdAt: "2026-11-20T03:10:20.000Z",
       ...over,
     });
-    const { calls, cli, refuses } = fakeConsole({
-      "GET /api/v1/me": { body: { ...ME, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } } },
-      "POST /api/v1/agents/me/wakes": [
-        { status: 201, body: { signal: { number: 9 }, kept: null } },
+    /** The console, which says to each wake raised what `answers` holds in its turn. */
+    const waking = (...answers: Answer[]) =>
+      fakeConsole({
+        "GET /api/v1/me": {
+          body: { ...ME, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } },
+        },
+        "POST /api/v1/agents/me/wakes": answers,
+        "DELETE /api/v1/agents/me/wakes/deploy": { body: { items: [] } },
+        "DELETE /api/v1/agents/me/wakes/wake": refusalOf(
+          404,
+          "wake.not_found",
+          "The account keeps no wake of that name.",
+        ),
+        "GET /api/v1/agents/me/signals": { body: { items: [], more: false, delivered: 0 } },
+        "GET /api/v1/agents/me/wakes": { body: { items: [kept()] } },
+      });
+    const at = { now: () => NOW };
+
+    it("is raised now with the words alone, and said by the signal it became", async () => {
+      const { calls, cli } = waking({ status: 201, body: { signal: { number: 9 }, kept: null } });
+      // Now: the words alone, and the signal it became.
+      const now = await cli('agent wake me "Chrome is installed; go on with #28."', at);
+      expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/me/wakes");
+      expect(calls.at(-1)?.body).toEqual({ text: "Chrome is installed; go on with #28." });
+      expect(now.out()).toBe(
+        "Raised, as signal #9 of your record: your runner takes it as it takes any wake.\n",
+      );
+    });
+
+    it("is kept for later: in so many minutes, at an hour of the workspace's clock, or on a day (ADR-0218)", async () => {
+      const { calls, cli } = waking(
         { status: 201, body: { signal: null, kept: kept() } },
         {
           status: 201,
@@ -790,101 +829,104 @@ describe("configuring, as the person", () => {
             }),
           },
         },
-        refusalOf(429, "signal.too_many", "As many within the hour as it may."),
-      ],
-      "DELETE /api/v1/agents/me/wakes/deploy": { body: { items: [] } },
-      "DELETE /api/v1/agents/me/wakes/wake": refusalOf(
-        404,
-        "wake.not_found",
-        "The account keeps no wake of that name.",
-      ),
-      "GET /api/v1/agents/me/signals": { body: { items: [], more: false, delivered: 0 } },
-      "GET /api/v1/agents/me/wakes": { body: { items: [kept()] } },
-    });
-    const at = { now: () => NOW };
-    // Now: the words alone, and the signal it became.
-    const now = await cli('agent wake me "Chrome is installed; go on with #28."', at);
-    expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/me/wakes");
-    expect(calls.at(-1)?.body).toEqual({ text: "Chrome is installed; go on with #28." });
-    expect(now.out()).toBe(
-      "Raised, as signal #9 of your record: your runner takes it as it takes any wake.\n",
-    );
-    // In so many minutes: a moment, and what takes it away.
-    const later = await cli('agent wake me "Look at the deploy again." --in 30', at);
-    expect(calls.at(-1)?.body).toEqual({
-      text: "Look at the deploy again.",
-      at: "2026-11-20T03:40:20.000Z",
-    });
-    expect(later.out()).toContain(
-      "Kept: to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.",
-    );
-    expect(later.out()).toContain("Take it away: console agent wake me --cancel.");
-    // At an hour of the workspace's clock, the next time it says so: 14:30 in Seoul is 05:30
-    // of the same day, since it is 12:10 there; under a name of its own, with no words.
-    const clock = await cli("agent wake me --at 14:30 --key deploy", at);
-    expect(calls.at(-1)?.body).toEqual({ at: "2026-11-20T05:30:00.000Z", key: "deploy" });
-    expect(clock.out()).toContain("Take it away: console agent wake me --cancel --key deploy.");
-    // `me` is the account wherever it stands among the flags.
-    await cli("agent wake --in 30 me", at);
-    expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/me/wakes");
-    expect(calls.at(-1)?.body).toEqual({ at: "2026-11-20T03:40:20.000Z" });
-    // On a day (ADR-0218), by the workspace's clock as the hour is: nine tomorrow morning in
-    // Seoul is midnight of the world's clock, and the console is asked for that moment.
-    const morning = await cli(
-      'agent wake me "Read the answer." --on tomorrow --at 09:00 --key morning',
-      at,
-    );
-    expect(calls.at(-1)?.body).toEqual({
-      text: "Read the answer.",
-      at: "2026-11-21T00:00:00.000Z",
-      key: "morning",
-    });
-    expect(morning.out()).toContain("Take it away: console agent wake me --cancel --key morning.");
-    // What the console refuses is said as it says it.
-    await refuses("agent wake me", "As many within the hour as it may.", {
-      exit: EXIT.failed,
-      ...at,
-    });
-    // Taken away by its name; one that is not kept is said so.
-    const gone = await cli("agent wake me --cancel --key deploy", at);
-    expect(gone.out()).toBe("The wake deploy is taken away.\n");
-    await refuses("agent wake me --cancel", "The account keeps no wake of that name.", {
-      exit: EXIT.failed,
-      ...at,
-    });
-    // What is not said right is asked for before the console is.
-    const asked = calls.length;
-    await refuses("agent wake me --in soon", "Not a number of minutes, from 1 to 44640: soon", at);
-    await refuses('agent wake me --key "Not A Name"', "Not a name for a wake", at);
-    await refuses(
-      "agent wake me words more",
-      "Say when, or nothing for now: console agent wake me",
-      at,
-    );
-    // A day is the day of an hour: by itself, or with minutes, it is answered with what to type.
-    for (const args of [
-      ["agent", "wake", "me", "--on", "tomorrow"],
-      ["agent", "wake", "me", "--on", "tomorrow", "--in", "5"],
-    ]) {
-      const dayAlone = await cli(args, { ...at, exit: EXIT.usage });
-      expect(dayAlone.err()).toBe(
-        'A day is the day of an hour: --on goes with --at, never with --in or by itself: console agent wake me ["<words>"] --on <day> --at <HH:MM>\nIts forms and flags: console help agent wake\n',
       );
-    }
-    // --key is read before the console is asked who is asking; the rest before the wake is sent.
-    expect(calls.slice(asked).map((call) => call.key)).not.toContain(
-      "POST /api/v1/agents/me/wakes",
-    );
-    // What is kept for later stands over the record, which holds it once it is raised.
-    const record = await cli("agent signals me", at);
-    expect(record.out()).toBe(
-      "to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.\n",
-    );
-    // A person who asks is told what the console says, that this is an agent account's own.
-    await fakeConsole({
-      "GET /api/v1/me": { body: ME },
-      "POST /api/v1/agents/me/wakes": refusalOf(404, "agent.not_found", "No such agent account."),
-    }).refuses("agent wake me", "No such agent account.", { exit: EXIT.failed });
+      // In so many minutes: a moment, and what takes it away.
+      const later = await cli('agent wake me "Look at the deploy again." --in 30', at);
+      expect(calls.at(-1)?.body).toEqual({
+        text: "Look at the deploy again.",
+        at: "2026-11-20T03:40:20.000Z",
+      });
+      expect(later.out()).toContain(
+        "Kept: to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.",
+      );
+      expect(later.out()).toContain("Take it away: console agent wake me --cancel.");
+      // At an hour of the workspace's clock, the next time it says so: 14:30 in Seoul is 05:30
+      // of the same day, since it is 12:10 there; under a name of its own, with no words.
+      const clock = await cli("agent wake me --at 14:30 --key deploy", at);
+      expect(calls.at(-1)?.body).toEqual({ at: "2026-11-20T05:30:00.000Z", key: "deploy" });
+      expect(clock.out()).toContain("Take it away: console agent wake me --cancel --key deploy.");
+      // `me` is the account wherever it stands among the flags.
+      await cli("agent wake --in 30 me", at);
+      expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/me/wakes");
+      expect(calls.at(-1)?.body).toEqual({ at: "2026-11-20T03:40:20.000Z" });
+      // On a day (ADR-0218), by the workspace's clock as the hour is: nine tomorrow morning in
+      // Seoul is midnight of the world's clock, and the console is asked for that moment.
+      const morning = await cli(
+        'agent wake me "Read the answer." --on tomorrow --at 09:00 --key morning',
+        at,
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        text: "Read the answer.",
+        at: "2026-11-21T00:00:00.000Z",
+        key: "morning",
+      });
+      expect(morning.out()).toContain(
+        "Take it away: console agent wake me --cancel --key morning.",
+      );
+    });
+
+    it("is refused in the console's words, to a person who asks for one too", async () => {
+      const { refuses } = waking(
+        refusalOf(429, "signal.too_many", "As many within the hour as it may."),
+      );
+      // What the console refuses is said as it says it.
+      await refuses("agent wake me", "As many within the hour as it may.", {
+        exit: EXIT.failed,
+        ...at,
+      });
+      await fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        "POST /api/v1/agents/me/wakes": refusalOf(404, "agent.not_found", "No such agent account."),
+      }).refuses("agent wake me", "No such agent account.", { exit: EXIT.failed });
+    });
+
+    it("is taken away by its name, and one that is not kept is said so", async () => {
+      const { cli, refuses } = waking();
+      // Taken away by its name; one that is not kept is said so.
+      const gone = await cli("agent wake me --cancel --key deploy", at);
+      expect(gone.out()).toBe("The wake deploy is taken away.\n");
+      await refuses("agent wake me --cancel", "The account keeps no wake of that name.", {
+        exit: EXIT.failed,
+        ...at,
+      });
+    });
+
+    it("is asked for as it is said before the console is asked for it", async () => {
+      const { calls, cli, refuses } = waking();
+      // What is not said right is asked for before the console is.
+      await refuses(
+        "agent wake me --in soon",
+        "Not a number of minutes, from 1 to 44640: soon",
+        at,
+      );
+      await refuses('agent wake me --key "Not A Name"', "Not a name for a wake", at);
+      await refuses(
+        "agent wake me words more",
+        "Say when, or nothing for now: console agent wake me",
+        at,
+      );
+      // A day is the day of an hour: by itself, or with minutes, it is answered with what to type.
+      for (const args of [
+        ["agent", "wake", "me", "--on", "tomorrow"],
+        ["agent", "wake", "me", "--on", "tomorrow", "--in", "5"],
+      ]) {
+        const dayAlone = await cli(args, { ...at, exit: EXIT.usage });
+        expect(dayAlone.err()).toBe(
+          'A day is the day of an hour: --on goes with --at, never with --in or by itself: console agent wake me ["<words>"] --on <day> --at <HH:MM>\nIts forms and flags: console help agent wake\n',
+        );
+      }
+      // --key is read before the console is asked who is asking; the rest before the wake is sent.
+      expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/agents/me/wakes");
+    });
+
+    it("stands over the record while it is kept, which holds it once it is raised", async () => {
+      const { cli } = waking();
+      // What is kept for later stands over the record, which holds it once it is raised.
+      const record = await cli("agent signals me", at);
+      expect(record.out()).toBe(
+        "to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.\n",
+      );
+    });
   });
 
   it("begins a new conversation for an agent account's own, with why, when its turn is over (ADR-0154)", async () => {

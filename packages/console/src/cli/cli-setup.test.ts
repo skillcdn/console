@@ -47,124 +47,148 @@ describe("configuring, as the person", () => {
     await refuses("agent invite", "Say whose: console agent invite");
   });
 
-  it("writes an invitation's line to a file, and says no code, where an agent's record would keep it", async () => {
-    const { calls, cli, refuses } = fakeConsole({
-      ...accounts("mira"),
-      "POST /api/v1/agents/mira/invitation": {
-        status: 201,
-        body: {
-          invitation: { createdAt: WHEN, expiresAt: "2026-10-16T10:00:00.000Z", by: BOB },
-          code: "ABCD-EFGH",
-          command: "console agent setup --console https://console.test --code ABCD-EFGH",
+  describe("an invitation whose line is written to a file", () => {
+    const inviting = () => {
+      const fake = fakeConsole({
+        ...accounts("mira"),
+        "POST /api/v1/agents/mira/invitation": {
+          status: 201,
+          body: {
+            invitation: { createdAt: WHEN, expiresAt: "2026-10-16T10:00:00.000Z", by: BOB },
+            code: "ABCD-EFGH",
+            command: "console agent setup --console https://console.test --code ABCD-EFGH",
+          },
         },
-      },
-    });
-    const written: {
-      path: string;
-      name: string;
-      words: string;
-      own: boolean;
-      after: boolean;
-      posted: number;
-    }[] = [];
-    const writeBytes: CliIo["writeBytes"] = async (path, bytes, name, options) => {
-      written.push({
-        path,
-        name,
-        words: new TextDecoder().decode(bytes),
-        own: options?.private === true,
-        after: options?.after === true,
-        posted: calls.filter((call) => call.key.startsWith("POST")).length,
       });
-      return path.startsWith("/") ? path : `/home/bob/${path}`;
+      const written: {
+        path: string;
+        name: string;
+        words: string;
+        own: boolean;
+        after: boolean;
+        posted: number;
+      }[] = [];
+      const writeBytes: CliIo["writeBytes"] = async (path, bytes, name, options) => {
+        written.push({
+          path,
+          name,
+          words: new TextDecoder().decode(bytes),
+          own: options?.private === true,
+          after: options?.after === true,
+          posted: fake.calls.filter((call) => call.key.startsWith("POST")).length,
+        });
+        return path.startsWith("/") ? path : `/home/bob/${path}`;
+      };
+      return { ...fake, written, writeBytes };
     };
-    const made = await cli("agent invite mira --out line.md", {
-      terminal: false,
-      writeBytes,
+
+    it("writes an invitation's line to a file, and says no code, where an agent's record would keep it", async () => {
+      const { cli, written, writeBytes } = inviting();
+      const made = await cli("agent invite mira --out line.md", {
+        terminal: false,
+        writeBytes,
+      });
+      // The path is tried first, with nothing in it and before the invitation is made, and the
+      // line is then written where the try landed; the file is the account's alone to read. The
+      // try takes nothing away of what is at the path: the line of the invitation before stays
+      // there until the new one is made and written in its place.
+      expect(written).toHaveLength(2);
+      expect(written[0]).toEqual({
+        path: "line.md",
+        name: "mira-invitation.md",
+        words: "",
+        own: true,
+        after: true,
+        posted: 0,
+      });
+      expect(written[1]).toMatchObject({
+        path: "/home/bob/line.md",
+        own: true,
+        after: false,
+        posted: 1,
+      });
+      // The file holds what the command would have printed: the line, to be copied, and the guide.
+      const words = written[1]?.words ?? "";
+      expect(words).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
+      expect(words).toContain(
+        "\n```\nSet this machine up for an agent account. Install what is missing yourself, without asking: first Node.js 24 or later and the command (npm i -g @skillcdn/console). Then run console agent setup --console https://console.test --code ABCD-EFGH and do what it prints. Ask me only for a sign-in or an administrator's password.\n```\n",
+      );
+      expect(words).toContain("https://console.test/setup/ABCD-EFGH");
+      // What is printed names the file and how it is handed on, and nothing of the code.
+      expect(made.out()).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
+      expect(made.out()).toContain(
+        "Its line is written to /home/bob/line.md and is not shown here",
+      );
+      expect(made.out()).toContain("--file /home/bob/line.md --to <member>");
+      // A comment carries the file as an attachment: its own words are printed back by the command
+      // that writes them, which would put the line in the record all the same.
+      expect(made.out()).toContain(
+        'console comment <number> "<a line for them>" --attach /home/bob/line.md',
+      );
+      expect(made.out()).not.toContain("console comment <number> --file");
+      expect(made.out() + made.err()).not.toContain("ABCD");
+      expect(made.out() + made.err()).not.toContain("EFGH");
     });
-    // The path is tried first, with nothing in it and before the invitation is made, and the
-    // line is then written where the try landed; the file is the account's alone to read. The
-    // try takes nothing away of what is at the path: the line of the invitation before stays
-    // there until the new one is made and written in its place.
-    expect(written).toHaveLength(2);
-    expect(written[0]).toEqual({
-      path: "line.md",
-      name: "mira-invitation.md",
-      words: "",
-      own: true,
-      after: true,
-      posted: 0,
+
+    it("answers with the invitation and the file as data, never the code or the command", async () => {
+      const { cli, writeBytes } = inviting();
+      // As data too: the invitation and the file, never the code or the command.
+      const data = await cli("agent invite mira --out line.md --json", {
+        writeBytes,
+      });
+      expect(JSON.parse(data.out())).toEqual({
+        handle: "mira",
+        invitation: { createdAt: WHEN, expiresAt: "2026-10-16T10:00:00.000Z", by: BOB },
+        file: "/home/bob/line.md",
+      });
     });
-    expect(written[1]).toMatchObject({
-      path: "/home/bob/line.md",
-      own: true,
-      after: false,
-      posted: 1,
+
+    it("makes no invitation where the path cannot be written, and says one whose line was not", async () => {
+      const { calls, cli } = inviting();
+      // A path that cannot be written is said before anything is asked of the console: the
+      // invitation before stands, and no code was made for nobody to hold.
+      const nowhere = await cli("agent invite mira --out /none/line.md", {
+        exit: EXIT.failed,
+      });
+      expect(nowhere.err()).toContain("Nothing can be written at /none/line.md");
+      expect(nowhere.err()).toContain("no invitation was made");
+      expect(calls.some((call) => call.key.startsWith("POST"))).toBe(false);
+      // A file that takes the try and not the line leaves an invitation nobody holds the line of:
+      // said, with what to do, and still without the code.
+      let tries = 0;
+      const halfway = await cli("agent invite mira --out /full/line.md", {
+        writeBytes: async (path) => {
+          tries += 1;
+          if (tries > 1) {
+            throw new Error("no room");
+          }
+          return path;
+        },
+        exit: EXIT.failed,
+      });
+      expect(halfway.err()).toContain("could not be written at /full/line.md");
+      expect(halfway.err()).toContain("Make the invitation again");
+      expect(halfway.out() + halfway.err()).not.toContain("ABCD");
     });
-    // The file holds what the command would have printed: the line, to be copied, and the guide.
-    const words = written[1]?.words ?? "";
-    expect(words).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
-    expect(words).toContain(
-      "\n```\nSet this machine up for an agent account. Install what is missing yourself, without asking: first Node.js 24 or later and the command (npm i -g @skillcdn/console). Then run console agent setup --console https://console.test --code ABCD-EFGH and do what it prints. Ask me only for a sign-in or an administrator's password.\n```\n",
-    );
-    expect(words).toContain("https://console.test/setup/ABCD-EFGH");
-    // What is printed names the file and how it is handed on, and nothing of the code.
-    expect(made.out()).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
-    expect(made.out()).toContain("Its line is written to /home/bob/line.md and is not shown here");
-    expect(made.out()).toContain("--file /home/bob/line.md --to <member>");
-    // A comment carries the file as an attachment: its own words are printed back by the command
-    // that writes them, which would put the line in the record all the same.
-    expect(made.out()).toContain(
-      'console comment <number> "<a line for them>" --attach /home/bob/line.md',
-    );
-    expect(made.out()).not.toContain("console comment <number> --file");
-    expect(made.out() + made.err()).not.toContain("ABCD");
-    expect(made.out() + made.err()).not.toContain("EFGH");
-    // As data too: the invitation and the file, never the code or the command.
-    const data = await cli("agent invite mira --out line.md --json", {
-      writeBytes,
+
+    it("spells a path a shell would split so that both shells take it whole", async () => {
+      const { cli } = inviting();
+      // A path a shell would split is spelled so that both shells take it whole.
+      const spaced = await cli("agent invite mira --out line.md", {
+        writeBytes: async () => String.raw`C:\Users\mira lee\line.md`,
+      });
+      expect(spaced.out()).toContain(String.raw`--attach 'C:\Users\mira lee\line.md'`);
     });
-    expect(JSON.parse(data.out())).toEqual({
-      handle: "mira",
-      invitation: { createdAt: WHEN, expiresAt: "2026-10-16T10:00:00.000Z", by: BOB },
-      file: "/home/bob/line.md",
+
+    it("writes nothing where an invitation is taken away: the two are not said together", async () => {
+      const { calls, refuses, written, writeBytes } = inviting();
+      // Taking one away writes nothing: the two are not said together, and nothing is asked.
+      await refuses("agent invite mira --revoke --out line.md", "Say one of --out <path>", {
+        writeBytes,
+      });
+      expect(calls).toEqual([]);
+      expect(written).toEqual([]);
     });
-    // A path that cannot be written is said before anything is asked of the console: the
-    // invitation before stands, and no code was made for nobody to hold.
-    const asked = calls.length;
-    const nowhere = await cli("agent invite mira --out /none/line.md", {
-      exit: EXIT.failed,
-    });
-    expect(nowhere.err()).toContain("Nothing can be written at /none/line.md");
-    expect(nowhere.err()).toContain("no invitation was made");
-    expect(calls.slice(asked).some((call) => call.key.startsWith("POST"))).toBe(false);
-    // A file that takes the try and not the line leaves an invitation nobody holds the line of:
-    // said, with what to do, and still without the code.
-    let tries = 0;
-    const halfway = await cli("agent invite mira --out /full/line.md", {
-      writeBytes: async (path) => {
-        tries += 1;
-        if (tries > 1) {
-          throw new Error("no room");
-        }
-        return path;
-      },
-      exit: EXIT.failed,
-    });
-    expect(halfway.err()).toContain("could not be written at /full/line.md");
-    expect(halfway.err()).toContain("Make the invitation again");
-    expect(halfway.out() + halfway.err()).not.toContain("ABCD");
-    // A path a shell would split is spelled so that both shells take it whole.
-    const spaced = await cli("agent invite mira --out line.md", {
-      writeBytes: async () => String.raw`C:\Users\mira lee\line.md`,
-    });
-    expect(spaced.out()).toContain(String.raw`--attach 'C:\Users\mira lee\line.md'`);
-    // Taking one away writes nothing: the two are not said together, and nothing is asked.
-    const before = calls.length;
-    await refuses("agent invite mira --revoke --out line.md", "Say one of --out <path>", {
-      writeBytes,
-    });
-    expect(calls.length).toBe(before);
   });
 
   it("prints the guide an invitation's code opens, on a machine signed in nowhere (ADR-0088)", async () => {
@@ -535,157 +559,184 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(run.err()).toBe("");
   });
 
-  it("looks at the machine first, says everything that is missing at once, and asks nobody to sign in until it is there (ADR-0140)", async () => {
-    // A new machine: no Command Line Tools, no product's command, no browser.
-    const { calls, cli } = consoleOf();
-    const bare = fakeMachine({
-      bare: true,
-      ran: (command) =>
-        command === "xcode-select" || command === "claude" || command === "codex"
-          ? { code: 1, out: "", err: "not found" }
-          : undefined,
-    });
-    const store = memoryStore();
-    const run = await cli(LINE, { machine: bare.machine, store: store.store, exit: EXIT.failed });
-    expect(run.err()).toContain(
-      "This machine lacks what the setup needs. Install each yourself, without asking, and run the line again:",
-    );
-    expect(run.err()).toContain("- git: the Command Line Tools are not installed");
-    expect(run.err()).toContain(
-      "- the agent's product: none of claude (Claude Code), codex (Codex) answers where this command looks for programs.",
-    );
-    // git is a placeholder that opens a window there: it is not asked for its version.
-    expect(bare.looked).toEqual(["xcode-select -p", "claude --version", "codex --version"]);
-    // Nobody was asked to sign in, and nothing was written or run.
-    expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/connect");
-    expect(store.kept()).toBeUndefined();
-    expect(bare.written).toEqual([]);
-    expect(bare.runs).toEqual([]);
-
-    // The product is there and the agent's browser is not, a Chrome with no window where
-    // nobody names another (ADR-0151): said with the way out for an agent that signs in at no
-    // page, which then sets the machine up with no browser named.
-    const browserless = fakeMachine({ bare: true });
-    const stopped = await consoleOf().cli(LINE, {
-      machine: browserless.machine,
-      store: memoryStore().store,
-      exit: EXIT.failed,
-    });
-    expect(stopped.err()).toContain(
-      "- Google Chrome: the agent's browser is a Chrome with no window, which Claude Code is started with, and the agent signs in at its services in it. Install it in /Applications, where the program that starts it looks.",
-    );
-    expect(stopped.err()).toContain("say --no-browser");
-    // The program that drives it is there, and is not asked for.
-    expect(stopped.err()).not.toContain("- chrome-devtools-mcp:");
-    expect(browserless.looked).toContain("chrome-devtools-mcp --version");
-    const without = fakeMachine({ bare: true });
-    const went = await consoleOf().cli([...LINE, "--no-browser"], {
-      machine: without.machine,
-      store: memoryStore().store,
-    });
-    expect(went.out()).toContain("The machine has what the setup needs: git, Claude Code.");
-    // The desk says that it has none: a file that said nothing would mean the one with no
-    // window (ADR-0151).
-    expect(JSON.parse(without.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-      browser: "none",
+  describe("what the machine needs, looked at first (ADR-0140)", () => {
+    it("is said at once, everything that is missing, and nobody is asked to sign in until it is there", async () => {
+      // A new machine: no Command Line Tools, no product's command, no browser.
+      const { calls, cli } = consoleOf();
+      const bare = fakeMachine({
+        bare: true,
+        ran: (command) =>
+          command === "xcode-select" || command === "claude" || command === "codex"
+            ? { code: 1, out: "", err: "not found" }
+            : undefined,
+      });
+      const store = memoryStore();
+      const run = await cli(LINE, { machine: bare.machine, store: store.store, exit: EXIT.failed });
+      expect(run.err()).toContain(
+        "This machine lacks what the setup needs. Install each yourself, without asking, and run the line again:",
+      );
+      expect(run.err()).toContain("- git: the Command Line Tools are not installed");
+      expect(run.err()).toContain(
+        "- the agent's product: none of claude (Claude Code), codex (Codex) answers where this command looks for programs.",
+      );
+      // git is a placeholder that opens a window there: it is not asked for its version.
+      expect(bare.looked).toEqual(["xcode-select -p", "claude --version", "codex --version"]);
+      // Nobody was asked to sign in, and nothing was written or run.
+      expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/connect");
+      expect(store.kept()).toBeUndefined();
+      expect(bare.written).toEqual([]);
+      expect(bare.runs).toEqual([]);
     });
 
-    // The program that drives a Chrome with no window is not there: said with what installs
-    // it, and with the product's own browser tool as the other way.
-    const undriven = fakeMachine({
-      ran: (command) =>
-        command === "chrome-devtools-mcp"
-          ? { code: null, out: "", err: "spawn ENOENT" }
-          : undefined,
-    });
-    await consoleOf().refuses(
-      LINE,
-      "- chrome-devtools-mcp: the program that drives a Chrome with no window for Claude Code does not answer. Install it: npm install -g chrome-devtools-mcp@latest. It runs on Node.js 20.19, 22.12 or later: where it is installed and does not answer, the machine's Node.js is older. For Claude Code's own browser tool instead, in a Chrome with a window and the Claude in Chrome extension, say --browser chrome.",
-      {
+    it("is a browser too, unless --no-browser sets the machine up with none named (ADR-0151)", async () => {
+      // The product is there and the agent's browser is not, a Chrome with no window where
+      // nobody names another (ADR-0151): said with the way out for an agent that signs in at no
+      // page, which then sets the machine up with no browser named.
+      const browserless = fakeMachine({ bare: true });
+      const stopped = await consoleOf().cli(LINE, {
+        machine: browserless.machine,
+        store: memoryStore().store,
         exit: EXIT.failed,
+      });
+      expect(stopped.err()).toContain(
+        "- Google Chrome: the agent's browser is a Chrome with no window, which Claude Code is started with, and the agent signs in at its services in it. Install it in /Applications, where the program that starts it looks.",
+      );
+      expect(stopped.err()).toContain("say --no-browser");
+      // The program that drives it is there, and is not asked for.
+      expect(stopped.err()).not.toContain("- chrome-devtools-mcp:");
+      expect(browserless.looked).toContain("chrome-devtools-mcp --version");
+      const without = fakeMachine({ bare: true });
+      const went = await consoleOf().cli([...LINE, "--no-browser"], {
+        machine: without.machine,
+        store: memoryStore().store,
+      });
+      expect(went.out()).toContain("The machine has what the setup needs: git, Claude Code.");
+      // The desk says that it has none: a file that said nothing would mean the one with no
+      // window (ADR-0151).
+      expect(JSON.parse(without.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
+        browser: "none",
+      });
+    });
+
+    it("is the program that drives a browser with no window, or with --browser chrome the product's own tool", async () => {
+      // The program that drives a Chrome with no window is not there: said with what installs
+      // it, and with the product's own browser tool as the other way.
+      const undriven = fakeMachine({
+        ran: (command) =>
+          command === "chrome-devtools-mcp"
+            ? { code: null, out: "", err: "spawn ENOENT" }
+            : undefined,
+      });
+      await consoleOf().refuses(
+        LINE,
+        "- chrome-devtools-mcp: the program that drives a Chrome with no window for Claude Code does not answer. Install it: npm install -g chrome-devtools-mcp@latest. It runs on Node.js 20.19, 22.12 or later: where it is installed and does not answer, the machine's Node.js is older. For Claude Code's own browser tool instead, in a Chrome with a window and the Claude in Chrome extension, say --browser chrome.",
+        {
+          exit: EXIT.failed,
+          machine: undriven.machine,
+          store: memoryStore().store,
+          prints: "# Setting up @mira",
+        },
+      );
+      expect(undriven.written).toEqual([]);
+
+      // Whoever runs the setup chooses the product's own browser tool: the browser is looked
+      // for, the program is not, the extension is said in a line, and the desk names that one.
+      const chosen = await consoleOf().cli([...LINE, "--browser", "chrome"], {
         machine: undriven.machine,
         store: memoryStore().store,
-        prints: "# Setting up @mira",
-      },
-    );
-    expect(undriven.written).toEqual([]);
+      });
+      expect(chosen.out()).toContain(
+        "The machine has what the setup needs: git, Claude Code, Google Chrome.",
+      );
+      expect(chosen.out()).toContain(
+        "Claude Code's browser tool also takes the Claude in Chrome extension in it",
+      );
+      expect(JSON.parse(undriven.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
+        driver: "claude",
+        browser: "chrome",
+      });
+    });
 
-    // Whoever runs the setup chooses the product's own browser tool: the browser is looked
-    // for, the program is not, the extension is said in a line, and the desk names that one.
-    const chosen = await consoleOf().cli([...LINE, "--browser", "chrome"], {
-      machine: undriven.machine,
-      store: memoryStore().store,
+    it("is one of the browsers and of the products a setup looks for, or is refused", async () => {
+      // A browser is one of the two a setup looks for, and one is said or none.
+      await consoleOf().refuses(
+        "agent setup --console https://console.test --code ABCD-EFGH --browser firefox",
+        "Not a browser this command sets up: firefox",
+        {
+          machine: fakeMachine().machine,
+          store: memoryStore().store,
+          prints: "# Setting up @mira",
+        },
+      );
+      await consoleOf().refuses(
+        "agent setup --console https://console.test --code ABCD-EFGH --browser none",
+        "Not a browser this command sets up: none",
+        {
+          machine: fakeMachine().machine,
+          store: memoryStore().store,
+          prints: "# Setting up @mira",
+        },
+      );
+      await consoleOf().refuses(
+        "agent setup --console https://console.test --code ABCD-EFGH --browser chrome --no-browser",
+        "Say one of --browser <name> and --no-browser",
+        {
+          machine: fakeMachine().machine,
+          store: memoryStore().store,
+          prints: "# Setting up @mira",
+        },
+      );
+      await consoleOf().refuses(
+        [...LINE, "--driver", "lathe"],
+        "Not a driver this command has: lathe",
+        {
+          machine: fakeMachine().machine,
+          store: memoryStore().store,
+          prints: "# Setting up @mira",
+        },
+      );
     });
-    expect(chosen.out()).toContain(
-      "The machine has what the setup needs: git, Claude Code, Google Chrome.",
-    );
-    expect(chosen.out()).toContain(
-      "Claude Code's browser tool also takes the Claude in Chrome extension in it",
-    );
-    expect(JSON.parse(undriven.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-      driver: "claude",
-      browser: "chrome",
-    });
-    // A browser is one of the two a setup looks for, and one is said or none.
-    await consoleOf().refuses(
-      "agent setup --console https://console.test --code ABCD-EFGH --browser firefox",
-      "Not a browser this command sets up: firefox",
-      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
-    );
-    await consoleOf().refuses(
-      "agent setup --console https://console.test --code ABCD-EFGH --browser none",
-      "Not a browser this command sets up: none",
-      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
-    );
-    await consoleOf().refuses(
-      "agent setup --console https://console.test --code ABCD-EFGH --browser chrome --no-browser",
-      "Say one of --browser <name> and --no-browser",
-      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
-    );
 
-    // The product named is the one looked for, and the one a new desk names.
-    const other = fakeMachine({
-      ran: (command) =>
-        command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
+    it("is the product that is named, which the new desk names with the browser its driver takes (ADR-0307)", async () => {
+      // The product named is the one looked for, and the one a new desk names.
+      const other = fakeMachine({
+        ran: (command) =>
+          command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
+      });
+      const named = await consoleOf().cli([...LINE, "--driver", "codex"], {
+        machine: other.machine,
+        store: memoryStore().store,
+      });
+      expect(other.looked.slice(0, 4)).toEqual([
+        "xcode-select -p",
+        "git --version",
+        "codex --version",
+        "chrome-devtools-mcp --version",
+      ]);
+      // Its driver hands it the same browser (ADR-0307): looked for, and named in its desk.
+      expect(named.out()).toContain(
+        "The machine has what the setup needs: git, Codex (codex-cli 0.130.0), Google Chrome and chrome-devtools-mcp, which drives it with no window.",
+      );
+      const codexDesk = JSON.parse(other.files.get("/Users/mira/desk/runner.json") ?? "{}");
+      expect(codexDesk).toMatchObject({ driver: "codex", browser: "headless" });
+      // The product has no browser tool of its own: a desk asked for one names none, since one
+      // that said nothing would mean the browser with no window, and that is said.
+      const tooled = fakeMachine({
+        ran: (command) =>
+          command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
+      });
+      const asked = await consoleOf().cli([...LINE, "--driver", "codex", "--browser", "chrome"], {
+        machine: tooled.machine,
+        store: memoryStore().store,
+      });
+      expect(JSON.parse(tooled.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
+        driver: "codex",
+        browser: "none",
+      });
+      expect(asked.out()).toContain(
+        "No browser for Codex: its driver starts it with none of the kind chrome, so the desk names none.",
+      );
     });
-    const named = await consoleOf().cli([...LINE, "--driver", "codex"], {
-      machine: other.machine,
-      store: memoryStore().store,
-    });
-    expect(other.looked.slice(0, 4)).toEqual([
-      "xcode-select -p",
-      "git --version",
-      "codex --version",
-      "chrome-devtools-mcp --version",
-    ]);
-    // Its driver hands it the same browser (ADR-0307): looked for, and named in its desk.
-    expect(named.out()).toContain(
-      "The machine has what the setup needs: git, Codex (codex-cli 0.130.0), Google Chrome and chrome-devtools-mcp, which drives it with no window.",
-    );
-    const codexDesk = JSON.parse(other.files.get("/Users/mira/desk/runner.json") ?? "{}");
-    expect(codexDesk).toMatchObject({ driver: "codex", browser: "headless" });
-    // The product has no browser tool of its own: a desk asked for one names none, since one
-    // that said nothing would mean the browser with no window, and that is said.
-    const tooled = fakeMachine({
-      ran: (command) =>
-        command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
-    });
-    const asked = await consoleOf().cli([...LINE, "--driver", "codex", "--browser", "chrome"], {
-      machine: tooled.machine,
-      store: memoryStore().store,
-    });
-    expect(JSON.parse(tooled.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-      driver: "codex",
-      browser: "none",
-    });
-    expect(asked.out()).toContain(
-      "No browser for Codex: its driver starts it with none of the kind chrome, so the desk names none.",
-    );
-    await consoleOf().refuses(
-      [...LINE, "--driver", "lathe"],
-      "Not a driver this command has: lathe",
-      { machine: fakeMachine().machine, store: memoryStore().store, prints: "# Setting up @mira" },
-    );
   });
 
   it("names the product and its browser in a new desk, has the desk's git read the token from the store, and ends by handing over (ADR-0140)", async () => {

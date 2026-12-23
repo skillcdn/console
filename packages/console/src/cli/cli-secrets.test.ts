@@ -108,160 +108,174 @@ describe("configuring, as the person", () => {
     return { clipboard, done, held: () => held };
   };
 
-  it("puts a secret on the system's clipboard and has it taken off again, and keeps what the clipboard holds, never printing either (ADR-0207)", async () => {
+  describe("a secret on the system's clipboard (ADR-0207)", () => {
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const value = ["copied", "not", "printed"].join("-");
-    const { calls, cli, refuses } = fakeConsole({
-      "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
-      "GET /api/v1/agents/me/secrets/site.held": {
-        body: { ...kept, name: "site.held", value, host: "accounts.example.com" },
-      },
-      "PUT /api/v1/agents/me/secrets/site.token": { body: { ...kept, name: "site.token" } },
-    });
-    const copying = board();
-    const copied = await cli("secret site.password --copy", {
-      clipboard: copying.clipboard,
-    });
-    expect(copying.held()).toBe(value);
-    expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
-    expect(copied.out()).toBe(
-      "The secret site.password is on the clipboard, and is taken off in 30 seconds: paste it into its field now.\n",
-    );
-    const asJson = await cli("secret site.password --copy --json", {
-      clipboard: board().clipboard,
-    });
-    expect(JSON.parse(asJson.out())).toEqual({ copied: "site.password", seconds: 30 });
-    // No relay asks the page for its host here: the host the secret belongs to is said with it,
-    // for the agent to read the page's address against.
-    const held = await cli("secret site.held --copy", { clipboard: board().clipboard });
-    expect(held.out()).toBe(
-      "The secret site.held is on the clipboard, and is taken off in 30 seconds: paste it into its field now, in a page of accounts.example.com, where it belongs, and in no other.\n",
-    );
-    const heldJson = await cli("secret site.held --copy --json", {
-      clipboard: board().clipboard,
-    });
-    expect(JSON.parse(heldJson.out())).toEqual({
-      copied: "site.held",
-      seconds: 30,
-      host: "accounts.example.com",
-    });
-    for (const said of [copied, asJson, held, heldJson]) {
-      expect(`${said.out()}${said.err()}`).not.toContain(value);
-    }
-
-    // What the clipboard holds is kept, the line break at its end dropped, and the clipboard emptied.
-    const pasting = board(`${value}\r\n`);
-    const pasted = await cli("secret site.token --set --from-clipboard", {
-      clipboard: pasting.clipboard,
-    });
-    expect(calls.at(-1)).toMatchObject({
-      key: "PUT /api/v1/agents/me/secrets/site.token",
-      body: { value },
-    });
-    expect(pasting.done).toEqual(["read", "clear"]);
-    expect(pasting.held()).toBe("");
-    expect(pasted.out()).toBe(`Kept: site.token  (set ${WHEN})\n`);
-    expect(`${pasted.out()}${pasted.err()}`).not.toContain(value);
-    // What the console refuses leaves nothing on the clipboard either.
-    const refusing = board(value);
-    const refused = await cliAt(
+    const asked = () =>
       fakeConsole({
-        "PUT /api/v1/agents/me/secrets/site.token": refusalOf(
-          409,
-          "secret.too_many",
-          "As many as one may.",
-        ),
-      }).fetch,
-      "secret site.token --set --from-clipboard",
-      {
-        clipboard: { ...refusing.clipboard, clear: async () => Promise.reject(new Error("x")) },
-        exit: EXIT.failed,
-      },
-    );
-    expect(refused.err()).toContain("secret.too_many");
-    expect(refused.err()).toContain("The clipboard could not be emptied");
-    const emptied = board(value);
-    const refusedAgain = await fakeConsole({
-      "PUT /api/v1/agents/me/secrets/site.token": MISSING,
-    }).cli("secret site.token --set --from-clipboard", {
-      clipboard: emptied.clipboard,
-      exit: EXIT.failed,
-    });
-    expect(emptied.done).toEqual(["read", "clear"]);
-    expect(emptied.held()).toBe("");
-    expect(`${refusedAgain.out()}${refusedAgain.err()}`).not.toContain(value);
-
-    // An empty clipboard keeps nothing, a system with no clipboard says so, and what the
-    // system's programs could not do is said in their sentence.
-    const before = calls.length;
-    await refuses("secret site.token --set --from-clipboard", "The clipboard holds no text", {
-      exit: EXIT.failed,
-      clipboard: board("\n").clipboard,
-    });
-    await refuses(
-      "secret site.token --set --from-clipboard",
-      "knows no way to this system's clipboard",
-      { exit: EXIT.failed },
-    );
-    expect(calls.length).toBe(before);
-    const broken = await cli("secret site.password --copy", {
-      clipboard: {
-        ...board().clipboard,
-        copy: async () => {
-          throw new ClipboardError("No program for the clipboard is on this machine.");
+        "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
+        "GET /api/v1/agents/me/secrets/site.held": {
+          body: { ...kept, name: "site.held", value, host: "accounts.example.com" },
         },
-      },
-      exit: EXIT.failed,
-    });
-    expect(broken.err()).toBe("No program for the clipboard is on this machine.\n");
-    expect(broken.err()).not.toContain(value);
+        "PUT /api/v1/agents/me/secrets/site.token": { body: { ...kept, name: "site.token" } },
+      });
 
-    // One thing at a time, and the clipboard only with --set.
-    await refuses(
-      "secret site.password --copy --set",
-      "Say one of --set, --copy, --host and --remove",
-    );
-    await refuses(
-      "secret site.password --copy --remove",
-      "Say one of --set, --copy, --host and --remove",
-    );
-    await refuses(
-      "secret site.password --copy --host a.example",
-      "Say one of --set, --copy, --host and --remove",
-    );
-    await refuses(
-      "secret site.password --from-clipboard",
-      "--from-clipboard goes with --set, in the place of --file",
-    );
-    await refuses(
-      "secret site.password --set --from-clipboard --file x",
-      "--from-clipboard goes with --set, in the place of --file",
-    );
-    expect(calls.length).toBe(before + 1);
+    it("is copied and taken off again in half a minute, with the host it belongs to said and never the value", async () => {
+      const { cli } = asked();
+      const copying = board();
+      const copied = await cli("secret site.password --copy", {
+        clipboard: copying.clipboard,
+      });
+      expect(copying.held()).toBe(value);
+      expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
+      expect(copied.out()).toBe(
+        "The secret site.password is on the clipboard, and is taken off in 30 seconds: paste it into its field now.\n",
+      );
+      const asJson = await cli("secret site.password --copy --json", {
+        clipboard: board().clipboard,
+      });
+      expect(JSON.parse(asJson.out())).toEqual({ copied: "site.password", seconds: 30 });
+      // No relay asks the page for its host here: the host the secret belongs to is said with it,
+      // for the agent to read the page's address against.
+      const held = await cli("secret site.held --copy", { clipboard: board().clipboard });
+      expect(held.out()).toBe(
+        "The secret site.held is on the clipboard, and is taken off in 30 seconds: paste it into its field now, in a page of accounts.example.com, where it belongs, and in no other.\n",
+      );
+      const heldJson = await cli("secret site.held --copy --json", {
+        clipboard: board().clipboard,
+      });
+      expect(JSON.parse(heldJson.out())).toEqual({
+        copied: "site.held",
+        seconds: 30,
+        host: "accounts.example.com",
+      });
+      for (const said of [copied, asJson, held, heldJson]) {
+        expect(`${said.out()}${said.err()}`).not.toContain(value);
+      }
+    });
+
+    it("is kept from what the clipboard holds, which is emptied where the console refuses it too, and is never said", async () => {
+      const { calls, cli } = asked();
+      // What the clipboard holds is kept, the line break at its end dropped, and the clipboard emptied.
+      const pasting = board(`${value}\r\n`);
+      const pasted = await cli("secret site.token --set --from-clipboard", {
+        clipboard: pasting.clipboard,
+      });
+      expect(calls.at(-1)).toMatchObject({
+        key: "PUT /api/v1/agents/me/secrets/site.token",
+        body: { value },
+      });
+      expect(pasting.done).toEqual(["read", "clear"]);
+      expect(pasting.held()).toBe("");
+      expect(pasted.out()).toBe(`Kept: site.token  (set ${WHEN})\n`);
+      expect(`${pasted.out()}${pasted.err()}`).not.toContain(value);
+      // What the console refuses leaves nothing on the clipboard either.
+      const refusing = board(value);
+      const refused = await cliAt(
+        fakeConsole({
+          "PUT /api/v1/agents/me/secrets/site.token": refusalOf(
+            409,
+            "secret.too_many",
+            "As many as one may.",
+          ),
+        }).fetch,
+        "secret site.token --set --from-clipboard",
+        {
+          clipboard: { ...refusing.clipboard, clear: async () => Promise.reject(new Error("x")) },
+          exit: EXIT.failed,
+        },
+      );
+      expect(refused.err()).toContain("secret.too_many");
+      expect(refused.err()).toContain("The clipboard could not be emptied");
+      const emptied = board(value);
+      const refusedAgain = await fakeConsole({
+        "PUT /api/v1/agents/me/secrets/site.token": MISSING,
+      }).cli("secret site.token --set --from-clipboard", {
+        clipboard: emptied.clipboard,
+        exit: EXIT.failed,
+      });
+      expect(emptied.done).toEqual(["read", "clear"]);
+      expect(emptied.held()).toBe("");
+      expect(`${refusedAgain.out()}${refusedAgain.err()}`).not.toContain(value);
+    });
+
+    it("is not kept from a clipboard with no text or a system with none, and what its program could not do is said without it", async () => {
+      const { calls, cli, refuses } = asked();
+      // An empty clipboard keeps nothing, a system with no clipboard says so, and what the
+      // system's programs could not do is said in their sentence.
+      await refuses("secret site.token --set --from-clipboard", "The clipboard holds no text", {
+        exit: EXIT.failed,
+        clipboard: board("\n").clipboard,
+      });
+      await refuses(
+        "secret site.token --set --from-clipboard",
+        "knows no way to this system's clipboard",
+        { exit: EXIT.failed },
+      );
+      expect(calls).toEqual([]);
+      const broken = await cli("secret site.password --copy", {
+        clipboard: {
+          ...board().clipboard,
+          copy: async () => {
+            throw new ClipboardError("No program for the clipboard is on this machine.");
+          },
+        },
+        exit: EXIT.failed,
+      });
+      expect(broken.err()).toBe("No program for the clipboard is on this machine.\n");
+      expect(broken.err()).not.toContain(value);
+    });
+
+    it("is one thing at a time, and is kept from the clipboard with --set alone", async () => {
+      const { calls, refuses } = asked();
+      // One thing at a time, and the clipboard only with --set.
+      await refuses(
+        "secret site.password --copy --set",
+        "Say one of --set, --copy, --host and --remove",
+      );
+      await refuses(
+        "secret site.password --copy --remove",
+        "Say one of --set, --copy, --host and --remove",
+      );
+      await refuses(
+        "secret site.password --copy --host a.example",
+        "Say one of --set, --copy, --host and --remove",
+      );
+      await refuses(
+        "secret site.password --from-clipboard",
+        "--from-clipboard goes with --set, in the place of --file",
+      );
+      await refuses(
+        "secret site.password --set --from-clipboard --file x",
+        "--from-clipboard goes with --set, in the place of --file",
+      );
+      expect(calls).toEqual([]);
+    });
   });
 
-  it("puts an authenticator key's one-time code on the clipboard, never the key, and no authenticator's address without it (ADR-0258)", async () => {
+  describe("an authenticator key's one-time code on the clipboard (ADR-0258)", () => {
     const kept = { name: "site.totp", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const key = ["JBSW", "Y3DP", "EHPK", "3PXP"].join("");
     const address = `otpauth://totp/Example:bolt?secret=${key}&digits=8&period=60&algorithm=SHA256`;
     const password = ["no", "key", "at", "all", "!"].join(" ");
-    const { cli, refuses } = fakeConsole({
-      "GET /api/v1/agents/me/secrets/site.totp": {
-        body: { ...kept, value: key, host: "accounts.example.com" },
-      },
-      "GET /api/v1/agents/me/secrets/site.address": {
-        body: { ...kept, name: "site.address", value: address },
-      },
-      "GET /api/v1/agents/me/secrets/site.password": {
-        body: { ...kept, name: "site.password", value: password },
-      },
-      "GET /api/v1/agents/me/secrets/site.quick": {
-        body: { ...kept, name: "site.quick", value: `otpauth://totp/x?secret=${key}&period=10` },
-      },
-      "GET /api/v1/agents/me/secrets/site.counter": {
-        body: { ...kept, name: "site.counter", value: `otpauth://hotp/x?secret=${key}` },
-      },
-    });
+    const asked = () =>
+      fakeConsole({
+        "GET /api/v1/agents/me/secrets/site.totp": {
+          body: { ...kept, value: key, host: "accounts.example.com" },
+        },
+        "GET /api/v1/agents/me/secrets/site.address": {
+          body: { ...kept, name: "site.address", value: address },
+        },
+        "GET /api/v1/agents/me/secrets/site.password": {
+          body: { ...kept, name: "site.password", value: password },
+        },
+        "GET /api/v1/agents/me/secrets/site.quick": {
+          body: { ...kept, name: "site.quick", value: `otpauth://totp/x?secret=${key}&period=10` },
+        },
+        "GET /api/v1/agents/me/secrets/site.counter": {
+          body: { ...kept, name: "site.counter", value: `otpauth://hotp/x?secret=${key}` },
+        },
+      });
     const codeOf = (value: string, at: number): string => {
       const read = oneTimeKeyOf(value);
       if (read === undefined) {
@@ -269,104 +283,134 @@ describe("configuring, as the person", () => {
       }
       return oneTimeCode(read, at).code;
     };
-    // The code of the moment is what the clipboard holds, with the host it is pasted at.
+    /** A moment a code of half a minute begins at. */
     const plenty = 1_700_000_010_000;
-    const copying = board();
-    const copied = await cli("secret site.totp --copy --code", {
-      clipboard: copying.clipboard,
-      now: () => plenty,
-    });
-    expect(copying.held()).toBe(codeOf(key, plenty));
-    expect(copying.held()).toMatch(/^\d{6}$/);
-    expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
-    expect(copied.out()).toBe(
-      "The one-time code of site.totp is on the clipboard, and is taken off in 30 seconds: paste it into its field now, in a page of accounts.example.com, where it belongs, and in no other.\n",
-    );
-    const asJson = await cli("secret site.totp --copy --code --json", {
-      clipboard: board().clipboard,
-      now: () => plenty,
-    });
-    expect(JSON.parse(asJson.out())).toEqual({
-      copied: "site.totp",
-      code: true,
-      seconds: 30,
-      host: "accounts.example.com",
-    });
-    // A code with under fifteen seconds left is not the one copied: the next one is waited for.
-    let clock = 1_700_000_010_000 + 16_000;
-    const slept: number[] = [];
-    const late = board();
-    const waited = await cli("secret site.totp --copy --code", {
-      clipboard: late.clipboard,
-      now: () => clock,
-      sleep: async (ms) => {
-        slept.push(ms);
-        clock += ms;
-      },
-    });
-    expect(slept).toEqual([14_050]);
-    expect(late.held()).toBe(codeOf(key, clock));
-    expect(late.held()).not.toBe(codeOf(key, clock - 14_050));
-    // A key kept as an authenticator's address is read with what the address says of its codes,
-    // and is copied as its code alone: without --code nothing is copied.
-    const long = board();
-    const addressed = await cli("secret site.address --copy --code", {
-      clipboard: long.clipboard,
-      now: () => plenty,
-    });
-    expect(long.held()).toBe(codeOf(address, plenty));
-    expect(long.held()).toMatch(/^\d{8}$/);
-    expect(addressed.out()).toBe(
-      "The one-time code of site.address is on the clipboard, and is taken off in 30 seconds: paste it into its field now.\n",
-    );
-    // A key whose codes are good for less than half a minute waits for under half their time.
-    for (const [left, waits] of [
-      [6_000, []],
-      [4_000, [4_050]],
-    ] as const) {
-      let at = 1_700_000_010_000 - left;
-      const naps: number[] = [];
-      await cli("secret site.quick --copy --code", {
+    /** Neither the key nor a code is in anything a run printed. */
+    const saysNone = (...runs: { out(): string; err(): string }[]): void => {
+      for (const said of runs) {
+        const printed = `${said.out()}${said.err()}`;
+        for (const value of [key, address, codeOf(key, plenty), codeOf(address, plenty)]) {
+          expect(printed).not.toContain(value);
+        }
+      }
+    };
+
+    it("is the code of the moment, copied with the host it is pasted at said, and never the key", async () => {
+      const { cli } = asked();
+      const copying = board();
+      const copied = await cli("secret site.totp --copy --code", {
+        clipboard: copying.clipboard,
+        now: () => plenty,
+      });
+      expect(copying.held()).toBe(codeOf(key, plenty));
+      expect(copying.held()).toMatch(/^\d{6}$/);
+      expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
+      expect(copied.out()).toBe(
+        "The one-time code of site.totp is on the clipboard, and is taken off in 30 seconds: paste it into its field now, in a page of accounts.example.com, where it belongs, and in no other.\n",
+      );
+      const asJson = await cli("secret site.totp --copy --code --json", {
         clipboard: board().clipboard,
-        now: () => at,
+        now: () => plenty,
+      });
+      expect(JSON.parse(asJson.out())).toEqual({
+        copied: "site.totp",
+        code: true,
+        seconds: 30,
+        host: "accounts.example.com",
+      });
+      saysNone(copied, asJson);
+    });
+
+    it("is the next one where the code of the moment has under fifteen seconds left", async () => {
+      const { cli } = asked();
+      // A code with under fifteen seconds left is not the one copied: the next one is waited for.
+      let clock = 1_700_000_010_000 + 16_000;
+      const slept: number[] = [];
+      const late = board();
+      const waited = await cli("secret site.totp --copy --code", {
+        clipboard: late.clipboard,
+        now: () => clock,
         sleep: async (ms) => {
-          naps.push(ms);
-          at += ms;
+          slept.push(ms);
+          clock += ms;
         },
       });
-      expect(naps, String(left)).toEqual(waits);
-    }
-    const bare = board();
-    const keyOnly = await cli("secret site.address --copy", {
-      clipboard: bare.clipboard,
-      exit: EXIT.failed,
+      expect(slept).toEqual([14_050]);
+      expect(late.held()).toBe(codeOf(key, clock));
+      expect(late.held()).not.toBe(codeOf(key, clock - 14_050));
+      saysNone(waited);
     });
-    expect(keyOnly.err()).toBe(
-      "The secret site.address is an authenticator's address, and its key goes into no page: console secret site.address --copy --code copies its one-time code. Nothing was copied.\n",
-    );
-    expect(bare.done).toEqual([]);
-    // What reads as no key has no code: a password, and a key that counts where it does not tell the time.
-    for (const name of ["site.password", "site.counter"]) {
-      const none = board();
-      const refused = await cli(`secret "${name}" --copy --code`, {
-        clipboard: none.clipboard,
+
+    it("is read from an authenticator's address as the address says, which itself is not copied", async () => {
+      const { cli } = asked();
+      // A key kept as an authenticator's address is read with what the address says of its codes,
+      // and is copied as its code alone: without --code nothing is copied.
+      const long = board();
+      const addressed = await cli("secret site.address --copy --code", {
+        clipboard: long.clipboard,
+        now: () => plenty,
+      });
+      expect(long.held()).toBe(codeOf(address, plenty));
+      expect(long.held()).toMatch(/^\d{8}$/);
+      expect(addressed.out()).toBe(
+        "The one-time code of site.address is on the clipboard, and is taken off in 30 seconds: paste it into its field now.\n",
+      );
+      const bare = board();
+      const keyOnly = await cli("secret site.address --copy", {
+        clipboard: bare.clipboard,
         exit: EXIT.failed,
       });
-      expect(refused.err(), name).toContain("does not read as an authenticator key");
-      expect(none.done, name).toEqual([]);
-    }
-    // Neither the key nor a code is in anything the command printed.
-    for (const said of [copied, asJson, waited, addressed, keyOnly]) {
-      const printed = `${said.out()}${said.err()}`;
-      for (const value of [key, address, codeOf(key, plenty), codeOf(address, plenty)]) {
-        expect(printed).not.toContain(value);
+      expect(keyOnly.err()).toBe(
+        "The secret site.address is an authenticator's address, and its key goes into no page: console secret site.address --copy --code copies its one-time code. Nothing was copied.\n",
+      );
+      expect(bare.done).toEqual([]);
+      saysNone(addressed, keyOnly);
+    });
+
+    it("is waited for under half its time where it is good for less than half a minute", async () => {
+      const { cli } = asked();
+      // A key whose codes are good for less than half a minute waits for under half their time.
+      for (const [left, waits] of [
+        [6_000, []],
+        [4_000, [4_050]],
+      ] as const) {
+        let at = 1_700_000_010_000 - left;
+        const naps: number[] = [];
+        await cli("secret site.quick --copy --code", {
+          clipboard: board().clipboard,
+          now: () => at,
+          sleep: async (ms) => {
+            naps.push(ms);
+            at += ms;
+          },
+        });
+        expect(naps, String(left)).toEqual(waits);
       }
-    }
-    // --code is the clipboard's alone.
-    await refuses("secret site.totp --code", "--code goes with --copy");
-    await refuses("secret site.totp --set --code", "--code goes with --copy");
-    await refuses("secret site.totp --host a.example --code", "--code goes with --copy");
-    await refuses("secret site.totp --remove --code", "--code goes with --copy");
+    });
+
+    it("is there of no password, and of no key that counts where it does not tell the time", async () => {
+      const { cli } = asked();
+      // What reads as no key has no code: a password, and a key that counts where it does not tell the time.
+      for (const name of ["site.password", "site.counter"]) {
+        const none = board();
+        const refused = await cli(`secret "${name}" --copy --code`, {
+          clipboard: none.clipboard,
+          exit: EXIT.failed,
+        });
+        expect(refused.err(), name).toContain("does not read as an authenticator key");
+        expect(none.done, name).toEqual([]);
+        saysNone(refused);
+      }
+    });
+
+    it("is asked for with --copy alone", async () => {
+      const { refuses } = asked();
+      // --code is the clipboard's alone.
+      await refuses("secret site.totp --code", "--code goes with --copy");
+      await refuses("secret site.totp --set --code", "--code goes with --copy");
+      await refuses("secret site.totp --host a.example --code", "--code goes with --copy");
+      await refuses("secret site.totp --remove --code", "--code goes with --copy");
+    });
   });
 
   it("says the host a secret belongs to, and lists each secret with its host (ADR-0208)", async () => {

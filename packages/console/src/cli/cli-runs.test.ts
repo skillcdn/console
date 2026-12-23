@@ -326,11 +326,14 @@ describe("the console command", () => {
     );
   });
 
-  it("writes a task and takes it in one command, the number first, with --take", async () => {
+  describe("a task written and taken in one command, with --take", () => {
     // Work given in chat is written and taken at once: a session that sends its commands
     // together cannot read a number between them, and another agent writes on the same board.
     const READY = { ...TASK, state: "ready" };
-    const table = {
+    /** The mark of the rules as they stand on a board. */
+    const markIn = async ({ cli }: Pick<ReturnType<typeof fakeConsole>, "cli">) =>
+      (JSON.parse((await cli("rules --json")).out()) as { mark: string }).mark;
+    const WRITTEN = {
       [`POST ${IN}/tasks`]: { status: 201, body: READY },
       [`POST ${IN}/runs`]: { status: 201, body: RUN },
       [`GET ${IN}/rules`]: { body: RULES },
@@ -339,133 +342,161 @@ describe("the console command", () => {
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
       [OPEN_RUNS]: pageOf(RUN),
     };
-    const { calls, cli } = fakeConsole(table);
-    const h = await cli(
-      'task new "Fix the parser" --body "It fails." --category engineering --take',
-    );
-    // The task first, as task new prints it, then the take, as take prints it.
-    expect(
-      h
-        .out()
-        .startsWith(
-          `Task #7 written: Fix the parser\ntask id: ${TASK.id}\nRun ${RUN.id} began on #7 Fix the parser, as "Claude Code" for alice. The task is in progress and theirs.\nrun id: ${RUN.id}  task id: ${TASK.id}  (task #7)\n`,
-        ),
-    ).toBe(true);
-    expect(h.out()).toContain("Ask before pushing.");
-    expect(h.out()).toContain("Say how it goes");
-    // The task's lines as a take has them, without the body this command has just written: a
-    // line says so in its place, with the command that prints it (ADR-0218).
-    expect(h.out()).not.toContain("It fails");
-    expect(h.out()).toContain(
-      `\n#7 Fix the parser\nstate: ready  priority: high  owner: alice  workers: nobody\nid: ${TASK.id}\npage: https://console.test/projects/web/tasks/7\nbody: as this command wrote it, left out here; console task 7 prints it\n\ncomments: none\n`,
-    );
-    // Work given in chat is written and taken in one command, and begins with its skill as
-    // any take does (ADR-0176).
-    expect(h.out()).toContain("\nFirst, the job's skill: console skill <path> for the one");
-    // Written before it is taken, and ready where no state is said: an idea is not taken.
-    const keys = calls.map((call) => call.key);
-    expect(keys.indexOf(`POST ${IN}/tasks`)).toBe(0);
-    expect(keys.indexOf(`POST ${IN}/runs`)).toBe(1);
-    expect(calls[0]?.body).toEqual({
-      title: "Fix the parser",
-      body: "It fails.",
-      state: "ready",
-      category: "engineering",
-    });
-    expect(calls[1]?.body).toEqual({ taskId: TASK.id });
-    // The mark and the agent's name go to the take, as console take has them.
-    const ruled = await cli("rules --json");
-    const mark = (JSON.parse(ruled.out()) as { mark: string }).mark;
-    const held = fakeConsole(table);
-    const again = await held.cli(
-      `task new "Fix the parser" --take --rules "${mark}" --agent Codex`,
-    );
-    expect(again.out()).toContain(
-      `\nrun id: ${RUN.id}  task id: ${TASK.id}  (task #7)\nRules ${mark}: left out, since they stand as this session read them. console rules prints them.\n`,
-    );
-    expect(again.out()).not.toContain("Ask before pushing.");
-    expect(held.calls[1]?.body).toEqual({ taskId: TASK.id, agent: "Codex" });
-    // A state said is the state written, where a run may begin on it.
-    const idea = fakeConsole(table);
-    await idea.cli('task new "Fix the parser" --state idea --take');
-    expect(idea.calls[0]?.body).toEqual({ title: "Fix the parser", state: "idea" });
-    // --json carries both: the task as it was written, and what a take answers.
-    const asJson = await fakeConsole(table).cli('task new "Fix the parser" --take --json');
-    expect(JSON.parse(asJson.out())).toEqual({
-      written: READY,
-      run: RUN,
-      task: TASK,
-      comments: [],
-      rules: { ...RULES, mark },
-    });
-    // A task that cannot be taken is not written to be: refused before anything is sent.
-    for (const state of ["done", "dropped"]) {
-      const closed = fakeConsole(table);
-      await closed.refuses(
-        `task new "Fix the parser" --state "${state}" --take`,
-        `A task written as ${state} is not taken`,
+
+    it("writes a task and takes it in one command, the number first, with --take", async () => {
+      const { calls, cli } = fakeConsole(WRITTEN);
+      const h = await cli(
+        'task new "Fix the parser" --body "It fails." --category engineering --take',
       );
-      expect(closed.calls).toHaveLength(0);
-    }
-    // The mark and the agent's name are a take's: without --take they are not understood.
-    for (const args of [
-      ["--rules", mark],
-      ["--agent", "Codex"],
-    ]) {
-      const alone = fakeConsole(table);
-      await alone.refuses(
-        ["task", "new", "Fix the parser", ...args],
-        "--rules and --agent go with --take",
+      // The task first, as task new prints it, then the take, as take prints it.
+      expect(
+        h
+          .out()
+          .startsWith(
+            `Task #7 written: Fix the parser\ntask id: ${TASK.id}\nRun ${RUN.id} began on #7 Fix the parser, as "Claude Code" for alice. The task is in progress and theirs.\nrun id: ${RUN.id}  task id: ${TASK.id}  (task #7)\n`,
+          ),
+      ).toBe(true);
+      expect(h.out()).toContain("Ask before pushing.");
+      expect(h.out()).toContain("Say how it goes");
+      // The task's lines as a take has them, without the body this command has just written: a
+      // line says so in its place, with the command that prints it (ADR-0218).
+      expect(h.out()).not.toContain("It fails");
+      expect(h.out()).toContain(
+        `\n#7 Fix the parser\nstate: ready  priority: high  owner: alice  workers: nobody\nid: ${TASK.id}\npage: https://console.test/projects/web/tasks/7\nbody: as this command wrote it, left out here; console task 7 prints it\n\ncomments: none\n`,
       );
-      expect(alone.calls).toHaveLength(0);
-    }
-    // The take refused after the task was written: said with the number, so that the task is
-    // taken by it and not written a second time.
-    const failing = fakeConsole({
-      ...table,
-      [`POST ${IN}/runs`]: refusalOf(500, "internal", "Something failed."),
+      // Work given in chat is written and taken in one command, and begins with its skill as
+      // any take does (ADR-0176).
+      expect(h.out()).toContain("\nFirst, the job's skill: console skill <path> for the one");
+      // Written before it is taken, and ready where no state is said: an idea is not taken.
+      const keys = calls.map((call) => call.key);
+      expect(keys.indexOf(`POST ${IN}/tasks`)).toBe(0);
+      expect(keys.indexOf(`POST ${IN}/runs`)).toBe(1);
+      expect(calls[0]?.body).toEqual({
+        title: "Fix the parser",
+        body: "It fails.",
+        state: "ready",
+        category: "engineering",
+      });
+      expect(calls[1]?.body).toEqual({ taskId: TASK.id });
     });
-    const half = await failing.cli('task new "Fix the parser" --take', {
-      exit: EXIT.failed,
+
+    it("hands the mark of the rules and the agent's name to the take", async () => {
+      // The mark and the agent's name go to the take, as console take has them.
+      const held = fakeConsole(WRITTEN);
+      const mark = await markIn(held);
+      const again = await held.cli(
+        `task new "Fix the parser" --take --rules "${mark}" --agent Codex`,
+      );
+      expect(again.out()).toContain(
+        `\nrun id: ${RUN.id}  task id: ${TASK.id}  (task #7)\nRules ${mark}: left out, since they stand as this session read them. console rules prints them.\n`,
+      );
+      expect(again.out()).not.toContain("Ask before pushing.");
+      expect(held.calls.find((call) => call.key === `POST ${IN}/runs`)?.body).toEqual({
+        taskId: TASK.id,
+        agent: "Codex",
+      });
     });
-    expect(half.out()).toBe(`Task #7 written: Fix the parser\ntask id: ${TASK.id}\n`);
-    expect(half.err()).toBe(
-      "Task #7 is written and was not taken: it stands on the board as written. Take it with console take 7, and do not write it again. What the take ended on:\ninternal: Something failed.\n",
-    );
-    expect(failing.calls.filter((call) => call.key === `POST ${IN}/tasks`)).toHaveLength(1);
-    const halfJson = await failing.cli('task new "Fix the parser" --take --json', {
-      exit: EXIT.failed,
+
+    it("writes the state that is said, where a run may begin on it, and refuses one that is not taken", async () => {
+      // A state said is the state written, where a run may begin on it.
+      const idea = fakeConsole(WRITTEN);
+      await idea.cli('task new "Fix the parser" --state idea --take');
+      expect(idea.calls[0]?.body).toEqual({ title: "Fix the parser", state: "idea" });
+      // A task that cannot be taken is not written to be: refused before anything is sent.
+      for (const state of ["done", "dropped"]) {
+        const closed = fakeConsole(WRITTEN);
+        await closed.refuses(
+          `task new "Fix the parser" --state "${state}" --take`,
+          `A task written as ${state} is not taken`,
+        );
+        expect(closed.calls).toHaveLength(0);
+      }
     });
-    expect(JSON.parse(halfJson.out())).toEqual({ written: READY });
-    expect(halfJson.err()).toContain("Task #7 is written and was not taken");
-    // The run begun and the reading of what a take prints refused: the task is taken, and is
-    // not to be taken again, which would end the run that has just begun.
-    const unread = fakeConsole({
-      ...table,
-      [`GET ${IN}/rules`]: refusalOf(500, "internal", "Something failed."),
+
+    it("carries the task as it was written and what a take answers with --json", async () => {
+      // --json carries both: the task as it was written, and what a take answers.
+      const board = fakeConsole(WRITTEN);
+      const mark = await markIn(board);
+      const asJson = await board.cli('task new "Fix the parser" --take --json');
+      expect(JSON.parse(asJson.out())).toEqual({
+        written: READY,
+        run: RUN,
+        task: TASK,
+        comments: [],
+        rules: { ...RULES, mark },
+      });
     });
-    const begun = await unread.cli('task new "Fix the parser" --take', {
-      exit: EXIT.failed,
+
+    it("takes the mark and the agent's name with --take alone", async () => {
+      // The mark and the agent's name are a take's: without --take they are not understood.
+      for (const args of [
+        ["--rules", "0a1b2c3d"],
+        ["--agent", "Codex"],
+      ]) {
+        const alone = fakeConsole(WRITTEN);
+        await alone.refuses(
+          ["task", "new", "Fix the parser", ...args],
+          "--rules and --agent go with --take",
+        );
+        expect(alone.calls).toHaveLength(0);
+      }
     });
-    expect(begun.out()).toBe(`Task #7 written: Fix the parser\ntask id: ${TASK.id}\n`);
-    expect(begun.err()).toBe(
-      `Task #7 is written and taken, run ${RUN.id}, and what a take prints of it was not read. Do not write it or take it again: console task 7 shows the task, console rules the rules. What the reading ended on:\ninternal: Something failed.\n`,
-    );
-    const begunJson = await unread.cli('task new "Fix the parser" --take --json', {
-      exit: EXIT.failed,
+
+    it("says that the task is written where the take is refused, so that it is not written a second time", async () => {
+      // The take refused after the task was written: said with the number, so that the task is
+      // taken by it and not written a second time.
+      const failing = fakeConsole({
+        ...WRITTEN,
+        [`POST ${IN}/runs`]: refusalOf(500, "internal", "Something failed."),
+      });
+      const half = await failing.cli('task new "Fix the parser" --take', {
+        exit: EXIT.failed,
+      });
+      expect(half.out()).toBe(`Task #7 written: Fix the parser\ntask id: ${TASK.id}\n`);
+      expect(half.err()).toBe(
+        "Task #7 is written and was not taken: it stands on the board as written. Take it with console take 7, and do not write it again. What the take ended on:\ninternal: Something failed.\n",
+      );
+      expect(failing.calls.filter((call) => call.key === `POST ${IN}/tasks`)).toHaveLength(1);
+      const halfJson = await failing.cli('task new "Fix the parser" --take --json', {
+        exit: EXIT.failed,
+      });
+      expect(JSON.parse(halfJson.out())).toEqual({ written: READY });
+      expect(halfJson.err()).toContain("Task #7 is written and was not taken");
     });
-    expect(JSON.parse(begunJson.out())).toEqual({ written: READY, run: RUN });
-    // Without --take, a task is written as before, and nothing is taken.
-    const plain = fakeConsole(table);
-    const written = await plain.cli('task new "Fix the parser"');
-    // The number first, then where the task stands as the console wrote it, with the address
-    // of its page, for the person told of it; never the body, which the caller has just typed
-    // (ADR-0218).
-    expect(written.out()).toBe(
-      `Task #7 written: Fix the parser\ntask id: ${TASK.id}\nstate: ready  priority: high  owner: alice  workers: nobody\npage: https://console.test/projects/web/tasks/7\n`,
-    );
-    expect(plain.calls.map((call) => call.key)).toEqual([`POST ${IN}/tasks`]);
-    expect(plain.calls[0]?.body).toEqual({ title: "Fix the parser" });
+
+    it("says that the task is taken where what a take prints was not read, so that no second run begins", async () => {
+      // The run begun and the reading of what a take prints refused: the task is taken, and is
+      // not to be taken again, which would end the run that has just begun.
+      const unread = fakeConsole({
+        ...WRITTEN,
+        [`GET ${IN}/rules`]: refusalOf(500, "internal", "Something failed."),
+      });
+      const begun = await unread.cli('task new "Fix the parser" --take', {
+        exit: EXIT.failed,
+      });
+      expect(begun.out()).toBe(`Task #7 written: Fix the parser\ntask id: ${TASK.id}\n`);
+      expect(begun.err()).toBe(
+        `Task #7 is written and taken, run ${RUN.id}, and what a take prints of it was not read. Do not write it or take it again: console task 7 shows the task, console rules the rules. What the reading ended on:\ninternal: Something failed.\n`,
+      );
+      const begunJson = await unread.cli('task new "Fix the parser" --take --json', {
+        exit: EXIT.failed,
+      });
+      expect(JSON.parse(begunJson.out())).toEqual({ written: READY, run: RUN });
+    });
+
+    it("writes the task as before without --take, and takes nothing", async () => {
+      // Without --take, a task is written as before, and nothing is taken.
+      const plain = fakeConsole(WRITTEN);
+      const written = await plain.cli('task new "Fix the parser"');
+      // The number first, then where the task stands as the console wrote it, with the address
+      // of its page, for the person told of it; never the body, which the caller has just typed
+      // (ADR-0218).
+      expect(written.out()).toBe(
+        `Task #7 written: Fix the parser\ntask id: ${TASK.id}\nstate: ready  priority: high  owner: alice  workers: nobody\npage: https://console.test/projects/web/tasks/7\n`,
+      );
+      expect(plain.calls.map((call) => call.key)).toEqual([`POST ${IN}/tasks`]);
+      expect(plain.calls[0]?.body).toEqual({ title: "Fix the parser" });
+    });
   });
 
   it("reports on the one open run, and asks which when there are several or none", async () => {

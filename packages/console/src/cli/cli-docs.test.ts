@@ -87,7 +87,7 @@ describe("the console command", () => {
     await refuses("rules write --body x --base zero", "Not a version number: zero");
   });
 
-  it("lists, reads, writes, attaches to, archives and restores the project's pages", async () => {
+  describe("the project's pages", () => {
     const page = {
       id: "0199c4d8-0000-7000-8000-000000000060",
       path: "guides/onboarding",
@@ -118,110 +118,136 @@ describe("the console command", () => {
         },
       ],
     };
-    const { calls, cli, refuses } = fakeConsole({
-      [`GET ${IN}/docs`]: { body: { folder: "", folders: ["guides"], items: [] } },
-      [`GET ${IN}/docs?folder=guides`]: { body: { folder: "guides", folders: [], items: [page] } },
-      [`GET ${IN}/docs?q=welcome&archived=true`]: {
-        body: { folder: "", folders: [], items: [page] },
-      },
-      [`GET ${IN}/docs/guides%2Fonboarding`]: { body: page },
-      [`GET ${IN}/docs/guides%2Fnew-page`]: refusalOf(
-        404,
-        "document.not_found",
-        "The page was not found.",
-      ),
-      [`GET ${IN}/docs/guides%2Fonboarding/versions`]: {
-        body: {
-          items: [
-            {
-              number: 1,
-              title: "Onboarding",
-              author: PERSON,
-              agent: "Claude Code",
-              createdAt: WHEN,
-            },
-          ],
+    const asked = () =>
+      fakeConsole({
+        [`GET ${IN}/docs`]: { body: { folder: "", folders: ["guides"], items: [] } },
+        [`GET ${IN}/docs?folder=guides`]: {
+          body: { folder: "guides", folders: [], items: [page] },
         },
-      },
-      [`GET ${IN}/docs/guides%2Fonboarding/versions/1`]: {
-        body: {
-          number: 1,
+        [`GET ${IN}/docs?q=welcome&archived=true`]: {
+          body: { folder: "", folders: [], items: [page] },
+        },
+        [`GET ${IN}/docs/guides%2Fonboarding`]: { body: page },
+        [`GET ${IN}/docs/guides%2Fnew-page`]: refusalOf(
+          404,
+          "document.not_found",
+          "The page was not found.",
+        ),
+        [`GET ${IN}/docs/guides%2Fonboarding/versions`]: {
+          body: {
+            items: [
+              {
+                number: 1,
+                title: "Onboarding",
+                author: PERSON,
+                agent: "Claude Code",
+                createdAt: WHEN,
+              },
+            ],
+          },
+        },
+        [`GET ${IN}/docs/guides%2Fonboarding/versions/1`]: {
+          body: {
+            number: 1,
+            title: "Onboarding",
+            author: PERSON,
+            agent: null,
+            createdAt: WHEN,
+            body: "# Old",
+          },
+        },
+        [`PUT ${IN}/docs/guides%2Fonboarding`]: { status: 201, body: page },
+        [`GET ${IN}/docs?q=guides+card`]: { body: { folder: "", folders: [], items: [] } },
+        [`GET ${IN}/docs?q=welcome+guide`]: { body: { folder: "", folders: [], items: [page] } },
+        [`GET ${IN}/docs?q=guide+welcome`]: { body: { folder: "", folders: [], items: [page] } },
+        [`GET ${IN}/docs?q=card`]: { body: { folder: "", folders: [], items: [] } },
+        [`POST ${IN}/docs/guides%2Fonboarding/files`]: { status: 201, body: attached },
+        [`POST ${IN}/docs/guides%2Fonboarding/archive`]: { body: { ...page, archivedAt: WHEN } },
+        [`POST ${IN}/docs/guides%2Fonboarding/restore`]: { body: page },
+      });
+
+    it("are listed a folder at a time, with or without the slash a listing prints", async () => {
+      const { cli } = asked();
+      let h = await cli("docs");
+      expect(h.out()).toBe("guides/\n");
+      h = await cli("docs guides");
+      expect(h.out()).toContain("guides/onboarding  Onboarding  (v1, by Claude Code for alice;");
+      // A folder as the listing prints it, with its slash, is the same folder.
+      h = await cli("docs guides/");
+      expect(h.out()).toContain("guides/onboarding  Onboarding  (v1, by Claude Code for alice;");
+    });
+
+    it("are searched whole, every bare word of the search, and what was looked for is said where nothing is found (ADR-0179)", async () => {
+      const { calls, cli, refuses } = asked();
+      await cli("docs --search welcome --archived");
+      expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=welcome&archived=true`);
+      // A search is of every page, and every bare word is of it (ADR-0179): a second word typed
+      // without quotes was read as a folder, which a search does not look at, and was dropped.
+      await cli("docs --search welcome guide");
+      expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=welcome+guide`);
+      await cli("docs guide --search welcome");
+      expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=guide+welcome`);
+      // A search that finds nothing says what it looked for: a folder typed before the words is
+      // a word of them, and the answer shows it.
+      const nothing = await cli("docs guides --search card");
+      expect(nothing.out()).toBe(
+        'No pages: none holds every word of "guides card". A search is of every page of the project, whatever its folder, and fewer words find more.\n',
+      );
+      const one = await cli("docs --search card");
+      expect(one.out()).toBe('No pages: none holds "card".\n');
+      await refuses('docs --search " "', 'Say what to search for: console docs --search "<words>"');
+      await refuses("docs guides notes", 'console docs --search "<words>"');
+    });
+
+    it("are read with what they refer to and what refers to them, a version at a time", async () => {
+      const { cli, refuses } = asked();
+      let h = await cli("doc guides/onboarding");
+      expect(h.out()).toContain(
+        "guides/onboarding: Onboarding\nversion 1, by Claude Code for alice at",
+      );
+      expect(h.out()).toContain("# Welcome");
+      expect(h.out()).toContain("refers to:\n  plan  (no page there yet)");
+      expect(h.out()).toContain("referred to by:\n  task #7  Fix the parser");
+      h = await cli("doc guides/onboarding --versions");
+      expect(h.out()).toContain("v1  Onboarding  (by Claude Code for alice;");
+      h = await cli("doc guides/onboarding --version 1");
+      expect(h.out()).toContain("# Old");
+      await refuses("doc guides/onboarding --version x", "Not a version number: x");
+    });
+
+    it("are written over the version they were read at, a new one with its title", async () => {
+      const { calls, cli, refuses } = asked();
+      let h = await cli(
+        'doc write guides/onboarding --title Onboarding --body "# Welcome" --base 1',
+      );
+      expect(h.out()).toContain("Wrote guides/onboarding (Onboarding), version 1; refers to plan");
+      expect(calls.find((call) => call.key === `PUT ${IN}/docs/guides%2Fonboarding`)?.body).toEqual(
+        {
           title: "Onboarding",
-          author: PERSON,
-          agent: null,
-          createdAt: WHEN,
-          body: "# Old",
+          body: "# Welcome",
+          baseVersion: 1,
         },
-      },
-      [`PUT ${IN}/docs/guides%2Fonboarding`]: { status: 201, body: page },
-      [`GET ${IN}/docs?q=guides+card`]: { body: { folder: "", folders: [], items: [] } },
-      [`GET ${IN}/docs?q=welcome+guide`]: { body: { folder: "", folders: [], items: [page] } },
-      [`GET ${IN}/docs?q=guide+welcome`]: { body: { folder: "", folders: [], items: [page] } },
-      [`GET ${IN}/docs?q=card`]: { body: { folder: "", folders: [], items: [] } },
-      [`POST ${IN}/docs/guides%2Fonboarding/files`]: { status: 201, body: attached },
-      [`POST ${IN}/docs/guides%2Fonboarding/archive`]: { body: { ...page, archivedAt: WHEN } },
-      [`POST ${IN}/docs/guides%2Fonboarding/restore`]: { body: page },
+      );
+      // Without a title, the page keeps its own; a page that is not there yet needs one.
+      await cli('doc write guides/onboarding --body "# Again"');
+      h = await cli('doc write guides/new-page --body "# New"', { exit: EXIT.usage });
+      expect(h.err()).toContain("Say its title");
+      await refuses("doc write guides/onboarding", "Say what the page is to say: --body");
     });
-    let h = await cli("docs");
-    expect(h.out()).toBe("guides/\n");
-    h = await cli("docs guides");
-    expect(h.out()).toContain("guides/onboarding  Onboarding  (v1, by Claude Code for alice;");
-    // A folder as the listing prints it, with its slash, is the same folder.
-    h = await cli("docs guides/");
-    expect(h.out()).toContain("guides/onboarding  Onboarding  (v1, by Claude Code for alice;");
-    await cli("docs --search welcome --archived");
-    // A search is of every page, and every bare word is of it (ADR-0179): a second word typed
-    // without quotes was read as a folder, which a search does not look at, and was dropped.
-    await cli("docs --search welcome guide");
-    expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=welcome+guide`);
-    await cli("docs guide --search welcome");
-    expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=guide+welcome`);
-    // A search that finds nothing says what it looked for: a folder typed before the words is
-    // a word of them, and the answer shows it.
-    const nothing = await cli("docs guides --search card");
-    expect(nothing.out()).toBe(
-      'No pages: none holds every word of "guides card". A search is of every page of the project, whatever its folder, and fewer words find more.\n',
-    );
-    const one = await cli("docs --search card");
-    expect(one.out()).toBe('No pages: none holds "card".\n');
-    await refuses('docs --search " "', 'Say what to search for: console docs --search "<words>"');
-    await refuses("docs guides notes", 'console docs --search "<words>"');
-    h = await cli("doc guides/onboarding");
-    expect(h.out()).toContain(
-      "guides/onboarding: Onboarding\nversion 1, by Claude Code for alice at",
-    );
-    expect(h.out()).toContain("# Welcome");
-    expect(h.out()).toContain("refers to:\n  plan  (no page there yet)");
-    expect(h.out()).toContain("referred to by:\n  task #7  Fix the parser");
-    h = await cli("doc guides/onboarding --versions");
-    expect(h.out()).toContain("v1  Onboarding  (by Claude Code for alice;");
-    h = await cli("doc guides/onboarding --version 1");
-    expect(h.out()).toContain("# Old");
-    await refuses("doc guides/onboarding --version x", "Not a version number: x");
 
-    h = await cli('doc write guides/onboarding --title Onboarding --body "# Welcome" --base 1');
-    expect(h.out()).toContain("Wrote guides/onboarding (Onboarding), version 1; refers to plan");
-    expect(calls.find((call) => call.key === `PUT ${IN}/docs/guides%2Fonboarding`)?.body).toEqual({
-      title: "Onboarding",
-      body: "# Welcome",
-      baseVersion: 1,
+    it("take a file, and are archived and restored", async () => {
+      const { cli } = asked();
+      let h = await cli('doc attach guides/onboarding ./report.md --label "the report"', {
+        readBytes: async () => new TextEncoder().encode("# The report"),
+      });
+      expect(h.out()).toContain(
+        "Attached report.md (12 bytes) to guides/onboarding: 1 file on the page.",
+      );
+      h = await cli("doc archive guides/onboarding");
+      expect(h.out()).toContain("Archived guides/onboarding (Onboarding)");
+      h = await cli("doc restore guides/onboarding");
+      expect(h.out()).toContain("Restored guides/onboarding (Onboarding).");
     });
-    // Without a title, the page keeps its own; a page that is not there yet needs one.
-    await cli('doc write guides/onboarding --body "# Again"');
-    h = await cli('doc write guides/new-page --body "# New"', { exit: EXIT.usage });
-    expect(h.err()).toContain("Say its title");
-    await refuses("doc write guides/onboarding", "Say what the page is to say: --body");
-
-    h = await cli('doc attach guides/onboarding ./report.md --label "the report"', {
-      readBytes: async () => new TextEncoder().encode("# The report"),
-    });
-    expect(h.out()).toContain(
-      "Attached report.md (12 bytes) to guides/onboarding: 1 file on the page.",
-    );
-    h = await cli("doc archive guides/onboarding");
-    expect(h.out()).toContain("Archived guides/onboarding (Onboarding)");
-    h = await cli("doc restore guides/onboarding");
-    expect(h.out()).toContain("Restored guides/onboarding (Onboarding).");
   });
 
   it("takes a page called by a form's word as a page, and a form's word with no command before it as none (ADR-0167)", async () => {
