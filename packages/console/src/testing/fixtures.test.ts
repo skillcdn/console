@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  restCategorySchema,
+  restCommentSchema,
+  restDecisionSchema,
+  restDocumentSchema,
+  restEventSchema,
+  restGoalSchema,
+  restPersonSchema,
+  restProjectSchema,
+  restRunBriefSchema,
+  restRunSchema,
+  restTaskSchema,
+} from "../schemas.js";
+import { neverClient, neverProject } from "./fakes.js";
+import {
+  ALICE,
+  aComment,
+  aDecision,
+  aDocument,
+  aGoal,
+  agentAccount,
+  anEvent,
+  aProject,
+  aRun,
+  aRunBrief,
+  aTask,
+  BOB,
+  CAROL,
+  ENGINEERING,
+  person,
+} from "./fixtures.js";
+
+describe("what the tests are given of a board", () => {
+  // A field a schema gains is added in `fixtures.ts`, once, and this says that it is missing there.
+  it.each([
+    ["a person", restPersonSchema, person()],
+    ["Alice", restPersonSchema, ALICE],
+    ["Bob", restPersonSchema, BOB],
+    ["Carol", restPersonSchema, CAROL],
+    ["an agent account", restPersonSchema, agentAccount()],
+    ["a category", restCategorySchema, ENGINEERING],
+    ["a task", restTaskSchema, aTask()],
+    ["a goal", restGoalSchema, aGoal()],
+    ["a decision", restDecisionSchema, aDecision()],
+    ["a run", restRunSchema, aRun()],
+    ["a run in brief", restRunBriefSchema, aRunBrief()],
+    ["an event", restEventSchema, anEvent()],
+    ["a project", restProjectSchema, aProject()],
+    ["a comment", restCommentSchema, aComment()],
+    ["a page", restDocumentSchema, aDocument()],
+  ])("is %s as the console answers one, with nothing beside it", (_, schema, made) => {
+    expect(schema.parse(made)).toEqual(made);
+  });
+
+  it("is a client that fails the test for whatever is asked of it, but for what the test answers", async () => {
+    expect(() => neverClient().me()).toThrow("client.me");
+    expect(() => neverClient().project("web").tasks()).toThrow("project.tasks");
+    const client = neverClient({
+      project: () => neverProject({ fileUrl: (id) => `/files/${id}` }),
+    });
+    expect(client.project("web").fileUrl("a")).toBe("/files/a");
+    expect(() => client.project("web").goals()).toThrow("project.goals");
+    // Handed on by an `await`, it is not taken for a promise.
+    expect(await Promise.resolve(client)).toBe(client);
+  });
+});

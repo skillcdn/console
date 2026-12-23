@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RestPerson, RestTaskBrief } from "./api.js";
+import type { RestTaskBrief } from "./api.js";
 import {
   awaitsVerdictOf,
   hasPartIn,
@@ -8,26 +8,11 @@ import {
   reviewsTask,
   shownForReviewOf,
 } from "./judge.js";
+import { idOf, person } from "./testing/fixtures.js";
 
-const person = (login: string, id: string): RestPerson => ({
-  id: `0199c4d8-0000-7000-8000-0000000000${id}`,
-  login,
-  name: null,
-  avatar: null,
-  role: "member",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-});
-const owner = person("olive", "01");
-const worker = person("wade", "02");
-const reviewer = person("rhea", "03");
+const owner = person({ id: idOf(1), login: "olive" });
+const worker = person({ id: idOf(2), login: "wade" });
+const reviewer = person({ id: idOf(3), login: "rhea" });
 
 type Judged = Pick<RestTaskBrief, "owner" | "reviewer" | "state" | "workers">;
 const task = (overrides: Partial<Judged> = {}): Judged => ({

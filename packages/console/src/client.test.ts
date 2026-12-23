@@ -1,43 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, createClient, type FetchLike } from "./client.js";
 import { restRunBriefSchema } from "./schemas.js";
+import { aProject, aRun, aTask, person, WHEN } from "./testing/fixtures.js";
 
-const PERSON = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  login: "alice",
-  name: null,
-  avatar: null,
-  role: "member",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-
-const PROJECT = {
-  id: "0199c4d8-0000-7000-8000-000000000050",
-  key: "web",
-  name: "The web app",
-  description: "",
-  visibility: "private",
-  skillsAddress: null,
-  color: null,
-  symbol: null,
-  icon: null,
-  packToken: null,
-  glyph: null,
-  archivedAt: null,
-  role: "owner",
-  openDecisions: 0,
-  openRuns: 0,
-  createdAt: "2026-10-09T10:00:00.000Z",
-  updatedAt: "2026-10-09T10:00:00.000Z",
-};
+const PERSON = person();
+const PROJECT = aProject();
 
 /** A fetch that answers from a table of routes and remembers what it was sent. */
 function fakeFetch(answers: Record<string, { status?: number; body?: unknown }>) {
@@ -90,33 +57,7 @@ describe("createClient", () => {
   });
 
   it("sends what changes as JSON, and names the project and the task in the path", async () => {
-    const task = {
-      id: "0199c4d8-0000-7000-8000-000000000010",
-      number: 1,
-      title: "Ship",
-      body: "",
-      state: "ready",
-      priority: "normal",
-      owner: PERSON,
-      workers: [],
-      parentId: null,
-      category: null,
-      goalId: null,
-      startsOn: null,
-      dueOn: null,
-      startedAt: null,
-      doneAt: null,
-      plugin: null,
-      agent: null,
-      reviewer: null,
-      lastRunEndedAt: null,
-      archivedAt: null,
-      links: [],
-      openDecisions: 0,
-      openRuns: 0,
-      createdAt: "2026-10-09T10:00:00.000Z",
-      updatedAt: "2026-10-09T10:00:00.000Z",
-    };
+    const task = aTask();
     const plate = { tasks: [], closed: [], reviews: [] };
     const { send, calls } = fakeFetch({
       [`PATCH /api/v1/projects/web/tasks/${task.id}`]: { body: { ...task, state: "done" } },
@@ -152,48 +93,8 @@ describe("createClient", () => {
   });
 
   it("asks for the lists in the brief form where it is asked to, and whole else", async () => {
-    const WHEN = "2026-10-09T10:00:00.000Z";
-    const task = {
-      id: "0199c4d8-0000-7000-8000-000000000010",
-      number: 1,
-      title: "Ship",
-      state: "ready",
-      priority: "normal",
-      owner: PERSON,
-      workers: [],
-      parentId: null,
-      category: null,
-      goalId: null,
-      startsOn: null,
-      dueOn: null,
-      startedAt: null,
-      doneAt: null,
-      plugin: null,
-      agent: null,
-      reviewer: null,
-      lastRunEndedAt: null,
-      archivedAt: null,
-      links: [],
-      openDecisions: 0,
-      openRuns: 1,
-      createdAt: WHEN,
-      updatedAt: WHEN,
-    };
-    const run = {
-      id: "0199c4d8-0000-7000-8000-000000000020",
-      taskId: task.id,
-      taskNumber: 1,
-      person: PERSON,
-      agent: "Claude Code",
-      status: "running",
-      startedAt: WHEN,
-      endedAt: null,
-      lastHeardAt: WHEN,
-      summary: null,
-      artifacts: [],
-      waitingFor: null,
-      sessionId: null,
-    };
+    const { body, ...task } = aTask({ openRuns: 1 });
+    const { reports, ...run } = aRun({ person: PERSON });
     const TASKS = "GET https://console.test/api/v1/projects/web/tasks?open=true&limit=5&brief=true";
     const RUNS = `GET https://console.test/api/v1/projects/web/runs?open=true&person=${PERSON.id}&brief=true`;
     // The brief form: no body, no report, the reports counted.
@@ -218,10 +119,10 @@ describe("createClient", () => {
     // The whole forms are asked for without the word.
     const plain = fakeFetch({
       "GET https://console.test/api/v1/projects/web/tasks?open=true": {
-        body: { items: [{ ...task, body: "" }], more: false, total: 1 },
+        body: { items: [{ ...task, body }], more: false, total: 1 },
       },
       "GET https://console.test/api/v1/projects/web/runs?open=true": {
-        body: { items: [{ ...run, reports: [] }], more: false },
+        body: { items: [{ ...run, reports }], more: false },
       },
     });
     const full = createClient({ baseUrl: "https://console.test", fetch: plain.send }).project(
@@ -703,33 +604,7 @@ describe("what a member is told of (ADR-0157)", () => {
 
 describe("a verdict in one act (ADR-0215)", () => {
   it("asks for it at the task's address, and reads the task and the comment it wrote, or none", async () => {
-    const task = {
-      id: "0199c4d8-0000-7000-8000-000000000010",
-      number: 1,
-      title: "Ship",
-      body: "",
-      state: "done",
-      priority: "normal",
-      owner: PERSON,
-      reviewer: PERSON,
-      workers: [],
-      parentId: null,
-      category: null,
-      goalId: null,
-      startsOn: null,
-      dueOn: null,
-      startedAt: null,
-      doneAt: "2026-10-09T10:00:00.000Z",
-      plugin: null,
-      agent: null,
-      lastRunEndedAt: null,
-      archivedAt: null,
-      links: [],
-      openDecisions: 0,
-      openRuns: 0,
-      createdAt: "2026-10-09T10:00:00.000Z",
-      updatedAt: "2026-10-09T10:00:00.000Z",
-    };
+    const task = aTask({ state: "done", reviewer: PERSON, doneAt: WHEN });
     const VERDICT = `POST /api/v1/projects/web/tasks/${task.id}/verdict`;
     const { send, calls } = fakeFetch({ [VERDICT]: { body: { task, comment: null } } });
     const web = createClient({ fetch: send }).project("web");

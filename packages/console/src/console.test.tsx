@@ -2,9 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   ApiError,
-  type ConsoleClient,
-  type ProjectClient,
-  type RestGoal,
   type RestMe,
   type RestMyDecisions,
   type RestPackNotes,
@@ -67,9 +64,11 @@ import {
   workHref,
 } from "./router.js";
 
+import { neverClient } from "./testing/fakes.js";
+import { ALICE, aGoal, aProject, aTask, BOB, CAROL, idOf, person } from "./testing/fixtures.js";
 import { saysGone } from "./use-action.js";
 
-const ID = "0199c4d8-0000-7000-8000-000000000010";
+const ID = idOf(10);
 
 describe("matchRoute", () => {
   it("knows the workspace's pages, a project's under its key, and nothing else", () => {
@@ -535,218 +534,8 @@ describe("matchRoute", () => {
 const CustomSignIn = () => <p>custom sign-in</p>;
 
 describe("createConsole", () => {
-  const never = (): Promise<never> => new Promise(() => undefined);
-  const project = (key: string): ProjectClient => ({
-    key,
-    get: never,
-    glance: never,
-    update: never,
-    archive: never,
-    restore: never,
-    setIcon: never,
-    removeIcon: never,
-    setPackToken: never,
-    removePackToken: never,
-    connectPackToken: never,
-    packTokenConnection: never,
-    claimPackTokenConnection: never,
-    cancelPackTokenConnection: never,
-    skill: never,
-    skillFile: never,
-    skillBrowse: never,
-    skillFind: never,
-    skillRows: never,
-    skillCode: never,
-    members: never,
-    addMember: never,
-    updateMember: never,
-    removeMember: never,
-    tasks: never,
-    taskBriefs: never,
-    task: never,
-    taskFollow: never,
-    followTask: never,
-    createTask: never,
-    updateTask: never,
-    archiveTask: never,
-    restoreTask: never,
-    archiveTasksOfGoal: never,
-    decisions: never,
-    decision: never,
-    awaitDecision: never,
-    raiseDecision: never,
-    answerDecision: never,
-    runs: never,
-    runBriefs: never,
-    run: never,
-    startRun: never,
-    report: never,
-    handIn: never,
-    handInFile: never,
-    fileUrl: (id: string) => `/api/v1/projects/${key}/files/${id}`,
-    readFile: never,
-    readFilePreview: never,
-    comments: never,
-    comment: never,
-    giveVerdict: never,
-    endRun: never,
-    events: never,
-    eventStreamUrl: () => `/api/v1/projects/${key}/events/stream`,
-    skills: never,
-    rules: never,
-    updateDecision: never,
-    addressDecision: never,
-    documents: never,
-    document: never,
-    writeDocument: never,
-    archiveDocument: never,
-    restoreDocument: never,
-    documentVersions: never,
-    documentVersion: never,
-    attachFile: never,
-    documentFileUrl: (path: string, id: string) =>
-      `/api/v1/projects/${key}/docs/${encodeURIComponent(path)}/files/${id}`,
-    goals: never,
-    goal: never,
-    createGoal: never,
-    updateGoal: never,
-  });
-  const client: ConsoleClient = {
-    me: never,
-    updateMe: never,
-    updateWorkspace: never,
-    setWorkspacePackToken: never,
-    removeWorkspacePackToken: never,
-    connectWorkspacePackToken: never,
-    workspacePackTokenConnection: never,
-    claimWorkspacePackTokenConnection: never,
-    pictureUrl: (url: string) => `/api/v1/pictures?src=${encodeURIComponent(url)}`,
-    cancelWorkspacePackTokenConnection: never,
-    memberDirectories: never,
-    readMemberDirectories: never,
-    disconnectWorkspaceDirectory: never,
-    people: never,
-    findPerson: never,
-    updatePerson: never,
-    createListing: never,
-    removeListing: never,
-    agents: never,
-    agent: never,
-    createAgent: never,
-    updateAgent: never,
-    agentProposals: never,
-    manager: never,
-    sendSignal: never,
-    agentInvitation: never,
-    inviteAgent: never,
-    revokeAgentInvitation: never,
-    agentSetup: never,
-    signalFileUrl: () => "",
-    readSignalFile: never,
-    signals: never,
-    runnerHeartbeat: never,
-    raiseWake: never,
-    raiseOwnWake: never,
-    writers: never,
-    sendOwnReset: never,
-    ownWakes: never,
-    cancelOwnWake: never,
-    listens: never,
-    listen: never,
-    signalStream: () => ({
-      [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }),
-    }),
-    beginAgentSession: never,
-    sendTranscript: never,
-    uploadTranscriptFile: never,
-    endAgentSession: never,
-    agentSessions: never,
-    agentSession: never,
-    agentTurns: never,
-    transcript: never,
-    transcriptStreamUrl: () => "",
-    transcriptText: never,
-    transcriptFileUrl: () => "",
-    sealTranscriptEvent: never,
-    agentSignIns: never,
-    endAgentSignIn: never,
-    secrets: never,
-    secret: never,
-    setSecret: never,
-    bindSecret: never,
-    removeSecret: never,
-    agentSecrets: never,
-    seedAgentSecret: never,
-    removeAgentSecret: never,
-    offerAgentSecret: never,
-    agentSecretOffers: never,
-    secretOffers: never,
-    takeSecretOffer: never,
-    leaveSecretOffer: never,
-    leavePackNote: never,
-    packNotes: never,
-    closePackNote: never,
-    agentSecretAccesses: never,
-    teams: never,
-    createTeam: never,
-    renameTeam: never,
-    removeTeam: never,
-    addTeamMember: never,
-    removeTeamMember: never,
-    projects: never,
-    archivedProjects: never,
-    createProject: never,
-    project,
-    events: never,
-    tokens: never,
-    sessions: never,
-    endSession: never,
-    endOtherSessions: never,
-    createToken: never,
-    revokeToken: never,
-    personTokens: never,
-    revokePersonToken: never,
-    connect: never,
-    connectRequest: never,
-    approveConnection: never,
-    denyConnection: never,
-    claimConnection: never,
-    signOut: never,
-    categories: never,
-    createCategory: never,
-    updateCategory: never,
-    removeCategory: never,
-    rules: never,
-    writeRules: never,
-    archiveRules: never,
-    rulesVersions: never,
-    giveUpToken: never,
-    work: never,
-    plate: never,
-    personWork: never,
-    personPlate: never,
-    myDecisions: never,
-    notifications: never,
-    readNotifications: never,
-    notificationSettings: never,
-    updateNotificationSettings: never,
-    decision: never,
-    awaitDecision: never,
-    answerDecision: never,
-    decisionFileUrl: (decisionId: string, fileId: string) =>
-      `/api/v1/decisions/${decisionId}/files/${fileId}`,
-    readDecisionFile: never,
-    readDecisionFilePreview: never,
-    plugins: never,
-    organizationPack: () => {
-      throw new Error("no pack read without a project in this test");
-    },
-    plugin: () => {
-      throw new Error("no plugins in this test");
-    },
-  };
-
   it("assembles an app from the default components, and the ones a team replaces", () => {
+    const client = neverClient();
     const { App } = createConsole({ client, title: "Acme" });
     const html = renderToStaticMarkup(<App initialPath="/projects/web" />);
     // Before the server has answered who is signed in, the page waits.
@@ -808,94 +597,16 @@ describe("createConsole", () => {
 });
 
 describe("the pages of an archived project (ADR-0193)", () => {
-  const alice: RestPerson = {
-    id: "0199c4d8-0000-7000-8000-000000000001",
-    login: "alice",
-    name: "Alice Example",
-    avatar: null,
-    role: "member",
-    status: "active",
-    source: "listed",
-    deactivatedAt: null,
-    managerId: null,
-    language: null,
-    kind: "person",
-    handle: null,
-    title: null,
-    avatarParts: null,
-  };
-  const project = (overrides: Partial<RestProject> = {}): RestProject => ({
-    id: "0199c4d8-0000-7000-8000-000000000050",
-    packToken: null,
-    glyph: null,
-    key: "web",
-    name: "The web app",
-    description: "",
-    visibility: "private",
-    skillsAddress: null,
-    color: null,
-    symbol: null,
-    icon: null,
-    role: "owner",
-    openDecisions: 0,
-    openRuns: 0,
-    archivedAt: null,
-    createdAt: "2026-10-09T10:00:00.000Z",
-    updatedAt: "2026-10-09T10:00:00.000Z",
-    ...overrides,
-  });
-  const inUse = project();
-  const archived = project({ archivedAt: "2026-12-01T09:00:00.000Z" });
-  const goal: RestGoal = {
-    id: "0199c4d8-0000-7000-8000-000000000030",
-    title: "Ship v1",
-    body: "",
-    state: "active",
-    category: null,
-    startsOn: null,
-    dueOn: null,
-    createdBy: alice,
-    taskCounts: { idea: 0, ready: 0, in_progress: 0, in_review: 0, done: 0, dropped: 0 },
-    agent: null,
-    createdAt: "2026-10-09T10:00:00.000Z",
-    updatedAt: "2026-10-09T10:00:00.000Z",
-  };
-  const task: RestTask = {
-    id: "0199c4d8-0000-7000-8000-000000000010",
-    number: 7,
+  const inUse = aProject();
+  const archived = aProject({ archivedAt: "2026-12-01T09:00:00.000Z" });
+  const goal = aGoal();
+  const task = aTask({
     title: "Ship the release",
-    body: "",
     state: "done",
-    priority: "normal",
-    owner: alice,
-    workers: [],
-    parentId: null,
-    category: null,
-    goalId: null,
-    startsOn: null,
-    dueOn: null,
-    startedAt: null,
-    doneAt: null,
-    plugin: null,
-    agent: null,
-    reviewer: null,
-    lastRunEndedAt: null,
     archivedAt: "2026-11-01T09:00:00.000Z",
-    links: [],
-    openDecisions: 0,
-    openRuns: 0,
-    createdAt: "2026-10-09T10:00:00.000Z",
-    updatedAt: "2026-10-09T11:00:00.000Z",
-  };
+  });
   /** A task on the board, whose page and forms have addresses. */
-  const open: RestTask = {
-    ...task,
-    id: "0199c4d8-0000-7000-8000-000000000011",
-    number: 8,
-    title: "Write the notes",
-    state: "ready",
-    archivedAt: null,
-  };
+  const open = aTask({ id: idOf(11), number: 8, title: "Write the notes" });
   /** What the pages hold of a project that is loaded: one task on its board, and one goal. */
   const data: ConsoleData = {
     me: undefined,
@@ -944,7 +655,7 @@ describe("the pages of an archived project (ADR-0193)", () => {
         data={data}
         components={DEFAULT_COMPONENTS}
         navigation={navigation}
-        client={{} as ConsoleClient}
+        client={neverClient()}
         language="en"
         custom={(key) => <p>the page {key}</p>}
       />,
@@ -1085,7 +796,7 @@ describe("the pages of an archived project (ADR-0193)", () => {
 
   it("offer nothing on a task's page that changes it: no word in its discussion, no state, no verdict", () => {
     // A task up for review.
-    const judged: RestTask = { ...open, state: "in_review", reviewer: alice };
+    const judged: RestTask = { ...open, state: "in_review", reviewer: ALICE };
     const at = (of: RestProject): string =>
       renderToStaticMarkup(
         <ProjectPages
@@ -1094,7 +805,7 @@ describe("the pages of an archived project (ADR-0193)", () => {
           data={{ ...data, tasks: [judged] }}
           components={DEFAULT_COMPONENTS}
           navigation={navigation}
-          client={{} as ConsoleClient}
+          client={neverClient()}
           language="en"
           custom={() => null}
         />,
@@ -1253,23 +964,6 @@ describe("the archived projects on the workspace's settings (ADR-0193)", () => {
 });
 
 describe("who may be named to judge a task, as the page offers it (ADR-0215, ADR-0219)", () => {
-  const person = (login: string, overrides: Partial<RestPerson> = {}): RestPerson => ({
-    id: `0199c4d8-0000-7000-8000-0000000000${String(login.length).padStart(2, "0")}${login.charCodeAt(0)}`,
-    login,
-    name: null,
-    avatar: null,
-    role: "member",
-    status: "active",
-    source: "listed",
-    deactivatedAt: null,
-    managerId: null,
-    language: null,
-    kind: "person",
-    handle: null,
-    title: null,
-    avatarParts: null,
-    ...overrides,
-  });
   const member = (one: RestPerson) => ({
     person: one,
     role: "member" as const,
@@ -1278,20 +972,17 @@ describe("who may be named to judge a task, as the page offers it (ADR-0215, ADR
   });
 
   it("is whoever may work in the project: its members who are in, and the administrators", () => {
-    const alice = person("alice", { role: "admin" });
-    const bob = person("bob");
-    const carol = person("carol");
-    const dana = person("dana", { status: "deactivated" });
-    const erin = person("erin", { role: "admin", status: "deactivated" });
-    const frank = person("frank");
-    const everyone = [alice, bob, carol, dana, erin, frank];
+    const dana = person({ id: idOf(4), login: "dana", status: "deactivated" });
+    const erin = person({ id: idOf(5), login: "erin", role: "admin", status: "deactivated" });
+    const frank = person({ id: idOf(6), login: "frank" });
+    const everyone = [ALICE, BOB, CAROL, dana, erin, frank];
     // A private project lists bob and dana: bob, and the administrator who is listed in none.
-    expect(reviewersOf([member(bob), member(dana)], everyone).map((one) => one.login)).toEqual([
+    expect(reviewersOf([member(BOB), member(dana)], everyone).map((one) => one.login)).toEqual([
       "bob",
       "alice",
     ]);
     // An administrator who is a member too is named once, where the members stand.
-    expect(reviewersOf([member(alice), member(carol)], everyone).map((one) => one.login)).toEqual([
+    expect(reviewersOf([member(ALICE), member(CAROL)], everyone).map((one) => one.login)).toEqual([
       "alice",
       "carol",
     ]);

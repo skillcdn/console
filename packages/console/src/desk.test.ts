@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { RestPerson, RestRunBrief, RestRunBriefs, RestTask, RestTasks } from "./api.js";
+import type { RestRunBrief, RestRunBriefs, RestTask, RestTasks } from "./api.js";
 import type { RunFilter, TaskFilter } from "./client.js";
 import {
   DESK_PROJECTS,
   DESK_RUNS,
   DESK_TASKS,
   DESK_WORDS,
-  type DeskProject,
   type DeskReader,
   type DeskRun,
   type DeskTask,
@@ -18,94 +17,20 @@ import {
   withHistory,
   wordsOf,
 } from "./desk.js";
+import { ALICE, aProjectRef, aRunBrief, aTask, idOf } from "./testing/fixtures.js";
 
-const alice: RestPerson = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  login: "alice",
-  name: "Alice Example",
-  avatar: null,
-  role: "admin",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-
-const web: DeskProject = {
-  key: "web",
-  name: "The web app",
-  color: null,
-  symbol: null,
-  glyph: null,
-  icon: null,
-};
-const docs: DeskProject = {
-  key: "docs",
-  name: "The docs",
-  color: "green",
-  symbol: "D",
-  glyph: null,
-  icon: null,
-};
+const web = aProjectRef();
+const docs = aProjectRef({ key: "docs", name: "The docs", color: "green", symbol: "D" });
 
 let made = 0;
-/** An id of the shape the API gives, a new one each time. */
+/** An id of its own for each task and run, by which the desk tells one from the next. */
 const id = (): string => {
   made += 1;
-  return `0199c4d8-0000-7000-8000-${String(made).padStart(12, "0")}`;
+  return idOf(made);
 };
-
-const task = (overrides: Partial<RestTask> = {}): RestTask => ({
-  id: id(),
-  number: 7,
-  title: "Ship the release",
-  body: "",
-  state: "ready",
-  priority: "normal",
-  owner: alice,
-  workers: [alice],
-  parentId: null,
-  category: null,
-  goalId: null,
-  startsOn: null,
-  dueOn: null,
-  startedAt: null,
-  doneAt: null,
-  plugin: null,
-  agent: null,
-  reviewer: null,
-  lastRunEndedAt: null,
-  archivedAt: null,
-  links: [],
-  openDecisions: 0,
-  openRuns: 0,
-  createdAt: "2026-10-01T12:00:00.000Z",
-  updatedAt: "2026-10-01T12:00:00.000Z",
-  ...overrides,
-});
-
-const run = (overrides: Partial<RestRunBrief> = {}): RestRunBrief => ({
-  id: id(),
-  taskId: id(),
-  taskNumber: 7,
-  person: alice,
-  agent: "Claude Code",
-  status: "finished",
-  startedAt: "2026-10-05T12:00:00.000Z",
-  endedAt: "2026-10-06T12:00:00.000Z",
-  lastHeardAt: "2026-10-06T12:00:00.000Z",
-  summary: null,
-  reportCount: 0,
-  artifacts: [],
-  waitingFor: null,
-  sessionId: null,
-  ...overrides,
-});
+const task = (overrides: Partial<RestTask> = {}) => aTask({ id: id(), ...overrides });
+const run = (overrides: Partial<RestRunBrief> = {}) =>
+  aRunBrief({ id: id(), taskId: id(), status: "finished", ...overrides });
 
 const engineering = { key: "engineering", name: "Engineering", color: "blue" } as const;
 const design = { key: "design", name: "Design", color: "pink" } as const;
@@ -303,23 +228,23 @@ describe("reading a person's closed work", () => {
             : { items: [closed], more: false },
       runs: (key) => ({ items: key === "web" ? [mine] : [], more: false }),
     });
-    const history = await readHistory(reader, { projects: [web, docs], personId: alice.id });
+    const history = await readHistory(reader, { projects: [web, docs], personId: ALICE.id });
     expect(asked).toHaveLength(6);
     expect(asked.filter((one) => one.key === "web")).toEqual([
       {
         key: "web",
         what: "tasks",
-        filter: { worker: alice.id, q: undefined, limit: DESK_TASKS, offset: 0, open: false },
+        filter: { worker: ALICE.id, q: undefined, limit: DESK_TASKS, offset: 0, open: false },
       },
       {
         key: "web",
         what: "tasks",
-        filter: { worker: alice.id, q: undefined, limit: DESK_TASKS, offset: 0, archived: true },
+        filter: { worker: ALICE.id, q: undefined, limit: DESK_TASKS, offset: 0, archived: true },
       },
       {
         key: "web",
         what: "runs",
-        filter: { person: alice.id, open: false, limit: DESK_RUNS, offset: 0 },
+        filter: { person: ALICE.id, open: false, limit: DESK_RUNS, offset: 0 },
       },
     ]);
     // The last closed first: put away on the 14th, then done on the 13th.
@@ -348,7 +273,7 @@ describe("reading a person's closed work", () => {
     });
     const history = await readHistory(reader, {
       projects: [web],
-      personId: alice.id,
+      personId: ALICE.id,
       words: " Import  PARSER ",
       page: 2,
     });
@@ -364,7 +289,7 @@ describe("reading a person's closed work", () => {
       key: `p${index}`,
     }));
     const { reader, asked } = readerOf({});
-    const history = await readHistory(reader, { projects: many, personId: alice.id });
+    const history = await readHistory(reader, { projects: many, personId: ALICE.id });
     expect(new Set(asked.map((one) => one.key)).size).toBe(DESK_PROJECTS);
     expect([history.read, history.of]).toEqual([DESK_PROJECTS, DESK_PROJECTS + 5]);
     expect(history.more).toBe(false);
@@ -412,10 +337,10 @@ describe("reading a person's open runs", () => {
         { project: web, task: working },
         { project: docs, task: quiet },
       ],
-      personId: alice.id,
+      personId: ALICE.id,
     });
     // With no page asked for: none of the person's open runs is past what is read.
-    expect(asked).toEqual([{ key: "web", what: "runs", filter: { person: alice.id, open: true } }]);
+    expect(asked).toEqual([{ key: "web", what: "runs", filter: { person: ALICE.id, open: true } }]);
     // The last heard from first.
     expect(runs.map((item) => item.run.id)).toEqual([waiting.id, mine.id]);
     expect(runs.map((item) => item.title)).toEqual([undefined, "At work"]);

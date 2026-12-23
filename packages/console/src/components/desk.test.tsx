@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { RestDecision, RestPerson, RestRunBrief, RestTask } from "../api.js";
-import { type DeskProject, type DeskRun, figuresOf } from "../desk.js";
+import type { RestRunBrief, RestTask } from "../api.js";
+import { type DeskRun, figuresOf } from "../desk.js";
 import { DESK_PAGE_KEY, deskHref, deskPage, deskViewOf } from "../desk-page.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import { matchRoute } from "../router.js";
+import { aDecision, aProjectRef, aRunBrief, aTask, idOf } from "../testing/fixtures.js";
 import {
   DeskArchive,
   DeskFiguresView,
@@ -15,117 +16,25 @@ import {
   weekStartLabel,
 } from "./desk.js";
 
-const alice: RestPerson = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  login: "alice",
-  name: "Alice Example",
-  avatar: null,
-  role: "admin",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-
-const web: DeskProject = {
-  key: "web",
-  name: "The web app",
-  color: null,
-  symbol: null,
-  glyph: null,
-  icon: null,
-};
-const docs: DeskProject = {
-  key: "docs",
-  name: "The docs",
-  color: "green",
-  symbol: "D",
-  glyph: null,
-  icon: null,
-};
+const web = aProjectRef();
+const docs = aProjectRef({ key: "docs", name: "The docs", color: "green", symbol: "D" });
 
 let made = 0;
 const id = (): string => {
   made += 1;
-  return `0199c4d8-0000-7000-8000-${String(made).padStart(12, "0")}`;
+  return idOf(made);
 };
-
-const task = (overrides: Partial<RestTask> = {}): RestTask => ({
-  id: id(),
-  number: 7,
-  title: "Ship the release <b>now</b>",
-  body: "",
-  state: "ready",
-  priority: "normal",
-  owner: alice,
-  workers: [alice],
-  parentId: null,
-  category: null,
-  goalId: null,
-  startsOn: null,
-  dueOn: null,
-  startedAt: null,
-  doneAt: null,
-  plugin: null,
-  agent: null,
-  reviewer: null,
-  lastRunEndedAt: null,
-  archivedAt: null,
-  links: [],
-  openDecisions: 0,
-  openRuns: 0,
-  createdAt: "2026-10-01T12:00:00.000Z",
-  updatedAt: "2026-10-01T12:00:00.000Z",
-  ...overrides,
-});
-
-const run = (overrides: Partial<RestRunBrief> = {}): RestRunBrief => ({
-  id: id(),
-  taskId: id(),
-  taskNumber: 7,
-  person: alice,
-  agent: "Claude Code <on> the laptop",
-  status: "running",
-  startedAt: "2026-10-13T12:00:00.000Z",
-  endedAt: null,
-  lastHeardAt: "2026-10-13T12:30:00.000Z",
-  summary: null,
-  reportCount: 0,
-  artifacts: [],
-  waitingFor: null,
-  sessionId: null,
-  ...overrides,
-});
-
-const decision: RestDecision = {
-  id: "0199c4d8-0000-7000-8000-0000000000d1",
-  question: "Which <i>one</i>?",
-  body: "",
-  options: [
-    { id: "1", label: "The first" },
-    { id: "2", label: "The second" },
-  ],
-  taskId: null,
-  taskNumber: null,
-  raisedBy: alice,
-  decider: alice,
-  run: null,
-  answer: null,
-  outcome: null,
-  deciders: [alice],
-  plugin: null,
-  outcomeBy: null,
-  outcomeAgent: null,
-  outcomeAt: null,
-  files: [],
-  createdAt: "2026-10-09T10:00:00.000Z",
-  updatedAt: "2026-10-09T10:00:00.000Z",
-};
+const task = (overrides: Partial<RestTask> = {}) => aTask({ id: id(), ...overrides });
+const run = (overrides: Partial<RestRunBrief> = {}) =>
+  aRunBrief({
+    id: id(),
+    taskId: id(),
+    agent: "Claude Code <on> the laptop",
+    startedAt: "2026-10-13T12:00:00.000Z",
+    lastHeardAt: "2026-10-13T12:30:00.000Z",
+    ...overrides,
+  });
+const decision = aDecision({ question: "Which <i>one</i>?", taskId: null, taskNumber: null });
 
 const hrefs = {
   taskHref: (key: string, number: number) => `/projects/${key}/tasks/${number}`,

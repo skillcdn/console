@@ -1,30 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { RestProject } from "../api.js";
+import { aProject } from "../testing/fixtures.js";
 import { glyphChange, ProjectForm, ProjectMark } from "./projects.js";
 
 // A project's mark with an icon of the pack in its symbol's place (ADR-0142), and the form that
 // chooses it.
 
-const project: RestProject = {
-  id: "0190a8c0-0000-7000-8000-000000000001",
-  key: "ledger",
-  name: "Ledger",
-  description: "",
-  visibility: "workspace",
-  skillsAddress: null,
-  color: "teal",
-  symbol: null,
-  icon: null,
-  packToken: null,
-  glyph: null,
-  archivedAt: null,
-  role: "owner",
-  openDecisions: 0,
-  openRuns: 0,
-  createdAt: "2026-11-02T09:00:00.000Z",
-  updatedAt: "2026-11-02T09:00:00.000Z",
-};
+const project = aProject({ key: "ledger", name: "Ledger", color: "teal" });
 
 describe("a project's mark with an icon of the pack", () => {
   it("shows the icon in the symbol's place, on the project's colour", () => {
