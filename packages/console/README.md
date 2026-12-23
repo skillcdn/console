@@ -195,7 +195,7 @@ This package is its `devDependency`, for the types and the command; nothing of i
 - **`@skillcdn/console/plugin/web`**, for the web bundle:
   `connect()` in the frame the console serves says `ready`, receives `init` (who looks, at what, the console's design tokens, applied to `:root`), and answers `{ context, call, command, query, records, files, people, navigate, open, download, setTitle, onEvent, onTheme, onPath, onSize, close }`, each performed by the console's page under the plugin's own routes and nothing else.
   It depends on nothing; `@skillcdn/console/plugin/web/react` adds `usePlugin()`.
-  `asObject`, `asSubject` and `asWay`, exported here and from `@skillcdn/console/plugin`, write a Korean word with the particle its ending takes, as the console's own Korean does, in place of both forms.
+  `asObject`, `asSubject`, `asTopic` and `asWay`, exported here and from `@skillcdn/console/plugin`, write a Korean word with the particle its ending takes, as the console's own Korean does, in place of both forms.
   A bundle imports nothing from elsewhere and never reaches for `fetch`, which `check` holds it to.
 - **`@skillcdn/console/plugin/testing`**: `createTestContext({ collections, plugin, caller, console, secrets, ... })` is a `ctx` for the plugin's own tests, records in memory and checked as the console checks them, the console refusing whatever the test did not provide, `emitted` and `logged` to assert on.
 - **`console-plugin`**: `init <dir> --key <key> [--name <name>] [--console <dependency>]` writes a plugin from the template this package ships (`template/plugin`), what `examples/plugin-hello` in the repository is; `check [<dir>]` reads a built plugin as a console would:

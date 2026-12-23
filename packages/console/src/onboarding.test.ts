@@ -16,6 +16,16 @@ const WORKSPACE = {
   },
 };
 
+/** The line that stands where the message was cut, and what every message ends with. */
+const CUT_LINE =
+  "\n\n(Cut here at the length one message carries. Ask your manager for what is missing.)\n\n";
+const DONE = [
+  "## When you are done",
+  "",
+  "When nothing of this waits on anyone, every item set up or answered as not to be done now, say to your manager what is set up and, item by item, what is not done and who said so: on the messenger where you have one, else in your answer here. Finish the task you wrote for it, where you wrote one.",
+  "",
+].join("\n");
+
 describe("the onboarding of an agent account", () => {
   it("names the wake that carries it, and what a task for it is called", () => {
     // Its header reads `console: onboarding`, and wakes of one reference are one entry.
@@ -285,8 +295,8 @@ describe("the onboarding of an agent account", () => {
     expect(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body.length).toBeLessThan(
       MAX_SIGNAL_LENGTH - 1000,
     );
-    // Names at the far end of what a workspace may hold: cut at a whole line, with a line that
-    // says so, and never past the bound.
+    // Names at the far end of what a workspace may hold: cut in what it lists, at a whole
+    // line, with a line that says so, never past the bound, and with what it ends with whole.
     const long = "x".repeat(MAX_SERVICE_VALUE_LENGTH);
     const { body } = onboardingOf({
       handle: "a".repeat(39),
@@ -303,12 +313,60 @@ describe("the onboarding of an agent account", () => {
     });
     expect(body.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
     expect(body.length).toBeGreaterThan(MAX_SIGNAL_LENGTH - 1500);
-    expect(
-      body.endsWith(
-        "\n\n(Cut here at the length one message carries. Ask your manager for what is missing.)\n",
-      ),
-    ).toBe(true);
+    expect(body.endsWith(`${CUT_LINE}${DONE}`)).toBe(true);
+    expect(body.split(CUT_LINE)).toHaveLength(2);
     expect(body.startsWith("This is the console's first message to you")).toBe(true);
+  });
+
+  it("says how the setup ends whatever a workspace names, five messengers among it", () => {
+    // The most a workspace names (ADR-0324): five messengers, the two the package knows and
+    // three it does not, beside the services whose words are the longest, each under a name
+    // of ordinary length. An account with one messenger, or two, reads its message whole.
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const others = ["matrix", "mattermost", "zulip"].map((kind) => ({ kind }));
+    const longest = {
+      identity: { kind: "google-workspace" },
+      git: { kind: "gitlab", group: "acme/agents", host: "gitlab.acme.example", form: "service" },
+    };
+    const bodyOf = (messengers: readonly Record<string, string>[]) =>
+      onboardingOf({
+        handle: "mira",
+        workspace: { ...WORKSPACE, services: { ...longest, messengers: [...messengers] } },
+      }).body;
+    for (const messengers of [[slack], [discord], [slack, discord], [slack, discord, others[0]]]) {
+      const body = bodyOf(messengers.filter((one) => one !== undefined));
+      expect(body.length, String(messengers.length)).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+      expect(body, String(messengers.length)).not.toContain("Cut here");
+      expect(body.endsWith(`\n\n${DONE}`), String(messengers.length)).toBe(true);
+    }
+    // Five of them pass what one message carries: what it lists is cut at its end, the last
+    // of what is asked for first, and never what the message ends with.
+    const five = bodyOf([slack, discord, ...others]);
+    expect(five.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+    expect(five.endsWith(`${CUT_LINE}${DONE}`)).toBe(true);
+    expect(five.split(CUT_LINE)).toHaveLength(2);
+    expect(five.split("## When you are done")).toHaveLength(2);
+    // Everything the account does itself is still said, for each of the five.
+    for (const title of [
+      "Join Slack and set your profile",
+      "Make your app at Discord and add its bot to the server",
+      "Sign in at matrix",
+      "Sign in at mattermost",
+      "Sign in at zulip",
+      "Introduce yourself to your manager",
+    ]) {
+      expect(five, title).toContain(`- **${title}.**`);
+    }
+    expect(five).toContain("## What you ask for");
+    // Kinds named at the far end of what a kind may be are cut the same way.
+    const far = bodyOf([
+      slack,
+      discord,
+      ...[1, 2, 3].map((n) => ({ kind: `${"m".repeat(39)}${n}` })),
+    ]);
+    expect(far.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+    expect(far.endsWith(`${CUT_LINE}${DONE}`)).toBe(true);
   });
 
   it("names the account's own address where it signs in with one, and has it ask for one where it does not", () => {

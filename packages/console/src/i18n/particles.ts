@@ -73,6 +73,11 @@ export function asSubject(word: string): string {
   return `${word}${endingOf(word) === "vowel" ? "가" : "이"}`;
 }
 
+/** The word as what a sentence is about: 은 after a consonant, 는 after a vowel. */
+export function asTopic(word: string): string {
+  return `${word}${endingOf(word) === "vowel" ? "는" : "은"}`;
+}
+
 /** The word as what a thing becomes or goes through: 으로 after a consonant but ㄹ, 로 otherwise. */
 export function asWay(word: string): string {
   return `${word}${endingOf(word) === "consonant" ? "으로" : "로"}`;

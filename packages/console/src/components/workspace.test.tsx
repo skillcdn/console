@@ -216,8 +216,8 @@ describe("the workspace's settings", () => {
         "Sign-in",
         "Git host",
         "Messenger",
-        "Another messenger",
-        "Another messenger",
+        "Messenger 2",
+        "Messenger 3",
       ]);
       expect(form).toContain(
         "Where an agent is a member, and what wakes it. Name each one the agents work at.",
@@ -235,7 +235,7 @@ describe("the workspace's settings", () => {
       // Nothing changed yet: the group still to name is no change.
       expect(/<button[^>]*type="submit"[^>]*>/.exec(form)?.[0]).toContain('disabled=""');
       const korean = drawnIn(KOREAN, <WorkspaceServicesForm workspace={both} onSubmit={nothing} />);
-      expect(legends(korean).slice(2)).toEqual(["메신저", "다른 메신저", "다른 메신저"]);
+      expect(legends(korean).slice(2)).toEqual(["메신저", "메신저 2", "메신저 3"]);
       expect(korean).toContain(">서버 ID</span>");
       expect(korean).toContain("에이전트가 쓰는 메신저를 모두 적어 주세요.");
     });
@@ -250,10 +250,10 @@ describe("the workspace's settings", () => {
       );
       expect(legends(full).slice(2)).toEqual([
         "Messenger",
-        "Another messenger",
-        "Another messenger",
-        "Another messenger",
-        "Another messenger",
+        "Messenger 2",
+        "Messenger 3",
+        "Messenger 4",
+        "Messenger 5",
       ]);
       const twice = {
         ...both,
@@ -266,7 +266,30 @@ describe("the workspace's settings", () => {
       );
       expect(
         drawnIn(KOREAN, <WorkspaceServicesForm workspace={twice} onSubmit={nothing} />),
-      ).toContain("matrix은(는) 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.");
+      ).toContain("matrix는 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.");
+      // A kind the form knows that two groups hold is shown in both, as each holds it, and said
+      // under the second: a group never shows another kind than its own.
+      const known = drawn(
+        <WorkspaceServicesForm
+          workspace={{ ...both, services: { messengers: [slack, discord, slack] } }}
+          onSubmit={nothing}
+        />,
+      );
+      expect(known.match(/<option value="slack" selected="">Slack<\/option>/g)).toHaveLength(2);
+      expect(known.match(/<option value="discord" selected="">Discord<\/option>/g)).toHaveLength(1);
+      // None is shown where none is held: the sign-in, the git host and the group still to name.
+      expect(known.match(/<option value="" selected="">/g)).toHaveLength(3);
+      expect(known.match(/role="alert"/g)).toHaveLength(1);
+      expect(known).toContain("Slack is named above already: a messenger is named once.");
+      expect(
+        drawnIn(
+          KOREAN,
+          <WorkspaceServicesForm
+            workspace={{ ...both, services: { messengers: [slack, discord, slack] } }}
+            onSubmit={nothing}
+          />,
+        ),
+      ).toContain("Slack은 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.");
       // A Discord's server is an id, and anything else is said under it.
       const wrong = drawn(
         <WorkspaceServicesForm

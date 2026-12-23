@@ -28,7 +28,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   Where several may answer, it chooses one of them.
   Whoever else reads the text reads it as written, as with what a person writes.
   A Korean sentence that carries a name, a title or a field writes its particle in the one form the word takes, as the console's own Korean does ([ADR-0137](../../adr/pages.md)):
-  `asObject`, `asSubject` and `asWay` of `@skillcdn/console/plugin`, and of `@skillcdn/console/plugin/web` for a page's words, are the functions the console writes its own with, and take the word and answer it with its particle.
+  `asObject`, `asSubject`, `asTopic` and `asWay` of `@skillcdn/console/plugin`, and of `@skillcdn/console/plugin/web` for a page's words, are the functions the console writes its own with, and take the word and answer it with its particle.
 - Whoever may use the plugin is a requester in its board project ([ADR-0080](../../adr/plugin-permissions.md)):
   a person's call, or a call a plugin makes for a person, raises a decision there with `ask` whether the person may see the project or not, and the decision reaches them as its raiser, at its own address and among the decisions they raised;
   nothing else of the project opens to them, and `tasks.create` and `documents.write` there are refused as for any project the person may not see (`plugin.not_found`).

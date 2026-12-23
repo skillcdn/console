@@ -461,17 +461,40 @@ describe("the desk's template", () => {
     expect(instructions.length - one.length).toBe(
       "- My messengers are Slack and Discord.".length - "- My messenger is Slack.".length,
     );
-    // More of them are listed as a sentence lists names, each with what the account is called.
-    const three =
+    // Two are listed as a sentence lists names, each with what the account is called there.
+    const called =
       deskFiles({
         ...MIRA,
         services: [
           { role: "messenger", name: "Slack", account: undefined },
           { role: "messenger", name: "Discord", account: "mira" },
-          { role: "messenger", name: "matrix", account: undefined },
         ],
       }).get("AGENTS.md") ?? "";
-    expect(three).toContain("- My messengers are Slack, Discord, where I am `mira` and matrix.\n");
+    expect(called).toContain("- My messengers are Slack and Discord, where I am `mira`.\n");
+    // More than two are the first and how many more: the line every session reads is no longer
+    // for the five a workspace may name than for two, whatever the others are called, and the
+    // file stays within its bound (ADR-0174).
+    const others = ["matrix", "mattermost", `${"m".repeat(39)}0`].map((kind) => ({ kind }));
+    for (const more of [1, 2, 3]) {
+      const several =
+        deskFiles({
+          ...MIRA,
+          services: deskServicesOf(
+            {
+              ...workspace,
+              services: {
+                ...workspace.services,
+                messengers: [...messengers, ...others.slice(0, more)],
+              },
+            },
+            "mira",
+          ),
+        }).get("AGENTS.md") ?? "";
+      expect(several, String(more)).toContain(`- My messengers are Slack and ${more + 1} more.\n`);
+      expect(several, String(more)).not.toContain("mattermost");
+      expect(several.length, String(more)).toBeLessThan(instructions.length);
+      expect(several.length, String(more)).toBeLessThanOrEqual(DESK_INSTRUCTIONS_AT_MOST);
+    }
     // The one a console of before the list answers is read as a list of one.
     expect(
       deskServicesOf({ ...workspace, services: { messenger: { kind: "discord" } } }, "mira"),

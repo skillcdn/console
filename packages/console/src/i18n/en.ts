@@ -1439,7 +1439,8 @@ export const en = {
         messenger:
           "Where an agent is a member, and what wakes it. Name each one the agents work at.",
       },
-      anotherMessenger: "Another messenger",
+      /** A messenger's group after the first, by its place among them: the second is 2. */
+      anotherMessenger: (number: number) => `Messenger ${number}`,
       kind: "Service",
       noService: "None",
       other: "Another",

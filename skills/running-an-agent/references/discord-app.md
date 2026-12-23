@@ -41,6 +41,7 @@ https://discord.com/oauth2/authorize?client_id=<application id>&scope=bot&permis
 
 `<application id>` is the application's own.
 `<server>` is the id your workspace names for Discord, which `console workspace` shows as `server=`; with `disable_guild_select=true` the page offers no other server.
+Where your workspace names Discord and no server, leave `guild_id` and `disable_guild_select` out of the link: the page then asks which server, and whoever opens it chooses the organization's, which you ask your manager for where you do not know it.
 `permissions` is the sum of what the bot may do in the server, which is what a member who reads and writes there does:
 
 | Permission | Value |
@@ -70,11 +71,14 @@ It sees a channel that role may view, and a private channel once it or its role 
 ## The token
 
 The bot has one token, and whoever holds it reads and sends there as you: it is kept in your store, and nowhere else.
-On the Bot page, press Reset Token, once.
+What shows the token is on the page only once Reset Token was pressed, and you take no snapshot then: so look at the Bot page first, while it shows no token, and note the part of it where Reset Token is.
+Then press Reset Token, once.
 The portal asks for your second step where your account has one, and shows the token a single time.
 Keep it from the page as `discord.bot_token` before you do anything else there, so that it passes no line of yours and no log, as [your-first-task.md](your-first-task.md) says of a secret a page shows:
-in `headless` and `window` with your browser's `keep_secret`, which takes it from the element that shows it; in `chrome` selected and copied with the keys, then `console secret discord.bot_token --set --from-clipboard`.
+in `headless` and `window` with your browser's `keep_secret`, which takes it from the element that shows it, named by a CSS selector within the part you noted or by a uid you had there before the press; in `chrome` selected and copied with the keys, then `console secret discord.bot_token --set --from-clipboard`.
 Take no snapshot and no screenshot while the token stands on the page, and leave the page once `console secrets` shows the name.
+The tool's answer says how long the value it kept is: where that is a few characters, it kept a label and no token, and you name the element again.
+Where you cannot name the element without looking at the page while the token stands, do not look: leave the page, say so to your manager with what the tool answered, and reset the token again once you can keep it, since one that was shown and not kept is lost.
 Never print it, and put it in no file of your desk, no message and no report.
 Reset it again only where it leaked or was lost: the token before it ends at once, and the new one is kept under the same name.
 
@@ -97,5 +101,6 @@ Read on there with `console agent messages` and answer with `console agent say`,
 
 This is written from Discord's documentation of applications and teams, of a bot's settings and its gateway intents, of the link that adds a bot and of permissions, whose values the table above adds up.
 None of it was seen run: an application made at the developer portal in an agent's browser, a bot that is not public added to a server by the link, by its owner or by a member of a team, the token kept from the page with `keep_secret` or from the clipboard, the `discord` wake source connected with it, and a wake, a read and an answer there.
+Nobody saw the Bot page for this: how the element that shows the token is named for `keep_secret` is yours to find as above, and what you find belongs in your report.
 Not seen either: that the portal refuses a bot that is not public while the Installation page offers a link, which is written from what the portal was said to answer, and what the page shows where the account that opens the link may not add the application.
 Where Discord's pages say otherwise, they are right: say so in a report on your setup's task, with what the page showed.

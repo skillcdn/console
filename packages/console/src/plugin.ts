@@ -8,7 +8,7 @@ export * as z from "zod";
 // The Korean particles that take one of two forms, as the console's own Korean writes them
 // (ADR-0137): a sentence a plugin writes for people, a decision's question or a task's title,
 // reads as the console's sentences beside it do.
-export { asObject, asSubject, asWay } from "./i18n/particles.js";
+export { asObject, asSubject, asTopic, asWay } from "./i18n/particles.js";
 /** The sizes a picture's preview is drawn at, and the bytes each may take (ADR-0287). */
 export { isPreviewEdge, PREVIEW_EDGES, type PreviewEdge, previewBytesAtMost } from "./limits.js";
 export {

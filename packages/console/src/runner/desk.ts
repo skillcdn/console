@@ -76,9 +76,13 @@ const ROLE_WORDS_SEVERAL: Readonly<Record<string, string>> = {
   messenger: "My messengers are",
 };
 
-/** Names as a sentence lists them: one, two with "and", more with commas before it. */
+/**
+ * Names as the line of a role lists them: one, two with "and", and of more the first with how
+ * many more there are. Every session reads the line (ADR-0174), so five messengers cost it no
+ * more than two do; `console workspace` names them all.
+ */
 const listed = (names: readonly string[]): string =>
-  names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  names.length < 3 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`;
 
 function readme(input: DeskInput): string {
   const name = plain(input.agent.name);

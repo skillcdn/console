@@ -30,7 +30,7 @@ Where this skill and the specification differ, the specification is right.
   One short message each, with the recommendation, and "OK" continues.
 - **Go-ahead:** when the person says to go ahead alone, the design is still shown before code, and publishing is still confirmed; the rest needs no answer.
 - **Language:** the conversation's in chat; code, identifiers, commit messages and the plugin's skills in English; what people read of the plugin (its name, description, agent note, roles, settings, pages) in every language the organization uses, through the manifest's language maps, `en` first.
-  A Korean sentence that carries a name takes its particle from `asObject`, `asSubject` and `asWay` of the package (`@skillcdn/console/plugin`, and `/plugin/web` for a page), as the console's own sentences do, and never writes both forms.
+  A Korean sentence that carries a name takes its particle from `asObject`, `asSubject`, `asTopic` and `asWay` of the package (`@skillcdn/console/plugin`, and `/plugin/web` for a page), as the console's own sentences do, and never writes both forms.
 
 ## Requirements
 

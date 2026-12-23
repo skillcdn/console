@@ -615,7 +615,8 @@ function ServiceFields(props: {
 /**
  * Where an administrator names the organization's short name, its domain and the services its
  * agents work with (ADR-0089): one to sign in through, one git host, and its messengers, each
- * in a group of its own with one more to name below the last (ADR-0324). A kind the package
+ * in a group of its own, numbered after the first, with one more to name below the last
+ * (ADR-0324). A kind the package
  * knows asks for its own parameters; another is named by its kind, and takes its parameters
  * from the command.
  */
@@ -784,18 +785,21 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
       })}
       {shown.map((slot, index) => {
         const problem = problemOf("messenger", slot.draft, slot.key);
-        // A messenger is named once (ADR-0324): a kind another group holds is offered here no more.
+        // A messenger is named once (ADR-0324): a kind another group holds is offered here no
+        // more, but the one this group holds itself, so that what is chosen is what is shown.
         const taken = new Set(
           shown.filter((other) => other.key !== slot.key).map((other) => other.draft.kind ?? ""),
         );
         return (
           <ServiceFields
             key={slot.key}
-            legend={index === 0 ? words.roles.messenger : words.anotherMessenger}
+            legend={index === 0 ? words.roles.messenger : words.anotherMessenger(index + 1)}
             hint={index === 0 ? words.roleHints.messenger : undefined}
             draft={slot.draft}
             known={kindsFor("messenger")}
-            offered={kindsFor("messenger").filter((provider) => !taken.has(provider.kind))}
+            offered={kindsFor("messenger").filter(
+              (provider) => provider.kind === slot.draft.kind || !taken.has(provider.kind),
+            )}
             account={accountOf(slot.draft, problem)}
             problem={problem}
             onChange={(draft) => setSlot(slot.key, draft)}

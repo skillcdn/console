@@ -1,5 +1,5 @@
 import type { Messages } from "./en.js";
-import { asObject, asSubject, asWay } from "./particles.js";
+import { asObject, asSubject, asTopic, asWay } from "./particles.js";
 
 // The Korean pack (ADR-0012): every word of the English one, in Korean. With the English pack,
 // the one place in this repository where text is not English (AGENTS.md, rule 10).
@@ -1318,7 +1318,7 @@ export const ko: Messages = {
         messenger:
           "에이전트가 구성원으로 들어가고, 에이전트를 깨우는 곳입니다. 에이전트가 쓰는 메신저를 모두 적어 주세요.",
       },
-      anotherMessenger: "다른 메신저",
+      anotherMessenger: (number) => `메신저 ${number}`,
       kind: "서비스",
       noService: "없음",
       other: "다른 서비스",
@@ -1358,7 +1358,7 @@ export const ko: Messages = {
         role: (role) => `이 서비스는 ${role} 용도로 쓸 수 없습니다.`,
         unknown: (name) => `이 서비스에는 ${name} 값을 쓸 수 없습니다.`,
         spelling: (name) => `${name}: 이 서비스가 받는 형식이 아닙니다.`,
-        twice: (name) => `${name}은(는) 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.`,
+        twice: (name) => `${asTopic(name)} 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.`,
       },
     },
     workspace: {

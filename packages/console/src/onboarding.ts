@@ -45,9 +45,13 @@ export function onboardingTitle(handle: string): string {
 
 const item = (title: string, body: string): string => `- **${title}.** ${body}`;
 
-/** What the words end with where they were cut at the bound of a signal, which names of an unusual length alone reach. */
+/**
+ * What stands where the words were cut at the bound of a signal, which a workspace that names
+ * more services than most, or names of an unusual length, reaches: before what the message
+ * ends with, which is kept.
+ */
 const CUT =
-  "\n\n(Cut here at the length one message carries. Ask your manager for what is missing.)\n";
+  "\n\n(Cut here at the length one message carries. Ask your manager for what is missing.)\n\n";
 
 /**
  * The onboarding of one account: the words of the console's first message to it, as Markdown,
@@ -90,7 +94,7 @@ export function onboardingOf(input: OnboardingInput): {
     `A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console's own and then \`${agentHref(handle, "settings")}\`, with the name to put it in under.`,
     "Go on with the rest meanwhile.",
   ].join(" ");
-  const body = [
+  const lists = [
     `This is the console's first message to you, @${handle}: making your account ready to work. It is no task of a board, and you take none to begin: do what it lists in this session and the ones after, until nothing of it waits on anyone. It stays on your record, where \`console agent signals me --json\` reads it whole.`,
     "",
     "## What you do yourself",
@@ -101,19 +105,26 @@ export function onboardingOf(input: OnboardingInput): {
     "",
     asking,
     ...(asked.length === 0 ? [] : ["", ...asked]),
-    "",
+  ].join("\n");
+  const done = [
     "## When you are done",
     "",
     "When nothing of this waits on anyone, every item set up or answered as not to be done now, say to your manager what is set up and, item by item, what is not done and who said so: on the messenger where you have one, else in your answer here. Finish the task you wrote for it, where you wrote one.",
     "",
   ].join("\n");
-  // A signal is bounded where it is sent, and this one is sent by the console itself: words
-  // that names at the far end of what a workspace may hold would carry past the bound end at
-  // the last whole line within it, with a line that says so.
+  const body = `${lists}\n\n${done}`;
+  // A signal is bounded where it is sent, and this one is sent by the console itself. Words
+  // that would carry past the bound, for a workspace that names five messengers or names at
+  // the far end of what one may hold, are cut in what they list, at the last whole line that
+  // leaves room, with a line that says so: how the account ends its setup is said whatever
+  // was listed, so what the message ends with is never what is cut.
   if (body.length <= MAX_SIGNAL_LENGTH) {
     return { title, body };
   }
-  const kept = body.slice(0, MAX_SIGNAL_LENGTH - CUT.length);
+  const kept = lists.slice(0, Math.max(0, MAX_SIGNAL_LENGTH - CUT.length - done.length));
   const whole = kept.lastIndexOf("\n");
-  return { title, body: `${kept.slice(0, whole < 0 ? kept.length : whole).trimEnd()}${CUT}` };
+  return {
+    title,
+    body: `${kept.slice(0, whole < 0 ? kept.length : whole).trimEnd()}${CUT}${done}`,
+  };
 }

@@ -11,14 +11,16 @@ describe("the Korean particles a plugin writes with", () => {
     for (const entry of [server, web]) {
       expect(entry.asObject).toBe(particles.asObject);
       expect(entry.asSubject).toBe(particles.asSubject);
+      expect(entry.asTopic).toBe(particles.asTopic);
       expect(entry.asWay).toBe(particles.asWay);
     }
     expect(server.asObject("휴가")).toBe("휴가를");
     expect(web.asSubject("Slack")).toBe("Slack이");
+    expect(server.asTopic("휴가")).toBe("휴가는");
     expect(web.asWay("채널")).toBe("채널로");
   });
 
   it("are every helper the console's Korean has, so that none is left for a plugin to write again", () => {
-    expect(Object.keys(particles).sort()).toEqual(["asObject", "asSubject", "asWay"]);
+    expect(Object.keys(particles).sort()).toEqual(["asObject", "asSubject", "asTopic", "asWay"]);
   });
 });
