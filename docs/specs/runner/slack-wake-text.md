@@ -13,6 +13,11 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   A name is read in either way the messenger writes one, with what it shows for it after a bar or without, the agent's as the others'; and where the message calls a group of members (`<!subteam^…>`), which the agent may be in, the line says nothing of who was named.
   Not in a direct conversation, where whatever is said is said to the agent, nor in a call of everyone, which calls the agent with the rest, nor where the event does not say which member it was delivered for.
   The agent reads the thread with the messenger's own tool, and the latest of it, as a wake carries a message, with `console agent messages`.
+- **A message read after a while in which nothing listened** ([ADR-0325](../../adr/messenger.md), [What was written at Slack while nothing listened](slack.md#what-was-written-at-slack-while-nothing-listened)) is a wake as an event's is, with one line of the source's own after its first:
+  `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
+  How long ago is counted from the message's own moment to the moment the wake is written, in the words every line says a stretch of time with.
+  It says no more than is known: the moment the source kept is up to a minute older than the end of its listening, so nothing says that the message was written after that end.
+  The line is about a hundred characters, in a wake of such a message alone: a wake of an event is as it was, to the character.
 
 ## Who wrote at Slack, and whether a supervisor did
 

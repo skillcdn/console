@@ -152,9 +152,12 @@ describe("the slack wake source", () => {
       ]);
       // Each conversation was read once, from the first message noted there, and is brought as
       // far as it was read: nothing waits to be handed over, and the interval is counted on.
-      // What the wake carried is kept as a wake of a message keeps it.
+      // What the wake carried is kept as a wake of a message keeps it, beside the moment the
+      // source last knew itself to listen (ADR-0325): the one before the hour, which passed
+      // here at once, as a machine's does only asleep.
       expect(asked).toEqual(["C0OPS from 1762800000.000100", "C0DEV from 1762800120.000100"]);
       expect(Object.fromEntries(at.host.kept)).toEqual({
+        listened: "1762800300000",
         gathered: "1762803900.000000",
         "brought:C0OPS:": "1762800060.000100",
         "brought:C0DEV:": "1762800120.000100",
@@ -469,7 +472,8 @@ describe("the slack wake source", () => {
         "carried:C0OPS:1762803000.000100": "said",
       });
 
-      // Written while no runner listened, in a channel a wake brought the agent before: the
+      // Written while no runner listened, in a channel a wake brought the agent before, and
+      // no moment kept to read back from (ADR-0325), as after a version that kept none: the
       // next message there notes the channel, and it is read from what the agent was brought.
       const clock = clockAt(T0 + 120 * MINUTE);
       const since = [
@@ -643,7 +647,7 @@ describe("the slack wake source", () => {
       expect(keeping.raised).toHaveLength(1);
       expect(
         [...keeping.host.kept.keys()].filter((name) => !name.startsWith("carried:")).sort(),
-      ).toEqual(["brought:C0OPS:", "gathered"]);
+      ).toEqual(["brought:C0OPS:", "gathered", "listened"]);
 
       // The console took none of the first: it is handed over again an interval on, whole.
       const clock = clockAt(T0);
@@ -657,6 +661,7 @@ describe("the slack wake source", () => {
       expect(refused.raised).toHaveLength(2);
       expect(linesOf(refused.raised[1])).toContain("> Shipping at noon.");
       expect(Object.fromEntries(refused.host.kept)).toEqual({
+        listened: "1762800000000",
         gathered: "1762807200.000000",
         "brought:C0OPS:": "1762800000.000100",
         "carried:C0OPS:1762800000.000100": "said",

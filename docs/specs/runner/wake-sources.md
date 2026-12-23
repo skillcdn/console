@@ -112,6 +112,25 @@ A source says of a wake whether it waits (`waits`, [ADR-0214](../../adr/decision
 No wake is raised by an account's listening to a conversation whole, and the runner holds none to a share of the hour: of the wakes it raises, the console's own bound (above) is the one there is.
 `slack` is the source that gathers ([What the `slack` wake source gathers](slack-gathering.md)).
 
+**What was written while nothing listened is brought once a source listens again** ([ADR-0325](../../adr/messenger.md)).
+A messenger sends nothing again that no connection of the source's heard: what was written while the runner was down, or its socket broken, would otherwise reach the agent only with the next message in the same place.
+So a source keeps the moment of the machine's clock at which it last knew itself to listen (`listened`, among what it keeps): from the messenger's first word on a connection, once a minute while the connection stands,
+and at its end where the source knows that it heard until then, having ended it itself or been asked for a new one in so many words.
+A connection that broke leaves the last moment kept, since nothing says when it stopped hearing.
+A minute that comes ten seconds late or more is a machine that slept: nothing says that the connection heard meanwhile, so the moment is kept no more on it, and it leaves the moment of before the sleep however it ends.
+The connection that stands next finds the gap, and so does the one that slept, where the messenger says a word on it after all.
+Where a connection stands ten seconds or more after that moment, it is a gap, and its beginning is kept (`behind`) until what was written since was read through:
+a runner started again in the middle reads from the same moment, and a second gap meanwhile is read again from the earlier beginning.
+Where a messenger itself sends again what was written since the connection before, on a connection taken up again, no gap begins.
+The source reads in the background of its listening, with what the account keeps to read with, from a minute before the gap's beginning, the machine's clock and the messenger's being two, and never further back than seven days.
+Each message read is handed to the rules an event of it meets: what would have woken wakes, what would have been gathered is noted, and a message a wake carried already wakes nobody again.
+One wake is raised a place, for the latest message said to the agent there, and the earlier ones reach it as what was said before; none where the account wrote there itself after that message.
+Twenty places at the most a read, the direct ones first, each wake in its turn behind what was heard and counting for nothing among what a source lets wait.
+Such a wake carries one line more than a wake of an event, after its first: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
+A source that kept no moment, at its first run say, reads nothing back, and neither does one whose moment is still to come, of a clock set back.
+What a read was refused, or did not reach within its bounds, is said in a line of the runner's, in counts and never to the agent, and is not read again: only a read the source's end cut short is taken up again.
+What is read, in which order and within which bounds, is each source's own: [What was written at Slack while nothing listened](slack.md#what-was-written-at-slack-while-nothing-listened).
+
 **A wake is raised in parts** ([ADR-0163](../../adr/messenger.md)): `{ says }`, a line of the source's own, which holds what the source says itself, an id and a moment among it, and never a word of a message; and `{ words }`, what someone else wrote.
 A signal carries one text, so the runner writes the parts as lines, a line of the source's behind `#` and each line of someone's words behind `>`, in the order given, and reads them back by those marks when the signal returns:
 

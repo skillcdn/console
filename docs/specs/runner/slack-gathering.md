@@ -43,4 +43,4 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     One whose read failed for now, no answer in time or a limit on requests, stays noted.
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, so a runner started after the interval passed hands over within a minute.
-    What was written while no runner listened is not noted: it is brought with the next message there, since a conversation is read from the last message a wake brought.
+    What was written while nothing listened is read once the source listens again ([ADR-0325](../../adr/messenger.md), [What was written at Slack while nothing listened](slack.md#what-was-written-at-slack-while-nothing-listened)): what wakes nobody of it is noted by its conversation as an event of it is, and handed over at the interval.

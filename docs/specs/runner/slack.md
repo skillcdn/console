@@ -16,6 +16,8 @@ a conversation read before a moment and at its latest, a thread read from the me
 a preview of a page that hangs under a message carried apart, a thread named by a message that began none read as its conversation, and the messenger's own word where it knows no such conversation or thread (`channel_not_found`, `thread_not_found`).
 Not seen there: a message someone passed on, whose fields are written from what such a message is known to carry, a thread of more than one page, a read refused for a scope or a limit on requests, and any of it through a runner, in a wake an agent read.
 What the source gathers ([ADR-0216](../../adr/messenger.md)) is tested against invented events and answers, and was not seen in a workspace.
+What it reads of what was written while nothing listened ([ADR-0325](../../adr/messenger.md)) is written from the messenger's documentation of the methods it reads with, the two that read a conversation, `auth.test` and `users.conversations`, and of its limit on requests:
+it is tested against invented answers, and was not seen in a workspace.
 
 - **An event is data**: read by schema, with ids and moments spelled as the messenger spells them and bounded lengths; what does not read wakes nobody, and nothing of an event is run.
   A message's blocks are read loosely, a part at a time and to the depth the messenger gives a block, whatever they are nested with: a part that is not shaped as the messenger shapes one says nothing or is marked as not carried, and never lets go of the wake;
@@ -31,6 +33,7 @@ What the source gathers ([ADR-0216](../../adr/messenger.md)) is tested against i
 - **The connection** is asked for with `POST https://slack.com/api/apps.connections.open`, the token in the `authorization` header, and the address answered is opened only where it is the messenger's own socket (`wss://`, a host of `slack.com`).
   Every envelope that arrives is acknowledged by its `envelope_id`, before it is read; a `disconnect` ends the connection, and the source opens the next one itself a second later, `waiting` until then, while what it heard on the one before is still being raised.
   Where a connection ends otherwise, the source ends and the runner starts it again; what it heard is raised first, with nothing more read for it, as at a stop of the runner.
+  What was written between two connections ten seconds or more apart is read once the next one stands ([below](#what-was-written-at-slack-while-nothing-listened)).
 
 ## Which Slack messages wake the agent
 
@@ -45,7 +48,7 @@ What the source gathers ([ADR-0216](../../adr/messenger.md)) is tested against i
   **A thread is followed** where the account began it, answered in it or was named in it, in its first message or in a reply, as the messenger notifies a member of such a thread, and where the account says so (`console agent listen slack:C0123ABCD:1762800000.000100`).
   The messenger tells an app nothing of which threads a member follows as events arrive, so the source keeps the first three by itself:
   the member's own message, which wakes nobody, has it follow the thread it was written in, or the one it begins, and a message that names the member the thread it is of, a name each among what the source keeps (`followed:<conversation>:<thread>`), with the moment of that message; nothing is kept of a direct conversation.
-  A reply heard in a thread kept so keeps its name among the latest, its moment as it was: the names kept are the latest two thousand of all kinds but what waits to be gathered, one for every message a wake carried among them, and a thread still answered is not let go for those.
+  A reply heard in a thread kept so keeps its name among the latest, its moment as it was: the names kept are the latest two thousand of all kinds but what waits to be gathered and the two moments of the source's own listening, one for every message a wake carried among them, and a thread still answered is not let go for those.
   A thread the account let go by its word (`--off`) is followed no more by anything before that word, and again once the account writes there or is named there after it.
   A wake raised by a following alone says so in its first line, with the line that lets the thread go: `A reply in a thread you follow in the channel C0123ABCD at Slack, from the member U0123ABCD, in the thread 1762800000.000100 (let it go: console agent listen slack:C0123ABCD:1762800000.000100 --off)`.
   Where such a reply names other members and not the agent, it is theirs first: its wake waits ([ADR-0214](../../adr/decisions-and-notifications.md)), and the agent reads it with whatever wakes it next.
@@ -66,3 +69,39 @@ What the source gathers ([ADR-0216](../../adr/messenger.md)) is tested against i
   `There a mention of you, a call of everyone and a reply in a thread you follow wake you. What else is written there reaches you gathered once your store keeps slack.user_token, your member's own token, to read it with: the skill running-an-agent says how (references/slack-app.md)`.
   A joining is told once: the two ways the messenger says one, and either come again, are one within five minutes, by the moment the source keeps for the channel (`joined:<conversation>`), which is the event's own, or the second it was sent in where it names none; where the console did not take the wake, nothing is kept.
   Where the member joined by itself, where nothing names who added it, or where the event does not say which member it was delivered for, nobody is woken.
+
+## What was written at Slack while nothing listened
+
+- **What was written while nothing listened is read once the source listens again** ([ADR-0325](../../adr/messenger.md)), by the moments and the rules every source has for it ([Wake sources](wake-sources.md)): the runner down, its machine asleep or the socket broken, for ten seconds or more.
+  - **The reads** are the member's own, with `slack.user_token`, one after another and a second and a half apart.
+    Whose the token is, with its workspace and its organization (`auth.test`, asked once more where the messenger did not answer).
+    The conversations the member is in (`users.conversations`): direct and group conversations, channels and private channels, archived ones left out, two hundred a page over five pages at the most, each once however often it is listed.
+    Of each conversation the latest two hundred messages written since (`conversations.history`), and of a thread the replies written since (`conversations.replies`).
+    Two hundred conversations and forty threads at the most a read.
+  - **The order** is what is said to the agent first.
+    Direct conversations, then group conversations.
+    Then threads: those of a direct conversation a wake brought the agent from and those begun there since, those the account follows by its word, and those the source follows by itself, the latest heard in first.
+    Then channels, the ones the account left out of what is gathered last.
+    Then the threads begun since in a group conversation or a channel that have answers written since, the ones the account follows by then first.
+  - **Each message is met as its event would have been**, by the one code an event meets.
+    The source writes of it what the event said: the conversation and its kind as the list names them, whether it is shared with another organization where the list says either way, and in place of the event's `authorizations` the member, the workspace and the organization the token is of.
+    The rules of [which messages wake](#which-slack-messages-wake-the-agent) say the rest: a direct message, a mention, a call of everyone, a message of a group conversation and a reply in a thread followed are said to the agent;
+    the member's own message has it follow its thread; the message a channel shows of the member's joining tells the agent that it was added;
+    and what wakes nobody is noted by its conversation for [what is gathered](slack-gathering.md), which hands it over at its interval.
+    A channel the account left out is read all the same, since a mention there wakes as ever, and nothing of it is noted.
+  - **One wake a place**, under the key an event's wake has, for the latest message said to the agent there, with the line that says it comes late ([What a wake from Slack says](slack-wake-text.md#the-key-and-the-first-line-of-a-wake-from-slack)).
+    What was said there before it is read as the wake is raised, as for any wake, so the earlier messages of the gap stand in it once.
+    A message that woke already, in the minute before the gap say, is raised by nothing, and neither is a place where the member wrote after the latest said to it.
+    Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
+    Past twenty places a read, a conversation outside its threads is noted for what is gathered, unless left out, and a thread is left to the next message there.
+  - **The messenger's limit on requests.**
+    Where it answers that there were too many (status 429), the source waits for as long as it says (`Retry-After`, thirty seconds where it says none) and asks again: a minute at the most at a time and five times a read, and past either it asks nothing more.
+    A conversation or a thread the messenger refuses, or does not answer for within five seconds, costs that one alone.
+    Where the messenger does not say whose the token is, or lists nothing, nothing is read; where the account keeps no `slack.user_token`, nothing is read and nothing said, since what is gathered says it already.
+  - **The runner's line** says a read in counts: `the slack wake source read what was written in the last 3 hours, after nothing listened for a while: 14 conversations and 3 threads, 2 wakes raised`.
+    After it, where there is any: what was not read, past the bounds, not answered for, or refused, by the messenger's own word; and how many places were noted for what is gathered or left to their next message.
+    None of it is said to the agent, and nothing is kept of a refusal: a conversation refused to the token is said by [what is gathered](slack-gathering.md) once something is noted there.
+  - **What it does not find.**
+    A reply in a thread whose first message is older than the gap, where the account does not follow the thread and, in a direct conversation, no wake brought the agent from it: no list names such a thread, and it reaches the agent with the next message there.
+    Of a conversation with more than two hundred messages since, the earlier ones.
+    What was written in the second or two between a connection the messenger asked to end and the next, and what a connection did not hear that never said it ended, on a machine that did not sleep.

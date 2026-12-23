@@ -60,6 +60,17 @@ reading every conversation the account is in as its runner starts, which takes a
 Open: whether the interval is the account's own to set, as what it leaves out is.
 Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack.md](../specs/runner/slack.md), "The `slack` wake source"; [runner/slack-gathering.md](../specs/runner/slack-gathering.md), "What the `slack` wake source gathers"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
 
+## ADR-0325: What was written at a messenger while nothing listened is brought once its source listens again
+
+A wake source keeps the moment it last knew itself to listen, and once a connection stands a while after it, reads what was written since in the places it can list and hands each message to the rules an event of it meets.
+One wake is raised a place, for the latest message said to the account there, with a line that says how long ago it was written and that nothing listened then: the earlier ones are carried as what was said before it, and what would have woken nobody is gathered.
+Where a messenger itself sends again what a connection missed, as Discord does on a connection taken up again, nothing is read.
+Why: a messenger sends nothing again that no connection heard, so a direct message written while a runner was down waited until its writer wrote once more; an agent cut at work is brought back the moment its runner is up (ADR-0321), and whoever wrote to it meanwhile is owed as much.
+Rejected: a wake for every message missed, a turn each for what one read of the place says; leaving it to the next message there, which may never come; counting these wakes among what a source lets wait, which raises them with nothing read;
+telling the agent what a read was refused, which what is gathered says where it matters.
+Open: a reply in a thread no list names, begun before the gap and not followed, is not found.
+Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack.md](../specs/runner/slack.md), "What was written at Slack while nothing listened".
+
 ## ADR-0190, ADR-0209: Where an agent account listens at a messenger is its own to say, and is kept with the account
 
 Where an account listens, the threads and conversations it follows, lets go or leaves out of what is gathered for it (ADR-0216, ADR-0323), is its own to say, asking nobody, as its browser and its jobs are (ADR-0183, ADR-0295), where how it is otherwise set up is a supervisor's to ask (ADR-0158).

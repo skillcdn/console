@@ -2,6 +2,16 @@ import * as z from "zod/mini";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { wakeTextOf } from "./message.js";
+import {
+  GAP_WAKES,
+  type GapWatch,
+  gapKept,
+  gapKeptFits,
+  gapWatch,
+  lateLine,
+  raisedInTurn,
+  saidLatest,
+} from "./messenger-gap.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 import {
   GATHER_EVERY_MS,
@@ -9,6 +19,7 @@ import {
   GATHER_LOOK_MS,
   gatherClock,
   gatherEveryOf,
+  type WakeQueue,
   wakeQueue,
 } from "./messenger-queue.js";
 import { ENDED, endedBy, unlessEnded, within } from "./messenger-reads.js";
@@ -69,6 +80,8 @@ import type {
 // What the source brought the agent it keeps by ids and moments, from one runner to the next,
 // and counts for as long as the agent's conversation holds it (ADR-0166): a conversation begun
 // since, at a reset say, is carried what led up to the message, the agent's own words among it.
+// What was written while nothing listened (ADR-0325), the runner down or the socket broken, the
+// source reads once it listens again, and hands each message to the rules an event of it meets.
 // Written from the messenger's own documentation of Socket Mode, of the Events API, of its
 // blocks and of the two methods that read a conversation; what an event or an answer holds is
 // read by schema, bounded, and never run.
@@ -140,6 +153,28 @@ const MAX_GATHER_TEXT = 400;
 const GATHERED_KEY = "slack:gathered";
 /** What a gathered wake leaves unused of the text a signal carries. */
 const GATHER_MARGIN = 200;
+/** Where the conversations a member is in are listed. */
+const LIST_URL = "https://slack.com/api/users.conversations";
+/**
+ * What one sweep of a gap reads at the most (ADR-0325): so many conversations, listed so many a
+ * page over so many pages, of each the latest so many messages written since the gap began, and
+ * so many threads.
+ */
+export const SLACK_GAP_CONVERSATIONS = 200;
+const GAP_LIST_PAGE = 200;
+const GAP_LIST_PAGES = 5;
+export const SLACK_GAP_MESSAGES = 200;
+export const SLACK_GAP_THREADS = 40;
+/**
+ * How a sweep keeps to the messenger's limit on requests: one read after another, so long
+ * apart, which leaves the reads of a wake their share of what a minute allows; where the
+ * messenger says to wait (`Retry-After`), for as long as it says, up to so long and so many
+ * times a sweep. Past either, the sweep reads no more.
+ */
+const GAP_PACE_MS = 1500;
+const GAP_HOLD_MOST_S = 60;
+const GAP_HOLD_UNSAID_S = 30;
+const GAP_HOLDS = 5;
 
 const id = z.string().check(z.regex(/^[A-Z0-9]{1,24}$/));
 /** A message's moment, which is its name in its channel: seconds, a dot, and a counter. */
@@ -971,7 +1006,17 @@ const secondsOf = (moment: string): number => Number(moment.split(".")[0]);
 /** What a read of a conversation came to: its messages that are someone's words, the oldest first, and whether there are more before them; or why none. */
 type Read =
   | { readonly ok: true; readonly messages: readonly HeardMessage[]; readonly more: boolean }
-  | { readonly ok: false; readonly why: string };
+  | Unread;
+
+/**
+ * Why a read came to nothing, in a short name, and where the messenger limits requests (`429`),
+ * for how many seconds it says to wait (`Retry-After`), where it says.
+ */
+interface Unread {
+  readonly ok: false;
+  readonly why: string;
+  readonly after?: number | undefined;
+}
 
 /** A short name of why a read came to nothing, as the messenger spells its errors; `refused` for anything else. */
 const whyOf = (error: string | undefined): string =>
@@ -995,11 +1040,58 @@ function wordsOfSomeone(message: unknown): HeardMessage | undefined {
 }
 
 /**
- * Asks the messenger for a page of a conversation, with the member's own token in the
+ * Asks the messenger something it answers by reading, with the member's own token in the
  * `authorization` header and what is asked in the address, where no token ever is. Waited for
  * until the signal ends and no longer: a wake is not held back for a messenger that does not
- * answer.
+ * answer. Where the messenger limits requests (`429`), that is the answer, with for how long it
+ * says to wait: the seconds of its `Retry-After`, read as digits and as nothing else.
  */
+async function askedOf(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  url: string,
+  asked: Readonly<Record<string, string>>,
+  until: AbortSignal,
+): Promise<{ readonly ok: true; readonly answer: unknown } | Unread> {
+  if (until.aborted) {
+    return { ok: false, why: endedBy(until) };
+  }
+  try {
+    const answered = await unlessEnded(
+      until,
+      host
+        .fetch(`${url}?${new URLSearchParams(asked).toString()}`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${token}` },
+          signal: until,
+        })
+        .then(
+          async (answered): Promise<{ readonly ok: true; readonly answer: unknown } | Unread> => {
+            if (answered.status !== 429) {
+              return { ok: true, answer: await answered.json() };
+            }
+            const after = answered.headers?.get("retry-after") ?? "";
+            return {
+              ok: false,
+              why: "ratelimited",
+              after: /^[0-9]{1,6}$/.test(after) ? Number(after) : undefined,
+            };
+          },
+        ),
+    );
+    return answered === ENDED ? { ok: false, why: endedBy(until) } : answered;
+  } catch {
+    return { ok: false, why: until.aborted ? endedBy(until) : "failed" };
+  }
+}
+
+/** What the next page of a list is asked for with, where the messenger's answer says there is one. */
+function cursorOf(meta: unknown): string | undefined {
+  const cursor = isObject(meta) ? textOf(meta.next_cursor) : undefined;
+  return cursor === undefined || cursor === "" || cursor.length > 1000 ? undefined : cursor;
+}
+
+/** Asks the messenger for a page of a conversation (`askedOf`). */
 async function pageOf(
   host: Pick<WakeHost, "fetch">,
   token: string,
@@ -1014,43 +1106,25 @@ async function pageOf(
       readonly more: boolean;
       readonly cursor: string | undefined;
     }
-  | { readonly ok: false; readonly why: string }
+  | Unread
 > {
-  if (until.aborted) {
-    return { ok: false, why: endedBy(until) };
+  const answered = await askedOf(host, token, url, asked, until);
+  if (!answered.ok) {
+    return answered;
   }
-  try {
-    const answered = await unlessEnded(
-      until,
-      host
-        .fetch(`${url}?${new URLSearchParams(asked).toString()}`, {
-          method: "GET",
-          headers: { authorization: `Bearer ${token}` },
-          signal: until,
-        })
-        .then((answered) => answered.json()),
-    );
-    if (answered === ENDED) {
-      return { ok: false, why: endedBy(until) };
-    }
-    const parsed = readSchema.safeParse(answered);
-    if (!parsed.success) {
-      return { ok: false, why: "unreadable" };
-    }
-    if (!parsed.data.ok) {
-      return { ok: false, why: whyOf(parsed.data.error) };
-    }
-    const meta = parsed.data.response_metadata;
-    const cursor = isObject(meta) ? textOf(meta.next_cursor) : undefined;
-    return {
-      ok: true,
-      messages: parsed.data.messages ?? [],
-      more: parsed.data.has_more === true,
-      cursor: cursor === undefined || cursor === "" || cursor.length > 1000 ? undefined : cursor,
-    };
-  } catch {
-    return { ok: false, why: until.aborted ? endedBy(until) : "failed" };
+  const parsed = readSchema.safeParse(answered.answer);
+  if (!parsed.success) {
+    return { ok: false, why: "unreadable" };
   }
+  if (!parsed.data.ok) {
+    return { ok: false, why: whyOf(parsed.data.error) };
+  }
+  return {
+    ok: true,
+    messages: parsed.data.messages ?? [],
+    more: parsed.data.has_more === true,
+    cursor: cursorOf(parsed.data.response_metadata),
+  };
 }
 
 /** The messages of a read that are someone's words, the oldest first, each once. */
@@ -1249,12 +1323,14 @@ const KEPT_MOMENT = /^[0-9]{1,12}\.[0-9]{1,9}$/;
  * name. Beside them, until when a status of the source's own stands (ADR-0170), and, each a
  * moment, where something waits to be handed over gathered, when that was last done and when
  * the agent was told that nothing is, and under a conversation refused, the messenger's word
- * (ADR-0216).
+ * (ADR-0216); and the two moments of the source's listening (ADR-0325), as every messenger's
+ * source keeps them (`gapKeptFits`).
  */
 function ownShapes(kept: Map<string, string>): void {
   for (const [name, value] of [...kept]) {
     const fits =
-      name === KEPT_STATUS
+      gapKeptFits(name, value) ??
+      (name === KEPT_STATUS
         ? keptStatusFits(value)
         : KEPT_REFUSED.test(name)
           ? KEPT_WHY.test(value)
@@ -1265,7 +1341,7 @@ function ownShapes(kept: Map<string, string>): void {
               name === KEPT_GATHERED ||
               name === KEPT_TOKENLESS
             ? KEPT_MOMENT.test(value)
-            : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said");
+            : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said"));
     if (!fits) {
       kept.delete(name);
     }
@@ -1276,9 +1352,11 @@ function ownShapes(kept: Map<string, string>): void {
  * Whether a name is kept apart from the latest so many (ADR-0216): when the source last handed
  * over what it gathered, and each conversation that waits to be. They are written again only
  * at the next interval and at a conversation's next message, so a busy hour's names would let
- * them go, and gathering would begin again from nothing at every interval.
+ * them go, and gathering would begin again from nothing at every interval. So are the two
+ * moments of its listening (ADR-0325), of which a gap's beginning is written once.
  */
-const keptApart = (name: string): boolean => name === KEPT_GATHERED || KEPT_FRESH.test(name);
+const keptApart = (name: string): boolean =>
+  name === KEPT_GATHERED || KEPT_FRESH.test(name) || gapKept(name);
 
 /** Keeps a name as the latest, and lets go of the oldest past the most (`MAX_KEPT`), but for what is kept apart. */
 const keep = (kept: Map<string, string>, name: string, value: string): void =>
@@ -1955,17 +2033,63 @@ async function readOf(
   };
 }
 
+/** Who takes what an event means: what is said to the agent, that it was added to a channel, and what is gathered. */
+interface Takes {
+  readonly hear: (heard: Heard) => void;
+  readonly join: (joined: Joined) => void;
+  readonly note: (noted: Noted) => void;
+}
+
+/**
+ * What an event means, handed to whoever takes it, in the one order of the source's rules: the
+ * account's own message, which wakes nobody and has it follow the thread it wrote in; that it
+ * was added to a channel; what is said to it; and everything else written where it is a member,
+ * which is gathered unless the account left its conversation out (ADR-0216). An event the
+ * socket brought and a message a sweep read of a gap (ADR-0325) meet these, and nothing else.
+ */
+function meet(host: Pick<WakeHost, "kept" | "listens">, payload: unknown, to: Takes): void {
+  const mine = ownOf(payload);
+  if (mine !== undefined) {
+    follow(host.kept, mine.channel, mine.thread, mine.ts);
+    return;
+  }
+  const joined = joinedOf(payload);
+  if (joined !== undefined) {
+    to.join(joined);
+    return;
+  }
+  const hears = hearsOf(host.listens(), host.kept);
+  const heard = heardOf(payload, hears);
+  if (heard !== undefined) {
+    // Named in a thread, the account follows it, whether this wake goes up or not.
+    if (heard.follows !== undefined) {
+      follow(host.kept, heard.channel, heard.follows, heard.ts);
+    } else if (heard.thread !== undefined) {
+      // A reply in a thread followed keeps the thread, before the wake's own names are kept.
+      heardIn(host.kept, heard.channel, heard.thread);
+    }
+    to.hear(heard);
+    return;
+  }
+  const noted = gatheredOf(payload);
+  if (noted !== undefined && !hears.leftOut(noted.channel)) {
+    to.note(noted);
+  }
+}
+
 /**
  * One connection of the socket, until it ends: every envelope is acknowledged as it arrives, and
  * what is said to the agent handed on. Answers whether the messenger asked for a new one in its
- * place, which it does now and then.
+ * place, which it does now and then. The connection stands for `watch` from the messenger's
+ * first word on it, and not from its opening, which a socket that never opens has too; it ended
+ * with the source still hearing where the messenger asked for a new one or the source itself
+ * closed it, and anything else is a connection that broke (ADR-0325).
  */
 async function listen(
   host: WakeHost,
   token: string,
-  hear: (heard: Heard) => void,
-  join: (joined: Joined) => void,
-  note: (noted: Noted) => void,
+  to: Takes,
+  watch: Pick<GapWatch, "stands" | "ended">,
   signal: AbortSignal,
 ): Promise<boolean> {
   const answered = await host.fetch(OPEN_URL, {
@@ -1992,6 +2116,7 @@ async function listen(
   const socket = host.socket(address.href);
   const closing = () => socket.close();
   signal.addEventListener("abort", closing, { once: true });
+  let asked = false;
   try {
     host.log("the slack wake source is connected");
     host.stands("connected");
@@ -2006,48 +2131,22 @@ async function listen(
       if (!envelope.success) {
         continue;
       }
+      watch.stands();
       if (envelope.data.type === "disconnect") {
+        asked = true;
         return true;
       }
       // Acknowledged first, whatever it holds: an event nobody acknowledged is sent again.
       if (envelope.data.envelope_id !== undefined) {
         socket.send(JSON.stringify({ envelope_id: envelope.data.envelope_id }));
       }
-      if (envelope.data.type !== "events_api") {
-        continue;
-      }
-      // What the account wrote itself wakes nobody, and has it follow the thread it wrote in.
-      const mine = ownOf(envelope.data.payload);
-      if (mine !== undefined) {
-        follow(host.kept, mine.channel, mine.thread, mine.ts);
-        continue;
-      }
-      const joined = joinedOf(envelope.data.payload);
-      if (joined !== undefined) {
-        join(joined);
-        continue;
-      }
-      const hears = hearsOf(host.listens(), host.kept);
-      const heard = heardOf(envelope.data.payload, hears);
-      if (heard !== undefined) {
-        // Named in a thread, the account follows it, whether this wake goes up or not.
-        if (heard.follows !== undefined) {
-          follow(host.kept, heard.channel, heard.follows, heard.ts);
-        } else if (heard.thread !== undefined) {
-          // A reply in a thread followed keeps the thread, before the wake's own names are kept.
-          heardIn(host.kept, heard.channel, heard.thread);
-        }
-        hear(heard);
-        continue;
-      }
-      // What wakes nobody is gathered, unless the account left its conversation out (ADR-0216).
-      const noted = gatheredOf(envelope.data.payload);
-      if (noted !== undefined && !hears.leftOut(noted.channel)) {
-        note(noted);
+      if (envelope.data.type === "events_api") {
+        meet(host, envelope.data.payload, to);
       }
     }
     return false;
   } finally {
+    watch.ended(asked || signal.aborted);
     signal.removeEventListener("abort", closing);
     socket.close();
   }
@@ -2071,6 +2170,9 @@ const whoamiSchema = z.object({
   ok: z.boolean(),
   error: z.optional(z.string().check(z.maxLength(200))),
   user_id: z.optional(id),
+  /** The workspace the token is of and, where that is one of several of an organization, the organization: read loosely, as an event's are. */
+  team_id: z.optional(z.unknown()),
+  enterprise_id: z.optional(z.unknown()),
 });
 
 /**
@@ -2398,15 +2500,46 @@ interface GatheredPlace {
   readonly carried: readonly string[];
 }
 
+/** Whose a token is, as an event names the installation it was delivered for: the member, and its workspace and organization. */
+interface Installed {
+  readonly member: string;
+  readonly team: string | undefined;
+  readonly enterprise: string | undefined;
+}
+
+/** Whose a token is, as the messenger answers; or why it does not say. */
+async function installedOf(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  until: AbortSignal,
+): Promise<({ readonly ok: true } & Installed) | Unread> {
+  const asked = await callOf(host, token, WHOAMI_URL, {}, until);
+  if (!asked.ok) {
+    return asked;
+  }
+  const me = whoamiSchema.safeParse(asked.answer);
+  if (!me.success) {
+    return { ok: false, why: "unreadable" };
+  }
+  if (!me.data.ok || me.data.user_id === undefined) {
+    return { ok: false, why: me.data.ok ? "unreadable" : whyOf(me.data.error) };
+  }
+  return {
+    ok: true,
+    member: me.data.user_id,
+    team: workspaceOf(me.data.team_id),
+    enterprise: workspaceOf(me.data.enterprise_id),
+  };
+}
+
 /** The member a token is of, as the messenger answers; nothing where it does not. */
 async function memberOf(
   host: Pick<WakeHost, "fetch">,
   token: string,
   until: AbortSignal,
 ): Promise<string | undefined> {
-  const asked = await callOf(host, token, WHOAMI_URL, {}, until);
-  const me = asked.ok ? whoamiSchema.safeParse(asked.answer) : undefined;
-  return me?.success === true && me.data.ok ? me.data.user_id : undefined;
+  const me = await installedOf(host, token, until);
+  return me.ok ? me.member : undefined;
 }
 
 /**
@@ -2735,6 +2868,457 @@ async function raiseGathered(
   }
 }
 
+/** What the messenger answers the question which conversations a member is in: each read by itself. */
+const listedSchema = z.object({
+  ok: z.boolean(),
+  error: z.optional(z.string().check(z.maxLength(200))),
+  channels: z.optional(z.array(z.unknown()).check(z.maxLength(1000))),
+  response_metadata: z.optional(z.unknown()),
+});
+const conversationSchema = z.object({
+  id,
+  is_im: z.optional(z.unknown()),
+  is_mpim: z.optional(z.unknown()),
+  is_private: z.optional(z.unknown()),
+  is_ext_shared: z.optional(z.unknown()),
+});
+
+/**
+ * A conversation a sweep reads: its id, its kind as an event of a message there names it
+ * (`channel_type`), and whether it is shared with another organization, where the messenger
+ * says either way.
+ */
+interface Swept {
+  readonly id: string;
+  readonly kind: "im" | "mpim" | "group" | "channel";
+  readonly shared: boolean | undefined;
+}
+
+/** One read of a sweep, in its turn after the one before (`pacedOf`). */
+type Asks = <Answer extends { readonly ok: true }>(
+  read: (until: AbortSignal) => Promise<Answer | Unread>,
+) => Promise<Answer | Unread>;
+
+/**
+ * The reads of one sweep, one after another (ADR-0325), each waited for as long as all a wake
+ * reads is, and kept to the messenger's limit on requests: so long apart, and where the
+ * messenger says to wait, held for as long as it says and asked again. Past the longest it is
+ * held for, or the times a sweep is held, nothing more is asked: every read after that is
+ * answered as limited, at no request.
+ */
+function pacedOf(host: Pick<WakeHost, "wait">, until: AbortSignal): Asks {
+  let begun = false;
+  let holds = 0;
+  let over = false;
+  return async (read) => {
+    for (;;) {
+      if (over) {
+        return { ok: false, why: "ratelimited" };
+      }
+      if (begun) {
+        await host.wait(GAP_PACE_MS, until);
+      }
+      begun = true;
+      if (until.aborted) {
+        return { ok: false, why: endedBy(until) };
+      }
+      const answer = await within(host, until, read);
+      if (answer.ok || answer.why !== "ratelimited") {
+        return answer;
+      }
+      const after = answer.after ?? GAP_HOLD_UNSAID_S;
+      if (after > GAP_HOLD_MOST_S || holds >= GAP_HOLDS) {
+        over = true;
+        return answer;
+      }
+      holds += 1;
+      await host.wait(after * 1000, until);
+    }
+  };
+}
+
+/**
+ * The conversations the member is in, as the messenger lists them a page at a time: each once,
+ * however often it is listed, over so many pages and no more, with whether there are more than
+ * these. A page that fails after the first leaves what was listed before it.
+ */
+async function listedOf(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  ask: Asks,
+): Promise<
+  { readonly ok: true; readonly conversations: readonly Swept[]; readonly more: boolean } | Unread
+> {
+  const listed = new Map<string, Swept>();
+  let cursor: string | undefined;
+  for (let pages = 0; pages < GAP_LIST_PAGES; pages += 1) {
+    const page = await ask((until) =>
+      askedOf(
+        host,
+        token,
+        LIST_URL,
+        {
+          types: "im,mpim,public_channel,private_channel",
+          exclude_archived: "true",
+          limit: String(GAP_LIST_PAGE),
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+        until,
+      ),
+    );
+    const parsed = page.ok ? listedSchema.safeParse(page.answer) : undefined;
+    if (!page.ok || parsed?.success !== true || !parsed.data.ok) {
+      if (listed.size > 0) {
+        break;
+      }
+      return !page.ok
+        ? page
+        : { ok: false, why: parsed?.success === true ? whyOf(parsed.data.error) : "unreadable" };
+    }
+    for (const one of parsed.data.channels ?? []) {
+      const conversation = conversationSchema.safeParse(one);
+      if (conversation.success) {
+        listed.set(conversation.data.id, {
+          id: conversation.data.id,
+          kind:
+            conversation.data.is_im === true
+              ? "im"
+              : conversation.data.is_mpim === true
+                ? "mpim"
+                : conversation.data.is_private === true
+                  ? "group"
+                  : "channel",
+          shared:
+            typeof conversation.data.is_ext_shared === "boolean"
+              ? conversation.data.is_ext_shared
+              : undefined,
+        });
+      }
+    }
+    cursor = cursorOf(parsed.data.response_metadata);
+    if (cursor === undefined) {
+      return { ok: true, conversations: [...listed.values()], more: false };
+    }
+  }
+  return { ok: true, conversations: [...listed.values()], more: true };
+}
+
+/**
+ * A message a read answered, in the shape the event of it had (ADR-0325), so that the rules an
+ * event meets say of it what they would have said then: where it was written, as the list of
+ * the member's conversations says, and the installation, as the messenger says whose the token
+ * is. A read says of a message that began a thread that it is in its own, which its event said
+ * of no thread.
+ */
+const eventOf = (message: HeardMessage, where: Swept, me: Installed): unknown => ({
+  event: {
+    ...message,
+    type: "message",
+    channel: where.id,
+    channel_type: where.kind,
+    thread_ts: message.thread_ts === message.ts ? undefined : message.thread_ts,
+  },
+  authorizations: [{ user_id: me.member, team_id: me.team, enterprise_id: me.enterprise }],
+  is_ext_shared_channel: where.shared,
+});
+
+/** The message a channel shows of a member joining, where a read answered one, in the shape its event had; the rules say whether it is the account's own joining. */
+const joinOf = (raw: unknown, where: Swept, me: Installed): unknown =>
+  isObject(raw) && raw.subtype === "channel_join"
+    ? {
+        event: {
+          type: "message",
+          subtype: "channel_join",
+          channel: where.id,
+          channel_type: where.kind,
+          user: raw.user,
+          inviter: raw.inviter,
+          ts: raw.ts,
+        },
+        authorizations: [{ user_id: me.member, team_id: me.team, enterprise_id: me.enterprise }],
+        is_ext_shared_channel: where.shared,
+      }
+    : undefined;
+
+/** A message of a gap as its wake says it (ADR-0325): the line after its first says how long ago it was written, and why it comes late. */
+const lateOf = (host: Pick<WakeHost, "now">, heard: Heard): Heard => ({
+  ...heard,
+  saying: (who) => {
+    const [first, ...rest] = heard.saying(who);
+    const ago = Math.floor((host.now?.() ?? 0) / 1000) - secondsOf(heard.ts);
+    return first === undefined ? rest : [first, { says: lateLine(ago, "Slack") }, ...rest];
+  },
+});
+
+/** A thread a name of the source's own names, where it names one: what was brought from a thread, and a thread followed. */
+const KEPT_BROUGHT_THREAD = /^brought:([A-Z0-9]{1,24}):([0-9]{1,12}\.[0-9]{1,9})$/;
+const KEPT_FOLLOWED_THREAD = /^followed:([A-Z0-9]{1,24}):([0-9]{1,12}\.[0-9]{1,9})$/;
+
+/**
+ * Reads what was written since a moment at which the source stopped listening (ADR-0325), with
+ * the member's own token, and hands each message to the rules an event of it meets (`meet`):
+ *
+ * - the conversations the member is in, as the messenger lists them, of each the latest
+ *   messages written since: the direct ones first, then the group conversations, then the
+ *   channels, those the account left out of what is gathered last, since what is said to the
+ *   account there wakes it all the same;
+ * - threads: after the direct and group conversations, the threads of a direct conversation a
+ *   wake brought the agent from and those begun there since, then the threads the account
+ *   follows; after the channels, the threads begun since in a group conversation or a channel
+ *   that have answers, the ones the account follows by then first;
+ * - in each place where something was said to the agent, the latest such message is raised, in
+ *   its turn among the wakes and one at a time (`raisedInTurn`), with the line that says it
+ *   comes late. A message that woke already is raised by nothing here. Past so many places a
+ *   sweep, a conversation is noted for the gather, which hands it over at its interval, and a
+ *   thread is left to the next message there;
+ * - what wakes nobody is noted for the gather as an event of it is, and a joining told.
+ *
+ * Within bounds, the reads one after another (`pacedOf`). A conversation the messenger refuses
+ * costs that conversation alone. What was left unread is said in one line of the runner's, in
+ * counts, and never to the agent. Without the member's token nothing is read: what the gather
+ * says of that is enough.
+ */
+async function sweepOf(
+  host: WakeHost,
+  since: number,
+  queue: Pick<WakeQueue, "after">,
+  to: Pick<Takes, "join" | "note">,
+  until: AbortSignal,
+): Promise<void> {
+  const token = await host.secret(SLACK_USER_TOKEN);
+  if (token === undefined) {
+    return;
+  }
+  const from = momentAt(since);
+  const ask = pacedOf(host, until);
+  // Whose the token is, asked once more where the messenger did not answer: without it nothing
+  // tells the account's own messages from another's, and nothing is read.
+  const whose = (): Promise<({ readonly ok: true } & Installed) | Unread> =>
+    ask((signal) => installedOf(host, token, signal));
+  const first = await whose();
+  const installed = first.ok || !READ_LATER.includes(first.why) ? first : await whose();
+  const listed = installed.ok ? await listedOf(host, token, ask) : installed;
+  if (until.aborted) {
+    return;
+  }
+  if (!installed.ok || !listed.ok) {
+    host.log(
+      `the slack wake source read nothing of what was written while nothing listened (${listed.ok ? "unreadable" : listed.why})`,
+    );
+    return;
+  }
+  const hears = hearsOf(host.listens(), host.kept);
+  const kinds = ["im", "mpim"];
+  const all = [
+    ...listed.conversations.filter((one) => one.kind === "im"),
+    ...listed.conversations.filter((one) => one.kind === "mpim"),
+    ...listed.conversations.filter((one) => !kinds.includes(one.kind) && !hears.leftOut(one.id)),
+    ...listed.conversations.filter((one) => !kinds.includes(one.kind) && hears.leftOut(one.id)),
+  ];
+  const conversations = all.slice(0, SLACK_GAP_CONVERSATIONS);
+  const known = new Map(listed.conversations.map((one) => [one.id, one]));
+  const counts = {
+    conversations: 0,
+    threads: 0,
+    raised: 0,
+    /** Conversations of which there was more than a sweep reads of one. */
+    longer: 0,
+    /** Not read: past what one sweep reads, not answered for, and refused, by the messenger's word. */
+    past: all.length - conversations.length,
+    later: 0,
+    refused: new Map<string, number>(),
+    /** Places past what a sweep raises: noted for the gather, and left to their next message. */
+    noted: 0,
+    left: 0,
+  };
+  const unread = (why: string): void => {
+    if (READ_LATER.includes(why)) {
+      counts.later += 1;
+    } else {
+      counts.refused.set(why, (counts.refused.get(why) ?? 0) + 1);
+    }
+  };
+  const handOver = async (heard: Heard): Promise<void> => {
+    const woke = (): boolean => host.kept.get(carriedAs(heard.channel, heard.ts)) === "woke";
+    if (woke()) {
+      return;
+    }
+    if (counts.raised >= GAP_WAKES) {
+      const name = freshAs(heard.channel);
+      if (heard.thread === undefined && !hears.leftOut(heard.channel)) {
+        keep(host.kept, name, host.kept.get(name) ?? heard.ts);
+        counts.noted += 1;
+      } else {
+        counts.left += 1;
+      }
+      return;
+    }
+    counts.raised += 1;
+    await raisedInTurn(
+      host,
+      queue,
+      until,
+      (reading) => raiseOf(host, lateOf(host, heard), reading),
+      // Whoever wrote sees that the agent has the message now, as with an event's (ADR-0170).
+      () => !(heard.waits || woke()),
+    );
+  };
+  /** What a read answered of one place, or of a conversation and the threads shown in it: met as events are, and the latest said to the agent in each place raised. */
+  const take = async (
+    where: Swept,
+    messages: readonly HeardMessage[],
+    thread: string | undefined,
+  ): Promise<void> => {
+    const places = saidLatest<Heard>(before);
+    for (const message of messages) {
+      const replied =
+        message.thread_ts !== undefined && message.thread_ts !== message.ts
+          ? message.thread_ts
+          : undefined;
+      // Written since the gap began, and in a thread's read, a reply of that thread: the message
+      // a thread begins with is its conversation's, and read there.
+      if (!before(from, message.ts) || (thread !== undefined && replied !== thread)) {
+        continue;
+      }
+      if (message.user !== undefined && message.user === installed.member) {
+        places.own(broughtOf({ channel: where.id, thread: replied }), message.ts);
+      }
+      meet(host, eventOf(message, where, installed), {
+        ...to,
+        hear: (heard) => places.said(broughtOf(heard), heard.ts, heard),
+      });
+    }
+    for (const heard of places.latest()) {
+      if (until.aborted) {
+        return;
+      }
+      await handOver(heard);
+    }
+  };
+  const threads = new Set<string>();
+  const readThread = async (channel: string, thread: string): Promise<void> => {
+    const where = known.get(channel);
+    const name = `${channel}:${thread}`;
+    // Of a conversation the member is in, as far as the list says, and each thread once.
+    if (where === undefined || threads.has(name) || until.aborted) {
+      return;
+    }
+    threads.add(name);
+    if (threads.size > SLACK_GAP_THREADS) {
+      counts.past += 1;
+      return;
+    }
+    const read = await ask((signal) =>
+      threadOf(host, token, channel, thread, { after: from }, signal),
+    );
+    if (!read.ok) {
+      unread(read.why);
+      return;
+    }
+    counts.threads += 1;
+    counts.longer += read.more ? 1 : 0;
+    await take(where, read.messages, thread);
+  };
+  /** The threads begun since in the conversations read, which have answers: read after their conversations. */
+  const begun: { readonly where: Swept; readonly thread: string }[] = [];
+  const readConversation = async (where: Swept): Promise<void> => {
+    if (until.aborted) {
+      return;
+    }
+    const page = await ask((signal) =>
+      pageOf(
+        host,
+        token,
+        HISTORY_URL,
+        { channel: where.id, limit: String(SLACK_GAP_MESSAGES), oldest: from, inclusive: "false" },
+        signal,
+      ),
+    );
+    if (!page.ok) {
+      unread(page.why);
+      return;
+    }
+    counts.conversations += 1;
+    counts.longer += page.more ? 1 : 0;
+    for (const raw of page.messages) {
+      const joined = joinOf(raw, where, installed);
+      if (joined !== undefined) {
+        meet(host, joined, { ...to, hear: () => undefined });
+      }
+    }
+    const messages = inOrder(page.messages);
+    for (const message of messages.toReversed()) {
+      if (message.latest_reply !== undefined && before(from, message.latest_reply)) {
+        begun.push({ where, thread: message.ts });
+      }
+    }
+    await take(where, messages, undefined);
+  };
+  const direct = conversations.filter((one) => kinds.includes(one.kind));
+  for (const where of direct) {
+    await readConversation(where);
+  }
+  // The names kept, the latest first: a thread heard in lately is read before one long silent.
+  const names = [...host.kept.keys()].toReversed();
+  for (const name of names) {
+    const brought = KEPT_BROUGHT_THREAD.exec(name);
+    if (brought?.[1] !== undefined && brought[2] !== undefined) {
+      if (known.get(brought[1])?.kind === "im") {
+        await readThread(brought[1], brought[2]);
+      }
+    }
+  }
+  for (const one of begun.filter((one) => one.where.kind === "im")) {
+    await readThread(one.where.id, one.thread);
+  }
+  for (const one of host.listens()) {
+    if (one.thread !== undefined && !one.off) {
+      await readThread(one.conversation, one.thread);
+    }
+  }
+  for (const name of names) {
+    const followed = KEPT_FOLLOWED_THREAD.exec(name);
+    if (followed?.[1] !== undefined && followed[2] !== undefined) {
+      if (hearsOf(host.listens(), host.kept).follows(followed[1], followed[2])) {
+        await readThread(followed[1], followed[2]);
+      }
+    }
+  }
+  for (const where of conversations.filter((one) => !kinds.includes(one.kind))) {
+    await readConversation(where);
+  }
+  // What was said in a thread begun since wakes where the account follows the thread, which a
+  // mention of it in the message that began it brought about, or where a reply names it.
+  const follows = hearsOf(host.listens(), host.kept).follows;
+  for (const one of [
+    ...begun.filter((one) => follows(one.where.id, one.thread)),
+    ...begun.filter((one) => !follows(one.where.id, one.thread)),
+  ]) {
+    await readThread(one.where.id, one.thread);
+  }
+  if (until.aborted) {
+    return;
+  }
+  const counted = (count: number, one: string, many = `${one}s`): string =>
+    `${count} ${count === 1 ? one : many}`;
+  const refused = [...counts.refused.values()].reduce((sum, count) => sum + count, 0);
+  const leftovers = [
+    ...(counts.past > 0 ? [`${counts.past} past what one sweep reads`] : []),
+    ...(listed.more ? ["the conversations past what one sweep lists"] : []),
+    ...(counts.later > 0 ? [`${counts.later} the messenger did not answer for`] : []),
+    ...(refused > 0
+      ? [`${refused} it refused (${[...counts.refused.keys()].slice(0, MAX_NAMED).join(", ")})`]
+      : []),
+  ];
+  host.log(
+    `the slack wake source read what was written in the last ${stretchOf(Math.max(0, (host.now?.() ?? 0) - since) / 1000)}, after nothing listened for a while: ${counted(counts.conversations, "conversation")} and ${counted(counts.threads, "thread")}, ${counted(counts.raised, "wake")} raised${
+      leftovers.length === 0 ? "" : `; not read: ${leftovers.join(", ")}`
+    }${counts.longer === 0 ? "" : `; ${counts.longer} longer than a sweep reads`}${
+      counts.noted === 0 ? "" : `; ${counted(counts.noted, "more place")} noted for the gather`
+    }${counts.left === 0 ? "" : `; ${counted(counts.left, "more place")} left to the next message there`}`,
+  );
+}
+
 export const slack: WakeSource = {
   name: "slack",
   async run(host: WakeHost, signal: AbortSignal): Promise<void> {
@@ -2836,10 +3420,18 @@ export const slack: WakeSource = {
       },
       signal,
     );
+    // The moment the source last knew itself to listen is kept while a connection stands, and
+    // what was written in a gap is read once one stands again, in the background of the
+    // listening and in the one order of wakes (ADR-0325, `gapWatch`).
+    const watch = gapWatch(host, {
+      name: "slack",
+      keep: (name, value) => keep(host.kept, name, value),
+      sweep: (since, until) => sweepOf(host, since, queue, { join, note }, until),
+    });
     try {
       // The messenger asks for a new connection now and then: it is opened with what is still
       // being raised carried over, which nothing of it waits for.
-      while (await listen(host, token, hear, join, note, signal)) {
+      while (await listen(host, token, { hear, join, note }, watch, signal)) {
         host.stands("waiting");
         await host.wait(REOPEN_WAIT_MS, signal);
         if (signal.aborted) {
@@ -2848,6 +3440,8 @@ export const slack: WakeSource = {
       }
     } finally {
       await clock.end();
+      // A sweep under way reads no further, and what it has not raised it leaves to the next.
+      await watch.end();
       // What was heard before the source ended is raised still, with nothing more read for it:
       // neither the next connection nor a stop of the runner waits for a messenger to answer.
       await queue.end();
