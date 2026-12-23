@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { setTimeout as wait } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_AGENT_LENGTH,
   MAX_BODY_LENGTH,
@@ -32,529 +32,56 @@ import {
 } from "./cli.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import { type CredentialStore, type Credentials, CredentialsError } from "./credentials.js";
-import type { DirectorySettings, DirectoryStore } from "./directory.js";
+import type { DirectoryStore } from "./directory.js";
 import { TASK_BRIEF_AT_MOST } from "./format.js";
 import { COMMAND_HELP, HELP_BOUNDS } from "./help.js";
 import type { Install } from "./install.js";
 import { lineWithout, readOnWithoutLine } from "./line.js";
-import type { NoticeStore, VersionNotice } from "./notices.js";
 import { CONSOLE_WORDS } from "./pack.js";
 import type { RunnerHost } from "./runner-host.js";
 import type { Listen, ServeHandler } from "./serve.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
-import type { Unsent, UnsentPlace, UnsentStore } from "./unsent.js";
-
-const WHEN = "2026-10-09T10:00:00.000Z";
-const PERSON = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  login: "alice",
-  name: null,
-  avatar: null,
-  role: "member",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-const TASK = {
-  id: "0199c4d8-0000-7000-8000-000000000010",
-  number: 7,
-  title: "Fix the parser",
-  body: "It fails on empty input.",
-  state: "ready",
-  priority: "high",
-  owner: PERSON,
-  workers: [],
-  reviewer: null,
-  parentId: null,
-  category: null,
-  goalId: null,
-  startsOn: null,
-  dueOn: null,
-  startedAt: null,
-  doneAt: null,
-  plugin: null,
-  agent: null,
-  lastRunEndedAt: null,
-  archivedAt: null,
-  links: [],
-  openDecisions: 0,
-  openRuns: 0,
-  createdAt: WHEN,
-  updatedAt: WHEN,
-};
-const GOAL = {
-  id: "0199c4d8-0000-7000-8000-000000000060",
-  title: "Ship v1",
-  body: "What it means.",
-  state: "active",
-  category: null,
-  startsOn: null,
-  dueOn: "2026-11-15",
-  createdBy: PERSON,
-  taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 0 },
-  agent: null,
-  createdAt: WHEN,
-  updatedAt: WHEN,
-};
-const CATEGORY = {
-  key: "engineering",
-  name: "Engineering",
-  color: "blue",
-  createdAt: WHEN,
-  updatedAt: WHEN,
-};
-const RUN = {
-  id: "0199c4d8-0000-7000-8000-000000000020",
-  taskId: TASK.id,
-  taskNumber: TASK.number,
-  person: PERSON,
-  agent: "Claude Code",
-  status: "running",
-  startedAt: WHEN,
-  endedAt: null,
-  lastHeardAt: WHEN,
-  summary: null,
-  reports: [],
-  artifacts: [],
-  waitingFor: null,
-  sessionId: null,
-};
-/** The session of a command that signed in as the account itself (ADR-0084). */
-const COMMAND_SESSION = {
-  id: "0199c4d8-0000-7000-8000-0000000000a1",
-  current: false,
-  createdAt: WHEN,
-  lastSeenAt: WHEN,
-  expiresAt: WHEN,
-  browser: null,
-  browserVersion: null,
-  platform: null,
-  platformVersion: null,
-  device: null,
-  model: null,
-  address: null,
-  seenFrom: { address: null, country: null, region: null, city: null },
-  signedInFrom: { address: null, country: null, region: null, city: null },
-  signedInWith: null,
-  kind: "command",
-  name: "console on mac-mini",
-};
-const DECISION = {
-  id: "0199c4d8-0000-7000-8000-000000000030",
-  question: "Keep the old behaviour?",
-  body: "",
-  options: [
-    { id: "1", label: "Keep it" },
-    { id: "2", label: "Change it" },
-  ],
-  taskId: TASK.id,
-  taskNumber: TASK.number,
-  raisedBy: PERSON,
-  decider: PERSON,
-  run: { id: RUN.id, agent: "Claude Code" },
-  answer: null,
-  outcome: null,
-  deciders: [PERSON],
-  plugin: null,
-  outcomeBy: null,
-  outcomeAgent: null,
-  outcomeAt: null,
-  files: [],
-  createdAt: WHEN,
-  updatedAt: WHEN,
-};
-const ANSWERED = {
-  ...DECISION,
-  answer: {
-    option: "2",
-    note: "Carefully.",
-    by: { ...PERSON, login: "bob" },
-    at: WHEN,
-    agent: null,
-  },
-};
-const COMMENT = {
-  id: "0199c4d8-0000-7000-8000-000000000070",
-  taskId: TASK.id,
-  author: { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" },
-  agent: "Codex on the laptop",
-  body: "Which screen did you mean? See the picture.",
-  files: [
-    {
-      id: "0199c4d8-0000-7000-8000-000000000071",
-      file: { name: "screen.png", size: 2048, contentType: "image/png", sha256: "cd".repeat(32) },
-    },
-  ],
-  createdAt: WHEN,
-};
-const ME = {
-  workspace: {
-    name: "Acme",
-    tokenDaysAtMost: null,
-    skills: { source: "https://skillcdn.test", address: "/gh/acme/skills" },
-    language: null,
-  },
-  person: PERSON,
-  agent: "Claude Code on laptop",
-  session: null,
-  language: null,
-  home: null,
-  decisions: { waiting: 0 },
-  notifications: { unread: 0 },
-  signIn: [],
-  console: { version: "0.1.18", clientRange: ">=0.1.18 <0.2.0" },
-};
-const TOKEN = {
-  id: "0199c4d8-0000-7000-8000-000000000030",
-  name: "Claude Code on laptop",
-  createdAt: WHEN,
-  expiresAt: null,
-  lastUsedAt: null,
-  client: null,
-};
-const CONNECTION = {
-  code: "ABCD-EFGH",
-  url: `${"https://console.test"}/connect/ABCD-EFGH`,
-  secret: "cns_c_secret",
-  expiresAt: WHEN,
-  interval: 1,
-};
-const PROJECT = {
-  packToken: null,
-  glyph: null,
-  archivedAt: null,
-  id: "0199c4d8-0000-7000-8000-000000000050",
-  key: "web",
-  name: "The web app",
-  description: "",
-  visibility: "private",
-  skillsAddress: null,
-  color: null,
-  symbol: null,
-  icon: null,
-  role: "member",
-  openDecisions: 1,
-  openRuns: 0,
-  createdAt: WHEN,
-  updatedAt: WHEN,
-};
-const RULES_PAGE = {
-  id: "0199c4d8-0000-7000-8000-000000000080",
-  path: "rules",
-  title: "Rules",
-  version: 2,
-  updatedBy: PERSON,
-  plugin: null,
-  agent: null,
-  archivedAt: null,
-  createdAt: WHEN,
-  updatedAt: WHEN,
-};
-const RULES_DOC = {
-  ...RULES_PAGE,
-  body: "# Rules of this project\n\nAsk before pushing.",
-  createdBy: PERSON,
-  links: [],
-  backlinks: [],
-  files: [],
-};
-/** The rules as a project answers them: the console's alone at the workspace, and what the project adds. */
-const RULES = {
-  workspace: {
-    source: "reference",
-    body: "# Rules for agents on this board\n\nRead these.",
-    page: null,
-    own: "# Rules for agents on this board\n\nRead these.",
-    added: null,
-  },
-  project: { source: "written", body: RULES_DOC.body, page: RULES_PAGE },
-  plugins: [],
-};
-const ORIGIN = "https://console.test";
-const SIGNED_IN = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret", CONSOLE_PROJECT: "web" };
-const IN = "/api/v1/projects/web";
-
-// The pack of the project, as the console answers it: what the address serves, as the
-// deployment answered (ADR-0031), and the listing the pages show.
-const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-const MOUNT = {
-  address: "/gh/acme/skills",
-  repository: {
-    host: "gh",
-    owner: "acme",
-    name: "skills",
-    defaultBranch: "main",
-    description: null,
-    avatar: "https://avatars.example/acme.png",
-  },
-  ref: null,
-  pinned: false,
-  commit: COMMIT,
-  path: "",
-  verified: false,
-  image: null,
-  index: {
-    status: "ready",
-    truncated: false,
-    manifest: {
-      path: "SKILLCDN.md",
-      name: "Acme",
-      description: "What Acme does, as skills.",
-      language: "en",
-      translations: {},
-    },
-    skillCount: 1,
-    documentCount: 12,
-    skills: [
-      {
-        path: "review/SKILL.md",
-        name: "review",
-        directory: "review",
-        description: "Reviews a change.",
-        warnings: [],
-        translations: {},
-      },
-    ],
-    documents: [{ path: "docs/guide.md", title: "Guide", summary: null }],
-    diagnostics: [],
-  },
-};
-const LISTING = {
-  address: "/gh/acme/skills",
-  source: "https://skillcdn.test",
-  page: "https://skillcdn.test/gh/acme/skills",
-  status: "ready",
-  refusal: null,
-  pack: { name: "Acme", description: "What Acme does, as skills.", language: "en" },
-  counts: { skills: 1, documents: 12 },
-  items: [
-    {
-      name: "review",
-      description: "Reviews a change.",
-      directory: "review",
-      path: "review/SKILL.md",
-      page: "https://skillcdn.test/gh/acme/skills?skill=review%2FSKILL.md",
-      uri: "skill://gh/acme/skills/review/SKILL.md",
-      translations: {},
-    },
-  ],
-  mount: MOUNT,
-};
-const OPEN_RUNS = `GET ${IN}/runs?open=true&mine=true&brief=true`;
-
-interface Answer {
-  readonly status?: number;
-  readonly body?: unknown;
-}
-
-/** What a console says of itself on every answer (ADR-0025); the fake says nothing unless told. */
-interface Says {
-  readonly version?: string;
-  readonly clientRange?: string;
-  /** The test means the command to ask for what the table does not list, which is answered 404. */
-  readonly unlisted?: boolean;
-}
-
-/**
- * A console that answers from a table: one answer per route, or several in turn. A route the
- * table does not list is answered 404 and fails the test once it is over: a command that asked
- * for the wrong thing would otherwise read as one the console refused.
- */
-function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says = {}) {
-  const calls: { key: string; init: RequestInit | undefined; body: unknown }[] = [];
-  const unlisted = new Set<string>();
-  if (says.unlisted !== true) {
-    onTestFinished(() => {
-      if (unlisted.size > 0) {
-        throw new Error(`asked of the console and not in its table: ${[...unlisted].join(", ")}`);
-      }
-    });
-  }
-  const headers = {
-    "content-type": "application/json",
-    ...(says.version === undefined ? {} : { "console-version": says.version }),
-    ...(says.clientRange === undefined ? {} : { "console-client-range": says.clientRange }),
-  };
-  const fetch: CliIo["fetch"] = async (url, init) => {
-    const key = `${init?.method ?? "GET"} ${url.replace(ORIGIN, "")}`;
-    const raw = init?.body;
-    calls.push({ key, init, body: typeof raw === "string" ? JSON.parse(raw) : undefined });
-    const entry = table[key];
-    const answer = Array.isArray(entry) ? (entry.length > 1 ? entry.shift() : entry[0]) : entry;
-    if (answer === undefined) {
-      unlisted.add(key);
-      return new Response(
-        JSON.stringify({ error: { code: "not_found", message: "Nothing here." } }),
-        { status: 404, headers },
-      );
-    }
-    return new Response(answer.body === undefined ? null : JSON.stringify(counted(answer.body)), {
-      status: answer.status ?? 200,
-      headers,
-    });
-  };
-  return { fetch, calls };
-}
-
-/** What the console answers of what it does not have: for what a test asks for in vain. */
-const MISSING: Answer = {
-  status: 404,
-  body: { error: { code: "not_found", message: "Nothing here." } },
-};
-
-/** What an account that listens nowhere, that took no turn, and whose plate is empty is answered. */
-const NO_LISTENS: Answer = { body: { items: [], revision: 0 } };
-const NO_TURNS: Answer = { body: { items: [], more: false, since: WHEN, conversation: null } };
-const NO_WORK: Answer = { body: { tasks: [], closed: [], reviews: [], decisions: [] } };
-
-/**
- * A page of a list as the console answers one: with how many the listing holds, and of a run how
- * many reports it has, which is what stands here where a test says no other number.
- */
-function counted(body: unknown): unknown {
-  const page = body as Readonly<Record<"items" | "more" | "open", unknown>> | null;
-  if (!Array.isArray(page?.items) || (page.more ?? page.open) === undefined) {
-    return body;
-  }
-  const items = page.items.map((item) =>
-    Array.isArray(item?.reports) ? { reportCount: item.reports.length, ...item } : item,
-  );
-  return { total: items.length, ...page, items };
-}
-
-/**
- * The listing an agent command reads first, to find its account by handle or by login: an
- * account a handle, each signing in as `acme-<handle>` and supervised by whoever asks.
- */
-const accounts = (...handles: string[]) => ({
-  "GET /api/v1/agents": {
-    body: {
-      items: handles.map((handle, at) => ({
-        person: {
-          ...PERSON,
-          id: `0199c4d8-0000-7000-8000-0000000009${String(at).padStart(2, "0")}`,
-          login: `acme-${handle}`,
-          kind: "agent",
-          handle,
-        },
-        manager: null,
-        supervised: true,
-        state: null,
-        runner: null,
-      })),
-    },
-  },
-});
-
-function memoryStore(initial?: Credentials) {
-  let kept = initial;
-  const store: CredentialStore = {
-    async load() {
-      return kept;
-    },
-    async save(credentials) {
-      kept = credentials;
-      return "/home/alice/.config/skillcdn-console/credentials.json";
-    },
-    async clear() {
-      kept = undefined;
-    },
-  };
-  return { store, kept: () => kept };
-}
-
-/** One login kept, at a console, as its default. */
-function one(url: string, token: string, account = "alice"): Credentials {
-  return {
-    default: url,
-    logins: [{ url, account, token, agent: undefined, since: undefined }],
-  };
-}
-
-function memoryNotices(initial?: VersionNotice) {
-  let kept = initial;
-  const store: NoticeStore = {
-    async load() {
-      return kept;
-    },
-    async save(notice) {
-      kept = notice;
-    },
-  };
-  return { store, kept: () => kept };
-}
-
-/** The words a sending did not send, kept in memory: one text a place, by console, account and place. */
-function memoryUnsent() {
-  const kept = new Map<string, Unsent>();
-  const of = (place: UnsentPlace): string => JSON.stringify([place.url, place.account, place.key]);
-  const store: UnsentStore = {
-    async load(place) {
-      return kept.get(of(place));
-    },
-    async save(place, unsent) {
-      kept.set(of(place), unsent);
-      return true;
-    },
-    async remove(place) {
-      kept.delete(of(place));
-      return true;
-    },
-  };
-  return { store, kept };
-}
-
-function memoryDirectory(initial?: DirectorySettings) {
-  let kept = initial;
-  const store: DirectoryStore = {
-    async load() {
-      return kept;
-    },
-    async save(settings) {
-      kept = settings;
-      return "/work/app/.skillcdn-console.json";
-    },
-  };
-  return { store, kept: () => kept };
-}
-
-function harness(overrides: Partial<CliIo> & { readonly fetch: CliIo["fetch"] }) {
-  const out: string[] = [];
-  const err: string[] = [];
-  const io: CliIo = {
-    env: {},
-    stdout: (text) => {
-      out.push(text);
-    },
-    stderr: (text) => {
-      err.push(text);
-    },
-    readStdin: async () => "",
-    readFile: async () => {
-      throw new Error("no files here");
-    },
-    readBytes: async () => {
-      throw new Error("no files here");
-    },
-    writeBytes: async () => {
-      throw new Error("nowhere to write");
-    },
-    store: memoryStore().store,
-    directory: memoryDirectory().store,
-    sleep: async () => undefined,
-    now: () => 0,
-    // The fakes here say what version they like: the command's floor stands aside unless a test sets it.
-    consoleAtLeast: "0.0.0",
-    ...overrides,
-  };
-  return { io, out: () => out.join(""), err: () => err.join("") };
-}
+import {
+  ANSWERED,
+  CATEGORY,
+  COMMAND_SESSION,
+  COMMENT,
+  COMMIT,
+  CONNECTION,
+  DECISION,
+  GOAL,
+  LISTING,
+  ME,
+  MOUNT,
+  PERSON,
+  PROJECT,
+  RULES,
+  RULES_DOC,
+  RULES_PAGE,
+  RUN,
+  TASK,
+  TOKEN,
+  WHEN,
+} from "./testing/board.js";
+import {
+  type Answer,
+  accounts,
+  fakeConsole,
+  harness,
+  IN,
+  MISSING,
+  memoryDirectory,
+  memoryNotices,
+  memoryStore,
+  memoryUnsent,
+  NO_LISTENS,
+  NO_TURNS,
+  NO_WORK,
+  OPEN_RUNS,
+  ORIGIN,
+  one,
+  SIGNED_IN,
+} from "./testing/cli.js";
 
 describe("the console command", () => {
   it("says how it is used, and refuses what it does not understand", async () => {
