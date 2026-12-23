@@ -1,6 +1,6 @@
 import type { Config } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
-import { migrateDatabase } from "../db/migrate.js";
+import { MIGRATE_ROLE_LOCK_WAIT_MS, migrateDatabase } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { blobStoreOf, buildPlugins } from "./api.js";
@@ -15,9 +15,15 @@ export async function runMigrate(
   logger: Logger,
   /** The compiled plugin host; another where the role runs from its sources, as its tests do. */
   hostEntry?: string,
+  /** How long it waits, each time it asks, while another run holds the migrations' lock. */
+  lockWaitMs: number = MIGRATE_ROLE_LOCK_WAIT_MS,
 ): Promise<void> {
   const { latest, indexes } = await migrateDatabase(config.database.url, {
     ca: config.database.ca,
+    lock: {
+      waitMs: lockWaitMs,
+      onWait: (holder) => logger.info({ holder }, "waiting for the migrations' lock"),
+    },
   });
   logger.info({ latest }, "migrations applied");
   // One line whoever rolls a version out reads: which indexes this run built, and any it could
@@ -29,7 +35,7 @@ export async function runMigrate(
     logger.error({ ...built, left: indexes.failed }, "indexes built");
   }
   if (config.plugins.dir !== undefined) {
-    await upgradePlugins(config, logger, hostEntry);
+    await upgradePlugins(config, logger, hostEntry, lockWaitMs);
   }
 }
 
@@ -42,6 +48,7 @@ async function upgradePlugins(
   config: Config,
   logger: Logger,
   hostEntry: string | undefined,
+  lockWaitMs: number,
 ): Promise<void> {
   const database = createDatabase({
     connectionString: config.database.url,
@@ -60,6 +67,8 @@ async function upgradePlugins(
       logger,
       hostEntry,
       false,
+      undefined,
+      lockWaitMs,
     );
     await host.start();
     try {

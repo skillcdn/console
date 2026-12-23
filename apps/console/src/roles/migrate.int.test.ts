@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { pluginPath, REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "../adapters/pg-blob-store.js";
@@ -86,6 +87,8 @@ const kinds = async (): Promise<string[]> =>
 const migrate = async (
   /** What the environment says beside the database and the plugins: the board's name, where the task is given one. */
   environment: Record<string, string> = { WORKSPACE_NAME: "Acme" },
+  /** How long it waits for the migrations' lock; as a deployment's does where left out. */
+  lockWaitMs?: number,
 ): Promise<Record<string, unknown>[]> => {
   const lines: Record<string, unknown>[] = [];
   const logger = pino(
@@ -106,6 +109,7 @@ const migrate = async (
     ),
     logger,
     HOST_ENTRY,
+    lockWaitMs,
   );
   return lines;
 };
@@ -253,5 +257,37 @@ describe("the migrate role, with a plugin in the image", () => {
       .select({ name: workspaces.name })
       .from(workspaces);
     expect(row?.name).toBe("Acme");
+  }, 120_000);
+
+  it("waits while another run holds the migrations' lock, saying whom for, and fails where it does not get it", async () => {
+    const other = new Client({
+      connectionString: testDatabase.connectionString,
+      application_name: "console-plugin-migrate",
+    });
+    await other.connect();
+    try {
+      await other.query("select pg_advisory_lock(5434002)");
+      await expect(migrate({}, 200)).rejects.toThrow(
+        /^another run of the migrations held their lock for more than 0\.2 s: console-plugin-migrate, .*; try again once it has ended$/,
+      );
+      const going = migrate({});
+      const waiting = async () =>
+        (
+          await drizzleOf(testDatabase.database).execute(
+            sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'console-migrate' and query like '%pg_try_advisory_lock%'`,
+          )
+        ).rows.length;
+      await expect.poll(waiting, { timeout: 5_000 }).toBe(1);
+      await other.query("select pg_advisory_unlock(5434002)");
+      const lines = await going;
+      expect(lines[0]).toMatchObject({
+        level: 30,
+        msg: "waiting for the migrations' lock",
+        holder: expect.stringMatching(/^console-plugin-migrate, process \d+ at the database/),
+      });
+      expect(lines[1]?.msg).toBe("migrations applied");
+    } finally {
+      await other.end();
+    }
   }, 120_000);
 });

@@ -409,7 +409,8 @@ The statement that gives the role its password carries what the server keeps of 
 Where the database refuses to make the role or to change it, provisioning is refused (`plugin.unavailable`) in words that name the role and give the database's code and words, and never the statement: enabling is refused so, and a plugin enabled before stays enabled, with those words among its problems and in a `plugin.failed` event.
 The plugin's `migrations/*.sql`, in the order of their names, are applied as the plugin's role under the console's migration lock, by the `migrate` role, when an administrator enables the plugin and at every start of a process that finds it enabled, those applied recorded in `plugin_<key>._migrations`.
 Where every one is in, the lock is not asked for.
-A run that has one to apply and finds the lock held waits ten seconds, as the console's own migrations do, and then gives up in words that name the session that holds it (`plugin.unavailable`), told as a refused provisioning is.
+A process that has one to apply and finds the lock held waits ten seconds, and then gives up in words that name the session that holds it (`plugin.unavailable`), told as a refused provisioning is.
+The `migrate` role, which serves nobody meanwhile, waits five minutes, and ends there ("Lifecycle").
 The plugins of one start wait once between them: the next one asks once more and gives up at once, so that a start is held up by ten seconds and not by ten for each plugin.
 The plugin then answers on the schema it has, and the process tries it again by itself every half a minute, until it gets the lock or finds nothing left to apply, as where the run that held it applied them.
 An administrator who enables it again while the lock is still held is refused in those words, and the plugin stays enabled as it was and is tried again all the same.
@@ -586,6 +587,7 @@ Upgrades: the `migrate` role, before the `api` and `worker` roles start on a new
 An upgrade runs as the plugin itself, with every role of its own, and reaches through `ctx` what a job reaches: its records, its SQL, the board within its capabilities, its events and its outbound requests; its secrets only where the role is given the sign-in configuration the `api` role has, which a deployment need not give it.
 Each step that went through moves the install one data version on and leaves `plugin.upgraded`; a step that fails stops that plugin there with `plugin.failed` and its reason, and the other plugins go on.
 The role's last line, `plugin upgrades applied`, says how many steps ran and how many plugins are left behind their code (`failed`, with their keys in `behind`), and is an error where there is one; the role ends well either way, since the console's own migrations went through.
+Where another run holds the migrations' lock for longer than it waits, or its own session that holds it is ended, the role ends with `70` instead, in words that name the plugin and say to run it again: a process that serves tries the migrations again and never the upgrades.
 
 A plugin whose records are behind its code, because the role did not run or a step failed, stays enabled and is loaded: a plugin is written to read the records of the version before.
 It is said, though: `problems` on `GET /api/v1/plugins` names the data version of the records and of the code, to an administrator on the settings page and to whoever runs `console plugins`.

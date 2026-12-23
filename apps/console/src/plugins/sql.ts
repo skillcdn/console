@@ -25,11 +25,7 @@ import {
 import { sql } from "drizzle-orm";
 import { Client, Pool, type PoolClient, type QueryConfig } from "pg";
 import { type Database, drizzleOf, SESSION_OPTIONS, sslOf } from "../db/client.js";
-import {
-  MIGRATION_LOCK_WAIT_MS,
-  MigrationLockHeldError,
-  takeMigrationLock,
-} from "../db/migrate.js";
+import { MigrationLockHeldError, takeMigrationLock } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 
 /** The bytes a result may hold as JSON: `MAX_PLUGIN_MESSAGE_BYTES`, measured before it crosses to the host. */
@@ -84,7 +80,7 @@ export interface PluginSqlOptions {
   readonly transactionMs?: number | undefined;
   /** How long one migration of a plugin's may run; what a step of a plugin's life has unless a test says otherwise. */
   readonly migrationMs?: number | undefined;
-  /** How long a run waits for the migrations' lock; as long as the console's own unless a test says otherwise. */
+  /** How long a run waits for the migrations' lock: a moment where left out, since the process serves, and longer for the `migrate` role. */
   readonly lockWaitMs?: number | undefined;
 }
 
@@ -1031,12 +1027,17 @@ export class PluginSqlService {
    * that wait and asks once, so that a start waits once, however many have a migration to apply,
    * and so does the process as it tries them again.
    */
-  private async takeLock(lock: Client): Promise<void> {
+  private async takeLock(key: string, lock: Client): Promise<void> {
     const last = this.lockWait;
     const goesOn = last !== undefined && Date.now() - last.gaveUpAt < LOCK_WAIT_KEPT_MS;
     const since = goesOn ? last.since : Date.now();
     try {
-      await takeMigrationLock(lock, this.options.lockWaitMs ?? MIGRATION_LOCK_WAIT_MS, since);
+      await takeMigrationLock(lock, {
+        waitMs: this.options.lockWaitMs,
+        since,
+        onWait: (holder) =>
+          this.options.logger.info({ plugin: key, holder }, "waiting for the migrations' lock"),
+      });
       this.lockWait = undefined;
     } catch (error) {
       if (!(error instanceof MigrationLockHeldError)) {
@@ -1093,7 +1094,7 @@ export class PluginSqlService {
       // The console's own migration lock, never asked for in a statement that waits: an index a
       // run of `migrate` builds under the lock would wait for that statement, which waits for
       // the run (ADR-0285).
-      await this.takeLock(lock);
+      await this.takeLock(key, lock);
       // Read again under the lock: the run that held it may have applied them.
       const done = await this.appliedOf(key, true);
       for (const name of names) {

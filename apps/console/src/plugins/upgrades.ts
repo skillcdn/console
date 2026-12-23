@@ -13,7 +13,7 @@ import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import type { Discovery } from "./discovery.js";
 import type { PluginHost } from "./host.js";
-import type { PluginSqlService } from "./sql.js";
+import { MigrationsWaitRefusal, type PluginSqlService } from "./sql.js";
 
 export interface UpgradeOptions {
   readonly database: Database;
@@ -35,7 +35,10 @@ export interface UpgradeOutcome {
   readonly failed: readonly string[];
 }
 
-/** Runs the pending upgrades of every enabled plugin; answers how many steps ran, and which plugins failed. */
+/**
+ * Runs the pending upgrades of every enabled plugin; answers how many steps ran, and which
+ * plugins failed. Throws where only the migrations' lock was in the way: the run is to be made again.
+ */
 export async function runPluginUpgrades(options: UpgradeOptions): Promise<UpgradeOutcome> {
   const { database, workspace, host, discovery, logger, clock } = options;
   const failures: string[] = [];
@@ -64,6 +67,14 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
           }
         }
       } catch (error) {
+        // Nothing is wrong with the plugin, and its upgrades wait for its schema: the api and the
+        // worker try its migrations again and never the upgrades, which are this role's alone.
+        if (error instanceof MigrationsWaitRefusal) {
+          throw new Error(
+            `the migrations of the plugin ${plugin.key} were not applied, nor its records upgraded: ${error.message}; run migrate again, which goes on from where this run stopped`,
+            { cause: error },
+          );
+        }
         const problem = `the plugin's schema or migrations failed: ${error instanceof Error ? error.message : String(error)}`;
         logger.error({ plugin: plugin.key }, problem);
         await recordPluginFailure(database, {

@@ -16,6 +16,8 @@ const MIGRATIONS_TABLE = "__drizzle_migrations";
 const MIGRATION_LOCK_KEY = 5_434_002;
 /** How long a run waits for the migrations' lock another run holds, a plugin's as the console's own: the connection's lock timeout. */
 export const MIGRATION_LOCK_WAIT_MS = 10_000;
+/** How long the `migrate` role waits for it, which nobody waits to be served by: an index built or a plugin's migration applied elsewhere takes minutes. */
+export const MIGRATE_ROLE_LOCK_WAIT_MS = 300_000;
 const MIGRATION_LOCK_RETRY_MS = 100;
 
 /** Another run held the migrations' lock past the wait; the message says which session holds it. */
@@ -39,7 +41,7 @@ function latestMigration(): { tag: string; when: number } | undefined {
  */
 export async function migrateDatabase(
   connectionString: string,
-  options: { readonly ca?: string | undefined } = {},
+  options: { readonly ca?: string | undefined; readonly lock?: LockWait | undefined } = {},
 ): Promise<{ latest: string; indexes: IndexesBuilt }> {
   const client = new Client({
     connectionString,
@@ -50,7 +52,7 @@ export async function migrateDatabase(
   await client.connect();
   let indexes: IndexesBuilt;
   try {
-    await takeMigrationLock(client);
+    await takeMigrationLock(client, options.lock);
     await migrate(drizzle({ client }), {
       migrationsFolder: MIGRATIONS_FOLDER,
       migrationsSchema: MIGRATIONS_SCHEMA,
@@ -64,6 +66,16 @@ export async function migrateDatabase(
   return { latest: latestMigration()?.tag ?? "none", indexes };
 }
 
+/** How a run waits for the migrations' lock while another holds it. */
+export interface LockWait {
+  /** How long; MIGRATION_LOCK_WAIT_MS where left out. */
+  readonly waitMs?: number | undefined;
+  /** Since when, for one that goes on from another's wait. */
+  readonly since?: number | undefined;
+  /** Told once, as a wait begins, which session holds the lock. */
+  readonly onWait?: ((holder: string | undefined) => void) | undefined;
+}
+
 /**
  * Takes the migrations' lock, asking again while another run holds it, and never by a statement
  * that waits for it: a statement under way holds a snapshot, and an index built concurrently
@@ -75,11 +87,9 @@ export async function migrateDatabase(
  */
 export async function takeMigrationLock(
   client: Client,
-  /** How long to wait, shorter only in a test that sees a run give up, and since when, for one that goes on from another's wait. */
-  waitMs: number = MIGRATION_LOCK_WAIT_MS,
-  since: number = Date.now(),
+  { waitMs = MIGRATION_LOCK_WAIT_MS, since = Date.now(), onWait }: LockWait = {},
 ): Promise<void> {
-  for (;;) {
+  for (let waits = false; ; waits = true) {
     const { rows } = await client.query<{ locked: boolean }>(
       "select pg_try_advisory_lock($1) as locked",
       [MIGRATION_LOCK_KEY],
@@ -88,16 +98,20 @@ export async function takeMigrationLock(
       return;
     }
     if (Date.now() - since >= waitMs) {
+      const holder = await lockHolder(client);
       throw new MigrationLockHeldError(
-        `another run of the migrations held their lock for more than ${waitMs / 1000} s: ${await lockHolder(client)}`,
+        `another run of the migrations held their lock for more than ${waitMs / 1000} s: ${holder === undefined ? "it ended just now, so try again" : `${holder}; try again once it has ended`}`,
       );
+    }
+    if (!waits) {
+      onWait?.(await lockHolder(client));
     }
     await new Promise((resolve) => setTimeout(resolve, MIGRATION_LOCK_RETRY_MS));
   }
 }
 
 /** Who holds the migrations' lock, for whoever reads why a run gave up: what to wait for, or to end. */
-async function lockHolder(client: Client): Promise<string> {
+async function lockHolder(client: Client): Promise<string | undefined> {
   // A lock of one number lies in the catalog as its two halves, the higher one zero here.
   const { rows } = await client.query<{ pid: number; name: string; since: Date | null }>(
     "select a.pid, a.application_name as name, a.backend_start as since from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and l.granted and l.classid = 0 and l.objid = $1 and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())",
@@ -105,8 +119,8 @@ async function lockHolder(client: Client): Promise<string> {
   );
   const [holder] = rows;
   return holder === undefined
-    ? "it ended just now, so try again"
-    : `${holder.name}, process ${holder.pid} at the database${holder.since === null ? "" : `, there since ${holder.since.toISOString()}`}; try again once it has ended`;
+    ? undefined
+    : `${holder.name}, process ${holder.pid} at the database${holder.since === null ? "" : `, there since ${holder.since.toISOString()}`}`;
 }
 
 export interface SchemaStatus {

@@ -789,6 +789,8 @@ export async function buildPlugins(
   renames = true,
   /** The previews of pictures, for a plugin that reads a file's; none is drawn where left out, as in `migrate`. */
   previews?: Previews,
+  /** How long the plugins' migrations wait for the migrations' lock, where the role has longer than one that serves. */
+  lockWaitMs?: number,
 ): Promise<{
   plugins: Plugins;
   host: PluginHost;
@@ -850,6 +852,7 @@ export async function buildPlugins(
       connectionString: config.database.url,
       ca: config.database.ca,
       logger,
+      lockWaitMs,
     }),
     clock: systemClock,
     logger,

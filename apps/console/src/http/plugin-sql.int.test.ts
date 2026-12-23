@@ -363,6 +363,11 @@ describe("a plugin with a schema of its own", () => {
         state: "enabled",
         projects: "all",
       });
+      // The migrate role goes on with no plugin whose migrations it could not apply: the api and
+      // the worker try those again and never the upgrades of its records.
+      await expect(late.upgrade()).rejects.toThrow(
+        /^the migrations of the plugin tally were not applied, nor its records upgraded: .*: console-migrate, .*; run migrate again, which goes on from where this run stopped$/,
+      );
       await run.end();
       await expect.poll(() => problems(soon)).toEqual([]);
       expect((await soon.invoke("tally", "command", "count", {}, invoker())).text).toBe("0");

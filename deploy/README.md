@@ -607,6 +607,8 @@ None is on by default: a console of one organization needs none of them.
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off.
+- `migrate` waits while another run holds the migrations' lock, up to five minutes each time it asks: for the console's own, and for the plugins'.
+  It logs `waiting for the migrations' lock` with the session that holds it (`holder`), and where it does not get it ends with `70` and says so.
 - The lines the roles log at start are stable, so that a deployment's check may look for them:
   `migrate` logs `migrations applied`, then `indexes built`, which names the indexes it built beside the running console (`built`, none once they are there) and counts those it could not (`failed`), as an error where there is one, with what the database said of each (`left`),
   the run going through and the next one building them ([ADR-0285](../docs/adr/deploy.md)), and with plugins in the image ends with `plugin upgrades applied`, which says how many steps ran (`steps`) and how many plugins are left behind their code (`failed`,
@@ -666,6 +668,7 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
 ## Rollout contract
 
 1. Build the image from the commit, and run its `migrate` role once against the database, before anything else of the new version starts.
+   Where it ends with anything but `0`, start nothing of the new version: read why, and run it again, which goes on from where it stopped.
    Migrations only add (expand); what the previous version reads is removed in a later release (contract), so the old `api` and `worker` keep working while the new ones roll out.
    After the migrations it builds, concurrently, the indexes made beside a running console, which hold no write of the board: the first time, about a second for a million events on a development machine.
 2. Start the new `api` replicas; the platform sends traffic once `GET /readyz` answers `200`, which it does only with the schema of this build applied and the workspace found.
