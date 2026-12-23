@@ -267,7 +267,7 @@ const DEFAULT_END_MS = 5_000;
 /** How long its output has to close after it. */
 const DEFAULT_CLOSE_MS = 2_000;
 /** The longest line that is read from either side. */
-const MAX_LINE_LENGTH = 64 * 1024 * 1024;
+export const MAX_LINE_LENGTH = 64 * 1024 * 1024;
 /** How deep a message may nest before it is not passed on. */
 const MAX_DEPTH = 256;
 /** How much of what the program said is said on in a refusal: its first line. */
@@ -673,6 +673,8 @@ export interface RelayOptions {
   readonly callMs?: number | undefined;
   /** How long the program has to end by itself once nothing more is coming; a test shortens it. */
   readonly endMs?: number | undefined;
+  /** The longest line that is read from either side; a test shortens it. */
+  readonly lineLength?: number | undefined;
   /**
    * A line of the relay's own for the server's instructions, which the product hands its agent
    * in every session: added to what the program answers to the product's `initialize`, after
@@ -871,6 +873,7 @@ const shownOnThePage = (edge: string): string =>
  */
 export async function relayBrowser(options: RelayOptions): Promise<number> {
   const { child, store } = options;
+  const longest = options.lineLength ?? MAX_LINE_LENGTH;
   const scrub = createScrubber();
   /** The relay's own requests are numbered under a word of its own, which no product's id is. */
   const mine = `console-relay-${options.nonce()}`;
@@ -1678,11 +1681,11 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   const passOn = (line: unknown, length: number): void => {
     let out: string | undefined;
     try {
-      out = JSON.stringify(scrub.message(line, MAX_LINE_LENGTH - length));
+      out = JSON.stringify(scrub.message(line, longest - length));
     } catch {
       out = undefined;
     }
-    if (out !== undefined && out.length <= MAX_LINE_LENGTH) {
+    if (out !== undefined && out.length <= longest) {
       options.output(out);
     } else if (isObject(line) && line.method === undefined && line.id !== undefined) {
       say({
@@ -1696,7 +1699,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   const fromProgram = (async (): Promise<void> => {
     try {
       for await (const text of child.lines) {
-        if (text.trim().length === 0 || text.length > MAX_LINE_LENGTH) {
+        if (text.trim().length === 0 || text.length > longest) {
           continue;
         }
         let line: unknown;
@@ -1783,7 +1786,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         }
         let line: unknown;
         try {
-          line = text.length > MAX_LINE_LENGTH ? undefined : JSON.parse(text);
+          line = text.length > longest ? undefined : JSON.parse(text);
         } catch {
           line = undefined;
         }
