@@ -44,8 +44,8 @@
       "default": "./dist/icons/index.js"
     },
     "./cli": {
-      "types": "./dist/cli/cli.d.ts",
-      "default": "./dist/cli/cli.js"
+      "types": "./dist/cli.d.ts",
+      "default": "./dist/cli.js"
     },
     "./runner": {
       "types": "./dist/runner.d.ts",
