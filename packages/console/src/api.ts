@@ -822,6 +822,7 @@ export {
   restWritersSchema,
   SERVICE_KINDS,
   type ServiceProblem,
+  serviceAsKept,
   serviceProblem,
   serviceProblemOf,
   serviceShapeOf,

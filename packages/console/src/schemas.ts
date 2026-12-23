@@ -575,7 +575,9 @@ export function serviceProblemOf(
     return { what: "role" };
   }
   for (const name of names) {
-    const spelled = shape.parameters[name];
+    // An entry of its own alone, as the kind's is: a parameter spelled as something every
+    // object has is one the kind does not take.
+    const spelled = Object.hasOwn(shape.parameters, name) ? shape.parameters[name] : undefined;
     if (spelled === undefined) {
       return { what: "unknown", parameter: name };
     }
@@ -584,6 +586,31 @@ export function serviceProblemOf(
     }
   }
   return undefined;
+}
+
+/**
+ * A service as it is read from where it was kept: of a kind the package knows, its kind and the
+ * parameters that kind takes, spelled as they are, and nothing besides; of a kind it does not
+ * know, as it is. A kind is any word until the package knows it, so a row may hold under it
+ * what was named before, a parameter the kind does not take or a value that is not spelled as
+ * one: left out here, it reaches no line an agent reads and no form that has no field for it.
+ */
+export function serviceAsKept(service: Readonly<Record<string, string>>): Record<string, string> {
+  const kind = service.kind;
+  const shape =
+    kind !== undefined && Object.hasOwn(SERVICE_SHAPES, kind) ? SERVICE_SHAPES[kind] : undefined;
+  if (shape === undefined) {
+    return { ...service };
+  }
+  return Object.fromEntries(
+    Object.entries(service).filter(
+      ([name, value]) =>
+        name === "kind" ||
+        (Object.hasOwn(shape.parameters, name) &&
+          typeof value === "string" &&
+          shape.parameters[name]?.test(value) === true),
+    ),
+  );
 }
 
 /** What is wrong with a service named for a role, in a few English words for a program, or nothing. */

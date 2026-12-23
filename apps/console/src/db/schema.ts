@@ -117,7 +117,8 @@ export const workspaces = pgTable(
      * a service is put together; and the services its agents work with, each its kind and a few
      * short parameters, no secret among them: the one it signs in through, its git host, and its
      * messengers as a list (ADR-0324). A row written before the list names one `messenger`,
-     * which is read as the list of that one.
+     * which is read as the list of that one; a row written since keeps the list's first as
+     * `messenger` beside it, for a console of before the list.
      */
     handle: text(),
     domain: text(),

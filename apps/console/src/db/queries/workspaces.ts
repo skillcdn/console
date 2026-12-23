@@ -3,6 +3,7 @@ import {
   messengersOf,
   type PeopleVisibility,
   type RestWorkspaceServices,
+  serviceAsKept,
   servicesAnswerOf,
   type WeekStart,
 } from "@skillcdn/console/api";
@@ -131,7 +132,9 @@ const sameMessengers = (a: readonly Service[], b: readonly Service[]): boolean =
  * A row's settings as the rest of the console reads them: the services in the shape they are
  * answered in, whichever shape the row was written in (ADR-0324). A row of before the list
  * names one `messenger`, read as the list of that one; it is written as a list the next time
- * an administrator changes a service.
+ * an administrator changes a service. Each service is read as its kind takes it
+ * (`serviceAsKept`): a row may hold, under a kind the console learned since, what was named
+ * while that kind was any word.
  */
 const settingsOf = (
   row: Omit<WorkspaceSettings, "services"> & {
@@ -140,9 +143,10 @@ const settingsOf = (
 ): WorkspaceSettings => ({
   ...row,
   services: servicesAnswerOf({
-    identity: row.services.identity,
-    git: row.services.git,
-    messengers: messengersOf(row.services),
+    identity:
+      row.services.identity === undefined ? undefined : serviceAsKept(row.services.identity),
+    git: row.services.git === undefined ? undefined : serviceAsKept(row.services.git),
+    messengers: messengersOf(row.services).map(serviceAsKept),
   }),
 });
 
@@ -351,12 +355,14 @@ export async function updateWorkspaceSettings(
         language: next.language,
         handle: next.handle,
         domain: next.domain,
-        // Written as the list alone: `messenger` is said in an answer, and kept in no row.
-        services: {
-          ...(next.services.identity === undefined ? {} : { identity: next.services.identity }),
-          ...(next.services.git === undefined ? {} : { git: next.services.git }),
-          messengers: [...messengersOf(next.services)],
-        },
+        // The services are written where one of them changed, and left as the row has them
+        // otherwise. Written, they are as they are answered: the list, and its first beside it
+        // as `messenger`, which is all a console of before the list reads of them. A release
+        // takes away nothing the one before it reads, so that going back loses no messenger
+        // that one knew; `apps/console/README.md` says when the key may go.
+        ...(fields.some((field) => field.startsWith("services."))
+          ? { services: next.services }
+          : {}),
         packKeeperId: next.packKeeperId,
         packRoundAt: next.packRoundAt,
         updatedAt: now,

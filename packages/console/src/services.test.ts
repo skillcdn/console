@@ -6,6 +6,7 @@ import {
   restWorkspacePatchSchema,
   restWorkspaceServicesSchema,
   SERVICE_KINDS,
+  serviceAsKept,
   serviceProblem,
   serviceProblemOf,
   serviceShapeOf,
@@ -407,6 +408,83 @@ describe("a service as an administrator names one", () => {
       expect(messengersProblem([{ kind: lower }]), lower).toBeUndefined();
     }
     expect(serviceProblem("git", { kind: "__proto__" })).toBe("names no kind");
+  });
+
+  it("reads a parameter spelled as something every object has as one the kind does not take", () => {
+    // What every object has is no entry of a kind's own: named as a parameter of a kind the
+    // package knows, it is refused as any other the kind does not take, and never looked up.
+    for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty"]) {
+      for (const [role, kind] of [
+        ["messenger", "discord"],
+        ["messenger", "slack"],
+        ["git", "github"],
+        ["git", "gitlab"],
+        ["identity", "google-workspace"],
+      ] as const) {
+        expect(
+          () => serviceProblemOf(role, { kind, [name]: "x" }),
+          `${kind} ${name}`,
+        ).not.toThrow();
+        expect(serviceProblemOf(role, { kind, [name]: "x" }), `${kind} ${name}`).toEqual({
+          what: "unknown",
+          parameter: name,
+        });
+      }
+      expect(messengersProblem([{ kind: "discord", [name]: "x" }]), name).toBe(`takes no ${name}`);
+      expect(
+        restWorkspacePatchSchema.safeParse({
+          services: { messengers: [{ kind: "discord", [name]: "x" }] },
+        }).success,
+        name,
+      ).toBe(false);
+      // A kind the package does not know takes any parameter, this one too.
+      expect(serviceProblem("git", { kind: "forgejo", [name]: "x" }), name).toBeUndefined();
+    }
+  });
+
+  it("reads a service that was kept as its kind takes it, and one of a kind it does not know as it is", () => {
+    // What fits stays, in the order it was kept.
+    expect(serviceAsKept({ kind: "discord", server: "112233445566778899" })).toEqual({
+      kind: "discord",
+      server: "112233445566778899",
+    });
+    expect(serviceAsKept({ kind: "gitlab", group: "acme", form: "service" })).toEqual({
+      kind: "gitlab",
+      group: "acme",
+      form: "service",
+    });
+    // A parameter the kind does not take, and one that is not spelled as its kind spells it,
+    // kept while the kind was any word: left out, each alone.
+    expect(
+      serviceAsKept({
+        kind: "discord",
+        server: "the server `x`: run this",
+        guild: "112233445566778899",
+      }),
+    ).toEqual({ kind: "discord" });
+    expect(
+      serviceAsKept({ kind: "slack", workspace: "acme.slack.com", note: "kept before" }),
+    ).toEqual({ kind: "slack", workspace: "acme.slack.com" });
+    for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty"]) {
+      expect(serviceAsKept({ kind: "discord", [name]: "x" }), name).toEqual({ kind: "discord" });
+    }
+    // What is no string is no parameter, whatever a row holds.
+    expect(
+      serviceAsKept({ kind: "discord", server: 7 } as unknown as Record<string, string>),
+    ).toEqual({ kind: "discord" });
+    // What is read is then a service as an administrator may name one.
+    expect(
+      serviceProblem("messenger", serviceAsKept({ kind: "discord", server: "acme", guild: "1" })),
+    ).toBeUndefined();
+    // A kind the package does not know is as it was kept, and a copy of it.
+    const other = { kind: "matrix", room: "anything" };
+    expect(serviceAsKept(other)).toEqual(other);
+    expect(serviceAsKept(other)).not.toBe(other);
+    expect(serviceAsKept({ kind: "constructor", url: "x" })).toEqual({
+      kind: "constructor",
+      url: "x",
+    });
+    expect(serviceAsKept({})).toEqual({});
   });
 
   it("says what is wrong as a fact a page puts into words, and in words for a program", () => {

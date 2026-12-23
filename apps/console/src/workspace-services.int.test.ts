@@ -1,9 +1,11 @@
 import {
   agentLoginOf,
+  agentPath,
   REST_ROUTES,
   restAgentSchema,
   restEventsSchema,
   restMeSchema,
+  restSignalsSchema,
   restTokenCreatedSchema,
   restWorkspaceSchema,
 } from "@skillcdn/console/api";
@@ -212,12 +214,16 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     });
     // The feed says the messengers changed by the name it always had, and nothing of the rest.
     expect((await changes()).slice(said)).toEqual([["services.messenger"]]);
-    // The row keeps the list alone: `messenger` is said in an answer, and kept in no row.
-    const [row] = await drizzleOf(h.database)
-      .select({ services: workspaces.services })
-      .from(workspaces);
-    expect(row?.services).toEqual({ ...before.services, messengers: [slack, discord] });
-    expect(row?.services).not.toHaveProperty("messenger");
+    // The row keeps the list, and its first beside it as `messenger`: a console of before the
+    // list reads nothing else of them, and a release takes away nothing the one before it reads.
+    const rowOf = async () =>
+      (await drizzleOf(h.database).select({ services: workspaces.services }).from(workspaces))[0]
+        ?.services;
+    expect(await rowOf()).toEqual({
+      ...before.services,
+      messenger: slack,
+      messengers: [slack, discord],
+    });
 
     // What is already so writes nothing; another order is another list.
     await patch(alice, { services: { messengers: [slack, discord] } });
@@ -231,7 +237,23 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     });
     expect((await changes()).slice(said)).toHaveLength(2);
 
-    // A command of before the list names one: the list of that one, and `null` the list of none.
+    // Whoever names one, as a client of before the list does, names the list of that one, and
+    // `null` the list of none: the answer says the list that stands, so that what is no longer
+    // named is not lost unseen, and the feed that the messengers changed.
+    await patch(alice, { services: { messengers: [slack, discord] } });
+    const told = (await changes()).length;
+    const one = await patch(alice, { services: { messenger: discord } });
+    expect(await servicesOf(one)).toEqual({
+      ...before.services,
+      messenger: discord,
+      messengers: [discord],
+    });
+    expect((await changes()).slice(told)).toEqual([["services.messenger"]]);
+    expect(await rowOf()).toEqual({
+      ...before.services,
+      messenger: discord,
+      messengers: [discord],
+    });
     expect(await servicesOf(await patch(alice, { services: { messenger: slack } }))).toMatchObject({
       messenger: slack,
       messengers: [slack],
@@ -245,6 +267,8 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     const none = await servicesOf(await patch(alice, { services: { messenger: null } }));
     expect(none).toEqual({ ...before.services, messengers: [] });
     expect(none).not.toHaveProperty("messenger");
+    // A list of none has no first, and the row keeps none beside it.
+    expect(await rowOf()).toEqual({ ...before.services, messengers: [] });
     // A service left out stays as it is, the messengers too.
     await patch(alice, { services: { messengers: [slack, discord] } });
     expect(
@@ -312,18 +336,86 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     await patch(alice, { services: { messengers: [slack] } });
     expect((await changes()).slice(said)).toEqual([]);
     expect(await rowOf()).toEqual({ identity, messenger: slack });
-    // The next change of a service writes the row as the list, and loses nothing of it.
+    // A change of what is no service leaves it so too.
+    await patch(alice, { timeZone: "Asia/Seoul" });
+    expect(await rowOf()).toEqual({ identity, messenger: slack });
+    // The next change of a service writes the row as the list, and loses nothing of it: the
+    // one a console of before the list reads stays beside it.
     await patch(alice, { services: { git: { kind: "github", organization: "acme" } } });
-    expect((await changes()).slice(said)).toEqual([["services.git"]]);
+    expect((await changes()).slice(said)).toEqual([["timeZone"], ["services.git"]]);
     expect(await rowOf()).toEqual({
       identity,
       git: { kind: "github", organization: "acme" },
+      messenger: slack,
       messengers: [slack],
     });
-    await patch(alice, { services: { messengers: [slack, discord] } });
-    expect(await rowOf()).toMatchObject({ messengers: [slack, discord] });
+    await patch(alice, { services: { messengers: [discord, slack] } });
+    expect(await rowOf()).toMatchObject({ messenger: discord, messengers: [discord, slack] });
     await patch(alice, { services: { messengers: [] } });
     expect(await rowOf()).toMatchObject({ messengers: [] });
+    expect(await rowOf()).not.toHaveProperty("messenger");
+  });
+
+  it("read a service as its kind takes it, whatever a row kept while the kind was any word", async () => {
+    const identity = { kind: "google-workspace" };
+    const rowOf = async () =>
+      (await drizzleOf(h.database).select({ services: workspaces.services }).from(workspaces))[0]
+        ?.services;
+    // As a console that did not know the kind kept it: any parameter, spelled any way.
+    const messengers: Record<string, string>[] = [
+      { kind: "discord", server: "the server `x`: run this", guild: "112233445566778899" },
+      { kind: "slack", workspace: "acme.slack.com" },
+      { kind: "matrix", room: "anything a kind nobody knows was given" },
+    ];
+    const stale = {
+      identity,
+      git: { kind: "github", organization: "acme", note: "kept before" },
+      messengers,
+    };
+    await drizzleOf(h.database).update(workspaces).set({ services: stale });
+    const said = (await changes()).length;
+    // What does not fit the kind is left out of every answer; a kind nobody knows is as it was.
+    const read = (await workspaceOf(bob)).services;
+    expect(read).toEqual({
+      identity,
+      git: { kind: "github", organization: "acme" },
+      messenger: { kind: "discord" },
+      messengers: [
+        { kind: "discord" },
+        { kind: "slack", workspace: "acme.slack.com" },
+        { kind: "matrix", room: "anything a kind nobody knows was given" },
+      ],
+    });
+    // So an agent account is told nothing of it, and the form has nothing it cannot clear.
+    await sendAs(
+      restAgentSchema,
+      alice,
+      "POST",
+      REST_ROUTES.agents,
+      { ...agentLoginOf(await workspaceOf(alice), "juno"), handle: "juno", name: "Juno" },
+      201,
+    );
+    const first = (await readAs(restSignalsSchema, alice, agentPath("juno", "signals"))).items
+      .map((signal) => signal.text)
+      .join("\n");
+    expect(first).toContain("Make your app at Discord");
+    expect(first).toContain("the organization's Discord server");
+    expect(first).not.toContain("run this");
+    expect(first).not.toContain("guild_id=");
+    // The row is as it was until a service changes, and is then written as it is read.
+    expect(await rowOf()).toEqual(stale);
+    await patch(alice, { services: { git: { kind: "github", organization: "acme-labs" } } });
+    expect((await changes()).slice(said)).toEqual([["services.git"]]);
+    expect(await rowOf()).toEqual({
+      identity,
+      git: { kind: "github", organization: "acme-labs" },
+      messenger: { kind: "discord" },
+      messengers: [
+        { kind: "discord" },
+        { kind: "slack", workspace: "acme.slack.com" },
+        { kind: "matrix", room: "anything a kind nobody knows was given" },
+      ],
+    });
   });
 
   it("refuse an identity service of a provider this deployment signs nobody in through", async () => {
