@@ -644,4 +644,42 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       }
     }
   });
+
+  it.for([
+    [
+      "words and an interruption with none",
+      {},
+      [{ text: "Look at X." }, { kind: "interrupt" }],
+      true,
+    ],
+    [
+      "an interruption with none ahead of words",
+      {},
+      [{ kind: "interrupt" }, { text: "Look at X." }],
+      true,
+    ],
+    // Nothing says that the conversation holds what the turn was handed: said again with the word
+    // of the cut, and let go with it.
+    [
+      "an interruption, its turn's own words not vouched for",
+      { holdsTaken: false },
+      [{ kind: "interrupt" }],
+      false,
+    ],
+  ] as const)(
+    "goes on with nothing of what was cut where a supervisor sent %s meanwhile",
+    async ([, driver, signals, wakes], { setup }) => {
+      const made = setup({ state: AT_WORK, driver, before: meanwhile(...signals) });
+      if (!wakes) {
+        await staysAtRest(made);
+        expect(after(made)).not.toHaveProperty("kept");
+        return;
+      }
+      const session = await sessionOf(made.product);
+      await until("the message", () => session.sent.length === 1);
+      expect(session.sent[0]?.text).toContain("Look at X.");
+      expect(session.sent[0]?.text).not.toContain("was cut");
+      expect(after(made)).not.toHaveProperty("cut");
+    },
+  );
 });

@@ -1063,6 +1063,8 @@ export function createRunner(options: RunnerOptions): Runner {
   const reread = new Set<number>();
   /** The signals that a turn which was cut under a runner before this one had been handed (ADR-0321): acted on then. */
   const handedBefore = new Set<number>();
+  /** Those the agent took in a turn that was cut, handed over again with the word of it alone: let go where nothing is gone on with. */
+  const againForCut = new Set<number>();
   let rereadBy = 0;
   let keptSaved = "";
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
@@ -1939,6 +1941,7 @@ export function createRunner(options: RunnerOptions): Runner {
     if (cutWord !== "owed") {
       cut = undefined;
       cutWord = "owed";
+      againForCut.clear();
     }
     await persist();
   };
@@ -2087,7 +2090,12 @@ export function createRunner(options: RunnerOptions): Runner {
       if (waits !== undefined && waits.until === cut.until) {
         waits = undefined;
       }
+      pending = pending.filter((signal) => !againForCut.has(signal.number));
+      for (const number of againForCut) {
+        reread.delete(number);
+      }
     }
+    againForCut.clear();
     cut = undefined;
     cutWord = "owed";
   };
@@ -3613,6 +3621,11 @@ export function createRunner(options: RunnerOptions): Runner {
           if (session !== undefined && stops) {
             record(session, "person", "", signalData(signal));
           }
+          if (owesCut() && session?.turn !== true) {
+            // The turn it was to stop is the one that was cut: nothing of it is gone on with,
+            // whatever else waits to be read.
+            letCutGo("a supervisor interrupted it");
+          }
           // Nothing is handed over once the runner is to end for an update: the turn is
           // stopped all the same, and what waits is sent again to the runner started after.
           if (pending.length > 0 && !closing()) {
@@ -3625,9 +3638,6 @@ export function createRunner(options: RunnerOptions): Runner {
             }
           } else if (session !== undefined && stops) {
             await stopTurn(session);
-          } else if (goesBack()) {
-            // The turn it was to stop is the one that was cut: nothing of it is gone on with.
-            letCutGo("a supervisor interrupted it");
           }
           await account(signal);
           return;
@@ -4228,6 +4238,9 @@ export function createRunner(options: RunnerOptions): Runner {
     const taken = holdsHanded() ? [] : target.taken.flat();
     await leave(target, "next");
     pending = [...pending, ...taken].sort((one, other) => one.number - other.number);
+    for (const signal of taken) {
+      againForCut.add(signal.number);
+    }
     const { exit } = target;
     const detail =
       exit === undefined
@@ -5362,6 +5375,9 @@ export function createRunner(options: RunnerOptions): Runner {
           if (!holdsHanded()) {
             // Nothing says that the next conversation holds what the turn was handed: taken from
             // the stream once more.
+            if (!reread.has(number)) {
+              againForCut.add(number);
+            }
             reread.add(number);
           }
         }
