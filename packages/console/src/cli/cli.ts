@@ -7592,10 +7592,11 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
 const AGENT_LISTEN_USAGE =
   "Say where, as a wake's header names it after messenger: console agent listen [<source>:<conversation>[:<thread>]] [--off]";
 
-// Where an agent account listens at a messenger is its own to say (ADR-0190, ADR-0216): a
-// thread it follows or, with --off, lets go, and a conversation it leaves out of what is
-// gathered for it with --off and puts back without, each named as a wake's header names it. No
-// word has a conversation heard whole: an account that asks for it is answered with what is so.
+// Where an agent account listens at a messenger is its own to say (ADR-0190, ADR-0216,
+// ADR-0323): a thread it follows or, with --off, lets go, and a conversation it leaves out of
+// what is gathered for it with --off and follows without, which puts one left out back, each
+// named as a wake's header names it. No word has a conversation heard whole: an account that
+// asks for it is answered with what is so.
 // Kept with the account at the console, where its supervisors read it and whichever machine its
 // runner is on takes it with the next heartbeat; with no argument, what it said. The wake source the key begins with says whether the rest names a
 // place, before the console is asked: a name it does not spell is listened to by nobody.
@@ -7640,7 +7641,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     place.thread === undefined
       ? off
         ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: console agent listen ${key}`
-        : `No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow; what else is written there is handed to you gathered with every other conversation you are a member of, where your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every), and ${key} is among them. Whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
+        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, where your account reads that conversation and your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
       : off
         ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}`
         : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,

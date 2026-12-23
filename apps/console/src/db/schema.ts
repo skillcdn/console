@@ -747,13 +747,13 @@ export const agentAccounts = pgTable(
 );
 
 /**
- * What an agent account said of where it listens at a messenger (ADR-0190, ADR-0216): a
- * conversation it left out of what is gathered for it, or a thread of one it follows or let
- * go, by the name of the wake source and the place as that source's keys spell it,
- * `<conversation>` or `<conversation>:<thread>`. Said by the account, read by its runner and
- * its supervisors. A conversation's row is one left out (`off`), and one put back is kept no
- * more; a thread let go is kept as such (`off`), since the account's runner follows a thread
- * by itself too.
+ * What an agent account said of where it listens at a messenger (ADR-0190, ADR-0216,
+ * ADR-0323): a conversation it follows or left out of what is gathered for it, or a thread of
+ * one it follows or let go, by the name of the wake source and the place as that source's keys
+ * spell it, `<conversation>` or `<conversation>:<thread>`. Said by the account, read by its
+ * runner and its supervisors. A conversation's row is one left out (`off`) or one followed,
+ * which is what one put back is kept as; a thread let go is kept as such (`off`), since the
+ * account's runner follows a thread by itself too. No row has a conversation heard whole.
  */
 export const agentListens = pgTable(
   "agent_listens",
@@ -764,7 +764,7 @@ export const agentListens = pgTable(
     /** The wake source, as `runner.json` names one: `slack`. */
     source: text().notNull(),
     place: text().notNull(),
-    /** Whether the word lets a thread go, or leaves a conversation out of what is gathered (ADR-0216). */
+    /** Whether the word lets a thread go, or leaves a conversation out of what is gathered (ADR-0216); without it, the thread or the conversation is followed. */
     off: boolean().notNull().default(false),
     /** The agent the account said it through, when with a token. */
     agent: text(),

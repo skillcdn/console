@@ -208,8 +208,9 @@ describe("configuring, as the person", () => {
           items: [
             { source: "slack", place: "C0OPS", off: true, at: WHEN },
             { source: "slack", place: "C0OPS:1762800000.000100", off: false, at: WHEN },
+            { source: "slack", place: "C0TEAM", off: false, at: WHEN },
           ],
-          revision: 2,
+          revision: 3,
         },
       },
       "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
@@ -222,12 +223,13 @@ describe("configuring, as the person", () => {
         "listens at a messenger, by its own word:",
         `  slack:C0OPS  left out of what is gathered, since ${WHEN}`,
         `  slack:C0OPS:1762800000.000100  the thread followed, since ${WHEN}`,
+        `  slack:C0TEAM  the conversation followed, since ${WHEN}`,
         "You supervise it: an administrator, or above it in the reporting line.",
         "",
       ].join("\n"),
     );
     const asJson = await listening.cli("agent mira --json");
-    expect(JSON.parse(asJson.out()).listens).toHaveLength(2);
+    expect(JSON.parse(asJson.out()).listens).toHaveLength(3);
     // The picture is drawn here, from the parts: a PNG of 1024 pixels a side.
     const { written, writeBytes } = memoryFiles("/home/mira");
     const drawn = await cli("agent mira --avatar me.png", { writeBytes });

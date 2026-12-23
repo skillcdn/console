@@ -3189,10 +3189,10 @@ export interface AgentListenListProps {
 }
 
 /**
- * What an agent account said of where it listens at a messenger (ADR-0190, ADR-0216), to be
- * read (ADR-0209): a row each as the account's command names one, with what it is, a thread
- * followed or let go, or a conversation left out of what is gathered for the account, and the
- * day it was said. Nothing here changes it, and the page names no command: what a page says is
+ * What an agent account said of where it listens at a messenger (ADR-0190, ADR-0216,
+ * ADR-0323), to be read (ADR-0209): a row each as the account's command names one, with what
+ * it is, a thread followed or let go, or a conversation followed or left out of what is
+ * gathered for the account, and the day it was said. Nothing here changes it, and the page names no command: what a page says is
  * what is needed, never who does it (ADR-0184). A place is a name the account sent, shown as
  * words.
  */
@@ -3221,7 +3221,13 @@ export function AgentListenList(props: AgentListenListProps) {
               <span className="sc-muted">
                 {
                   words.kinds[
-                    listen.place.includes(":") ? (listen.off ? "letGo" : "followed") : "leftOut"
+                    listen.place.includes(":")
+                      ? listen.off
+                        ? "letGo"
+                        : "followed"
+                      : listen.off
+                        ? "leftOut"
+                        : "conversationFollowed"
                   ]
                 }
                 {" · "}

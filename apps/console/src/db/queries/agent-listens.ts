@@ -5,17 +5,18 @@ import { agentListens, agentRunners } from "../schema.js";
 import { lockedRunner } from "./agent-runners.js";
 import type { PersonRecord } from "./people.js";
 
-// Where an agent account listens at a messenger by its own word (ADR-0190, ADR-0216): a thread
-// it follows or let go, and a conversation it left out of what its runner gathers for it, each
-// by the name of the wake source and the place as that source's keys spell it. Said by the
-// account, read by its runner and by its supervisors. The console keeps a place as a name and reads nothing in it but
-// whether it is a thread's, by its colon.
+// Where an agent account listens at a messenger by its own word (ADR-0190, ADR-0216, ADR-0323):
+// a thread it follows or let go, and a conversation it follows or left out of what its runner
+// gathers for it, each by the name of the wake source and the place as that source's keys spell
+// it. Said by the account, read by its runner and by its supervisors. The console keeps a place
+// as a name and reads nothing in it but whether it is a thread's, by its colon: what following
+// a conversation means at a messenger is its wake source's to say.
 
 /** A place an account listens at, as its row says. */
 export interface ListenRecord {
   readonly source: string;
   readonly place: string;
-  /** Whether the word lets a thread go; a conversation's row is always one left out. */
+  /** Whether the word lets a thread go, or leaves a conversation out; without it, a thread or a conversation followed. */
   readonly off: boolean;
   readonly at: Date;
 }
@@ -60,14 +61,16 @@ export async function listensOf(database: Database, personId: string): Promise<L
 }
 
 /**
- * Keeps what an account says of where it listens, all of it or none (ADR-0190, ADR-0216). A
- * conversation said with `off` is kept as left out of what is gathered for the account; one
- * more than an account may leave out is refused. Said without, it is kept no more, which puts
- * back one that was left out: no conversation is heard whole. A thread is kept as followed or, with
+ * Keeps what an account says of where it listens, all of it or none (ADR-0190, ADR-0216,
+ * ADR-0323). A conversation said with `off` is kept as left out of what is gathered for the
+ * account; one more than an account may leave out is refused. Said without, it is kept as one
+ * the account follows, which puts back one that was left out: no conversation is heard whole,
+ * and what following one means is the wake source's own. A thread is kept as followed or, with
  * `off`, as let go, which is a word of its own since the account's runner follows a thread by
- * itself too; the word of so many threads is kept, the oldest let go of where one more is
- * said. What is already so writes nothing, but for a thread, whose word counts from when it
- * was last said. Answers the places as they are from then on.
+ * itself too. The word of so many threads is kept, and of so many conversations followed, the
+ * oldest of its kind let go of where one more is said. What is already so writes nothing, but
+ * for a thread, whose word counts from when it was last said. Answers the places as they are
+ * from then on.
  */
 export async function sayListens(
   database: Database,
@@ -80,9 +83,10 @@ export async function sayListens(
     }[];
     /** The agent the account said it through, when with a token. */
     readonly agent: string | undefined;
-    /** How many conversations an account leaves out, and how many threads its word is kept of; the package's bounds. */
+    /** How many conversations an account leaves out, and how many threads and how many conversations followed its word is kept of; the package's bounds. */
     readonly conversations: number;
     readonly threads: number;
+    readonly followed: number;
     readonly now: Date;
   },
 ): Promise<ListensRecord> {
@@ -116,33 +120,38 @@ export async function sayListens(
         );
       held.delete(nameOf(row.source, row.place));
     };
+    /** Makes room for one more of a kind whose word is kept so many of: the oldest are let go. */
+    const makeRoom = async (
+      kind: (row: { readonly place: string; readonly off: boolean }) => boolean,
+      most: number,
+    ): Promise<void> => {
+      const rows = [...held.values()]
+        .filter(kind)
+        .sort((one, other) => one.setAt.getTime() - other.setAt.getTime());
+      for (const oldest of rows.slice(0, Math.max(0, rows.length - most + 1))) {
+        await forget(oldest);
+      }
+    };
     let changed = false;
     for (const said of input.listens) {
       const name = nameOf(said.source, said.place);
       const was = held.get(name);
       const off = said.off === true;
       if (!isThread(said.place)) {
-        if (!off) {
-          if (was !== undefined) {
-            await forget(said);
-            changed = true;
+        // A conversation's word that is already so writes nothing, and counts nothing.
+        if (was?.off === off) {
+          continue;
+        }
+        if (off) {
+          const left = [...held.values()].filter((row) => !isThread(row.place) && row.off).length;
+          if (left >= input.conversations) {
+            throw new ListenError();
           }
-          continue;
-        }
-        if (was?.off === true) {
-          continue;
-        }
-        const left = [...held.values()].filter((row) => !isThread(row.place) && row.off).length;
-        if (left >= input.conversations) {
-          throw new ListenError();
+        } else {
+          await makeRoom((row) => !isThread(row.place) && !row.off, input.followed);
         }
       } else if (was === undefined) {
-        const threads = [...held.values()]
-          .filter((row) => isThread(row.place))
-          .sort((one, other) => one.setAt.getTime() - other.setAt.getTime());
-        for (const oldest of threads.slice(0, Math.max(0, threads.length - input.threads + 1))) {
-          await forget(oldest);
-        }
+        await makeRoom((row) => isThread(row.place), input.threads);
       }
       const row = { off, agent: input.agent ?? null, setAt: now };
       await tx

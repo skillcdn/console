@@ -560,7 +560,7 @@ describe("configuring, as the person", () => {
     });
   });
 
-  describe("where an account listens at its messenger (ADR-0190, ADR-0216)", () => {
+  describe("where an account listens at its messenger (ADR-0190, ADR-0216, ADR-0323)", () => {
     const kept = (place: string, off = false) => ({ source: "slack", place, off, at: WHEN });
     const LISTENS = "POST /api/v1/agents/me/listens";
     /** The console, which keeps after each word of the account's what `answers` says in its turn. */
@@ -569,19 +569,25 @@ describe("configuring, as the person", () => {
         [LISTENS]: answers,
         "GET /api/v1/agents/me/listens": {
           body: {
-            items: [kept("C0OPS", true), kept("C0OPS:1762800000.000100", true)],
-            revision: 3,
+            items: [
+              kept("C0OPS", true),
+              kept("C0OPS:1762800000.000100", true),
+              kept("C0TEAM"),
+              kept("C0TEAM:1762800222.000300"),
+            ],
+            revision: 5,
           },
         },
       });
 
-    it("answers an account that asks to hear a conversation whole with what is so", async () => {
-      const { calls, cli } = asked({ body: { items: [], revision: 0 } });
-      // An account that asks to hear a conversation whole is answered with what is so now: no
-      // word does that, and the conversation is among what it is handed gathered.
+    it("follows a conversation, and answers an account that asks to hear it whole with what is so", async () => {
+      const { calls, cli } = asked({ body: { items: [kept("C0OPS")], revision: 1 } });
+      // A conversation said without --off is followed (ADR-0323), which is kept with the
+      // account. An account that meant to hear it whole is answered with what is so: no word
+      // does that, and what is written there to nobody by name is handed to it gathered.
       const whole = await cli("agent listen slack:C0OPS");
       expect(whole.out()).toBe(
-        "No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow; what else is written there is handed to you gathered with every other conversation you are a member of, where your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every), and slack:C0OPS is among them. Whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
+        "You follow slack:C0OPS: what is written there to nobody by name is handed to you gathered, where your account reads that conversation and your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
       );
       expect(calls.at(-1)).toMatchObject({
         key: LISTENS,
@@ -643,6 +649,8 @@ describe("configuring, as the person", () => {
         [
           `slack:C0OPS  left out of what is gathered, since ${WHEN}`,
           `slack:C0OPS:1762800000.000100  the thread let go, since ${WHEN}`,
+          `slack:C0TEAM  the conversation followed, since ${WHEN}`,
+          `slack:C0TEAM:1762800222.000300  the thread followed, since ${WHEN}`,
           "",
         ].join("\n"),
       );

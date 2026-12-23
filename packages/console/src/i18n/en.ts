@@ -2880,7 +2880,7 @@ export const en = {
           empty: "Nowhere.",
           couldNotLoad: "Read on the console's own pages, by a person signed in.",
         },
-        // What the account said of where it listens at a messenger (ADR-0190, ADR-0216), read
+        // What the account said of where it listens at a messenger (ADR-0190, ADR-0216, ADR-0323), read
         // on its page and changed by its own command alone (ADR-0209).
         listens: {
           title: "Where it listens",
@@ -2888,9 +2888,10 @@ export const en = {
           loading: "Reading where it listens",
           couldNotLoad: "Where it listens could not be read.",
           intro:
-            "The threads it follows or let go, and the conversations left out of what is gathered for it. Read here.",
+            "The threads it follows or let go, and the conversations it follows or left out of what is gathered for it. Read here.",
           kinds: {
             leftOut: "Left out of what is gathered",
+            conversationFollowed: "Conversation followed",
             followed: "Thread followed",
             letGo: "Thread let go",
           },

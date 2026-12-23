@@ -62,7 +62,7 @@ interface StatusWords {
 interface WakeHost {
   /** A secret of the account's store, by name. */
   secret(name: string): Promise<string | undefined>;
-  /** What the account said of where it listens, the places of this source: a thread it follows or, with `off`, let go, and a conversation it left out of what is gathered (`off`). Asked at every event, since the account says it anew while the source runs. */
+  /** What the account said of where it listens, the places of this source: a thread it follows or, with `off`, let go, and a conversation it follows or, with `off`, left out of what is gathered. Asked at every event, since the account says it anew while the source runs. */
   listens(): readonly { conversation: string; thread?: string; off: boolean; at: number }[];
   /** Raises a wake: the console records it, and it reaches the agent in order, the source's own lines apart from someone else's words. `waits` where it asks nothing of the agent now: the runner holds it until something wakes the agent. */
   raise(
@@ -122,11 +122,14 @@ The text is held to the 8,000 characters a signal carries: what comes to more is
 A text that is not written so is read as words whole.
 
 **Where the account listens is its own to say** ([ADR-0190](../../adr/messenger.md), [ADR-0216](../../adr/messenger.md)),
-with `console agent listen <source>:<conversation>[:<thread>]` ([cli/agent-signals.md](../cli/agent-signals.md#commands-for-an-agent-accounts-signals-and-messages)): a thread it follows, let go with `--off`, and a conversation it leaves out of what is gathered for it, said with `--off` and put back without, each named as a wake's key names it after the source's name.
+with `console agent listen <source>:<conversation>[:<thread>]` ([cli/agent-signals.md](../cli/agent-signals.md#commands-for-an-agent-accounts-signals-and-messages)): a thread it follows, let go with `--off`, and a conversation it follows, left out of what is gathered for it with `--off`, each named as a wake's key names it after the source's name.
 No word makes a conversation one heard whole.
+What following a conversation means is the source's own ([ADR-0323](../../adr/messenger.md)).
+A source whose messenger makes an account a member of each conversation gathers every one of them unless it is left out, so that the word only puts one back; a source whose messenger shows an account every conversation it may read gathers the ones followed.
 The source says whether the words name a place (`place`), before the console is asked, so that a name, which changes, is said of nobody.
-The console keeps the places with the account, a row each by source (`POST /api/v1/agents/me/listens`, by the account alone, signed in as itself; `GET /api/v1/agents/<handle>/listens`, for the account and its supervisors, [rest/agent-runner.md](../rest/agent-runner.md)): fifty conversations left out, one more refused, and the word of a hundred threads, the oldest let go of where one more is said.
-A thread let go is kept as such, with its moment, since a source may follow a thread by itself; a conversation said without `--off` keeps no row, and loses the one it had.
+The console keeps the places with the account, a row each by source (`POST /api/v1/agents/me/listens`, by the account alone, signed in as itself; `GET /api/v1/agents/<handle>/listens`, for the account and its supervisors, [rest/agent-runner.md](../rest/agent-runner.md)).
+It keeps fifty conversations left out, one more refused, and the word of a hundred threads and of a hundred conversations followed, the oldest of its kind let go of where one more is said.
+A thread let go is kept as such, with its moment, since a source may follow a thread by itself; a conversation said without `--off` is kept as one followed, which is what one put back is kept as, and a source is handed it with `off` false and no thread.
 The console counts each saying, and the heartbeat's answer carries the count (`listens`): the runner reads the places when it starts and again where the count is another than it last read, within half a minute and with no request more while nothing changed, and hands each source its own (`host.listens()`), a place the source does not spell as one left out.
 The runner writes nothing there: what a `runner.json` of before names under `channels` is moved nowhere.
 Until the record is read, the source is handed no place, and leaves no conversation out.

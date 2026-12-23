@@ -529,9 +529,9 @@ export function formatGathering(
 
 /** A wake an agent account keeps for later (ADR-0145): what it is called, when it is raised, and the first words of what it says. */
 /**
- * Where an agent account listens by its own word (ADR-0190, ADR-0216), a line each as the
- * command names one: a thread followed, a thread let go, a conversation left out of what is
- * gathered for the account.
+ * Where an agent account listens by its own word (ADR-0190, ADR-0216, ADR-0323), a line each
+ * as the command names one: a thread followed, a thread let go, a conversation followed, a
+ * conversation left out of what is gathered for the account.
  */
 export function formatListenLine(listen: RestListen): string {
   const thread = listen.place.includes(":");
@@ -540,7 +540,9 @@ export function formatListenLine(listen: RestListen): string {
       ? listen.off
         ? "the thread let go"
         : "the thread followed"
-      : "left out of what is gathered"
+      : listen.off
+        ? "left out of what is gathered"
+        : "the conversation followed"
   }, since ${moment(listen.at)}`;
 }
 

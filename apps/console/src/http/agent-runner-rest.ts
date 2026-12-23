@@ -4,6 +4,7 @@
 // bounded, and stored as data.
 
 import {
+  MAX_AGENT_CONVERSATIONS_FOLLOWED,
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
   MAX_FILE_BYTES,
@@ -288,9 +289,10 @@ export function registerAgentRunnerRest(
     return c.json(body);
   });
 
-  // Where an agent account listens at a messenger is its own to say (ADR-0190, ADR-0216), signed
-  // in as itself, on its command or in its browser, never with a token it made: a thread it
-  // follows or lets go, a conversation it leaves out of what is gathered for it or puts back. Kept with the account, so that
+  // Where an agent account listens at a messenger is its own to say (ADR-0190, ADR-0216,
+  // ADR-0323), signed in as itself, on its command or in its browser, never with a token it
+  // made: a thread it follows or lets go, a conversation it follows or leaves out of what is
+  // gathered for it. Kept with the account, so that
   // its supervisors read it and whichever machine its runner is on takes it; the runner's
   // heartbeat is answered how many times it was said, and the runner reads it when that changed.
   app.post(`${OWN}/listens`, tooLarge, async (c) => {
@@ -318,6 +320,7 @@ export function registerAgentRunnerRest(
         agent: actorOf(caller).agent,
         conversations: MAX_AGENT_LISTENED,
         threads: MAX_AGENT_FOLLOWED,
+        followed: MAX_AGENT_CONVERSATIONS_FOLLOWED,
         now: clock.now(),
       });
       return c.json(restListens(kept));

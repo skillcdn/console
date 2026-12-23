@@ -505,15 +505,18 @@ export interface WakeWriter extends WakeAccount {
 }
 
 /**
- * A place the account said a word of (ADR-0190, ADR-0216), as the console keeps it for a wake
- * source and that source spells its places: a thread of a conversation it follows or let go,
- * or a conversation it left out of what is gathered for it.
+ * A place the account said a word of (ADR-0190, ADR-0216, ADR-0323), as the console keeps it
+ * for a wake source and that source spells its places: a thread of a conversation it follows
+ * or let go, or a conversation it follows or left out of what is gathered for it. What
+ * following a conversation means is the source's own: one whose messenger makes an account a
+ * member of each conversation gathers every one unless it is left out, and reads nothing in
+ * the word.
  */
 export interface WakeListen {
   readonly conversation: string;
   /** The thread the word is of; left out, the word is of the conversation whole. */
   readonly thread?: string | undefined;
-  /** Whether the word lets the thread go, or leaves the conversation out. */
+  /** Whether the word lets the thread go, or leaves the conversation out; without it, the thread or the conversation is followed. */
   readonly off: boolean;
   /** When it was said, in milliseconds since the epoch; `0` where nothing says. */
   readonly at: number;
@@ -524,10 +527,11 @@ export interface WakeHost {
   /** A secret of the account's store, by name; nothing where it keeps none. */
   secret(name: string): Promise<string | undefined>;
   /**
-   * What the account said of where it listens (ADR-0190, ADR-0216), the places of this source
-   * alone: a reply in a thread it follows wakes the agent, and a conversation it left out is
-   * not gathered for it. Asked at every event, since the account says it anew while the source
-   * runs, with `console agent listen`.
+   * What the account said of where it listens (ADR-0190, ADR-0216, ADR-0323), the places of
+   * this source alone: a reply in a thread it follows wakes the agent, a conversation it left
+   * out is not gathered for it, and one it follows is, where the source gathers by that. Asked
+   * at every event, since the account says it anew while the source runs, with
+   * `console agent listen`.
    */
   listens(): readonly WakeListen[];
   /**

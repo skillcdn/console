@@ -62,7 +62,7 @@ Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources";
 
 ## ADR-0190, ADR-0209: Where an agent account listens at a messenger is its own to say, and is kept with the account
 
-Where an account listens, the threads it follows or lets go and the conversations it leaves out of what is gathered for it (ADR-0216), is its own to say, asking nobody, as its browser and its jobs are (ADR-0183, ADR-0295), where how it is otherwise set up is a supervisor's to ask (ADR-0158).
+Where an account listens, the threads and conversations it follows, lets go or leaves out of what is gathered for it (ADR-0216, ADR-0323), is its own to say, asking nobody, as its browser and its jobs are (ADR-0183, ADR-0295), where how it is otherwise set up is a supervisor's to ask (ADR-0158).
 It says so with a command, whatever the messenger, and it is no key of `runner.json`.
 The console keeps it with the account, a row a place: said by the account alone, signed in as itself, and read by the account and its supervisors, on the account's page too, which changes nothing.
 The runner learns of a change by a count in the answer to its heartbeat.
@@ -70,6 +70,15 @@ Why: where it listens costs nobody and touches neither safety nor supervision; a
 Rejected: widening the desk's rule so that the account edits the key; a supervisor saying it for the account, a second writer of a record that is the account's own; a form on the page, where a place typed by hand passes no wake source's check and an agent account works through its command; the places in every heartbeat's answer, since they change a few times in an account's life;
 a channel's name in place of its id on the page, which takes a token of the messenger's that the console does not hold.
 Spec: [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages"; [rest/agent-runner.md](../specs/rest/agent-runner.md), "A messenger: who wrote, and where the account listens"; [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources".
+
+## ADR-0323: A conversation an agent account follows is kept, whatever its messenger, and its wake source says what that means
+
+A conversation the account says it listens to is kept as one it follows, as a thread's word is and beside the word that leaves one out (ADR-0190): one record for every wake source, in which the console reads nothing but whether a place is a thread's.
+What following a conversation means is the source's own to say.
+Where a messenger makes an account a member of each conversation, every one its member is in is gathered unless left out (ADR-0216), and the word only puts one back; where a messenger shows an account every conversation it may read, the ones followed are what is gathered.
+Why: an account that sees every channel it may read has no membership to gather by, and a record that means the same at every messenger asks no word of the console's for each.
+Rejected: a conversation put back keeping no row, which leaves such a source nothing to gather by; the source telling the console which kind it is, one more thing the console would know of a messenger; a record of the source's own on its machine, which stays behind there and which no supervisor reads.
+Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [rest/agent-runner.md](../specs/rest/agent-runner.md), "A messenger: who wrote, and where the account listens".
 
 ## ADR-0192, ADR-0200: An answer at a messenger is sent by a command that checks at the moment of sending
 

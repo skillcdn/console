@@ -463,9 +463,9 @@ Some tables need more than their row:
   Append-only, and not an event of the feed: writing one notifies the `console_agents` channel with the account's id, which wakes that account's stream alone.
 - `agent_listens`: the account (`person_id`; rows go with it), the wake `source` by its name, the `place` as that source's keys spell it, `<conversation>` or `<conversation>:<thread>`, which the console keeps as a name;
   whether the word lets a thread go or leaves a conversation out of what is gathered for the account (`off`, [ADR-0216](../../docs/adr/messenger.md);
-  a conversation's row is one left out, one said without it keeps no row, and the rows of before 0.6.6 of a conversation then heard whole were taken away by the migration `0078_agent_listens_heard_whole`), through which `agent` it was said, and when (`set_at`).
+  without it a thread or a conversation is one followed ([ADR-0323](../../docs/adr/messenger.md)), which is what a conversation put back is kept as, and the rows of before 0.6.6 of a conversation then heard whole were taken away by the migration `0078_agent_listens_heard_whole`), through which `agent` it was said, and when (`set_at`).
   Said by the account alone; read by it, by its runner and by its supervisors.
-  Fifty conversations left out and a hundred threads an account, the oldest thread let go of for one more.
+  Fifty conversations left out, a hundred threads and a hundred conversations followed an account, the oldest thread or conversation followed let go of for one more.
 - `agent_wake_cursors`: How many passes in a row failed at one event is counted by the process that makes them and kept in no column: after twelve the event is passed over, with an error in the log.
 - `notifications`: `followed` where they are told because they turned the task's notifications on themselves, `woken` where the console told the member itself by a wake of its agent account, which is made in the transaction that sends the signal.
   The thing it is of (`project_id`, `task_id`, `decision_id`, or `about_id`, the agent account whose standing it is) is what a read checks that the member may still see.

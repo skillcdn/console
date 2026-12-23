@@ -2686,9 +2686,10 @@ export const ko: Messages = {
           loading: "듣는 곳을 불러오는 중",
           couldNotLoad: "듣는 곳을 불러오지 못했습니다.",
           intro:
-            "팔로우하거나 해제한 스레드와, 모아서 전하는 내용에서 뺀 대화입니다. 여기서는 볼 수만 있습니다.",
+            "팔로우하거나 해제한 스레드와, 팔로우하거나 모아서 전하는 내용에서 뺀 대화입니다. 여기서는 볼 수만 있습니다.",
           kinds: {
             leftOut: "모아서 받는 내용에서 제외",
+            conversationFollowed: "대화 팔로우 중",
             followed: "스레드 팔로우 중",
             letGo: "스레드 팔로우 해제",
           },

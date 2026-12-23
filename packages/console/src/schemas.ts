@@ -1175,10 +1175,11 @@ const listenPlace = z
 
 /**
  * What `POST /api/v1/agents/me/listens` is sent, by an agent account for itself (ADR-0190,
- * ADR-0216): what it says of where it listens at a messenger from now on. A conversation said
- * with `off` is left out of what its runner gathers for it, and said without is put back: no
- * conversation is heard whole. A thread of one is followed, and with `off` let go, which is
- * kept as said, since the account's runner follows a thread by itself too.
+ * ADR-0216, ADR-0323): what it says of where it listens at a messenger from now on. A
+ * conversation said with `off` is left out of what its runner gathers for it, and said without
+ * is followed, which puts back one left out: no conversation is heard whole, and what
+ * following one means is its wake source's to say. A thread of one is followed, and with `off`
+ * let go, which is kept as said, since the account's runner follows a thread by itself too.
  */
 export const restListensInputSchema = z.object({
   listens: z
@@ -1193,7 +1194,11 @@ export const restListensInputSchema = z.object({
 });
 export type RestListensInput = z.infer<typeof restListensInputSchema>;
 
-/** A place an agent account said a word of, as it is kept: the source, the place, whether the word lets a thread go or leaves a conversation out of what is gathered, and when it was said. */
+/**
+ * A place an agent account said a word of, as it is kept: the source, the place, whether the
+ * word lets a thread go or leaves a conversation out of what is gathered (`off`), a thread or
+ * a conversation it follows otherwise, and when it was said.
+ */
 export const restListenSchema = z.object({
   source: z.string(),
   place: z.string(),

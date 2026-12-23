@@ -368,8 +368,9 @@ describe("the preview console", () => {
     expect(turns.items.some((turn) => turn.read !== null)).toBe(true);
     // What a turn wrote and read from the cache is there for the page's figures (ADR-0265).
     expect(turns.items.some((turn) => (turn.written ?? 0) > 0 && turn.cached !== null)).toBe(true);
-    // Where she listens by her own word, so that her Settings have the list to show (ADR-0209).
-    expect(await count(agentPath("mira", "listens"))).toBe(3);
+    // Where she listens by her own word, so that her Settings have the list to show (ADR-0209):
+    // a conversation left out and one followed (ADR-0323), a thread followed and one let go.
+    expect(await count(agentPath("mira", "listens"))).toBe(4);
     // The administrator's front page: a project at every size it comes in, and the widget.
     const adminMe = restMeSchema.parse(
       await (await started.harness.request(REST_ROUTES.me, { headers: { cookie: admin } })).json(),

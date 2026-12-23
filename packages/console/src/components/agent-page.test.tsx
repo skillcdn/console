@@ -462,6 +462,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       { source: "slack", place: "C0123ABCD", off: true, at: WHEN },
       { source: "slack", place: "C0123ABCD:1762800000.000100", off: false, at: WHEN },
       { source: "slack", place: "C0456EFGH:1762800111.000200", off: true, at: WHEN },
+      { source: "slack", place: "C0789IJKL", off: false, at: WHEN },
       // A place is the account's own word: it is shown as words, whatever it spells.
       { source: "<b>chat</b>", place: "<i>room</i>", off: false, at: WHEN },
     ];
@@ -470,7 +471,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       '<ul class="sc-divided sc-agent-secret-list" aria-label="Where it listens">',
     );
     // Each as the command names it, with what it is: a conversation left out of what is
-    // gathered, a thread followed, a thread let go.
+    // gathered, a thread followed, a thread let go, a conversation followed (ADR-0323).
     const row = (place: string, kind: string) =>
       new RegExp(
         `<li class="sc-small sc-agent-secret"><code class="sc-agent-listen-place">${place}</code><span class="sc-muted">${kind} · <time[^>]*>[^<]+</time></span></li>`,
@@ -478,11 +479,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toMatch(row("slack:C0123ABCD", "Left out of what is gathered"));
     expect(seen).toMatch(row("slack:C0123ABCD:1762800000\\.000100", "Thread followed"));
     expect(seen).toMatch(row("slack:C0456EFGH:1762800111\\.000200", "Thread let go"));
+    expect(seen).toMatch(row("slack:C0789IJKL", "Conversation followed"));
     expect(seen).toContain("&lt;b&gt;chat&lt;/b&gt;:&lt;i&gt;room&lt;/i&gt;");
     expect(seen).not.toContain("<b>chat</b>");
     // Read here, and changed nowhere here; the page hands a person no command (ADR-0184).
     expect(seen).toContain(
-      "The threads it follows or let go, and the conversations left out of what is gathered for it. Read here.",
+      "The threads it follows or let go, and the conversations it follows or left out of what is gathered for it. Read here.",
     );
     expect(seen).not.toContain("console agent");
     expect(seen).not.toContain("<form");
@@ -515,10 +517,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
           listens={[
             { source: "slack", place: "C0123ABCD", off: true, at: WHEN },
             { source: "slack", place: "C0123ABCD:1762800000.000100", off: false, at: WHEN },
+            { source: "slack", place: "C0789IJKL", off: false, at: WHEN },
           ]}
         />,
       ),
-    ).toMatch(/모아서 받는 내용에서 제외.*스레드 팔로우 중.*여기서는 볼 수만 있습니다\./);
+    ).toMatch(
+      /모아서 받는 내용에서 제외.*스레드 팔로우 중.*대화 팔로우 중.*여기서는 볼 수만 있습니다\./,
+    );
     expect(korean(<AgentListenList listens={[]} />)).toContain("계정이 직접 정한 곳이 없습니다.");
     expect(korean(<AgentListenList listens={undefined} failed />)).toContain(
       "듣는 곳을 불러오지 못했습니다.",

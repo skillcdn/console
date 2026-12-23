@@ -124,13 +124,15 @@ and `member`, `{ "login", "kind", "supervisor", "administrator", "line" }` for t
 It changes nothing.
 A runner asks it for its wake sources, and `console agent messages` for the lines it prints.
 
-**Where an account listens at a messenger** ([ADR-0190](../../adr/messenger.md), [ADR-0216](../../adr/messenger.md)).
+**Where an account listens at a messenger** ([ADR-0190](../../adr/messenger.md), [ADR-0216](../../adr/messenger.md), [ADR-0323](../../adr/messenger.md)).
 `POST /api/v1/agents/me/listens`, for an agent account on a session of its own, its command's or a browser's, and never a token it made (`agent.own_command`; `agent.not_found` for anyone else, a supervisor among them: the record is the account's own to say): `{ "listens": [{ "source", "place", "off"? }, ...] }`, one to fifty of them, all taken or none.
 `source` is a wake source by its name, as `runner.json` names one (`slack`); `place` is `<conversation>` or `<conversation>:<thread>`, each part a letter or a digit first, then letters, digits, `.`, `_` and `-`, 64 at most (`request.invalid` otherwise), which the console keeps as a name and reads nothing in but whether it is a thread's.
-A conversation said with `off` is kept, as one left out of what the account's runner hands it gathered; said without, it is kept no more, and nothing is kept of one that was not: no conversation is heard whole.
+A conversation said with `off` is kept, as one left out of what the account's runner hands it gathered; said without, it is kept as one the account follows, which puts back one that was left out: no conversation is heard whole, and what following one means is its wake source's to say ([runner/wake-sources.md](../runner/wake-sources.md)).
+A conversation's word that is already so writes nothing and counts nothing.
 An account leaves 50 out: one more is `agent.too_many_listens` (`409`), with nothing of the request kept.
+Its word of 100 conversations followed is kept, the oldest let go of where one more is said.
 A thread is kept as followed or, with `off`, as let go, a word of its own since the account's runner may follow a thread by itself; each saying of a thread counts from then, and the word of 100 threads is kept, the oldest let go of where one more is said.
-It answers `{ "items": [{ "source", "place", "off", "at" }, ...], "revision" }`, by source and place, a conversation before its threads: `revision` counts the sayings that changed something, and is what the heartbeat answers as `listens`.
+It answers `{ "items": [{ "source", "place", "off", "at" }, ...], "revision" }`, by source and place, a conversation before its threads, `off` being false for a thread or a conversation followed: `revision` counts the sayings that changed something, and is what the heartbeat answers as `listens`.
 `GET /api/v1/agents/<handle>/listens` answers the same to the account, as `me` or by its handle, and to its supervisors (`auth.forbidden` for anyone else who sees the account).
 The account's page shows what it answers on Settings, to those it answers and to nobody else, read there and changed by the account's command alone ([ADR-0209](../../adr/messenger.md)).
 A browser's session says from the console's own pages alone (`auth.forbidden_origin`).
