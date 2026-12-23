@@ -316,7 +316,7 @@ interface OpenTransaction {
   over: "time" | "stopped" | undefined;
 }
 
-/** What a plugin's migrations are refused with where only another run's lock was in their way: tried again later, they go through. */
+/** What a plugin's migrations are refused with where only the migrations' lock was in their way, held by another run or lost: tried again later, they go through. */
 export class MigrationsWaitRefusal extends PluginRefusal {}
 
 export class PluginSqlService {
@@ -1047,6 +1047,7 @@ export class PluginSqlService {
   /**
    * Applies the plugin's migrations, in the order of their names, as the plugin's role, under the
    * console's migration lock; those applied are recorded in the schema's own `_migrations`.
+   * Nothing is committed once the session that holds the lock has ended.
    * Answers how many were applied now. Where none is left to apply, as at every start after
    * `migrate` ran, the lock is not asked for: no run elsewhere holds up a process that starts.
    */
@@ -1062,6 +1063,21 @@ export class PluginSqlService {
       ssl: sslOf(this.options.ca),
       application_name: "console-plugin-migrate",
     });
+    // The session may be ended at the database, by whoever keeps it or as it fails over. The
+    // driver says so as an event, which ends the process where nobody hears it, and the lock is
+    // another run's to take from then on.
+    let lost: Error | undefined;
+    lock.on("error", (error) => {
+      lost ??= error;
+    });
+    const refuseIfLost = (name: string): void => {
+      if (lost !== undefined) {
+        throw new MigrationsWaitRefusal(
+          "plugin.unavailable",
+          `the session that held the migrations' lock ended at the database before ${name} was in (${lost.message}); try again`,
+        );
+      }
+    };
     await lock.connect();
     let applied = 0;
     try {
@@ -1075,6 +1091,7 @@ export class PluginSqlService {
         if (done.has(name)) {
           continue;
         }
+        refuseIfLost(name);
         const text = await readFile(join(dir, name), "utf8");
         const client = await this.connect(key);
         // A migration is the plugin's own text and may set itself any timeout, and it runs under
@@ -1090,9 +1107,11 @@ export class PluginSqlService {
           await client.query("begin");
           await client.query(text);
           await client.query("insert into _migrations (name) values ($1)", [name]);
+          refuseIfLost(name);
           await client.query("commit");
         } catch (error) {
           await client.query("rollback").catch(() => undefined);
+          refuseIfLost(name);
           throw late
             ? new PluginRefusal("plugin.timeout", `the migration ${name} ran past its time`)
             : new PluginRefusal(

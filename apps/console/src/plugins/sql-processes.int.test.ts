@@ -501,6 +501,44 @@ describe("a migration of a plugin's", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it("is not committed once the session that held the migrations' lock has ended, which ends no process", async () => {
+    const key = keyOf("lost");
+    const api = processOf();
+    await api.provision(key);
+    const dir = await mkdtemp(join(tmpdir(), "console-migrations-"));
+    try {
+      await writeFile(
+        join(dir, "0001-slow.sql"),
+        "create table things (id int);\nselect pg_sleep(1);\n",
+      );
+      const applying = api.applyMigrations(key, dir).then(
+        (applied) => applied,
+        (error: unknown) => error,
+      );
+      // Ended while the migration runs, by whoever keeps the database or as it fails over: the
+      // process ended by an error nobody heard, or, where it lived, committed without the lock.
+      const end = async (): Promise<boolean | undefined> =>
+        (
+          await drizzleOf(console_).execute<{ ended: boolean }>(
+            sql`select pg_terminate_backend(l.pid) as ended from pg_stat_activity l where l.application_name = 'console-plugin-migrate' and exists (select 1 from pg_stat_activity m where m.usename = ${`plugin_${key}`} and m.state = 'active' and m.query like '%pg_sleep%')`,
+          )
+        ).rows[0]?.ended;
+      await expect.poll(end, { timeout: 5_000 }).toBe(true);
+      expect(await applying).toMatchObject({
+        code: "plugin.unavailable",
+        message: expect.stringMatching(
+          /^the session that held the migrations' lock ended at the database before 0001-slow\.sql was in \(.+\); try again$/,
+        ),
+      });
+      expect(
+        (await api.query(key, "select to_regclass('things') is null as gone", [])).rows,
+      ).toEqual([{ gone: true }]);
+      expect(await api.applyMigrations(key, dir)).toBe(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe("ending a transaction of a plugin's", () => {
