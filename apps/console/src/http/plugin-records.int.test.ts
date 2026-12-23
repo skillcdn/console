@@ -1,127 +1,44 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import process from "node:process";
 import { pluginPath, REST_ROUTES, restErrorSchema, restPluginsSchema } from "@skillcdn/console/api";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPgBlobStore } from "../adapters/pg-blob-store.js";
-import { createSecrets } from "../auth/secrets.js";
-import { findPerson, type PersonRecord } from "../db/queries/people.js";
-import { ensureWorkspace } from "../db/queries/workspaces.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import { discoverPlugins } from "../plugins/discovery.js";
-import { PluginHost } from "../plugins/host.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { RecordStore } from "../plugins/records.js";
-import { type Invoker, Plugins } from "../plugins/registry.js";
-import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Invoker } from "../plugins/registry.js";
+import { PluginRetention } from "../plugins/retention.js";
+import { apiOf } from "../testing/api.js";
+import { SIGN_IN_URL } from "../testing/harness.js";
+import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
 import {
   EVIL_PLUGIN_DIR,
   HELLO_PLUGIN_DIR,
-  HOST_ENTRY,
-  hostEnvironment,
-  writePluginsDir,
+  VAULT_CONSENT,
+  VAULT_PLUGIN_DIR,
 } from "../testing/plugins.js";
 
 // The plugin's records end to end: a command run in the host writes through ctx into the store,
 // a person reads through the console's routes by their roles, an administrator exports and purges.
 
-let testDatabase: TestDatabase;
-let root: string;
-let plugins: Plugins;
-let h: Harness;
+const h = pluginsOn(process.env, {
+  hello: HELLO_PLUGIN_DIR,
+  evil: EVIL_PLUGIN_DIR,
+  vault: VAULT_PLUGIN_DIR,
+});
+const { get, send, readAs } = apiOf(h);
+const { callerOf, enable, grantTo, invoked } = pluginApiOf(h);
 let admin: string;
 let member: string;
-let bob: PersonRecord;
-
-const json = (body: unknown, cookie: string, method = "POST"): RequestInit => ({
-  method,
-  headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
+/** Bob, through his agent. */
+let bob: Invoker;
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-records-")), [
-    { name: "console-plugin-hello", dir: HELLO_PLUGIN_DIR },
-    { name: "console-plugin-evil", dir: EVIL_PLUGIN_DIR },
-  ]);
-  const logger = pino({ level: "warn" }, { write: () => {} });
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  const provider = createFixtureProvider("gh");
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"] });
   admin = await h.signIn("alice");
   member = await h.signIn("bob");
-  const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
-  const me = (await (await h.request(REST_ROUTES.me, { headers: { cookie: member } })).json()) as {
-    person: { id: string };
-  };
-  const found = await findPerson(testDatabase.database, workspace.id, me.person.id);
-  if (found === undefined) {
-    throw new Error("bob is not a person");
-  }
-  bob = found;
-  plugins = new Plugins({
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: createSecrets("a secret for tests, long enough to be one"),
-    records: new RecordStore({
-      database: testDatabase.database,
-      blobs: createPgBlobStore(testDatabase.database),
-      clock: { now: () => new Date() },
-      fileBytesAtMost: undefined,
-    }),
-    clock: { now: () => new Date() },
-    logger,
-    timeouts: { command: 5_000, query: 5_000, lifecycle: 5_000 },
-  });
-  holder.current = plugins;
-  await host.start();
-  await plugins.start();
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
-  const enabled = await h.request(
-    pluginPath("hello", "enable"),
-    json({ consent: ["people:read"], board: null, projects: "all" }, admin),
-  );
-  expect(enabled.status).toBe(200);
+  bob = await callerOf(member, { agent: "Claude Code" });
+  await enable(admin, "hello", { consent: ["people:read"] });
 }, 120_000);
-
-afterAll(async () => {
-  await plugins?.stop();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-const invoker = (): Invoker => ({
-  person: bob,
-  actor: { id: bob.id },
-  agent: "Claude Code",
-  run: undefined,
-  project: undefined,
-  language: "en",
-});
 
 describe("a plugin's records", () => {
   it("are written by a command through ctx, with the writer and the search words kept", async () => {
-    const result = await plugins.invoke("hello", "command", "greet", { to: "world" }, invoker());
+    const result = await h.plugins.invoke("hello", "command", "greet", { to: "world" }, bob);
     expect(result.kind).toBe("command");
     expect(result.text).toContain("Hello, world!");
     const record = result.data as {
@@ -131,31 +48,29 @@ describe("a plugin's records", () => {
       createdBy: string | null;
     };
     // The greeter is kept by their id alone: their name is read when a greeting is shown.
-    expect(record.data).toEqual({ to: "world", text: "Hello, world!", personId: bob.id });
+    expect(record.data).toEqual({ to: "world", text: "Hello, world!", personId: bob.person.id });
     // The owner field holds the person's id: a login there leaves the record with no owner.
-    expect(record.owner).toBe(bob.id);
-    expect(record.createdBy).toBe(bob.id);
-    await plugins.invoke(
+    expect(record.owner).toBe(bob.person.id);
+    expect(record.createdBy).toBe(bob.person.id);
+    await h.plugins.invoke(
       "hello",
       "command",
       "greet",
       { to: "moon", text: "Good night, moon" },
-      invoker(),
+      bob,
     );
-    const latest = await plugins.invoke("hello", "query", "latest", { limit: 1 }, invoker());
+    const latest = await h.plugins.invoke("hello", "query", "latest", { limit: 1 }, bob);
     // Who greeted is read through the console, by the id, as the person is called now.
     expect(
       (latest.data as { data: { to: string }; by: string }[]).map((item) => [
         item.data.to,
         item.by,
       ]),
-    ).toEqual([["moon", bob.name ?? bob.login]]);
+    ).toEqual([["moon", bob.person.name ?? bob.person.login]]);
   });
 
   it("are read through the console's routes by a person in a reading role", async () => {
-    const listed = await h.request(pluginPath("hello", "records", "greetings"), {
-      headers: { cookie: member },
-    });
+    const listed = await get(member, pluginPath("hello", "records", "greetings"));
     expect(listed.status).toBe(200);
     const page = (await listed.json()) as {
       items: { id: string; data: { to: string } }[];
@@ -166,44 +81,37 @@ describe("a plugin's records", () => {
     if (first === undefined) {
       throw new Error("no record");
     }
-    const one = await h.request(pluginPath("hello", "records", "greetings", first.id), {
-      headers: { cookie: member },
-    });
+    const one = await get(member, pluginPath("hello", "records", "greetings", first.id));
     expect(one.status).toBe(200);
     expect(((await one.json()) as { id: string }).id).toBe(first.id);
-    const versions = await h.request(
+    const versions = await get(
+      member,
       pluginPath("hello", "records", "greetings", first.id, "versions"),
-      { headers: { cookie: member } },
     );
     expect(await versions.json()).toEqual({ items: [] });
-    const filtered = await h.request(
+    const filtered = await get(
+      admin,
       `${pluginPath("hello", "records", "greetings")}?where=${encodeURIComponent(JSON.stringify({ to: "moon" }))}&order=-id`,
-      { headers: { cookie: admin } },
     );
     expect(((await filtered.json()) as { items: unknown[] }).items).toHaveLength(1);
-    const searched = await h.request(`${pluginPath("hello", "records", "greetings")}?q=night`, {
-      headers: { cookie: admin },
-    });
+    const searched = await get(admin, `${pluginPath("hello", "records", "greetings")}?q=night`);
     expect(
       ((await searched.json()) as { items: { data: { to: string } }[] }).items.map(
         (item) => item.data.to,
       ),
     ).toEqual(["moon"]);
-    const badField = await h.request(
+    const badField = await get(
+      admin,
       `${pluginPath("hello", "records", "greetings")}?where=${encodeURIComponent(JSON.stringify({ text: "x" }))}`,
-      { headers: { cookie: admin } },
     );
     expect(badField.status).toBe(400);
     expect(restErrorSchema.parse(await badField.json()).error.code).toBe("plugin.invalid_args");
-    expect(
-      (await h.request(pluginPath("hello", "records", "nothing"), { headers: { cookie: admin } }))
-        .status,
-    ).toBe(404);
+    expect((await get(admin, pluginPath("hello", "records", "nothing"))).status).toBe(404);
     expect(
       (
-        await h.request(
+        await get(
+          admin,
           pluginPath("hello", "records", "greetings", "00000000-0000-7000-8000-000000000000"),
-          { headers: { cookie: admin } },
         )
       ).status,
     ).toBe(404);
@@ -223,16 +131,49 @@ describe("a plugin's records", () => {
     });
     expect(uploaded.status).toBe(403);
     expect(restErrorSchema.parse(await uploaded.json()).error.code).toBe("plugin.forbidden");
-    const read = await h.request(
+    const read = await get(
+      member,
       pluginPath("hello", "files", "00000000-0000-7000-8000-000000000000"),
-      { headers: { cookie: member } },
     );
     expect(read.status).toBe(403);
     expect(restErrorSchema.parse(await read.json()).error.code).toBe("plugin.forbidden");
   });
 
+  it("are removed once past the days their collection keeps them, by a plugin that is enabled, and no other's with them", async () => {
+    await enable(admin, "vault", { consent: VAULT_CONSENT });
+    await grantTo(admin, "vault", { role: "keeper", person: bob.person.id });
+    const keep = async (title: string) =>
+      ((await invoked(member, "vault", ["keep", title])).data as { id: string }).id;
+    const there = async (id: string) =>
+      (await get(member, pluginPath("vault", "records", "papers", id))).status;
+    /** The worker's pass, so many days from now, and what it said. */
+    const sweep = async (days: number) => {
+      const lines: object[] = [];
+      await new PluginRetention({
+        plugins: h.plugins,
+        clock: { now: () => new Date(Date.now() + days * 86_400_000) },
+        logger: pino({ level: "info" }, { write: (line: string) => lines.push(JSON.parse(line)) }),
+      }).sweep();
+      return lines;
+    };
+    // Kept for thirty days, as the collection says.
+    const first = await keep("the first");
+    expect(await sweep(29)).toEqual([]);
+    expect(await there(first)).toBe(200);
+    // A plugin that is disabled loses nothing meanwhile.
+    expect((await send(admin, "POST", pluginPath("vault", "disable"), {})).status).toBe(200);
+    await sweep(31);
+    await enable(admin, "vault", { consent: VAULT_CONSENT });
+    expect(await there(first)).toBe(200);
+    await sweep(31);
+    expect(await there(first)).toBe(404);
+    // The greetings are kept for good: their collection names no days.
+    const greetings = await get(member, pluginPath("hello", "records", "greetings"));
+    expect(((await greetings.json()) as { items: unknown[] }).items).toHaveLength(2);
+  });
+
   it("are exported and purged by an administrator, after the plugin is disabled", async () => {
-    const exported = await h.request(pluginPath("hello", "export"), { headers: { cookie: admin } });
+    const exported = await get(admin, pluginPath("hello", "export"));
     expect(exported.status).toBe(200);
     expect(exported.headers.get("content-type")).toContain("application/x-ndjson");
     const lines = (await exported.text())
@@ -240,38 +181,24 @@ describe("a plugin's records", () => {
       .split("\n")
       .map((line) => JSON.parse(line) as { type: string });
     expect(lines.map((line) => line.type)).toEqual(["install", "record", "record"]);
-    expect(
-      (await h.request(pluginPath("hello", "export"), { headers: { cookie: member } })).status,
-    ).toBe(403);
+    expect((await get(member, pluginPath("hello", "export"))).status).toBe(403);
 
-    const tooSoon = await h.request(
-      pluginPath("hello", "purge"),
-      json({ confirm: "hello" }, admin),
-    );
+    const tooSoon = await send(admin, "POST", pluginPath("hello", "purge"), { confirm: "hello" });
     expect(tooSoon.status).toBe(409);
-    expect((await h.request(pluginPath("hello", "disable"), json({}, admin))).status).toBe(200);
-    const wrongKey = await h.request(
-      pluginPath("hello", "purge"),
-      json({ confirm: "evil" }, admin),
-    );
+    expect((await send(admin, "POST", pluginPath("hello", "disable"), {})).status).toBe(200);
+    const wrongKey = await send(admin, "POST", pluginPath("hello", "purge"), { confirm: "evil" });
     expect(wrongKey.status).toBe(400);
-    const purged = await h.request(pluginPath("hello", "purge"), json({ confirm: "hello" }, admin));
+    const purged = await send(admin, "POST", pluginPath("hello", "purge"), { confirm: "hello" });
     expect(purged.status).toBe(204);
-    const listed = restPluginsSchema.parse(
-      await (await h.request(REST_ROUTES.plugins, { headers: { cookie: admin } })).json(),
-    );
+    const listed = await readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
     expect(listed.items.find((plugin) => plugin.key === "hello")?.state).toBe("installed");
-    const events = (await (
-      await h.request(pluginPath("hello", "events"), { headers: { cookie: admin } })
-    ).json()) as { items: { kind: string }[] };
+    const events = (await (await get(admin, pluginPath("hello", "events"))).json()) as {
+      items: { kind: string }[];
+    };
     expect(events.items[0]?.kind).toBe("plugin.purged");
-    const again = await h.request(
-      pluginPath("hello", "enable"),
-      json({ consent: ["people:read"], board: null, projects: "all" }, admin),
-    );
-    expect(again.status).toBe(200);
+    await enable(admin, "hello", { consent: ["people:read"] });
     const empty = (await (
-      await h.request(pluginPath("hello", "records", "greetings"), { headers: { cookie: admin } })
+      await get(admin, pluginPath("hello", "records", "greetings"))
     ).json()) as { items: unknown[] };
     expect(empty.items).toEqual([]);
   });

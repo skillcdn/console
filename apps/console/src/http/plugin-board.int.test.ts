@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import process from "node:process";
 import {
   decisionPath,
@@ -32,32 +29,20 @@ import { eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "../adapters/pg-blob-store.js";
-import { createSecrets } from "../auth/secrets.js";
 import { drizzleOf } from "../db/client.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { pluginInstalls } from "../db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { pictureSizeOf } from "../picture-size.js";
 import { PluginBoard } from "../plugins/board.js";
-import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
-import { PluginHost } from "../plugins/host.js";
 import { Outbound, type OutboundAnswer, type OutboundSend } from "../plugins/outbound.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { RecordStore } from "../plugins/records.js";
-import { Plugins } from "../plugins/registry.js";
 import { PluginScheduler } from "../plugins/scheduler.js";
 import { Previews } from "../previews/previews.js";
-import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, PREVIEW_THREAD, SIGN_IN_URL } from "../testing/harness.js";
+import { apiOf, bearer, errorOf } from "../testing/api.js";
+import { PREVIEW_THREAD, SIGN_IN_URL } from "../testing/harness.js";
 import { jpegOf, quarters } from "../testing/picture-pixels.js";
-import {
-  AUDIT_PLUGIN_DIR,
-  HOST_ENTRY,
-  hostEnvironment,
-  LEAVE_PLUGIN_DIR,
-  writePluginsDir,
-} from "../testing/plugins.js";
+import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
+import { AUDIT_PLUGIN_DIR, LEAVE_PLUGIN_DIR } from "../testing/plugins.js";
 
 // A plugin on the board, end to end (ADR-0052, docs/specs/plugins.md, "The board", "Events,
 // hooks and jobs", "Between plugins"): a leave request kept as a record, its approval a decision
@@ -68,13 +53,51 @@ import {
 // secret put in by the console; a call from one plugin to another's api; the jobs on their
 // schedule, with a failure told once an hour. Needs PostgreSQL and the compiled host.
 
-let testDatabase: TestDatabase;
-let root: string;
-let plugins: Plugins;
 let previews: Previews | undefined;
 let dispatcher: PluginDispatcher;
 let scheduler: PluginScheduler;
-let h: Harness;
+/** The console's clock, `skewMs` ahead of the machine's. */
+const clock = { now: () => new Date(Date.now() + skewMs) };
+const h = pluginsOn(
+  process.env,
+  { leave: LEAVE_PLUGIN_DIR, audit: AUDIT_PLUGIN_DIR },
+  {
+    clock,
+    plugins: ({ database, clock, logger }) => {
+      previews = new Previews({ worker: PREVIEW_THREAD, logger });
+      return {
+        blobs: createPgBlobStore(database),
+        previews,
+        outbound: new Outbound({
+          clock,
+          logger,
+          resolve: async () => ["93.184.216.34"],
+          send: async (input) => {
+            sent.push(input);
+            return answerOf(input);
+          },
+        }),
+        publicUrl: SIGN_IN_URL,
+      };
+    },
+    harness: {
+      pictures: {
+        async fetch(request) {
+          pictured.push(request.url);
+          return {
+            kind: "picture",
+            bytes: PNG,
+            contentType: "image/png",
+            etag: '"v1"',
+            lastModified: undefined,
+          };
+        },
+      },
+    },
+  },
+);
+const { get, send, readAs, sendAs, personOf, idOf, tokenOf } = apiOf(h);
+const { detailOf, enable, grantTo, invoke, invoked, listIn } = pluginApiOf(h);
 let admin: string;
 let member: string;
 let bobId: string;
@@ -128,91 +151,15 @@ const pictured: string[] = [];
 let schedulerNow = new Date("2026-11-02T09:00:00.000Z");
 const BOARD = "leave-board";
 
-const json = (body: unknown, cookie: string, method = "POST"): RequestInit => ({
-  method,
-  headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
-
-async function invoke(key: string, cookie: string, argv: readonly string[]): Promise<Response> {
-  return h.request(pluginPath(key, "invoke"), json({ argv }, cookie));
-}
-
-async function invoked(key: string, cookie: string, argv: readonly string[]) {
-  const response = await invoke(key, cookie, argv);
-  expect(response.status, await response.clone().text()).toBe(200);
-  return restPluginInvocationSchema.parse(await response.json());
-}
-
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-board-")), [
-    { name: "console-plugin-leave", dir: LEAVE_PLUGIN_DIR },
-    { name: "console-plugin-audit", dir: AUDIT_PLUGIN_DIR },
-  ]);
-  const logger = pino({ level: "warn" }, { write: () => {} });
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  const provider = createFixtureProvider("gh");
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"] });
   admin = await h.signIn("alice");
   member = await h.signIn("bob");
-  const me = async (cookie: string) =>
-    (
-      (await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json()) as {
-        person: { id: string; login: string };
-      }
-    ).person;
-  bobId = (await me(member)).id;
-  const alice = await me(admin);
-  aliceId = alice.id;
-  aliceLogin = alice.login;
-  const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
-  const clock = { now: () => new Date(Date.now() + skewMs) };
-  previews = new Previews({ worker: PREVIEW_THREAD, logger });
-  plugins = new Plugins({
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: createSecrets("a secret for tests, long enough to be one"),
-    records: new RecordStore({
-      database: testDatabase.database,
-      blobs: createPgBlobStore(testDatabase.database),
-      clock,
-      fileBytesAtMost: undefined,
-    }),
-    blobs: createPgBlobStore(testDatabase.database),
-    previews,
-    outbound: new Outbound({
-      clock,
-      logger,
-      resolve: async () => ["93.184.216.34"],
-      send: async (input) => {
-        sent.push(input);
-        return answerOf(input);
-      },
-    }),
-    clock,
-    logger,
-    timeouts: { command: 10_000, query: 5_000, hook: 10_000, job: 10_000, lifecycle: 5_000 },
-    publicUrl: SIGN_IN_URL,
-  });
-  holder.current = plugins;
-  await host.start();
-  await plugins.start();
+  bobId = await idOf(member);
+  ({ id: aliceId, login: aliceLogin } = await personOf(admin));
+  const logger = pino({ level: "silent" });
+  const { plugins, workspace } = h;
   dispatcher = new PluginDispatcher({
-    database: testDatabase.database,
+    database: h.database,
     workspace: async () => workspace,
     plugins,
     clock,
@@ -221,39 +168,22 @@ beforeAll(async () => {
     backoffMs: () => 0,
   });
   scheduler = new PluginScheduler({
-    database: testDatabase.database,
+    database: h.database,
     workspace: async () => workspace,
     plugins,
     clock: { now: () => schedulerNow },
     logger,
   });
-  h = createHarness(testDatabase, {
-    providers: [provider],
-    admins: ["alice"],
-    plugins,
-    pictures: {
-      async fetch(request) {
-        pictured.push(request.url);
-        return {
-          kind: "picture",
-          bytes: PNG,
-          contentType: "image/png",
-          etag: '"v1"',
-          lastModified: undefined,
-        };
-      },
-    },
-  });
   // A second project the plugin is placed on, beside its board (ADR-0080): a call on it asks there.
-  const elsewhere = await h.request(
-    REST_ROUTES.projects,
-    json({ key: "leave-elsewhere", name: "Elsewhere", visibility: "workspace" }, admin),
-  );
+  const elsewhere = await send(admin, "POST", REST_ROUTES.projects, {
+    key: "leave-elsewhere",
+    name: "Elsewhere",
+    visibility: "workspace",
+  });
   expect(elsewhere.status, await elsewhere.clone().text()).toBe(201);
-  const leave = await h.request(
-    pluginPath("leave", "enable"),
-    json(
-      {
+  expect(
+    (
+      await enable(admin, "leave", {
         consent: [
           "board:read",
           "board:tasks",
@@ -275,42 +205,22 @@ beforeAll(async () => {
           },
         },
         projects: [BOARD, "leave-elsewhere"],
-      },
-      admin,
-    ),
-  );
-  expect(leave.status, await leave.clone().text()).toBe(200);
-  expect(restPluginDetailSchema.parse(await leave.json()).board?.key).toBe(BOARD);
-  const sealed = await h.request(
-    pluginPath("leave", "secrets", "apiToken"),
-    json({ value: "t0k3n" }, admin, "PUT"),
-  );
+      })
+    ).board?.key,
+  ).toBe(BOARD);
+  const sealed = await send(admin, "PUT", pluginPath("leave", "secrets", "apiToken"), {
+    value: "t0k3n",
+  });
   expect(sealed.status).toBe(204);
   // The board project is private: bob is listed in it, so that he requests there.
-  const listed = await h.request(
-    projectPath(BOARD, "members"),
-    json({ personId: bobId, role: "member" }, admin),
-  );
-  expect(listed.status).toBe(201);
-  const audit = await h.request(
-    pluginPath("audit", "enable"),
-    json(
-      {
-        consent: ["board:read", "board:tasks", "events:plugins", "plugins:leave", "people:act"],
-        board: { project: BOARD },
-        projects: [BOARD],
-      },
-      admin,
-    ),
-  );
-  expect(audit.status, await audit.clone().text()).toBe(200);
+  await listIn(admin, BOARD, bobId);
+  await enable(admin, "audit", {
+    consent: ["board:read", "board:tasks", "events:plugins", "plugins:leave", "people:act"],
+    board: { project: BOARD },
+    projects: [BOARD],
+  });
   // Audit holds Leave's approver role as a plugin (ADR-0072), to read every request as itself.
-  const held = await h.request(
-    pluginPath("leave", "grants"),
-    json({ role: "approver", plugin: "audit" }, admin),
-  );
-  expect(held.status, await held.clone().text()).toBe(201);
-  expect(restPluginGrantSchema.parse(await held.json())).toMatchObject({
+  expect(await grantTo(admin, "leave", { role: "approver", plugin: "audit" })).toMatchObject({
     role: "approver",
     plugin: "audit",
     person: null,
@@ -321,108 +231,83 @@ beforeAll(async () => {
 afterAll(async () => {
   await dispatcher?.close();
   await scheduler?.close();
-  await plugins?.stop();
   await previews?.close();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
 });
 
 describe("the mark of a plugin's board project (ADR-0155)", () => {
   it("answers the mark the manifest names, and makes the project with the one it was sent", async () => {
-    const detail = restPluginDetailSchema.parse(
-      await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-    );
+    const detail = await detailOf(admin, "leave");
     expect(detail.boardDefaults).toMatchObject({ key: BOARD, glyph: "leave", color: "green" });
     // The project the enabling made carries it, an icon of the pack on its colour, and no
     // symbol or image, which are the administrator's to give it.
-    const project = restProjectSchema.parse(
-      await (await h.request(projectPath(BOARD), { headers: { cookie: admin } })).json(),
-    );
+    const project = await readAs(restProjectSchema, admin, projectPath(BOARD));
     expect(project).toMatchObject({ glyph: "leave", color: "green", symbol: null, icon: null });
   });
 });
 
 describe("what a plugin reads of the people (ADR-0063)", () => {
   it("tells it who was granted a role, an administrator only where they were", async () => {
-    const asked = (role: string) => invoked("leave", member, ["granted", "--role", role]);
+    const asked = (role: string) => invoked(member, "leave", ["granted", "--role", role]);
     // The default role is everyone's; no one has been given the other yet, and holding every role
     // does not make an administrator someone to address.
     expect((await asked("employee")).data).toEqual(expect.arrayContaining([aliceLogin, "bob"]));
     expect((await asked("approver")).data).toEqual([]);
-    const granted = await h.request(
-      pluginPath("leave", "grants"),
-      json({ role: "approver", person: bobId }, admin),
-    );
+    const granted = await send(admin, "POST", pluginPath("leave", "grants"), {
+      role: "approver",
+      person: bobId,
+    });
     expect(granted.status, await granted.clone().text()).toBe(201);
     expect((await asked("approver")).data).toEqual(["bob"]);
     const revoke = async (response: Response) => {
       const { id } = restPluginGrantSchema.parse(await response.json());
-      const away = await h.request(pluginPath("leave", "grants", id), {
-        method: "DELETE",
-        headers: { cookie: admin, origin: SIGN_IN_URL },
-      });
+      const away = await send(admin, "DELETE", pluginPath("leave", "grants", id));
       expect(away.status).toBe(200);
     };
     await revoke(granted);
     expect((await asked("approver")).data).toEqual([]);
     // A role granted to a team (ADR-0073), named by its key (ADR-0074), is held by whoever is in
     // it, as the membership stands; a key no team has is refused.
-    const crew = await h.request(
-      REST_ROUTES.teams,
-      json({ key: "approvers", name: "Approvers" }, admin),
-    );
+    const crew = await send(admin, "POST", REST_ROUTES.teams, {
+      key: "approvers",
+      name: "Approvers",
+    });
     expect(crew.status, await crew.clone().text()).toBe(201);
     const crewId = "approvers";
     expect(
       (
-        await h.request(
-          pluginPath("leave", "grants"),
-          json({ role: "approver", team: "nobody-here" }, admin),
-        )
+        await send(admin, "POST", pluginPath("leave", "grants"), {
+          role: "approver",
+          team: "nobody-here",
+        })
       ).status,
     ).toBe(400);
-    const toCrew = await h.request(
-      pluginPath("leave", "grants"),
-      json({ role: "approver", team: crewId }, admin),
-    );
+    const toCrew = await send(admin, "POST", pluginPath("leave", "grants"), {
+      role: "approver",
+      team: crewId,
+    });
     expect(toCrew.status, await toCrew.clone().text()).toBe(201);
     expect(await toCrew.clone().json()).toMatchObject({
       team: { key: "approvers", name: "Approvers" },
     });
     expect((await asked("approver")).data).toEqual([]);
     expect(
-      (await h.request(`${REST_ROUTES.teams}/${crewId}/members`, json({ personId: bobId }, admin)))
+      (await send(admin, "POST", `${REST_ROUTES.teams}/${crewId}/members`, { personId: bobId }))
         .status,
     ).toBe(200);
     expect((await asked("approver")).data).toEqual(["bob"]);
     expect(
-      (
-        await h.request(`${REST_ROUTES.teams}/${crewId}/members/${bobId}`, {
-          method: "DELETE",
-          headers: { cookie: admin, origin: SIGN_IN_URL },
-        })
-      ).status,
+      (await send(admin, "DELETE", `${REST_ROUTES.teams}/${crewId}/members/${bobId}`)).status,
     ).toBe(200);
     expect((await asked("approver")).data).toEqual([]);
     // Removing the team takes the role granted to it, said on the plugin's board as a revoke is.
-    expect(
-      (
-        await h.request(`${REST_ROUTES.teams}/${crewId}`, {
-          method: "DELETE",
-          headers: { cookie: admin, origin: SIGN_IN_URL },
-        })
-      ).status,
-    ).toBe(204);
-    const leftGrants = (await (
-      await h.request(pluginPath("leave", "grants"), { headers: { cookie: admin } })
-    ).json()) as { items: { team?: { key: string } | null }[] };
+    expect((await send(admin, "DELETE", `${REST_ROUTES.teams}/${crewId}`)).status).toBe(204);
+    const leftGrants = (await (await get(admin, pluginPath("leave", "grants"))).json()) as {
+      items: { team?: { key: string } | null }[];
+    };
     expect(leftGrants.items.some((grant) => grant.team?.key === crewId)).toBe(false);
-    const leaveEvents = (await (
-      await h.request(pluginPath("leave", "events"), { headers: { cookie: admin } })
-    ).json()) as { items: { kind: string; data: Record<string, unknown> }[] };
+    const leaveEvents = (await (await get(admin, pluginPath("leave", "events"))).json()) as {
+      items: { kind: string; data: Record<string, unknown> }[];
+    };
     expect(leaveEvents.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -432,61 +317,53 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
       ]),
     );
     // Through a project, it is everyone in the project, an open one having all of the workspace.
-    const open = await h.request(
-      REST_ROUTES.projects,
-      json({ key: "granted", name: "Granted", visibility: "workspace" }, admin),
-    );
+    const open = await send(admin, "POST", REST_ROUTES.projects, {
+      key: "granted",
+      name: "Granted",
+      visibility: "workspace",
+    });
     expect(open.status, await open.clone().text()).toBe(201);
-    const throughProject = await h.request(
-      pluginPath("leave", "grants"),
-      json({ role: "approver", project: "granted" }, admin),
-    );
+    const throughProject = await send(admin, "POST", pluginPath("leave", "grants"), {
+      role: "approver",
+      project: "granted",
+    });
     expect(throughProject.status, await throughProject.clone().text()).toBe(201);
     expect((await asked("approver")).data).toEqual(expect.arrayContaining([aliceLogin, "bob"]));
     await revoke(throughProject);
     // A role the plugin does not declare is its mistake, and said so.
-    const refused = await invoke("leave", member, ["granted", "--role", "boss"]);
+    const refused = await invoke(member, "leave", ["granted", "--role", "boss"]);
     expect(refused.status).toBe(400);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.invalid_args");
   });
 
   it("tells it who holds a role that follows the reporting line: whoever manages someone, and whoever was granted it (ADR-0068)", async () => {
     const asked = async () =>
-      ((await invoked("leave", member, ["granted", "--role", "manager"])).data as string[]).sort();
+      ((await invoked(member, "leave", ["granted", "--role", "manager"])).data as string[]).sort();
     expect(await asked()).toEqual([]);
     let grantId: string | undefined;
     try {
       // Alice manages bob: she holds the role by the directory, granted it by nobody.
-      const managed = await h.request(
-        `${REST_ROUTES.people}/${bobId}`,
-        json({ managerId: aliceId }, admin, "PATCH"),
-      );
+      const managed = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
+        managerId: aliceId,
+      });
       expect(managed.status, await managed.clone().text()).toBe(200);
       expect(await asked()).toEqual([aliceLogin]);
       // A grant of it is held as any other, and listed beside whoever manages someone.
-      const granted = await h.request(
-        pluginPath("leave", "grants"),
-        json({ role: "manager", person: bobId }, admin),
-      );
-      expect(granted.status, await granted.clone().text()).toBe(201);
-      grantId = restPluginGrantSchema.parse(await granted.json()).id;
+      grantId = (await grantTo(admin, "leave", { role: "manager", person: bobId })).id;
       expect(await asked()).toEqual([aliceLogin, "bob"].sort());
     } finally {
       if (grantId !== undefined) {
-        const revoked = await h.request(pluginPath("leave", "grants", grantId), {
-          method: "DELETE",
-          headers: { cookie: admin, origin: SIGN_IN_URL },
-        });
+        const revoked = await send(admin, "DELETE", pluginPath("leave", "grants", grantId));
         expect(revoked.status).toBe(200);
       }
-      await h.request(`${REST_ROUTES.people}/${bobId}`, json({ managerId: null }, admin, "PATCH"));
+      await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, { managerId: null });
     }
     expect(await asked()).toEqual([]);
   });
 
   it("serves a frame a person's picture, by the person and never by an address", async () => {
     const at = (id: string, plugin = "leave") => pluginPath(plugin, "people", id, "picture");
-    const seen = await h.request(at(aliceId), { headers: { cookie: member } });
+    const seen = await get(member, at(aliceId));
     expect(seen.status, await seen.clone().text()).toBe(200);
     expect(seen.headers.get("content-type")).toBe("image/png");
     expect(seen.headers.get("x-content-type-options")).toBe("nosniff");
@@ -495,20 +372,20 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
     expect(pictured).toEqual(["https://avatars.example/alice.png"]);
 
     // A person with none is answered so, as a page takes it, and so is an id that is no one's.
-    const none = await h.request(at(bobId), { headers: { cookie: member } });
+    const none = await get(member, at(bobId));
     expect(none.status).toBe(404);
     expect(restErrorSchema.parse(await none.json()).error.code).toBe("plugin.not_found");
     const nobody = "0199c4d8-0000-7000-8000-00000000ffff";
-    expect((await h.request(at(nobody), { headers: { cookie: member } })).status).toBe(404);
+    expect((await get(member, at(nobody))).status).toBe(404);
 
     // An address is not a person: nothing the frame writes reaches the console's fetching.
     const address = at("https%3A%2F%2Felsewhere.example%2Fdata.png");
-    expect((await h.request(address, { headers: { cookie: member } })).status).toBe(404);
+    expect((await get(member, address)).status).toBe(404);
     expect(pictured).toHaveLength(1);
 
     // Signed out it is nobody's; a plugin that was not given the people has none to show.
     expect((await h.request(at(aliceId))).status).toBe(401);
-    const lacking = await h.request(at(aliceId, "audit"), { headers: { cookie: member } });
+    const lacking = await get(member, at(aliceId, "audit"));
     expect(lacking.status).toBe(403);
     expect(restErrorSchema.parse(await lacking.json()).error.code).toBe("plugin.forbidden");
   });
@@ -516,7 +393,7 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
 
 describe("a plugin on the board", () => {
   it("raises a decision for a request, hears the answer through a hook, updates its record and tells the other plugin", async () => {
-    const requested = await invoked("leave", member, [
+    const requested = await invoked(member, "leave", [
       "request",
       "--from",
       "2026-11-03",
@@ -531,12 +408,10 @@ describe("a plugin on the board", () => {
     const { record } = requested.data as { record: { id: string; data: { state: string } } };
     expect(record.data.state).toBe("requested");
     // The decision is one of the board project's, for alice, raised through the plugin.
-    const raised = restDecisionSchema.parse(
-      await (
-        await h.request(projectPath(BOARD, "decisions", decisionId ?? ""), {
-          headers: { cookie: admin },
-        })
-      ).json(),
+    const raised = await readAs(
+      restDecisionSchema,
+      admin,
+      projectPath(BOARD, "decisions", decisionId ?? ""),
     );
     expect(raised.decider.id).toBe(aliceId);
     expect(raised.raisedBy.id).toBe(bobId);
@@ -547,36 +422,38 @@ describe("a plugin on the board", () => {
       ["Reject", "reject"],
     ]);
     // A plugin's decision stays as the plugin addressed it (ADR-0096): nobody passes it on.
-    const passed = await h.request(
+    const passed = await send(
+      admin,
+      "PUT",
       `${projectPath(BOARD, "decisions", decisionId ?? "")}/deciders`,
-      json({ deciderIds: [bobId] }, admin, "PUT"),
+      { deciderIds: [bobId] },
     );
     expect(passed.status).toBe(409);
     expect(((await passed.json()) as { error: { code: string } }).error.code).toBe(
       "decision.plugin_addressed",
     );
     // Alice approves, on the board as any decision is answered.
-    const answered = await h.request(
+    const answered = await send(
+      admin,
+      "POST",
       `${projectPath(BOARD, "decisions", decisionId ?? "")}/answer`,
-      json({ option: "1" }, admin),
+      { option: "1" },
     );
     expect(answered.status, await answered.clone().text()).toBe(200);
     // The dispatcher delivers the console's event to leave's hook, and leave's event to audit's.
     await dispatcher.dispatch();
     await dispatcher.dispatch();
-    const approved = restPluginRecordSchema.parse(
-      await (
-        await h.request(pluginPath("leave", "records", "requests", record.id), {
-          headers: { cookie: member },
-        })
-      ).json(),
+    const approved = await readAs(
+      restPluginRecordSchema,
+      member,
+      pluginPath("leave", "records", "requests", record.id),
     );
     expect(approved.data.state).toBe("approved");
     expect(approved.data.decisionId).toBe(decisionId);
-    const emitted = restPluginEventsSchema.parse(
-      await (
-        await h.request(pluginPath("leave", "plugin-events"), { headers: { cookie: member } })
-      ).json(),
+    const emitted = await readAs(
+      restPluginEventsSchema,
+      member,
+      pluginPath("leave", "plugin-events"),
     );
     expect(emitted.items.map((event) => event.kind)).toEqual(["decided"]);
     // Where the stream stands, for a frame that reads it from now.
@@ -590,18 +467,12 @@ describe("a plugin on the board", () => {
       eventId: expect.stringMatching(/^console:\d+$/),
       attempt: 1,
     });
-    const tasks = restTasksSchema.parse(
-      await (await h.request(projectPath(BOARD, "tasks"), { headers: { cookie: admin } })).json(),
-    );
+    const tasks = await readAs(restTasksSchema, admin, projectPath(BOARD, "tasks"));
     const audited = tasks.items.find((task) => task.title.startsWith("Audit "));
     expect(audited).toMatchObject({ title: `Audit ${record.id}: approved`, plugin: "audit" });
     auditedNumber = audited?.number;
     // The feed names the plugins beside the people.
-    const feed = restEventsSchema.parse(
-      await (
-        await h.request(`${projectPath(BOARD, "events")}?after=0`, { headers: { cookie: admin } })
-      ).json(),
-    );
+    const feed = await readAs(restEventsSchema, admin, `${projectPath(BOARD, "events")}?after=0`);
     expect(feed.items.map((event) => [event.kind, event.plugin])).toEqual(
       expect.arrayContaining([
         ["decision.raised", "leave"],
@@ -616,23 +487,19 @@ describe("a plugin on the board", () => {
     });
     // A second pass delivers nothing twice: the cursor moved on.
     await dispatcher.dispatch();
-    const again = restTasksSchema.parse(
-      await (await h.request(projectPath(BOARD, "tasks"), { headers: { cookie: admin } })).json(),
-    );
+    const again = await readAs(restTasksSchema, admin, projectPath(BOARD, "tasks"));
     expect(again.items.filter((task) => task.title.startsWith("Audit ")).length).toBe(1);
   });
 
   it("addresses a decision to someone outside its project, who reaches and answers it there, and whoever manages them too (ADR-0068)", async () => {
     // Carol is of the workspace and not in the board project; the plugin may still name her.
     const carol = await h.signIn("carol");
-    const people = restPeopleSchema.parse(
-      await (await h.request(REST_ROUTES.people, { headers: { cookie: admin } })).json(),
-    );
+    const people = await readAs(restPeopleSchema, admin, REST_ROUTES.people);
     const carolId = people.items.find((person) => person.login === "carol")?.id ?? "";
     expect(carolId).not.toBe("");
-    const outside = await h.request(projectPath(BOARD), { headers: { cookie: carol } });
+    const outside = await get(carol, projectPath(BOARD));
     expect(outside.status).toBe(404);
-    const requested = await invoked("leave", member, [
+    const requested = await invoked(member, "leave", [
       "request",
       "--from",
       "2026-12-01",
@@ -647,48 +514,45 @@ describe("a plugin on the board", () => {
     expect(requested.project).toBe(BOARD);
     // Carol finds it among her decisions and on her plate, with the project named, though she
     // may not see the project; and reads it at its own address, which says she may answer.
-    const mine = restMyDecisionsSchema.parse(
-      await (
-        await h.request(`${REST_ROUTES.decisions}?open=true`, { headers: { cookie: carol } })
-      ).json(),
-    );
+    const mine = await readAs(restMyDecisionsSchema, carol, `${REST_ROUTES.decisions}?open=true`);
     expect(mine.items.find((item) => item.decision.id === decisionId)?.project.key).toBe(BOARD);
-    const plate = restWorkSchema.parse(
-      await (await h.request(REST_ROUTES.work, { headers: { cookie: carol } })).json(),
-    );
+    const plate = await readAs(restWorkSchema, carol, REST_ROUTES.work);
     expect(plate.decisions.some((item) => item.decision.id === decisionId)).toBe(true);
-    const reached = restReachedDecisionSchema.parse(
-      await (await h.request(decisionPath(decisionId), { headers: { cookie: carol } })).json(),
-    );
+    const reached = await readAs(restReachedDecisionSchema, carol, decisionPath(decisionId));
     expect(reached.project.key).toBe(BOARD);
     expect(reached.decision.plugin).toBe("leave");
     expect(reached.mayAnswer).toBe(true);
     // Bob, who requested, reads it too and may not answer it from outside; he is in the project, so he may.
-    const bobs = restReachedDecisionSchema.parse(
-      await (await h.request(decisionPath(decisionId), { headers: { cookie: member } })).json(),
-    );
+    const bobs = await readAs(restReachedDecisionSchema, member, decisionPath(decisionId));
     expect(bobs.mayAnswer).toBe(true);
     // Carol answers at the decision's own address; the project's route is still closed to her.
-    const closed = await h.request(
+    const closed = await send(
+      carol,
+      "POST",
       `${projectPath(BOARD, "decisions", decisionId)}/answer`,
-      json({ option: "1" }, carol),
+      { option: "1" },
     );
     expect(closed.status).toBe(404);
-    const answered = await h.request(
-      `${decisionPath(decisionId)}/answer`,
-      json({ option: "1" }, carol),
-    );
-    expect(answered.status, await answered.clone().text()).toBe(200);
-    expect(restDecisionSchema.parse(await answered.json()).answer?.by.id).toBe(carolId);
+    expect(
+      (
+        await sendAs(
+          restDecisionSchema,
+          carol,
+          "POST",
+          `${decisionPath(decisionId)}/answer`,
+          { option: "1" },
+          200,
+        )
+      ).answer?.by.id,
+    ).toBe(carolId);
 
     // Whoever manages a decider of a plugin's decision reaches it and answers it too: Carol
     // manages Bob, and a decision addressed to Bob is hers to answer from outside the project.
-    const managed = await h.request(
-      `${REST_ROUTES.people}/${bobId}`,
-      json({ managerId: carolId }, admin, "PATCH"),
-    );
+    const managed = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
+      managerId: carolId,
+    });
     expect(managed.status, await managed.clone().text()).toBe(200);
-    const forBob = await invoked("leave", member, [
+    const forBob = await invoked(member, "leave", [
       "request",
       "--from",
       "2026-12-03",
@@ -697,50 +561,41 @@ describe("a plugin on the board", () => {
       "--approver",
       "bob",
     ]);
-    const above = restReachedDecisionSchema.parse(
-      await (
-        await h.request(decisionPath(forBob.waiting ?? ""), { headers: { cookie: carol } })
-      ).json(),
+    const above = await readAs(
+      restReachedDecisionSchema,
+      carol,
+      decisionPath(forBob.waiting ?? ""),
     );
     expect(above.mayAnswer).toBe(true);
-    const byManager = await h.request(
-      `${decisionPath(forBob.waiting ?? "")}/answer`,
-      json({ option: "2" }, carol),
-    );
+    const byManager = await send(carol, "POST", `${decisionPath(forBob.waiting ?? "")}/answer`, {
+      option: "2",
+    });
     expect(byManager.status, await byManager.clone().text()).toBe(200);
     // A person's own decision in the project, addressed to Bob, reaches Carol through no line:
     // the climb is a plugin's decision's alone.
-    const plain = restDecisionSchema.parse(
-      await (
-        await h.request(
-          projectPath(BOARD, "decisions"),
-          json(
-            { question: "Plain?", options: [{ label: "Yes" }, { label: "No" }], deciderId: bobId },
-            admin,
-          ),
-        )
-      ).json(),
-    );
-    const unreached = await h.request(decisionPath(plain.id), { headers: { cookie: carol } });
+    const plain = await sendAs(restDecisionSchema, admin, "POST", projectPath(BOARD, "decisions"), {
+      question: "Plain?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderId: bobId,
+    });
+    const unreached = await get(carol, decisionPath(plain.id));
     expect(unreached.status).toBe(404);
     // And a person raising a decision names only who may work in the project, as before.
-    const refused = await h.request(
-      projectPath(BOARD, "decisions"),
-      json(
-        { question: "Carol?", options: [{ label: "Yes" }, { label: "No" }], deciderId: carolId },
-        admin,
-      ),
-    );
+    const refused = await send(admin, "POST", projectPath(BOARD, "decisions"), {
+      question: "Carol?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderId: carolId,
+    });
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("decision.invalid_decider");
-    await h.request(`${REST_ROUTES.people}/${bobId}`, json({ managerId: null }, admin, "PATCH"));
+    await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, { managerId: null });
   });
 
   it("raises a decision for a person who may not see its board project, who reads it as its raiser and nothing else of the project (ADR-0080)", async () => {
     // Carol is of the workspace and not in the board project: a requester there, through the
     // plugin's command, which she may use as everyone may.
     const carol = await h.signIn("carol");
-    expect((await h.request(projectPath(BOARD), { headers: { cookie: carol } })).status).toBe(404);
-    const requested = await invoked("leave", carol, [
+    expect((await get(carol, projectPath(BOARD))).status).toBe(404);
+    const requested = await invoked(carol, "leave", [
       "request",
       "--from",
       "2026-12-10",
@@ -754,90 +609,87 @@ describe("a plugin on the board", () => {
     expect(requested.project).toBe(BOARD);
     // She reads it at its own address, as its raiser, and may not answer it; it is among the
     // decisions she raised.
-    const reached = restReachedDecisionSchema.parse(
-      await (await h.request(decisionPath(decisionId), { headers: { cookie: carol } })).json(),
-    );
+    const reached = await readAs(restReachedDecisionSchema, carol, decisionPath(decisionId));
     expect(reached.decision.plugin).toBe("leave");
     expect(reached.decision.raisedBy.login).toBe("carol");
     expect(reached.mayAnswer).toBe(false);
-    const raised = restMyDecisionsSchema.parse(
-      await (
-        await h.request(`${REST_ROUTES.decisions}?raised=true`, { headers: { cookie: carol } })
-      ).json(),
+    const herself = await send(carol, "POST", `${decisionPath(decisionId)}/answer`, {
+      option: "1",
+    });
+    expect([herself.status, await errorOf(herself)]).toEqual([403, "auth.forbidden"]);
+    const raised = await readAs(
+      restMyDecisionsSchema,
+      carol,
+      `${REST_ROUTES.decisions}?raised=true`,
     );
     expect(raised.items.some((item) => item.decision.id === decisionId)).toBe(true);
     // Nothing else of the project opens to her: not the project, not the decision through it.
-    expect((await h.request(projectPath(BOARD), { headers: { cookie: carol } })).status).toBe(404);
-    expect(
-      (await h.request(projectPath(BOARD, "decisions", decisionId), { headers: { cookie: carol } }))
-        .status,
-    ).toBe(404);
+    expect((await get(carol, projectPath(BOARD))).status).toBe(404);
+    expect((await get(carol, projectPath(BOARD, "decisions", decisionId))).status).toBe(404);
     // A task there is refused as before: nothing of it would reach her.
-    const task = await invoke("leave", carol, ["task", "A task by a requester"]);
+    const task = await invoke(carol, "leave", ["task", "A task by a requester"]);
     expect(task.status, await task.clone().text()).toBe(404);
     expect(restErrorSchema.parse(await task.json()).error.code).toBe("plugin.not_found");
     // Alice, the approver, answers it at its address as before.
-    const answered = await h.request(
-      `${decisionPath(decisionId)}/answer`,
-      json({ option: "1" }, admin),
-    );
+    const answered = await send(admin, "POST", `${decisionPath(decisionId)}/answer`, {
+      option: "1",
+    });
     expect(answered.status, await answered.clone().text()).toBe(200);
   });
 
   it("says the project a decision its command raised waits in, which may not be its board, and acts in no project it is not placed on (ADR-0080)", async () => {
     // The call is on another project the plugin is placed on, and the command asks there: the
     // decision waits there.
-    const response = await h.request(
+    const elsewhere = await sendAs(
+      restPluginInvocationSchema,
+      member,
+      "POST",
       pluginPath("leave", "invoke"),
-      json({ argv: ["ask-here", "--approver", aliceLogin], project: "leave-elsewhere" }, member),
+      { argv: ["ask-here", "--approver", aliceLogin], project: "leave-elsewhere" },
+      200,
     );
-    expect(response.status, await response.clone().text()).toBe(200);
-    const elsewhere = restPluginInvocationSchema.parse(await response.json());
     expect(elsewhere.text).toBe("asked in leave-elsewhere");
     expect(elsewhere.project).toBe("leave-elsewhere");
-    const raised = restDecisionSchema.parse(
-      await (
-        await h.request(projectPath("leave-elsewhere", "decisions", elsewhere.waiting ?? ""), {
-          headers: { cookie: member },
-        })
-      ).json(),
+    const raised = await readAs(
+      restDecisionSchema,
+      member,
+      projectPath("leave-elsewhere", "decisions", elsewhere.waiting ?? ""),
     );
     expect(raised.plugin).toBe("leave");
     // A call on no project asks in the board, and says the board.
-    const atBoard = await invoked("leave", member, ["ask-here", "--approver", aliceLogin]);
+    const atBoard = await invoked(member, "leave", ["ask-here", "--approver", aliceLogin]);
     expect(atBoard.text).toBe(`asked in ${BOARD}`);
     expect(atBoard.project).toBe(BOARD);
     // On a project the plugin is not placed on, a call takes the plugin nowhere: the ask there is
     // refused, though the person may work in the project.
-    const made = await h.request(
-      REST_ROUTES.projects,
-      json({ key: "leave-nowhere", name: "Nowhere", visibility: "workspace" }, admin),
-    );
+    const made = await send(admin, "POST", REST_ROUTES.projects, {
+      key: "leave-nowhere",
+      name: "Nowhere",
+      visibility: "workspace",
+    });
     expect(made.status, await made.clone().text()).toBe(201);
-    const refused = await h.request(
-      pluginPath("leave", "invoke"),
-      json({ argv: ["ask-here", "--approver", aliceLogin], project: "leave-nowhere" }, member),
-    );
+    const refused = await send(member, "POST", pluginPath("leave", "invoke"), {
+      argv: ["ask-here", "--approver", aliceLogin],
+      project: "leave-nowhere",
+    });
     expect(refused.status, await refused.clone().text()).toBe(403);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.forbidden");
   });
 
   it("changes, comments on and reads its own items; another plugin reads them and may not change them", async () => {
-    const made = await invoked("leave", member, ["task", "Fix the leave form"]);
+    const made = await invoked(member, "leave", ["task", "Fix the leave form"]);
     const { task } = made.data as { task: { number: number; plugin: string; priority: string } };
     expect(task.plugin).toBe("leave");
     expect(task.priority).toBe("high");
-    const read = await invoked("audit", member, ["read", "--number", String(task.number)]);
+    const read = await invoked(member, "audit", ["read", "--number", String(task.number)]);
     expect(read.text).toBe("Fix the leave form");
-    const meddled = await invoke("audit", member, ["meddle", "--number", String(task.number)]);
+    const meddled = await invoke(member, "audit", ["meddle", "--number", String(task.number)]);
     expect(meddled.status).toBe(403);
     expect(restErrorSchema.parse(await meddled.json()).error).toMatchObject({
       code: "plugin.forbidden",
       message: expect.stringContaining("not the plugin's own"),
     });
-    const events = restEventsSchema.parse(
-      await (await h.request(pluginPath("leave", "events"), { headers: { cookie: admin } })).json(),
-    );
+    const events = await readAs(restEventsSchema, admin, pluginPath("leave", "events"));
     expect(events.items.map((event) => event.kind)).toEqual(
       expect.arrayContaining(["task.created", "task.commented", "task.updated"]),
     );
@@ -845,7 +697,7 @@ describe("a plugin on the board", () => {
   });
 
   it("writes pages under its folder alone, and reads the people, the workspace and not the projects", async () => {
-    const paged = await invoked("leave", member, ["page"]);
+    const paged = await invoked(member, "leave", ["page"]);
     const { own, elsewhere } = paged.data as {
       own: { path: string; plugin: string };
       elsewhere: string;
@@ -853,25 +705,23 @@ describe("a plugin on the board", () => {
     expect(own.path).toBe("plugins/leave/notes");
     expect(own.plugin).toBe("leave");
     expect(elsewhere).toBe("plugin.forbidden");
-    const page = restDocumentSchema.parse(
-      await (
-        await h.request(projectPath(BOARD, "docs", "plugins/leave/notes"), {
-          headers: { cookie: admin },
-        })
-      ).json(),
+    const page = await readAs(
+      restDocumentSchema,
+      admin,
+      projectPath(BOARD, "docs", "plugins/leave/notes"),
     );
     expect(page.plugin).toBe("leave");
     expect(page.updatedBy.login).toBe("bob");
     // A team of the workspace (ADR-0073), with bob in it, read by the plugin with the people, who
     // name their teams by key (ADR-0074).
-    const crew = await h.request(REST_ROUTES.teams, json({ key: "crew", name: "Crew" }, admin));
+    const crew = await send(admin, "POST", REST_ROUTES.teams, { key: "crew", name: "Crew" });
     expect(crew.status, await crew.clone().text()).toBe(201);
     const crewId = "crew";
     expect(
-      (await h.request(`${REST_ROUTES.teams}/${crewId}/members`, json({ personId: bobId }, admin)))
+      (await send(admin, "POST", `${REST_ROUTES.teams}/${crewId}/members`, { personId: bobId }))
         .status,
     ).toBe(200);
-    const seen = await invoked("leave", member, ["people"]);
+    const seen = await invoked(member, "leave", ["people"]);
     const data = seen.data as {
       people: string[];
       teams: string[];
@@ -907,66 +757,49 @@ describe("a plugin on the board", () => {
     // people a caller may see are everyone, and the read answers as the console's page does.
     const read = (answer: { data?: unknown }) =>
       answer.data as { seen?: string[]; everyone?: string[]; keeps?: string; refused?: string };
-    const own = read(await invoked("leave", member, ["seen"]));
+    const own = read(await invoked(member, "leave", ["seen"]));
     expect(own.refused).toBeUndefined();
     expect(own.keeps).toBe("everyone");
     expect(own.seen).toEqual(expect.arrayContaining([aliceLogin, "bob"]));
     expect(own.seen?.toSorted()).toEqual(own.everyone?.toSorted());
-    const page = restPeopleSchema.parse(
-      await (await h.request(REST_ROUTES.people, { headers: { cookie: member } })).json(),
-    );
+    const page = await readAs(restPeopleSchema, member, REST_ROUTES.people);
     expect(own.seen?.toSorted()).toEqual(page.items.map((one) => one.login).toSorted());
     // A person's agent, with a token of theirs, is that person.
-    const token = (
-      (await (
-        await h.request(REST_ROUTES.tokens, json({ name: "an agent of bob's" }, member))
-      ).json()) as { secret: string }
-    ).secret;
-    const through = await h.request(pluginPath("leave", "invoke"), {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ argv: ["seen"] }),
-    });
-    expect(through.status, await through.clone().text()).toBe(200);
-    expect(read(restPluginInvocationSchema.parse(await through.json())).seen?.toSorted()).toEqual(
+    const agent = bearer(await tokenOf(member, "an agent of bob's"));
+    expect(read(await invoked(agent, "leave", ["seen"])).seen?.toSorted()).toEqual(
       own.seen?.toSorted(),
     );
   });
 
   it("reads a person's work email with people:read:email alone (ADR-0069)", async () => {
-    const written = await h.request(
-      `${REST_ROUTES.people}/${bobId}`,
-      json({ email: "bob@example.test" }, admin, "PATCH"),
-    );
+    const written = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
+      email: "bob@example.test",
+    });
     expect(written.status, await written.clone().text()).toBe(200);
-    const detail = restPluginDetailSchema.parse(
-      await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-    );
+    const detail = await detailOf(admin, "leave");
     const before = detail.consent ?? [];
     expect(before).not.toContain("people:read:email");
     const read = async () =>
-      ((await invoked("leave", member, ["people"])).data as { emails: Record<string, unknown> })
+      ((await invoked(member, "leave", ["people"])).data as { emails: Record<string, unknown> })
         .emails;
     expect((await read()).bob).toBeNull();
-    const consented = await h.request(
-      pluginPath("leave", "consent"),
-      json({ consent: [...before, "people:read:email"] }, admin, "PATCH"),
-    );
+    const consented = await send(admin, "PATCH", pluginPath("leave", "consent"), {
+      consent: [...before, "people:read:email"],
+    });
     expect(consented.status, await consented.clone().text()).toBe(200);
     expect((await read()).bob).toBe("bob@example.test");
     expect((await read()).carol).toBeNull();
     // Withdrawn, and the address with it.
     expect(
-      (await h.request(pluginPath("leave", "consent"), json({ consent: before }, admin, "PATCH")))
-        .status,
+      (await send(admin, "PATCH", pluginPath("leave", "consent"), { consent: before })).status,
     ).toBe(200);
     expect((await read()).bob).toBeNull();
-    await h.request(`${REST_ROUTES.people}/${bobId}`, json({ email: null }, admin, "PATCH"));
+    await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, { email: null });
   });
 
   it("keeps whose an account at a messenger is with people:accounts alone, each change an event (ADR-0164)", async () => {
     const accounts = async (argv: readonly string[]) =>
-      (await invoked("leave", member, ["accounts", ...argv])).data as {
+      (await invoked(member, "leave", ["accounts", ...argv])).data as {
         answer?: unknown;
         refused?: string;
       };
@@ -987,9 +820,7 @@ describe("a plugin on the board", () => {
           items: { personId: string; account: string }[];
         }
       ).items.map((one) => [one.personId, one.account]);
-    const detail = restPluginDetailSchema.parse(
-      await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-    );
+    const detail = await detailOf(admin, "leave");
     const before = detail.consent ?? [];
     // Not consented to, nothing is said and nothing read: the capability is what opens it.
     expect(before).not.toContain("people:accounts");
@@ -997,10 +828,9 @@ describe("a plugin on the board", () => {
     expect((await accounts(["--act", "list", "--workspace", "T0ACME"])).refused).toBe(
       "plugin.forbidden",
     );
-    const consented = await h.request(
-      pluginPath("leave", "consent"),
-      json({ consent: [...before, "people:accounts"] }, admin, "PATCH"),
-    );
+    const consented = await send(admin, "PATCH", pluginPath("leave", "consent"), {
+      consent: [...before, "people:accounts"],
+    });
     expect(consented.status, await consented.clone().text()).toBe(200);
     expect((await put(bobId, "U0BOB")).answer).toMatchObject({
       personId: bobId,
@@ -1047,12 +877,10 @@ describe("a plugin on the board", () => {
     expect((await accounts(remove)).answer).toBe(false);
     // Every change is an event of the workspace under the plugin's name, with the account and
     // never a word besides: what a supervisor reads later.
-    const feed = restEventsSchema.parse(
-      await (
-        await h.request(`${REST_ROUTES.events}?latest=true&limit=100`, {
-          headers: { cookie: admin },
-        })
-      ).json(),
+    const feed = await readAs(
+      restEventsSchema,
+      admin,
+      `${REST_ROUTES.events}?latest=true&limit=100`,
     );
     const said = feed.items
       .filter((event) => event.kind === "person.updated" && event.data.account !== undefined)
@@ -1091,8 +919,7 @@ describe("a plugin on the board", () => {
     );
     // Withdrawn, the plugin says no more.
     expect(
-      (await h.request(pluginPath("leave", "consent"), json({ consent: before }, admin, "PATCH")))
-        .status,
+      (await send(admin, "PATCH", pluginPath("leave", "consent"), { consent: before })).status,
     ).toBe(200);
     expect((await put(bobId, "U0BOB")).refused).toBe("plugin.forbidden");
     // The plugins are handed these events now, so that a later test's pass begins after them.
@@ -1101,34 +928,28 @@ describe("a plugin on the board", () => {
 
   it("reads what its caller chose to be told of, in a call of their own alone (ADR-0165)", async () => {
     const notices = async (cookie: string) =>
-      (await invoked("leave", cookie, ["notices"])).data as {
+      (await invoked(cookie, "leave", ["notices"])).data as {
         answer?: RestNotificationSettings;
         refused?: string;
       };
-    const detail = restPluginDetailSchema.parse(
-      await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-    );
+    const detail = await detailOf(admin, "leave");
     const before = detail.consent ?? [];
     expect(before).not.toContain("notifications:read");
     expect((await notices(admin)).refused).toBe("plugin.forbidden");
     const consent = (names: readonly string[]) =>
-      h.request(pluginPath("leave", "consent"), json({ consent: names }, admin, "PATCH"));
+      send(admin, "PATCH", pluginPath("leave", "consent"), { consent: names });
     expect((await consent([...before, "notifications:read"])).status).toBe(200);
     // A project the plugin is not on, which alice turns off beside the plugin's own.
-    const elsewhere = await h.request(
-      REST_ROUTES.projects,
-      json({ key: "told-elsewhere", name: "Told elsewhere" }, admin),
-    );
+    const elsewhere = await send(admin, "POST", REST_ROUTES.projects, {
+      key: "told-elsewhere",
+      name: "Told elsewhere",
+    });
     expect(elsewhere.status, await elsewhere.clone().text()).toBe(201);
     const settings = `${REST_ROUTES.notifications}/settings`;
-    const chose = await h.request(
-      settings,
-      json(
-        { kinds: { assigned: true, agent: false }, projectsOff: [BOARD, "told-elsewhere"] },
-        admin,
-        "PUT",
-      ),
-    );
+    const chose = await send(admin, "PUT", settings, {
+      kinds: { assigned: true, agent: false },
+      projectsOff: [BOARD, "told-elsewhere"],
+    });
     expect(chose.status, await chose.clone().text()).toBe(200);
     const answered = (await chose.json()) as RestNotificationSettings;
     expect(answered.projectsOff.map((one) => one.key).toSorted()).toEqual([
@@ -1146,12 +967,12 @@ describe("a plugin on the board", () => {
       projectsOff: [],
     });
     // A hook, a job, a plugin as itself and a call a plugin makes for a person read nobody's.
-    const workspace = await ensureWorkspace(testDatabase.database, {
+    const workspace = await ensureWorkspace(h.database, {
       name: "Acme",
       now: new Date(),
     });
     const board = new PluginBoard({
-      database: testDatabase.database,
+      database: h.database,
       workspace: async () => workspace,
       clock: { now: () => new Date() },
     });
@@ -1178,7 +999,7 @@ describe("a plugin on the board", () => {
         ),
       ).rejects.toMatchObject({ code: "plugin.forbidden" });
     }
-    expect((await h.request(settings, json({ reset: true }, admin, "PUT"))).status).toBe(200);
+    expect((await send(admin, "PUT", settings, { reset: true })).status).toBe(200);
     expect((await consent(before)).status).toBe(200);
     expect((await notices(admin)).refused).toBe("plugin.forbidden");
     // The plugins are handed these events now, so that a later test's pass begins after them.
@@ -1186,7 +1007,7 @@ describe("a plugin on the board", () => {
   });
 
   it("makes outbound requests to the host declared, the secret put in by the console, and to no other", async () => {
-    const probed = await invoked("leave", member, ["probe"]);
+    const probed = await invoked(member, "leave", ["probe"]);
     expect(probed.data).toMatchObject({
       status: 200,
       body: { pong: true },
@@ -1213,7 +1034,7 @@ describe("a plugin on the board", () => {
       return body;
     };
     const upload = async (bytes: number) =>
-      (await invoked("leave", member, ["upload", "--bytes", String(bytes)])).data as Record<
+      (await invoked(member, "leave", ["upload", "--bytes", String(bytes)])).data as Record<
         string,
         unknown
       >;
@@ -1254,13 +1075,10 @@ describe("a plugin on the board", () => {
       ["clientSecret", "cs"],
       ["pinned", "p1n"],
     ] as const) {
-      const put = await h.request(
-        pluginPath("leave", "secrets", name),
-        json({ value }, admin, "PUT"),
-      );
+      const put = await send(admin, "PUT", pluginPath("leave", "secrets", name), { value });
       expect(put.status).toBe(204);
     }
-    const exchanged = await invoked("leave", member, ["exchange"]);
+    const exchanged = await invoked(member, "leave", ["exchange"]);
     expect(exchanged.data).toMatchObject({
       token: {
         ok: true,
@@ -1279,9 +1097,7 @@ describe("a plugin on the board", () => {
     );
     expect(sent[1]?.headers).toEqual({ authorization: "Bearer xoxb-1" });
     // The settings say from where and until when, never the value; the feed says the setting changed and from where.
-    const detail = restPluginDetailSchema.parse(
-      await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-    );
+    const detail = await detailOf(admin, "leave");
     const settingOf = (key: string) => detail.settings.find((setting) => setting.key === key);
     expect(settingOf("botToken")).toMatchObject({
       set: true,
@@ -1299,9 +1115,7 @@ describe("a plugin on the board", () => {
     });
     expect(settingOf("clientSecret")).toMatchObject({ set: true, source: "administrator" });
     expect(JSON.stringify(detail)).not.toContain("xoxb-1");
-    const events = restEventsSchema.parse(
-      await (await h.request(pluginPath("leave", "events"), { headers: { cookie: admin } })).json(),
-    );
+    const events = await readAs(restEventsSchema, admin, pluginPath("leave", "events"));
     expect(
       events.items
         .filter(
@@ -1311,20 +1125,24 @@ describe("a plugin on the board", () => {
         .sort(),
     ).toEqual([["botToken"], ["signingSecret"]]);
     expect(JSON.stringify(events)).not.toContain("xoxb-1");
-    // What a secret refuses: a pinned one to another host, signing with one that verifies.
-    expect((await invoked("leave", member, ["misuse"])).data).toMatchObject({
+    // What a secret refuses: a pinned one to another host, signing with one that verifies, and a
+    // request that would carry that one.
+    sent.length = 0;
+    expect((await invoked(member, "leave", ["misuse"])).data).toMatchObject({
       pinned: "plugin.forbidden",
+      verifying: "plugin.forbidden",
       sign: "plugin.forbidden",
       botToken: "sent",
       verified: false,
     });
+    expect(sent.map((one) => one.headers.authorization)).toEqual(["Bearer xoxb-1"]);
     // Past its expiry, the bot token stands unset and goes into no request, until sealed again.
     skewMs = 2 * 3_600_000;
     try {
       expect(
-        (await invoked("leave", member, ["standing", "--name", "botToken"])).data,
+        (await invoked(member, "leave", ["standing", "--name", "botToken"])).data,
       ).toMatchObject({ set: false, source: "api.example.test" });
-      expect((await invoked("leave", member, ["misuse"])).data).toMatchObject({
+      expect((await invoked(member, "leave", ["misuse"])).data).toMatchObject({
         botToken: "plugin.forbidden",
       });
     } finally {
@@ -1344,9 +1162,9 @@ describe("a plugin on the board", () => {
     });
     answers.set("/oauth/refused", { ok: false, error: "invalid_code" });
     const standing = async () =>
-      (await invoked("leave", member, ["standing", "--name", "botToken"])).data;
+      (await invoked(member, "leave", ["standing", "--name", "botToken"])).data;
     const before = await standing();
-    const tried = await invoked("leave", member, ["unsealable"]);
+    const tried = await invoked(member, "leave", ["unsealable"]);
     expect(tried.data).toEqual({
       form: {
         status: 200,
@@ -1375,10 +1193,10 @@ describe("a plugin on the board", () => {
   it("hands a plugin no secret the console put in, sent back or carried by a redirect, and sends no TRACE (ADR-0070)", async () => {
     sent.length = 0;
     const standing = async () =>
-      (await invoked("leave", member, ["standing", "--name", "botToken"])).data;
+      (await invoked(member, "leave", ["standing", "--name", "botToken"])).data;
     const before = await standing();
     const basic = Buffer.from("t0k3n").toString("base64");
-    const echoed = await invoked("leave", member, ["echo"]);
+    const echoed = await invoked(member, "leave", ["echo"]);
     expect(echoed.data).toMatchObject({
       trace: "plugin.invalid_args",
       // What the plugin named to seal is withheld wherever else the answer holds it too.
@@ -1405,21 +1223,18 @@ describe("a plugin on the board", () => {
 
   it("seals a secret pinned to hosts from their answers alone, refused before the request goes out (ADR-0070)", async () => {
     sent.length = 0;
-    expect((await invoked("leave", member, ["stray"])).data).toEqual({
+    expect((await invoked(member, "leave", ["stray"])).data).toEqual({
       pinned: "plugin.forbidden",
     });
     expect(sent).toEqual([]);
-    expect((await invoked("leave", member, ["standing", "--name", "pinned"])).data).toMatchObject({
+    expect((await invoked(member, "leave", ["standing", "--name", "pinned"])).data).toMatchObject({
       set: true,
       source: "administrator",
     });
   });
 
   it("leaves what a plugin can go without to the administrator, and keeps what it requires (ADR-0060)", async () => {
-    const consentNow = async () =>
-      restPluginDetailSchema.parse(
-        await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-      );
+    const consentNow = () => detailOf(admin, "leave");
     const before = await consentNow();
     expect(before.optionalCapabilities).toEqual([
       "notifications:read",
@@ -1432,7 +1247,7 @@ describe("a plugin on the board", () => {
     expect(before.capabilities).not.toContain("outbound:api.example.test");
     expect(before.consent).toContain("outbound:api.example.test");
     const consent = (body: readonly string[], cookie = admin) =>
-      h.request(pluginPath("leave", "consent"), json({ consent: body }, cookie, "PATCH"));
+      send(cookie, "PATCH", pluginPath("leave", "consent"), { consent: body });
     const off = before.capabilities;
     // Those it requires are not the administrator's to take away, and it asks nothing else.
     const lacking = await consent(off.slice(1));
@@ -1446,62 +1261,61 @@ describe("a plugin on the board", () => {
     const turned = await consent(off);
     expect(turned.status, await turned.clone().text()).toBe(200);
     expect(restPluginDetailSchema.parse(await turned.json()).consent).toEqual(off);
-    const held = await invoked("leave", member, ["holds"]);
+    const held = await invoked(member, "leave", ["holds"]);
     expect(held.data).not.toContain("outbound:api.example.test");
     expect(held.data).toContain("people:read");
-    const refused = await invoke("leave", member, ["probe"]);
+    const refused = await invoke(member, "leave", ["probe"]);
     expect(refused.status).toBe(403);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.forbidden");
     // Turned on again, it holds it.
     expect((await consent([...off, "outbound:api.example.test"])).status).toBe(200);
-    expect((await invoked("leave", member, ["holds"])).data).toContain("outbound:api.example.test");
-    expect((await invoke("leave", member, ["probe"])).status).toBe(200);
+    expect((await invoked(member, "leave", ["holds"])).data).toContain("outbound:api.example.test");
+    expect((await invoke(member, "leave", ["probe"])).status).toBe(200);
   });
 
   it("calls another plugin's api as the caller, with the callee's roles, and only with the capability", async () => {
-    const peeked = await invoked("audit", member, ["peek", "--person", bobId]);
+    const peeked = await invoked(member, "audit", ["peek", "--person", bobId]);
     expect(peeked.text).toBe("12");
     expect(peeked.data).toMatchObject({
       version: "0.0.1",
       balance: { personId: bobId, days: 12, caller: "person", roles: ["employee"] },
     });
-    const refused = await invoke("audit", member, ["nothing"]);
+    const refused = await invoke(member, "audit", ["nothing"]);
     expect(refused.status).toBe(403);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.forbidden");
     // Leave is required by audit: it is not disabled while audit is enabled.
-    const held = await h.request(pluginPath("leave", "disable"), json({}, admin));
+    const held = await send(admin, "POST", pluginPath("leave", "disable"), {});
     expect(held.status).toBe(409);
     expect(restErrorSchema.parse(await held.json()).error.code).toBe("plugin.required_by");
   });
 
   it("calls another plugin as itself from a hook, for a person with the roles both hold, and answers a decision for a person (ADR-0072)", async () => {
     // From the hook: the plugin as itself, with the role granted to it and the callee's default role.
-    const seen = await invoked("audit", member, ["read", "--number", String(auditedNumber)]);
+    const seen = await invoked(member, "audit", ["read", "--number", String(auditedNumber)]);
     expect((seen.data as { body: string }).body).toContain(
       "seen as plugin audit with employee, approver.",
     );
-    expect((await invoked("audit", member, ["held"])).data).toEqual([
+    expect((await invoked(member, "audit", ["held"])).data).toEqual([
       { plugin: "leave", role: "approver" },
     ]);
     // For bob, an employee: the roles both hold, in bob's name.
-    expect((await invoked("audit", member, ["peekFor", "--person", bobId])).data).toMatchObject({
+    expect((await invoked(member, "audit", ["peekFor", "--person", bobId])).data).toMatchObject({
       caller: "plugin",
       by: "audit",
       for: "bob",
       roles: ["employee"],
     });
-    const approver = await h.request(
-      pluginPath("leave", "grants"),
-      json({ role: "approver", person: bobId }, admin),
-    );
-    expect(approver.status).toBe(201);
-    expect((await invoked("audit", member, ["peekFor", "--person", bobId])).data).toMatchObject({
+    await grantTo(admin, "leave", {
+      role: "approver",
+      person: bobId,
+    });
+    expect((await invoked(member, "audit", ["peekFor", "--person", bobId])).data).toMatchObject({
       roles: ["employee", "approver"],
     });
     // Nobody to act for, or an id that is nobody's: refused before the callee hears of it, and
     // before the database is asked.
     for (const person of ["0199c4d8-0000-7000-8000-0000000000dd", "not-a-person"]) {
-      const nobody = await invoke("audit", member, ["peekFor", "--person", person]);
+      const nobody = await invoke(member, "audit", ["peekFor", "--person", person]);
       expect(nobody.status, await nobody.clone().text()).toBe(404);
       expect(restErrorSchema.parse(await nobody.json()).error.code).toBe("plugin.not_found");
     }
@@ -1511,11 +1325,11 @@ describe("a plugin on the board", () => {
     // project and asked for it.
     const carol = await h.signIn("carol");
     const carolId = (
-      (await (await h.request(REST_ROUTES.me, { headers: { cookie: carol } })).json()) as {
+      (await (await get(carol, REST_ROUTES.me)).json()) as {
         person: { id: string };
       }
     ).person.id;
-    const requested = await invoked("leave", member, [
+    const requested = await invoked(member, "leave", [
       "request",
       "--from",
       "2026-12-01",
@@ -1527,7 +1341,7 @@ describe("a plugin on the board", () => {
     const decisionId = requested.waiting ?? "";
     expect(decisionId).not.toBe("");
     const answerFor = (person: string, decision = decisionId, option = "approve") =>
-      invoke("audit", member, [
+      invoke(member, "audit", [
         "answerFor",
         "--decision",
         decision,
@@ -1552,15 +1366,9 @@ describe("a plugin on the board", () => {
     const answered = await answerFor(carolId);
     expect(answered.status, await answered.clone().text()).toBe(200);
     const answeredEvent = async (id: string) =>
-      restEventsSchema
-        .parse(
-          await (
-            await h.request(`${projectPath(BOARD, "events")}?decision=${id}`, {
-              headers: { cookie: admin },
-            })
-          ).json(),
-        )
-        .items.find((candidate) => candidate.kind === "decision.answered");
+      (
+        await readAs(restEventsSchema, admin, `${projectPath(BOARD, "events")}?decision=${id}`)
+      ).items.find((candidate) => candidate.kind === "decision.answered");
     expect(await answeredEvent(decisionId)).toMatchObject({
       actor: { login: "carol" },
       agent: null,
@@ -1569,13 +1377,12 @@ describe("a plugin on the board", () => {
     });
     // Whoever manages the person it is addressed to answers it too, up the reporting line:
     // carol manages bob.
-    const managed = await h.request(
-      `${REST_ROUTES.people}/${bobId}`,
-      json({ managerId: carolId }, admin, "PATCH"),
-    );
+    const managed = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
+      managerId: carolId,
+    });
     expect(managed.status, await managed.clone().text()).toBe(200);
     try {
-      const forBob = await invoked("leave", member, [
+      const forBob = await invoked(member, "leave", [
         "request",
         "--from",
         "2026-12-03",
@@ -1591,70 +1398,49 @@ describe("a plugin on the board", () => {
         via: "audit",
       });
     } finally {
-      await h.request(`${REST_ROUTES.people}/${bobId}`, json({ managerId: null }, admin, "PATCH"));
+      await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, { managerId: null });
     }
     // A person's own decision is on their plate only while they are in its project (ADR-0077):
     // addressed to bob in the board project, it is answered for him by nobody once he is taken
     // out of it, and again once he is listed again.
-    const plain = restDecisionSchema.parse(
-      await (
-        await h.request(
-          projectPath(BOARD, "decisions"),
-          json(
-            {
-              question: "Still Bob's?",
-              options: [
-                { label: "Yes", key: "approve" },
-                { label: "No", key: "reject" },
-              ],
-              deciderId: bobId,
-            },
-            admin,
-          ),
-        )
-      ).json(),
-    );
-    const unlisted = await h.request(projectPath(BOARD, "members", bobId), {
-      method: "DELETE",
-      headers: { cookie: admin, origin: SIGN_IN_URL },
+    const plain = await sendAs(restDecisionSchema, admin, "POST", projectPath(BOARD, "decisions"), {
+      question: "Still Bob's?",
+      options: [
+        { label: "Yes", key: "approve" },
+        { label: "No", key: "reject" },
+      ],
+      deciderId: bobId,
     });
+    const unlisted = await send(admin, "DELETE", projectPath(BOARD, "members", bobId));
     expect(unlisted.status, await unlisted.clone().text()).toBe(204);
     try {
       const gone = await answerFor(bobId, plain.id);
       expect(gone.status, await gone.clone().text()).toBe(403);
       expect(restErrorSchema.parse(await gone.json()).error.code).toBe("plugin.forbidden");
     } finally {
-      const relisted = await h.request(
-        projectPath(BOARD, "members"),
-        json({ personId: bobId, role: "member" }, admin),
-      );
-      expect(relisted.status, await relisted.clone().text()).toBe(201);
+      await listIn(admin, BOARD, bobId);
     }
     const back = await answerFor(bobId, plain.id);
     expect(back.status, await back.clone().text()).toBe(200);
   });
 
   it("answers a decision for a person in their own words, held as the route of the API holds them", async () => {
-    const raised = restDecisionSchema.parse(
-      await (
-        await h.request(
-          projectPath(BOARD, "decisions"),
-          json(
-            {
-              question: "Which day?",
-              options: [
-                { label: "Monday", key: "approve" },
-                { label: "Tuesday", key: "reject" },
-              ],
-              deciderId: bobId,
-            },
-            admin,
-          ),
-        )
-      ).json(),
+    const raised = await sendAs(
+      restDecisionSchema,
+      admin,
+      "POST",
+      projectPath(BOARD, "decisions"),
+      {
+        question: "Which day?",
+        options: [
+          { label: "Monday", key: "approve" },
+          { label: "Tuesday", key: "reject" },
+        ],
+        deciderId: bobId,
+      },
     );
     const answerOwn = (own: string, shape?: string) =>
-      invoke("audit", member, [
+      invoke(member, "audit", [
         "answerOwn",
         "--decision",
         raised.id,
@@ -1689,15 +1475,9 @@ describe("a plugin on the board", () => {
       note: "typed at the messenger",
       by: { login: "bob" },
     });
-    const told = restEventsSchema
-      .parse(
-        await (
-          await h.request(`${projectPath(BOARD, "events")}?decision=${raised.id}`, {
-            headers: { cookie: admin },
-          })
-        ).json(),
-      )
-      .items.find((candidate) => candidate.kind === "decision.answered");
+    const told = (
+      await readAs(restEventsSchema, admin, `${projectPath(BOARD, "events")}?decision=${raised.id}`)
+    ).items.find((candidate) => candidate.kind === "decision.answered");
     expect(told).toMatchObject({
       actor: { login: "bob" },
       plugin: "audit",
@@ -1710,28 +1490,24 @@ describe("a plugin on the board", () => {
   it("reads the one comment an event names, whole and with its author, and none out of its projects or its caller's sight", async () => {
     const taskOn = async (project: string) =>
       (await (
-        await h.request(projectPath(project, "tasks"), json({ title: "Draw the page" }, admin))
+        await send(admin, "POST", projectPath(project, "tasks"), { title: "Draw the page" })
       ).json()) as { id: string; number: number };
     const said = async (project: string, id: string, body: string) => {
-      const written = await h.request(
+      return await sendAs(
+        restCommentSchema,
+        member,
+        "POST",
         `${projectPath(project, "tasks", id)}/comments`,
-        json({ body }, member),
+        { body },
+        201,
       );
-      expect(written.status, await written.clone().text()).toBe(201);
-      return restCommentSchema.parse(await written.json());
     };
     const named = async (project: string, id: string) =>
-      restEventsSchema
-        .parse(
-          await (
-            await h.request(`${projectPath(project, "events")}?task=${id}`, {
-              headers: { cookie: admin },
-            })
-          ).json(),
-        )
-        .items.find((event) => event.kind === "task.commented")?.data.commentId;
+      (
+        await readAs(restEventsSchema, admin, `${projectPath(project, "events")}?task=${id}`)
+      ).items.find((event) => event.kind === "task.commented")?.data.commentId;
     const read = async (cookie: string, id: string) =>
-      (await invoked("audit", cookie, ["comment", "--id", id])).data;
+      (await invoked(cookie, "audit", ["comment", "--id", id])).data;
     // More than a feed's line holds: paragraphs, a list and marks, which the excerpt leaves out.
     const body =
       "Three things before this passes:\n\n1. the empty state\n2. a phone's width\n\n**Then** ask again.";
@@ -1780,7 +1556,7 @@ describe("a plugin on the board", () => {
       return restDecisionSchema.parse(await response.json());
     };
     const read = async (cookie: string, decision: string, file: string) =>
-      (await invoked("audit", cookie, ["decisionFile", "--decision", decision, "--file", file]))
+      (await invoked(cookie, "audit", ["decisionFile", "--decision", decision, "--file", file]))
         .data as { name: string; contentType: string; size: number; bytes: number[] } | null;
     // Every byte there is, so that none is lost on the way to the plugin's thread.
     const bytes = Uint8Array.from({ length: 1024 }, (_, at) => at % 256);
@@ -1834,7 +1610,7 @@ describe("a plugin on the board", () => {
       return { decision: decision.id, file: decision.files?.[0]?.id ?? "" };
     };
     const preview = async (cookie: string, at: { decision: string; file: string }, edge: number) =>
-      invoke("audit", cookie, [
+      invoke(cookie, "audit", [
         "decisionPreview",
         "--decision",
         at.decision,
@@ -1881,30 +1657,22 @@ describe("a plugin on the board", () => {
 
   it("reads for a person what they may as a member, whatever they administer, and never as the administrator who enabled it (ADR-0072)", async () => {
     // A private project alice is not listed in: hers to see as an administrator alone.
-    const vault = await h.request(
-      REST_ROUTES.projects,
-      json({ key: "vault", name: "Vault", visibility: "private" }, admin),
-    );
-    expect(vault.status, await vault.clone().text()).toBe(201);
-    const unlisted = await h.request(projectPath("vault", "members", aliceId), {
-      method: "DELETE",
-      headers: { cookie: admin, origin: SIGN_IN_URL },
+    const vault = await send(admin, "POST", REST_ROUTES.projects, {
+      key: "vault",
+      name: "Vault",
+      visibility: "private",
     });
+    expect(vault.status, await vault.clone().text()).toBe(201);
+    const unlisted = await send(admin, "DELETE", projectPath("vault", "members", aliceId));
     expect(unlisted.status, await unlisted.clone().text()).toBe(204);
-    const before =
-      restPluginDetailSchema.parse(
-        await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-      ).consent ?? [];
+    const before = (await detailOf(admin, "leave")).consent ?? [];
     const consent = async (body: readonly string[]) => {
-      const changed = await h.request(
-        pluginPath("leave", "consent"),
-        json({ consent: body }, admin, "PATCH"),
-      );
+      const changed = await send(admin, "PATCH", pluginPath("leave", "consent"), { consent: body });
       expect(changed.status, await changed.clone().text()).toBe(200);
     };
     const looked = async (person: string) =>
       (
-        (await invoked("audit", member, ["lookFor", "--person", person])).data as {
+        (await invoked(member, "audit", ["lookFor", "--person", person])).data as {
           projects: string[];
         }
       ).projects;
@@ -1917,7 +1685,7 @@ describe("a plugin on the board", () => {
       // never a call's for a person.
       await consent([...before, "projects:read", "projects:read:all"]);
       expect(await looked(aliceId)).not.toContain("vault");
-      const own = (await invoked("leave", member, ["people"])).data as { projects: string[] };
+      const own = (await invoked(member, "leave", ["people"])).data as { projects: string[] };
       expect(own.projects).toContain("vault");
     } finally {
       await consent(before);
@@ -1925,7 +1693,7 @@ describe("a plugin on the board", () => {
   });
 
   it("names the plugin that acted for a person beside them, and none where a plugin called as itself (ADR-0072)", async () => {
-    const noted = await invoked("audit", member, [
+    const noted = await invoked(member, "audit", [
       "noteFor",
       "--person",
       bobId,
@@ -1933,23 +1701,17 @@ describe("a plugin on the board", () => {
       "Noted for bob",
     ]);
     expect(noted.text).toBe("noted");
-    const tasks = restTasksSchema.parse(
-      await (
-        await h.request(`${projectPath(BOARD, "tasks")}?q=Noted`, { headers: { cookie: admin } })
-      ).json(),
-    );
+    const tasks = await readAs(restTasksSchema, admin, `${projectPath(BOARD, "tasks")}?q=Noted`);
     const createdOf = async (titled: (title: string) => boolean) => {
       const task = tasks.items.find((candidate) => titled(candidate.title));
       expect(task).toBeDefined();
-      return restEventsSchema
-        .parse(
-          await (
-            await h.request(`${projectPath(BOARD, "events")}?task=${task?.id ?? ""}`, {
-              headers: { cookie: admin },
-            })
-          ).json(),
+      return (
+        await readAs(
+          restEventsSchema,
+          admin,
+          `${projectPath(BOARD, "events")}?task=${task?.id ?? ""}`,
         )
-        .items.find((event) => event.kind === "task.created");
+      ).items.find((event) => event.kind === "task.created");
     };
     // For bob: his, through audit, by leave's code.
     expect(await createdOf((title) => title === "Noted for bob")).toMatchObject({
@@ -1964,10 +1726,7 @@ describe("a plugin on the board", () => {
   });
 
   it("tells an administrator alone how the roles a plugin asks of others stand, a callee's default role held (ADR-0072)", async () => {
-    const asks = async (cookie: string) =>
-      restPluginDetailSchema.parse(
-        await (await h.request(pluginPath("audit"), { headers: { cookie } })).json(),
-      ).asks;
+    const asks = async (cookie: string) => (await detailOf(cookie, "audit")).asks;
     expect((await asks(admin))?.map((ask) => [ask.plugin, ask.role, ask.state])).toEqual([
       ["leave", "approver", "granted"],
       ["leave", "employee", "granted"],
@@ -1976,7 +1735,7 @@ describe("a plugin on the board", () => {
   });
 
   it("refuses a plugin calling its own api, whatever its install was given (ADR-0072)", async () => {
-    const installs = drizzleOf(testDatabase.database);
+    const installs = drizzleOf(h.database);
     const [install] = await installs
       .select({ consent: pluginInstalls.consent })
       .from(pluginInstalls)
@@ -1990,7 +1749,7 @@ describe("a plugin on the board", () => {
     // No manifest may ask it any more; an install that holds it from before is refused at the call.
     await consented([...held, "plugins:audit"]);
     try {
-      const refused = await invoke("audit", member, ["itself"]);
+      const refused = await invoke(member, "audit", ["itself"]);
       expect(refused.status, await refused.clone().text()).toBe(403);
       expect(restErrorSchema.parse(await refused.json()).error).toMatchObject({
         code: "plugin.forbidden",
@@ -2004,21 +1763,20 @@ describe("a plugin on the board", () => {
   it("hears of the workspace's people with people:read:all: who was deactivated, by login", async () => {
     const carol = await h.signIn("carol");
     const carolId = (
-      (await (await h.request(REST_ROUTES.me, { headers: { cookie: carol } })).json()) as {
+      (await (await get(carol, REST_ROUTES.me)).json()) as {
         person: { id: string };
       }
     ).person.id;
-    const gone = await h.request(
-      `${REST_ROUTES.people}/${carolId}`,
-      json({ status: "deactivated" }, admin, "PATCH"),
-    );
+    const gone = await send(admin, "PATCH", `${REST_ROUTES.people}/${carolId}`, {
+      status: "deactivated",
+    });
     expect(gone.status, await gone.clone().text()).toBe(200);
     // The event is the workspace's, in no project; the plugin reads the directory, so it is told.
     await dispatcher.dispatch();
-    const emitted = restPluginEventsSchema.parse(
-      await (
-        await h.request(pluginPath("leave", "plugin-events"), { headers: { cookie: member } })
-      ).json(),
+    const emitted = await readAs(
+      restPluginEventsSchema,
+      member,
+      pluginPath("leave", "plugin-events"),
     );
     // The hook asked for the people its caller may see as well (ADR-0168): a hook has no caller,
     // and is refused, where the directory it holds would otherwise have answered everyone.
@@ -2033,33 +1791,28 @@ describe("a plugin on the board", () => {
     await scheduler.tick();
     schedulerNow = new Date(schedulerNow.getTime() + 6 * 60_000);
     await scheduler.tick();
-    const accrual = await h.request(projectPath(BOARD, "docs", "plugins/leave/accrual"), {
-      headers: { cookie: admin },
-    });
-    expect(accrual.status).toBe(200);
-    const page = restDocumentSchema.parse(await accrual.json());
+    const page = await readAs(
+      restDocumentSchema,
+      admin,
+      projectPath(BOARD, "docs", "plugins/leave/accrual"),
+    );
     expect(page.body).toContain("as console");
     // A job has no caller whose view of the people it could read (ADR-0168).
     expect(page.body).toContain("the people a caller may see: plugin.forbidden");
     expect(page.plugin).toBe("leave");
     expect(page.updatedBy.login).toBe(aliceLogin);
     const failed = () =>
-      h
-        .request(pluginPath("leave", "events"), { headers: { cookie: admin } })
-        .then(async (response) =>
-          restEventsSchema
-            .parse(await response.json())
-            .items.filter((event) => event.kind === "plugin.failed"),
-        );
+      get(admin, pluginPath("leave", "events")).then(async (response) =>
+        restEventsSchema
+          .parse(await response.json())
+          .items.filter((event) => event.kind === "plugin.failed"),
+      );
     const once = await failed();
     expect(once).toHaveLength(1);
     expect(once[0]?.data.problem).toContain("the job broken failed");
     // One failure is no problem of the plugin yet (ADR-0128): the jobs say how each run went.
     const firstFailureAt = schedulerNow.toISOString();
-    const detail = async (cookie = admin) =>
-      restPluginDetailSchema.parse(
-        await (await h.request(pluginPath("leave"), { headers: { cookie } })).json(),
-      );
+    const detail = (cookie = admin) => detailOf(cookie, "leave");
     const afterOne = await detail();
     expect(afterOne.problems).toEqual([]);
     expect(afterOne.jobs?.map((job) => [job.name, job.every, job.lastOutcome])).toEqual([
@@ -2093,22 +1846,24 @@ describe("a plugin on the board", () => {
     // The reason is an event of the plugin's board project, which is private. A member who is
     // not listed in it cannot read the event, and is told where the reason is and who reads it,
     // not sent to read it; an administrator reads every event, and is told as before.
-    const unlisted = await h.request(projectPath(BOARD, "members", bobId), {
-      method: "DELETE",
-      headers: { cookie: admin, origin: SIGN_IN_URL },
-    });
+    const unlisted = await send(admin, "DELETE", projectPath(BOARD, "members", bobId));
     expect(unlisted.status, await unlisted.clone().text()).toBe(204);
     try {
-      const unreadable = await h.request(`${pluginPath("leave", "events")}?kind=plugin.failed`, {
-        headers: { cookie: member },
-      });
-      expect(restEventsSchema.parse(await unreadable.json()).items).toEqual([]);
+      expect(
+        (
+          await readAs(
+            restEventsSchema,
+            member,
+            `${pluginPath("leave", "events")}?kind=plugin.failed`,
+          )
+        ).items,
+      ).toEqual([]);
       expect((await detail(member)).problems).toEqual([
         `the job broken has failed since ${since}: why is said in its board project ${BOARD}, which you are not in; a member of it or an administrator reads plugin.failed among its events`,
       ]);
       expect((await detail()).problems).toEqual([problem]);
       // An upgrade that failed is told the same way: why is an event of that project too.
-      const rows = drizzleOf(testDatabase.database);
+      const rows = drizzleOf(h.database);
       const [kept] = await rows
         .select({ dataVersion: pluginInstalls.dataVersion })
         .from(pluginInstalls)
@@ -2133,38 +1888,28 @@ describe("a plugin on the board", () => {
           .where(eq(pluginInstalls.key, "leave"));
       }
     } finally {
-      const relisted = await h.request(
-        projectPath(BOARD, "members"),
-        json({ personId: bobId, role: "member" }, admin),
-      );
-      expect(relisted.status, await relisted.clone().text()).toBe(201);
+      await listIn(admin, BOARD, bobId);
     }
     expect((await detail(member)).problems).toEqual([problem]);
-    const listed = restPluginsSchema.parse(
-      await (await h.request(REST_ROUTES.plugins, { headers: { cookie: admin } })).json(),
-    );
+    const listed = await readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
     expect(listed.items.find((plugin) => plugin.key === "leave")?.problems).toEqual([problem]);
     expect(listed.items.find((plugin) => plugin.key === "audit")?.problems).toEqual([]);
     schedulerNow = new Date(schedulerNow.getTime() + 61 * 60_000);
     await scheduler.tick();
     expect(await failed()).toHaveLength(2);
     // The failures alone, by kind, newest first; a word that is no kind of event is refused.
-    const narrowed = restEventsSchema.parse(
-      await (
-        await h.request(`${pluginPath("leave", "events")}?kind=plugin.failed&limit=1`, {
-          headers: { cookie: admin },
-        })
-      ).json(),
+    const narrowed = await readAs(
+      restEventsSchema,
+      admin,
+      `${pluginPath("leave", "events")}?kind=plugin.failed&limit=1`,
     );
     expect(narrowed.items.map((event) => event.kind)).toEqual(["plugin.failed"]);
     expect(narrowed.more).toBe(true);
-    const unknown = await h.request(`${pluginPath("leave", "events")}?kind=plugin.exploded`, {
-      headers: { cookie: admin },
-    });
+    const unknown = await get(admin, `${pluginPath("leave", "events")}?kind=plugin.exploded`);
     expect(unknown.status).toBe(400);
     // Without the jobs capability its jobs are not run: the next time is no promise, and what
     // they did last is no problem of a plugin whose jobs are off.
-    const installs = drizzleOf(testDatabase.database);
+    const installs = drizzleOf(h.database);
     const [install] = await installs
       .select({ consent: pluginInstalls.consent })
       .from(pluginInstalls)
@@ -2187,11 +1932,11 @@ describe("a plugin on the board", () => {
   });
   it("tells a plugin a person's language, and keeps the one text it writes in it (ADR-0065)", async () => {
     const set = async (language: string | null) => {
-      const answer = await h.request(REST_ROUTES.me, json({ language }, admin, "PATCH"));
+      const answer = await send(admin, "PATCH", REST_ROUTES.me, { language });
       expect(answer.status, await answer.clone().text()).toBe(200);
     };
     const written = async () => {
-      const made = await invoked("leave", member, ["theirs", "--approver", aliceLogin]);
+      const made = await invoked(member, "leave", ["theirs", "--approver", aliceLogin]);
       return made.data as { language: string | null; decision: { id: string; question: string } };
     };
 
@@ -2205,36 +1950,34 @@ describe("a plugin on the board", () => {
     expect(decision.question).toBe("연말 휴가를 승인할까요?");
 
     // One text, whoever reads it, in their language or not, and nothing beside it.
-    const kept = await h.request(projectPath(BOARD, "decisions", decision.id), {
-      headers: { cookie: member },
-    });
+    const kept = await get(member, projectPath(BOARD, "decisions", decision.id));
     const body = (await kept.json()) as Record<string, unknown>;
     expect(body.question).toBe("연말 휴가를 승인할까요?");
     expect(body).not.toHaveProperty("translations");
     await set(null);
 
     // A text per language is not a text.
-    const refused = await invoke("leave", member, ["several"]);
+    const refused = await invoke(member, "leave", ["several"]);
     expect(refused.status, await refused.clone().text()).toBe(400);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.invalid_args");
   });
 
   it("tells a plugin the workspace's language, and calls for whoever has none of their own in it (ADR-0081)", async () => {
     const setWorkspace = async (language: string | null) => {
-      const answer = await h.request(REST_ROUTES.workspace, json({ language }, admin, "PATCH"));
+      const answer = await send(admin, "PATCH", REST_ROUTES.workspace, { language });
       expect(answer.status, await answer.clone().text()).toBe(200);
     };
     const seen = async () =>
-      ((await invoked("leave", member, ["people"])).data as { workspace: Record<string, unknown> })
+      ((await invoked(member, "leave", ["people"])).data as { workspace: Record<string, unknown> })
         .workspace;
     const forBob = async () =>
       (
-        (await invoked("audit", member, ["peekFor", "--person", bobId])).data as {
+        (await invoked(member, "audit", ["peekFor", "--person", bobId])).data as {
           language: string;
         }
       ).language;
     // bob has no language of his own: the pages have not seen him.
-    const unset = await h.request(REST_ROUTES.me, json({ language: null }, member, "PATCH"));
+    const unset = await send(member, "PATCH", REST_ROUTES.me, { language: null });
     expect(unset.status, await unset.clone().text()).toBe(200);
     expect(await forBob()).toBe("en");
     await setWorkspace("ko");
@@ -2253,16 +1996,13 @@ describe("a plugin on the board", () => {
   });
 
   it("tells a plugin nothing of what happened while it did not hold the stream", async () => {
-    const consentOf = async () =>
-      restPluginDetailSchema.parse(
-        await (await h.request(pluginPath("leave"), { headers: { cookie: admin } })).json(),
-      ).consent ?? [];
+    const consentOf = async () => (await detailOf(admin, "leave")).consent ?? [];
     const consented = (consent: readonly string[]) =>
-      drizzleOf(testDatabase.database)
+      drizzleOf(h.database)
         .update(pluginInstalls)
         .set({ consent: [...consent] })
         .where(eq(pluginInstalls.key, "leave"));
-    const requested = await invoked("leave", member, [
+    const requested = await invoked(member, "leave", [
       "request",
       "--from",
       "2026-12-07",
@@ -2278,9 +2018,11 @@ describe("a plugin on the board", () => {
 
     // The answer comes while the plugin does not hold the console's events.
     await consented(held.filter((capability) => capability !== "events:console"));
-    const answered = await h.request(
+    const answered = await send(
+      admin,
+      "POST",
       `${projectPath(BOARD, "decisions", requested.waiting ?? "")}/answer`,
-      json({ option: "1" }, admin),
+      { option: "1" },
     );
     expect(answered.status, await answered.clone().text()).toBe(200);
     await dispatcher.dispatch();
@@ -2289,29 +2031,27 @@ describe("a plugin on the board", () => {
     await consented(held);
     await dispatcher.dispatch();
     await dispatcher.dispatch();
-    const unheard = restPluginRecordSchema.parse(
-      await (
-        await h.request(pluginPath("leave", "records", "requests", record.id), {
-          headers: { cookie: member },
-        })
-      ).json(),
+    const unheard = await readAs(
+      restPluginRecordSchema,
+      member,
+      pluginPath("leave", "records", "requests", record.id),
     );
     expect(unheard.data.state).toBe("requested");
   });
 
   it("takes no control character in what a plugin writes, and line breaks in a body", async () => {
     for (const command of ["control-title", "control-question"]) {
-      const refused = await invoke("leave", member, [command]);
+      const refused = await invoke(member, "leave", [command]);
       expect(refused.status, await refused.clone().text()).toBe(400);
       expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.invalid_args");
     }
-    expect((await invoked("leave", member, ["lines"])).text).toBe("written");
+    expect((await invoked(member, "leave", ["lines"])).text).toBe("written");
   });
 
   it("reads the refusal of an archived project by the console's own code, and what else the board refuses as an invalid argument (ADR-0193)", async () => {
     type Refusal = { name: string; code: string; message: string } | null;
     const tried = async () =>
-      (await invoked("leave", member, ["writes"])).data as Record<
+      (await invoked(member, "leave", ["writes"])).data as Record<
         "ask" | "task" | "page" | "category",
         Refusal
       >;
@@ -2324,7 +2064,7 @@ describe("a plugin on the board", () => {
 
     // Archived, it takes none of them, and the plugin's code reads the refusal as the contract
     // names it: a `PluginRefusal` whose code is the console's own, as anyone's write is refused.
-    const archived = await h.request(`${projectPath(BOARD)}/archive`, json({}, admin));
+    const archived = await send(admin, "POST", `${projectPath(BOARD)}/archive`, {});
     expect(archived.status, await archived.clone().text()).toBe(200);
     const refused = await tried();
     for (const write of ["ask", "task", "page"] as const) {
@@ -2335,7 +2075,7 @@ describe("a plugin on the board", () => {
       });
     }
     // Let through by the plugin, it is answered as every route answers a write there.
-    const through = await invoke("leave", member, [
+    const through = await invoke(member, "leave", [
       "request",
       "--from",
       "2026-12-21",
@@ -2347,37 +2087,29 @@ describe("a plugin on the board", () => {
     expect(through.status, await through.clone().text()).toBe(409);
     expect(restErrorSchema.parse(await through.json()).error.code).toBe("project.archived");
 
-    const restored = await h.request(`${projectPath(BOARD)}/restore`, json({}, admin));
+    const restored = await send(admin, "POST", `${projectPath(BOARD)}/restore`, {});
     expect(restored.status, await restored.clone().text()).toBe(200);
     expect((await tried()).ask).toBeNull();
   });
 
   it("is kept by an administrator while its board project is archived, and is given no archived board (ADR-0193)", async () => {
-    const board = restProjectSchema.parse(
-      await (await h.request(projectPath(BOARD), { headers: { cookie: admin } })).json(),
-    );
-    const archived = await h.request(`${projectPath(BOARD)}/archive`, json({}, admin));
+    const board = await readAs(restProjectSchema, admin, projectPath(BOARD));
+    const archived = await send(admin, "POST", `${projectPath(BOARD)}/archive`, {});
     expect(archived.status, await archived.clone().text()).toBe(200);
     // No plugin is given the archived project as its board.
-    const given = await h.request(
-      pluginPath("audit", "enable"),
-      json(
-        {
-          consent: ["board:read", "board:tasks", "events:plugins", "plugins:leave", "people:act"],
-          board: { project: BOARD },
-          projects: [BOARD],
-        },
-        admin,
-      ),
-    );
+    const given = await send(admin, "POST", pluginPath("audit", "enable"), {
+      consent: ["board:read", "board:tasks", "events:plugins", "plugins:leave", "people:act"],
+      board: { project: BOARD },
+      projects: [BOARD],
+    });
     expect(given.status).toBe(409);
     expect(restErrorSchema.parse(await given.json()).error.code).toBe("project.archived");
     // What the scheduler and the dispatcher say of a job or a hook that failed is kept, so the
     // one goes on to the next job and the other past the event.
-    await plugins.recordFailure("leave", board.id, "the job sweep failed");
+    await h.plugins.recordFailure("leave", board.id, "the job sweep failed");
     // And an administrator turns the plugins off: the one that requires the other first.
     for (const key of ["audit", "leave"]) {
-      const off = await h.request(pluginPath(key, "disable"), json({}, admin));
+      const off = await send(admin, "POST", pluginPath(key, "disable"), {});
       expect(off.status, await off.clone().text()).toBe(200);
     }
   });

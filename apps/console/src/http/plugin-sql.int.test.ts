@@ -1,71 +1,54 @@
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import process from "node:process";
 import { pluginPath, REST_ROUTES, restErrorSchema, restPluginsSchema } from "@skillcdn/console/api";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPgBlobStore } from "../adapters/pg-blob-store.js";
-import { createSecrets } from "../auth/secrets.js";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
-import { findPerson, type PersonRecord } from "../db/queries/people.js";
 import { enableInstall, findInstall } from "../db/queries/plugins.js";
-import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { pluginInstalls } from "../db/schema.js";
 import { discoverPlugins } from "../plugins/discovery.js";
-import { PluginHost } from "../plugins/host.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { RecordStore } from "../plugins/records.js";
-import { type Invoker, Plugins } from "../plugins/registry.js";
+import type { Invoker, Plugins } from "../plugins/registry.js";
 import { PluginSqlService } from "../plugins/sql.js";
+import { apiOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
-import {
-  HOST_ENTRY,
-  hostEnvironment,
-  SQL_PLUGIN_DIR,
-  writePluginsDir,
-} from "../testing/plugins.js";
+import { createHarness, type Harness } from "../testing/harness.js";
+import { pluginApiOf, pluginsOn, startPlugins } from "../testing/plugin-console.js";
+import { SQL_PLUGIN_DIR } from "../testing/plugins.js";
 
 // A plugin with a schema of its own, end to end: enabled with consent to storage:sql, its schema
 // and role made and its migrations applied, its commands running statements as the role through
 // ctx.sql, held to the role's rights and the bounds, and nothing left of the schema after purge.
 
-let testDatabase: TestDatabase;
-let root: string;
-let plugins: Plugins;
-let h: Harness;
+/** The command that writes most is given longer: its statements run as the plugin's role. */
+const TIMEOUTS = { command: 15_000, query: 10_000, lifecycle: 10_000 };
+const logger = pino({ level: "silent" });
+const h = pluginsOn(
+  process.env,
+  { tally: SQL_PLUGIN_DIR },
+  { plugins: ({ testDatabase }) => ({ sql: sqlOn(testDatabase), timeouts: TIMEOUTS }) },
+);
+const { get, send, readAs } = apiOf(h);
+const { callerOf, enable } = pluginApiOf(h);
 let admin: string;
-let alice: PersonRecord;
-
-const json = (body: unknown, cookie: string): RequestInit => ({
-  method: "POST",
-  headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
+let alice: Invoker;
 
 async function schemaExists(): Promise<boolean> {
-  const result = await drizzleOf(testDatabase.database).execute<{ n: number }>(
+  const result = await drizzleOf(h.database).execute<{ n: number }>(
     sql`select count(*)::int as n from pg_namespace where nspname = 'plugin_tally'`,
   );
   return result.rows[0]?.n === 1;
 }
 
-const logger = pino({ level: "warn" }, { write: () => {} });
-const provider = createFixtureProvider("gh");
-let workspace: WorkspaceRecord;
-
 /** The plugin enabled before, on a console that could: the start that comes after is the next boot. */
 async function enabledBefore(): Promise<void> {
-  const tally = (await discoverPlugins(root)).plugins.find((plugin) => plugin.key === "tally");
+  const tally = (await discoverPlugins(h.root)).plugins.find((plugin) => plugin.key === "tally");
   if (tally === undefined) {
     throw new Error("the fixture is not there");
   }
-  await enableInstall(testDatabase.database, {
-    workspaceId: workspace.id,
+  await enableInstall(h.database, {
+    workspaceId: h.workspace.id,
     key: "tally",
     packageName: tally.packageName,
     version: tally.version,
@@ -75,96 +58,38 @@ async function enabledBefore(): Promise<void> {
     projects: "all",
     settings: {},
     name: "Tally",
-    actor: { id: alice.id },
+    actor: alice.actor,
     now: new Date(),
   });
 }
 
+/** What makes the plugins' schemas, by a connection of its own. */
+const sqlOn = (
+  on: { readonly database: Database; readonly connectionString: string },
+  options: { readonly lockWaitMs?: number } = {},
+) => new PluginSqlService({ ...on, ca: undefined, logger, ...options });
+
 /** The plugins of a console whose plugins' schemas are made by `sqlService`, in a host of their own, started. */
-async function pluginsWith(
+const pluginsWith = async (
   sqlService: PluginSqlService,
   options: { readonly schemaRetryMs?: number } = {},
-): Promise<Plugins> {
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  const made = new Plugins({
-    ...options,
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: createSecrets("a secret for tests, long enough to be one"),
-    records: new RecordStore({
-      database: testDatabase.database,
-      blobs: createPgBlobStore(testDatabase.database),
+): Promise<Plugins> =>
+  (
+    await startPlugins({
+      database: h.database,
+      workspace: h.workspace,
+      root: h.root,
+      env: process.env,
       clock: { now: () => new Date() },
-      fileBytesAtMost: undefined,
-    }),
-    sql: sqlService,
-    clock: { now: () => new Date() },
-    logger,
-    timeouts: { command: 15_000, query: 5_000, lifecycle: 5_000 },
-  });
-  holder.current = made;
-  await host.start();
-  await made.start();
-  return made;
-}
+      logger,
+      with: { ...options, sql: sqlService, timeouts: TIMEOUTS },
+    })
+  ).plugins;
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-sql-")), [
-    { name: "console-plugin-tally", dir: SQL_PLUGIN_DIR },
-  ]);
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"] });
   admin = await h.signIn("alice");
-  workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
-  const me = (await (await h.request(REST_ROUTES.me, { headers: { cookie: admin } })).json()) as {
-    person: { id: string };
-  };
-  const found = await findPerson(testDatabase.database, workspace.id, me.person.id);
-  if (found === undefined) {
-    throw new Error("alice is not a person");
-  }
-  alice = found;
-  plugins = await pluginsWith(
-    new PluginSqlService({
-      database: testDatabase.database,
-      connectionString: testDatabase.connectionString,
-      ca: undefined,
-      logger,
-    }),
-  );
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
+  alice = await callerOf(admin);
 }, 120_000);
-
-afterAll(async () => {
-  await plugins?.stop();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-const invoker = (): Invoker => ({
-  person: alice,
-  actor: { id: alice.id },
-  agent: undefined,
-  run: undefined,
-  project: undefined,
-  language: "en",
-});
 
 describe("a plugin with a schema of its own, where the console may not close the schema public", () => {
   // As an operator may set a console up: the database is another's, and the console's user may
@@ -179,26 +104,19 @@ describe("a plugin with a schema of its own, where the console may not close the
   let refusingHarness: Harness | undefined;
 
   beforeAll(async () => {
-    const operator = drizzleOf(testDatabase.database);
+    const operator = drizzleOf(h.database);
     await operator.execute(
       sql.raw(`create role "${user}" with login createrole password '${password}'`),
     );
     await operator.execute(sql.raw(`grant create on schema public to "${user}"`));
-    const url = new URL(testDatabase.connectionString);
+    const url = new URL(h.testDatabase.connectionString);
     url.username = user;
     url.password = password;
     userDatabase = createDatabase({ connectionString: url.href, maxConnections: 2 });
     await enabledBefore();
-    refusing = await pluginsWith(
-      new PluginSqlService({
-        database: userDatabase,
-        connectionString: url.href,
-        ca: undefined,
-        logger,
-      }),
-    );
-    refusingHarness = createHarness(testDatabase, {
-      providers: [provider],
+    refusing = await pluginsWith(sqlOn({ database: userDatabase, connectionString: url.href }));
+    refusingHarness = createHarness(h.testDatabase, {
+      providers: [createFixtureProvider("gh")],
       admins: ["alice"],
       plugins: refusing,
     });
@@ -208,39 +126,41 @@ describe("a plugin with a schema of its own, where the console may not close the
     await refusing?.stop();
     await refusingHarness?.close();
     await userDatabase?.close();
-    const operator = drizzleOf(testDatabase.database);
+    const operator = drizzleOf(h.database);
     await operator.execute(sql.raw(`revoke all on schema public from "${user}"`));
     await operator.execute(sql.raw(`drop role if exists "${user}"`));
   });
 
   it("holds an enabled plugin failed at start, with what the database's owner runs as its problem", async () => {
-    const detail = await refusing?.get("tally", alice);
+    const detail = await refusing?.get("tally", alice.person);
     expect(detail?.problems).toEqual([expect.stringContaining(`once: ${statement}`)]);
-    const failed = await drizzleOf(testDatabase.database).execute<{ problem: string }>(
+    const failed = await drizzleOf(h.database).execute<{ problem: string }>(
       sql`select data->>'problem' as problem from events where kind = 'plugin.failed' and data->>'key' = 'tally'`,
     );
     expect(failed.rows).toEqual([{ problem: expect.stringContaining(`once: ${statement}`) }]);
     expect(await schemaExists()).toBe(false);
-    await expect(
-      refusing?.invoke("tally", "command", "count", {}, invoker()),
-    ).rejects.toMatchObject({ code: "plugin.unavailable" });
+    await expect(refusing?.invoke("tally", "command", "count", {}, alice)).rejects.toMatchObject({
+      code: "plugin.unavailable",
+    });
   });
 
   it("is refused enabling in the same words, and left disabled with nothing made", async () => {
-    const cookie = await refusingHarness?.signIn("alice");
-    const refused = await refusingHarness?.request(
+    if (refusingHarness === undefined) {
+      throw new Error("the console that may not is not there");
+    }
+    const refused = await apiOf(refusingHarness).send(
+      await refusingHarness.signIn("alice"),
+      "POST",
       pluginPath("tally", "enable"),
-      json({ consent: ["storage:sql"], board: null, projects: "all" }, cookie ?? ""),
+      { consent: ["storage:sql"], board: null, projects: "all" },
     );
-    expect(refused?.status).toBe(503);
-    const body = restErrorSchema.parse(await refused?.json());
+    expect(refused.status).toBe(503);
+    const body = restErrorSchema.parse(await refused.json());
     expect(body.error.code).toBe("plugin.unavailable");
     expect(body.error.message).toContain(`The database's owner runs, once: ${statement}`);
     expect(await schemaExists()).toBe(false);
-    expect((await findInstall(testDatabase.database, workspace.id, "tally"))?.state).toBe(
-      "disabled",
-    );
-    const usage = await drizzleOf(testDatabase.database).execute<{ everyone: boolean }>(sql`
+    expect((await findInstall(h.database, h.workspace.id, "tally"))?.state).toBe("disabled");
+    const usage = await drizzleOf(h.database).execute<{ everyone: boolean }>(sql`
       select exists (select 1 from aclexplode(n.nspacl) a where a.grantee = 0) as everyone
       from pg_namespace n where n.nspname = 'public'`);
     expect(usage.rows).toEqual([{ everyone: true }]);
@@ -249,44 +169,35 @@ describe("a plugin with a schema of its own, where the console may not close the
 
 describe("a plugin with a schema of its own", () => {
   it("says the deployment may give one, and is enabled only with consent to storage:sql", async () => {
-    const listed = restPluginsSchema.parse(
-      await (await h.request(REST_ROUTES.plugins, { headers: { cookie: admin } })).json(),
-    );
+    const listed = await readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
     expect(listed.sql).toBe(true);
     expect(listed.items.map((plugin) => [plugin.key, plugin.capabilities])).toEqual([
       ["tally", ["storage:sql"]],
     ]);
-    const refused = await h.request(
-      pluginPath("tally", "enable"),
-      json({ consent: [], board: null, projects: "all" }, admin),
-    );
+    const refused = await send(admin, "POST", pluginPath("tally", "enable"), {
+      consent: [],
+      board: null,
+      projects: "all",
+    });
     expect(refused.status).toBe(409);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.needs_consent");
     expect(await schemaExists()).toBe(false);
-    const enabled = await h.request(
-      pluginPath("tally", "enable"),
-      json({ consent: ["storage:sql"], board: null, projects: "all" }, admin),
-    );
-    expect(enabled.status).toBe(200);
+    await enable(admin, "tally", { consent: ["storage:sql"] });
     expect(await schemaExists()).toBe(true);
   });
 
   it("runs the plugin's statements as its role, within its schema and the bounds", async () => {
-    expect((await plugins.invoke("tally", "command", "tally", {}, invoker())).text).toBe(
-      "tallied 1",
-    );
-    expect((await plugins.invoke("tally", "command", "count", {}, invoker())).text).toBe("1");
-    expect((await plugins.invoke("tally", "command", "both", {}, invoker())).text).toBe("3");
-    await expect(plugins.invoke("tally", "command", "peek", {}, invoker())).rejects.toMatchObject({
+    expect((await h.plugins.invoke("tally", "command", "tally", {}, alice)).text).toBe("tallied 1");
+    expect((await h.plugins.invoke("tally", "command", "count", {}, alice)).text).toBe("1");
+    expect((await h.plugins.invoke("tally", "command", "both", {}, alice)).text).toBe("3");
+    await expect(h.plugins.invoke("tally", "command", "peek", {}, alice)).rejects.toMatchObject({
       code: "plugin.invalid_args",
       message: expect.stringContaining("permission denied"),
     });
-    await expect(plugins.invoke("tally", "command", "flood", {}, invoker())).rejects.toMatchObject({
+    await expect(h.plugins.invoke("tally", "command", "flood", {}, alice)).rejects.toMatchObject({
       code: "plugin.too_many",
     });
-    const events = (await (
-      await h.request(pluginPath("tally", "events"), { headers: { cookie: admin } })
-    ).json()) as {
+    const events = (await (await get(admin, pluginPath("tally", "events"))).json()) as {
       items: { kind: string; data: { command?: string; outcome?: string } }[];
     };
     const outcomes = events.items
@@ -301,14 +212,30 @@ describe("a plugin with a schema of its own", () => {
     );
   });
 
+  it("reaches its schema no more once its consent to storage:sql is gone, from its next call on", async () => {
+    // As an administrator's change leaves it, or a version before that asked for less.
+    const consented = (consent: readonly string[]) =>
+      drizzleOf(h.database)
+        .update(pluginInstalls)
+        .set({ consent: [...consent] })
+        .where(eq(pluginInstalls.key, "tally"));
+    await consented([]);
+    await expect(h.plugins.invoke("tally", "command", "count", {}, alice)).rejects.toMatchObject({
+      code: "plugin.forbidden",
+      message: expect.stringContaining("storage:sql"),
+    });
+    await consented(["storage:sql"]);
+    expect((await h.plugins.invoke("tally", "command", "count", {}, alice)).text).toBe("3");
+  });
+
   it("drops the schema and the role on purge", async () => {
-    expect((await h.request(pluginPath("tally", "disable"), json({}, admin))).status).toBe(200);
+    expect((await send(admin, "POST", pluginPath("tally", "disable"), {})).status).toBe(200);
     expect(await schemaExists()).toBe(true);
     expect(
-      (await h.request(pluginPath("tally", "purge"), json({ confirm: "tally" }, admin))).status,
+      (await send(admin, "POST", pluginPath("tally", "purge"), { confirm: "tally" })).status,
     ).toBe(204);
     expect(await schemaExists()).toBe(false);
-    const roles = await drizzleOf(testDatabase.database).execute<{ n: number }>(
+    const roles = await drizzleOf(h.database).execute<{ n: number }>(
       sql`select count(*)::int as n from pg_roles where rolname = 'plugin_tally'`,
     );
     expect(roles.rows[0]?.n).toBe(0);
@@ -317,26 +244,17 @@ describe("a plugin with a schema of its own", () => {
   it("stays enabled while another run holds the migrations' lock, and has the problem no more once tried again by itself or enabled again", async () => {
     await enabledBefore();
     const run = new Client({
-      connectionString: testDatabase.connectionString,
+      connectionString: h.testDatabase.connectionString,
       application_name: "console-migrate",
     });
     await run.connect();
     const started: Plugins[] = [];
     const start = async (options: { readonly schemaRetryMs?: number }): Promise<Plugins> => {
-      const made = await pluginsWith(
-        new PluginSqlService({
-          database: testDatabase.database,
-          connectionString: testDatabase.connectionString,
-          ca: undefined,
-          logger,
-          lockWaitMs: 100,
-        }),
-        options,
-      );
+      const made = await pluginsWith(sqlOn(h.testDatabase, { lockWaitMs: 100 }), options);
       started.push(made);
       return made;
     };
-    const problems = async (of: Plugins) => (await of.get("tally", alice))?.problems;
+    const problems = async (of: Plugins) => (await of.get("tally", alice.person))?.problems;
     const held = [
       expect.stringMatching(/: console-migrate, .*, which the console does by itself$/),
     ];
@@ -370,11 +288,15 @@ describe("a plugin with a schema of its own", () => {
       );
       await run.end();
       await expect.poll(() => problems(soon)).toEqual([]);
-      expect((await soon.invoke("tally", "command", "count", {}, invoker())).text).toBe("0");
+      expect((await soon.invoke("tally", "command", "count", {}, alice)).text).toBe("0");
       // The other has nothing left to apply, and names the problem until it is brought to look.
       expect(await problems(late)).toEqual(held);
       expect(
-        await late.enable("tally", { consent: ["storage:sql"], board: null, projects: "all" }, by),
+        await late.enable(
+          "tally",
+          { consent: ["storage:sql"], board: null, projects: "all" },
+          alice,
+        ),
       ).toMatchObject({ state: "enabled", problems: [] });
     } finally {
       await run.end();
