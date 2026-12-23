@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
-import { mkdir, realpath, rm } from "node:fs/promises";
-import { connect, createServer } from "node:net";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, readdir, realpath, rm } from "node:fs/promises";
+import { connect, createServer, type Server } from "node:net";
 import { join, relative } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -10,32 +10,56 @@ import { setTimeout as sleep } from "node:timers/promises";
 // the machine's own for as long as it runs: the system lets go of it as the process ends,
 // however it ends, so that no file is left that names a process which is gone, or a number that
 // another has since the machine started again.
+//
+// Windows has one pipe for a desk, which one process at a time can have. Elsewhere a socket is
+// a file, which stays where its process was killed. Were it one name for every runner of a
+// desk, whoever clears a file away that nobody answers at could clear away the one another
+// runner has put there since: two that start at once after a power cut would both have the
+// desk. So each runner listens under a name no other ever has, and looks for the others once it
+// listens: of two that start at once one at the least sees the other, and a name nobody answers
+// at is nobody's from then on.
 
 /** The runner that has a desk: its process, where it said the number. */
 export interface OtherRunner {
   readonly pid: number | undefined;
 }
 
-/** The folder a runner keeps its files in, and the socket in it where the system keeps those as files. */
+/** The folder a runner keeps its files in, and what its socket in it is called where the system keeps those as files. */
 const FOLDER = "work";
-const SOCKET = "runner.sock";
+const SOCKET = /^runner-[0-9a-f]{8}\.sock$/;
 /** The longest path a socket may have, on the system that allows the least of those with paths. */
 const MAX_SOCKET_PATH = 100;
-/** How long the one that has the desk is given to say its number, and how often the desk is asked for. */
+/** What a runner answers whoever asks: its number, and whether it only looks yet if the desk is free. */
+const LINE = /^([1-9]\d{0,9})( looks)?\n/;
+/**
+ * What asking fails with where somebody listens all the same: a pipe is there for as long as its
+ * process alone, so that one that lets nobody in is had; a socket that has more askers waiting
+ * than it holds is had by one that is busy or held.
+ */
+const THERE = { pipe: ["EPERM", "EACCES", "EBUSY"], socket: ["EAGAIN"] };
+/** How long the one that is asked is given to answer, and one that looks or leaves to be done. */
 const ASK_MS = 2000;
-const TRIES = 3;
+/** How long a runner leaves such a one before it looks again. */
+const LOOK_MS = 20;
 /** How long a runner that waits for another to end leaves between two looks. */
 const PAUSE_MS = 10_000;
 
-/** Where the runner of a desk listens on this machine; nothing where no socket can stand there. */
-export async function deskAddress(desk: string, platform: string): Promise<string | undefined> {
+/**
+ * Where a runner of a desk listens on this machine: the desk's one pipe, or the socket of the
+ * name given; nothing where no socket can stand there.
+ */
+export async function deskAddress(
+  desk: string,
+  platform: string,
+  name: string,
+): Promise<string | undefined> {
   if (platform === "win32") {
     // A pipe has one namespace for the machine: named by the folder, however it is written.
     const folder = await realpath(desk).catch(() => desk);
-    const name = createHash("sha256").update(folder.toLowerCase()).digest("hex").slice(0, 32);
-    return `\\\\.\\pipe\\skillcdn-console-runner-${name}`;
+    const hash = createHash("sha256").update(folder.toLowerCase()).digest("hex").slice(0, 32);
+    return `\\\\.\\pipe\\skillcdn-console-runner-${hash}`;
   }
-  const whole = join(desk, FOLDER, SOCKET);
+  const whole = join(desk, FOLDER, name);
   return [whole, relative(process.cwd(), whole)].find(
     (path) => Buffer.byteLength(path) <= MAX_SOCKET_PATH,
   );
@@ -46,47 +70,56 @@ const codeOf = (error: unknown): string | undefined =>
     ? error.code
     : undefined;
 
-/** Listens at an address and answers whoever asks with a number: whether it does, or another has the address. */
-function listenAt(address: string, pid: number): Promise<"listens" | "had" | "cannot"> {
+/** Listens at an address and answers whoever asks with a line: what listens, or that another has the address, or that nothing can. */
+function listenAt(address: string, line: () => string): Promise<Server | "had" | "cannot"> {
   return new Promise((done) => {
     const server = createServer((socket) => {
       socket.on("error", () => undefined);
-      socket.end(`${pid}\n`);
+      socket.end(`${line()}\n`);
     });
     server.on("error", (error) => done(codeOf(error) === "EADDRINUSE" ? "had" : "cannot"));
     server.listen(address, () => {
       // It keeps no process running that is done.
       server.unref();
-      done("listens");
+      done(server);
     });
   });
 }
 
-/** Asks whoever listens at an address for its number; nothing where nobody does. */
-function askAt(address: string, platform: string, ms: number): Promise<OtherRunner | undefined> {
+/** Who listens at an address: one that has the desk, one that only looks yet, or one that is just leaving. */
+interface Asked extends OtherRunner {
+  readonly does: "has" | "looks" | "leaves";
+}
+
+/** Asks whoever listens at an address who it is; nothing where nobody listens. */
+function askAt(address: string, platform: string, ms: number): Promise<Asked | undefined> {
   return new Promise((done) => {
     let there = false;
+    let met = false;
     let said = "";
     const socket = connect(address);
-    const answer = (): void => {
-      const pid = /^([1-9]\d{0,9})\n/.exec(said)?.[1];
-      done(there ? { pid: pid === undefined ? undefined : Number(pid) } : undefined);
+    const answer = (does: "has" | "leaves"): void => {
+      const [, pid, looks] = LINE.exec(said) ?? [];
+      const other = { pid: pid === undefined ? undefined : Number(pid) };
+      done(there ? { ...other, does: looks === undefined ? does : "looks" } : undefined);
       socket.destroy();
     };
+    // One that let this one in and went without a word had ended its listening by then.
+    const ended = (): void => answer(met && said === "" ? "leaves" : "has");
     socket.setEncoding("utf8");
-    socket.setTimeout(ms, answer);
+    socket.setTimeout(ms, () => answer("has"));
     socket.on("connect", () => {
       there = true;
+      met = true;
     });
     socket.on("data", (chunk) => {
-      said = `${said}${chunk}`.slice(0, 16);
+      said = `${said}${chunk}`.slice(0, 32);
     });
     socket.on("error", (error) => {
-      // A pipe is there for as long as its process alone: one that lets nobody in is had.
-      there ||= platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(codeOf(error) ?? "");
-      answer();
+      there ||= THERE[platform === "win32" ? "pipe" : "socket"].includes(codeOf(error) ?? "");
+      ended();
     });
-    socket.on("close", answer);
+    socket.on("close", ended);
   });
 }
 
@@ -101,27 +134,61 @@ export async function takeDesk(
   pid: number,
   options: { readonly askMs?: number | undefined } = {},
 ): Promise<OtherRunner | undefined> {
-  const address = await deskAddress(desk, platform);
+  const own = `runner-${randomBytes(4).toString("hex")}.sock`;
+  const address = await deskAddress(desk, platform, own);
   if (address === undefined) {
     return undefined;
   }
-  if (platform !== "win32") {
-    await mkdir(join(desk, FOLDER), { recursive: true }).catch(() => undefined);
+  const askMs = options.askMs ?? ASK_MS;
+  const until = performance.now() + askMs;
+  if (platform === "win32") {
+    for (;;) {
+      if ((await listenAt(address, () => String(pid))) !== "had") {
+        return undefined;
+      }
+      const other = await askAt(address, platform, askMs);
+      const late = performance.now() >= until;
+      if (other !== undefined && (late || other.does === "has")) {
+        return { pid: other.pid };
+      }
+      if (late) {
+        return undefined;
+      }
+      await sleep(LOOK_MS);
+    }
   }
-  for (let tries = 1; tries <= TRIES; tries += 1) {
-    if ((await listenAt(address, pid)) !== "had") {
+  const folder = join(desk, FOLDER);
+  await mkdir(folder, { recursive: true }).catch(() => undefined);
+  let has = false;
+  const listening = await listenAt(address, () => (has ? String(pid) : `${pid} looks`));
+  // One that cannot be seen, in a folder it may not write in say, looks all the same.
+  const server = typeof listening === "string" ? undefined : listening;
+  for (;;) {
+    let again = false;
+    const names = await readdir(folder).catch(() => []);
+    for (const name of names.filter((one) => one !== own && SOCKET.test(one))) {
+      // As long as its own, which fits where a socket's path may stand.
+      const at = (await deskAddress(desk, platform, name)) ?? "";
+      const other = await askAt(at, platform, askMs);
+      if (other === undefined) {
+        await rm(join(folder, name), { force: true }).catch(() => undefined);
+        continue;
+      }
+      // Of two that look, the one whose name comes first goes on. The other sees that and
+      // leaves, or has the desk already, having looked before this one was there to be seen.
+      const first = other.does === "looks" && server !== undefined && own < name;
+      if (!(first || other.does === "leaves") || performance.now() >= until) {
+        server?.close();
+        return { pid: other.pid };
+      }
+      again = true;
+    }
+    if (!again) {
+      has = true;
       return undefined;
     }
-    const other = await askAt(address, platform, options.askMs ?? ASK_MS);
-    if (other !== undefined) {
-      return other;
-    }
-    if (platform !== "win32") {
-      // The socket of a process that is gone: what is left of it is a file.
-      await rm(address, { force: true }).catch(() => undefined);
-    }
+    await sleep(LOOK_MS);
   }
-  return undefined;
 }
 
 /**

@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { setImmediate as turn } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { aloneAtDesk, deskAddress, type OtherRunner, takeDesk } from "./one-runner.js";
 
@@ -27,22 +29,30 @@ async function deskOf(folder = false): Promise<string> {
   return desk;
 }
 
-/** Another process that has the desk, as a runner has it, or one that has it and says nothing. */
-async function another(desk: string, says: string | undefined): Promise<ChildProcess> {
-  const address = await deskAddress(desk, process.platform);
-  const child = spawn(
-    process.execPath,
-    [
-      "-e",
-      `require("node:net").createServer((s) => { s.on("error", () => {}); ${says === undefined ? "" : `s.end(${JSON.stringify(says)});`} }).listen(process.argv[1], () => console.log("up"))`,
-      address ?? "",
-    ],
-    { stdio: ["ignore", "pipe", "inherit"] },
-  );
+/** Another process, which runs a line of its own with these words, and is up once it says so. */
+async function another(line: string, ...words: readonly string[]): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ["-e", line, ...words], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   left.push(async () => child.kill("SIGKILL"));
   await once(child.stdout, "data");
   return child;
 }
+
+/** Another process that took the desk as a runner takes it. */
+const runnerAt = (desk: string): Promise<ChildProcess> =>
+  another(
+    "import(process.argv[1]).then((it) => it.takeDesk(process.argv[2], process.platform, process.pid)).then(() => console.log('up')); setInterval(() => {}, 1000)",
+    pathToFileURL(fileURLToPath(new URL("./one-runner.ts", import.meta.url))).href,
+    desk,
+  );
+
+/** Another process that listens where a runner of the desk does, and says something else, or nothing. */
+const strangerAt = async (desk: string, says: string | undefined): Promise<ChildProcess> =>
+  another(
+    `require("node:net").createServer((s) => { s.on("error", () => {}); ${says === undefined ? "" : `s.end(${JSON.stringify(says)});`} }).listen(process.argv[1], () => console.log("up"))`,
+    (await deskAddress(desk, process.platform, "runner-00000000.sock")) ?? "",
+  );
 
 describe("the desk a runner takes", () => {
   it("is had by one process at a time, which says its number, and is free once that one is gone", async () => {
@@ -56,19 +66,50 @@ describe("the desk a runner takes", () => {
   });
 
   it("is free where the runner that had it was killed", async () => {
-    const desk = await deskOf(true);
-    const child = await another(desk, "4711\n");
-    expect(await takeDesk(desk, process.platform, 4712)).toEqual({ pid: 4711 });
+    const desk = await deskOf();
+    const child = await runnerAt(desk);
+    expect(await takeDesk(desk, process.platform, 4712)).toEqual({ pid: child.pid });
     child.kill("SIGKILL");
     await once(child, "exit");
     expect(await takeDesk(desk, process.platform, 4712)).toBeUndefined();
     expect(await takeDesk(desk, process.platform, 4713)).toEqual({ pid: 4712 });
   });
 
+  it("is had by one alone of those that start at once over what a killed one left", async () => {
+    const desk = await deskOf();
+    const child = await runnerAt(desk);
+    child.kill("SIGKILL");
+    await once(child, "exit");
+    // Each a turn of the loop behind the one before, so that one takes the desk while others
+    // have found it left and have yet to act on it.
+    const pids = Array.from({ length: 16 }, (_, at) => 4711 + at);
+    const found = await Promise.all(
+      pids.map(async (pid, at) => {
+        for (let behind = 0; behind < at; behind += 1) {
+          await turn();
+        }
+        return takeDesk(desk, process.platform, pid);
+      }),
+    );
+    const alone = pids.filter((_, at) => found[at] === undefined);
+    expect(alone).toHaveLength(1);
+    expect(await takeDesk(desk, process.platform, 4700)).toEqual({ pid: alone[0] });
+  });
+
+  it("is free where the one that had it ends as it is asked", async () => {
+    const desk = await deskOf(true);
+    const ends = "require('node:net').createServer((s) => { s.destroy(); process.exit(); })";
+    await another(
+      `${ends}.listen(process.argv[1], () => console.log("up"))`,
+      (await deskAddress(desk, process.platform, "runner-00000000.sock")) ?? "",
+    );
+    expect(await takeDesk(desk, process.platform, 4712)).toBeUndefined();
+  });
+
   it("is another's where that one says no number, or nothing in time", async () => {
-    for (const says of ["a stranger\n", undefined]) {
+    for (const says of ["a stranger\n", "", undefined]) {
       const desk = await deskOf(true);
-      await another(desk, says);
+      await strangerAt(desk, says);
       expect(await takeDesk(desk, process.platform, 4712, { askMs: 60 }), says).toEqual({
         pid: undefined,
       });
