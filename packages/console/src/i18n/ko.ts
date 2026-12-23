@@ -2420,6 +2420,7 @@ export const ko: Messages = {
         toolFailed: "실패",
         toolRefused: "거절됨",
         toolRunning: "실행 중",
+        toolEndUnknown: "끝을 알 수 없음",
         agent: {
           label: "서브 에이전트",
           calls: (count) => `도구 호출 ${count}회`,

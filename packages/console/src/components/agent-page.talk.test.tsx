@@ -789,19 +789,22 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(seen.match(/<li class="sc-talk-item/g)).toHaveLength(7);
     });
 
-    it("says that a call is under way, and that one was refused", () => {
-      const waits = drawTranscript({
-        events: [
-          event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
-          event(2, {
-            kind: "permission",
-            text: "Refused.",
-            data: { tool: "edit", id: "x", answer: "denied" },
-          }),
-        ],
-      });
+    it("says that a call is under way while its agent is, and later that its end is not known, and that one was refused", () => {
+      const events = [
+        event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
+        event(2, {
+          kind: "permission",
+          text: "Refused.",
+          data: { tool: "edit", id: "x", answer: "denied" },
+        }),
+      ];
+      const waits = drawTranscript({ events, live: true });
       expect(waits).toContain(">running<");
       expect(waits).toMatch(/<span class="sc-badge sc-badge-warning">Refused<\/span>/);
+      // Of a session that is over, one cut at a command say, no answer to the call will come.
+      const over = drawTranscript({ events });
+      expect(over).toContain(">end unknown<");
+      expect(over).not.toContain(">running<");
     });
 
     it("names the files of a word where the page has not read the record, with no link", () => {

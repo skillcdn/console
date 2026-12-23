@@ -2593,6 +2593,8 @@ export const en = {
         toolFailed: "Failed",
         toolRefused: "Refused",
         toolRunning: "running",
+        /** Of a call with no answer once its session is over: whether it ended, and how, is on no record. */
+        toolEndUnknown: "end unknown",
         /** A sub-agent's row: what it is, how much it did, and how it stands. */
         agent: {
           label: "Sub-agent",

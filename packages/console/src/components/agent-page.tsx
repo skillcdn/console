@@ -1150,8 +1150,8 @@ export interface TalkLineProps {
    */
   readonly steps?: readonly TalkStep[] | undefined;
   /**
-   * For a call that started a sub-agent: whether the session is one whose agent is at work, so
-   * that a sub-agent the record does not end is running. Said on no other line.
+   * For a call that started a sub-agent or has no answer: whether the session is one whose agent
+   * is at work, so that what the record does not end is running. Said on no other line.
    */
   readonly live?: boolean | undefined;
   /** Whether the line stands under the sub-agent that made it: whose it is, is then not said again. */
@@ -1297,7 +1297,9 @@ export function talkLinesOf(input: {
       const steps =
         one.type === "tool" && one.steps !== undefined
           ? { steps: linesOf(one.steps, true, first.at), live: input.live === true }
-          : {};
+          : one.type === "tool" && one.result === undefined
+            ? { live: input.live === true }
+            : {};
       return [
         {
           key: first.n,
@@ -1504,7 +1506,9 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
             {failed && <Badge tone="danger">{words.toolFailed}</Badge>}
             {refused && <Badge tone="warning">{words.toolRefused}</Badge>}
             {one.result === undefined && one.call !== undefined && !refused && (
-              <span className="sc-muted">{words.toolRunning}</span>
+              <span className="sc-muted">
+                {props.live === true ? words.toolRunning : words.toolEndUnknown}
+              </span>
             )}
             {when(first)}
           </summary>
