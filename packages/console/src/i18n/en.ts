@@ -1629,7 +1629,7 @@ export const en = {
           ? "was refused by its model, and waits"
           : `found ${agent} refused by its model`,
       agentFailed: (agent: string | undefined) =>
-        agent === undefined ? "could not start, and waits" : `found ${agent} unable to start`,
+        agent === undefined ? "cannot go on, and waits" : `found ${agent} unable to go on`,
       agentUnheard: (agent: string | undefined) =>
         agent === undefined ? "is not heard from" : `has not heard from ${agent}`,
       /** The end of an agent account's sign-in to its product is close (ADR-0261): said by the account itself, or of `agent` by another, with the day where one is known. */

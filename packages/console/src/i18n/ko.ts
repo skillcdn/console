@@ -1514,8 +1514,8 @@ export const ko: Messages = {
           : `${agent}의 모델이 응답을 거부했음을 확인했습니다`,
       agentFailed: (agent) =>
         agent === undefined
-          ? "시작하지 못해 기다리고 있습니다"
-          : `${asSubject(agent)} 시작하지 못했음을 확인했습니다`,
+          ? "계속하지 못해 기다리고 있습니다"
+          : `${asSubject(agent)} 계속하지 못하고 있음을 확인했습니다`,
       agentUnheard: (agent) =>
         agent === undefined ? "응답이 없습니다" : `${agent}의 응답을 받지 못하고 있습니다`,
       agentSignInEnding: (agent, day) => {

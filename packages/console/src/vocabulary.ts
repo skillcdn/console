@@ -365,7 +365,7 @@ export type PackNoteState = (typeof PACK_NOTE_STATES)[number];
 /**
  * How an agent account stands, in one word (ADR-0085): `running`, its runner heard from and the
  * agent at work or ready for it; `stopped`, by a supervisor, until one starts it again; `refused`,
- * the model would not answer; `failed`, its product could not start or sign in; `unheard`, its
+ * the model would not answer; `failed`, it cannot go on, by a reason said beside it; `unheard`, its
  * runner not heard from for a while. `null` where no runner has ever said.
  */
 export const AGENT_STATES = ["running", "stopped", "refused", "failed", "unheard"] as const;

@@ -280,7 +280,7 @@ describe("what an event of the feed says", () => {
 describe("what an event says of an agent account (ADR-0084, ADR-0085)", () => {
   const mira = agentAccount();
   const account = { login: mira.login, handle: "mira" };
-  const waits = "could not start, and waits";
+  const waits = "cannot go on, and waits";
   const limit = "its product's usage limit is reached";
 
   // The account says how it stands itself, through its runner; the console says it of an account
@@ -288,12 +288,13 @@ describe("what an event says of an agent account (ADR-0084, ADR-0085)", () => {
   it.each<[string, Data, RestEvent["actor"], string, string?]>([
     ["that it runs", { state: "running", was: "refused" }, mira, "is running", "실행 중입니다"],
     ["that it stopped", { state: "stopped" }, mira, "stopped", "정지했습니다"],
+    ["that it cannot go on", { state: "failed" }, mira, waits, "계속하지 못해 기다리고 있습니다"],
     [
-      "that it could not start",
-      { state: "failed" },
+      "that it was cut once too often, though it did start",
+      { state: "failed", detail: "cut_again" },
       mira,
-      waits,
-      "시작하지 못해 기다리고 있습니다",
+      `${waits}: its work was cut each time it was brought back`,
+      "계속하지 못해 기다리고 있습니다: 이어 줄 때마다 하던 일이 끊겼습니다",
     ],
     [
       "that it is not heard from",
@@ -313,7 +314,7 @@ describe("what an event says of an agent account (ADR-0084, ADR-0085)", () => {
       { state: "failed", detail: "usage_limit" },
       mira,
       `${waits}: ${limit}`,
-      "시작하지 못해 기다리고 있습니다: 제품의 사용량 한도에 닿았습니다",
+      "계속하지 못해 기다리고 있습니다: 제품의 사용량 한도에 닿았습니다",
     ],
     [
       "a conversation begun anew",
@@ -335,7 +336,7 @@ describe("what an event says of an agent account (ADR-0084, ADR-0085)", () => {
       { state: "failed", detail: "usage_limit", window: "weekly" },
       mira,
       `${waits}: ${limit} (Week)`,
-      "시작하지 못해 기다리고 있습니다: 제품의 사용량 한도에 닿았습니다 (주간)",
+      "계속하지 못해 기다리고 있습니다: 제품의 사용량 한도에 닿았습니다 (주간)",
     ],
     // A name the pack has no word for is said as it came, and another reason names no window.
     [

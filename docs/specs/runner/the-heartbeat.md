@@ -25,7 +25,7 @@ The body:
 }
 ```
 
-- `state` is what the runner says of its agent: `running`, the session open or ready to open; `stopped`, by a supervisor's `stop`; `refused`, the model refused and the agent waits; `failed`, the product could not start or sign in.
+- `state` is what the runner says of its agent: `running`, the session open or ready to open; `stopped`, by a supervisor's `stop`; `refused`, the model refused and the agent waits; `failed`, the agent cannot go on and waits, by the reason said beside it.
   `unheard` is the console's word, never the runner's.
 - `reason` is one of a short list, never what was said: `started`, `resumed`, `reset`, `completed` (a turn completed after a wait), `was_cut` (its work was cut and is gone on with later) for `running`;
   `stop` for `stopped`; `model_refused` for `refused`; `sign_in`, `start`, `crashed`, `usage_limit`, `cut_again` (cut at work each time it was brought back, [ADR-0321](../../adr/agent-sessions.md)) for `failed`.
