@@ -1,11 +1,8 @@
 import process from "node:process";
-import { type Browser, chromium, type Page } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  BROWSER_ADMIN,
-  type BrowserConsole,
-  startBrowserConsole,
-} from "../testing/browser-console.js";
+import type { Page } from "playwright";
+import { describe, expect, it } from "vitest";
+import { browserOn, sent } from "../testing/browser.js";
+import { BROWSER_ADMIN } from "../testing/browser-console.js";
 import { CALL_PLUGIN_DIR } from "../testing/plugins.js";
 
 // The header over the pages as they scroll: what stands in front of what comes of every rule on
@@ -13,23 +10,10 @@ import { CALL_PLUGIN_DIR } from "../testing/plugins.js";
 // the header; what a person is holding or has opened over the page is not a part of it, and is
 // not looked at here.
 
-let console_: BrowserConsole;
-let browser: Browser;
-
-beforeAll(async () => {
-  console_ = await startBrowserConsole({
-    databaseUrl: process.env.TEST_DATABASE_URL,
-    env: process.env,
-    // A second plugin of the operations group, beside the example plugin, once enabled: the
-    // group becomes a tab that opens a list.
-    plugins: [{ name: "console-plugin-call", dir: CALL_PLUGIN_DIR }],
-  });
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  await console_?.close();
+const { console_, newPage, signIn, signedIn } = browserOn(process.env, {
+  // A second plugin of the operations group, beside the example plugin, once enabled: the
+  // group becomes a tab that opens a list.
+  plugins: [{ name: "console-plugin-call", dir: CALL_PLUGIN_DIR }],
 });
 
 /**
@@ -99,32 +83,24 @@ async function seeded(page: Page) {
 
 describe("the header over the pages", () => {
   it("keeps the language a person is first seen in, and leaves theirs alone after that (ADR-0065)", async () => {
-    const context = await browser.newContext({ locale: "ko-KR" });
-    const page = await context.newPage();
+    const page = await newPage({ locale: "ko-KR" });
     await page.goto(console_.signInUrl(BROWSER_ADMIN));
     await page.locator(".sc-header").waitFor();
     await expect.poll(() => languageOn(page)).toBe("ko");
 
     // Chosen on the menu, it stays chosen, in a browser that asks for another.
-    const chosen = await page.evaluate(async () => {
-      const response = await fetch("/api/v1/me", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ language: "en" }),
-      });
-      return response.status;
+    expect(await sent(page, "PATCH", "/api/v1/me", { language: "en" })).toMatchObject({
+      language: "en",
     });
-    expect(chosen).toBe(200);
     await page.reload();
     await page.locator(".sc-header").waitFor();
     expect(await page.locator("html").getAttribute("lang")).toBe("en");
     expect(await languageOn(page)).toBe("en");
-    await context.close();
+    await page.context().close();
   });
 
   it("names the tab after the page it shows, and lets go of a name a plugin's page gave it when the person goes on", async () => {
-    const context = await browser.newContext({ locale: "en-US" });
-    const page = await context.newPage();
+    const page = await newPage();
     await page.goto(console_.signInUrl(BROWSER_ADMIN));
     await page.locator(".sc-header").waitFor();
     await expect.poll(() => page.title()).toMatch(/^Projects · /);
@@ -138,14 +114,11 @@ describe("the header over the pages", () => {
     // of has changed but the page, and the name the plugin gave must end with its page.
     await page.locator('a[href="/work"]:visible').first().click();
     await expect.poll(() => page.title()).toMatch(/^My work · /);
-    await context.close();
+    await page.context().close();
   });
 
   it("stands in front of everything on a page as it scrolls, at both ends of the widths", async () => {
-    const context = await browser.newContext({ locale: "en-US" });
-    const page = await context.newPage();
-    await page.goto(console_.signInUrl(BROWSER_ADMIN));
-    await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
+    const page = await signedIn(BROWSER_ADMIN);
     const { person, goal } = await seeded(page);
 
     // Each page, and what it must show before there is anything to look at.
@@ -185,38 +158,20 @@ describe("the header over the pages", () => {
     }
 
     expect(inFront).toEqual({});
-    await context.close();
+    await page.context().close();
   });
 
   it("opens a group of plugins from its tab, the list in front of the page and pressable: to a mouse resting on it, and to a finger's tap", async () => {
-    const context = await browser.newContext({
-      locale: "en-US",
-      viewport: { width: 1280, height: 720 },
-    });
-    const page = await context.newPage();
-    await page.goto(console_.signInUrl(BROWSER_ADMIN));
-    await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
-    const sent = (path: string, body: unknown) =>
-      page.evaluate(
-        async (request) => {
-          const answer = await fetch(request.path, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(request.body),
-          });
-          return answer.status;
-        },
-        { path, body },
-      );
+    const page = await signedIn(BROWSER_ADMIN, { viewport: { width: 1280, height: 720 } });
     expect(
-      await sent("/api/v1/plugins/call/enable", { consent: [], board: null, projects: "all" }),
-    ).toBe(200);
+      await sent(page, "POST", "/api/v1/plugins/call/enable", {
+        consent: [],
+        board: null,
+        projects: "all",
+      }),
+    ).toMatchObject({ key: "call", state: "enabled" });
     // A finger's browser: a phone's width, touching.
-    const touching = await browser.newContext({
-      locale: "en-US",
-      viewport: { width: 390, height: 720 },
-      hasTouch: true,
-    });
+    const phone = await newPage({ viewport: { width: 390, height: 720 }, hasTouch: true });
     try {
       const openCount = 'document.querySelectorAll(".sc-tab-group-panel:popover-open").length';
       const linkOf = (where: Page) =>
@@ -260,9 +215,7 @@ describe("the header over the pages", () => {
       await page.waitForURL((url) => url.pathname === "/plugins/call/room");
       expect(await page.evaluate(openCount)).toBe(0);
       // A finger: a tap on the tab opens the list, and a tap on a link follows it.
-      const phone = await touching.newPage();
-      await phone.goto(console_.signInUrl(BROWSER_ADMIN));
-      await phone.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
+      await signIn(phone, BROWSER_ADMIN);
       await phone.goto(`${console_.origin}/plugins/hello/greetings`);
       await phone.waitForSelector("iframe.sc-plugin-frame", { state: "attached" });
       await phone.locator(".sc-tabs .sc-tab-summary", { hasText: "Operations" }).tap();
@@ -289,9 +242,9 @@ describe("the header over the pages", () => {
       // Polled from outside: the console's policy evaluates no string in the page.
       await expect.poll(() => page.evaluate(openCount)).toBe(0);
     } finally {
-      await sent("/api/v1/plugins/call/disable", {});
-      await touching.close();
-      await context.close();
+      await sent(page, "POST", "/api/v1/plugins/call/disable", {});
+      await phone.context().close();
+      await page.context().close();
     }
   });
 });
@@ -304,8 +257,7 @@ const ONE_PIXEL = Buffer.from(
 
 describe("a picture chosen for a project's mark", () => {
   it("is shown on the mark before it is saved, under the pages' own policy", async () => {
-    const context = await browser.newContext({ locale: "en-US" });
-    const page = await context.newPage();
+    const page = await newPage();
     // What the pages' policy refused, as the browser says it.
     const refused: string[] = [];
     page.on("console", (message) => {
@@ -314,8 +266,7 @@ describe("a picture chosen for a project's mark", () => {
       }
     });
     try {
-      await page.goto(console_.signInUrl(BROWSER_ADMIN));
-      await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
+      await signIn(page, BROWSER_ADMIN);
       await page.goto(`${console_.origin}/projects/new`);
       await page
         .locator('input[type="file"]')
@@ -331,7 +282,7 @@ describe("a picture chosen for a project's mark", () => {
         .toBe(true);
       expect(refused).toEqual([]);
     } finally {
-      await context.close();
+      await page.context().close();
     }
   });
 });

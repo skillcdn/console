@@ -1,68 +1,27 @@
 import process from "node:process";
-import { type Browser, chromium, type Page } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  BROWSER_ADMIN,
-  type BrowserConsole,
-  startBrowserConsole,
-} from "../testing/browser-console.js";
+import { describe, expect, it } from "vitest";
+import { browserOn, sent } from "../testing/browser.js";
+import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 // The invitation of an agent account as a browser meets it (ADR-0088): made under the account by
 // a supervisor, its line shown once, and the guide its code opens read by a browser that is
 // signed in nowhere. That the page stands before the sign-in is the console's composition, which
 // only a page with its data shows; what the code opens and to whom, the integration tests prove.
 
-let console_: BrowserConsole;
-let browser: Browser;
+const { console_, newPage, signedIn } = browserOn(process.env);
 
-beforeAll(async () => {
-  console_ = await startBrowserConsole({
-    databaseUrl: process.env.TEST_DATABASE_URL,
-    env: process.env,
-  });
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  await console_?.close();
-});
-
-async function newPage(): Promise<Page> {
-  const context = await browser.newContext({
-    locale: "en-US",
-    viewport: { width: 1280, height: 900 },
-  });
-  return context.newPage();
-}
-
-/** An agent account, made as the administrator on this page: in no project (ADR-0181). */
-async function agentMade(page: Page): Promise<void> {
-  const made = await page.evaluate(async () => {
-    const post = (path: string, body: unknown) =>
-      fetch(path, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const answer = await post("/api/v1/agents", {
+describe("the invitation that leads a machine to an agent account", () => {
+  it("is made under the account, and its code opens the guide to a browser signed in nowhere", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    // An agent account, made as the administrator on this page: in no project (ADR-0181).
+    const made = await sent(page, "POST", "/api/v1/agents", {
       host: "gh",
       login: "dana",
       handle: "mira",
       name: "Mira",
       title: "Release engineer",
     });
-    return answer.status;
-  });
-  expect(made).toBe(201);
-}
-
-describe("the invitation that leads a machine to an agent account", () => {
-  it("is made under the account, and its code opens the guide to a browser signed in nowhere", async () => {
-    const page = await newPage();
-    await page.goto(console_.signInUrl(BROWSER_ADMIN));
-    await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
-    await agentMade(page);
+    expect(made).toMatchObject({ person: { handle: "mira" } });
 
     await page.goto(`${console_.origin}/agents/mira/settings`);
     await page.click("text=Make an invitation");

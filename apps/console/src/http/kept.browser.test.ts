@@ -1,11 +1,8 @@
 import process from "node:process";
-import { type Browser, chromium, type Page, type Route } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  BROWSER_ADMIN,
-  type BrowserConsole,
-  startBrowserConsole,
-} from "../testing/browser-console.js";
+import type { Page, Route } from "playwright";
+import { describe, expect, it } from "vitest";
+import { browserOn, reads, sent } from "../testing/browser.js";
+import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 // What the pages show is kept current (ADR-0304), seen where it was found wanting: the number
 // beside My decisions and the list on its page, which two reads answer. They agree after the
@@ -17,51 +14,7 @@ import {
 // and what is being written on it, where it is.
 // The network is the browser's own, failed and held by the test as a bad one fails and holds.
 
-let console_: BrowserConsole;
-let browser: Browser;
-
-beforeAll(async () => {
-  console_ = await startBrowserConsole({
-    databaseUrl: process.env.TEST_DATABASE_URL,
-    env: process.env,
-  });
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  await console_?.close();
-});
-
-async function signedIn(person: string): Promise<Page> {
-  const context = await browser.newContext({
-    locale: "en-US",
-    viewport: { width: 1280, height: 900 },
-  });
-  const page = await context.newPage();
-  await page.goto(console_.signInUrl(person));
-  await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
-  return page;
-}
-
-/**
- * Sends the console something as the person signed in on the page, and answers what it said.
- * Sent beside the console's own client, the page hears nothing of it: to the page it is done
- * elsewhere, as in another window, by the command or in a messenger.
- */
-async function sent(page: Page, method: string, path: string, body?: unknown): Promise<unknown> {
-  return await page.evaluate(
-    async (request) => {
-      const response = await fetch(request.path, {
-        method: request.method,
-        headers: { "content-type": "application/json" },
-        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-      });
-      return response.status === 204 ? null : response.json();
-    },
-    { method, path, body },
-  );
-}
+const { console_, signedIn } = browserOn(process.env);
 
 /**
  * Takes the window out of view, as a tab in the background is, or brings it back.
@@ -75,18 +28,6 @@ const inView = (page: Page, state: "hidden" | "visible") =>
     });
     document.dispatchEvent(new Event("visibilitychange"));
   })()`);
-
-/** What the page asks the console for from here on, by path. */
-function reads(page: Page): string[] {
-  const asked: string[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (request.method() === "GET" && url.pathname.startsWith("/api/v1/")) {
-      asked.push(url.pathname);
-    }
-  });
-  return asked;
-}
 
 /**
  * Fails the first read of each address that `glob` matches, as a network that drops fails it,
@@ -241,17 +182,18 @@ describe("the number beside My decisions and the list on its page", () => {
     const { page, before, decision, bob } = await prepared("elsewhere", "Handed on elsewhere?");
     await inView(page, "hidden");
     const asked = reads(page);
+    const paths = () => asked.map((url) => url.pathname);
     await sent(page, "PUT", `/api/v1/projects/elsewhere/decisions/${decision}/deciders`, {
       deciderIds: [bob],
     });
     // Told or not, a window out of view asks nothing.
     await page.waitForTimeout(1_500);
-    expect(asked).toEqual([]);
+    expect(paths()).toEqual([]);
     expect([await tabCount(page), await listed(page)]).toEqual([before, before]);
     await inView(page, "visible");
     await agreeOn(page, before - 1);
-    expect(asked).toContain("/api/v1/me");
-    expect(asked).toContain("/api/v1/decisions");
+    expect(paths()).toContain("/api/v1/me");
+    expect(paths()).toContain("/api/v1/decisions");
     await page.context().close();
   });
 
@@ -372,10 +314,11 @@ describe("a window whose session ended somewhere else", () => {
     expect(await page.locator("a.sc-sign-in-button").count()).toBe(0);
     // Nothing is asked behind it: not at its next return to view either.
     const asked = reads(page);
+    const paths = () => asked.map((url) => url.pathname);
     await inView(page, "hidden");
     await inView(page, "visible");
     await page.waitForTimeout(1_000);
-    expect(asked.filter((path) => path === "/api/v1/me")).toEqual([]);
+    expect(paths()).not.toContain("/api/v1/me");
     expect(await comment.inputValue()).toBe("Half a thought, not sent yet.");
     // It stays in reach over a wide page, and on a phone covers nothing of what is written in.
     const place = () =>

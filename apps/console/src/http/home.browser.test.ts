@@ -1,54 +1,20 @@
 import process from "node:process";
-import { type Browser, chromium, type Page } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  BROWSER_ADMIN,
-  type BrowserConsole,
-  startBrowserConsole,
-} from "../testing/browser-console.js";
+import type { Page } from "playwright";
+import { describe, expect, it } from "vitest";
+import { browserOn, sent } from "../testing/browser.js";
+import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 // The front page in a real browser (ADR-0061): a tile taken in hand with the mouse, which no
 // other test can see: where the pointer is over the grid, what the tile under it does, and that
 // nothing opens meanwhile. What is kept, and how the tiles give way, the unit tests prove.
 
-let console_: BrowserConsole;
-let browser: Browser;
-
-beforeAll(async () => {
-  console_ = await startBrowserConsole({
-    databaseUrl: process.env.TEST_DATABASE_URL,
-    env: process.env,
-  });
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  await console_?.close();
-});
-
-async function signedIn(person: string): Promise<Page> {
-  const context = await browser.newContext({
-    locale: "en-US",
-    viewport: { width: 1280, height: 900 },
-  });
-  const page = await context.newPage();
-  await page.goto(console_.signInUrl(person));
-  await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
-  return page;
-}
+const { console_, signedIn } = browserOn(process.env);
 
 /** A project made as the person, for the page to have tiles of it. */
 async function made(page: Page, key: string): Promise<string> {
-  const answer = (await page.evaluate(async (projectKey) => {
-    const response = await fetch("/api/v1/projects", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key: projectKey, name: projectKey.toUpperCase() }),
-    });
-    return response.json();
-  }, key)) as { readonly id: string };
-  return `project:${answer.id}`;
+  const project = { key, name: key.toUpperCase() };
+  const { id } = (await sent(page, "POST", "/api/v1/projects", project)) as { readonly id: string };
+  return `project:${id}`;
 }
 
 /** What a tile's style says of one of its numbers. */

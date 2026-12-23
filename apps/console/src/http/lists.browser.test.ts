@@ -1,69 +1,14 @@
 import process from "node:process";
-import { type Browser, chromium, type Page } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  BROWSER_ADMIN,
-  type BrowserConsole,
-  startBrowserConsole,
-} from "../testing/browser-console.js";
+import type { Page } from "playwright";
+import { describe, expect, it } from "vitest";
+import { browserOn, reads, sent } from "../testing/browser.js";
+import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 // What the pages read of what grows with time: the runs, the decisions, what happened to a task.
 // A project's pages never read all of it at once, and a page reads again what changed for it
 // alone. Seen by the requests the browser makes, which a drawing of the markup cannot show.
 
-let console_: BrowserConsole;
-let browser: Browser;
-
-beforeAll(async () => {
-  console_ = await startBrowserConsole({
-    databaseUrl: process.env.TEST_DATABASE_URL,
-    env: process.env,
-  });
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  await console_?.close();
-});
-
-async function signedIn(person: string): Promise<Page> {
-  const context = await browser.newContext({
-    locale: "en-US",
-    viewport: { width: 1280, height: 900 },
-  });
-  const page = await context.newPage();
-  await page.goto(console_.signInUrl(person));
-  await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
-  return page;
-}
-
-/** Sends the console something as the person signed in on the page, and answers what it said. */
-async function sent(page: Page, method: string, path: string, body?: unknown): Promise<unknown> {
-  return await page.evaluate(
-    async (request) => {
-      const response = await fetch(request.path, {
-        method: request.method,
-        headers: { "content-type": "application/json" },
-        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-      });
-      return response.status === 204 ? null : response.json();
-    },
-    { method, path, body },
-  );
-}
-
-/** The reads of the API the page makes from now on, each by its path and its query. */
-function reads(page: Page): URL[] {
-  const seen: URL[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (request.method() === "GET" && url.pathname.startsWith("/api/v1/")) {
-      seen.push(url);
-    }
-  });
-  return seen;
-}
+const { console_, signedIn } = browserOn(process.env);
 
 type Made = { readonly id: string; readonly number: number };
 

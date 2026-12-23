@@ -1,13 +1,10 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { agentPath, CLAIM_PATH, connectPath, REST_ROUTES } from "@skillcdn/console/api";
-import { type Browser, chromium, type Page, type Route } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  BROWSER_ADMIN,
-  type BrowserConsole,
-  startBrowserConsole,
-} from "../testing/browser-console.js";
+import type { Page, Route } from "playwright";
+import { describe, expect, it } from "vitest";
+import { browserOn, sent } from "../testing/browser.js";
+import { BROWSER_ADMIN } from "../testing/browser-console.js";
 import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 
 // What a page does once the console answered, which a drawing of its markup cannot show: a read
@@ -15,49 +12,10 @@ import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 // was typed in it. The package's tests draw each of these states; that a page gets into them is
 // seen here, with the console's answer to one request put in its place by the browser.
 
-let console_: BrowserConsole;
-let browser: Browser;
-
-beforeAll(async () => {
-  console_ = await startBrowserConsole({
-    databaseUrl: process.env.TEST_DATABASE_URL,
-    env: process.env,
-    // The fixture whose secret keeps a value per key, for the form of such a secret.
-    plugins: [{ name: "console-plugin-chat", dir: CHAT_PLUGIN_DIR }],
-  });
-  browser = await chromium.launch();
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  await console_?.close();
+const { console_, signedIn } = browserOn(process.env, {
+  // The fixture whose secret keeps a value per key, for the form of such a secret.
+  plugins: [{ name: "console-plugin-chat", dir: CHAT_PLUGIN_DIR }],
 });
-
-async function signedIn(person: string): Promise<Page> {
-  const context = await browser.newContext({
-    locale: "en-US",
-    viewport: { width: 1280, height: 900 },
-  });
-  const page = await context.newPage();
-  await page.goto(console_.signInUrl(person));
-  await page.waitForURL((url) => url.origin === console_.origin && url.pathname === "/");
-  return page;
-}
-
-/** Sends the console something as the person signed in on the page, and answers what it said. */
-async function sent(page: Page, method: string, path: string, body?: unknown): Promise<unknown> {
-  return await page.evaluate(
-    async (request) => {
-      const response = await fetch(request.path, {
-        method: request.method,
-        headers: { "content-type": "application/json" },
-        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-      });
-      return response.status === 204 ? null : response.json();
-    },
-    { method, path, body },
-  );
-}
 
 /** A failure the pages have no words of their own for, so that each says what it could not read. */
 const FAILED = {
