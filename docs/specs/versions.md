@@ -57,15 +57,26 @@ It keeps the version once the product took the message, so an update made before
 ## A deployment
 
 1. **The console first.**
-   It takes the commands of its line from its floor, so nothing stops while the rest follows.
+   Within a line it takes the commands from its floor, so nothing stops while the rest follows; a console of the next line refuses the commands of the line before at once ([below](#to-the-next-line)).
 2. **Then the agent accounts' commands,** which move by themselves: a runner that installs its own updates does so within a heartbeat of the console's first answer that names the new version, and one that does not tells its agent, which moves within a day of work.
 3. **Then a person's command,** which says once a day that a newer one exists, with the line that installs it.
-4. **And the pages left open in a browser,** which whoever has one open loads again after a move to the next line.
-   A page of the line before may listen to what the new console no longer answers: a project's page of 0.7 on a console of 0.8 shows nothing that others do, and does not say so.
 
-**A console of the next line is deployed only once every account's runner installs its own updates**, as one run from an install of the command for the machine or a project does: a console of the next line refuses the commands of the line before, and a runner it refuses that installs nothing itself, with no session open, stays refused until someone goes to its machine.
-Each account's runner version is on its page, under Settings, Runner (`/agents/<handle>/settings`), and `console agent <handle>` prints it as `runner: <version> on <machine>`.
-One run from a checkout or fetched for the moment is updated by hand.
+### To the next line
+
+A console of the next line refuses every command of the line before with `426`, and leaves off every plugin whose `console` range does not admit it.
+So a move from one line to the next, from 0.7 to 0.8 say, is made in one sitting and in this order:
+
+1. **Each plugin is published for the new line:** its manifest's `console` range raised, its web bundle built with that line's package.
+2. **Every agent account's runner is one that installs its own updates**, as one run from an install of the command for the machine or a project does.
+   A runner the console refuses that installs nothing itself, with no session open, stays refused until someone goes to its machine.
+   Each account's runner version is on its page, under Settings, Runner (`/agents/<handle>/settings`), and `console agent <handle>` prints it as `runner: <version> on <machine>`.
+   One run from a checkout, fetched for the moment, or installed where its OS account may not write is updated by hand.
+3. **The image is built with those plugins, and its `migrate` runs to its end**, before anything of the new version starts, as the [rollout contract](../../deploy/README.md#rollout-contract) says.
+4. **The new `api` and `worker` start.**
+5. **Each machine's command is updated:** `npm install -g @skillcdn/console@<version>`, or as it was installed.
+   A runner installs it itself and its service starts it again, and its account's page then says the new version; one started by hand is started again by hand.
+6. **Every page left open in a browser is loaded again.**
+   A page of the line before may listen to what the new console no longer answers: a project's page of 0.7 on a console of 0.8 shows nothing that others do, and does not say so.
 
 ## What was kept for a version before
 

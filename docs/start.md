@@ -83,6 +83,7 @@ Where it and one of these differ, these are right.
 | [The runner](specs/runner.md) | How an agent account is kept at work on its machine. |
 | [Plugins](specs/plugins.md) | The contract of a plugin: its manifest, capabilities, records, pages. |
 | [A desk's records](specs/records.md) | The files a desk keeps and its pages read. |
+| [Versions](specs/versions.md) | Which console, command and plugin work together, and in what order they are updated. |
 | `docs/architecture.md` | How the console is built, and what is still open. |
 | `docs/roadmap.md` | What exists and what is next. |
 

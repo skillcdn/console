@@ -691,7 +691,7 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
    The `worker` (the `api` with `WORKER_IN_PROCESS`) is also what wakes an agent account for the board, writes its briefings and notes a runner that is no longer heard from: a deployment with agent accounts runs one.
 
 A command and a console go together within one line of versions: a console from 0.8.0 takes commands from 0.8.0, and a command from 0.8.0 works with no console before it.
-A console of the next line is deployed only once every agent account's runner installs its own updates, as one run from an install of the command for the machine or a project does; its page says which version it runs under Settings, Runner, and one that installs nothing itself is updated by hand ([versions](../docs/specs/versions.md#a-deployment)).
+A move to a console of the next line begins before this contract, with the plugins and the agent accounts' runners, and ends after it, with each machine's command and the pages left open: [versions](../docs/specs/versions.md#to-the-next-line) gives the order.
 Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
 
 Going back to the image before is safe while the new one has written nothing the old one cannot read; from then on, roll forward.

@@ -22,6 +22,8 @@ A command here runs in a shell set as [resources.md](resources.md) "Conventions"
 
 Some of these need more than their row:
 
+- A new version of the console: a release of the next line, 0.8 after 0.7, is no push alone.
+  It refuses every command and leaves off every plugin of the line before, so the plugins and the agent accounts' runners are made ready ahead of the push, and the commands and the pages left open follow it, in the order [versions](/docs/specs/versions.md#to-the-next-line) gives: read it at the plan, and name each of its steps there.
 - A plugin installed, updated or removed: a push, which builds the image with the plugin installed and rolls it, `migrate` first.
   Then the administrator enables it on the console's settings page, consenting to what it asks, makes or chooses its board project and grants its roles ([planning-the-board](/skills/planning-the-board/references/setting-up.md)).
 - The console's own secret replaced (`AUTH_SECRET`): The new secret rolled out beside the old one; the console's `migrate reseal` run once, whose answer says that nothing is left under the old one; the old one taken out, and its parameter deleted on the person's word ([the-consoles-own-secret.md](the-consoles-own-secret.md)).
