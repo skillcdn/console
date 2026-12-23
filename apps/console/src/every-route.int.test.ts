@@ -1,0 +1,177 @@
+import process from "node:process";
+import {
+  AUTH_ROUTES,
+  MAX_FILE_BYTES,
+  pluginPath,
+  projectPath,
+  REST_ROUTES,
+} from "@skillcdn/console/api";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, errorOf, fromPages } from "./testing/api.js";
+import { pluginsOn } from "./testing/plugin-console.js";
+import { VAULT_PLUGIN_DIR } from "./testing/plugins.js";
+
+// What holds on every route of the API that changes something, asked of the routes as they are
+// registered: a body larger than the route can hold is refused before it is read, and a request
+// that carries a session comes from the console's own pages. A new route is held to both without
+// a line here, or is named here with why it is not. Needs PostgreSQL and the compiled plugin host.
+
+const h = pluginsOn(process.env, { vault: VAULT_PLUGIN_DIR });
+const { send, makeAgent } = apiOf(h);
+const IN = projectPath("web");
+let alice: string;
+/** An agent account, signed in on the pages. */
+let mira: string;
+
+beforeAll(async () => {
+  alice = await h.signIn("alice");
+  await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
+  await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
+  mira = await h.signIn("carol");
+}, 120_000);
+
+/** What no session is asked for: a command that asks to be connected and claims it, and a token given up by itself. */
+const BY_NO_SESSION = [
+  `DELETE ${REST_ROUTES.me}/token: 400 request.invalid`,
+  `POST ${REST_ROUTES.connect}: 400 request.invalid`,
+  `POST ${REST_ROUTES.connect}/claim: 400 request.invalid`,
+];
+/** What the runner of an agent account says, with its token: a session is refused there from any page. And a read that is asked with a body. */
+const BY_A_RUNNER = [
+  `PUT ${REST_ROUTES.agents}/me/runner: 403 agent.own_command`,
+  `POST ${REST_ROUTES.agents}/me/signals: 403 agent.own_command`,
+  `POST ${REST_ROUTES.agents}/me/writers: 400 request.invalid`,
+  `POST ${REST_ROUTES.agents}/me/sessions: 403 agent.own_command`,
+  `POST ${REST_ROUTES.agents}/me/sessions/:id/events: 403 agent.own_command`,
+  `POST ${REST_ROUTES.agents}/me/sessions/:id/files: 403 agent.own_command`,
+  `POST ${REST_ROUTES.agents}/me/sessions/:id/end: 403 agent.own_command`,
+];
+/** The writes that say everything by their path. */
+const READ_NO_BODY = [
+  `POST ${AUTH_ROUTES.logout}`,
+  `POST ${REST_ROUTES.connect}/:code/deny`,
+  `POST ${REST_ROUTES.projects}/:key/archive`,
+  `POST ${REST_ROUTES.projects}/:key/restore`,
+  `POST ${REST_ROUTES.projects}/:key/tasks/:id/archive`,
+  `POST ${REST_ROUTES.projects}/:key/tasks/:id/restore`,
+  `POST ${REST_ROUTES.projects}/:key/pack-token/connect`,
+  `POST ${REST_ROUTES.projects}/:key/pack-token/connect/claim`,
+  `POST ${REST_ROUTES.projects}/:key/docs/:path/archive`,
+  `POST ${REST_ROUTES.projects}/:key/docs/:path/restore`,
+  `POST ${REST_ROUTES.workspacePackToken}/connect`,
+  `POST ${REST_ROUTES.workspacePackToken}/connect/claim`,
+  `POST ${REST_ROUTES.rules}/archive`,
+  `POST ${REST_ROUTES.agents}/:handle/invitation`,
+  `POST ${REST_ROUTES.plugins}/:key/disable`,
+];
+
+/** The routes that change something, by method and path, each once. */
+const writes = (): readonly { readonly method: string; readonly path: string }[] => {
+  const found = new Map(
+    h.app.routes
+      .filter(({ method }) => ["POST", "PUT", "PATCH", "DELETE"].includes(method))
+      .map(({ method, path }) => [`${method} ${path}`, { method, path }]),
+  );
+  // Fewer, and the routes are not read as they are registered.
+  expect(found.size).toBeGreaterThan(100);
+  return [...found.values()];
+};
+/** A path of the route's: the project and the plugin there are, and for the rest a name nothing has. */
+const pathOf = (path: string) =>
+  path
+    .replace(`${REST_ROUTES.projects}/:key`, IN)
+    .replace(`${REST_ROUTES.plugins}/:key`, pluginPath("vault"))
+    .replace(/:\w+(?:\{[^}]*\})?/g, "none");
+
+describe("a request that carries a session", () => {
+  it("changes nothing unless it comes from the console's own pages, on any route", async () => {
+    // Asked by an administrator, and by an agent account of the routes that are its own.
+    const taken = async (cookie: string, of: (path: string) => boolean) => {
+      const passed: string[] = [];
+      for (const { method, path } of writes().filter((one) => of(one.path))) {
+        const from = { cookie, origin: "https://elsewhere.example" };
+        // Only the two that run a plugin's command read what they are sent before they ask from where.
+        const body = path.endsWith("/commands/:name") ? { args: {} } : { argv: ["keep", "x"] };
+        const answer = await send(from, method, pathOf(path), body);
+        const said = `${answer.status} ${await errorOf(answer)}`;
+        if (said !== "403 auth.forbidden_origin") {
+          passed.push(`${method} ${path}: ${said}`);
+        }
+      }
+      return passed;
+    };
+    const ofAgents = (path: string) => path.startsWith(`${REST_ROUTES.agents}/me/`);
+    expect(await taken(alice, (path) => !ofAgents(path))).toEqual(BY_NO_SESSION);
+    expect(await taken(mira, ofAgents)).toEqual(BY_A_RUNNER);
+  });
+});
+
+describe("how large a body a route reads", () => {
+  /** A write whose body says it is this long, by nobody: refused before it is asked who asks. */
+  const claiming = (method: string, path: string, type: string, bytes: number) =>
+    h.request(path, {
+      method,
+      headers: { "content-type": type, "content-length": String(bytes) },
+      body: "{}",
+    });
+
+  it("is bounded, on every route that reads one", async () => {
+    const unbounded: string[] = [];
+    for (const { method, path } of writes()) {
+      const answer = await claiming(method, pathOf(path), "application/json", 2 * MAX_FILE_BYTES);
+      if (answer.status !== 413 && method !== "DELETE") {
+        unbounded.push(`${method} ${path}`);
+      }
+    }
+    expect(unbounded.toSorted()).toEqual(READ_NO_BODY.toSorted());
+  });
+
+  it("is nothing, on a route that takes something away or is named as reading none", async () => {
+    const read: string[] = [];
+    for (const { method, path } of writes()) {
+      if (method !== "DELETE" && !READ_NO_BODY.includes(`${method} ${path}`)) {
+        continue;
+      }
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull: (controller) => {
+            read.push(`${method} ${path}`);
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const request = { method, headers: fromPages(alice), body, duplex: "half" as const };
+      expect((await h.request(pathOf(path), request)).status).toBeLessThan(500);
+    }
+    expect(read).toEqual([]);
+  });
+
+  it.each([
+    ["a task", "POST", `${IN}/tasks`],
+    ["a comment", "POST", `${IN}/tasks/1/comments`],
+    ["a decision", "POST", `${IN}/decisions`],
+    ["a report", "POST", `${IN}/runs/1/reports`],
+    ["an agent account", "POST", REST_ROUTES.agents],
+    ["a plugin's command", "POST", pluginPath("vault", "invoke")],
+    ["a plugin's settings", "PATCH", pluginPath("vault", "settings")],
+  ])("is a few fields and a text for %s, not a file's worth", async (_, method, path) => {
+    const over = await claiming(method, path, "application/json", 256 * 1024 + 1);
+    expect(over.status).toBe(413);
+    expect(await errorOf(over)).toBe("request.too_large");
+  });
+
+  it.each([
+    ["a comment", `${IN}/tasks/1/comments`],
+    ["a decision", `${IN}/decisions`],
+    ["a run", `${IN}/runs/1/files`],
+    ["a page", `${IN}/docs/guide/files`],
+    ["a plugin's command", pluginPath("vault", "files")],
+  ])("is one file's, and the form around it, for the files of %s", async (_, path) => {
+    const form = "multipart/form-data; boundary=x";
+    const over = await claiming("POST", path, form, MAX_FILE_BYTES + 64 * 1024 + 1);
+    expect(over.status).toBe(413);
+    expect(await errorOf(over)).toBe("request.too_large");
+    expect((await claiming("POST", path, form, MAX_FILE_BYTES)).status).not.toBe(413);
+  });
+});
