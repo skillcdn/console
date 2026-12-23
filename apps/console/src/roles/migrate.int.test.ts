@@ -42,12 +42,13 @@ const install = async () => {
     .where(eq(pluginInstalls.key, "ledger"));
   return row;
 };
-/** The install as an image with the plugin's first version left it. */
-const behind = () =>
+/** The install as an image with another version of the plugin left it. */
+const leftAt = (version: string, dataVersion: number) =>
   drizzleOf(h.database)
     .update(pluginInstalls)
-    .set({ version: "0.1.0", dataVersion: 1 })
+    .set({ version, dataVersion })
     .where(eq(pluginInstalls.key, "ledger"));
+const behind = () => leftAt("0.1.0", 1);
 const listed = async () =>
   (await readAs(restPluginsSchema, admin, REST_ROUTES.plugins)).items.find(
     (plugin) => plugin.key === "ledger",
@@ -159,6 +160,32 @@ describe("the migrate role, with a plugin in the image", () => {
     expect(plugin?.state).toBe("enabled");
     expect(plugin?.problems[0]).toContain("its records are at data version 2 and its code at 3");
     expect((await h.plugins.invoke("ledger", "command", "all", {}, alice)).text).toBe("3");
+  }, 120_000);
+
+  it("runs nothing over records newer than the code, as an image taken back finds them, and says so", async () => {
+    await leftAt("0.4.0", 4);
+    const lines = await migrate();
+    expect(await install()).toEqual({ version: "0.4.0", dataVersion: 4 });
+    expect(lines.map((line) => line.msg)).toContain(
+      "the records are at data version 4, newer than the code's 3",
+    );
+    expect(lines.find((line) => line.msg === "plugin upgrades applied")).toMatchObject({
+      level: 50,
+      steps: 0,
+      failed: 1,
+      behind: ["ledger"],
+    });
+    expect((await kinds()).at(-1)).toBe("plugin.failed");
+  }, 120_000);
+
+  it("notes a version of the code that asks no upgrade of the records", async () => {
+    await leftAt("0.2.9", 3);
+    const lines = await migrate();
+    expect(await install()).toEqual({ version: "0.3.0", dataVersion: 3 });
+    expect(lines.find((line) => line.msg === "plugin upgrades applied")).toMatchObject({
+      steps: 0,
+      failed: 0,
+    });
   }, 120_000);
 
   it("leaves the board's name as it is, the role being configured with none", async () => {
