@@ -25,7 +25,7 @@ import { isPicture, namedFile, placed, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
-import { afterSent, afterTold, outcomeOf, useRefocus } from "./taken.js";
+import { afterSent, afterTold, outcomeOf, takenBy, useRefocus } from "./taken.js";
 import { Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
 
 // The discussion on a task (ADR-0024): what people and agents said about it, each word with
@@ -145,13 +145,45 @@ export interface CommentFormProps {
   readonly busy?: boolean | undefined;
 }
 
+/**
+ * What a form sent that the console has not answered yet, for a form drawn meanwhile with the
+ * same words: `taken` says whether the console took them, once it answered.
+ */
+interface UnderWay {
+  readonly sent: CommentDraft;
+  readonly taken: Promise<boolean>;
+}
+
 export function CommentForm(props: CommentFormProps) {
+  return <CommentFormDrawn {...props} />;
+}
+
+function CommentFormDrawn(props: CommentFormProps & { readonly underWay?: UnderWay | undefined }) {
   const pack = useWords();
   const words = pack.comments;
   const [body, setBody] = useState(props.draft?.body ?? "");
   const [files, setFiles] = useState<readonly File[]>(props.draft?.files ?? []);
   const { onDraft } = props;
   useEffect(() => onDraft?.({ body, files }), [body, files, onDraft]);
+  // Words that were on their way when this form was drawn, sent by a form of the same task
+  // drawn before it: once the console took them they are no draft here either. As it was when
+  // the form was drawn, and no later: what this form sends itself it answers in `submit`.
+  const [begun] = useState(props.underWay);
+  useEffect(() => {
+    if (begun === undefined) {
+      return;
+    }
+    let drawn = true;
+    void begun.taken.then((taken) => {
+      if (drawn && taken) {
+        setBody((current) => afterTold(current, begun.sent.body));
+        setFiles((current) => afterSent(current, begun.sent.files, true));
+      }
+    });
+    return () => {
+      drawn = false;
+    };
+  }, [begun]);
   // What the console refused of the last word sent, said at the words until the next is sent.
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const refusedId = useId();
@@ -338,6 +370,25 @@ export function TaskThread(props: TaskThreadProps) {
     },
     [taskId],
   );
+  // What a form sent and the console has not answered yet, by task: the page may go on to
+  // another task and come back before the answer, and the form drawn then begins with those
+  // words. It is told when the console took them, or it would hand back a comment that was posted.
+  const underWay = useRef(new Map<string, UnderWay>());
+  const { onComment } = props;
+  const send =
+    onComment === undefined
+      ? undefined
+      : (draft: CommentDraft): unknown => {
+          const answer = onComment(draft);
+          const way: UnderWay = { sent: draft, taken: takenBy(answer) };
+          underWay.current.set(taskId, way);
+          void way.taken.then(() => {
+            if (underWay.current.get(taskId) === way) {
+              underWay.current.delete(taskId);
+            }
+          });
+          return answer;
+        };
   const items = threadOf(props.comments, props.runs, props.decisions);
   const fileHref = props.fileHref;
   const shown = (item: ThreadItem): ReactNode => {
@@ -382,11 +433,12 @@ export function TaskThread(props: TaskThreadProps) {
     <div className="sc-thread">
       {items.length === 0 && props.empty}
       {items.map(shown)}
-      {props.onComment !== undefined && (
-        <CommentForm
+      {send !== undefined && (
+        <CommentFormDrawn
           key={taskId}
-          onSubmit={props.onComment}
+          onSubmit={send}
           draft={drafts.current.get(taskId)}
+          underWay={underWay.current.get(taskId)}
           onDraft={keepDraft}
           busy={props.busy}
         />

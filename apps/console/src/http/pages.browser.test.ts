@@ -510,27 +510,51 @@ describe("a form the console refused", () => {
 
     // Posted while the page has gone on to the other task: it is not there to be posted again.
     let letGo: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      letGo = resolve;
-    });
+    let held = Promise.resolve();
+    const hold = () => {
+      held = new Promise<void>((resolve) => {
+        letGo = resolve;
+      });
+    };
     await page.route(`**/tasks/${part.id}/comments`, async (route) => {
       if (route.request().method() === "POST") {
         await held;
       }
       await route.continue();
     });
-    await page.locator('form[aria-label="Write a comment"] button[type="submit"]').click();
+    const send = page.locator('form[aria-label="Write a comment"] button[type="submit"]');
+    const posted = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" && response.url().endsWith("/comments"),
+      );
+    hold();
+    await send.click();
     await page.locator(".sc-task-parent a").click();
     await at(whole);
     await expect.poll(() => words.inputValue()).toBe("About the whole.");
-    const posted = page.waitForResponse(
-      (response) => response.request().method() === "POST" && response.url().endsWith("/comments"),
-    );
+    const first = posted();
     letGo();
-    await posted;
+    await first;
     await page.goBack();
     await at(part);
     await page.waitForSelector(".sc-comment >> text=About the part.");
+    await expect.poll(() => words.inputValue()).toBe("");
+
+    // Still on its way when the page came back to its task: the words stand there until the
+    // console took them, and no longer.
+    await words.fill("More of the part.");
+    hold();
+    await send.click();
+    await page.locator(".sc-task-parent a").click();
+    await at(whole);
+    await page.goBack();
+    await at(part);
+    await expect.poll(() => words.inputValue()).toBe("More of the part.");
+    const second = posted();
+    letGo();
+    await second;
+    await page.waitForSelector(".sc-comment >> text=More of the part.");
     await expect.poll(() => words.inputValue()).toBe("");
     await page.context().close();
   });
