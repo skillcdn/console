@@ -52,7 +52,7 @@ What is kept of each kind is a list in the code (`apps/console/src/picture-bytes
 The `size` and the `sha256` answered are of the bytes kept, never more than were sent; a bound on what a project's or a plugin's files hold counts the file as it was sent.
 A file that begins as one of the four and cannot be read to its end is `file.unreadable_picture` (`400`), and nothing sent with it is kept.
 Any other file is kept as it was sent, a picture of a kind the console does not show in place, a HEIC, an AVIF or a TIFF, and a document that names its author among them.
-A picture a session's runner hands in for the transcript is kept the same way, and one that cannot be read to its end is refused alone, its event kept without it ([ADR-0278](../../adr/documents-and-files.md); [runner.md](../runner.md)).
+A picture a session's runner hands in for the transcript is kept the same way, and one that cannot be read to its end is refused alone, its event kept without it ([ADR-0278](../../adr/documents-and-files.md); [the transcript](../runner/the-transcript.md)).
 
 The bytes of any file of the project, handed in by a run, put in a comment or on a decision, or attached to a page, are read back at `/api/v1/projects/<key>/files/<file id>`, the project's one address for files, by whoever may see the project, with a session or a token:
 `content-length` and `content-disposition` name the file, the few kinds a browser may show in place (pictures, plain text, Markdown, CSV, JSON) are answered with their type and `inline`, and every other kind as `application/octet-stream` and `attachment`, never sniffed (`x-content-type-options`) and under a policy that runs nothing (`sandbox`).

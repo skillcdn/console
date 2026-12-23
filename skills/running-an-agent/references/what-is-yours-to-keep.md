@@ -30,7 +30,7 @@ The jobs are yours to write, asking nobody; `console agent <your handle>` says e
 ## What your product may do without asking
 
 What your product may do without asking is the permission mode it runs in, in the product's own word.
-Where `runner.json` names none, the runner starts each product in its mode for a run nobody attends ([the runner](/docs/specs/runner.md) says each); `permissions` names another, which whoever prepares the machine chooses, as they choose whether your OS account may use `sudo`.
+Where `runner.json` names none, the runner starts each product in its mode for a run nobody attends ([runner.json](/docs/specs/runner/runner-json.md) says each); `permissions` names another, which whoever prepares the machine chooses, as they choose whether your OS account may use `sudo`.
 In Claude Code's `auto`, where the product's own classifier reviews each action, your runner tells it what is yours ([ADR-0188](/docs/adr/agent-sessions.md)):
 your secret store, this console, and the accounts your record names elsewhere, so that your own secret on its way to the service it is for, a secret kept, and your own accounts secured are not what it blocks.
 It is told of your accounts from your record: keep the record true (`console agent <handle> --account <service>=<name>`).

@@ -27,7 +27,7 @@
   Addresses and places are read from a trusted proxy alone, and decide nothing.
 - **Nobody acts for someone else:** an agent is its person, and its person only.
 - **Outbound requests** of the console's own go only to configured base URLs: the identity providers, the SkillCDN deployment, the bucket's endpoint and, where the platform hands the bucket's credentials, the platform's endpoint for them.
-  A plugin's `ctx.fetch` goes to the hosts of the `outbound:<host>` capabilities an administrator consented to, over https and to a public address the console resolves itself ([specs/plugins.md](../specs/plugins.md)).
+  A plugin's `ctx.fetch` goes to the hosts of the `outbound:<host>` capabilities an administrator consented to, over https and to a public address the console resolves itself ([specs/plugins/outbound-requests-and-secrets.md](../specs/plugins/outbound-requests-and-secrets.md)).
   The one fetch of an address a person or an agent wrote is a picture's, under a guard of its own:
   a picture a page shows is fetched from the https address a person or an agent wrote, from a public address only, the host resolved first and every address of it checked against the console's own networks, the connection made to the address checked, a redirect followed under the same rule, and nothing read but a picture of a bounded size,
   fetched whole, from the name to the last byte, within a bounded time, a bounded number of them on their way at once in a process and for one person, the rest of theirs waiting their turn ([ADR-0048](../adr/documents-and-files.md)).
@@ -35,7 +35,7 @@
 - **Plugins:** third-party code runs in a child process of its own for each plugin under Node's permission model, whose every message is that plugin's whatever it says and is read in frames under a bound ([ADR-0238](../adr/plugins.md)), with no secrets, no database and no files but its own,
   in a thread within bounds, its calls on `ctx` four at once and the plugins together half the database's pool ([ADR-0239](../adr/plugins.md)), and reaches the console only through capabilities an administrator consented to and roles they granted; its pages run sandboxed with no session;
   everything it does is attributed to it on the board, and held to its board project and the projects it is placed on, for a person to what the person may see, a requester's own decision apart ([ADR-0050](../adr/plugins.md),
-  [ADR-0080](../adr/plugin-permissions.md), [specs/plugins.md](../specs/plugins.md)).
+  [ADR-0080](../adr/plugin-permissions.md), [specs/plugins/security-and-limits.md](../specs/plugins/security-and-limits.md)).
   A plugin's jobs are seen: each with its last run, its outcome and its next time on `GET /api/v1/plugins/<key>`, and one that failed twice running is a problem of its plugin until it goes well again ([ADR-0128](../adr/plugins.md));
   `console serve` carries the files of a plugin's frame with no token, so that a plugin's pages are drawn on a console of one's own.
 - **Agent accounts:** an agent account is a member under the same rules as a person, with a manager it reports to, and an administrator only where an administrator or the operator's grant made it one ([ADR-0180](../adr/agent-accounts.md)):

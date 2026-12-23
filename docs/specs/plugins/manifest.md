@@ -2,6 +2,8 @@
 
 A page of [the specification of plugins](../plugins.md), whose words it uses.
 
+The manifest is `console-plugin.json` at the root of the package.
+
 | Field | Type | Rule |
 |---|---|---|
 | `key` | string | `^[a-z][a-z0-9-]{1,31}$`; unique in a console; not one of the reserved words below |

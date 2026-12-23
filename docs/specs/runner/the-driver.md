@@ -53,3 +53,14 @@ a `code` and a `signal`) where it ended by itself and the driver knows nothing e
 `usage`, how much of each window of the product's allowance is used (`windows`, each a `name` in plain words, `used` from 0 to 1, `resetsAt`, and `near` where the product itself calls it near its limit), said whenever the product says so and never by a driver whose product says nothing of it;
 `unknown`, that the product wrote something the driver has no reading for, with its kind in a few words of the driver's own (`what`) and never what was written, once for a kind in a session and eight kinds at the most, said by the `claude` driver alone, whose product's stream names no kind a client is to pass over;
 `conversation`, the id the product resumes from next time, with `anew` where the product was asked to go on with a conversation and began this one in its place, by which the runner takes the agent's conversation to have begun with the session; `ended`, with how.
+
+## Adding one
+
+A driver is a function that makes a `Driver` (`packages/console/src/runner/types.ts`), and with it come:
+
+- **Its name**, registered in `ownRunnerModules` (`packages/console/src/runner/modules.ts`), by which `driver` in `runner.json` names it, and its line in [runner.json](runner-json.md).
+- **Its row in `packages/console/src/runner/drivers.test.ts`**, which holds every driver to the same, whatever it runs: a command that is not there, a process that falls over, one that does not end by itself or does not answer.
+  What its product says in its own words is held in a test file of its own.
+- **The versions it was run against** (`product.tried`), and none it was not.
+- **What `console agent setup` looks for on a machine**, where the driver is for one product: its command, what installs it and the browsers it is started with (`PRODUCTS` in `packages/console/src/cli/machine-check.ts`).
+- **A page beside this one, with its row in [the runner's specification](../runner.md):** how the product is started, what is read of it, what was seen run and what was not.

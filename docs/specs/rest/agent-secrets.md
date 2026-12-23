@@ -26,7 +26,7 @@ A change on a browser's session comes from the console's own pages.
 `GET` answers the names as above.
 `PUT .../<name>` seeds a secret, write-only: the same body, answered without the value, the secret marked `seeded`.
 `DELETE .../<name>` removes one.
-The account is sent a wake at once for a secret put in, for a value changed and for one taken out ([runner.md](../runner.md), [ADR-0196](../../adr/agent-secrets.md)); what the account does to its own store wakes nobody.
+The account is sent a wake at once for a secret put in, for a value changed and for one taken out ([the board's wakes](../runner/the-boards-wakes.md), [ADR-0196](../../adr/agent-secrets.md)); what the account does to its own store wakes nobody.
 The store is changed whether the wake is sent or not: a wake that fails is logged by the secret's name, and the account's listing and its record have the change either way.
 No route of a supervisor's answers a value: `GET .../<name>` is nothing.
 The account's page sends the same from Settings, `/agents/<handle>/settings` ([ADR-0184](../../adr/agent-secrets.md)): the value typed unseen, or the text of a file the person chose, read in the browser and sent as the value, never as a file, and the day it ends on where one is said.
@@ -43,7 +43,7 @@ The offerer takes an offer back by no route: one made by mistake waits its days 
   Answered `201` with the offer: `{ "id", "name", "note", "by", "agent", "expiresOn", "state", "at", "endsAt", "decidedAt", "takenAs" }`, `state` one of `waiting`, `taken`, `left`, `lapsed`, and never the value.
   Twenty offers wait for one account at a time and five of them are one member's: one more is `409 secret.too_many_offers`.
   An offer waits seven days, until `endsAt`.
-  The account is sent a wake at once ([runner.md](../runner.md)).
+  The account is sent a wake at once ([the board's wakes](../runner/the-boards-wakes.md)).
 - `GET /api/v1/agents/<handle>/secret-offers` is `{ "items": [...] }`, the newest first: the account's record of its offers whole for a supervisor, the latest two hundred that no longer wait among them, and for any other member who sees the account the offers they made themselves.
 - `GET /api/v1/agents/me/secret-offers` is what waits for the account itself, on a session of its own as its store is read (`secret.own_session` with a token it made, `agent.not_found` for a person).
 - `POST /api/v1/agents/me/secret-offers/<id>/take` takes one into the store, with `{ "as"?, "replace"? }`: under the name offered or the one `as` says, as a secret the account set itself, answered as a secret is, without its value.
