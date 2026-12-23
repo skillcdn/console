@@ -733,7 +733,7 @@ describe("a page of the documents that is written again", () => {
     await page.waitForSelector(`text=${TAKEN}`);
     await page.locator('button:text-is("Cancel")').click();
     await page.waitForSelector(".sc-docs >> text=Notes of mine");
-    expect(await mainOf(page)).not.toContain(TAKEN);
+    expect(await page.locator(".sc-main .sc-callout").count()).toBe(0);
 
     // The first rules of a project, where another wrote them while the form was open.
     await page.goto(`${console_.origin}/projects/first/settings?rules`);
