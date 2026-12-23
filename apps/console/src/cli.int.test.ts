@@ -27,7 +27,7 @@ import { createDirectorySource } from "./adapters/directory-packs.js";
 import { createSkillCdnSource } from "./adapters/skillcdn.js";
 import { createTestDatabase, DEV_DATABASE_URL } from "./db/testing.js";
 import { PackError } from "./ports/skill-source.js";
-import { apiOf, bearer, boardOf } from "./testing/api.js";
+import { apiOf, bearer, boardOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 import { tinyPng } from "./testing/picture-bytes.js";
@@ -42,13 +42,14 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   feed: { heartbeatMs: 200, pollMs: 60_000 },
   agents: { waitMs: 400 },
 });
-const { get, send, readAs, sendAs, tokenOf } = apiOf(h);
+const { get, send, readAs, tokenOf } = apiOf(h);
 
 let alice: string;
 let bob: string;
 let aliceToken: string;
 /** The project the tests work in, under its key. */
 const IN = projectPath("web");
+const { createTask: writeTask } = workIn(h, IN);
 /** A PNG one pixel large: the console reads an image's kind off its bytes, and reads it to its end. */
 const PNG = tinyPng();
 
@@ -60,10 +61,6 @@ beforeAll(async () => {
   aliceToken = await tokenOf(alice, "Claude Code on the laptop");
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
 });
-
-async function writeTask(cookie: string, body: unknown) {
-  return await sendAs(restTaskSchema, cookie, "POST", `${IN}/tasks`, body, 201);
-}
 
 const readTask = async (cookie: string, id: string) =>
   await readAs(restTaskSchema, cookie, `${IN}/tasks/${id}`);

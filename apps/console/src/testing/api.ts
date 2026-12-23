@@ -7,7 +7,9 @@ import {
   restClaimSchema,
   restConnectionSchema,
   restErrorSchema,
+  restEventsSchema,
   restMeSchema,
+  restTaskSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { pino } from "pino";
@@ -190,6 +192,19 @@ export function apiOf(h: Pick<Harness, "request" | "signIn">) {
     (await sendAs(restAgentSchema, by, "POST", REST_ROUTES.agents, { host: "gh", ...account }, 201))
       .person.id;
   return { get, send, readAs, sendAs, meOf, personOf, idOf, commandOf, tokenOf, makeAgent };
+}
+
+/** What the tests of a project's board ask for again and again, of that project unless one says another. */
+export function workIn(h: Pick<Harness, "request" | "signIn">, project: string) {
+  const { readAs, sendAs } = apiOf(h);
+  return {
+    createTask: (as: As, body: unknown, at = project) =>
+      sendAs(restTaskSchema, as, "POST", `${at}/tasks`, body, 201),
+    /** The newest event, read from the end: a project's feed grows past one page over a file's tests. */
+    latestEventIn: async (as: As, at = project) =>
+      (await readAs(restEventsSchema, as, `${at}/events?latest=true&limit=1`)).items.at(-1)?.id ??
+      0,
+  };
 }
 
 /** The job that wakes the accounts and writes the notifications, on a board's database, by its clock. */

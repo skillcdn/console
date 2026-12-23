@@ -45,7 +45,7 @@ import { VAULT_CONSENT, VAULT_PLUGIN_DIR } from "./testing/plugins.js";
 // How many of a thing one task, run, page, account, plugin or workspace holds: what a runaway
 // script meets, and where nobody has to sign in, what a stranger does. Rows make up all but the
 // last of a bound, and the request that is one too many is refused by its code. The bounds a
-// deployment's `quotas` narrow are in rest.int.test.ts, how large a body may be in
+// deployment's `quotas` narrow are in rest-projects.int.test.ts, how large a body may be in
 // every-route.int.test.ts. Needs PostgreSQL and the compiled plugin host.
 
 const h = pluginsOn(process.env, { vault: VAULT_PLUGIN_DIR });
@@ -305,7 +305,7 @@ const BOUNDS: readonly Bound[] = [
     },
   },
   {
-    // Nobody has to sign in to ask, so what bounds one address (rest.int.test.ts) is not all.
+    // Nobody has to sign in to ask, so what bounds one address (rest-tokens.int.test.ts) is not all.
     what: "the requests to connect that wait in the workspace, wherever they come from",
     most: MAX_WAITING,
     code: "connect.too_many",

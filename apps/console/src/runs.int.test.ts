@@ -14,7 +14,7 @@ import {
   restTasksSchema,
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it } from "vitest";
-import { apiOf, bearer, boardOf, errorOf, formOf } from "./testing/api.js";
+import { apiOf, bearer, boardOf, errorOf, formOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness } from "./testing/harness.js";
 
@@ -37,6 +37,7 @@ let bob: string;
 let aliceToken: string;
 /** The project the tests work in, open to the workspace, under its key. */
 const IN = projectPath("web");
+const { createTask: writeTask } = workIn(h, IN);
 
 beforeAll(async () => {
   alice = await h.signIn("alice");
@@ -44,10 +45,6 @@ beforeAll(async () => {
   aliceToken = await tokenOf(alice, "Claude Code on the laptop");
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
 });
-
-async function writeTask(cookie: string, body: unknown, at = IN) {
-  return await sendAs(restTaskSchema, cookie, "POST", `${at}/tasks`, body, 201);
-}
 
 const readTask = async (ref: string) =>
   await readAs(restTaskSchema, bearer(aliceToken), `${IN}/tasks/${ref}`);
