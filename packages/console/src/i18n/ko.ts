@@ -1475,6 +1475,7 @@ export const ko: Messages = {
     personField: {
       title: "직함",
       name: "이름",
+      login: "로그인 이름",
       avatar: "아바타",
       kind: "계정 종류",
       account: "메신저 계정",

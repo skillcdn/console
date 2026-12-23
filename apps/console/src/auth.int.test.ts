@@ -1251,6 +1251,7 @@ describe("a Workspace as a second provider", () => {
     // Signed in again with it, nothing changed, and nothing is said.
     await renamed.signIn("dave");
     expect(await workspaceEventsAfter(latest)).toEqual([
+      ["person.updated", null, { login: "dave.example@acme.test", fields: ["login"] }],
       ["person.email_changed", null, { login: "dave.example@acme.test", set: true }],
     ]);
   });

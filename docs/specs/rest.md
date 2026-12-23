@@ -191,6 +191,7 @@ it writes `person.email_changed` with `login` and `set`, whether an address is s
 A person who signs in at Google has theirs from the sign-in, written again at each:
 the address Google vouches for is theirs over an administrator's word, and whoever else of the workspace held it gives it up, their `email` becoming `null`, whether an administrator wrote it on them or they are the person of an account Google has since made again under another id, so that the sign-in never fails on it.
 Each address a sign-in changes, the other person's and the signing-in person's own, writes `person.email_changed` the same way, by nobody; a person's first sign-in writes `person.joined` alone.
+A sign-in at which the provider calls the person something else than before writes `person.updated`, by nobody, with the `login` they have now and the `fields` that changed, among `login`, `name` and `avatar`.
 `status: "deactivated"` takes the person out: refused on every request from the next one, their agents' tokens with them, listed nowhere and offered to no picker, kept with everything they did; the listing they came in on goes with it, so that signing in again admits nobody.
 `status: "active"` takes them back in, and lists them again where a listing let them in.
 Each writes `person.deactivated` or `person.reactivated` with `login`; what is already so writes nothing.
@@ -248,7 +249,8 @@ A key taken is `project.key_taken`.
 
 The workspace's own events, the ones about no project:
 who joined (`person.joined`), who was made what (`person.role_changed`), who was let in, taken off the list, taken out and taken back in (`person.listed`, `person.unlisted`, `person.deactivated`, `person.reactivated`, each with the `login`), whom someone reports to now (`person.manager_changed`, with the `login` and the `manager`'s login, or `null`), what changed of a member,
-a title or what an agent account is (`person.updated`, with the `login`, the `fields` and an agent account's `handle`), which account at a messenger a plugin said is a member's, or is no longer (`person.updated` too, its `fields` being `account`, with the `login`, the `messenger`, the `workspace` and the `account` by the messenger's ids, `set` for whether the account is theirs now,
+a title, what their provider calls them or what an agent account is (`person.updated`, with the `login`, the `fields` and an agent account's `handle`),
+which account at a messenger a plugin said is a member's, or is no longer (`person.updated` too, its `fields` being `account`, with the `login`, the `messenger`, the `workspace` and the `account` by the messenger's ids, `set` for whether the account is theirs now,
 and the plugin that said it as the event's `plugin`;
 [ADR-0164](../adr/messenger.md)), what became of the categories (`category.created`, `category.updated`, `category.removed`, each with the `key` and the `name`), which of the workspace's settings an administrator changed (`workspace.updated`, with `fields`),
 and how a directory of who is in is read (`workspace.directory_changed`, with the `host`, `directory` one of `unconnected`, `connected`, `failing` and `read`, and the reason of a failure as `detail`; by the administrator who connected or let it go, by nobody otherwise; [ADR-0243](../adr/workspace.md)).
@@ -1118,7 +1120,7 @@ a row of the directory with `kind: "agent"`, under the rules a person is under, 
 
 - **A person** carries `kind` (`person`, or `agent`), `handle` (an agent account's, what the pages and the command call it by, `@mira`; `null` for a person), `title` (every member's, a line that says what they do;
   `null` for none) and `avatarParts` (what an agent account's avatar is drawn from: `set`, the version of the set of shapes, a place in it each for `palette`, `ground`, `form`, `material` and `accent`, and the seed `vein`, [as below](#get-apiv1agentshandle-and-patch-apiv1agentshandle); `null` for a person, whose picture is `avatar`).
-- **`person.updated`**, an event of the workspace's feed: a member's title, or an agent account's name or avatar, changed.
+- **`person.updated`**, an event of the workspace's feed: a member's title or login, a person's name or avatar at their sign-in, or an agent account's name or avatar, changed.
   Its data: `login`, `fields`, and `handle` for an agent account.
 - **`agent.state_changed`**, an event of the workspace's feed ([ADR-0085](../adr/agent-sessions.md)): how an agent account stands now.
   Its data: `login`, `handle`, `state` (`running`, `stopped`, `refused`, `failed` or `unheard`), `was` (the state before, `null` where none had been said), `detail` (why, in a few words, where one was said) and `until` (until when it stands so, where its runner said:

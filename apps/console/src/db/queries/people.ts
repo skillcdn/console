@@ -501,6 +501,9 @@ export async function savePerson(
           email: people.email,
           kind: people.kind,
           lastLoginAt: people.lastLoginAt,
+          login: people.login,
+          name: people.name,
+          avatarUrl: people.avatarUrl,
         })
         .from(people)
         .where(known)
@@ -671,6 +674,26 @@ export async function savePerson(
           kind: "person.reactivated",
           actor: undefined,
           data: { login: person.login },
+          now,
+        });
+      }
+      // What the provider calls them by, which the pages show wherever they stand: said once it
+      // is another, since a page that is told of nothing goes on showing what they were called.
+      const fields = [
+        ...(before?.login === row.login ? [] : ["login"]),
+        ...(before?.name === row.name ? [] : ["name"]),
+        ...(before?.avatarUrl === row.avatarUrl ? [] : ["avatar"]),
+      ];
+      if (fields.length > 0) {
+        await recordEvent(tx, {
+          workspaceId,
+          kind: "person.updated",
+          actor: undefined,
+          data: {
+            login: person.login,
+            fields,
+            ...(person.handle === undefined ? {} : { handle: person.handle }),
+          },
           now,
         });
       }

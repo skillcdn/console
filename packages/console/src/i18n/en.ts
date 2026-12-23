@@ -1594,6 +1594,7 @@ export const en = {
     personField: {
       title: "the title",
       name: "the name",
+      login: "the login",
       avatar: "the avatar",
       kind: "the kind of account",
       account: "the account at a messenger",
